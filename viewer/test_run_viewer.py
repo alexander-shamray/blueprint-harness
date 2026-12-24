@@ -987,7 +987,8 @@ class GraphTests(Case):
     def test_a_sync_takes_its_state_from_the_night_that_held_it(self):
         for entry, state, why in (({}, "ready", "ждёт свободного исполнителя"),
                                   ({"status": "relaunch"}, "work", ""), ({"status": "merged-claimed"}, "work", ""),
-                                  ({"status": "closed", "closed_from": "handed-back", "reason": "a dirty tree"}, "owner", "ждёт вас"),
+                                  ({"status": "closed", "closed_from": "handed-back", "reason": "a dirty tree"}, "owner",
+                                   "ждёт вас: ночь записала: a dirty tree"),
                                   ({"status": "closed", "closed_from": "stopped", "reason": "checks: web"}, "error", ""),
                                   ({"status": "crashed-before-launch", "reason": "no"}, "error", "")):
             self.synced(**entry)
@@ -1078,6 +1079,99 @@ class GraphTests(Case):
         self.assertEqual([("shop", "gh pr list failed: HTTP 502"), ("shed", "")], [(r["name"], r["unread"]) for r in graph["repos"]])
         self.assertEqual(["shop#90"], [node["id"] for node in graph["nodes"]])
 
+    def asked(self, *questions, repo="shop"):
+        """The open conductor run's questions, each (issue, answer or None, the hour it was answered) and more fields."""
+        base = self.root / "artifacts" / "conduct"
+        self.put(base / "open", RUN)
+        self.put(base / RUN / "questions.json", {f"Q{at}": {
+            "kind": "answer", "text": f"May #{number} go on?", "repo": repo, "issue": number, "answer": answer,
+            "answered": answer and f"2026-01-02T{hour:02}:00:00+00:00", **(more[0] if more else {})}
+            for at, (number, answer, hour, *more) in enumerate(questions, 1)})
+
+    def card(self, key="shop#4"):
+        node = self.nodes()[key]
+        return node["state"], node["why"]
+
+    def test_an_answered_task_waits_for_the_next_night_and_not_for_the_owner(self):
+        self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER", group="B1"), self.row(6, "OWNER", group="B2"))
+        self.asked((4, "yes, go on", 1), (6, None, 0))
+        self.assertEqual(("waits", "ответ получен (Q1), возьмёт следующая ночь"), self.card())
+        self.assertEqual({"waits": 1, "owner": 2}, self.runs.graph()["repos"][0]["counts"])
+        # A question about the same number elsewhere is no answer here.
+        self.asked((4, "yes, go on", 1), repo="shed")
+        self.assertEqual("owner", self.states()["shop#4"])
+
+    def test_a_task_asked_about_again_after_its_answer_waits_for_the_owner(self):
+        self.tasks(self.row(4, "OWNER"))
+        self.pulls["own/shop"] = {"sync": None, "bumps": [], "approved": [4]}, ""
+        self.asked((4, "yes", 1), (4, None, 0))
+        self.assertEqual(("owner", "ждёт вас: Q2: May #4 go on?"), self.card())
+
+    def test_an_approved_pull_request_is_not_the_owners(self):
+        self.tasks(self.row(4, "OWNER"))
+        self.pulls["own/shop"] = {"sync": None, "bumps": [], "approved": [4]}, ""
+        self.assertEqual(("waits", "слияние одобрено, возьмёт следующая ночь"), self.card())
+        self.pulls.clear()
+        for answer, state in (("yes", "waits"), ("no", "owner")):
+            self.asked((4, answer, 1, {"kind": "merge", "pr": 9}))
+            with self.subTest(answer):
+                self.assertEqual(state, self.states()["shop#4"])
+
+    def test_an_answer_that_holds_its_task_says_what_for(self):
+        self.tasks(self.row(4, "OWNER"))
+        self.asked((4, "yes", 1), (4, "not before the image is out", 2, {"holds": True}))
+        self.assertEqual(("waits", "ответ получен (Q2), задача отложена: not before the image is out"), self.card())
+
+    def test_an_answer_a_night_has_worked_from_is_spent(self):
+        self.tasks(self.row(4, "OWNER"))
+        self.asked((4, "yes", 5))
+        line = "- 2026-01-02: Q: May #4 go on? A: yes"
+        for launched, decided, state in (("2026-01-02T04:00:00+00:00", [], "waits"),
+                                         ("2026-01-02T06:00:00+00:00", [], "error"),
+                                         ("2026-01-02T04:00:00+00:00", [line], "error"), (None, [], "waits")):
+            self.held("#4", status="returned", closed_from="handed-back", reason="no key", launched=launched, decided={"4": decided})
+            with self.subTest((launched, decided)):
+                self.assertEqual(state, self.states()["shop#4"])
+
+    def test_what_else_holds_an_answered_task_still_does(self):
+        self.tasks(self.row(4, "OWNER; #5"), self.row(5, group="B1"), self.row(6, "OWNER", group="B2"),
+                   self.row(7, "OWNER", group="B2"), self.row(8, "OWNER", group="B3"), self.row(9, group="B3"),
+                   self.row(10, "OWNER", labels="bug, question", group="B4"), self.row(11, "OWNER", group="B5"))
+        self.asked(*((number, "yes", 1) for number in (4, 6, 8, 10, 11)))
+        self.survey((11, "owner", "labelled agent-skip"))
+        nodes = self.nodes()
+        self.assertEqual(("waits", "ждёт #5; ответ получен (Q1)", ["shop#5"]),
+                         tuple(nodes["shop#4"][k] for k in ("state", "why", "waits")))
+        self.assertEqual(("waits", "в одной группе с #7, а та не готова; ответ получен (Q2)"), self.card("shop#6"))
+        # The night running now takes neither the answered task nor the ready one of its group.
+        self.assertEqual(("waits", "в одной группе с #8, а та не готова"), self.card("shop#9"))
+        self.assertEqual(["waits", "owner", "owner"], [nodes[f"shop#{n}"]["state"] for n in (8, 10, 11)])
+
+    def test_a_task_that_waits_for_the_owner_says_what_for(self):
+        self.tasks(self.row(4, "OWNER"))
+        merged = {"status": "done", "decisions": ["#4 left open: the operator is not chosen"]}
+        self.held("#4", **merged)
+        self.assertEqual(("owner", "ждёт вас: ночь записала: the operator is not chosen"), self.card())
+        self.held("#4", status="done", decisions=[])
+        self.assertEqual("ждёт вас: A1 влита, но не сказала, какая часть сделана", self.card()[1])
+        self.held("#4", **merged)
+        self.asked((4, None, 0))
+        self.assertEqual("ждёт вас: Q1: May #4 go on?", self.card()[1])
+        self.survey((9, "owner", "labelled question"))
+        self.asked((9, None, 0))
+        self.assertEqual(("owner", "метка question: Q1: May #9 go on?"), self.card("shop#9"))
+        if hasattr(dispatch_board, "depends_reason"):
+            self.tasks(self.row(4, "OWNER; by hand"))
+            self.asked((4, None, 0))
+            self.assertEqual("ждёт вас: by hand", self.card()[1])
+        # A failure is in the card's own line, so what is asked is not lost behind it.
+        self.tasks(self.row(4, "OWNER"))
+        self.asked((4, None, 0))
+        self.held("#4", status="returned", closed_from="stopped", reason="checks: web")
+        node = self.nodes()["shop#4"]
+        self.assertEqual(("error", "ждёт вас: Q1: May #4 go on?", "не прошли проверки: web"),
+                         tuple(node[k] for k in ("state", "why", "reason")))
+
     def test_a_night_that_changes_is_read_again(self):
         self.tasks(self.row(7, "OWNER"))
         self.assertEqual("owner", self.states()["shop#7"])
@@ -1088,8 +1182,8 @@ class GraphTests(Case):
 class PullsTests(unittest.TestCase):
     FOOTER = "Text\n\nOpened by the blueprint-harness sync workflow, in run https://example.test/1."
 
-    def rows(self, *rows):
-        with mock.patch.object(rv.sync_pr, "read_json", return_value=list(rows)), mock.patch.object(rv, "behind", return_value=4):
+    def rows(self, *rows, approved=()):
+        with mock.patch.object(rv.sync_pr, "read_json", side_effect=[list(rows), list(approved)]), mock.patch.object(rv, "behind", return_value=4):
             return rv.open_pulls(Path("harness"), Path("shop"), "own/shop")
 
     def pull(self, number, head="chore/harness-sync-abc1234", **fields):
@@ -1099,11 +1193,18 @@ class PullsTests(unittest.TestCase):
     def test_only_the_newest_sync_is_drawn(self):
         found = self.rows(self.pull(5), self.pull(9, "chore/harness-sync-def5678"), self.pull(7), self.pull(11, "fix/a"),
                           self.pull(12, isCrossRepository=True), self.pull(13, body="no footer"))
-        self.assertEqual({"sync": {"number": 9, "commit": "def5678", "behind": 4}, "bumps": []}, found)
+        self.assertEqual({"sync": {"number": 9, "commit": "def5678", "behind": 4}, "bumps": [], "approved": []}, found)
 
     def test_dependabots_are_told_by_their_author(self):
         found = self.rows(self.pull(5, "dependabot/a", author={"login": "app/dependabot"}), self.pull(6, "dependabot/b"))
-        self.assertEqual({"sync": None, "bumps": [{"number": 5, "title": "T5"}]}, found)
+        self.assertEqual({"sync": None, "bumps": [{"number": 5, "title": "T5"}], "approved": []}, found)
+
+    def test_an_approved_pull_request_is_told_by_its_issues_label(self):
+        with mock.patch.object(rv.sync_pr, "read_json", side_effect=[[], [{"number": 4}]]) as read:
+            self.assertEqual([4], rv.open_pulls(Path("harness"), Path("shop"), "own/shop")["approved"])
+        self.assertIn("agent-merge-ok", read.call_args.args[0])
+        with self.assertRaises(rv.sync_pr.Refusal):
+            self.rows(approved=[{"title": "no number"}])
 
     def test_an_answer_out_of_shape_or_cut_is_refused(self):
         for rows in ([{"title": "no number"}], [self.pull(n) for n in range(1, 201)]):

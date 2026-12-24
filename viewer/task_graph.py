@@ -9,16 +9,16 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 import dispatch_board
-from conduct_board import _class, _group_class
+from conduct_board import OWNERS_LABEL, _class, _group_class
 from dispatch_board import (DEPENDS, LABELS, NOT_OWNERS, OWNER, TASK_AT, Group, Issue, OpenIssues, Refusal, Tasks, _refs,
-                            _row, _rows, _touch, group_claim)
-from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH
+                            _row, _rows, _touch, _without_owner, group_claim)
+from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH, _without_sent_back
 
 # It comes with a sync; before one the page gives no reason but for a cell the rule cannot read.
 depends_reason = getattr(dispatch_board, "depends_reason", lambda _cell: "")
 SEVERITIES = ("critical", "high", "medium", "low")
 STATES = {"ready": "ready", "owner": "owner", "paused": "paused", "tracking": "tracking", "blocked": "waits",
-          "dated": "waits"}
+          "dated": "waits", "answered": "waits"}
 # The classes the survey gives an issue with no row: any other was read from a row the list has lost since, so its
 # issue is closed.
 ROWLESS = ("ready", "owner", "paused", "tracking")
@@ -27,6 +27,8 @@ RED = re.compile(r"main is red(: .*)?")
 UNREAD = re.compile(r"depends on text .*")
 # The rule's reasons that are a row's own *Depends on*, and not its group's or its author's.
 OWN_WAIT = re.compile(r"(?:waits|depends) .*|labelled agent-skip")
+# The rule's one reason that is the row's `OWNER` mark, or its `question` label.
+ON_OWNER, YOURS = "waits on a human", "ждёт вас"
 ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 # A *Depends on* cell that waits for its own repository's sync in words, as `after the next harness sync`.
 SYNC_WORD = re.compile(r"\b(?:after|until|for|on)\s+(?:(?:the|a|next|new|newest|harness)\s+)*sync\b"
@@ -37,7 +39,7 @@ ISSUE = re.compile(r"([\w./-]*)#(\d+)")
 REASONS = [(re.compile(pattern), text) for pattern, text in (
     (r"depends on open (.+)", "ждёт {}"),
     (r"waits until (.+)", "ждёт до {}"),
-    (r"waits on a human", "ждёт вас"),
+    (ON_OWNER, YOURS),
     (r"grouped with (#\d+)", "в одной группе с {}, а та не готова"),
     (r"grouped with a row not filed yet", "в одной группе с задачей, которой ещё нет на GitHub"),
     (r"depends on (\S+), which could not be read: .*", "не видно, закрыта ли {}"),
@@ -45,7 +47,7 @@ REASONS = [(re.compile(pattern), text) for pattern, text in (
     (UNREAD.pattern, "ждёт"),
     (r"depends on an impossible date (.+)", "ждёт невозможной даты {}"),
     (r"model (.+) is not one of .*", "модель {} не из списка"),
-    (r"labelled agent-skip", "ждёт вас"),
+    (r"labelled agent-skip", YOURS),
     (r"labelled (.+)", "метка {}"),
     (re.escape(NOT_OWNERS), "заведена не вами"),
     (r"no slot left", "ждёт свободного исполнителя"),
@@ -79,6 +81,11 @@ ENDS = [(re.compile(pattern), text) for pattern, text in (
     (r"checks: (.+)", "не прошли проверки: {}"),
     (r"network: (.+)", "GitHub не отвечал: {}"),
     (r"merged with no review round", "влита без ревью"),
+    (r"(\S+) merged without saying that a part of it landed", "{} влита, но не сказала, какая часть сделана"),
+    (r"(\d+) merges of this run left it open, and a night takes at most \d+",
+     "слияний за ночь: {}, больше ночь на неё не тратит, а она всё открыта"),
+    (r"(\d+) parts of this run landed and the last left no less to do than the one before it",
+     "частей за ночь: {}, и после последней осталось не меньше, чем до неё"),
     (r"its worktree is gone, so how its executor ended is unknown", "её каталога нет, и чем она кончилась, не видно"),
     (r"its executor ran and left no session record: (.+)", "исполнитель работал, но записи о сессии не оставил: {}"),
     (r"run refused before launch(?:, its marker unwritten)?: (.+)", "запуск отклонён: {}"))]
@@ -102,6 +109,18 @@ class End:
     how: str = ""
     # What landed of the issue and what is left, where the night landed a part of it.
     part: tuple | None = None
+    # Why it keeps the issue for the owner, where the night merged its group and left it open.
+    left: str = ""
+
+
+@dataclass
+class Asked:
+    """What the open conductor run has asked the owner about an issue."""
+    # The id and the text of the question that has no answer yet.
+    open: tuple | None = None
+    # The id of the newest answer, where no night has begun on the issue since, and its text where it holds the row.
+    answered: str = ""
+    holds: str = ""
 
 
 @dataclass
@@ -144,6 +163,9 @@ class Repo:
     # Its open Dependabot pull requests, as the page lists them, and why its pull requests cannot be read.
     bumps: list = field(default_factory=list)
     unread: str = ""
+    # {issue: Asked}, and the issues whose pull request the owner has approved, by their label on GitHub.
+    asked: dict = field(default_factory=dict)
+    approved: frozenset = frozenset()
 
     def __post_init__(self):
         self.key = (self.slug or self.name).casefold()
@@ -257,8 +279,20 @@ def _foreign(repos, slug, number):
     return "OPEN" if number in other.open else "CLOSED" if number <= other.newest else "not read yet"
 
 
+def _answer(repo, row):
+    """What the page says of the answer that settles a row's `OWNER`, or "": the mark stays until a night takes it off."""
+    asked = repo.asked.get(row.number, Asked())
+    # No answer frees an issue labelled `agent-skip`, and a label newer than the row is in the survey alone.
+    if asked.open or not OWNER.search(row.cells[DEPENDS]) \
+            or repo.said.get(row.number, {}).get("why") == f"labelled {OWNERS_LABEL}":
+        return ""
+    return f"ответ получен ({asked.answered})" if asked.answered else (
+        "слияние одобрено" if row.number in repo.approved else "")
+
+
 def _judged(repo, repos, today):
-    """{row key: (class, why)} of the *Remaining* rows, by the rules a night launches by."""
+    """({row key: (class, why)} of the *Remaining* rows, by the rules a night launches by; {row key: (`_answer`,
+    *Depends on* without its `OWNER`)} of those the owner has answered, which are judged by the rest of the cell)."""
     remaining = repo.tasks.remaining
     known = None
     if repo.seen:
@@ -276,15 +310,34 @@ def _judged(repo, repos, today):
         # A label put on the issue since its row was written holds it too, and only the survey has seen that.
         if repo.fresh and judged[row.number][0] == "ready" and said.get("class") in ("owner", "paused", "tracking"):
             judged[row.number] = said["class"], str(said.get("why") or "")
+    # A row beside an answered one still waits for it, so only the answered are judged by each other's answers.
+    lifted, answers = dict(judged), {}
+    for row in remaining:
+        if judged.get(row.number) == ("owner", ON_OWNER) and (said := _answer(repo, row)):
+            cell = _without_sent_back(_without_owner(row.cells[DEPENDS]))
+            labels = tuple(label.strip().casefold() for label in row.cells[LABELS].split(","))
+            found = _class(row, Issue(row.number, "", True, labels), owned, open_set, today, {row.key: cell})
+            # `question` in its labels holds it whatever was answered.
+            if found[0] != "owner":
+                lifted[row.number], answers[row.key] = found, (said, cell)
     result = {}
     for row in remaining:
-        if row.number is None:
+        if row.key in answers:
+            kind, why = lifted[row.number]
+            if holds := repo.asked.get(row.number, Asked()).holds:
+                kind, why = "answered", f"{answers[row.key][0]}, задача отложена: {holds}"
+            elif kind == "ready":
+                kind, why = _group_class(row, remaining, lifted)
+            if kind == "ready":
+                kind, why = "answered", f"{answers[row.key][0]}, возьмёт следующая ночь"
+            result[row.key] = kind, why
+        elif row.number is None:
             result[row.key] = "owner", "ещё не заведена на GitHub"
         elif judged[row.number][0] == "ready":
             result[row.key] = _group_class(row, remaining, judged)
         else:
             result[row.key] = judged[row.number]
-    return result
+    return result, answers
 
 
 def _state(section, title, end, kind, depends=""):
@@ -301,15 +354,30 @@ def _state(section, title, end, kind, depends=""):
     return "work" if section == "In progress" else STATES[kind]
 
 
+def _yours(repo, number, end, state, why):
+    """(`why` with what the owner is waited on for, where it does not say it itself: the open question, else why the
+    newest night left the task with them; whether that is how the night ended, which the card says on its own line)."""
+    asked = repo.asked.get(number, Asked()).open
+    if state not in ("owner", "error") or why not in (YOURS, "метка question"):
+        return why, False
+    if asked:
+        return f"{why}: {asked[0]}: {asked[1]}", False
+    # An error's card gives its reason apart.
+    if state == "error" or not end or not (end.left or end.failed and end.reason):
+        return why, False
+    return f"{why}: {ended(end.left or end.reason)}", not end.left
+
+
 def _id(repo, key):
     return f"{repo.name}{key if key.startswith('#') else f' {key}'}"
 
 
 def _node(repo, key, number, title, state, why, **more):
     end = repo.ends.get(key)
+    why, told = _yours(repo, number, end, state, russian(why))
     return {"id": _id(repo, key), "repo": repo.name, "number": number, "title": title,
-            "state": state, "why": russian(why), "reason": ended(end.reason) if end and state == "error" else "",
-            "last": last(end, state != "error") if end and state != "work" else "",
+            "state": state, "why": why, "reason": ended(end.reason) if end and state == "error" else "",
+            "last": last(end, state != "error" and not told) if end and state != "work" else "",
             "new": end is None and state not in ("work", "paused", "tracking"),
             "url": f"https://github.com/{repo.slug}/issues/{number}" if repo.slug and number else None,
             "log": end.log if end and state == "work" else None, "severity": None, "group": None, "waits": [],
@@ -353,7 +421,7 @@ def _sync_node(repo, repos):
 
 
 def _nodes(repo, repos, today):
-    judged = _judged(repo, repos, today) if repo.tasks else {}
+    judged, answers = _judged(repo, repos, today) if repo.tasks else ({}, {})
     for row in repo.rows:
         end = repo.ends.get(row.key)
         title = row.cells[TASK_AT[row.section]].replace("\\|", "|")
@@ -364,6 +432,7 @@ def _nodes(repo, repos, today):
             end.labels if end else "")
         words = {label.strip().casefold() for label in labels.split(",")}
         depends = row.cells[DEPENDS] if row.section in ("Remaining", "Tracking") else ""
+        answer, depends = answers.get(row.key, ("", depends))
         waits = sorted(f"{repos[slug].name}#{number}" for slug, number in _refs(depends, repo.key)
                        if slug in repos and number in repos[slug].open)
         state, held = _state(row.section, title, end, kind, depends), []
@@ -371,6 +440,8 @@ def _nodes(repo, repos, today):
             waits = sorted({*waits, _id(repo, f"#{repo.sync.number}")})
         if row.section == "Remaining" and OWN_WAIT.fullmatch(why):
             why = waits_for(why, depends.replace("\\|", "|"), today)
+        if answer and kind != "answered":
+            why = f"{russian(why)}; {answer}"
         if state == "ready" and (hold := repo.holds.get(row.key)):
             state, why, held = "waits" if hold.waits else state, hold.why, sorted(_id(repo, key) for key in hold.by)
         yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held,
