@@ -1705,6 +1705,18 @@ class TheMachine(Workspace):
         self.assertEqual(6, self.ceiling(backend) + self.ceiling(admin))
         self.assertNotIn("heavy work", "\n".join(self.status()))
 
+    def test_beside_heavy_work_what_a_lowered_night_began_to_run_is_taken_off_the_raises(self):
+        self.start(pairs=8)
+        self.planned(step("s1"), step("s2", ADMIN))
+        self.wake()
+        backend = self.dispatched("s1", BACKEND, 4, running=3)
+        admin = self.dispatched("s2", ADMIN, 1, running=1)
+        self.heavy()
+        steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
+        # The pool gave these out while s1 ran two.
+        self.assertEqual(0, cb.move_ceilings(self.run_dir, steps, entries, {"s1": 2, "s2": 3})[1])
+        self.assertEqual((2, 2), (self.ceiling(backend), self.ceiling(admin)))
+
     def test_no_night_starts_on_the_seats_heavy_work_holds(self):
         self.start(pairs=2)
         self.planned(step("s1"), step("s2", ADMIN))
