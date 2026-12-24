@@ -74,12 +74,12 @@ class Runs:
         return self.given["graph"]
 
     def log(self, query):
-        """A log in parts of forty entries, the oldest first."""
+        """A log in parts of forty entries, or ten parts of a long one, the oldest first."""
         agent, session = query.get("agent", ""), self.given["session"]
         if agent and agent not in [each["id"] for each in self.given["agents"]]:
             raise rv.NotFound("журнал не читается")
         start = 0 if query.get("session", "") not in ("", session) else int(query.get("from", 0))
-        after = min(start + 40, len(self.given["log"]))
+        after = min(start + max(40, len(self.given["log"]) // 10), len(self.given["log"]))
         return {"session": session, "agent": agent, "agents": self.given["agents"], "reset": start == 0, "next": after,
                 "more": start < after < len(self.given["log"]), "entries": self.given["log"][start:after]}
 
@@ -160,7 +160,8 @@ const type = (box, text, name = "input") => { box.value = text; box.dispatchEven
 const wheel = (box, deltaY = -100) => box.dispatchEvent(new win.WheelEvent("wheel", { deltaY, clientX: 400, clientY: 300, bubbles: true, cancelable: true }));
 const key = (box, name) => { for (const each of ["keydown", "keyup"]) box.dispatchEvent(new win.KeyboardEvent(each, { key: name, bubbles: true, cancelable: true })); };
 const scroll = async (box, top) => { box.scrollTop = top; wheel(box, 0); await pause(60); };
-const pick = id => type($("#find"), `${id} title ${id}`, "change");
+const pick = id => { type($("#find"), id); key($("#find"), "Enter"); };
+const counted = async shown => { await until(() => $("#count").textContent.startsWith(`${shown} из `), `${shown} entries`); await pause(60); };
 const button = (row, text) => $$(`${row} button`).find(b => b.textContent.includes(text));
 const boxes = () => $$("#sift input[type=checkbox]").map(box => box.checked);
 const rough = view => view && { ...view, by: view.by.map(Math.round), dist: Math.round(view.dist), first: 0, whole: Math.round(view.whole) };
@@ -187,7 +188,7 @@ const KEPT = {
   "#agent": { set: async () => { await run(); type($("#agent"), "agent-one", "change"); await until(() => entries().length >= 150, "the agent's log"); },
     read: () => [$("#agent").value, chosen()] },
   "#kind": { set: async () => { await run(); type($("#kind"), "tool", "change"); }, read: () => [$("#kind").value, $("#count").textContent] },
-  "#search": { set: async () => { await run(); type($("#search"), "line 14"); }, read: () => [$("#search").value, $("#count").textContent] },
+  "#search": { set: async () => { await run(); type($("#search"), "line 14"); await counted(10); }, read: () => [$("#search").value, $("#count").textContent] },
   "#follow": { set: async () => { await run(); $("#follow").click(); }, read: () => $("#follow").checked },
   "#log": { set: async () => { await run(); await scroll($("#log"), 900); }, read: () => [top("#log"), $("#follow").checked] },
   "#states button": { set: async () => { await toGraph(); $("#states button").click(); }, read: () => [boxes(), $("#states button")?.textContent] },
@@ -244,7 +245,7 @@ cases["every control is kept or named as not kept"] = async () => {
   $("#sift").append(doc.createElement("button")); same(unnamed().length, 1, "a control added");
 };
 cases["all of it at once"] = async () => {
-  await open(); await run("A3"); type($("#kind"), "say prompt pr", "change"); type($("#search"), "line"); await scroll($("#log"), 700); await scroll($("#list"), 200);
+  await open(); await run("A3"); type($("#kind"), "say prompt pr", "change"); type($("#search"), "line"); await counted(120); await scroll($("#log"), 700); await scroll($("#list"), 200);
   await toGraph(); $$(FILTERS)[3].click(); pick("shop#1"); wheel($("#space")); await pause(60);
   const read = () => [boxes(), camera(), part("task"), part("run"), $("#kind").value, $("#search").value], want = read();
   await reload(); same(read(), want, "the graph"); await toLog(); same([top("#log"), top("#list"), chosen()], [700, 200, `shop/${RUN}/A3`], "the journal");
@@ -337,7 +338,7 @@ cases["a list the server cannot read loses no choice"] = async () => {
 };
 cases["back to a task of a list that cannot be read keeps it, and to one that is gone says so"] = async () => {
   await open(); await toGraph(); pick("shop#2"); await pause(60); pick("shed#1"); await pause(60); await post("/given", { graph: unread() });
-  await until(() => $$("#tasks option").length === 2, "the graph without shop"); win.history.back(); await pause(3 * POLL);
+  await until(() => $("#hid").textContent === "", "the graph without shop"); win.history.back(); await pause(3 * POLL);
   same([part("task"), $("#lost").textContent], ["shop#2", ""], "unread"); await post("/given", {}); await until(() => $("#card").textContent.includes("shop#2"), "the card");
   win.location.hash = "#graph&task=shop%2377"; await until(() => $("#lost").textContent.includes("shop#77") && part("task") === "", "the word");
 };
@@ -388,6 +389,61 @@ cases["a tab nobody is in leaves the record to the one in use"] = async () => {
   await post("/given", { graph: { ...given.graph, nodes: [] } }); await until(() => part("task") === "", "the task gone");
   await pause(400); same(localStorage.viewer, "another's", "the record");
 };
+// A journal of 5000 entries, each of its own words out of 20000, and the milliseconds from a key's rest to its answer.
+const LETTERS = "abcdefghijklmnopqrstuvwxyz", made = n => Array.from({ length: 7 }, (_, i) => LETTERS[Math.floor(n * 7919 % 456976 / 26 ** (i % 4) + i * n) % 26]).join("");
+const journal = () => Array.from({ length: 5000 }, (_, n) => ({ kind: "say", title: "", text: `entry${n % 2 ? "" : " needles"} ${Array.from({ length: 60 }, (_, k) => made((n * 61 + k * 37) % 20000)).join(" ")}` }));
+const answered = text => new Promise((done, fail) => {
+  const box = $("#count"), was = box.textContent, from = performance.now();
+  const seen = new win.MutationObserver(() => { seen.disconnect(); done(performance.now() - from - 150); }); seen.observe(box, { childList: true });
+  setTimeout(() => fail(new Error(`no answer to ${text}, ${was}`)), 5000); type($("#search"), text); });
+cases["search: a key is answered within 100 ms over 5000 entries, an exact word and a similar one"] = async () => {
+  await open("/", null, { log: journal() }); $(`[data-key$="/A1"]`).click(); await until(() => entries().length === 5000, "the log");
+  await pause(300);
+  // The least of a few, since what else the machine does only adds to one.
+  for (const [text, shown] of [["needles", 2500], ["needlse", 2500], ["needlse entyr", 2500], ["совсем другое", 0]]) { const times = [];
+    for (let n = 0; n < 4; n++) { times.push(await answered(text)); same($("#count").textContent, `${shown} из 5000`, text); await answered(""); await pause(30); }
+    if (!(Math.min(...times) < 100)) throw new Error(`${text}: ${times.map(Math.round)} ms`); }
+};
+cases["search: it starts once the keys rest, gives way as it works, and a newer key ends the one before"] = async () => {
+  await open(); await run(); const box = $("#search"), count = () => $("#count").textContent;
+  for (const text of ["l", "li", "line 1"]) { type(box, text); await pause(50); same(count(), "150 из 150", `right after ${text}`); }
+  await counted(57);
+  let turns = 0, shown = []; const field = { value: "one" }, slow = function* () { for (let n = 0; n < 8; n++) { const end = performance.now() + 6; while (performance.now() < end); yield win.findable("one two", { numbers: new Map(), words: [] }); } };
+  const things = [...slow()], heavy = things.map(thing => ({ ...thing, get text() { const end = performance.now() + 6; while (performance.now() < end); return "one two"; } }));
+  const seek = win.searcher(field, () => heavy, quest => shown.push([field.value, quest.found().size])), beat = setInterval(() => turns++);
+  seek.soon(0); await until(() => shown.length, "the answer"); clearInterval(beat); same([shown, turns > 1], [[["one", 8]], true], "the page's turns");
+  seek.soon(0); await pause(15); field.value = "two"; seek.soon(0); await until(() => shown.length > 1, "the second"); await pause(120); same(shown.slice(1), [["two", 8]], "the answers");
+  same([seek.now(), shown.length], [false, 2], "nothing owed");
+};
+const lit = () => [...win.CSS.highlights.get("found") ?? []].map(range => { const live = doc.createRange(); live.setStart(range.startContainer, range.startOffset); live.setEnd(range.endContainer, range.endOffset); return live.toString(); });
+cases["search: what was found is marked in the journal, and one exact entry that comes later puts the similar away"] = async () => {
+  const log = [{ kind: "say", title: "", text: "a **red** pan`el`" }, { kind: "tool", tool: "Bash", title: "list panels", text: "panel\nother" }, { kind: "say", title: "", text: "nothing" }];
+  await open("/", null, { log }); $(`[data-key$="/A1"]`).click(); await until(() => entries().length === 3, "the log"); same(lit(), [], "before");
+  type($("#search"), "panel"); await until(() => lit().length === 3, "the marks"); same([lit().sort(), $("#count").textContent, $("#alike").textContent], [["panel", "panel", "panel"], "2 из 3", ""], "exact");
+  type($("#search"), "pnael"); await until(() => $("#alike").textContent, "the word"); await until(() => lit().length === 3, "the similar marks");
+  same([lit().sort(), $("#count").textContent, $("#alike").textContent], [["panel", "panel", "panels"], "2 из 3", "точных совпадений нет, показаны похожие"], "similar");
+  await post("/given", { log: [...log, { kind: "say", title: "", text: "the pnael" }] }); await until(() => entries().length === 4, "a new entry"); await until(() => lit().length === 1, "its mark");
+  same([lit(), $("#count").textContent, $("#alike").textContent], [["pnael"], "1 из 4", ""], "the exact alone");
+  type($("#search"), "куы"); await until(() => $("#count").textContent === "0 из 4", "none"); type($("#search"), "кув"); await until(() => $("#alike").textContent === "искали также: red", "the other layout");
+  type($("#search"), ""); await until(() => $("#count").textContent === "4 из 4" && !lit().length, "all of it"); same($("#alike").textContent, "", "nothing said");
+};
+cases["search: the graph's list is worked by the arrows, Enter and Escape, and the mouse"] = async () => {
+  await open(); await toGraph(); const find = $("#find"), shown = () => $("#found").hidden ? null : $$("#finds li").map(li => li.dataset.id), aimed = () => $("#finds [aria-selected=true]")?.dataset.id;
+  const ask = async (text, want) => { type(find, text); await until(() => JSON.stringify(shown()) === JSON.stringify(want), `${want} for ${text}`); };
+  find.focus(); await ask("title shed", ["shed#1", "shed#2"]); same([aimed(), find.getAttribute("aria-activedescendant"), find.getAttribute("aria-expanded")], ["shed#1", "find-0", "true"], "the first");
+  same($$("#finds li:first-child mark").map(m => m.textContent), ["shed", "title", "shed"], "the marks");
+  const [at, below] = [find, $("#found")].map(box); same([below.top >= at.bottom, box($("#found")).bottom > box($("#sift")).bottom], [true, true], "the list is under the field and is not cut off");
+  key(find, "ArrowDown"); same(aimed(), "shed#2", "down"); key(find, "ArrowDown"); same(aimed(), "shed#1", "round"); key(find, "ArrowUp"); same(aimed(), "shed#2", "up");
+  await post("/given", { graph: { ...given.graph, nodes: given.graph.nodes.map(t => t.id === "shed#2" ? { ...t, title: "title shed again" } : t) } });
+  await until(() => $("#finds").textContent.includes("again"), "the refresh"); same(aimed(), "shed#2", "what was aimed at");
+  key(find, "Enter"); same([find.value, shown()], ["", null], "taken"); await until(() => part("task") === "shed#2", "the task");
+  await ask("shop", ["shop#1", "shop#2", "shop#3", "shop#4"]); key(find, "Escape"); await pause(60); same([shown(), part("task"), find.value], [null, "shed#2", "shop"], "Escape shuts the list alone");
+  key(find, "ArrowDown"); await until(() => shown()?.length === 4, "the list again"); $("#finds li:nth-child(3)").click(); await until(() => part("task") === "shop#3", "a click");
+  await ask("ыщз", []); same($("#foundsaid").textContent, "ничего не найдено", "nothing"); await ask("ырув", ["shed#1", "shed#2"]); same($("#foundsaid").textContent, "искали также: shed", "the other layout");
+  // One similar is not taken before it was shown.
+  type(find, "titel shed#1"); key(find, "Enter"); same([shown(), part("task")], [["shed#1"], "shop#3"], "seen first"); key(find, "Enter"); await until(() => part("task") === "shed#1", "then taken");
+  await ask("shop", ["shop#1", "shop#2", "shop#3", "shop#4"]); find.blur(); same(shown(), null, "left");
+};
 for (const how of ["off", "full"]) cases[`storage that is ${how} loses the memory alone`] = async () => {
   await open(`/?${how}`); await run(); await toGraph(); pick("shop#1"); $("#flat").click(); win.write(); await pause(60);
   same([part("task"), $("#net").textContent, $("#flat").textContent], ["shop#1", "", "Объёмный вид"], "the page");
@@ -408,7 +464,7 @@ RUNNER = r"""
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
 PARTS = {"controls": ('name => name.startsWith("kept: ") && !name.startsWith("kept: filter")', 27),
-         "filters": ('name => name.startsWith("kept: filter")', 14), "rules": ('name => !name.startsWith("kept: ")', 23)}
+         "search": ('name => name.startsWith("search: ")', 4), "filters": ('name => name.startsWith("kept: filter")', 14), "rules": ('name => !/^(kept|search): /.test(name)', 23)}
 
 
 def browse(only):
@@ -467,6 +523,9 @@ class MemoryTests(unittest.TestCase):
 
     def test_each_filter_is_as_it_was_after_a_reload_and_after_the_other_page(self):
         self.hold("filters")
+
+    def test_the_two_searches_at_work(self):
+        self.hold("search")
 
     def test_the_rules_the_memory_goes_by(self):
         self.hold("rules")
