@@ -30,6 +30,8 @@ case "$1 $2" in
     case "$*" in *statusCheckRollup*) cat "$STUB_ROLLUP" ;; *) cat "$STUB_VIEW" ;; esac
     exit "${STUB_VIEW_EXIT:-0}" ;;
   "api repos/"*) cat "$STUB_COMMITS"; exit "${STUB_COMMITS_EXIT:-0}" ;;
+  "run view") case " ${STUB_FAILED_JOBS-} " in *" $3 "*) echo true ;; *) echo false ;; esac
+    exit "${STUB_JOBS_EXIT:-0}" ;;
   "run list") cat "$STUB_RUNS"; exit "${STUB_RUNS_EXIT:-0}" ;;
   "pr merge"|"pr comment"|"run rerun")
     { echo --; printf '%s\\n' "$@"; } >> "$STUB_LOG"
