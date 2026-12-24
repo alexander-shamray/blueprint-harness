@@ -1304,13 +1304,16 @@ class BesideDispatchAndResuming(Repairing):
             return cli(["night", *flags], root=self.root, run_command=lambda argv: 0, clock=lambda: self.now,
                        tools=tools, sleep=sleep, kernel32=FakeKernel32())
 
-    def unfinished(self, status="running", reported=False):
+    def unfinished(self, status="running", reported=False, held=None, reason=None):
         state = dr.load_state(self.directory)
         state["groups"]["D1"] = {"status": status, "issues": [40], "branch": "fix/deps-x-40",
                                  "worktree": ".claude/worktrees/deps-40", "merge_oid": MERGED}
         state["deps"]["repairs"] = {CAUSE: {"issue": 40, "run": self.run_name, "group": "D1", "prs": [7],
                                             "branch": "fix/deps-x-40", "worktree": ".claude/worktrees/deps-40",
                                             "state": "running", "why": "", "notes": []}}
+        if held:
+            state["groups"]["D1"]["reason"] = reason
+            state["deps"]["repairs"][CAUSE]["held"] = held
         state["deps"].update(asked=[OID], rerun=[OTHER])
         dr.save_state(self.directory, state)
         if reported:
@@ -1327,6 +1330,21 @@ class BesideDispatchAndResuming(Repairing):
         self.assertEqual(["list"], tools.log)
         self.assertEqual([self.run_name], sorted(p.name for p in self.directory.parent.iterdir()))
         self.assertIn(f"{CAUSE}: repair failed (#40)", (self.directory / "report.md").read_text(encoding="utf-8"))
+
+    def test_a_held_entry_s_hand_back_a_resume_finds_is_the_question_and_no_failure(self):
+        for status, state in (("handed-back", "asked"), ("stopped", "failed")):
+            with self.subTest(status=status):
+                self.setUp()
+                self.unfinished(status, held="MassTransit", reason="does the new licence suit us?")
+                tools = RepairTools([])
+                tools.answers[(BOARD, "resume")] = [(0, f"back D1: {status}\n", "")]
+                self.assertEqual(0, self.night(tools)[0])
+                self.assertEqual(["resume", "tasks back", "issue_decisions.py", "usage"], tools.names())
+                self.assertEqual(state, dr.load_state(self.directory)["deps"]["repairs"][CAUSE]["state"])
+                if state == "asked":
+                    comment = next(argv[4] for argv in tools.calls if argv[0] == "issue_decisions.py")
+                    self.assertIn("the owner's: does the new licence suit us?",
+                                  Path(comment).read_text(encoding="utf-8"))
 
     def test_a_night_ended_between_a_yield_and_its_back_sends_it_back_ready(self):
         self.unfinished("yielded")
