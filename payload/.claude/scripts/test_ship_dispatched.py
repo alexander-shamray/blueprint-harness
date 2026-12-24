@@ -320,7 +320,7 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
     def test_an_open_red_main_hands_a_dispatched_run_back_on_the_helpers_own_line(self):
         step = flat(ship_step_6())
         gate = step[step.index("**An open main is red issue"):step.index("**A head no round reviewed is not merged.**")]
-        self.assertIn("its lines, joined by ; and with nothing before them, the reason", gate)
+        self.assertIn("under --dispatched a hand-back, its lines joined by ; the whole reason", gate)
 
     def test_a_gate_red_on_this_prs_own_added_lines_is_fixed_and_every_other_red_stops(self):
         # Two readings of one red `comment-gate` once stood in the argument, so each place that says it is held here.

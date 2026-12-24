@@ -36,7 +36,7 @@ checkout and removes the worktree, however the review ended.
 
 | | |
 |---|---|
-| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4 and 5, step 6's `network:` exits and `runner:` ones, under `--dispatched` `main-red-open.sh`'s 3, `held`'s 1 and 2, `pr-checks.sh`'s 5 and first 8, `gh-issue-batch.sh`'s 4 and any of its `tick`, any of a sibling's filing, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
+| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue or under `--dispatched`, `main-red-guard.sh`'s 4 and 5, step 6's `network:` exits and `runner:` ones, `held`'s 1 and 2, `pr-checks.sh`'s 5 and first 8, `gh-issue-batch.sh`'s 4 and any of its `tick`, any of a sibling's filing, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
 | This branch's PR was closed unmerged | Reopening a deliberate closure is not a recommended option |
 | A `branch-reviewer` round did not run — the agent missing, a reply that is not the JSON its profile declares, or one whose `read` is empty or whose `skipped` names anything but `locality` — where step 5's one retry does not cover it, or failed too | The round did not happen, so no verdict may be minted from it |
 | `main` is ahead of `origin/main` at step 0 | Local commits on `main` need a decision this chain has no way to take |
@@ -60,8 +60,8 @@ checkout and removes the worktree, however the review ended.
   `(approved: …)` clause settles both for the PR it names. An edit under
   `.claude/` is neither: the session makes it, and only a refusal of it hands
   back, as *a dispatched hand-back on a denied edit* below says. A yield,
-  `held`'s 2 and step 6's `network:` hour, `runner:` and a red `main` alone
-  hand back. Every other judgement is the recommended option, named in the
+  `held`'s 2 and step 6's `network:` hour, `runner:` and red `main` hand back.
+  Every other judgement is the recommended option, named in the
   result's `decisions`. The
   session writes the task list nowhere, even when it files or closes an issue:
   what it files goes only in the result's `filed`. It keeps its turn until the
@@ -799,14 +799,10 @@ target*)
      in its own commit, a sync's aside: push, and recheck the head as below.
      The same gate red on it stops.
    - **An open `main is red` issue is a red check**, read after the checks
-     wait: a pull request's checks never rerun when `main` turns red. Exit 3
-     names each one and is the CI-not-green stop, under `--dispatched` a
-     hand-back with its lines, joined by `; ` and with nothing before them, the
-     `reason`: the night goes on once they close (why: docs/commands/dispatch.md,
-     *A session a red main held*). It is neither where this run was started
-     for the one issue it names, as `/ship #<n>` or under `--dispatched` with
-     `<n>` its leading tag's only number: its revert or fix is what turns
-     `main` green. 2 stops.
+     wait. Exit 3 is the CI-not-green stop, or under `--dispatched` a
+     hand-back, its lines joined by `; ` the whole `reason`, unless this run
+     was started for the one issue it names, as `/ship #<n>` or under
+     `--dispatched` with `<n>` its leading tag's only number. 2 stops.
    - **A head no round reviewed is not merged.** If `headRefOid` is not one
      of the recorded reviewed heads, run `git pull --ff-only` (a refusal
      stops), re-enter step 5 for a recheck
