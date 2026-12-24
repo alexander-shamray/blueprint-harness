@@ -712,9 +712,8 @@ def minutes(directory, again=False):
         bounds = actions_minutes.limits(ROOT / ".harness" / "conduct.json")
         with ThreadPoolExecutor(SHARE) as pool:
             served = [target for target in targets if target.runner]
-            queues = pool.map(_queue, served)
-            read.update(actions_minutes.usage(_github, [target.repo for target in targets], bounds, now()))
-            read["runners"] = dict(zip((target.repo for target in served), queues))
+            read["runners"] = dict(zip((target.repo for target in served), pool.map(_queue, served)))
+        read.update(actions_minutes.usage(_github, [target.repo for target in targets], bounds, now()))
     except (private.PrivateError, actions_minutes.Unread) as error:
         read["why"] = str(error)
     waits = [each.get("wait") for each in read["runners"].values()]
