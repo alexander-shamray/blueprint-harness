@@ -298,7 +298,7 @@ const headed = () => { const ids = (n, repo) => Array.from({ length: n }, (_, i)
 const box = e => e.getBoundingClientRect();
 cases["the repositories' numbers stand under one another, and in cards where the window is narrow"] = async () => {
   const sides = () => $$("#runs .repo").map(repo => $$(".num", repo).map(n => [Math.round(box(n).left), Math.round(box(n).right)]));
-  for (const [width, row] of [[1500, true], [701, true], [700, false]]) {
+  for (const [width, row] of [[1500, true], [761, true], [701, true], [700, false]]) {
     frame.style.width = `${width}px`; await open("/", null, headed()); const [one, two] = sides(); same(one, two, `the columns at ${width}`); same(one.length, 3, "the numbers");
     const [name, number] = [$(".repo h2"), $(".repo .num")].map(box); same(number.top < name.bottom, row, `a row at ${width}`);
     same($("#list").scrollWidth <= $("#list").clientWidth, true, `the list's width at ${width}`); }
