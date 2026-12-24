@@ -627,7 +627,10 @@ this file adds below; `OWNER` in *Depends on* is how step 0 records it
 once, so the helper's ready test never has to judge a wait written in
 prose. The test reads `OWNER` in *Depends on* alone: the *Task* cell is
 often the issue's title, which may name the word, and reading it there held
-a ready row as a question nobody had asked (blueprint-harness#1098).
+a ready row as a question nobody had asked (blueprint-harness#1098). Words may
+follow `OWNER` after a `;`, and are kept for the reader and never judged. An
+issue labelled `agent-skip` waits on a human whatever its cell says, and an
+answer recorded on it frees nothing: the label says that no agent takes it.
 
 One question per message, each answerable in a line, so an answer is never
 spread across several decisions. Each is recorded the moment it is given,
@@ -851,11 +854,12 @@ the line.
 |---|---|---|
 | Step 1, the interview | Asks about each row | Skipped whole; `night started` is written |
 | `question` label, `OWNER` in *Depends on* | `waits on a human` | Runnable |
+| `agent-skip` label | `waits on a human` | The same |
 | A decision the issue reserves | Handed back | Recommended option taken, named in `decisions` and the PR body |
 | A resource only the owner has, an edit a deny or check refuses | Handed back | The same, after every part that needs neither |
 | `paused`, `tracking`, an `owed (not filed)` row | Not run | Not run |
 | An issue neither the owner nor an admitted workflow opened | Not run | Not run |
-| A date, an open issue or free text in *Depends on* | Not run | Not run: `OWNER` is dropped and the rest reads as it did |
+| A date to come, an open issue or a cell in no known form in *Depends on* | Not run | Not run: `OWNER` is dropped and the rest reads as it did |
 | A sync | First and alone | The same, and its prompt never carries the token |
 
 These are the owner's calls, each reversible:
@@ -985,7 +989,10 @@ lift` nor a `wake` frees its row, and `tasks lift` prints `held #<n>` with the
 entry's date where no `question` or `paused` label holds the row too; a later
 answer recorded without the mark frees it as any other does. Unmarked, such an
 answer released the row like a yes, and `OWNER` written back was lifted again
-at the next `wake` (blueprint-harness#1273). A row that waits only on a date
+at the next `wake` (blueprint-harness#1273). No answer, marked or not, frees a
+row whose issue or *Labels* cell carries `agent-skip`: a `wake` once took
+`OWNER` off a history rewrite the owner alone does (blueprint-harness#1355). A
+row that waits only on a date
 takes the date in *Depends on* instead of `OWNER`, and becomes ready by itself
 when it passes.
 
