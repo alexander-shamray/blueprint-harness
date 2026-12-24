@@ -1728,6 +1728,16 @@ class TheMachine(Workspace):
         self.assertEqual(([f"pool s1 {BACKEND}: 4 to 1"], 0),
                          cb.move_ceilings(self.run_dir, steps, entries, {"s1": 1}, {"s1": 3}))
 
+    def test_a_number_raised_to_less_than_the_night_runs_is_the_pools(self):
+        self.start(pairs=8)
+        self.planned(step("s1"))
+        self.wake()
+        self.dispatched("s1", BACKEND, 1, running=3)
+        self.heavy()
+        steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
+        self.assertEqual(([f"pool s1 {BACKEND}: 1 to 2"], 0),
+                         cb.move_ceilings(self.run_dir, steps, entries, {"s1": 2}, {"s1": 3}))
+
     def test_no_night_starts_on_the_seats_heavy_work_holds(self):
         self.start(pairs=2)
         self.planned(step("s1"), step("s2", ADMIN))

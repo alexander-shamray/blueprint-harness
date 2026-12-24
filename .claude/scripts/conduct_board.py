@@ -2279,7 +2279,7 @@ def move_ceilings(directory, steps, entries, moves, ran, over=None):
             live = _live(state)
             was, to = state.get("pairs"), max(moves[night.sid], 0 if over or heavy else live, 1)
             if moves[night.sid] > night.ceiling:
-                less = min(short, to - night.held)
+                less = max(0, min(short, to - night.held))
                 to, short = to - less, short - less
             elif not over:
                 short += max(0, live - max(moves[night.sid], ran.get(night.sid, 0)))
