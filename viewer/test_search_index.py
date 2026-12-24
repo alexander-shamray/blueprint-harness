@@ -280,6 +280,19 @@ class SearchTests(IndexCase):
             got = self.look("panel")
         self.assertEqual((True, False, []), tuple(got[k] for k in ("cut", "similar", "groups")))
 
+    def test_the_time_is_kept_where_no_entry_is_met(self):
+        self.given("the red panel")
+        clock, late = time.monotonic, []
+        # The time runs out in the walk over the words, in a statement, and on a day that holds nothing.
+        with mock.patch.object(si.time, "monotonic", lambda: clock() + 60 * len(late)):
+            with mock.patch.object(si, "similar", lambda *given: late.append(1) or given[-1]()):
+                self.assertEqual((True, []), tuple(self.look("pnael")[k] for k in ("cut", "groups")))
+            endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"
+            for spend in (lambda db, *_: late.append(1) or db.execute(endless).fetchone(), lambda *_: late.append(1)):
+                with mock.patch.object(si, "asked_of", spend), mock.patch.object(si, "terms_of", lambda _: [[si.Form("panel")]]):
+                    self.index.refresh(self.journal("b", said("another day", ago(days=2))))
+                    self.assertTrue(self.look("panel")["cut"])
+
     def test_what_is_shown_of_a_long_entry_holds_every_word(self):
         self.given("x " * 500 + "red\npanel" + " y" * 500 + " lantern " + "z " * 500)
         [text] = self.found("panel lantern")
