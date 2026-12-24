@@ -23,7 +23,7 @@ sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 from conduct_board import later as launched_after  # noqa: E402
 from dispatch_board import OpenIssues, Refusal, _blocker, _rows, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
-                          _created, _superseded, alive, project_slug)
+                          _created, _parts, _superseded, alive, project_slug)
 from harness_sync import private  # noqa: E402
 from viewer import task_graph  # noqa: E402
 
@@ -107,9 +107,7 @@ def awaited_paths(waits):
     holders, paths = (waits.get(key) if isinstance(waits, dict) else None for key in ("holders", "paths"))
     if not (isinstance(holders, list) and holders and isinstance(paths, list) and paths):
         return None
-    number = len(paths)
-    many = number % 10 not in (1, 2, 3, 4) or number % 100 in (11, 12, 13, 14)
-    return f"{', '.join(map(str, holders))}: {number} {'файлов' if many else 'файл' if number % 10 == 1 else 'файла'}"
+    return f"{', '.join(map(str, holders))}: {task_graph.plural(len(paths), 'файл', 'файла', 'файлов')}"
 
 
 # A conductor's steps
@@ -520,7 +518,18 @@ class Runs:
         log = alive and self.transcript(path, directory, gid, entry) is not None
         return task_graph.End(alive, self._ended(entry) in HANDED, entry.get("status") in ("returned", "closed"),
                               cut(str(entry.get("reason") or "")), task_graph.group_labels(entry, key),
-                              {"repo": path.name, "run": directory.name, "group": gid} if log else None)
+                              {"repo": path.name, "run": directory.name, "group": gid} if log else None,
+                              str(self._ended(entry) or ""), _parts(entry.get("decisions")).get(key))
+
+    def _holds(self, path, tasks):
+        """What the repository's newest night, while it is open, says keeps each ready row of the list from starting."""
+        base = path / "artifacts" / "dispatch"
+        states = ((base / run, read_json(base / run / "state.json")) for run in self._names(base))
+        # The conductor's answers and /deps have run directories of their own, which hold no group.
+        night, state = next(((night, state) for night, state in states if "kind" not in state), (None, {}))
+        if tasks is None or night is None or (night / "report.md").is_file():
+            return {}
+        return task_graph.holds(tasks, state, lambda number: read_text(night / "bodies" / f"{number}.txt"))
 
     def _survey(self):
         """{repository: what the open conductor run's last survey holds of it}, empty with no open run or no survey."""
@@ -551,7 +560,8 @@ class Runs:
                 fresh = False
             repos.append(task_graph.Repo(name, slug if isinstance(slug, str) and SLUG.fullmatch(slug) else None,
                                          tasks, read, fresh, frozenset(finished),
-                                         {key: self._end(path, key, *held[key]) for key in shown if key in held}))
+                                         {key: self._end(path, key, *held[key]) for key in shown if key in held},
+                                         self._holds(path, tasks)))
         return task_graph.build(repos, date.today())
 
     def _conductor(self, run):
