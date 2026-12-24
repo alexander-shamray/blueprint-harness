@@ -200,7 +200,8 @@ $SIGNED" || return 1
     ;;
   failure | cancelled | timed_out | startup_failure)
     # Of a run no push started, the runner's red alone is retried: a test that failed there wants its revert or its fix.
-    if [ "$own" != push ] && [ -z "$spent" ]; then
+    # Past the last try it is still judged while the label stands, which a failed test takes off.
+    if [ "$own" != push ] && { [ -z "$spent" ] || [ -n "$elsewhere" ]; }; then
       [ -z "$left" ] || { echo "#$issue: it was left to the owner"; return 0; }
       runners_red "$run" || return 1
       if [ -z "$red_jobs" ]; then
