@@ -1,7 +1,8 @@
-"""Turn a private target's CI onto the runner on this machine, or back onto GitHub's: `on|off|status|cache <repo>...`.
+"""Turn a private target's CI onto the runner on this machine, or back: `on|off|status|cache|overflow on|off <repo>...`.
 
 `on` sets `CI_RUNS_ON` once GitHub lists the runner online; `off` deletes it, then stops the runner once no job wants
-it. `cache`, and each `on`, fetches the pinned actions' archives. The token: `CI_RUNNER_TOKEN` alone, printed nowhere.
+it. `cache`, and each `on`, fetches the pinned actions' archives. `overflow` sets or deletes `CI_OVERFLOW_ON`, on only
+over included minutes known to be left. The token: `CI_RUNNER_TOKEN` alone, printed nowhere.
 """
 
 import argparse
@@ -15,12 +16,13 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 
-from harness_sync import private  # noqa: E402
+from harness_sync import actions_minutes, private  # noqa: E402
 
 COMPOSE = HERE / "compose.yml"
 PROJECT = "ci-runner"
@@ -31,6 +33,9 @@ TOKEN_ENV = "CI_RUNNER_TOKEN"
 VARIABLE = "CI_RUNS_ON"
 LABEL = "ci-runner"
 VALUE = json.dumps(["self-hosted", LABEL], separators=(",", ":"))
+# Where the jobs that need nothing the runner keeps go while it is set, spelled for `fromJSON` as VALUE is.
+OVERFLOW, OVERFLOW_VALUE = "CI_OVERFLOW_ON", json.dumps("ubuntu-latest")
+CONDUCT = HERE.parents[1] / ".harness" / "conduct.json"
 API = "https://api.github.com"
 ONLINE_WAIT = 300
 POLL = 5
@@ -136,18 +141,28 @@ class GitHub:
     def registration_token(self, repo: str) -> str:
         return self._expect("POST", f"/repos/{repo}/actions/runners/registration-token", (201,))[1]["token"]
 
-    def variable(self, repo: str) -> str | None:
-        status, data = self._expect("GET", f"/repos/{repo}/actions/variables/{VARIABLE}", (200, 404))
+    def variable(self, repo: str, name: str = VARIABLE) -> str | None:
+        status, data = self._expect("GET", f"/repos/{repo}/actions/variables/{name}", (200, 404))
         return data["value"] if status == 200 else None
 
-    def set_variable(self, repo: str) -> None:
-        if self.variable(repo) is None:
-            self._expect("POST", f"/repos/{repo}/actions/variables", (201,), {"name": VARIABLE, "value": VALUE})
+    def set_variable(self, repo: str, name: str = VARIABLE, value: str = VALUE) -> None:
+        if self.variable(repo, name) is None:
+            self._expect("POST", f"/repos/{repo}/actions/variables", (201,), {"name": name, "value": value})
         else:
-            self._expect("PATCH", f"/repos/{repo}/actions/variables/{VARIABLE}", (204,), {"value": VALUE})
+            self._expect("PATCH", f"/repos/{repo}/actions/variables/{name}", (204,), {"value": value})
 
-    def delete_variable(self, repo: str) -> None:
-        self._expect("DELETE", f"/repos/{repo}/actions/variables/{VARIABLE}", (204, 404))
+    def delete_variable(self, repo: str, name: str = VARIABLE) -> None:
+        self._expect("DELETE", f"/repos/{repo}/actions/variables/{name}", (204, 404))
+
+    def read(self, path: str) -> dict | None:
+        """What `actions_minutes` asks for: the answer, or its `Unread`."""
+        try:
+            status, data = self._call("GET", f"/{path}")
+        except Failed as failure:
+            raise actions_minutes.Unread(str(failure)) from None
+        if status != 200:
+            raise actions_minutes.refused(status, path)
+        return data
 
     def action_pins(self, repo: str) -> list[str]:
         """The `owner/repo@<commit>` of each action the default branch pins, a called workflow's repository left out."""
@@ -170,6 +185,26 @@ def repositories() -> tuple[str, ...]:
         return tuple(target.name for target in private.targets() if target.runner)
     except private.PrivateError as error:
         raise Refused(str(error)) from None
+
+
+def billed() -> tuple[str, ...]:
+    """Every private target: each one's jobs on GitHub's runners take from the same included minutes."""
+    try:
+        return tuple(target.repo for target in private.targets())
+    except private.PrivateError as error:
+        raise Refused(str(error)) from None
+
+
+def hold_to_minutes(github) -> None:
+    """Refuse an overflow unless GitHub says, now, that the included minutes last past the reserve."""
+    try:
+        bounds = actions_minutes.limits(CONDUCT)
+        left = actions_minutes.usage(github.read, billed(), bounds, datetime.now(timezone.utc))["left"]
+    except actions_minutes.Unread as unread:
+        raise Refused(f"what is left of the included minutes was not read: {unread}; no {OVERFLOW} was set") from None
+    why = actions_minutes.barred(left, bounds)
+    if why:
+        raise Refused(f"{why}; no {OVERFLOW} was set")
 
 
 def composed(names: tuple[str, ...]) -> str:
@@ -298,16 +333,29 @@ def turn_off(github, repo: str, name: str, run_docker, sleep, clock) -> None:
 def status(github, repo: str, name: str, run_docker) -> None:
     state = container_state(name, run_docker)
     runner = github.runner_status(repo, runner_name(name)) or "unregistered"
-    print(f"{repo}: {VARIABLE}={github.variable(repo) or '(unset)'} container={state} runner={runner}")
+    print(f"{repo}: {VARIABLE}={github.variable(repo) or '(unset)'} container={state} runner={runner} "
+          f"{OVERFLOW}={github.variable(repo, OVERFLOW) or '(unset)'}")
+
+
+def overflow(github, repo: str, on: bool) -> None:
+    if on:
+        github.set_variable(repo, OVERFLOW, OVERFLOW_VALUE)
+    else:
+        github.delete_variable(repo, OVERFLOW)
+    print(f"{repo}: overflow {f'on, {OVERFLOW}={OVERFLOW_VALUE}' if on else f'off, {OVERFLOW} unset'}")
 
 
 def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=docker, sleep=time.sleep,
          clock=time.monotonic) -> int:
     parser = argparse.ArgumentParser(prog="ci-runner.py", description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("on", "off", "status", "cache"))
+    parser.add_argument("command", choices=("on", "off", "status", "cache", "overflow"))
     parser.add_argument("repos", nargs="*", metavar="repo",
-                        help="`status` and `cache` take every runner where none is named")
+                        help="`status` and `cache` take every runner where none is named; `overflow` takes on or off "
+                             "first")
     args = parser.parse_args(argv)
+    turn = args.repos.pop(0) if args.command == "overflow" and args.repos else None
+    if args.command == "overflow" and turn not in ("on", "off"):
+        parser.error("overflow takes on or off, then the repositories")
     if not args.repos and args.command not in ("status", "cache"):
         parser.error(f"{args.command} needs the repository to turn")
     try:
@@ -321,6 +369,8 @@ def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=doc
             for repo, _ in targets:
                 if not github.is_private(repo):
                     raise Refused(f"{repo} is public: a job on this runner reaches the host through the Docker socket")
+        elif turn == "on":
+            hold_to_minutes(github)
     except Refused as refusal:
         print(f"ci-runner: refused: {refusal}", file=sys.stderr)
         return 2
@@ -336,6 +386,8 @@ def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=doc
                 turn_off(github, repo, name, run_docker, sleep, clock)
             elif args.command == "cache":
                 fill_archives(github, repo, name, run_docker)
+            elif args.command == "overflow":
+                overflow(github, repo, turn == "on")
             else:
                 status(github, repo, name, run_docker)
         except Failed as failure:
