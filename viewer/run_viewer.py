@@ -680,9 +680,11 @@ class Runs:
         tasks = {key: {"title": node["title"], "url": node["url"],
                        "why": "; ".join(filter(None, (node["why"], node["reason"])))}
                  for key, node in lists()[1].items() if node["part"]} if lists.cache_info().currsize else {}
+        # With nothing open no list was read, and nothing waits on a red `main`.
+        red = [each for repo in lists()[0].values() for each in repo["red"]] if lists.cache_info().currsize else []
         weekly_limit.record(self.root)
         return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True), "tasks": tasks,
-                "limits": weekly_limit.limits(self.root)}
+                "red": red, "limits": weekly_limit.limits(self.root)}
 
     def _held(self, path):
         """({issue key: (night's directory, group, record)} of the newest night that held each issue in a group, a sync
