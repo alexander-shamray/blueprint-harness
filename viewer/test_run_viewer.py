@@ -1160,6 +1160,12 @@ const note = () => { const [x, , z] = isle("shed"); seen.push([Math.round(cam.x 
 take(given[1]); look(1000, 600); note(); innerWidth = 1400; look(1400, 700); note();
 process.stdout.write(JSON.stringify(seen));
 """
+BACK_DRIVER = CANVAS + r"""
+take(given[0]); look(1580, 880); const fits = cam.dist;
+zoom(2); shift(cam, 900 * cam.dist / lens(), 0); take(given[1]); look(1580, 880);
+const back = [stands().seen === 1, Math.abs(cam.dist / fits - 2) < 0.01]; zoom(fits / cam.dist);
+process.stdout.write(JSON.stringify([...back, neared(), lens() / cam.dist > 1.5 * cam.first]));
+"""
 HOW_DRIVER = r"""
 process.stdout.write(JSON.stringify([$("how").textContent]));
 """
@@ -1644,6 +1650,10 @@ class GraphPageTests(ScriptCase):
     def test_a_view_brought_near_stays_over_its_island_in_a_window_of_another_size(self):
         few, many = (self.graph({"shed#1": [], **{f"shop#{n}": [] for n in range(1, last)}}) for last in (3, 90))
         self.assertEqual([[5, 3], [5, 3]], self.drive(NEAR_DRIVER, [few, many]))
+
+    def test_a_view_brought_back_from_afar_is_not_near_once_it_fills_the_window(self):
+        few, more = (self.graph({"shed#1": [], **{f"shop#{n}": [] for n in range(1, last)}}) for last in (30, 34))
+        self.assertEqual([True, True, False, False], self.drive(BACK_DRIVER, [few, more]))
 
     def test_what_a_drag_does_stays_in_sight_while_a_task_is_chosen(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
