@@ -22,6 +22,9 @@ STATES = {"ready": "ready", "owner": "owner", "paused": "paused", "tracking": "t
 # The classes the survey gives an issue with no row: any other was read from a row the list has lost since, so its
 # issue is closed.
 ROWLESS = ("ready", "owner", "paused", "tracking")
+# The parts of what is left: by the state of a task, and of one that waits by its class, any other class being "tasks".
+PARTS = {"ready": "ready", "owner": "owner", "error": "stopped"}
+WAITING = {"dated": "date", "answered": "answered"}
 RED = re.compile(r"main is red(: .*)?")
 # What the rule says of a cell in none of its forms: the page shows the cell itself.
 UNREAD = re.compile(r"depends on text .*")
@@ -168,6 +171,8 @@ class Repo:
     # {issue: Asked}, and the issues whose pull request the owner has approved, by their label on GitHub.
     asked: dict = field(default_factory=dict)
     approved: frozenset = frozenset()
+    # How many of its issues were opened and closed since midnight, None where that is not read yet.
+    today: dict | None = None
 
     def __post_init__(self):
         self.key = (self.slug or self.name).casefold()
@@ -363,6 +368,12 @@ def _state(section, title, end, kind, depends=""):
     return "work" if section == "In progress" else STATES[kind]
 
 
+def part(state, kind=""):
+    """Which part of what is left a task is, for the graph and the journal alike: by its state and, where it waits, by
+    the class it was judged. None for one in work, paused or tracked, which is not in what is left."""
+    return WAITING.get(kind, "tasks") if state == "waits" else PARTS.get(state)
+
+
 def _yours(repo, number, end, state, why):
     """(`why` with what the owner is waited on for, where it does not say it itself: the open question, else why the
     newest night left the task with them; whether that is how the night ended, which the card says on its own line)."""
@@ -385,7 +396,7 @@ def _node(repo, key, number, title, state, why, **more):
     end = repo.ends.get(key)
     why, told = _yours(repo, number, end, state, russian(why))
     return {"id": _id(repo, key), "repo": repo.name, "number": number, "title": title,
-            "state": state, "why": why, "reason": ended(end.reason) if end and state == "error" else "",
+            "state": state, "part": part(state), "why": why, "reason": ended(end.reason) if end and state == "error" else "",
             "last": last(end, state != "error" and not told) if end and state != "work" else "",
             "new": end is None and state not in ("work", "paused", "tracking"),
             "url": f"https://github.com/{repo.slug}/issues/{number}" if repo.slug and number else None,
@@ -423,7 +434,7 @@ def _sync_node(repo, repos):
     state, why, waits = _sync_state(repo, repos)
     late = plural(sync.behind, "коммит", "коммита", "коммитов") if sync.behind else ""
     behind = f"; репозиторий отстаёт на {late} в payload, считая от последнего git fetch" if late else ""
-    return _node(repo, key, sync.number, f"синхронизация harness {sync.commit}", state, why, waits=waits, sync=True,
+    return _node(repo, key, sync.number, f"синхронизация harness {sync.commit}", state, why, waits=waits, sync=True, part=None,
                  note=f"Приносит коммит harness {sync.commit}{behind}",
                  url=f"https://github.com/{repo.slug}/pull/{sync.number}",
                  log=repo.ends[key].log if key in repo.ends else None)
@@ -453,7 +464,7 @@ def _nodes(repo, repos, today):
             why = f"{russian(why)}; {answer}"
         if state == "ready" and (hold := repo.holds.get(row.key)):
             state, why, held = "waits" if hold.waits else state, hold.why, sorted(_id(repo, key) for key in hold.by)
-        yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held,
+        yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held, part=part(state, kind),
                     severity=next((each for each in SEVERITIES if each in words), None),
                     group=row.group if row.group not in ("", "—", "-") else None)
     for issue in repo.outside:
@@ -475,7 +486,8 @@ def levels(start, following):
 
 
 def build(repos, today):
-    """{"repos", "nodes"}: a node's `level` is its height, one under the lowest task it waits on, and `ahead` and
+    """{"repos", "nodes"}: a repository's `counts` are of its tasks by state and its `parts` the ids of those left by
+    part, and an open sync is no task, so it is in neither and in `syncs`. A node's `level` is its height, one under the lowest task it waits on, and `ahead` and
     `behind` are the steps to each task it waits on and to each that waits on it. `held`, the tasks of the groups that
     hold it, is in none of these: that ends with the group, and is no dependency."""
     by_key = {repo.key: repo for repo in repos}
@@ -498,7 +510,12 @@ def build(repos, today):
     shown = []
     for repo in repos:
         own = [node for node in nodes if node["repo"] == repo.name]
+        tasks, parts = [node for node in own if not node.get("sync")], {}
+        for node in tasks:
+            if node["part"]:
+                parts.setdefault(node["part"], []).append(node["id"])
         shown.append({"name": repo.name, "error": None if repo.tasks else "список задач не читается",
                       "read": repo.survey.get("read"), "new": sum(node["new"] for node in own),
-                      "counts": Counter(node["state"] for node in own), "bumps": repo.bumps, "unread": repo.unread})
+                      "counts": Counter(node["state"] for node in tasks), "parts": parts, "syncs": len(own) - len(tasks),
+                      "today": repo.today, "bumps": repo.bumps, "unread": repo.unread})
     return {"repos": shown, "nodes": nodes}
