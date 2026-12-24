@@ -446,8 +446,9 @@ py -3.12 viewer/run_viewer.py
 Then open `http://127.0.0.1:5310`. It only reads the run directories, the task
 lists, the conductor's own state, the sessions' transcripts, the open
 pull requests, that label, the issues changed today and the usage reading, and
-writes one file, `artifacts/viewer/usage-history.json`, which keeps the week's
-reading at most once an hour, for two weeks, for the pace above. An answer goes
+writes under `artifacts/viewer/` alone: `usage-history.json`, which keeps the
+week's reading at most once an hour, for two weeks, for the pace above, and
+`search.db`, the index of the search over every journal, below. An answer goes
 through Telegram or the terminal, and so does a stop. A log can hold a secret a
 command printed, so the server listens on this machine alone, refuses a request
 made under another host name, and sends no header that lets another site read
@@ -455,7 +456,8 @@ it.
 
 ### What a search finds
 
-The journal's search and the graph's go by the same rules, which these are.
+The journal's search, the graph's and the one over every journal go by the same
+rules, which these are.
 
 1. **Words.** What is typed is split at spaces, and each word is looked for by
    itself, anywhere in the text and in any order; all of them have to be there.
@@ -493,6 +495,39 @@ those that hold the most of the words whole. The arrows move in that list, Enter
 or a click takes a task and Escape shuts it. A search starts 150 ms after the
 last key, gives way to the page every 10 ms of work and is ended by a newer key;
 over 5000 entries it answers within 100 ms.
+
+### A search over every journal
+
+*Поиск* in the header opens the third view: one field over the journals of
+every task and run, with filters by repository, run, kind of entry and time,
+the last 7 days at first. It goes by the rules above, over the entries as they
+were written and not as Markdown shows them. What was found stands by its task,
+the newest first, five entries of one task and 200 in all at most, each with its
+time and the text about the words. A click opens that journal at that entry,
+marked, with the journal's own search and kind put back to all.
+
+The server finds them by an index, `artifacts/viewer/search.db`, in SQLite's
+FTS5 with its trigram tokenizer (`viewer/search_index.py`). FTS5 only narrows
+the entries, and each is then judged by the rules on its own text, which the
+index keeps packed. A similar word is looked for among the words the index has
+met and not by its trigrams, since a swap in a word of five letters leaves it
+none of them. A search is given two seconds, and one that needs more says that
+it was cut short.
+
+- **What it holds** is what the page can open, by the function that opens a
+  journal: the sessions of the runs' groups, the conductor's and their
+  subagents', and no other session of the machine.
+- **It is filled** by a process the viewer starts, at the lowest priority, which
+  ends with it. Every 30 seconds it reads what was added to each file, the
+  newest file first, and never what it has read before. With something to read
+  it reads the machine once a minute, and waits while that is overloaded by the
+  limits of `heavy_work.py`.
+- **What leaves it**: a deleted journal is not found from that moment, and its
+  words go with the days they were written on; a journal not written for 30 days
+  and a day older than that go at the next pass. It is held under 1 GB by
+  letting its oldest day go, and the page then says from when on it holds the
+  entries. A file that does not read as an index is made again.
+- **How fresh it is** the page says: until when, or how much is left to read.
 
 ## Counting lines
 
@@ -604,7 +639,7 @@ py -3.12 -m unittest discover -s setup -t setup
 ```
 
 The viewer's `test_page_memory.py` runs the page in a headless Chrome or Edge,
-four at once and in about half a minute, and is skipped where a machine outside
+five at once and in about half a minute, and is skipped where a machine outside
 CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
 names.

@@ -59,7 +59,7 @@ main { display: flex; flex-direction: column; min-height: 0; }
 button, input, select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px 8px; }
 :focus-visible { outline: 2px solid var(--run); outline-offset: 1px; }
-.task { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 6px 10px; cursor: pointer; }
+.task, .hit { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 6px 10px; cursor: pointer; }
 .task[aria-current="true"] { background: var(--pick); border-color: var(--run); }
 .task:disabled { cursor: default; }
 .top { display: flex; gap: 8px; } .top b { flex: 1; overflow-wrap: anywhere; font-weight: 600; }
@@ -81,7 +81,11 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 .say :is(th, td) { border: 1px solid var(--line); padding: 3px 8px; text-align: left; overflow-wrap: normal; }
 .say :is(code, pre) { background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
 .say code { padding: 0 4px; font: 12px ui-monospace, Consolas, monospace; } .say pre { padding: 6px 8px; }
+.entry.at { outline: 2px solid var(--run); outline-offset: -1px; }
 [hidden] { display: none !important; }
+#lookup { grid-column: 1 / -1; min-height: 0; display: flex; flex-direction: column; } #hits { flex: 1; overflow: auto; padding: 0 16px 16px; }
+#where { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); } #where select { max-width: 100%; }
+#look { flex: 1; min-width: 200px; } #hits .hit > span:last-child { overflow-wrap: anywhere; }
 #graph { grid-column: 1 / -1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
 #sift { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 12px;
   border-bottom: 1px solid var(--line); min-width: 0; max-height: 40vh; overflow: auto; }
@@ -107,11 +111,12 @@ mark { background: var(--hit); color: inherit; }
 #card li button { padding: 0; border: 0; background: none; color: var(--run); text-align: left; vertical-align: top; cursor: pointer; }
 @media (max-width: 760px) { body { grid: auto auto 40vh minmax(0, 1fr) / minmax(0, 1fr); } #resources { max-height: 25vh; }
   nav { border-bottom: 1px solid var(--line); } #split { display: none; }
+  #lookup { grid-row: 3 / -1; }
   #graph { grid-row: 3 / -1; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); } #card { width: auto; max-height: 30vh; border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
 <body>
-<header><div id="red" role="alert" hidden></div><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><span id="sum"></span>
+<header><div id="red" role="alert" hidden></div><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><button id="seeker" type="button">Поиск</button><span id="sum"></span>
   <span id="net" class="bad" role="status"></span><span id="lost" class="wait" role="status"></span></header>
 <details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"></div></details>
 <nav id="list" aria-label="Запуски и задачи">
@@ -132,6 +137,19 @@ mark { background: var(--hit); color: inherit; }
   </div>
   <div id="log" tabindex="0" aria-label="Журнал"><p class="dim">Выберите задачу слева.</p></div>
 </main>
+<section id="lookup" aria-label="Поиск по всем журналам" hidden>
+  <div id="where">
+    <input id="look" type="search" maxlength="300" placeholder="Поиск во всех журналах" aria-label="Поиск во всех журналах">
+    <select id="lookrepo" aria-label="Репозиторий"></select><select id="lookrun" aria-label="Запуск"></select>
+    <select id="lookkind" aria-label="Что искать">
+      <option value="">всё</option><option value="say prompt pr">сообщения</option>
+      <option value="tool">команды</option><option value="error">ошибки</option></select>
+    <select id="lookdays" aria-label="За какое время">
+      <option value="1">за сутки</option><option value="7">за 7 дней</option><option value="30">за 30 дней</option></select>
+    <small id="looksaid" role="status"></small><small id="fresh"></small>
+  </div>
+  <div id="hits"></div>
+</section>
 <section id="graph" aria-label="Граф задач" hidden>
   <div id="sift">
     <span id="states" role="group" aria-label="Состояния"></span><span id="islands" role="group" aria-label="Репозитории"></span>
@@ -188,7 +206,8 @@ const FINISHED = ["done", "verified"];
 // them means takes the next `v`, and a record of another is dropped.
 const NEW = { v: 1, page: "log", side: 0, resources: true, legend: true, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
   chain: "", task: "", bumped: "", find: "", cam: null, run: "", agent: "", session: "", read: null, kind: "", search: "",
-  follow: true, all: false, archive: false, unfolded: [], list: 0 };
+  follow: true, all: false, archive: false, unfolded: [], list: 0, look: "", lookrepo: "", lookrun: "", lookkind: "", lookdays: "7" };
+const LOOKS = ["look", "lookrepo", "lookrun", "lookkind", "lookdays"];
 function recall() {
   const found = { ...NEW }, kind = value => Array.isArray(value) ? "array" : typeof value;
   // Storage may be off, and it may hold anything.
@@ -205,10 +224,11 @@ const mem = recall();
 let saving = 0;
 function write() {
   clearTimeout(saving); saving = 0;
-  const now = { v: NEW.v, page: showing() ? "graph" : "log", side: mem.side, resources: $("resources").open, legend: $("legend").open, flat: level, off: [...off], gone: [...gone],
+  const now = { v: NEW.v, page: place(), side: mem.side, resources: $("resources").open, legend: $("legend").open, flat: level, off: [...off], gone: [...gone],
     only, synced, chain: chain ?? "", task: picked ?? "", bumped: bumped ?? "", find: $("find").value, cam: snap(),
     run: chosen?.key ?? "", agent: $("agent").value || "", session, read: readAt ?? spot(), kind: $("kind").value, search: $("search").value,
-    follow: $("follow").checked, all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-50), list: listAt ?? $("list").scrollTop };
+    follow: $("follow").checked, all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-50), list: listAt ?? $("list").scrollTop,
+    ...Object.fromEntries(LOOKS.map(name => [name, $(name).value || mem[name]])) };
   try { localStorage.setItem("viewer", JSON.stringify(now)); for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
 }
 const save = () => { clearTimeout(saving); saving = setTimeout(write, 300); };
@@ -220,9 +240,10 @@ addEventListener("pagehide", () => { if (saving) write(); });
 
 // The page, the task and the run stand in the address. What it names wins over the record, an empty name being none, and
 // what it leaves out is as it was.
-const address = () => `#${showing() ? "graph" : "log"}&task=${encodeURIComponent(picked ?? "")}&run=${encodeURIComponent(chosen?.key ?? "")}`;
+const PAGES = ["log", "graph", "search"], place = () => showing() ? "graph" : $("lookup").hidden ? "log" : "search";
+const address = () => `#${place()}&task=${encodeURIComponent(picked ?? "")}&run=${encodeURIComponent(chosen?.key ?? "")}`;
 const named = () => { const [page, ...rest] = location.hash.slice(1).split("&"), names = new URLSearchParams(rest.join("&"));
-  return { page: ["graph", "log"].includes(page) ? page : null, task: names.get("task"), run: names.get("run") }; };
+  return { page: PAGES.includes(page) ? page : null, task: names.get("task"), run: names.get("run") }; };
 // One click may change two of the three and is one step of the history. What the page changed by itself is none.
 let going = "";
 function go(how) {
@@ -235,7 +256,7 @@ const losses = {};
 const lose = (what, text = "") => { losses[what] = text; $("lost").textContent = Object.values(losses).filter(Boolean).join(" · "); };
 
 const unfolded = new Set(mem.unfolded);
-let listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "", missed = 0;
+let met = 0, listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "", missed = 0;
 // Where the list and the log are to stand once they are there and shown; whether the whole log has come; the kept agent
 // the server has not yet answered for; and whether the run is to be found in the list, and older runs were asked for to.
 let listAt = mem.list, readAt = null, full = false, guest = "", sought = false, widened = false;
@@ -811,7 +832,7 @@ function pieces(node, all = { text: "", at: [] }) {
 const drawnRows = new WeakMap();
 let spoken = lexicon();
 function entryRow(e) {
-  const row = el("div", "entry"); row.dataset.kind = e.kind;
+  const row = el("div", "entry"); row.dataset.kind = e.kind; row.dataset.nth = e.nth;
   // The search finds the text as it was written and as it is shown.
   let text = `${e.tool || ""} ${e.title} ${e.text}`;
   const shown = (cls, written) => { const box = markdown(el("div", cls), written.split("\n")); text += `\n${pieces(box).text}`; return box; };
@@ -879,13 +900,13 @@ async function log() {
     const got = await ask(`/api/log?${query}`);
     if (mine !== turn) return;
     // Nothing of a log that starts over is being read yet, but for one the page was opened again on.
-    if (got.reset) { $("log").replaceChildren(); anew(); pull = ""; if (session !== got.session) readAt = null; $("follow").checked = !readAt; }
+    if (got.reset) { met = 0; $("log").replaceChildren(); anew(); pull = ""; if (session !== got.session) readAt = null; $("follow").checked = !readAt; }
     if (guest && guest !== got.agent) lose("run", GUEST);
     guest = ""; full = !got.more;
     [cursor, session] = [got.next, got.session];
     agents(got.agents, got.agent);
     // A session records its pull request again at every push.
-    const rows = got.entries.filter(e => e.kind !== "pr" || pull !== (pull = e.title)).map(entryRow);
+    const rows = got.entries.map(e => ({ ...e, nth: met++ })).filter(e => e.kind !== "pr" || pull !== (pull = e.title)).map(entryRow);
     const tall = $("log").scrollHeight, top = $("log").scrollTop;
     $("log").prepend(...rows.toReversed());
     if (rows.length || got.reset) sift(rows);
@@ -912,15 +933,20 @@ function spot() {
   const at = rows.findIndex(row => !row.hidden && top(row) + row.offsetHeight > box.scrollTop);
   return at < 0 ? { n: -1, by: 0 } : { n: rows.length - 1 - at, by: box.scrollTop - top(rows[at]) };
 }
-// What is hidden has no scroll, so a page the reader comes back to is put where it was.
+// What is hidden has no scroll, so a page the reader comes back to is put where it was. An entry a search led to is known
+// by its number among all the session's own, and is marked and opened.
 function settleLog() {
-  if (showing() || !full) return;
-  const box = $("log"), row = readAt && [...box.querySelectorAll(".entry")].at(-1 - readAt.n);
-  if ($("follow").checked) box.scrollTop = 0;
+  if (place() !== "log" || !full) return;
+  const box = $("log"), rows = [...box.querySelectorAll(".entry")], row = readAt && rows.at(-1 - readAt.n);
+  const led = readAt?.nth != null && rows.find(each => each.dataset.nth === String(readAt.nth));
+  if (led) {
+    const fold = led.querySelector("details"); if (fold) fold.open = true;
+    led.className = "entry at"; box.scrollTop = led.offsetTop - box.offsetTop - 40;
+  } else if ($("follow").checked) box.scrollTop = 0;
   else if (row && readAt.n >= 0) box.scrollTop = row.offsetTop - box.offsetTop + readAt.by;
   readAt = null;
 }
-function settleList() { if (listAt == null || showing() || !drawn) return; $("list").scrollTop = listAt; listAt = null; }
+function settleList() { if (listAt == null || place() !== "log" || !drawn) return; $("list").scrollTop = listAt; listAt = null; }
 
 // The log goes with its task: one the list no longer holds, or holds under a closed fold, is not what is being looked at.
 const buttons = () => [...document.querySelectorAll(".task")].filter(b => b.dataset.key === chosen?.key);
@@ -960,7 +986,7 @@ $("kind").onchange = () => hunt.soon(0);
 $("all").onchange = () => { drawn = ""; };
 // Scrolling down to read stops the jumps to the newest entry; coming back to the top starts them again. The margin is
 // less than an entry's height, so one that comes in above the reader does not start them.
-$("log").onscroll = () => { if (!showing()) $("follow").checked = $("log").scrollTop < 10; };
+$("log").onscroll = () => { if (place() === "log") $("follow").checked = $("log").scrollTop < 10; };
 $("follow").onchange = () => { if ($("follow").checked) $("log").scrollTop = 0; };
 
 // What is kept is the width the list came out at, since the window bounds it.
@@ -1485,7 +1511,7 @@ function card() {
   const ways = el("p");
   if (t.url) ways.append(leads(t.sync ? "Pull request на GitHub" : "Задача на GitHub", t.url), " ");
   // A finished night is in the archive, and past the newest few only on demand; the log goes with its line there.
-  if (t.log) ways.append(link("Журнал", () => { const { repo, run, group, past } = t.log; if (past) $("archive").open = $("all").checked = true; turnTo(false); seek(`${repo}/${run}/${group}`); }), " ");
+  if (t.log) ways.append(link("Журнал", () => { const { repo, run, group, past } = t.log; if (past) $("archive").open = $("all").checked = true; turnTo("log"); seek(`${repo}/${run}/${group}`); }), " ");
   ways.append(link(chain === t.id ? "Показать все задачи" : "Только её цепочка", () => { chain = chain === t.id ? null : t.id; sieve(); card(); }));
   rows.push(ways, ...list("Ждёт", t.waits), ...list("Её держит группа задач", holders(t)));
   const levels = Object.values(t.behind), direct = Object.keys(t.behind).filter(id => t.behind[id] === 1);
@@ -1629,15 +1655,92 @@ async function graph() {
   clearTimeout(asking); asking = setTimeout(graph, 5000);
 }
 
-function turnTo(on) {
-  if (on && !showing()) { listAt ??= $("list").scrollTop; readAt ??= spot(); }
-  $("graph").hidden = !on;
-  for (const part of [$("list"), split, document.querySelector("main")]) part.hidden = on;
-  $("view").textContent = on ? "Журналы запусков" : "Граф задач";
+function turnTo(to) {
+  if (to !== "log" && place() === "log") { listAt ??= $("list").scrollTop; readAt ??= spot(); }
+  $("graph").hidden = to !== "graph"; $("lookup").hidden = to !== "search";
+  for (const part of [$("list"), split, document.querySelector("main")]) part.hidden = to !== "log";
+  $("view").textContent = to === "graph" ? "Журналы запусков" : "Граф задач"; $("seeker").textContent = to === "search" ? "Журналы запусков" : "Поиск";
   go("pushState");
-  if (on) { card(); redraw(); graph(); } else { settleList(); settleLog(); }
+  if (to === "graph") { card(); redraw(); graph(); } else if (to === "search") { lookUp(); $("look").focus?.(); } else { settleList(); settleLog(); }
 }
-$("view").onclick = () => turnTo(!showing());
+$("view").onclick = () => turnTo(showing() ? "log" : "graph");
+$("seeker").onclick = () => turnTo(place() === "search" ? "log" : "search");
+
+// The search over every journal. The server finds, by the rules the searches here go by, and gives of each entry the piece
+// that holds every word; the page says and marks by them what was found.
+let looked = 0, lookLater = 0;
+const lookSoon = (wait = REST) => { looked++; clearTimeout(lookLater); lookLater = setTimeout(lookUp, wait); };
+const repoName = name => name === "conduct" ? "оркестратор" : name;
+const runName = run => { const [, year, month, date, hour, minute] = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/.exec(run) || []; return year ? `${date}.${month} ${hour}:${minute}` : run; };
+// What was chosen stays in its list though the index has no such run any more.
+function choices(runs) {
+  const [repo, run] = [$("lookrepo").value || mem.lookrepo, $("lookrun").value || mem.lookrun], key = r => `${r.repo}/${r.run}`;
+  mem.lookrepo = mem.lookrun = "";
+  const repos = new Set([...runs.map(r => r.repo), ...repo ? [repo] : []]), ofRepo = runs.filter(r => !repo || r.repo === repo).map(key);
+  if (run && !ofRepo.includes(run)) ofRepo.push(run);
+  const fill = (box, first, names, said, value) => { const text = names.join("\n"); if (box.dataset.names !== text || !box.options.length) { box.dataset.names = text;
+    box.replaceChildren(new Option(first, ""), ...names.map(name => new Option(said(name), name))); } box.value = value; };
+  fill($("lookrepo"), "все репозитории", [...repos].sort(), repoName, repo);
+  fill($("lookrun"), "все запуски", ofRepo, name => { const [of, run] = name.split("/"); return `${repoName(of)} ${runName(run)}`; }, run);
+}
+const bulk = n => n < 1e6 ? "меньше 1 МБ" : n < 1e9 ? `${Math.round(n / 1e6)} МБ` : `${number(n / 1e9)} ГБ`;
+function freshness(state, since) {
+  if (!state) return "индекс ещё не создан";
+  const at = state.until && new Date(state.until), now = new Date();
+  const done = state.left ? `проиндексировано не всё, осталось ${bulk(state.left)}`
+    : at ? `проиндексировано до ${at.toDateString() === now.toDateString() ? at.toLocaleTimeString("ru", { timeStyle: "short" }) : day(at)}` : "индекс создаётся";
+  // An hour's slack, since the index lets its oldest go at a pass and not at each question.
+  return state.floor > since + 36e5 ? `${done} · записи раньше ${day(state.floor)} в него не вошли` : done;
+}
+async function lookUp() {
+  clearTimeout(lookLater);
+  const mine = ++looked, q = $("look").value, since = Date.now() - $("lookdays").value * 864e5;
+  if (place() !== "search") return;
+  try {
+    const chosenRun = $("lookrun").value || mem.lookrun, [ofRun, run = ""] = chosenRun.split("/");
+    const got = await ask(`/api/search?${new URLSearchParams({ q, repo: ofRun || $("lookrepo").value || mem.lookrepo, run, kind: $("lookkind").value, since: Math.round(since) })}`);
+    if (mine !== looked) return;
+    choices(got.runs); $("fresh").textContent = freshness(got.state, since); showHits(got, q);
+  } catch (e) { if (mine === looked) $("fresh").textContent = e.told ? e.message : "Сервер не отвечает"; }
+  if (mine === looked) lookLater = setTimeout(stay, 5000);
+}
+// What was found stands still under the reader, and only how far the index has come is asked again.
+async function stay() {
+  const mine = looked;
+  if (place() !== "search") return;
+  try { const { state, runs } = await ask("/api/search"); if (mine !== looked) return; choices(runs); $("fresh").textContent = freshness(state, Date.now() - $("lookdays").value * 864e5); }
+  catch (e) { if (mine === looked) $("fresh").textContent = e.told ? e.message : "Сервер не отвечает"; }
+  if (mine === looked) lookLater = setTimeout(stay, 5000);
+}
+const ENTRY = { say: ["dim", ""], prompt: ["dim", "Задание"], pr: ["ok", ""], tool: ["run", "Команда"], error: ["bad", "✗ Ошибка"], result: ["dim", "Вывод"] };
+function showHits({ groups, cut, full }, text) {
+  const quest = searchFor(text), known = lexicon(), hits = groups.flatMap(g => g.hits);
+  for (const _ of quest.over(hits.map(h => findable(h.text, known))));
+  $("looksaid").textContent = !quest.terms.length ? "" : [!hits.length && !cut && "ничего не найдено", quest.said(),
+    full && `показаны ${hits.length} новейших`, cut && "поиск прерван по времени, сузьте его"].filter(Boolean).join(" · ");
+  $("hits").replaceChildren(...groups.map(g => {
+    const box = el("section"), h = el("h2", "", g.group ? `${g.repo} · ${g.title} ` : `${g.title} `);
+    h.append(el("small", "", [runName(g.run), g.group].filter(Boolean).join(" · "))); box.append(h);
+    for (const hit of g.hits) {
+      const b = el("button", "hit"), [cls, word] = ENTRY[hit.kind] || ENTRY.say, said = el("span"); let from = 0;
+      for (const [start, end] of quest.marks(hit.text)) { said.append(hit.text.slice(from, start), el("mark", "", hit.text.slice(start, end))); from = end; }
+      said.append(hit.text.slice(from));
+      b.append(el("span", "dim", `${day(hit.at)} `), ...hit.agent ? [el("span", "dim", `агент: ${hit.about} `)] : [], ...word ? [el("span", cls, `${word} `)] : [], said);
+      b.onclick = () => openHit(g, hit); box.append(b);
+    }
+    if (g.more) box.append(el("p", "dim", "в этом журнале есть ещё"));
+    return box;
+  }));
+}
+// A filter of the log would hide the entry it is opened at, or those about it.
+function openHit({ repo, run, group }, { agent, session, nth }) {
+  $("kind").value = $("search").value = "";
+  turnTo("log"); seek(group ? `${repo}/${run}/${group}` : `conduct/${run}`, { agent, session, read: { n: -1, by: 0, nth } });
+}
+$("look").oninput = () => lookSoon();
+$("look").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) lookSoon(0); };
+$("lookrepo").onchange = () => { $("lookrun").value = ""; lookSoon(0); };
+for (const name of ["lookrun", "lookkind", "lookdays"]) $(name).onchange = () => lookSoon(0);
 $("home").onclick = () => { cam = camAt = null; redraw(); };
 $("centre").onclick = centre;
 // The flat view is the same layout seen straight on, with nothing nearer or farther, so it does not turn.
@@ -1691,7 +1794,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { in
 // Back, forward, or an address typed over this one.
 addEventListener("popstate", () => {
   const { page, task, run } = named(); go("replaceState");
-  if (page && (page === "graph") !== showing()) turnTo(page === "graph");
+  if (page && page !== place()) turnTo(page);
   if (task != null && task !== (picked ?? "")) {
     pick(task || null);
     // Whether one the page does not hold is gone is for a new reading to say.
@@ -1703,13 +1806,15 @@ addEventListener("popstate", () => {
   const { page, task, run } = named(), log = run ?? mem.run; go("replaceState");
   if (task != null) picked = task || null;
   linked = !!task; if (picked) bumped = null;
-  for (const name of ["find", "search", "kind"]) $(name).value = mem[name];
+  for (const name of ["find", "search", "kind", "look", "lookkind", "lookdays"]) $(name).value = mem[name];
+  // What the boxes hold from now on is theirs; the two whose choices the server gives take theirs with its first answer.
+  mem.look = mem.lookkind = "";
   // A choice the page no longer offers leaves the box with none.
-  if ($("kind").selectedIndex < 0) $("kind").value = "";
+  for (const [name, first] of [["kind", ""], ["lookkind", ""], ["lookdays", NEW.lookdays]]) if ($(name).selectedIndex < 0) $(name).value = first;
   for (const name of ["all", "follow"]) $(name).checked = mem[name];
   $("archive").open = mem.archive;
   if (log) seek(log, log === mem.run ? mem : {});
-  turnTo((page ?? mem.page) === "graph");
+  turnTo(page ?? (PAGES.includes(mem.page) ? mem.page : "log"));
 }
 runs();
 </script>
