@@ -2534,7 +2534,13 @@ the title of an open issue the owner or an admitted workflow opened, and at
 most fifty a day; while it is off, each filing is the owner's to allow at
 `approve-issue`'s own prompt. It lifts no prompt for a script, a merge, a label
 or a comment, adds no permission to `.claude/settings.json` and touches nothing
-in the managed deny core. Residual: what it files in a day is text the session
+in the managed deny core. The issues of open security alerts are outside the
+setting and its count: the conductor's `survey` has each repository's own
+`security_alerts.py place` file, reopen and comment on them with no prompt, as
+that repository's night does. What bounds those is the helper: one issue a
+cause, in words of its own, and of an alert only its address, severity, place
+and a rule or package with a name's shape (`docs/commands/dispatch.md`,
+*Security alerts*). Residual: what it files in a day is text the session
 wrote, which nobody read before it was public, and the issue is the owner's by
 its author, so a night may work on it as on any other of theirs.
 
