@@ -67,8 +67,10 @@ reason and its limits.
   reports it conflicting or refuses its rebase landing, when the target's
   merge-time guard asks for it (`main-red-guard.sh`'s exit 5), when `main` took
   the number of an entry this branch adds to a shared document
-  (`docs/commands/dispatch.md`, *Shared documents*), or once the
-  revert or fix for a check that belongs to `main` has landed (*CI*), and
+  (`docs/commands/dispatch.md`, *Shared documents*), once the
+  revert or fix for a check that belongs to `main` has landed (*CI*), or when
+  its group is launched again after the runner failed its head past the
+  reruns (`docs/commands/dispatch.md`, *A session the runner ended*), and
   only a branch this session owns. A sync pull request has one case more: one
   whose checks failed while its head is behind `main` takes one rebase a
   run (`docs/commands/ship.md`, *A sync pull request is reviewed once, for
@@ -233,7 +235,7 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   again` comment on the issue names a run no push started. Three tries an
   issue are all there are, so a red that stays is not hidden: the rerun and
   the close are then the owner's, as they are for a run no push started and
-  for a green no try made. A session reruns nothing on a
+  for a green no try made. A session reruns no run of `main` on a
   night, since a second caller would spend the same tries faster and a grant
   to rerun is one to hide a red with. The issue is answered meanwhile as
   above, its fix launched without waiting for a try. A green try is recorded
