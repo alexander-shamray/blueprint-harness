@@ -1017,6 +1017,22 @@ was lost. What the helper cannot judge is whether the quoted cause is the real
 one: a defect whose log names no changed file, and which the session takes for
 an outage, is rerun twice, stays red, and goes to a night then.
 
+**A cancelled job is read by its steps** (#1382, #1424). It has no log of a
+failure, so both commands ask GitHub's record of the run's steps, by the rule
+`/ship` reruns by and with the steps the target's config names. `read` then says
+which of two helps: `rerun: <job> cancelled at …`, whose words are what the file
+quotes, or `needs main: <commit> … changed <workflow>`, where `main` has since
+changed a workflow file the run came from. A rerun runs the old one, so `rerun`
+refuses there, and an answer to go on has the night launch the group red, whose
+session takes `main` in (`docs/commands/dispatch.md`, *An answered stop goes on
+red*). A job that ended at a step of its own is a night's, as with a log.
+
+**`loops <repo>#<n>: answered <n> times, still <why>`** is a group that night
+holds because it was answered and nothing changed: its row is unmarked, `wake`
+says the line once for each count, the survey reads the issue `blocked`, and
+the viewer shows it as the conductor's. Another answer of the same words is
+what made the loop, so the session reads why and does what it names.
+
 Each rerun is a comment on the repository's flaky tests tracker, with the run
 and the quoted line, and a line of `report.md`; a repository with no open
 tracker of its owner's has the report's alone. The wait is an ordinary

@@ -494,6 +494,21 @@ class TheSurvey(Workspace):
             self.put(self.parent / BACKEND / ".claude" / "scripts" / "dispatch_run.py", "def greens(a):\n    pass\n")
             self.assertEqual([f"{BACKEND}#1 ready Title"], self.survey("--repos", BACKEND))
 
+    def test_a_group_its_night_holds_as_going_round_is_no_work_for_a_night(self):
+        self.start()
+        self.issue(BACKEND, 1)
+        self.tasks(BACKEND, task_row(1))
+        why = "loops: answered 2 times, still PR #9 is red"
+        with mock.patch.object(dr, "greens", lambda _path, found, _resumed, stuck: ({}, []), create=True), \
+                mock.patch.object(dr, "loop_holds", lambda _path, found, _on, _read: {found[0].id: why}, create=True):
+            self.assertEqual([f"{BACKEND}#1 ready Title"], self.survey("--repos", BACKEND), "that night holds none")
+            self.put(self.parent / BACKEND / ".claude" / "scripts" / "dispatch_run.py",
+                     "def greens(a):\n    pass\ndef loop_holds(a):\n    pass\n")
+            self.assertEqual([f"{BACKEND}#1 blocked Title"], self.survey("--repos", BACKEND))
+            self.assertEqual(why, cb.load(self.run_dir, "survey.json")[BACKEND]["issues"][0]["why"])
+            # With no night to say it, the survey's own read is what the session hears it from.
+            self.assertIn(f"loops {BACKEND}#1: {why.removeprefix(cb.LOOPS)}", self.wake())
+
     def test_a_ready_row_is_held_by_its_group(self):
         self.start()
         for number in (1, 2, 3, 4):
@@ -3331,6 +3346,22 @@ class TheQuestions(Workspace):
         # The night ends: its list is the survey's to read again.
         self.ended("s1")
         self.assertEqual([], said(self.main("status", "--run", self.run_name)[1].splitlines()))
+
+    def test_a_group_that_goes_round_is_told_once_and_again_only_past_another_answer(self):
+        self.planned(step("s1"))
+        self.wake()
+        night = ThePool.dispatched(self, "s1", BACKEND, 4, running=1)
+        state = json.loads(night.read_text(encoding="utf-8"))
+        self.tasks(BACKEND, task_row(1422))
+
+        def said(kept):
+            self.put(night, json.dumps({**state, "loops": kept}))
+            return [line for line in self.wake() if line.startswith(("loops ", "unasked "))]
+        for times, told in (("once", 1), ("once", 0), ("2 times", 1), ("2 times", 0)):
+            with self.subTest(times=times, told=told):
+                self.assertEqual([f"loops {BACKEND}#1422: answered {times}, still PR #9 is red"] * told,
+                                 said({"1422": f"loops: answered {times}, still PR #9 is red"}))
+        self.assertEqual([], said("text"))
 
     def test_an_approved_pull_request_a_running_night_leaves_standing_is_said_with_why(self):
         # On 2026-12-24 an approved, green pull request stood for an hour beside a night that launched other work.
