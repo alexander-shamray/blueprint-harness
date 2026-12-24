@@ -1,6 +1,6 @@
 """The task list as /dispatch reads and writes it, and the one command line of /dispatch's helpers.
 
-`board`, `tasks move|done|back|place` and a day session's run-less `tasks start|state|done|back <issue>` are here;
+`board`, `tasks move|done|back|place|split` and a day session's run-less `tasks start|state|done|back <issue>` are here;
 the run's commands are dispatch_run.py's, reached from here so one grant covers them all. Exit 2: nothing written.
 """
 
@@ -1193,6 +1193,49 @@ def place(text, wave, group, issue, task=None, labels=None, depends=None, model=
     return result
 
 
+def fresh_groups(tasks, letter, count, taken):
+    """`count` group ids of `letter` that no row of the list carries and none of `taken`, a run's own groups, is."""
+    used = {int(gid[1:]) for gid in {r.group for r in _rows(tasks)} | set(taken)
+            if gid and gid[0] == letter and gid[1:].isdecimal()}
+    first = max(used, default=0) + 1
+    return [f"{letter}{first + i}" for i in range(count)]
+
+
+def split_rows(text, number, parts, taken):
+    """(the list with issue `number`'s row split, a line saying how): a row in a group of its own for each of `parts`,
+    (issue, title, labels), in the row's wave, on its model and with its conflicts, and the row itself behind them,
+    waiting for them all. A part that has a row already, from a split cut short, keeps it. Every group that named the
+    row for more than a file, in the list or among `taken`, a run's groups, is named by each part, whose own group and
+    number that group's cell does not know."""
+    tasks, key = parse_tasks(text), f"#{number}"
+    row = next((r for r in tasks.remaining if r.key == key), None)
+    if row is None:
+        raise Refusal(f"{key} is not in Remaining")
+    gids = fresh_groups(tasks, row.group[0], len(parts), taken)
+    placed = {r.key: r.group for r in _rows(tasks) if r not in unplaced(tasks)}
+    others = [(r.group, r) for r in tasks.remaining if r is not row]
+    others += [(gid, _row("Remaining", line)) for gid, entry in taken.items() if isinstance(entry, dict)
+               and entry.get("status") not in ("done", "returned", "closed") for line in entry.get("rows") or []]
+    firm = sorted({gid for gid, other in others if gid != row.group
+                   and _firm(other.cells[CONFLICTS]) & {row.group, number}} - _firm(row.cells[CONFLICTS]))
+    apart = "; ".join(([] if row.cells[CONFLICTS].casefold() == "none" else [row.cells[CONFLICTS]])
+                      + ([f"conflicts with {', '.join(firm)}"] if firm else [])) or "none"
+    lines = _lines(text)
+    _remove(lines, "Remaining", {key})
+    result, said = "\n".join(lines), []
+    for (issue, title, labels), gid in zip(parts, gids):
+        if f"#{issue}" not in placed:
+            result = place(result, row.wave, gid, issue, title.strip(), labels, "none", row.cells[MODEL],
+                           apart)
+        said.append(f"#{issue} as {placed.get(f'#{issue}', gid)}")
+    cells = list(row.cells)
+    cells[TASK] += "; split into parts, so once they are closed check that nothing is left, and close it"
+    cells[DEPENDS] = ", ".join(f"#{issue}" for issue, *_ in parts)
+    lines = _lines(result)
+    _place(lines, _line(cells, _cr(lines)))
+    return _checked("\n".join(lines), text), f"split {key} into {', '.join(said)}; {key} waits for them"
+
+
 def unheld(before, after):
     """Refuse a Remaining or Tracking row of `after` in a group an In progress row holds, unless it carried that
     group in `before`: a re-cut never reuses a held letter and number, which the night reads as one claim.
@@ -1374,7 +1417,7 @@ CALLER_CELLS = ("wave", "group", "task", "depends", "model", "conflicts", "why",
 # Set in a /dispatch executor's environment: the dispatcher is the list's one writer while it runs.
 DISPATCHED = "HARNESS_DISPATCHED"
 # The `tasks` actions that take --run, every one refused under DISPATCHED.
-RUN_ACTIONS = ("move", "done", "back", "place", "rewrite", "lift")
+RUN_ACTIONS = ("move", "done", "back", "place", "rewrite", "lift", "split")
 
 
 def issues_from(data):
@@ -2081,7 +2124,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
           yielded=None, mode="economy"):
     """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
     ready, free and labelled `low`, may share a group, a `Low findings batch` never among them, then, from `resumed` (group id to its line and its worktree), a
-    `resumed` or `approved` line for each such group that is ready and a `resume held` or `approval held` line for each
+    `resumed`, `approved` or `green` line for each such group that is ready and a `resume held` or like line for each
     that is not: one a restored question still holds is the interview's, as any row waiting on a human is. `narrow`
     is `_held`'s and `running` `dispatch_run.running_holds`', so a group holds here what `wake` holds it to by `mode`."""
     tasks = parse_tasks(text)
@@ -2098,7 +2141,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
         holders = [(c, gid, issues) for gid, (c, issues) in (running or {}).items()]
         holders += [(c, c.ident or r.key, set(c.issues)) for c, r in held]
         by = next((who for c, who, issues in holders if MODES[mode](claim, group.id, own, c, who, issues)), None)
-        # The line opens on which of the three it is, `resumed`, `approved` or `yielded`.
+        # The line opens on which of the four it is, `resumed`, `approved`, `green` or `yielded`.
         lifting = resumed[group.id][0].split()[0] if group.id in resumed else None
         readiness = (f"released: {lifted}" if lifted else lifting if ok and lifting
                      else "ready" if ok else f"not ready: {why}")
@@ -2109,7 +2152,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
             lows.setdefault((group.wave, group.model), []).append(group.id)
         if group.id in resumed:
             line, worktree = resumed[group.id]
-            held_by = {"approved": "approval", "yielded": "yield"}.get(lifting, "resume")
+            held_by = {"approved": "approval", "green": "green", "yielded": "yield"}.get(lifting, "resume")
             ready_resumed.append(line if ok else f"{held_by} held {worktree}: {group.id} is not ready: {why}")
     batches = [f"low batch: {', '.join(ids)} are each one ready low in wave {wave} on {model}"
                for (wave, model), ids in lows.items() if len(ids) > 1]
@@ -2158,17 +2201,25 @@ def _placement(directory, issue):
     return cells
 
 
-def _tasks_command(args, today, open_from, bodies_from, owned_from):
+def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import (GITHUB_WAIT, RESUME_RECORD, YIELDED, _close, _field, _note_held, _note_placed, _record_move,
                               _texts, answered, berserk, left_open, load_state, part_lines, parts_spent,
-                              record_handback, rest_held, reused, run_dir, still_blocked)
+                              record_handback, record_stop, rest_held, reused, run_dir, split_issue, split_placed,
+                              still_blocked)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
     after, undo, returned = [], [], []
+    # Filed before the list is read for its write, since a filing takes as long as GitHub does.
+    parts = (split_issue(args.root, args.run, _issue(args.issue), args.tasks, today, bodies_from, open_from, owned_from,
+                         branch_from) if args.action == "split" else [])
 
     def update(text):
+        if args.action == "split":
+            result, said = split_rows(text, _issue(args.issue), parts, state.get("groups", {}))
+            after.extend((lambda: split_placed(directory, _issue(args.issue)), lambda: print(said)))
+            return result
         if args.action == "rewrite":
             copy = directory / READ_COPY
             try:
@@ -2288,6 +2339,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from):
         step()
     for entry in returned:
         # Made here, by the list's one writer and after the executor exited, never from what the executor wrote alone.
+        record_stop(directory, args.group, text)
         line = record_handback(args.root, args.run, args.group, entry, text)
         if line:
             print(line)
@@ -2717,6 +2769,8 @@ def _parser():
             s.add_argument("--from", dest="source", required=True)
         elif action == "place":
             s.add_argument("spec", nargs="+")
+        elif action == "split":
+            s.add_argument("issue")
         elif action != "lift":
             s.add_argument("group")
         if action in ("place", "back"):
@@ -2782,7 +2836,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             found, holds = resumes_from(groups(tasks))
             approved, unapproved = dispatch_run.approvals(root, args.run, groups(tasks), listed, found)
             gone_on, stranded = dispatch_run.yields(root, groups(tasks), branch_from)
-            found, holds = {**gone_on, **found, **approved}, holds + unapproved + stranded
+            green, red = dispatch_run.greens(root, groups(tasks), {**found, **approved}, bodies.__getitem__)
+            found, holds = {**gone_on, **found, **approved, **green}, holds + unapproved + stranded + red
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             narrow = dispatch_run.narrowed(root, directory, tasks, branch_from) if directory is not None else None
             running = (dispatch_run.running_holds(root, directory, tasks, bodies, branch_from)
@@ -2825,7 +2880,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
                               "handbacks.json")
             if not args.tasks:
                 raise Refusal(f"tasks {args.action} --run takes --tasks")
-            _tasks_command(args, today, open_from, bodies_from, owned_from)
+            _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         else:
             return dispatch_run.command(args, today, bodies_from, open_from, branch_from, weekly_source, owned_from,
                                         red_from)

@@ -1,7 +1,7 @@
 """The owner's answers to /dispatch's interview, written into an issue and acted on.
 
 `record` appends a dated answer under `## Owner decisions`, `--holds` one that frees no row, `unblock` drops `question`
-or `paused`, `close` comments and closes as not planned, `comment` only comments. Exit 2: refused; 3: `gh` failed; 4:
+or `paused`, `close` comments and closes as not planned, or as completed under `--done`, `comment` only comments. Exit 2: refused; 3: `gh` failed; 4:
 `tasks sync` left a row. The untrusted body is read by heading outside a fence; a retried `close` comments twice."""
 
 import argparse
@@ -318,6 +318,8 @@ def main(argv=None):
         clo.add_argument("number")
         clo.add_argument("--comment-file", required=True)
         clo.add_argument("--run", required=True)
+        if name == "close":
+            clo.add_argument("--done", action="store_true", help="its work landed, so it closes as completed")
     try:
         args = parser.parse_args(argv)
     except SystemExit as stop:
@@ -351,7 +353,8 @@ def main(argv=None):
                 raise GhFailure(f"comment step failed, the issue is still open: {failure}")
             if args.command == "close":
                 try:
-                    gh("issue", "close", number, "--repo", repo, "--reason", "not planned")
+                    gh("issue", "close", number, "--repo", repo, "--reason",
+                       "completed" if args.done else "not planned")
                 except GhFailure as failure:
                     raise GhFailure(f"close step failed after the comment was posted; a retry posts a second: {failure}")
                 _synced(number)

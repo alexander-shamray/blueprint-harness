@@ -2224,7 +2224,9 @@ origin has no such branch, so push it normally; 7 origin carries commits this
 checkout never held, or would take the force at a second URL or a redirected
 one; 12 origin could not be asked where the branch is, or
 fetched from. A push origin refuses, a lease that no longer holds among them,
-exits with git's own status, as the rebase helper's does.
+exits with git's own status, as the rebase helper's does. One the network
+dropped does too, after a line opening `network:` (`docs/commands/ship.md`,
+*Step 6: the network*).
 
 **One more helper deletes rather than pushes.** `git branch -d`, `-D` and
 `--delete` are no longer denied, since the rescue hook saves the tip first
@@ -2508,8 +2510,14 @@ every target, not the payload.
 The `request` route has no helper for the checkout's own repository, since no
 command but a conductor's (`docs/commands/dispatch.md`, *The conducted token*)
 files under it there, through the two entry points of its own named below; it
-stays reachable by calling `gh-issue-create.sh` directly, and another command
-that comes to need it gets its own entry point of the same shape. In another
+stays reachable by calling `gh-issue-create.sh` directly, as a conductor's
+`/dispatch` night does for the parts of a long issue, from code, through
+`issue_filing.py` and `dispatch_board.py tasks split`
+(`docs/commands/dispatch.md`, *A long issue split*): the dispatcher's grant on
+that helper lets it file up to four parts of an issue the owner opened, under
+that issue's own kind, severity and area, and it chooses their text, but for a
+recorded owner's decision, which is refused. Another command that comes to need
+it gets its own entry point of the same shape. In another
 repository `gh-issue-harness.sh` and `gh-issue-sibling.sh`, which /ship holds,
 file an `enhancement` as a request. Residual: a prefix
 grant on a helper lets its holder choose that helper's own arguments, which here

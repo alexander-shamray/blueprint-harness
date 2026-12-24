@@ -28,14 +28,16 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, EVERYWHERE, ISSUE_REF, MODEL, MODELS,
-                            MODES,
+                            FOREIGN_REF, MODES,
                             NOT_OWNERS, OWNER, PR_BODY, ROW_GROUP, SENT_BACK, YIELD_DUE, GitHubDown, Group, HOLDING_LABELS, LABELS,
                             OpenIssues, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child, _every_text,
-                            _failed, _held, _kept, _number, _own_issues, _read, _row, _without_owner, _write, git,
+                            CONFLICTS, _failed, _held, _kept, _line, _number, _one_line, _own_issues, _own_slug, _read, _row,
+                            _without_owner, _write, clashes, extract_paths, fresh_groups, git, runnable, unshared,
                             git_bash, group_claim, groups, held_back, helper, lift, main_checkout, model_problem,
                             mode_of, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, _read_github,
                             ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
-                            task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_paths)
+                            task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_body,
+                            issue_paths)
 import hang_watch
 from issue_decisions import PART_LIMIT, entries, holds
 from sync_pr import SYNC_HEAD
@@ -135,6 +137,14 @@ WAITS_FOR = re.compile(rf"waits for ({_HOLDER}(?:, {_HOLDER})*): (\S.*)")
 # How /ship opens the `reason` of a hand-back it made because GitHub's reads went unanswered for its whole wait: nobody
 # is asked anything, so the group goes on as one that yielded does, waiting on the network and not on a group.
 NETWORK = "network:"
+# How it opens the `reason` of a stop that its checks wait alone made, and how it names in `decisions` the head its last
+# round reviewed: with both, a later launch lands the pull request once every check on that head has passed
+# (docs/commands/dispatch.md, *A stop for a check alone*).
+CHECKS = "checks:"
+REVIEWED = re.compile(r"reviewed ([0-9a-f]{40})")
+# What no session lands so, at any depth: the harness, CI, what a session loads, and a guard or ruleset by name.
+GUARDED = re.compile(r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
+                     r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset", re.IGNORECASE)
 # One such path and how many: the next session's prompt carries them, so nothing in them may read as words, as a clause
 # only the dispatcher writes would.
 WAITED_PATH = re.compile(r"[\w.@+\[\]-][\w./@+\[\]-]{0,199}")
@@ -285,6 +295,8 @@ def _record_move(directory, gid, moved):
             if _yield_of(old):
                 sent = {key: _yield_of(old).get(key) for key in (*SENT_FROM, *YIELD_KEYS)}
                 moved = {**moved, **{key: old[key] for key in (*SPENT_KEYS, "filed", "rebases") if key in old}}
+            elif _stopped_of(old):
+                sent = {key: _stopped_of(old).get(key) for key in (*SENT_FROM, "launched", "checks_stop")}
             if isinstance(sent, dict):
                 moved = {**moved, "sent_back": sent}
         state.setdefault("groups", {})[gid] = moved
@@ -797,11 +809,17 @@ def _prompt_for(directory, gid, entry, run, flag=False, left=""):
         return sync_prompt(_field(entry, gid, "pr", _number), run)
     task = _task_text(directory, gid)
     # The clause settles the hand-backs a task's text may not, as --berserk lifts one, so only this line writes it.
-    if APPROVED_CLAUSE in task.casefold():
-        raise Refusal(f"the description carries {APPROVED_CLAUSE}, which only the dispatcher writes")
+    for clause in (APPROVED_CLAUSE, GREEN_CLAUSE):
+        if clause in task.casefold():
+            raise Refusal(f"the description carries {clause}, which only the dispatcher writes")
     if _number(entry.get("approved")):
         left = (f" {APPROVED_CLAUSE} the owner approved the merge of PR #{entry['approved']}, open from this branch, "
-                f"with {MERGE_OK} on its issue; review it as it stands and carry on to the merge){left}")
+                f"with {MERGE_OK} on its issue; review it as it stands and carry on to the merge{A_PART}){left}")
+    green = entry.get("green")
+    if isinstance(green, dict) and _number(green.get("pr")) and _oid(green.get("head")):
+        left = (f" {GREEN_CLAUSE} the review of PR #{green['pr']}, open from this branch, ended clean at {green['head']}, "
+                "a red or unread check alone stopped it, and every check on that head has passed since; record that head "
+                f"as reviewed, run no round on it and carry on from step 6's gates to the merge{A_PART}){left}")
     script = entry.get("resumed")
     if isinstance(script, str) and HANDOFF_SCRIPT.fullmatch(script):
         if entry.get("resumed_outside") is True:
@@ -1090,6 +1108,14 @@ def running_claims(root, directory, tasks, bodies, branch_source):
     return running, claims, narrow, wide
 
 
+def _going_on(root, run, candidates, listed, body_source, branch_source):
+    """Each of `candidates` whose work is on a branch already, by id: resumed, approved, green or yielded."""
+    found = resumes(root, candidates)[0]
+    found.update(approvals(root, run, candidates, listed, found)[0])
+    found.update(greens(root, candidates, found, body_source)[0])
+    return {**yields(root, candidates, branch_source)[0], **found}
+
+
 def next_part(root, run, group, paths, text, today, body_source, open_source, branch_source, owned_source,
               merged_source):
     """Whether an executor that merged a part of its issue goes on to the next, on `paths`: the `yield:` line naming
@@ -1112,9 +1138,7 @@ def next_part(root, run, group, paths, text, today, body_source, open_source, br
     candidates = groups(tasks)
     listed = OpenIssues.of(open_source())
     flag, kept = berserk(state)
-    resumed = resumes(main, candidates)[0]
-    resumed.update(approvals(main, run, candidates, listed, resumed)[0])
-    resumed = {**yields(main, candidates, branch_source)[0], **resumed}
+    resumed = _going_on(main, run, candidates, listed, body_source, branch_source)
     kept_claims = yielded_claims(resumed)
     mode = mode_of(state)
     ready_map = ready_groups(candidates, owned_source(), listed, today, flag, kept, restored(resumed), resumed, mode)
@@ -1165,6 +1189,222 @@ def _rests(state, candidates):
               for key in _parts(entry.get("decisions")) if key in (entry.get("keys") or [])}
     counts = {g.id: [passed.get(str(n)) for n in _own_issues(g) & landed] for g in candidates}
     return {gid: max(n if _number(n) else 0 for n in found) for gid, found in counts.items() if found}
+
+
+# In `speed` a long issue is split into parts, an issue of its own each, which run side by side
+# (docs/commands/dispatch.md, *A long issue split*). Long is this many paths named in this many words: a fifth of the
+# 322 issues this repository's nights had read by 2026-12-24.
+LONG_PATHS = 4
+LONG_WORDS = 400
+# The most parts of one issue: each costs a session, a review and a CI run of its own.
+SPLIT_PARTS = 4
+SPLIT_KEYS = {"title", "body", "paths"}
+# The fixed last line `gh-issue-create.sh` asks of each route a part is filed under.
+SPLIT_TRAILERS = {"hand": "Filed by hand rather than by a sweep: no second auditor verified it at filing.",
+                  "request": "Filed by hand as a requested change, not a finding: nothing was verified at filing."}
+SPLIT_SHORT = "its split was cut short, and it waits to be run again"
+WHOLE_LANDED = "every part of it landed, and it waits to be closed"
+
+
+def _split_records(root):
+    """{issue: the record of its split} over the runs of this checkout, the latest run's where two hold one: a
+    null there says nothing was filed, whatever an earlier run left."""
+    found = {}
+    for state in _run_states(root):
+        for number, split in (state["splits"].items() if isinstance(state.get("splits"), dict) else ()):
+            if number.isdecimal() and split is None:
+                found.pop(int(number), None)
+            elif number.isdecimal() and isinstance(split, dict) and _numbers_list(split.get("parts")):
+                found[int(number)] = split
+    return found
+
+
+def _splits(records):
+    """{issue: its parts' numbers} for each split of `records` whose parts have their rows."""
+    return {number: split["parts"] for number, split in records.items() if split.get("placed") is True}
+
+
+def whole_landed(root, candidates, ready_map, open_set, splits):
+    """{group id: (issue, its parts)} for each ready group of one split issue whose every part a run merged and closed:
+    nothing is left of it but its close. A part closed any other way leaves the group to an executor, which looks."""
+    def finished(entry, n):
+        # `done` too ends a merge that left its issue open, whose rest somebody may have closed undone.
+        texts = [" ".join(d.split()) for d in entry.get("decisions") or () if isinstance(d, str)]
+        return not any(text.startswith((f"#{n} part landed:", f"#{n} left open:")) for text in texts)
+    merged = {n for entry in _run_entries(root) if entry.get("status") == "done" for n in _entry_issues(entry)
+              if finished(entry, n)}
+    found = {}
+    for group in candidates:
+        number = group.rows[0].number
+        if len(group.rows) == 1 and number in splits and ready_map[group.id][0] and all(
+                n in merged and n not in open_set for n in splits[number]):
+            found[group.id] = number, splits[number]
+    return found
+
+
+def long_lines(chosen, bodies, open_set, splits):
+    """A line for each group of `chosen` that is one long issue, for the dispatcher to split or to launch whole: never a
+    `Low findings batch`, an issue split before or a part of one."""
+    known = {*splits, *(n for parts in splits.values() for n in parts), *open_set.batches}
+    out = []
+    for group in chosen:
+        row = group.rows[0]
+        if len(group.rows) > 1 or row.number in known:
+            continue
+        text = bodies.get(row.number, "")
+        paths, words = len(unshared(issue_paths(row.cells[TASK], text))), len(text.split())
+        if paths >= LONG_PATHS and words >= LONG_WORDS:
+            out.append(f"long {group.id}: #{row.number} names {paths} paths in {words} words")
+    return out
+
+
+def _split_parts(directory, number, before):
+    """The parts `<run>/split-<number>.json` gives: a file, as an issue's text never reaches a shell. A split an earlier
+    run cut short, `before`, is read from that run where this one has written none; the run read from comes second."""
+    path = Path(directory) / f"split-{number}.json"
+    if before and RUN_NAME.fullmatch(str(before.get("run"))) and not path.is_file():
+        path = path.parent.parent / before["run"] / path.name
+    try:
+        parts = json.loads(_read(path))
+    except (OSError, ValueError) as error:
+        raise Refusal(f"could not read {path}: {error}") from None
+    if not (isinstance(parts, list) and 2 <= len(parts) <= SPLIT_PARTS):
+        raise Refusal(f"{path} is not a list of 2 to {SPLIT_PARTS} parts")
+    for part in parts:
+        if not (isinstance(part, dict) and set(part) == SPLIT_KEYS and _path_text(part["title"])
+                and _path_text(part["body"]) and _texts(part["paths"]) and part["paths"]):
+            raise Refusal(f"a part of {path} is not an object of {', '.join(sorted(SPLIT_KEYS))}, `paths` a list")
+        _one_line(part["title"], "a part's title")
+        # Bash drops a NUL on the way to GitHub, so what is filed would not be the text judged here.
+        if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", part["title"] + part["body"]):
+            raise Refusal(f"a part of {path} holds a control character")
+        # One token each: a space, a line break or a backtick in one would write text of its own into the issue.
+        unread = [p for p in part["paths"] if not WAITED_PATH.fullmatch(p) or not extract_paths(f"`{p}`")]
+        if unread:
+            raise Refusal(f"{one_line(', '.join(map(repr, unread)))} in {path} is no path the board reads")
+    return parts, path.parent.name
+
+
+def _split_text(number, part, at, count, trailer):
+    # Nothing of its own in backticks: in a text about a migration each such word reads as a table both parts change.
+    paths = "\n".join(f"- `{path}`" for path in part["paths"])
+    return (f"{part['title'].strip()}\n\nPart {at} of {count} of #{number}, split so that its parts run side by side. "
+            f"What #{number} says, its owner's decisions included, holds here. Another part is another pull request's "
+            f"work. This one's pull request closes this issue and names #{number} with Refs, never a closing word: "
+            f"#{number} closes once every part has landed.\n\n{part['body'].strip()}\n\n## Paths\n\n{paths}\n\n"
+            f"{trailer}\n")
+
+
+def _split_labels(labels):
+    """(kind, severity, area, route) a part of an issue with these labels is filed under."""
+    kind = next((name for name in ("security", "bug", "test-gap") if name in labels), "enhancement")
+    severity = next((name for name in ("critical", "high", "medium", "low") if name in labels), "medium")
+    area = next((name for name in ("harness", "code", "documentation") if name in labels), "code")
+    if "test" in labels and area != "documentation":
+        area += ",test"
+    return kind, severity, area, "request" if kind == "enhancement" else "hand"
+
+
+def _apart(number, row, body, parts, texts, gids):
+    """Refuse parts the issue's text does not keep apart: a path it does not name, one it names that no part holds, or
+    two parts sure to clash, which `wake` would launch one after the other."""
+    named = issue_paths(row.cells[TASK], body)
+    wanted = [{_normalise(path) for path in part["paths"]} for part in parts]
+
+    def within(path, q):
+        return f"/{q}/" in f"/{path}/"
+    strange = sorted(path for paths in wanted for path in paths if not any(within(path, q) for q in named))
+    if strange:
+        raise Refusal(f"#{number}'s text does not name {', '.join(strange)}, so it does not allow that part")
+    missed = sorted(q for q in unshared(named) if not any(within(path, q) for paths in wanted for path in paths))
+    if missed:
+        raise Refusal(f"#{number} names {', '.join(missed)}, which no part holds")
+    claims = []
+    for at, (part, text, gid) in enumerate(zip(parts, texts, gids), 1):
+        cells = ("1", gid, str(at), "a part", "none", "none", row.cells[MODEL], row.cells[CONFLICTS])
+        claims.append((group_claim(Group(gid, 1, (_row("Remaining", _line(cells, "")),), row.cells[MODEL]), {at: text}),
+                       gid, {at}))
+    for at, one in enumerate(claims):
+        for other, two in enumerate(claims[at + 1:], at + 1):
+            if clashes(*one, *two):
+                both = ", ".join(sorted(one[0].names & two[0].names))
+                raise Refusal(f"parts {at + 1} and {other + 1} of #{number} are sure to clash"
+                              + (f": both name {both}" if both else ""))
+
+
+def _note_split(directory, number, split):
+    """Record how far the split of `number` got, or with None that it filed nothing."""
+    with state_lock(directory):
+        state = load_state(directory)
+        splits = dict(state["splits"]) if isinstance(state.get("splits"), dict) else {}
+        state["splits"] = {**splits, str(number): split}
+        save_state(directory, state)
+
+
+def split_placed(directory, number):
+    """Record that the parts of `number` have their rows, which is what ends its split."""
+    _note_split(directory, number, {**load_state(directory)["splits"][str(number)], "placed": True})
+
+
+def split_issue(root, run, number, tasks_path, today, body_source, open_source, owned_source, branch_source):
+    """File each part of issue `number` as an issue of its own and return (issue, title, labels) for each, for
+    `split_rows`. What is filed is kept in state.json as it is filed, so a split cut short goes on where it stopped."""
+    import issue_filing
+    directory = run_dir(root, run)
+    state = load_state(directory)
+    records = _split_records(root)
+    before = records.get(number)
+    # One cut short is finished in either mode, since its issue launches nothing until it is.
+    if mode_of(state) != "speed" and before is None:
+        raise Refusal(f"{run} runs in economy, which keeps an issue in one group")
+    candidates = groups(parse_tasks(_read(tasks_path)))
+    group = next((g for g in candidates if number in _own_issues(g)), None)
+    if group is None or len(group.rows) > 1:
+        raise Refusal(f"#{number} has no group of its own in Remaining")
+    listed = OpenIssues.of(open_source())
+    if (number in listed.batches or number in _splits(records)
+            or any(number in split["parts"] for split in records.values())):
+        raise Refusal(f"#{number} is a low findings batch, a part itself or split before, and is not split")
+    ok, why = runnable(group, owned_source(), listed, today)
+    if not ok:
+        raise Refusal(f"{group.id} is not ready: {why}")
+    if _going_on(root, run, [group], listed, body_source, branch_source):
+        raise Refusal(f"{group.id}'s work is on a branch already, so it goes on whole")
+    row, (parts, source) = group.rows[0], _split_parts(directory, number, before)
+    labels = listed.labels.get(number) or _row_labels(row)
+    kind, severity, area, route = _split_labels(labels)
+    texts = [_split_text(number, part, at, len(parts), SPLIT_TRAILERS[route]) for at, part in enumerate(parts, 1)]
+    if any(_decisions(text) for text in texts):
+        # Read from the whole text as it is filed, since what comes before a section decides whether it is one.
+        raise Refusal(f"split-{number}.json records an owner's decision, which only the owner gives")
+    _apart(number, row, body_source(number), parts, texts,
+           fresh_groups(parse_tasks(_read(tasks_path)), group.id[0], len(parts), state.get("groups", {})))
+    digests = [issue_filing.digest(text) for text in texts]
+    filed = list(before["parts"]) if before else []
+    if filed and before.get("texts") != digests[:len(filed)]:
+        raise Refusal(f"parts of #{number} are filed as {_issues_text(filed)}, and split-{number}.json changed since")
+    # The one a filing cut short may have left on GitHub, whose number nothing here holds.
+    unsure = len(filed) if before else None
+
+    def note():
+        _note_split(directory, number, {"run": source, "parts": filed, "texts": digests[:len(filed)]})
+    note()
+    for at in range(len(filed), len(parts)):
+        found = issue_filing.open_titled(root, texts[at]) if at == unsure else None
+        if found is None:
+            try:
+                found = issue_filing.create(Path(root), _own_slug(Path(root)), texts[at], kind, severity, area,
+                                            route)[0]
+            except issue_filing.NotFiled:
+                if not filed:
+                    # Nothing reached GitHub, so there is no split to finish and the issue may launch whole.
+                    _note_split(directory, number, None)
+                raise
+        filed.append(found)
+        note()
+        _note_placed(directory, found)
+    cell = ", ".join((kind, severity, *area.split(",")))
+    return [(issue, part["title"], cell) for issue, part in zip(filed, parts)]
 
 
 def running_holds(root, directory, tasks, bodies, branch_source):
@@ -1527,6 +1767,29 @@ def _save_handbacks(root, store):
     _write(path, json.dumps(store, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
 
 
+def _returned_rows(entry, gid, text):
+    """{key: *Depends on* as `tasks back` marked it in `text`, and before} for each row it returned."""
+    # A resumed launch moved rows already marked, so their cell before is the one the lift left at that launch.
+    carried = entry.get("restored") if isinstance(entry.get("restored"), dict) else {}
+    before = {r.key: carried.get(r.key) if isinstance(carried.get(r.key), str) else r.cells[DEPENDS]
+              for r in (_row("Remaining", line) for line in _field(entry, gid, "rows", _texts))}
+    after = {r.key: r.cells[DEPENDS] for r in parse_tasks(text).remaining if r.key in before}
+    if set(after) != set(before):
+        raise Refusal("Remaining does not hold every row the back returned")
+    return {key: {"marked": after[key], "before": before[key]} for key in sorted(before)}
+
+
+def record_stop(directory, gid, text):
+    """Keep, with a stop for a check alone, its rows as `tasks back` wrote them in `text` and as they were before: a
+    later launch lifts that mark and no edit made since. A group that ended otherwise has nothing to keep."""
+    with state_lock(directory):
+        state = load_state(directory)
+        entry = _entry(state, gid)
+        if isinstance(entry.get("checks_stop"), dict):
+            entry["checks_stop"]["rows"] = _returned_rows(entry, gid, text)
+            save_state(directory, state)
+
+
 def record_handback(root, run, gid, entry, text):
     """`tasks back`'s record of a hand-back the executor left a script for, as a line to print, or None.
 
@@ -1565,18 +1828,12 @@ def record_handback(root, run, gid, entry, text):
         if changed:
             raise Refusal(f"{worktree} is not clean: {one_line(', '.join(sorted(changed)), 200)}")
         _applied_early(tree, data)
-        # A resumed launch moved rows already marked, so their cell before is the one the lift left at that launch.
-        carried = entry.get("restored") if isinstance(entry.get("restored"), dict) else {}
-        before = {r.key: carried.get(r.key) if isinstance(carried.get(r.key), str) else r.cells[DEPENDS]
-                  for r in (_row("Remaining", line) for line in _field(entry, gid, "rows", _texts))}
-        after = {r.key: r.cells[DEPENDS] for r in parse_tasks(text).remaining if r.key in before}
-        if set(after) != set(before):
-            raise Refusal("Remaining does not hold every row the back returned")
+        rows = _returned_rows(entry, gid, text)
         store[_slash(worktree)] = {
             "run": run, "group": gid, "issues": issues, "branch": branch, "head": data["head"],
             "script": data["script"], "receipt": data["receipt"], "paths": sorted(set(data["paths"])),
             "sha256": _sha256(tree / data["script"]),
-            "rows": {key: {"marked": after[key], "before": before[key]} for key in sorted(before)}}
+            "rows": rows}
         _save_handbacks(root, store)
     except Refusal as why:
         return f"resume not recorded {gid}: {why}"
@@ -1788,14 +2045,31 @@ def _yield_of(entry):
     return sent if held else None
 
 
-def _run_entries(root):
-    """Every group every run recorded, the oldest run first; a run that cannot be read is left out."""
+def _run_states(root):
+    """Every run's state, the oldest first; a run that cannot be read is left out."""
     base, found = Path(root) / "artifacts" / "dispatch", []
     for path in sorted(p for p in base.iterdir() if RUN_NAME.fullmatch(p.name)) if base.is_dir() else ():
         with contextlib.suppress(OSError, Refusal):
-            entries = load_state(path).get("groups", {})
-            found += [e for e in entries.values() if isinstance(e, dict)] if isinstance(entries, dict) else []
+            found.append(load_state(path))
     return found
+
+
+def _run_entries(root):
+    """Every group every run recorded, the oldest run first."""
+    return [e for state in _run_states(root) for e in state.get("groups", {}).values() if isinstance(e, dict)]
+
+
+def _last_sent(entries, own, sent_of):
+    """What `sent_of` finds in the entry of the last launch of any issue of `own`, or None: a later one spends it."""
+    last = None
+    for entry in entries:
+        sent = sent_of(entry)
+        if entry.get("kind") == "sync" or not own & set(_entry_issues(entry)):
+            continue
+        at = _parse_stamp((sent or entry).get("launched"))
+        if at is not None and (last is None or at >= last[0]):
+            last = at, sent
+    return last[1] if last else None
 
 
 def yields(root, candidates, branch_source=None):
@@ -1806,15 +2080,8 @@ def yields(root, candidates, branch_source=None):
     the claim is left out, as `launch` needs none."""
     entries, found, holds = _run_entries(root), {}, []
     for group in candidates:
-        own, last = _own_issues(group), None
-        for entry in entries:
-            sent = _yield_of(entry)
-            if entry.get("kind") == "sync" or not own & set(_entry_issues(entry)):
-                continue
-            at = _parse_stamp((sent or entry).get("launched"))
-            if at is not None and (last is None or at >= last[0]):
-                last = at, sent
-        sent = last[1] if last else None
+        own = _own_issues(group)
+        sent = _last_sent(entries, own, _yield_of)
         if sent is None or _gone(Path(root) / sent["worktree"]):
             continue
         worktree, branch = _slash(sent["worktree"]), sent["branch"]
@@ -1844,6 +2111,9 @@ def yielded_claims(resumed):
 def resumed_line(gid, resumed):
     if isinstance(resumed, Yielded):
         return f"yielded {gid}: goes on in {resumed.worktree} on {resumed.branch}; it {_waited_text(resumed.waits)}"
+    if isinstance(resumed, Green):
+        return (f"green {gid}: PR #{resumed.pr}, stopped by a check alone, is green at its reviewed head in "
+                f"{resumed.worktree} on {resumed.branch}")
     if isinstance(resumed, Approved):
         return f"approved {gid}: PR #{resumed.pr} is open and green in {resumed.worktree} on {resumed.branch}"
     return f"resumed {gid}: owner applied {resumed.script} in {resumed.worktree} on {resumed.branch}"
@@ -1853,6 +2123,9 @@ def resumed_line(gid, resumed):
 # approved pull request*). No helper here adds it, or a night could approve its own.
 MERGE_OK = "agent-merge-ok"
 APPROVED_CLAUSE = "(approved:"
+GREEN_CLAUSE = "(checks green:"
+# The merge either clause asks for may land a part, whose rest `tasks place` holds for the owner where nothing names it.
+A_PART = "; where it leaves an issue open, say which part landed and what is left"
 
 
 @dataclass(frozen=True)
@@ -1956,6 +2229,120 @@ def approvals(root, run, candidates, open_issues, resumed, unread=None):
             if unread is not None and isinstance(why, GitHubDown):
                 unread[number] = holds[-1]
     return found, holds
+
+
+@dataclass(frozen=True)
+class Green:
+    """A pull request a check alone stopped, whose every check has passed since on the head its review ended clean at."""
+    worktree: str
+    branch: str
+    pr: int
+    head: str
+    # Each row's key, with *Depends on* less what `tasks back` marked.
+    cells: dict
+
+
+def _reviewed_head(decisions):
+    """The one head a result's `decisions` say its last round reviewed, or None."""
+    heads = {m[1] for m in (REVIEWED.fullmatch(d.strip()) for d in decisions if isinstance(d, str)) if m}
+    return heads.pop() if len(heads) == 1 else None
+
+
+def _checks_stop(entry, result):
+    """{"pr", "head"} where a red or unread check alone stopped a pull request whose review ended clean, or None. An
+    approved launch has none, its one yes being spent, nor has one that was green already: its red came back, or the
+    checks wait misses what `pr-checks.sh` does not see, and either would go round all night."""
+    if (not isinstance(result, Result) or result.outcome == "merged" or entry.get("kind") == "sync"
+            or entry.get("approved") or entry.get("green") or result.review_end != "clean" or not result.rounds
+            or not (result.reason or "").startswith(CHECKS) or not _number(result.pr)):
+        return None
+    head = _reviewed_head(result.decisions)
+    return {"pr": result.pr, "head": head} if head else None
+
+
+def _stopped_of(entry):
+    """The stop for a check alone a group's record holds: its own once it went back, or the one its move kept while no
+    launch has spent it; else None."""
+    sent = entry.get("sent_back") if not entry.get("launched") else entry if entry.get("status") == "returned" else None
+    stop = sent.get("checks_stop") if isinstance(sent, dict) else None
+    held = (isinstance(stop, dict) and _number(stop.get("pr")) and _oid(stop.get("head"))
+            and _rows_field(stop.get("rows")) and _path_text(sent.get("worktree"))
+            and isinstance(sent.get("branch"), str) and BRANCH_NAME.fullmatch(sent["branch"])
+            and _numbers_list(sent.get("issues")))
+    return sent if held else None
+
+
+def read_green(root, group, sent, body_source):
+    """The stopped pull request `group` goes on with at the merge gates; every miss is a Refusal naming it, which keeps
+    the group the owner's. What needs no GitHub is read first, since every wake asks this of a group still red."""
+    worktree, branch, stop = _slash(sent["worktree"]), sent["branch"], sent["checks_stop"]
+    pr, head = stop["pr"], stop["head"]
+    if set(sent["issues"]) != _own_issues(group):
+        raise Refusal(f"no group in Remaining holds exactly {_issues_text(sorted(sent['issues']))}")
+    _worktree_on(root, worktree, branch)
+    _bound_to(root, worktree, head, "the reviewed")
+    # Both ends of a rename: a guarded file moved away is a guarded file changed.
+    changed = git(Path(root) / worktree, "diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD", "--")
+    guarded = [path for path in changed.split("\0") if GUARDED.search(path)]
+    if guarded:
+        raise Refusal(f"PR #{pr} changes {one_line(guarded[0], 100)}, which only the owner approves")
+    for number in sorted(_own_issues(group)):
+        decided = entries(body_source(number))
+        if decided and holds(decided[-1]):
+            raise Refusal(f"the owner's last decision on #{number} holds it")
+    if _open_pull(root, branch) != (pr, head):
+        raise Refusal(f"PR #{pr} is not open at its reviewed head {head}")
+    code, out, err = _read_github([git_bash(), ".claude/scripts/pr-checks.sh", str(pr)], root, child=_child)
+    if code:
+        raise _failed(code, out, err, f"PR #{pr}'s checks are not green: pr-checks.sh exited {code}")
+    return Green(worktree, branch, pr, head,
+                 {row.key: _lifted(stop["rows"].get(row.key, {}), row.cells[DEPENDS]) for row in group.rows})
+
+
+def greens(root, candidates, resumed=(), body_source=None):
+    """(each of `candidates` whose pull request a check alone stopped and is green since, by id, a `green held` line for
+    each other), but for a group in `resumed`, already on its way, and one whose worktree is gone."""
+    records, found, held = _run_entries(root), {}, []
+    for group in candidates:
+        sent = None if group.id in resumed else _last_sent(records, _own_issues(group), _stopped_of)
+        if sent is None or _gone(Path(root) / sent["worktree"]):
+            continue
+        try:
+            found[group.id] = read_green(root, group, sent, body_source or (lambda number: issue_body(root, number)))
+        except Refusal as why:
+            held.append(f"green held {_slash(sent['worktree'])}: {why}")
+    return found, held
+
+
+def _green_at(root, group, worktree):
+    """The stopped pull request a launch in `worktree` goes on with, or None where the group has none. Launched where
+    it was stopped, a group no longer green is refused; launched elsewhere, one that is, whose work would be left."""
+    sent = _last_sent(_run_entries(root), _own_issues(group), _stopped_of)
+    if sent is None or _gone(Path(root) / sent["worktree"]):
+        return None
+    here = _slash(sent["worktree"]) == _slash(worktree)
+    try:
+        green = read_green(root, group, sent, lambda number: issue_body(root, number))
+    except Refusal:
+        if here:
+            raise
+        return None
+    if not here:
+        raise Refusal(f"PR #{green.pr} is green in {green.worktree} on {green.branch}, not in {worktree}")
+    return green
+
+
+def _merged_as_reviewed(root, entry, result):
+    """Whether a merge with no round landed the very head an earlier session's review ended clean at, as GitHub shows
+    the pull request; a read that fails says no."""
+    green = entry.get("green")
+    if not isinstance(green, dict) or result.pr != green.get("pr"):
+        return False
+    try:
+        view = json.loads(helper(root, "pr-state.sh", str(result.pr)))
+        return view["state"] == "MERGED" and view["headRefOid"] == green.get("head")
+    except (Refusal, ValueError, LookupError, TypeError):
+        return False
 
 
 def _spend_approval(root, numbers):
@@ -2083,7 +2470,8 @@ def _launch_moved(root, run, gid, tasks_path, branch, worktree, owned_source, re
     found = _resume_of(root, gid, group, branch, worktree) if resumed else None
     # Read here and passed by no flag: a fresh fork beside its own worktree would leave the work it yielded behind.
     gone_on = None if resumed or approved else yields(root, [group])[0].get(gid)
-    listed = OpenIssues.of(open_source()) if resumed or approved or gone_on else OpenIssues()
+    green = None if resumed or approved or gone_on else _green_at(root, group, worktree)
+    listed = OpenIssues.of(open_source()) if resumed or approved or gone_on or green else OpenIssues()
     # Read again in code, whatever `wake` printed, as the resume is.
     pull = read_approval(root, group, listed) if approved else None
     if pull and (pull.worktree, pull.branch) != (_slash(worktree), branch):
@@ -2124,6 +2512,8 @@ def _launch_moved(root, run, gid, tasks_path, branch, worktree, owned_source, re
             entry.update(resumed_outside=True)
     if pull:
         entry.update(approved=pull.pr, restored=pull.cells)
+    if green:
+        entry.update(green={"pr": green.pr, "head": green.head}, restored=green.cells)
     if gone_on:
         # What it waited for is its own from the launch on, before it has touched it.
         start = entry["launch_paths"]
@@ -3422,7 +3812,7 @@ def absorb(root, run, gid, run_refused=None):
     elif waits:
         decision, reason = YIELDED, f"{waits_text(waits)}; {reason}"
         entry.update(waits=waits, yields=earlier_yields + 1)
-    flagged = _unreviewed(entry, result, crashes)
+    flagged = _unreviewed(entry, result, crashes) and not _merged_as_reviewed(root, entry, result)
     seen = flagged and reviewer_spawned(named)
     unreviewed = flagged and not seen
     if unreviewed:
@@ -3457,7 +3847,8 @@ def absorb(root, run, gid, run_refused=None):
         entry.update(pr=entry.get("pr") if entry.get("kind") == "sync" else result.pr, title=result.title,
                      merge_oid=result.merge_oid,
                      filed=list(dict.fromkeys([*(entry.get("filed") or []), *result.filed])),
-                     review_end=result.review_end, rounds=list(result.rounds), decisions=list(result.decisions))
+                     review_end=result.review_end, rounds=list(result.rounds), decisions=list(result.decisions),
+                     checks_stop=_checks_stop(entry, result) if _stop_mark(directory, gid) is None else None)
         hold = sync_hold(result.decisions) if entry.get("kind") == "sync" and decision == "handed-back" else None
         if entry.get("kind") == "sync" and decision == "handed-back" and not hold and _on_network(result):
             # Held over no issue, so the next look at it takes it again.
@@ -3856,17 +4247,19 @@ def _parked(tasks):
 
 
 def _on_issues(tasks_path):
-    """The Remaining rows whose *Depends on* names an issue of this repository's: the only rows a close can free."""
-    return [r for r in parse_tasks(_read(tasks_path)).remaining
-            if r.number is not None and ISSUE_REF.search(DATE.sub(" ", r.cells[DEPENDS]))]
+    """The Remaining rows whose *Depends on* names an issue, this repository's or another's: the only rows a close can
+    free."""
+    return [r for r in parse_tasks(_read(tasks_path)).remaining if r.number is not None
+            and (FOREIGN_REF.search(r.cells[DEPENDS]) or ISSUE_REF.search(DATE.sub(" ", r.cells[DEPENDS])))]
 
 
 def _freed(rows, listed, today):
-    """(the rows an open issue of this repository's holds, the rows nothing holds) by the issue list `listed`.
-    Another repository's issue is left unread, so a step costs that one read: a row it holds waits for the wake."""
-    local = OpenIssues(listed, known=getattr(listed, "known", None), labels=getattr(listed, "labels", None))
-    why = {r.number: _blocker(r, local, today) for r in rows}
-    return ({n for n, text in why.items() if text and text.startswith("depends on open #")},
+    """(the rows an open issue holds, the rows nothing holds) by the issue list `listed`, whose reader asks for another
+    repository's issue once, and only for a row nothing else holds. One it could not read counts as open: the last wake
+    may have been refused the same read, and its close would then be no news."""
+    why = {r.number: _blocker(r, listed, today) for r in rows}
+    return ({n for n, text in why.items() if text and (text.startswith("depends on open ")
+                                                       or "which could not be read" in text)},
             {n for n, text in why.items() if text is None})
 
 
@@ -3896,8 +4289,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
     """Wait for a row a filing helper adds unplaced that was not there when the watch began; an issue with no row, as
     an executor's filing is, waits for the next exit. It ends too on `pairs` raised past its lowest since the last wake
     and past what runs; on a row lifted from Paused or Tracking; while a pair is free, by one read of `open_source` a
-    step, on a row whose last open issue closed and on what the owner answered or approved, a claim a later part
-    narrowed or a turn to `speed` since the last wake; on the stop file, with no executor active, and at its limit."""
+    step, on a row whose last open issue closed and on an answer, an approval, a claim narrowed or a turn to `speed`
+    since the last wake; on the stop file, its limit, a refused wake's UNREAD_WAIT or, with none, no executor active."""
     directory = run_dir(root, run)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
@@ -3907,16 +4300,23 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
         # From the number the last wake shared by, so a raise made while the night launched what it named counts.
         lowest = load_state(directory).get("woke_pairs")
         seen, waited, lowest = _unplaced_numbers(tasks_path), 0.0, lowest if _number(lowest) else None
+        # A refused wake recorded what woke it and acted on none of it, so the watch wakes the night again.
+        refused_at = None
         parked = _parked(parse_tasks(_read(tasks_path)))
         # The rows an open issue held at a step with a pair free; None until such a step has read the list.
         waiting = None
         while True:
-            if (directory / "STOP").exists():
-                return "stop file: yes"
             state = load_state(directory)
+            stop = (directory / "STOP").exists()
             running = sum(1 for e in state.get("groups", {}).values()
                           if isinstance(e, dict) and e.get("status") in ACTIVE)
-            if not running:
+            refused_at = (waited if refused_at is None else refused_at) if state.get("woke_refused") is True else None
+            # With none at work no exit follows, so the stop file is for the next wake to read.
+            if refused_at is not None and (waited - refused_at >= UNREAD_WAIT or stop and not running):
+                return f"watched {waited:.0f} s: the last wake was refused"
+            if stop:
+                return "stop file: yes"
+            if not running and refused_at is None:
                 return "running: none"
             pairs = state.get("pairs")
             if _number(pairs):
@@ -3945,7 +4345,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
             rows, ready = _on_issues(tasks_path) if free_pair else [], set()
             # A failed read is a step unread: ending on it would leave the free pair unwatched until an exit.
             with contextlib.suppress(Refusal, OSError):
-                asking, sent = _awaited(root, state, tasks) if free_pair else ([], set())
+                # A refused wake may have recorded no approval or answer, so each waits for the wake after it.
+                asking, sent = _awaited(root, state, tasks) if free_pair and refused_at is None else ([], set())
                 listed = OpenIssues.of(open_source()) if rows or asking or sent else None
                 if rows:
                     held, free = _freed(rows, listed, today or date.today())
@@ -3971,6 +4372,20 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
 
 def wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source, owned_source,
          red_source):
+    """What the night does next. One refused is marked `woke_refused`, so the next watch wakes the night again."""
+    try:
+        return _wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source,
+                     owned_source, red_source)
+    except Refusal:
+        directory = run_dir(root, run)
+        # The wake's own refusal is the one to print, a state nobody can read included.
+        with contextlib.suppress(Refusal, OSError), state_lock(directory):
+            save_state(directory, {**load_state(directory), "woke_refused": True})
+        raise
+
+
+def _wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source, owned_source,
+          red_source):
     directory = run_dir(root, run)
     state = load_state(directory)
     entries = state.get("groups", {})
@@ -3993,7 +4408,7 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     out.append(f"free slots: {slots}")
     with state_lock(directory):
         # A wake that ends before its pick holds nothing back by choice, so the last wake's reasons go with it.
-        save_state(directory, {**load_state(directory), "woke_pairs": pairs, "held_back": {},
+        save_state(directory, {**load_state(directory), "woke_pairs": pairs, "held_back": {}, "woke_refused": False,
                                "woke_mode": mode_of(state), "woke_parts": _parts_started(root, entries)})
     if _watching(directory):
         out.append("watch: running")
@@ -4036,6 +4451,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     unread = {}
     resumed.update(approvals(root, run, candidates, open_set, resumed, unread)[0])
     out += unread.values()
+    # Nor does a pull request a check alone stopped wait on anyone once that check has passed.
+    resumed.update(greens(root, candidates, resumed, bodies.__getitem__)[0])
     with state_lock(directory):
         # What this wake judged, so a watch ends on a later approval and never again on one held here. One whose read
         # GitHub dropped was not judged, so the watch ends on it again, once UNREAD_WAIT has passed.
@@ -4047,6 +4464,18 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
     before = restored(resumed)
     mode = mode_of(state)
     ready_map = ready_groups(candidates, owned, open_set, today, flag, kept, before, resumed, mode)
+    # A split issue is closed by the dispatcher once its last part landed, and no executor is spent on it.
+    records = _split_records(root)
+    splits = _splits(records)
+    for group in candidates:
+        # Launched whole, it would do the work of the parts already filed.
+        cut = sorted(n for n in _own_issues(group) if n in records and n not in splits)
+        if cut and ready_map[group.id][0]:
+            ready_map[group.id] = False, SPLIT_SHORT
+            out.append(f"split cut short: {_issues_text(cut)}")
+    for gid, (number, parts) in whole_landed(root, candidates, ready_map, open_set, splits).items():
+        ready_map[gid] = False, WHOLE_LANDED
+        out.append(f"parts landed #{number}: {_issues_text(parts)}")
     lifted = released(candidates, ready_map, open_set, today, before)
     claims = {g.id: group_claim(g, bodies, kept_claims.get(g.id, frozenset()), g.id in kept_claims) for g in candidates}
     # A moved group's In progress row has lost its conflicts cell, so the claim its Remaining rows made is kept.
@@ -4092,6 +4521,8 @@ def wake(root, run, tasks_path, today, body_source, open_source, branch_source, 
         named = {gid: lifted[gid] for gid in chosen if gid in lifted}
         # The report names what the flag released, so it is recorded from the one read that launched it.
         _note_released(directory, named)
+        if mode == "speed" and not red:
+            out += long_lines([g for g in candidates if g.id in chosen and g.id not in resumed], bodies, open_set, splits)
         return (out + [resumed_line(gid, resumed[gid]) for gid in chosen if gid in resumed]
                 + [f"released {gid}: {why}" for gid, why in named.items()] + [f"launch: {' '.join(chosen)}"])
     if red:
