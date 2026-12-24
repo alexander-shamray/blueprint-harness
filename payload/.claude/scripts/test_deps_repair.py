@@ -1227,6 +1227,21 @@ class AHeldDependencyIsPreparedOnce(Repairing):
                 # Nor does a later pass call the named one part of what is being prepared.
                 self.assertEqual(named, [fact for fact in facts(self.go(tools)) if fact[0] == 7][-1])
 
+    def test_a_closed_issue_answers_for_the_bumps_its_title_had_no_room_for(self):
+        rows = [pr(n, title=f"Bump MassTransit.{'x' * 60}{n} from 8 to 9") for n in range(1, 6)]
+        tools = self.held(rows)
+        self.go(tools)
+        title = tools.filed[0][0].splitlines()[0]
+        self.assertNotIn(f"{'x' * 60}5 ", title)
+        night = dr.load_state(self.directory)
+        night["deps"]["repairs"] = self.records()
+        dr.save_state(self.directory, night)
+        self.state_["deps"].update(repairs={}, events=[])
+        self.repair = None
+        tools = self.held(rows, issues=[issue(40, title=title, state="CLOSED")])
+        self.assertEqual({(n, "report") for n in range(1, 6)}, {fact[:2] for fact in facts(self.go(tools))})
+        self.assertEqual([], tools.filed)
+
     def test_a_hold_of_everything_is_a_held_entry_and_its_hand_back_a_question(self):
         tools = RepairTools([pr(7, title="Bump MassTransit from 8 to 9")], hold=("*",))
         self.assertEqual([(7, "wait", "held by deps_hold: preparation started: #40")], facts(self.go(tools)))
