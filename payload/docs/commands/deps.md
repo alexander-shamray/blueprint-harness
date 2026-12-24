@@ -148,14 +148,33 @@ So a target names those dependencies under `deps_hold` in its
 reads the list at the start of every pass and matches each name, case
 folded and as a glob, against each word of a pull request's title, before
 any check is read: `MassTransit*` holds `MassTransit` and
-`MassTransit.RabbitMQ` alike. A held pull request is reported under *Needs
-a human*, naming the entry, and nothing is written to it: no merge, no
-rerun, no rebase, no repair, green or red. A config the night cannot read,
+`MassTransit.RabbitMQ` alike. Nothing is written to a held pull request: no
+merge, no rerun, no rebase, green or red. A config the night cannot read,
 or a hold that is not a list of one-word names, is an unread pass, since
 a night that merged past a hold it could not read would land the bump the
 hold exists for; `harness_sync` and the drift gate refuse the same shapes.
 The owner lands a held pull request by hand, with no review round: the
 reading no check makes is the one their landing stands for.
+
+**The night prepares it, and asks once.** A held pull request used to be a
+row under *Needs a human* each night, which nobody was told of. The bumps one
+entry of the hold matches belong together, so they are one issue, `Dependabot
+held: <entry>: <causes>`, taken up as a red cause's is (*One cause, one
+repair*), by an executor or by the open `/dispatch` run (*Beside /dispatch*).
+Its executor makes them in one pull request on a branch of its own, gets the
+checks green and hands it back unmerged. The issue says the landing is the
+owner's decision and rests on what only the owner has, so `/ship` hands it
+back whatever the run was started with, and merges it only on an entry under
+`## Owner decisions`. That hand-back is no failure: the row goes back marked
+`OWNER`, which is what puts the question in the next interview or on the
+conductor's list, and the issue gets the executor's words.
+
+An entry with an open issue is one question already, so nothing more is filed
+under it, a newer version included, and its pull requests stand under *Still
+waiting*. A closed one answers for the bumps its title names: one still open
+is reported, and a later version is a new issue. Only an issue the
+repository's owner opened counts. Nothing is prepared on a red `main`, whose
+checks would not turn green.
 
 The hold matches the title alone, and the list helper's fields reach no
 body. A grouped bump's title names its group, not its members, and its
