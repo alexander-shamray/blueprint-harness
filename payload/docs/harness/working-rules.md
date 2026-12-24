@@ -89,7 +89,7 @@ reason and its limits.
   the class row.** It declares no class and no touch set and carries no
   `PR:` trailer, so the gates that read them skip it, and a skipped step
   passes a required check. The night merges it, bar one the target
-  holds. The commit gate stands
+  holds or one that changes managed files alone. The commit gate stands
   down only where every commit's author and committer are Dependabot's; it
   judges by the identities a commit records, not by who pushed it. Once it
   judges, every commit in the range must carry the trailer and the form,
@@ -111,7 +111,7 @@ reason and its limits.
   One that changes managed files alone the night closes, naming the
   blueprint-harness issue that makes the bump (*A bump of managed files is
   the harness's* there).
-  One whose dependency the target holds the night only reports: the
+  Any other whose dependency the target holds the night only reports: the
   owner lands it by that route, once they have read what no check reads
   (`docs/commands/deps.md`, *A held dependency is a person's*).
 - **The class and the touch set** a pull request declares are the change
