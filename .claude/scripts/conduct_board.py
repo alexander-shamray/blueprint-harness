@@ -837,6 +837,8 @@ def sleep_check(directory):
 # The survey
 
 CLASSES = {"waits on a human": "owner", "labelled paused": "paused", "labelled tracking": "tracking"}
+# The label that makes an issue the owner's whatever its row says; `_blocker` reads it too once a sync brings that.
+OWNERS_LABEL = "agent-skip"
 
 
 def _class(row, issue, owned, open_set, today, cells):
@@ -849,9 +851,12 @@ def _class(row, issue, owned, open_set, today, cells):
         return "owner", NOT_OWNERS
     if row is None:
         # The next night's reconcile places it, so it is work unless its label says it is a question.
-        return ("owner", "labelled question") if "question" in issue.labels else ("ready", "")
+        held = next((label for label in (OWNERS_LABEL, "question") if label in issue.labels), None)
+        return ("owner", f"labelled {held}") if held else ("ready", "")
     if row.section == "In progress":
         return "blocked", IN_PROGRESS
+    if OWNERS_LABEL in issue.labels:
+        return "owner", "waits on a human"
     why = _blocker(row, open_set, today, restored=cells.get(row.key))
     if why is None or why == UNPLACED:
         return "ready", ""
@@ -3248,7 +3253,7 @@ def _untaken_why(repo, run, number, unblock):
     if state.get("conducted") is not True:
         return "it was not started --conducted, so it reads no answer"
     # The label the answer lifted may still be in a list read this soon after.
-    left = sorted({"question", "paused"} & set(open_issues(repo.path).labels.get(number, ())) - {unblock})
+    left = sorted({"question", "paused", OWNERS_LABEL} & set(open_issues(repo.path).labels.get(number, ())) - {unblock})
     if left:
         return f"the issue is still labelled {' and '.join(left)}"
     entries = state.get("groups", {})
