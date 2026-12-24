@@ -234,7 +234,8 @@ class AnAlertThatStands(InMemory):
                 raise sa.Refusal("cannot comment on #7")
         with mock.patch.object(sa, "_run", failing):
             lines, whole = sa.survey(self.root)
-        self.assertEqual((False, f"not done, reopened #7 `{RULE}` high: alert 61: cannot comment on #7"), (whole, lines[1]))
+        self.assertEqual((False, f"not done, reopened #7 `{RULE}` high: alert 61: cannot comment on #7"),
+                         (whole, lines[1]))
         self.assertEqual(["tasks", "sync", "7"], self.acts[-1])
 
     def test_one_no_scan_has_judged_since_waits(self):
