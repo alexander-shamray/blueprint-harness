@@ -1672,7 +1672,19 @@ command*). Before a try the head and the runs are read again, so one started
 meanwhile is not doubled. Each is a comment on the flaky tests tracker, where
 one is open.
 
-**Past them the exit is 9**, with a stderr line opening `runner:`, and the
+**A cause met three times in a day is an issue of its own.** The cause is the
+step the jobs ended at, and the count is the tracker's own rerun comments of the
+last 24 hours, over every pull request, the repository owner's alone. One head
+has two reruns, so a third needs a second head, and one group's bad half hour
+files nothing. The helper files it itself, a `bug` at `high` titled `A runner's
+failure recurs: <the step>`, with each failure's run, and prints `filed #<n>`,
+which a dispatched run puts in its result's `filed` so that the night places it;
+the night takes it ahead of new work (`docs/commands/dispatch.md`, *A recurring
+cause*). While it is open no second is filed, and once it closes only later
+reruns count. A count that cannot be read costs the wait nothing.
+
+**Past them the exit is 9**, with a stderr line opening `runner:`, which ends
+`; its cause is #<n>` where that issue is open, and the
 session hands back with that line as its `reason`. Nobody is asked anything: the
 dispatcher takes the group up again (`docs/commands/dispatch.md`, *A session the
 runner ended*). The guard's 6 is the same ending: a second run whose runner

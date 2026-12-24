@@ -559,6 +559,13 @@ red, since somebody reran them. In a repository where nothing else merges it
 therefore waits for the next merge or for that rerun. Held so, it claims
 nothing, since nobody can say how long a runner stays broken.
 
+**Where the cause has an issue of its own, it waits on that issue.** `/ship`'s
+line names one it filed or found for a step that failed three times in a day,
+and `wake` holds the group as `waits on the runner for PR #<n> and its cause,
+#<m>` until that issue closes, however `main` moves, since a new head would meet
+the same cause. Checks that pass meanwhile free it, and the group that holds the
+issue itself does not wait for it. A line that names none waits as above.
+
 Every other condition and bound of a yield holds, the three in a row included,
 after which it is a hand-back: a runner that failed three launches of one group
 is somebody's to look at. A sync's is recorded as the network's is, waiting on
@@ -1848,6 +1855,11 @@ green while it waits, and holding the night for it would idle the pool for a
 fault that may not come back tonight. A conducted night is ordered the same
 way, and by its own `wake` alone, since a conductor starts a whole night and
 never names its issues (*The conducted token*).
+
+A step the runner failed three times in a day is taken first in the same way,
+under the title `A runner's failure recurs: <the step>` that `/ship`'s checks
+wait files (`docs/commands/ship.md`, *Step 6: the runner*): each group it stops
+spends a session, and more than one waits on it (blueprint-harness#1382).
 
 ## A GitHub outage
 

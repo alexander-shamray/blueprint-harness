@@ -1126,6 +1126,7 @@ class WeightTests(unittest.TestCase):
         self.assertEqual({"A1", "C1"}, db.recurring(groups, bodies, {10, 11, 20, 30}))
         # Its title only, not a line of its body; and a workflow's issue its helper did not admit moves nothing up.
         self.assertEqual({"C1"}, db.recurring(groups, bodies, {10, 20, 30}))
+        self.assertEqual({"B1"}, db.recurring(groups, {20: "A runner's failure recurs: Install the tools\nx"}, {20}))
         # The bare prefix names no cause.
         self.assertEqual(set(), db.recurring(groups, {30: "A red main's cause recurs:  \nx"}, {30}))
 

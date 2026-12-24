@@ -933,15 +933,18 @@ def _own_issues(group):
 # test's id, under the pattern `gh-issue-owned.sh`'s `RECURS` admits, or whoever stated a cause filed it by hand
 # (`docs/harness/working-rules.md`, *CI*).
 RECURS = "A red main's cause recurs: "
+# A cause the runner failed pull requests by three times in a day, as gh-checks-rerun.sh files it.
+RUNNER_RECURS = "A runner's failure recurs: "
 
 
 def recurring(groups, bodies, owned):
     """The ids of the groups holding an issue `owned` admits whose live title, the first line of its text in
-    `bodies`, names a cause that has turned `main` red again: removing it is the work ahead of the rest. `owned` holds
-    a workflow's issue only under a title its helper admits, so no stranger's title moves a group up."""
+    `bodies`, names a cause that has turned `main` red again, or one the runner keeps failing by: removing it is the
+    work ahead of the rest. `owned` holds a workflow's issue only under a title its helper admits, so no stranger's
+    title moves a group up."""
     def names_one(n):
         title = bodies.get(n, "").split("\n", 1)[0]
-        return title.startswith(RECURS) and bool(title[len(RECURS):].strip())
+        return any(title.startswith(opens) and title[len(opens):].strip() for opens in (RECURS, RUNNER_RECURS))
     return {g.id for g in groups if any(n in owned and names_one(n) for n in _own_issues(g))}
 
 
@@ -3007,7 +3010,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             bodies = _bodies(tasks, directory, bodies_from, listed.updated)
             found, holds = resumes_from(groups(tasks))
             approved, unapproved = dispatch_run.approvals(root, args.run, groups(tasks), listed, found)
-            gone_on, stranded = dispatch_run.yields(root, groups(tasks), branch_from)
+            gone_on, stranded = dispatch_run.yields(root, groups(tasks), branch_from, listed)
             green, red = dispatch_run.greens(root, groups(tasks), {**found, **approved}, bodies.__getitem__)
             found, holds = ({**gone_on, **found, **approved, **green},
                             holds + dispatch_run.approval_lines(unapproved) + stranded + red)

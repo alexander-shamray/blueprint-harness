@@ -143,6 +143,8 @@ NETWORK = "network:"
 # the runner ended*). It waits this long first, a choice and not a measurement.
 RUNNER = "runner:"
 RUNNER_WAIT = timedelta(minutes=30)
+# How `pr-checks.sh` ends such a line where the cause has an issue of its own, which the group waits on too.
+RUNNER_CAUSE = re.compile(r"; its cause is #([1-9]\d*)\b")
 # How it opens the `reason` of a stop that its checks wait alone made, and how it names in `decisions` the head its last
 # round reviewed: with both, a later launch lands the pull request once every check on that head has passed
 # (docs/commands/dispatch.md, *A stop for a check alone*).
@@ -1136,7 +1138,7 @@ def _going_on(root, run, candidates, listed, body_source, branch_source):
     found = resumes(root, candidates)[0]
     found.update(approvals(root, run, candidates, listed, found)[0])
     found.update(greens(root, candidates, found, body_source)[0])
-    return {**yields(root, candidates, branch_source)[0], **found}
+    return {**yields(root, candidates, branch_source, listed)[0], **found}
 
 
 def next_part(root, run, group, paths, text, today, body_source, open_source, branch_source, owned_source,
@@ -2051,32 +2053,40 @@ def _on_runner(result, at):
     """The wait of a session the runner ended, on its pull request and since `at`; None where it ended otherwise."""
     if not (isinstance(result, Result) and (result.reason or "").startswith(RUNNER) and _number(result.pr)):
         return None
-    return {"holders": [], "paths": [], "runner": {"pr": result.pr, "at": at.isoformat()}}
+    cause = RUNNER_CAUSE.search(result.reason)
+    return {"holders": [], "paths": [], "runner": {"pr": result.pr, "at": at.isoformat(),
+                                                   **({"issue": int(cause[1])} if cause else {})}}
 
 
 def _runner_of(waits):
-    """The pull request and stamp of a wait on the runner whole in shape, else None."""
+    """The pull request, stamp and any cause's issue of a wait on the runner whole in shape, else None."""
     runner = waits.get("runner") if isinstance(waits, dict) else None
     held = (isinstance(runner, dict) and set(waits) == {"holders", "paths", "runner"} and waits["holders"] == []
-            and waits["paths"] == [] and _number(runner.get("pr")) and _parse_stamp(runner.get("at")))
+            and waits["paths"] == [] and _number(runner.get("pr")) and _parse_stamp(runner.get("at"))
+            and ("issue" not in runner or _number(runner["issue"])))
     return runner if held else None
 
 
-def _still_on_runner(root, worktree, waits):
+def _still_on_runner(root, worktree, waits, open_issues, own):
     """Why a group whose head has spent its reruns does not go on yet, or None. It goes on once a rebase onto
     `origin/main` would give it a head of its own, or its checks are no longer red; launched before, it would only
-    read the same red again and spend one of its yields."""
+    read the same red again and spend one of its yields. While its cause's issue is among `open_issues` a new head
+    would meet that cause too, so green checks alone free it, but for the group whose `own` issue the cause is."""
     runner = _runner_of(waits)
     if runner is None:
         return None
     until = _parse_stamp(runner["at"]) + RUNNER_WAIT
     if now() < until:
         return f"{waits_text(waits)}, until {until.astimezone(now().tzinfo):%H:%M} at least"
-    if int(git(Path(root) / worktree, "rev-list", "--count", "HEAD..origin/main").strip()):
+    cause = runner.get("issue")
+    caused = cause in open_issues and cause not in own
+    if not caused and int(git(Path(root) / worktree, "rev-list", "--count", "HEAD..origin/main").strip()):
         return None
     code, out, err = _read_github([git_bash(), ".claude/scripts/pr-checks.sh", str(runner["pr"])], root, child=_child)
     if code in (0, 8):
         return None
+    if code == 1 and caused:
+        return f"{waits_text(waits)}, until #{cause} closes or its checks pass"
     if code == 1:
         return f"{waits_text(waits)}, whose head is red still with no rerun left, and main has not moved"
     return f"{waits_text(waits)}, whose checks could not be read: {one_line(err or out, 200)}"
@@ -2098,7 +2108,8 @@ def waits_text(waits):
     if waits == ON_NETWORK:
         return "waits on the network"
     if _runner_of(waits):
-        return f"waits on the runner for PR #{waits['runner']['pr']}"
+        cause = waits["runner"].get("issue")
+        return f"waits on the runner for PR #{waits['runner']['pr']}{f' and its cause, #{cause}' if cause else ''}"
     return f"waits for {', '.join(waits['holders'])}: {_plural(len(waits['paths']), 'path')}"
 
 
@@ -2140,12 +2151,12 @@ def _last_sent(entries, own, sent_of):
     return last[1] if last else None
 
 
-def yields(root, candidates, branch_source=None):
+def yields(root, candidates, branch_source=None, open_issues=frozenset()):
     """(each of `candidates` that goes on where its yielded session stopped, by id, a `yield held` line for each other).
 
     Read from the runs' state.json, the last launch of any of its issues being the yield, so any later launch spends it.
     A worktree that is gone leaves nothing to go on with, and the group launches as a new one. Without `branch_source`
-    the claim is left out, as `launch` needs none."""
+    the claim is left out, as `launch` needs none. `open_issues` says whether a runner's cause still stands."""
     entries, found, holds = _run_entries(root), {}, []
     for group in candidates:
         own = _own_issues(group)
@@ -2163,7 +2174,7 @@ def yields(root, candidates, branch_source=None):
                 if made is None:
                     raise Refusal("git cannot read its tree")
                 claim |= made
-                held = _still_on_runner(root, worktree, sent["waits"])
+                held = _still_on_runner(root, worktree, sent["waits"], open_issues, own)
         except Refusal as why:
             holds.append(f"yield held {worktree}: {why}")
             continue
@@ -4612,7 +4623,7 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
         save_state(directory, {**load_state(directory), "woke_unread": sorted(unread),
                                "woke_approved": [n for n in _labelled(open_set, open_set) if n not in unread]})
     # A group that yielded its seat goes on where it stopped, once nothing its branch or its wait names is held.
-    resumed = {**yields(root, candidates, branch_source)[0], **resumed}
+    resumed = {**yields(root, candidates, branch_source, open_set)[0], **resumed}
     kept_claims = yielded_claims(resumed)
     before = restored(resumed)
     mode = mode_of(state)

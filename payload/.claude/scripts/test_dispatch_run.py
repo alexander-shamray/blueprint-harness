@@ -6457,9 +6457,31 @@ class YieldTests(TwoAtWork):
         self.assertIn("(yielded: the previous session ended because the runner or the network failed the checks of PR #9",
                       told)
 
-    def found(self):
+    def found(self, *open_issues):
         return dr.yields(".", db.groups(db.parse_tasks(Path("todo.md").read_text(encoding="utf-8"))),
-                         lambda branch: frozenset())[0]
+                         lambda branch: frozenset(), frozenset(open_issues))[0]
+
+    def test_a_cause_with_an_issue_of_its_own_holds_the_group_until_it_closes_or_the_checks_pass(self):
+        self.commit("src/c/one.cs")
+        said = "waits on the runner for PR #9 and its cause, #70"
+        reason = f"{self.RUNNER}; its cause is #70"
+        self.assertEqual(f"B1: yielded pr #9 - {said}; {reason}", self.ends(reason=reason, pr=9))
+        self.assertEqual("", self.tasks("back", "B1"))
+        self.clock += dr.RUNNER_WAIT
+        real = dr.git
+
+        def moved(tree, *argv):
+            return "2\n" if argv[-1] == "HEAD..origin/main" else real(tree, *argv)
+        with mock.patch.object(dr, "git", moved):
+            with mock.patch.object(dr, "_read_github", return_value=(1, "", "")):
+                self.assertEqual({"B1": f"{said}, until #70 closes or its checks pass"}, dr.runner_waits(self.found(70)))
+                self.assertEqual({}, dr.runner_waits(self.found()), "closed, so main's move frees it")
+            with mock.patch.object(dr, "_read_github", return_value=(0, "", "")):
+                self.assertEqual({}, dr.runner_waits(self.found(70)))
+            # The group that is to remove the cause cannot wait for it.
+            waits = {"holders": [], "paths": [], "runner": {"pr": 9, "at": "2026-01-01T00:00:00+00:00", "issue": 70}}
+            self.assertIsNone(dr._still_on_runner(".", ".claude/worktrees/b1", waits, {70}, {70}))
+        self.assertIsNone(dr._runner_of({**waits, "runner": {**waits["runner"], "issue": "70"}}))
 
     def test_board_says_a_group_waits_on_the_runner_and_offers_it_to_no_launch(self):
         self.ends_on_the_runner()
