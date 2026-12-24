@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -30,7 +31,7 @@ import sync_pr  # noqa: E402
 from conduct_board import MERGE_OK, later as launched_after  # noqa: E402
 from dispatch_board import DEPENDS, Group, OpenIssues, Refusal, _blocker, _rows, group_claim, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDBACKS, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
-                          _created, _held_why, _parts, _superseded, alive, project_slug)
+                          HANDOFF_SCRIPT, _created, _held_why, _parts, _sha256, _superseded, alive, project_slug)
 from harness_sync import private, weekly_limit  # noqa: E402
 from heavy_work import machine, overload  # noqa: E402
 from viewer import search_index, task_graph  # noqa: E402
@@ -102,14 +103,22 @@ def awaited(reason, repo, pr):
     return next((m[2] for m in NAMED.finditer(reason) if not m[1] and m[2] not in (f"#{pr}", f"{repo}#{pr}")), None)
 
 
-# A command as a hand-back's reason spells it for the owner to paste: `!`, bash or py, a script and its numbers.
-COMMAND = re.compile(r"!\s*((?:bash|py -3\.12) [\w./:()-]*[\w)](?: (?:[0-9a-f]{40}|\d+)\b)*)")
+# A command a hand-back's reason owes the owner. A reason is an executor's free text, so none but a helper of the
+# repository's own, with numbers and commits for arguments, is offered from it to be copied.
+COMMAND = re.compile(r"!\s*(bash \.claude/scripts/[\w-]+\.sh(?: (?:[0-9a-f]{40}|\d+)\b)*)(?![\w./-])", re.ASCII)
 
 
-def command(script):
-    """The line that runs a script in the owner's terminal, "" where it is of no kind they are given."""
-    runner = {".sh": "bash", ".py": "py -3.12"}.get(Path(script).suffix)
-    return f"! {runner} {script}" if runner else ""
+def command(script, digest):
+    """The line that runs a script in the owner's terminal, "" where it is of no kind they are given or is not, by its
+    digest, the one they were asked about."""
+    runner = {".sh": "bash", ".py": "py -3.12"}.get(script.suffix)
+    if not runner or ".." in script.parts or not re.fullmatch(r"[\w ./:()~-]+", script.as_posix()):
+        return ""
+    try:
+        same = isinstance(digest, str) and _sha256(script) == digest
+    except (OSError, Refusal):
+        return ""
+    return f"! {runner} {shlex.quote(script.as_posix())}" if same else ""
 
 
 # How a night's record says that a group gave its seat up over a claim: the rendered dispatch_run.py this file imports
@@ -809,8 +818,8 @@ class Runs:
         if failed:
             # The night's record keeps a long reason cut, and the executor's own file whole.
             whole = read_json(directory / f"{gid}.json")
-        script = self._script(path, entry) if failed else ""
-        asks = COMMAND.search(str(whole.get("reason") or entry.get("reason") or "")) if failed and not script else None
+        owed = self._script(path, entry) if failed else ""
+        asks = COMMAND.search(str(whole.get("reason") or entry.get("reason") or "")) if failed and not owed else None
         pr = entry.get("pr") or whole.get("pr")
         return task_graph.End(alive, failed, entry.get("status") in ("returned", "closed"),
                               cut(str(entry.get("reason") or "")), task_graph.group_cell(entry, key),
@@ -819,16 +828,18 @@ class Runs:
                               cut(re.sub(r"^#\d+ left open: *", "", left or "")),
                               read_json(directory / f"{gid}.session.json").get("ended") or entry.get("absorbed"),
                               (path.name, directory.name, gid), pr if type(pr) is int and failed else None,
-                              command(script) if script else f"! {asks[1]}" if asks else "",
+                              owed or (f"! {asks[1]}" if asks else ""),
                               task_graph.group_cell(entry, key, DEPENDS))
 
     @staticmethod
     def _script(path, entry):
-        """The script the hand-back of this group left for the owner, by the repository's record, which a corrected one
-        replaces in; "" where it left none or a later launch has spent it."""
+        """The command for the script the hand-back of this group left for the owner, by the repository's record, which a
+        corrected one replaces in; "" where it left none or a later launch has spent it."""
         record = read_json(path / HANDBACKS).get(entry.get("worktree"))
-        script = record.get("script") if isinstance(record, dict) and record.get("issues") == entry.get("issues") else None
-        return f"{(path / entry['worktree']).as_posix()}/{script}" if isinstance(script, str) else ""
+        if not isinstance(record, dict) or record.get("issues") != entry.get("issues"):
+            return ""
+        script = str(record.get("script"))
+        return command(path / entry["worktree"] / script, record.get("sha256")) if HANDOFF_SCRIPT.fullmatch(script) else ""
 
     def _holds(self, path, tasks):
         """What keeps each ready row of the list from starting: what the repository's newest night says, while it is
@@ -921,13 +932,12 @@ class Runs:
             if not isinstance(asked, dict) or asked.get("answered") is not None:
                 continue
             stood = re.fullmatch(r"([\w.-]+)#(\d+)@.*", str(asked.get("stood") or ""))
-            script = str(asked.get("script") or "") if asked.get("kind") == "script" else ""
             # The conductor's own script is named from the main checkout, and a night's in full.
-            script = script and (self.root / script).as_posix()
+            owed = command(self.root / str(asked.get("script")), asked.get("sha256")) if asked.get("kind") == "script" else ""
             found[qid] = {"kind": asked.get("kind"), "text": asked.get("prompt") or asked.get("text") or "",
                           "repo": stood[1] if stood else asked.get("repo"), "issue": asked.get("issue"),
                           "pr": int(stood[2]) if stood else asked.get("pr"), "since": asked.get("asked") or asked.get("added"),
-                          "command": command(script), "steps": blocks[qid]}
+                          "command": owed, "steps": blocks[qid]}
         return found
 
     def _turned(self):
