@@ -106,8 +106,11 @@ class ConfigTests(unittest.TestCase):
         # One a rename left behind matches nothing, and what it named is the change's red again with no word of it.
         root, found = Path(__file__).resolve().parents[2], set()
         for path in (root / ".github" / "workflows").glob("*.yml"):
-            for key, value in re.findall(r"^ {6,8}(?:- )?(name|uses): (.+?)(?: # .*)?$", path.read_text(encoding="utf-8"), re.M):
-                found.update((value,) if key == "name" else (f"Run {value}", f"Post Run {value}"))
+            for step in re.split(r"^ {6}- ", path.read_text(encoding="utf-8"), flags=re.M)[1:]:
+                keys = dict(re.findall(r"^(?: {8})?(name|uses): (.+?)(?: # .*)?$", step, re.M))
+                # GitHub shows a step by its `name`, and by what it uses only where it has none.
+                shown = keys.get("name") or f"Run {keys.get('uses')}"
+                found.update((shown, f"Post {shown}"))
         named = load_config(root / ".harness" / "config.json").runner_steps
         self.assertTrue(named)
         for step in named:
