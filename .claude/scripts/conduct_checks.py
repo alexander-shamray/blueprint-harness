@@ -8,6 +8,8 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
+from urllib.parse import quote
 
 import conduct_board
 from conduct_board import RERUNS, _issue_of, conduct_dir, given, held_here, load, run_dir, save, stamp, stopped
@@ -25,6 +27,17 @@ COLOUR, TIME = re.compile(r"\x1b\[[0-9;]*m"), re.compile(r"^\ufeff?\d{4}-\d\d-\d
 QUOTE = 12
 FULL_PAGE = 100
 TRACKER = "flaky tests tracker"
+SCRIPTS = Path(__file__).resolve().parent
+# `red_of` of the library /ship's own reruns judge by, asked of one run: its red jobs' lines where each ended at a step of
+# the runner's, exit 1 with why on stderr where one is the change's. Run in the pull request's checkout, whose config
+# names the steps that only fetch, by this checkout's copy, since another may be behind a sync.
+JUDGE = """set -euo pipefail
+for part in gh-read-bound gh-checks-actions gh-checks-rerun; do . "$1/$part.sh"; done
+runs=$(head_runs "$2" "$4")
+one=$(printf '%s\\n' "$runs" | jq -c --argjson id "$5" 'map(select(.id == $id))')
+red=$(red_of "$2" "$3" "$4" "$one" '[]') || exit "$?"
+rerun_said "$red"
+"""
 
 
 def _json(repo, *argv):
@@ -88,8 +101,59 @@ def _log(repo, run):
     """The failed jobs' log, or a refusal: a failure nobody can read is not shown to lie anywhere."""
     log = COLOUR.sub("", _gh(repo, "run", "view", str(run["id"]), "--repo", repo.slug, "--log-failed"))
     if not log.strip():
-        raise Refusal(f"run {run['id']} has no log of a failed job")
+        raise NoLog(f"run {run['id']} has no log of a failed job")
     return log
+
+
+class NoLog(Refusal):
+    """A red run with no log of a failed job, as a cancelled job leaves it: its steps are what there is to read."""
+
+
+def _steps(repo, pr, head, run):
+    """(what GitHub's record of a red run's steps says, None) where the runner or the network alone ended each red job,
+    or (None, why the run is the change's to answer)."""
+    code, out, err = _child([git_bash(), "-c", JUDGE, "judge", SCRIPTS.as_posix(), repo.slug, str(pr), head,
+                             str(run["id"])], repo.path)
+    said = _flat("; ".join(out.splitlines()))
+    if code == 0 and said:
+        return said, None
+    if code != 1:
+        raise Refusal(f"the steps of run {run['id']} did not read, exit {code}: {one_line(err or out, 200)}")
+    lines = [line.partition("the red is the change's to answer: ")[2] for line in err.splitlines()]
+    return None, next(filter(None, lines), "its steps show no failure of the runner")
+
+
+def _mended(repo, head, run):
+    """The commit of `main` the head lacks that changed a workflow file the run came from, as `<commit> <subject> changed
+    <file>`, or None. A rerun runs the head's old copy again, so only a head with `main` in it runs the new one."""
+    own = f"{repo.slug}/"
+    called = [each.get("path", "") for each in run.get("referenced_workflows") or () if isinstance(each, dict)]
+    paths = [run["path"], *(path.removeprefix(own) for path in called if path.startswith(own))]
+    for path in dict.fromkeys(each.split("@")[0] for each in paths):
+        try:
+            newest = _json(repo, "api", f"repos/{repo.slug}/commits?sha=main&path={quote(path)}&per_page=1")
+            if not newest:
+                continue
+            commit, subject = newest[0]["sha"], newest[0]["commit"]["message"].split("\n", 1)[0]
+            if not OID.fullmatch(commit):
+                raise ValueError
+            status = _json(repo, "api", f"repos/{repo.slug}/compare/{head}...{commit}?per_page=1")["status"]
+        except (ValueError, LookupError, TypeError, AttributeError):
+            raise Refusal(f"what main changed of {one_line(path, 100)} did not read") from None
+        # `behind` and `identical` are a commit the head holds already.
+        if status in ("ahead", "diverged"):
+            return f"{commit[:9]} {one_line(subject, 100)} changed {one_line(path, 100)}"
+    return None
+
+
+def _unlogged(repo, pr, head, run):
+    """(which of `rerun` and `needs main` helps a red run with no log, what its steps say or the commit that mends it),
+    or (None, why neither does)."""
+    said, why = _steps(repo, pr, head, run)
+    if why:
+        return None, why
+    commit = _mended(repo, head, run)
+    return ("needs main", commit) if commit else ("rerun", said)
 
 
 def _ends(log):
@@ -142,6 +206,14 @@ def read(repo, pr):
     for run in red:
         try:
             log = _log(repo, run)
+        except NoLog:
+            try:
+                helps, said = _unlogged(repo, pr, head, run)
+            except Refusal as error:
+                helps, said = None, error
+            lines.append(f"run {run['id']} {_name(run)}, attempt {run['run_attempt']}: "
+                         + (f"{helps}: " if helps else "a night's, ") + one_line(said, 300))
+            continue
         except Refusal as error:
             lines.append(f"run {run['id']} {_name(run)}: a night's, {one_line(error, 200)}")
             continue
@@ -185,7 +257,13 @@ def rerun(directory, repo, pr, causes):
                       f"{', '.join(map(str, causes))}")
     paths = _changed(repo, pr)
     for number, run in red.items():
-        log = _log(repo, run)
+        try:
+            log = _log(repo, run)
+        except NoLog:
+            helps, log = _unlogged(repo, pr, head, run)
+            if helps != "rerun":
+                raise Refusal(f"run {number} needs main, and no rerun helps: {log}" if helps else
+                              f"run {number} is a night's to fix: {log}") from None
         if causes[number] not in _flat(log):
             raise Refusal(f"the log of run {number} holds no such line")
         why = inside(run, log, paths)
@@ -206,7 +284,7 @@ def rerun(directory, repo, pr, causes):
     failed = []
     for number, run in red.items():
         try:
-            _gh(repo, "run", "rerun", str(number), "--repo", repo.slug, "--failed")
+            _rerun(repo, run)
         except Refusal as error:
             failed.append(f"not rerun, {number}: {one_line(error, 200)}")
             continue
@@ -219,6 +297,17 @@ def rerun(directory, repo, pr, causes):
         raise Refusal("; ".join(failed))
     return [f"rerun {each['id']} {each['name']}, try {record['try']} of {TRIES} at {head}" for each in record["runs"]] \
         + failed + [_track(repo, record)]
+
+
+def _rerun(repo, run):
+    argv = "run", "rerun", str(run["id"]), "--repo", repo.slug
+    try:
+        _gh(repo, *argv, "--failed")
+    except Refusal:
+        # A run cancelled whole has no failed job, and GitHub reruns it whole or not at all.
+        if run.get("conclusion") != "cancelled":
+            raise
+        _gh(repo, *argv)
 
 
 def _track(repo, record):
