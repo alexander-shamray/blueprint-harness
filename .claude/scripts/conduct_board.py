@@ -1417,8 +1417,16 @@ def _reds(directory, kept):
 
 
 def red_lines(directory):
-    """`red <repo>#<n>: <n> ready issues wait on it, since <time>` for each red `main` in the scope."""
-    return [*_reds(directory, load(directory, "red.json")).values()]
+    """`red <repo>#<n>: <n> ready issues wait on it, since <time>` for each red `main` in the scope, each a telling, so
+    the listener started after these lines does not end on what they said."""
+    with state_lock(directory):
+        kept = load(directory, "red.json")
+        lines = _reds(directory, kept)
+        for key in lines:
+            kept[key]["told"] = _red_times(kept[key]["since"])
+        if lines:
+            save(directory, "red.json", kept)
+    return [*lines.values()]
 
 
 def red_due(directory):
