@@ -1242,6 +1242,13 @@ class AHeldDependencyIsPreparedOnce(Repairing):
         self.assertEqual({(n, "report") for n in range(1, 6)}, {fact[:2] for fact in facts(self.go(tools))})
         self.assertEqual([], tools.filed)
 
+    def test_a_record_that_replaced_a_closed_issue_s_keeps_what_that_one_answered_for(self):
+        night = dr.load_state(self.directory)
+        night["deps"]["repairs"] = {"held MassTransit": {"issue": 41, "state": "asked", "causes": ["bump b"],
+                                                         "closed": {"bump a": 40}}}
+        dr.save_state(self.directory, night)
+        self.assertEqual({40: {"bump a"}, 41: {"bump b"}}, deps.Ledger(self.root).covered)
+
     def test_a_hold_of_everything_is_a_held_entry_and_its_hand_back_a_question(self):
         tools = RepairTools([pr(7, title="Bump MassTransit from 8 to 9")], hold=("*",))
         self.assertEqual([(7, "wait", "held by deps_hold: preparation started: #40")], facts(self.go(tools)))

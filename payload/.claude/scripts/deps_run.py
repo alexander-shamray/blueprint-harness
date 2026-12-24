@@ -1132,6 +1132,9 @@ class Ledger:
     def _read(self, record):
         issue, state = record.get("issue"), record.get("state")
         self.covered.setdefault(issue, set()).update(record.get("causes") or [])
+        # A record can replace, in one night, that of an issue closed since: what it answered for is kept here alone.
+        for cause, number in (record.get("closed") or {}).items():
+            self.covered.setdefault(number, set()).add(cause)
         if state in ("asked", "failed"):
             (self.asked if state == "asked" else self.failed).add(issue)
         if state == "repaired":
