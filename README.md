@@ -240,7 +240,9 @@ An open run leads with four numbers of issues, in the order of what can be acted
 on: ready, in work, standing and done, the first the largest. *Ready* is what a
 night could start this minute with a seat free: its row is placed, nothing it
 depends on is open, no text a night has read leaves its paths unknown, no
-running group holds them, and its repository's `main` is not red. *In work* is every row in
+running group holds them, and its repository's `main` is not red. A row of unknown
+paths stands even where nothing runs: a night starts one, but alone, and holds
+everything else for it. *In work* is every row in
 progress, another session's included, but for a merged group's, which is done
 before its rows are closed. *Standing* is all the rest that is open. *Done* is
 the issues of the merged groups, less those a night's `result.json` names as
