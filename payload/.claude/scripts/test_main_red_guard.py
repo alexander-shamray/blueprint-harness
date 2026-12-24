@@ -214,7 +214,8 @@ class MainRedGuard(unittest.TestCase):
     def test_it_is_started_no_third_time(self) -> None:
         result = self.run_helper("12", OID, STUB_LAST=self.CANCELLED[0],
                                  STUB_JOBS=jobs(("decide", "cancelled"), steps=(("Set up job", "cancelled"),)))
-        self.assertEqual((3, 2), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertEqual((6, 2), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertRegex(result.stderr, "(?m)^runner: main-red-guard's decide ended before a step of its own")
 
     def test_both_runs_share_the_one_limit(self) -> None:
         # The first run is over by the first read, and the search for the second takes longer than the limit leaves.

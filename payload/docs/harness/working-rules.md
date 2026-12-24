@@ -191,7 +191,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   `pr-checks.sh <n> --watch`, which also settles a check GitHub left
   unfinished, as one background task (`.harness/agent-rules.md`,
   *Subagents, review rounds and plans*) and report what it settled to,
-  naming the failing check.
+  naming the failing check. `/ship`'s own wait, `--rerun` in place of
+  `--watch`, also reruns what the runner or the network failed, twice a
+  head (`docs/commands/ship.md`, *Step 6: the runner*).
 - **A red check is fixed at once**, in its own commit, before anything
   else resumes — waiting on a review included. Fix the gate to match the
   failure only when the gate is what is wrong, and say which direction was

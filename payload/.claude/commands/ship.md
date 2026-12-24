@@ -36,7 +36,7 @@ checkout and removes the worktree, however the review ended.
 
 | | |
 |---|---|
-| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4 and 5, step 6's `network:` exits, `held`'s 1 and 2, `pr-checks.sh`'s 5 and first 8, `gh-issue-batch.sh`'s 4 and any of its `tick`, any of a sibling's filing, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
+| A helper or a guarded git command exits non-zero, or the harness refuses it | The step did not run; a report that says otherwise is false. `git pull --ff-only` refusing a diverged branch is the commonest one; step 7's `system-sleep.sh`, the branch drop's `git-branch-drop.sh`, step 1's `cbx` reads, `main-red-open.sh`'s exit 3 in the run started for that issue, `main-red-guard.sh`'s 4 and 5, step 6's `network:` and `runner:` exits, `held`'s 1 and 2, `pr-checks.sh`'s 5 and first 8, `gh-issue-batch.sh`'s 4 and any of its `tick`, any of a sibling's filing, and the rebase helper's two continuations and a usage exit after line 5's pull on `main` are the exceptions, each reported and not a stop. A text refused before it is published, `commit-form.sh`'s 1, `gh-pr-create.sh`'s and `gh-pr-body.sh`'s 4 and `git-reword-pr.sh`'s 9, is written again, and the reword's 7 is finished as step 6 says; `review_brief.py`'s 1 is mended as step 5 says |
 | This branch's PR was closed unmerged | Reopening a deliberate closure is not a recommended option |
 | A `branch-reviewer` round did not run — the agent missing, a reply that is not the JSON its profile declares, or one whose `read` is empty or whose `skipped` names anything but `locality` — where step 5's one retry does not cover it, or failed too | The round did not happen, so no verdict may be minted from it |
 | `main` is ahead of `origin/main` at step 0 | Local commits on `main` need a decision this chain has no way to take |
@@ -60,15 +60,15 @@ checkout and removes the worktree, however the review ended.
   `(approved: …)` clause settles both for the PR it names. An edit under
   `.claude/` is neither: the session makes it, and only a refusal of it hands
   back, as *a dispatched hand-back on a denied edit* below says. A yield,
-  `held`'s 2 and step 6's `network:` hour hand back. Every other judgement is
-  the recommended option, named in the result's `decisions`. The session writes
-  the task list nowhere, even when it files or closes an issue: what it files
-  goes only in the result's `filed`. It keeps its turn until the result is
-  written, the turn's one end: a step's status, the report `/commit` or `/pr`
-  closes on included, is not a reply, so no status table and no apply line
-  precedes the result, and the next step follows in the same turn; and each
-  shell read is one command its grants name, since one they do not is the auto
-  classifier's to refuse, and a refusal hands the change back. (why:
+  `held`'s 2 and step 6's `network:` hour and `runner:` hand back. Every other
+  judgement is the recommended option, named in the result's `decisions`. The
+  session writes the task list nowhere, even when it files or closes an issue:
+  what it files goes only in the result's `filed`. It keeps its turn until the
+  result is written, the turn's one end: a step's status, the report `/commit`
+  or `/pr` closes on included, is not a reply, so no status table and no apply
+  line precedes the result, and the next step follows in the same turn; and
+  each shell read is one command its grants name, since one they do not is the
+  auto classifier's to refuse, and a refusal hands the change back. (why:
   docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)
 - **A dispatched description that opens `low batch:`** leaves out, before
   the PR opens, each issue that would hand the change back: none of its edits
@@ -728,7 +728,7 @@ target*)
 
    ```bash
    bash .claude/scripts/pr-state.sh <n>
-   bash .claude/scripts/pr-checks.sh <n> --watch   # exit 5 is a conflict
+   bash .claude/scripts/pr-checks.sh <n> --rerun   # exit 5 is a conflict
    bash .claude/scripts/main-red-open.sh
    git status --short --untracked-files=all   # empty
    git log <headRefOid>..HEAD      # empty: nothing extra here
@@ -757,6 +757,9 @@ target*)
      stop, its line the `reason` after `checks: `. One with no list or reason
      was ended from outside: read `pr-checks.sh <n>` once, its 8 that stop.
      (why: docs/commands/ship.md, *Step 6: the wait*)
+   - **It reruns what the runner failed**, never do it by hand. Its 9 and the
+     guard's 6 are no stop but a hand-back, the `runner:` line the `reason`.
+     (why: docs/commands/ship.md, *Step 6: the runner*)
    - **Read `state` on every pass of the poll, before `mergeable`.**
      `CLOSED` is the closed-unmerged stop. `MERGED` means another route got
      there first: skip the merge, verify it from `state` and `mergeCommit`,
