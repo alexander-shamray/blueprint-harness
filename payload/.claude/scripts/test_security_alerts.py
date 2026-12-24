@@ -224,6 +224,19 @@ class AnAlertThatStands(InMemory):
         self.assertIn(address(63), self.issues[0]["texts"][1])
         self.assertEqual([f"tracked #7 `{RULE}` high: alerts 61, 63"], self.place())
 
+    def test_an_issue_reopened_without_its_comment_still_gets_its_row(self):
+        self.closed()
+        self.alert(61, minutes=5)
+
+        def failing(argv, root, text=None):
+            self.acts.append(argv[-3:])
+            if text is not None:
+                raise sa.Refusal("cannot comment on #7")
+        with mock.patch.object(sa, "_run", failing):
+            lines, whole = sa.survey(self.root)
+        self.assertEqual((False, f"not done, reopened #7 `{RULE}` high: alert 61: cannot comment on #7"), (whole, lines[1]))
+        self.assertEqual(["tasks", "sync", "7"], self.acts[-1])
+
     def test_one_no_scan_has_judged_since_waits(self):
         self.closed(minutes=90)
         # Never; before the close; and after it, but of an older commit whose scan was still going.

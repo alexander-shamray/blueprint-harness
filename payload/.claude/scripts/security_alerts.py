@@ -266,7 +266,11 @@ def do(root, step, repo, managed):
         number, _ = issue_filing.create(root, repo, filed_text(step.cause, step.alerts, repo, managed), "security",
                                         step.cause.severity, area(step.alerts), "hand")
         return number, step.line.replace("filed ", f"filed #{number} ", 1) + row(root, "place", number)
-    _run([git_bash(), f".claude/scripts/{WRITER}", step.act, str(step.issue)], root, added_text(step, repo, managed))
+    try:
+        _run([git_bash(), f".claude/scripts/{WRITER}", step.act, str(step.issue)], root, added_text(step, repo, managed))
+    except Refusal as error:
+        # The issue may be open with its comment unmade, and the next read, which finds it open, moves no row.
+        raise Refusal(f"{error}{row(root, 'sync', step.issue) if step.act == 'reopen' else ''}") from None
     return step.issue, step.line + (row(root, "sync", step.issue) if step.act == "reopen" else "")
 
 
