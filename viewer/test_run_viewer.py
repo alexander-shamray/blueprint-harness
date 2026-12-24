@@ -856,6 +856,27 @@ class GraphTests(Case):
         self.assertEqual({"work": 1, "ready": 1, "waits": 3, "owner": 3, "paused": 1, "error": 2, "tracking": 1}, counts)
 
     @unittest.skipUnless(hasattr(dispatch_board, "depends_reason"), "the rendered dispatch_board.py has no reason yet")
+    def test_a_red_main_is_told_with_the_ready_tasks_it_holds_until_its_issue_is_closed(self):
+        self.tasks(self.row(1, title="main is red: ci", group="B1"), self.row(2, group="B2"), self.row(3, group="B3"),
+                   self.row(4, "OWNER", group="B4"), self.row(5, title="main is redder", group="B5"))
+        self.tasks(self.row(1), repo="shed")
+        told = [{"id": "shop#1", "title": "main is red: ci", "url": "https://github.com/own/shop/issues/1", "ready": 3}]
+        self.assertEqual(told, self.runs.overview(5)["red"])
+        # A night that holds them for the red alone holds as many; one another task holds is not ready.
+        self.put(self.night / "state.json", {"run": RUN, "groups": {}, "held_back": {
+            "B2": "main is red, and only its fix launches", "B3": "main is red, and only its fix launches"}})
+        self.assertEqual(told, self.runs.overview(5)["red"])
+        # The survey read it and holds it no more, so it is closed, whatever row the list still has.
+        self.survey((2, "ready", ""), updated={"1": "2026-01-01T00:00:00Z", "2": "2026-01-01T00:00:00Z"})
+        self.assertEqual([], self.runs.overview(5)["red"])
+
+    def test_nothing_open_reads_no_list_for_a_red_main(self):
+        self.tasks(self.row(1, title="main is red"))
+        self.put(self.night / "report.md", "x")
+        with mock.patch.object(self.runs, "graph") as graph:
+            self.assertEqual([], self.runs.overview(5)["red"])
+        graph.assert_not_called()
+
     def test_the_card_gives_the_reason_as_written(self):
         for why, cell, said in (("waits on a human", "OWNER; by hand", "ждёт вас: by hand"),
                                 ("labelled agent-skip", "none; by hand", "ждёт вас: by hand"),
@@ -1628,6 +1649,16 @@ fetch = async () => ({ ok: true, json: async () => given });
 runs().then(() => process.stdout.write(JSON.stringify({ open: $("runs").textContent, past: $("past").textContent,
   sum: $("sum").textContent, count: $("pastcount").textContent, hidden: !!$("archive").hidden, net: $("net").textContent })));
 """
+RED_DRIVER = r"""
+(async () => {
+  const seen = [];
+  for (const all of given) {
+    fetch = async () => ({ ok: true, json: async () => all }); await runs();
+    seen.push([$("red").hidden, $("red").kids.map(line => line.textContent), $("red").kids.map(line => line.kids.find(kid => kid.href)?.href ?? null)]);
+  }
+  process.stdout.write(JSON.stringify(seen));
+})();
+"""
 PARTS_DRIVER = r"""
 const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))], cls = name => node => node.className?.split(" ").includes(name);
 fetch = async () => ({ ok: true, json: async () => given });
@@ -2087,6 +2118,20 @@ class LayoutTests(ScriptCase):
         self.assertEqual({}, shut["rows"])
         self.assertEqual({"agents": ("—", "не прочитано: Refusal: broken"), "machine": ("40 %", mock.ANY)},
                          {key: (row["figure"], row["said"]) for key, row in faulty["rows"].items()})
+
+    def test_a_red_main_stands_over_both_views_with_its_count_and_goes_with_it(self):
+        none = {"conducts": [], "nights": []}
+        red = {"id": "shop#4", "title": "main is red: <b>", "url": "https://github.com/own/shop/issues/4", "ready": 7}
+        # The last is a server started before the page was changed.
+        shown = self.drive(RED_DRIVER, [{**none, "red": [red, {**red, "id": "shed#1", "url": None}]}, {**none, "red": []},
+                                        {**none, "red": [red]}, none])
+        self.assertEqual([[False, ["✗ main красный: shop#4 main is red: <b> — держит готовых задач: 7",
+                                   "✗ main красный: shed#1 main is red: <b> — держит готовых задач: 7"],
+                           ["https://github.com/own/shop/issues/4", None]], [True, [], []],
+                          [False, mock.ANY, mock.ANY], [True, [], []]], shown)
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        # The header is over the journal and the graph alike, and this is the first thing in it.
+        self.assertIn('<body>\n<header><div id="red" role="alert" hidden></div>', page)
 
     def test_a_list_with_nothing_open_says_so_above_the_archive(self):
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shed", False)]})

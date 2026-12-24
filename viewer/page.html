@@ -29,6 +29,7 @@ body { margin: 0; height: 100vh; display: grid;
 @media (max-width: 700px) { .said, .more { grid-column: 1 / -1; } #rows { grid-template-columns: minmax(0, 1fr) 80px max-content; } }
 header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px;
   border-bottom: 1px solid var(--line); background: var(--card); }
+#red { flex: 1 0 100%; color: var(--bad); font-weight: 600; overflow-wrap: anywhere; } #red a { color: inherit; }
 h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; }
 #runs { container-type: inline-size; } .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; }
 .figures { display: flex; flex-wrap: wrap; gap: 0 24px; } .num { color: var(--dim); font-size: 12px; }
@@ -110,7 +111,7 @@ mark { background: var(--hit); color: inherit; }
 </style>
 </head>
 <body>
-<header><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><span id="sum"></span>
+<header><div id="red" role="alert" hidden></div><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><span id="sum"></span>
   <span id="net" class="bad" role="status"></span><span id="lost" class="wait" role="status"></span></header>
 <details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"></div></details>
 <nav id="list" aria-label="Запуски и задачи">
@@ -530,6 +531,13 @@ function showResources({ limits = [], conducts }) {
   redraw();
 }
 
+// A red `main` stops every launch in its repository, so it is said over both views, first of all.
+function showRed(red = []) {
+  $("red").hidden = !red.length;
+  $("red").replaceChildren(...red.map(({ id, title, url, ready }) => { const line = el("div"), text = `${id} ${title}`;
+    line.append("✗ main красный: ", url ? leads(text, url) : text, ` — держит готовых задач: ${ready}`); return line; }));
+}
+
 // The panel takes its height from the first answer. A graph laid out before that would have its room taken from under it, and
 // a kept view would be fitted anew.
 let panelDrawn = () => {};
@@ -556,6 +564,7 @@ async function runs() {
       const now = conducts(true), past = [...conducts(false), ...nights(false)], live = nights(true), repos = el("div", "repos");
       repos.append(...live); if (live.length) now.push(repos);
       const held = document.activeElement?.dataset?.key, top = $("list").scrollTop;
+      showRed(all.red);
       showResources(all);
       $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
       $("past").replaceChildren(...past);

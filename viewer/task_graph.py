@@ -28,6 +28,8 @@ WAITING = {"dated": "date", "answered": "answered"}
 RED = re.compile(r"main is red(: .*)?")
 # What the rule says of a cell in none of its forms: the page shows the cell itself.
 UNREAD = re.compile(r"depends on text .*")
+# Why a night starts none of its ready tasks while `main` is red.
+RED_HOLD = "main красный, и запускается только его починка"
 # The rule's reasons that are a row's own *Depends on*, and not its group's or its author's.
 OWN_WAIT = re.compile(r"(?:waits|depends) .*|labelled agent-skip")
 # The rule's one reason that is the row's `OWNER` mark, or its `question` label.
@@ -54,7 +56,8 @@ REASONS = [(re.compile(pattern), text) for pattern, text in (
     (r"labelled (.+)", "метка {}"),
     (re.escape(NOT_OWNERS), "заведена не вами"),
     (r"no slot left", "ждёт свободного исполнителя"),
-    (r"main is red, and only its fix launches", "main красный, и запускается только его починка"),
+    (r"main is red, and only its fix launches", RED_HOLD),
+    (r"main is green again by .*, and a check had failed: .*", "main снова зелёный; назовите причину и закройте"),
     (r"its paths are unknown, so it runs beside nothing", "неизвестно, какие файлы она тронет, поэтому идёт только одна"),
     (r"(\S+) goes next, it yielded its seat", "раньше неё пойдёт {}, уступившая своё место"),
     (r"(\S+) goes next, a rest passed over \d+ times", "раньше неё пойдёт {}, которую уже обходили"),
@@ -485,6 +488,15 @@ def levels(start, following):
     return found
 
 
+def reds(repo, tasks):
+    """The tasks among `tasks`, the repository's, that say its `main` is red, each with how many ready ones it holds. A
+    row whose issue the survey found closed stays in the list until a night's reconcile, and is none."""
+    red = [node for node in tasks if RED.fullmatch(node["title"])]
+    ready = sum(node not in red and (node["state"] == "ready" or node["why"] == RED_HOLD) for node in tasks)
+    return [{**{key: node[key] for key in ("id", "title", "url")}, "ready": ready} for node in red
+            if node["number"] in repo.said or node["number"] not in repo.seen]
+
+
 def build(repos, today):
     """{"repos", "nodes"}: a repository's `counts` are of its tasks by state and its `parts` the ids of those left by
     part, and an open sync is no task, so it is in neither and in `syncs`. A node's `level` is its height, one under the lowest task it waits on, and `ahead` and
@@ -517,5 +529,5 @@ def build(repos, today):
         shown.append({"name": repo.name, "error": None if repo.tasks else "список задач не читается",
                       "read": repo.survey.get("read"), "new": sum(node["new"] for node in own),
                       "counts": Counter(node["state"] for node in tasks), "parts": parts, "syncs": len(own) - len(tasks),
-                      "today": repo.today, "bumps": repo.bumps, "unread": repo.unread})
+                      "red": reds(repo, tasks), "today": repo.today, "bumps": repo.bumps, "unread": repo.unread})
     return {"repos": shown, "nodes": nodes}
