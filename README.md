@@ -273,8 +273,9 @@ The header also shows how much of the subscription's limits is left, the week's
 and then the five hours': the percent with a bar, when the window resets and,
 for the week, whether what is left lasts until then or when it runs out, at the
 last day's pace, or at the week's mean where the readings of that day span less
-than six hours. A reading older than 15 minutes says its age, and one that is
-missing or damaged is said so. The page asks no service for it: it is what the
+than six hours. A reading older than 15 minutes says its age. A window whose
+reset has passed since the reading is shown as having no data, as is a reading
+that is missing or damaged. The page asks no service for it: it is what the
 owner's status line last wrote to the file that `usage_file` in
 `.harness/conduct.json` names, by default `~/.claude/usage-latest.json`.
 
