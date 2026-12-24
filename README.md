@@ -308,8 +308,9 @@ owner's status line last wrote to the file that `usage_file` in
 The other rows are there while a conductor run is open. The executors' says how
 many work, the limit now, the range it moves in, where it is not fixed, and the
 mode. Under it stand the last move with its time and reason, a button that
-opens the day's moves and says how the owner changes the limit; a line for each
-idle executor, whose it is and what it waits for; and a chart of the last day,
+opens the day's moves and says how the owner changes the limit; a line for the
+idle executors of each night that holds any, and one for those free in the
+pool, with what they wait for; and a chart of the last day,
 the limit as a line over those at work, broken where the conductor was down and
 nobody counted. The included Actions minutes say what is left and when the next
 ones come: minutes that are spent while the runners do the work are the plan,
