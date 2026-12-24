@@ -131,12 +131,12 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
    | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
    | `news: <issues> waits on the owner` | `news`, as step 5 reads it |
-   | `red <repo>#<n>: <n> ready issues wait on it, since <time>` | `main` is red there and only its repair starts: see that the night there has it, or, where none runs, plan one first in the order; tell Telegram once. Where it ends `green again, …`, only the question its `unasked` line asks is owed (why: docs/commands/conduct.md, *Waking*) |
+   | `red <repo>#<n>: …` | Only its repair starts there: with no night there, plan one first; tell Telegram. `green again`: `unasked` alone |
    | `Q<k> answered yes by automerge: …`, `Q<k>, asked: …` | A merge GitHub had not answered for, tried again: the first asks nothing, and where the question was sent, tell Telegram it is closed; the second stays the owner's (why: docs/commands/conduct.md, *Approvals*) |
    | `held <repo>#<n>: <why>` | A night held the rest at its part limit: `question add` it at once, or, where the issue's last comment says the rest waits on nothing, add it and `question answer` it yourself, named in step 6's summary |
    | `approved <repo>#<n>: stands, <why>` | Where it waits only on other work, the night's own next step, GitHub or time: nothing. Else mend it or tell Telegram |
-   | `ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` | Plan a night for them: `plan rewrite` with a `run` in `<repo>` ahead of `<step>`, its `trigger` the issue whose close freed them, named in their *Depends on*; then `wake` again, in place of a `none:`, `plan:` or `end` beside it. Where they need what the wait brings, nothing (why: docs/commands/conduct.md, *News*) |
-   | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing (why: docs/commands/conduct.md, *Questions*) |
+   | `ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` | Plan a night for them: `plan rewrite` with a `run` in `<repo>` ahead of `<step>`, its `trigger` the issue whose close freed them, named in their *Depends on*; then `wake` again, in place of a `none:`, `plan:` or `end` beside it. Where they need what the wait brings, nothing |
+   | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing |
    | `end` | Step 6 |
 
    Unless it printed `end`, and where `status` said `listening: no`, start one
@@ -149,18 +149,15 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
 
    - **A task was stopped before it printed `ended <step>`**: start the same
      task again.
-   - **The listener ended on `start: <steps>`**: those nights can start; step 4.
+   - **The listener ended on `start: <steps>`**: step 4.
    - **The listener ended on `sync: …`**: in each target with no night
      ahead, a `sync-pr-open` wait, its `number` the pull request the line
      names there, and a `run` after it naming it; then step 4.
    - **The listener ended on `free <k>: <why>`**: ready rows with no night
      ahead are a night, as below; a give-back waiting on nothing of the
      owner's is answered as a `held` line is; then step 4.
-   - **The listener ended on `red …`**: a `main` is still red; look at why its
-     repair has not landed, then step 4, whose `red` line says what to do.
-   - **The listener ended on `stands: …`**: look into it, tell Telegram of an
-     overload or a hung executor, never ending one, then step 4. (why:
-     docs/commands/conduct.md, *Waking*)
+   - **The listener ended on `red …` or `stands: …`**: look into it, tell
+     Telegram of an overload or a hung executor, never ending one, then step 4.
    - **The listener ended** otherwise: `news`, one line per issue that changed
      in the scope since it was last read, `new`, `changed` or `closed`, with its
      class, and one per hand-back of a running night, `handed back`, with its
