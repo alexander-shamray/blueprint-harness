@@ -121,7 +121,7 @@ own call, such as `tasks done --run`, read from its `state.json`.
   or a supplier, is a date to look again on with its reason,
   `2026-01-31; the supplier's release`, never words with no end: on that
   day step 0.5 of the night, or the session that owns the list, looks and
-  sets the next date or `none`. An issue labelled `question`
+  sets the next date or takes it out. An issue labelled `question`
   carries `OWNER`, in any case GitHub spells the label. The helper
   rewrites a row's *Labels* cell only when the row changes section or
   `tasks sync` is given a cell of it, and a conducted night's rebuild
@@ -218,7 +218,7 @@ another session changed it in between.
 - **`tasks reconcile` names each *Depends on* a session has to settle**: one
   in none of the forms above, `… is written the old way`, and one with a
   reason whose date has come, `…'s date to look again on, …, has come`, which
-  the board already reads as ready. It changes neither.
+  no longer holds the row. It changes neither.
 - **`tasks rewrite`** takes a whole list a session wrote and replaces the
   live one with it, refused unless *In progress* is unchanged and every
   issue's row is still in its section, and unless every *Depends on* in
