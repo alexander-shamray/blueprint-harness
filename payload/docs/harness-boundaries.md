@@ -2361,6 +2361,16 @@ link; its one child is `git show` of `origin/main`'s
 `docs/harness/working-rules.md`, so no argument chooses a revision or reaches
 git, or a text to write.
 
+**The machine's heavy work goes by one lock.** `Bash(py -3.12
+.claude/scripts/heavy_work.py:*)`, `/ship`'s, admits `take stack|load`,
+`release` and `status`, and no argument is a project, a path or a command. It
+writes `~/.claude/heavy-work/state.json` alone, and its one child beside `git`
+and the load reading's shell is `docker compose -p <project> down --volumes
+--remove-orphans`, for a project of the shape it makes itself. `release` is
+refused to any session but the holder. Residual: a session that writes that
+file by other means can name another run's `harness-heavy-` stack, never one of
+another name, and heavy work that never asks for the lock is not stopped.
+
 **A worktree on a sync branch is granted by its whole command line.**
 `Bash(bash .claude/scripts/git-worktree-sync.sh:*)` admits `<path> <branch>`
 and nothing else. A prefix grant on `git worktree add` also buys `-B`, which
