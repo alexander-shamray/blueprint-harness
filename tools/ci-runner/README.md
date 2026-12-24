@@ -226,8 +226,9 @@ overflows while its queue is long.
   read-only, which only the owner can give, and *Actions*, read, on each
   private target. Without *Plan* GitHub answers 403, and the line says so.
 - **The amount**: `actions` in `.harness/conduct.json`. `included_minutes` is
-  the plan's, 2000 on GitHub Free and 3000 on Pro; the file holds the lower,
-  which is never more than there is. Without it only what is used is printed.
+  the plan's, 2000 on GitHub Free and 3000 on Pro. The file holds the owner's,
+  3000, which the billing page showed on 2026-12-24; a lower one leaves the
+  difference unused each month. Without it only what is used is printed.
   GitHub gives the amount in dollars and guides by $0.006 a minute on its
   standard Linux runner, so a minute on a dearer runner takes more than one.
 - **What it does not see**: a private repository of the account that is not in
