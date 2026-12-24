@@ -30,9 +30,10 @@ from pathlib import Path
 from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, EVERYWHERE, ISSUE_REF, MODEL, MODELS,
                             FOREIGN_REF, MODES,
                             NOT_OWNERS, OWNER, PR_BODY, ROW_GROUP, SENT_BACK, YIELD_DUE, GitHubDown, Group, HOLDING_LABELS, LABELS,
-                            OpenIssues, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child, _every_text,
-                            CONFLICTS, _failed, _held, _kept, _line, _number, _one_line, _own_issues, _own_slug, _read, _row,
-                            _without_owner, _write, clashes, extract_paths, fresh_groups, git, runnable, unshared,
+                            OpenIssues, OWNERS_LABEL, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child,
+                            _every_text, CONFLICTS, _failed, _held, _kept, _line, _number, _one_line, _own_issues,
+                            _own_slug, _read, _row, _unmarked, _without_owner, _write, clashes, extract_paths,
+                            fresh_groups, git, runnable, unshared,
                             git_bash, group_claim, groups, held_back, helper, lift, main_checkout, model_problem,
                             mode_of, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, _read_github,
                             ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
@@ -262,6 +263,16 @@ def _holding_state(step):
     return held
 
 
+def shared_pairs(state):
+    """The night's pairs, less the seats heavy work on the machine takes. A conducted night's are its conductor's to
+    lower, who counts them once over every night."""
+    pairs = state.get("pairs")
+    if state.get("conducted") is True or not _number(pairs):
+        return pairs
+    import heavy_work
+    return max(1, pairs - heavy_work.seats())
+
+
 def over_pool(state, gid):
     """Why a conducted night moves `gid` into no executor now, or None: its conductor lowered `pairs` after the `wake`
     that named it, and the groups running, waiting on a limit, or moved and not yet launched use them all. Refused here
@@ -369,11 +380,11 @@ def answered(root, tasks, bodies, listed):
     """The Remaining rows a human wait holds whose issue's `## Owner decisions` settle it, as `tasks lift` frees them,
     and a line for each answered row its newest decision or a hand-back still holds. A freed issue is open, with neither
     `question` nor `paused` on GitHub, and holds a decision its last hand-back, or the last merge to leave it open, did
-    not, the newest not marked as one that holds."""
+    not, the newest not marked as one that holds. No answer frees a row labelled `agent-skip`, in its cell or live."""
     held = [row for row in tasks.remaining if row.number in listed and row.number in bodies and _asks(row)]
-    answers = [row.number for row in held
-               if listed.labels.get(row.number) is not None and not listed.labels[row.number] & {"question", "paused"}
-               and "paused" not in _row_labels(row) and _decisions(bodies[row.number])]
+    answers = [row.number for row in held if listed.labels.get(row.number) is not None
+               and not listed.labels[row.number] & {"question", "paused", OWNERS_LABEL}
+               and not _row_labels(row) & {"paused", OWNERS_LABEL} and _decisions(bodies[row.number])]
     newest = {n: _decisions(bodies[n])[-1] for n in answers}
     kept = {n: f"held #{n}: its newest decision, of {line[2:12]}, keeps it the owner's"
             for n, line in newest.items() if holds(line)}
@@ -1980,8 +1991,7 @@ def _lifted(cells, current):
 
 
 def _without_sent_back(cell):
-    parts = [part.strip() for part in cell.replace(SENT_BACK, "").split(";")]
-    return "; ".join(part for part in parts if part) or "none"
+    return _unmarked(cell, re.escape(SENT_BACK))
 
 
 def restored(found):
@@ -2785,6 +2795,7 @@ def run_session(root, run, gid, open_source=None):
     try:
         out, err = _wait_watching(child, text.encode("utf-8"), watch)
     finally:
+        _end_heavy(lambda work: work.ended(result.resolve().as_posix()))
         _remove_temp(scratch)
         _prune_worktrees(root)
     ended = now()
@@ -2804,6 +2815,19 @@ def run_session(root, run, gid, open_source=None):
 HANG_STEP = hang_watch.TRACK
 # The watch asks between two reads of the processes, so a slow GitHub answers nothing rather than hold it.
 OVER_TIMEOUT = 20
+
+
+def _end_heavy(step):
+    """Take down the stack a session that ended left standing (docs/commands/ship.md, *Step 2: a whole stack*). A
+    failure is said and stops nothing: the lock then stays, and the next wake tries again."""
+    # Here, since heavy_work.py imports this module.
+    import heavy_work
+    try:
+        said = step(heavy_work)
+    except (Refusal, OSError) as error:
+        said = f"heavy work: {error}"
+    if said:
+        print(said, file=sys.stderr)
 
 
 def _runs_over(root, pr, by):
@@ -2979,7 +3003,7 @@ def _branch_merged(root, entry):
 
 def _relaunch_hold(entry, gid, listed, flag, merged=lambda: False):
     """Why a relaunch may not start, as a launch reads its issues: one no longer open, or labelled to hold a launch;
-    `flag` is --berserk, which lifts `question` as it does for a launch. An issue the group's own merged PR closed
+    `flag` is --berserk, which lifts `question` as it does for a launch, and never `agent-skip`. An issue the group's own merged PR closed
     holds nothing: the relaunch's /ship reads that merge and reports it, where a hold would send it back unread."""
     held = []
     closed_by_merge = None
@@ -2990,6 +3014,8 @@ def _relaunch_hold(entry, gid, listed, flag, merged=lambda: False):
                 closed_by_merge = merged()
             if not closed_by_merge:
                 held.append(f"#{number} is no longer open")
+        elif OWNERS_LABEL in labels:
+            held.append(f"#{number} is labelled {OWNERS_LABEL}")
         elif not flag and "question" in labels:
             held.append(f"#{number} is labelled question")
         else:
@@ -4324,7 +4350,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
                 return "stop file: yes"
             if not running and refused_at is None:
                 return "running: none"
-            pairs = state.get("pairs")
+            # Heavy work that ends gives its seats back, which reads as the raise it is.
+            pairs = shared_pairs(state)
             if _number(pairs):
                 if lowest is not None and pairs > lowest and pairs > running:
                     return f"pairs: {lowest} to {pairs}"
@@ -4379,6 +4406,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
 def wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source, owned_source,
          red_source):
     """What the night does next. One refused is marked `woke_refused`, so the next watch wakes the night again."""
+    # An executor whose `run` died with it has nobody else to take its stack down.
+    _end_heavy(lambda work: work.sweep())
     try:
         return _wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source,
                      owned_source, red_source)
@@ -4407,7 +4436,7 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
         # A relaunch keeps its read status while its new executor runs, so the pid file's time finds the live one.
         live = transcript_path(str(worktree), None, _launch_time(directory, gid, entry))
         out.append(f"transcript {gid}: {live or 'none yet'}")
-    pairs = state.get("pairs")
+    pairs = shared_pairs(state)
     if not _number(pairs):
         raise Refusal(f"{directory / 'state.json'} has no whole number of pairs")
     slots = max(0, pairs - len(active))
@@ -4829,6 +4858,16 @@ def filing_holds(state, open_issues):
     return holds
 
 
+def _security_lines(directory):
+    """What step 0's `security_alerts.py place` said, but for the causes an issue tracks already; a night whose step 0
+    ran none says so, since silence would read as a repository with no alert."""
+    try:
+        lines = _read(Path(directory) / "security.txt").splitlines()
+    except FileNotFoundError:
+        return ["alerts: not read by this night"]
+    return [one_line(line, 400) for line in lines if line.strip() and not line.startswith("tracked ")]
+
+
 def report(root, run, tasks_path, today, open_source, owned_source):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -4925,6 +4964,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
                   if (row.number in filed or row.number in unclosed)
                   and _blocker(row, open_set, today) == "waits on a human"]
     left.append(f"Tracking: {len(tasks.tracking)} rows and Paused: {len(tasks.paused)} rows, which no night runs")
+    left += _security_lines(directory)
     spent = (usage or ["executors: no usage read"]) + _weekly_lines(state.get("usage"))
     sections = list(zip(REPORT_SECTIONS, (merged, needs, interrupted, [_issues_text(filed)], left, spent, syncs)))
     hung = [_hang_line(gid, hang) for gid, entry in entries.items() for hang in _hangs(entry)]

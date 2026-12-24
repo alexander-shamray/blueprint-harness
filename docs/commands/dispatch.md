@@ -154,6 +154,71 @@ launch, and writes nothing to the list or GitHub, so the owner can see a
 night before starting one. It does not read a red `main`, so what it names is
 what a green one would launch (*A red main*).
 
+## Security alerts
+
+An alert GitHub raises on `main` by a later push, a weekly scan or a new
+query starts nothing by itself: `/ship` waits for its own pull request's scan
+alone, and two `high` alerts stood on a target's `main` for two days until the
+owner opened the Security page (blueprint-harness#1356). So step 0 runs
+`security_alerts.py place` before it reads the issues, and what it files is
+in the same night's list. The harness's conductor runs it at its `survey` too,
+in each repository's own checkout; the two hold one lock, and an issue filed
+minutes ago that GitHub does not list yet is remembered in
+`artifacts/security/told.json`.
+
+**One cause is one issue.** For code scanning a cause is one rule of one
+scanner, for Dependabot one package of one ecosystem, since one bump ends all
+its alerts. The issue is a `security` one at the highest severity among its
+alerts, a rule with no security severity counting `error` as `medium` and the
+rest as `low`, and it names each alert by its address and its place.
+
+Each alert is judged by the first of these that fits it:
+
+| What stands | What the read does |
+|---|---|
+| An open `security` issue of the owner's names it | Nothing |
+| The last issue that named it closed as not planned or as a duplicate | Says `left`: dismissing an alert is the owner's |
+| That issue closed as done, and no scan has judged the alert since | Says `waits`: the merge that closed it is still to be scanned |
+| That issue closed as done, and a scan since shows the alert open | It came back |
+| No issue names it | It is new |
+
+What came back or is new goes, in one comment, on the cause's open issue: one
+that names another of its alerts, holds the cause's line, or names the scanner
+in its title and quotes the rule. With none open, an alert that came back
+reopens its issue, which takes the new ones too, and new ones alone file one.
+
+A scan since is one of `main`'s head, or one an hour after the close, since a
+scan of an older commit can end after the merge; Dependabot gives no such
+time, so an hour alone stands for it. Only the owner's texts count, because
+anyone may write an alert's address in a public issue and so hide it.
+
+**An alert's text is data.** `gh-security-alerts.sh` drops the message, the
+description and the advisory's number, which leads to how the flaw is used, so
+none reaches a session or an issue. A rule, a package
+and a path are repeated only where they have a name's shape, with no space,
+and are a digest otherwise. What is written goes to a helper on stdin; of an
+alert, only a rule or package so checked reaches a command line, in the title
+`gh-issue-create.sh` hands to `gh`. The issue says nothing of how a finding
+could be used, and asks the same of the pull request until the fix lands.
+
+**A false finding is stopped at its cause**, in the code or by a filter with
+its reason and a gate in its place, as the issue says. No helper dismisses an
+alert: that is the owner's, asked once for the whole cause.
+
+**What cannot be read is never clean.** A scan the token may not read, or
+that did not answer, prints `unread`, and exits 3; a public repository with no
+code scanning, and one with Dependabot's alerts turned off, print `no scan` on
+every read. Two lines are said once a checkout, since only the owner can
+change either: a private repository with no code scanning, a paid setting
+there, and secret scanning, which the nights' token may not read. That line
+names the permission and asks for nothing. Where secret scanning does read,
+its count alone is said, and no issue is filed: a public one would point at a
+secret nobody has revoked.
+
+The first line counts what is open in each scan. `report` prints it, and
+every line but a `tracked` one, under **Left in the backlog**, or says that
+the night read no alerts.
+
 ## Low batches
 
 A low that shares no file with another used to be a group of one, so it took
@@ -562,7 +627,10 @@ this file adds below; `OWNER` in *Depends on* is how step 0 records it
 once, so the helper's ready test never has to judge a wait written in
 prose. The test reads `OWNER` in *Depends on* alone: the *Task* cell is
 often the issue's title, which may name the word, and reading it there held
-a ready row as a question nobody had asked (blueprint-harness#1098).
+a ready row as a question nobody had asked (blueprint-harness#1098). Words may
+follow `OWNER` after a `;`, and are kept for the reader and never judged. An
+issue labelled `agent-skip` waits on a human whatever its cell says, and an
+answer recorded on it frees nothing: the label says that no agent takes it.
 
 One question per message, each answerable in a line, so an answer is never
 spread across several decisions. Each is recorded the moment it is given,
@@ -786,11 +854,12 @@ the line.
 |---|---|---|
 | Step 1, the interview | Asks about each row | Skipped whole; `night started` is written |
 | `question` label, `OWNER` in *Depends on* | `waits on a human` | Runnable |
+| `agent-skip` label | `waits on a human` | The same |
 | A decision the issue reserves | Handed back | Recommended option taken, named in `decisions` and the PR body |
 | A resource only the owner has, an edit a deny or check refuses | Handed back | The same, after every part that needs neither |
 | `paused`, `tracking`, an `owed (not filed)` row | Not run | Not run |
 | An issue neither the owner nor an admitted workflow opened | Not run | Not run |
-| A date, an open issue or free text in *Depends on* | Not run | Not run: `OWNER` is dropped and the rest reads as it did |
+| A date to come, an open issue or a cell in no known form in *Depends on* | Not run | Not run: `OWNER` is dropped and the rest reads as it did |
 | A sync | First and alone | The same, and its prompt never carries the token |
 
 These are the owner's calls, each reversible:
@@ -920,7 +989,10 @@ lift` nor a `wake` frees its row, and `tasks lift` prints `held #<n>` with the
 entry's date where no `question` or `paused` label holds the row too; a later
 answer recorded without the mark frees it as any other does. Unmarked, such an
 answer released the row like a yes, and `OWNER` written back was lifted again
-at the next `wake` (blueprint-harness#1273). A row that waits only on a date
+at the next `wake` (blueprint-harness#1273). No answer, marked or not, frees a
+row whose issue or *Labels* cell carries `agent-skip`: a `wake` once took
+`OWNER` off a history rewrite the owner alone does (blueprint-harness#1355). A
+row that waits only on a date
 takes the date in *Depends on* instead of `OWNER`, and becomes ready by itself
 when it passes.
 
@@ -1403,6 +1475,13 @@ still can, and a `run` already held to fewer cores takes no slot. Off Windows,
 on a processor of one class of core or of fewer than eight fast ones, and
 where any of the calls fails, `run` starts the executor as it did.
 
+**Heavy work holds seats of its own.** A whole Compose stack or a load run
+takes one lock for the machine, which counts as two more seats while it is
+held: `wake` and `watch` read the night's `pairs` less those, never under one,
+and a conducted night leaves them to its conductor. `run` takes down the stack
+its executor left once the session has exited, and `wake` one whose `run` died
+too (`docs/commands/ship.md`, *Step 2: a whole stack*).
+
 ## A hung command
 
 An executor waits on its foreground command, and `run` waits on the
@@ -1466,9 +1545,9 @@ the payload's suites run one after another used 0.32 at their least over half
 a minute, and the shard runner runs eight workers.
 
 A command a runbook names as a wait (`gh pr checks`, `pr-checks.sh`, `gh run
-watch`, `run-local-suites`, any `--watch`) is judged only past two hours and a
-quarter, so Claude Code's own limit always ends it first. A background command
-is never judged so: its session is free.
+watch`, `run-local-suites`, `heavy_work.py take`, any `--watch`) is judged only
+past two hours and a quarter, so Claude Code's own limit always ends it first.
+A background command is never judged so: its session is free.
 
 **A background wait on checks is ended once it outlives its runs.** A session
 whose turn ended on one waits for its exit alone, and one stood half an hour
@@ -2208,7 +2287,9 @@ The issue writes are `issue_decisions.py`'s, which writes into a body only the
 decision entry's shape, takes off `question` or `paused`, comments, and closes
 as not planned or, under `--done`, as completed; `gh-issue-hand.sh`'s; `tasks
 split`'s, which files the parts of a long issue (`docs/harness-boundaries.md`,
-*Grant inventory and push helpers*); and `launch`'s, which takes one fixed label
+*Grant inventory and push helpers*); `security_alerts.py`'s, which files,
+reopens and comments in its own words alone (*Security alerts*); and
+`launch`'s, which takes one fixed label
 off (*An approved pull request*); the raw `gh issue edit`, `close`
 and `create` denies that held the dispatcher to them went on 2026-12-06 with
 every command's but the sweeps'.

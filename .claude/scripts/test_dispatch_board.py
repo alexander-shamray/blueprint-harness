@@ -202,8 +202,10 @@ class ReadyTests(unittest.TestCase):
         self.assertEqual((False, "waits until 2026-11-09"), self.ready(line(depends="2026-11-09")))
         self.assertEqual((True, ""), self.ready(line(depends="2026-10-30")))
         self.assertEqual((True, ""), self.ready(line(depends="2026-11-01")))
+        # A sentence with a date in it freed its row on that day, whatever it said.
         mixed = line(depends="after 1440's Window B closes 2026-11-08")
-        self.assertEqual((False, "waits until 2026-11-08"), self.ready(mixed))
+        for today in (TODAY, date(2026, 12, 1)):
+            self.assertEqual((False, "depends on text the helper cannot judge"), self.ready(mixed, today=today))
 
     def test_depends_on_text_with_no_number_date_or_none_is_not_ready(self):
         ok, why = self.ready(line(depends="owner's window choice; a thirteen-day span after it"))
@@ -390,7 +392,7 @@ class BerserkTests(unittest.TestCase):
 
     def test_berserk_leaves_the_rest_of_the_cell_read_as_today(self):
         why = "depends on text the helper cannot judge"
-        self.assertEqual((False, why), self.ready(line(depends="OWNER; first a PR in backend")))
+        self.assertEqual((False, why), self.ready(line(depends="OWNER, first a PR in backend")))
         self.assertEqual((False, why), self.ready(line(depends="taken by H7, OWNER")))
         self.assertEqual((False, why), self.ready(line(depends="")), "an empty cell never held OWNER to drop")
         self.assertEqual((False, "depends on an impossible date 2026-13-01"),
@@ -449,6 +451,107 @@ class BerserkTests(unittest.TestCase):
         self.assertEqual(["A2"], db.pick(found, ok, claims, [], [], 1, {"A1": "waits on a human"}))
         self.assertEqual(["A1", "A2", "B1"], db.pick(found, ok, claims, [], [], 3, {"B1": "waits on a human"}),
                          "the order is within a wave: a released group still goes before a later wave")
+
+
+class DependsFormTests(unittest.TestCase):
+    """The forms *Depends on* takes, and the reason after a `;` that no rule judges."""
+
+    @staticmethod
+    def cell_of(text):
+        return db.parse_tasks(text).remaining[0].cells[db.DEPENDS]
+
+    def ready(self, row, opened=(), berserk=False):
+        return db.ready(group_of(row), set(opened), TODAY, berserk)
+
+    def test_agent_skip_holds_whatever_the_cell_says(self):
+        for depends in ("none", "2026-10-01", "2026-10-01; by hand", "OWNER; by hand", "words"):
+            for berserk in (False, True):
+                for labels in ("security, agent-skip", "Agent-Skip"):
+                    with self.subTest(depends=depends, berserk=berserk):
+                        self.assertEqual((False, "waits on a human"),
+                                         self.ready(line(depends=depends, labels=labels), berserk=berserk))
+        live = db.OpenIssues({1700}, labels={1700: frozenset({"agent-skip"})})
+        self.assertEqual((False, "waits on a human"), db.ready(group_of(line()), live, TODAY, True))
+
+    def test_the_forms_take_a_reason_nothing_judges(self):
+        reason = "look whether #1440 shipped by 2027-01-01"
+        for depends, opened, why in ((f"none; {reason}", {1440}, ""), (f"2026-10-01; {reason}", {1440}, ""),
+                                     (f"2026-11-09; {reason}", (), "waits until 2026-11-09"),
+                                     (f"#7; {reason}", {7, 1440}, "depends on open #7"), (f"#7; {reason}", {1440}, ""),
+                                     (f"OWNER; {reason}", (), "waits on a human")):
+            with self.subTest(depends=depends):
+                self.assertIsNone(db.depends_problem(depends))
+                self.assertEqual((not why, why), self.ready(line(depends=depends), opened))
+                self.assertEqual(reason, db.depends_reason(depends))
+        self.assertEqual((True, ""), self.ready(line(depends=f"OWNER; {reason}"), berserk=True))
+
+    def test_a_dependency_misspelt_after_a_semicolon_is_no_reason(self):
+        for text in ("OWNER; and after blueprint-backend#857", "2026-10-01; #1440-#1442", "#7; depends on 1440",
+                     "#7; until 1440", "#7; after 8"):
+            with self.subTest(text=text):
+                self.assertIsNotNone(db.depends_problem(text))
+                self.assertFalse(self.ready(line(depends=text), berserk=True)[0])
+
+    def test_a_wait_word_before_an_issue_after_a_semicolon_is_a_wait_and_before_a_length_of_time_a_reason(self):
+        self.assertEqual((False, "depends on open #1440"), self.ready(line(depends="#7; after issue #1440"), {1440}))
+        for reason in ("after 14 days of overlap", "after 2 years of use"):
+            self.assertEqual(reason, db.depends_reason(f"2026-10-01; {reason}"))
+
+    def test_the_old_way_is_refused_and_held(self):
+        for text in ("one release of overlap", "done by hand by a person on 2026-10-01; no session rewrites history",
+                     "2026-10-01 or later", "until the 2026-10-01 release", "OWNER, by hand", "2026-13-01", "14 days",
+                     "same files as #7"):
+            with self.subTest(text=text):
+                self.assertFalse(self.ready(line(depends=text), berserk=True)[0])
+                for write in (lambda: db._caller_cells({"depends": text}),
+                              lambda: db.place(FIXTURE, 3, "Q1", 1701, depends=text),
+                              lambda: db.rewrite(FIXTURE, FIXTURE, FIXTURE.replace("| 2026-11-09 |", f"| {text} |")),
+                              lambda: db.rewrite_day(FIXTURE, FIXTURE.replace("| 2026-11-09 |", f"| {text} |"))):
+                    with self.assertRaisesRegex(db.Refusal, "any words after a `;`"):
+                        write()
+        for text in ("none", "#7", "after 1440 and #7", "own/api#12, #7", "2026-11-09", "waits until 2026-11-09, OWNER",
+                     "#7 (same files); #8", db.UNPLACED, f"OWNER; {db.SENT_BACK}; #7; words", "OWNER; one; two"):
+            with self.subTest(text=text):
+                self.assertIsNone(db.depends_problem(text))
+
+    def test_a_reason_that_holds_the_mark_is_refused(self):
+        self.assertEqual("a reason that holds the mark OWNER", db.depends_problem("none; the OWNER signed it off"))
+        self.assertIsNone(db.depends_problem("none; the owner signed it off"))
+
+    def test_marks_come_and_go_around_a_reason(self):
+        for before, marked in (("none; r", "OWNER; r"), ("#7; r", "OWNER; #7; r"), ("none", "OWNER")):
+            back = db._owner_marked(group_of(line(depends=before)).rows[0].cells)[db.DEPENDS]
+            self.assertEqual(marked, back)
+            self.assertEqual(before, self.cell_of(db.lift(tasks_of(line(depends=back)), {1700})))
+            sent = db._owner_marked(group_of(line(depends=before)).rows[0].cells, True)[db.DEPENDS]
+            self.assertEqual((False, db.SENT_BACK), self.ready(line(depends=sent), berserk=True))
+            self.assertEqual(before, self.cell_of(db.lift(tasks_of(line(depends=sent)), {1700})))
+
+    def test_words_of_the_old_way_still_hold_once_a_mark_is_lifted(self):
+        for sent_back in (False, True):
+            marked = db._owner_marked(group_of(line(depends="one release; two")).rows[0].cells, sent_back)[db.DEPENDS]
+            lifted = db.lift(tasks_of(line(depends=marked)), {1700})
+            self.assertEqual("one release; two", self.cell_of(lifted))
+            self.assertIsNotNone(db.depends_problem(marked))
+
+    def test_a_lift_leaves_an_agent_skip_row(self):
+        text = tasks_of(line(depends="OWNER; by hand", labels="agent-skip, question"))
+        self.assertEqual(text, db.lift(text, {1700}))
+
+    def test_a_dropped_reference_leaves_the_reason(self):
+        for cell, left in (("#7; both need #8", "none; both need #8"), ("#7, #9; r", "#9; r"), ("r; #7", "none; r"),
+                           ("#7; r, #7", "none; r, #7")):
+            with self.subTest(cell=cell):
+                self.assertEqual(left if cell != "r; #7" else "r", db._without_refs(cell, {("o/r", 7)}, "o/r"))
+
+    def test_reconcile_names_the_old_way_and_a_date_that_came(self):
+        rows = (line(depends="one release", number=1), line(depends="2026-10-01; one release", number=2),
+                line(depends="2026-10-01", number=3), line(depends="2026-12-01; r", number=4),
+                line(depends="2026-10-01; r", labels="agent-skip", number=5))
+        found = db.odd_depends(db.parse_tasks(tasks_of(*rows)), date(2026, 11, 1))
+        self.assertEqual(2, len(found), found)
+        self.assertIn("#1's Depends on 'one release' is written the old way", found[0])
+        self.assertIn("#2's date to look again on, 2026-10-01, has come: one release", found[1])
 
 
 class PathTests(unittest.TestCase):

@@ -22,6 +22,7 @@ from unittest import mock
 
 import dispatch_board as db
 import dispatch_run as dr
+import heavy_work
 from test_dispatch_board import FIXTURE, OWNED, NO_BRANCH, REMAINING_ROWS, line, stub, tasks_of
 from test_link_skips import skip_only_without_links
 
@@ -227,10 +228,61 @@ class InRoot(unittest.TestCase):
         temp = mock.patch.object(dr, "TEMP_ROOT", str(self.root / "system-temp"))
         temp.start()
         self.addCleanup(temp.stop)
+        # Nor is the machine's own heavy work, which another session may hold as this runs.
+        heavy = mock.patch.object(heavy_work, "HOME", self.root / "home" / "heavy-work")
+        heavy.start()
+        self.addCleanup(heavy.stop)
         # The owner's own headless settings file is no case's: one names it where it means to.
         settings = mock.patch.object(dr, "HEADLESS_SETTINGS", self.root / "home" / "headless-settings.json")
         settings.start()
         self.addCleanup(settings.stop)
+
+
+class HeavyWorkTests(InRoot):
+    """A stack an executor raised goes with its session, by whichever of the two ends that one had."""
+
+    PROJECT = "harness-heavy-0123456789ab"
+
+    def holds(self, **fields):
+        heavy_work.HOME.mkdir(parents=True, exist_ok=True)
+        (heavy_work.HOME / "state.json").write_text(json.dumps({"waiting": {}, "holder": {
+            "id": "a", "kind": "stack", "who": "r S1", "since": NOW.isoformat(), "pid": os.getpid(), "started": 1.0,
+            "project": self.PROJECT, "result": None, **fields}}), encoding="utf-8")
+
+    def docker(self):
+        """Each project taken down, by a docker that takes down nothing."""
+        downs = []
+        for patch in (mock.patch.object(heavy_work, "path_which", lambda name: name),
+                      mock.patch.object(heavy_work, "run_bounded",
+                                        lambda argv, *rest: downs.append(argv[3]) or (0, b"", b""))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return downs
+
+    def test_the_end_of_a_run_takes_down_what_its_executor_raised_however_it_exited(self):
+        downs = self.docker()
+        for code in (0, 1):
+            with self.subTest(code=code):
+                self.holds(result=dr._result_path(self.root.resolve() / WORKTREE, RUN, "S1").as_posix())
+                run_fake_claude(code=code)
+                self.assertEqual([self.PROJECT] * (code + 1), downs)
+                self.assertEqual([], heavy_work.lines())
+
+    def test_a_wake_takes_down_what_a_dead_session_left_and_nothing_a_live_one_holds(self):
+        downs = self.docker()
+        record(RUN, "S1", status="week", resets_at="2099-01-01T00:00:00+00:00")
+
+        def wake():
+            (self.root / "todo.md").write_text(FIXTURE, encoding="utf-8")
+            return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                           body_source=lambda n: "", open_source=set, branch_source=NO_BRANCH)
+        me = heavy_work.hang_watch.processes()[os.getpid()]
+        self.holds(started=me.started)
+        self.assertIn("free slots: 0", wake())
+        self.assertEqual([], downs)
+        self.holds()
+        self.assertIn(f"{self.PROJECT} taken down", wake())
+        self.assertEqual([self.PROJECT], downs)
 
 
 class PathWhichTests(InRoot):
@@ -2843,6 +2895,28 @@ class WakeTests(InRoot):
                 lines = cli("wake", RUN, "--today", "2026-11-01")
                 self.assertEqual((woken, ending), ([text for text in lines if text.startswith("freed ")], lines[-1]))
 
+    def test_no_answer_frees_a_row_labelled_agent_skip(self):
+        # `wake` printed `freed` for a history rewrite whose issue says no agent takes it, and wrote its OWNER away.
+        body = "Title\nBody\n\n## Owner decisions\n\n- 2026-11-01: Q: Rewrite it? A: By hand\n"
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True, "groups": {}})
+        for depends in ("OWNER", "OWNER; by hand"):
+            for cell, live in (("bug, agent-skip", {"bug", "agent-skip"}), ("bug", {"bug", "agent-skip"}),
+                               ("bug, agent-skip", {"bug"})):
+                listed = tasks_of(line(depends=depends, labels=cell, number=1711, gid="A1"))
+
+                def cli(*argv):
+                    Path("todo.md").write_text(listed, encoding="utf-8", newline="")
+                    said = run_cli([*argv, "--tasks", "todo.md"], body_source={1711: body}.get,
+                                   open_source=lambda: db.OpenIssues({1711}, labels={1711: live}),
+                                   branch_source=NO_BRANCH).splitlines()
+                    self.assertEqual(listed, Path("todo.md").read_text(encoding="utf-8"))
+                    return said
+                with self.subTest(depends=depends, cell=cell, live=live):
+                    self.assertEqual([], cli("tasks", "lift", "--run", RUN))
+                    lines = cli("wake", RUN, "--today", "2026-11-01")
+                    self.assertEqual(([], "end: drained"),
+                                     ([text for text in lines if text.startswith("freed ")], lines[-1]))
+
     def test_a_placed_row_is_freed_once_its_launched_group_gave_it_back_and_an_answer_followed(self):
         # An issue one night filed, placed, launched and handed back stood on OWNER after its answer.
         first, second = "- 2026-11-01: Q: Which side? A: The left one", "- 2026-11-01: Q: And now? A: As it stands"
@@ -3675,6 +3749,19 @@ class WakeTests(InRoot):
             dr.save_state(state_dir(), {**state, "berserk": True})
             self.assertEqual("", run_cli(["run", RUN, "S1"], open_source=lambda: listed))
         self.assertTrue((state_dir() / "S1.session.json").is_file())
+
+    def test_agent_skip_holds_a_relaunch_under_berserk_too(self):
+        listed = db.OpenIssues({1682}, labels={1682: {"agent-skip", "question"}})
+        for flag in (False, True):
+            with self.subTest(berserk=flag):
+                self.assertEqual("#1682 is labelled agent-skip",
+                                 dr._relaunch_hold({"issues": [1682]}, "S1", listed, flag))
+
+    def test_an_approved_or_edited_row_loses_its_marks_and_keeps_its_reason(self):
+        for cell, left in ((f"OWNER; {db.SENT_BACK}; by hand", "none; by hand"), (f"{db.SENT_BACK}; #7; r", "#7; r"),
+                           (f"OWNER; {db.SENT_BACK}", "none")):
+            with self.subTest(cell=cell):
+                self.assertEqual(left, dr._without_sent_back(db._without_owner(cell)))
 
     def test_a_group_stopped_mid_run_reads_as_stopped_and_is_never_relaunched(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)

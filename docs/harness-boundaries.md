@@ -1967,7 +1967,10 @@ cache, keyed by the string and the directories it is judged from, is what
 keeps the cost finite. It holds the
 verdict, not the visit, since remembering only that a string was seen returns
 no refusal the second time it appears, and a string reached inside its own
-evaluation is recorded as no verdict first so a cycle ends. The scanners as a
+evaluation is recorded as no verdict first so a cycle ends. Within one verdict
+the scans that several checks ask of the same line or word, its heredocs, runs
+and literals among them, are read once and shared (`verdict_read`): repeated,
+they read each character of a long line some 35 times. The scanners as a
 whole grow faster than linearly: measured, 200,000 plain characters took 6
 seconds and 1,000,000 took 58, against a default timeout then of 60. So a
 command past `LENGTH_BUDGET` is refused before any scan runs, at once and with
@@ -2361,6 +2364,16 @@ link; its one child is `git show` of `origin/main`'s
 `docs/harness/working-rules.md`, so no argument chooses a revision or reaches
 git, or a text to write.
 
+**The machine's heavy work goes by one lock.** `Bash(py -3.12
+.claude/scripts/heavy_work.py:*)`, `/ship`'s, admits `take stack|load`,
+`release` and `status`, and no argument is a project, a path or a command. It
+writes `~/.claude/heavy-work/state.json` alone, and its one child beside `git`
+and the load reading's shell is `docker compose -p <project> down --volumes
+--remove-orphans`, for a project of the shape it makes itself. `release` is
+refused to any session but the holder. Residual: a session that writes that
+file by other means can name another run's `harness-heavy-` stack, never one of
+another name, and heavy work that never asks for the lock is not stopped.
+
 **A worktree on a sync branch is granted by its whole command line.**
 `Bash(bash .claude/scripts/git-worktree-sync.sh:*)` admits `<path> <branch>`
 and nothing else. A prefix grant on `git worktree add` also buys `-B`, which
@@ -2534,7 +2547,13 @@ the title of an open issue the owner or an admitted workflow opened, and at
 most fifty a day; while it is off, each filing is the owner's to allow at
 `approve-issue`'s own prompt. It lifts no prompt for a script, a merge, a label
 or a comment, adds no permission to `.claude/settings.json` and touches nothing
-in the managed deny core. Residual: what it files in a day is text the session
+in the managed deny core. The issues of open security alerts are outside the
+setting and its count: the conductor's `survey` has each repository's own
+`security_alerts.py place` file, reopen and comment on them with no prompt, as
+that repository's night does. What bounds those is the helper: one issue a
+cause, in words of its own, and of an alert only its address, severity, place
+and a rule or package with a name's shape (`docs/commands/dispatch.md`,
+*Security alerts*). Residual: what it files in a day is text the session
 wrote, which nobody read before it was public, and the issue is the owner's by
 its author, so a night may work on it as on any other of theirs.
 
@@ -3851,7 +3870,11 @@ body on 2026-12-22 (#1259), above which the recorder writes the names of the
 jobs no runner took, their time in the queue, the names, conclusions and
 attempts of those that failed before, a commit and fixed text, and the same,
 with the run's link, in the comment `record.sh --beside` writes on an issue
-already open. Held:
+already open. Admitted on 2026-12-24 (#1354): blueprint-harness's
+`Action pins are behind their newest release`, which its `action-pins.yml`
+files with the paths, action names and tags its own workflows hold, a commit,
+a run link and a release tag of `v` and three numbers, the one text read from
+an action's repository. Held:
 the NuGet audit, whose body quotes advisory text; the ruleset read-back,
 answered by a ruleset; and the deployed object store and realm checks,
 answered by a deployment.

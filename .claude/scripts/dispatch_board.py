@@ -631,10 +631,134 @@ def mode_of(state):
 
 # Readiness and choice
 
+# What a *Depends on* cell takes: its known forms, and after a `;` a reason in words.
+KNOWN_FORMS = ("write `none`, issues (`#n`, `<owner>/<repo>#n`), a date (`yyyy-mm-dd`) or `OWNER`, and any words after a "
+               "`;`; a wait on something no issue tracks is a date to look again on, such as "
+               "`2026-01-31; the supplier's release`")
+WAIT_WORDS = r"(?:after|waits on|wait on|waiting on|blocked by|depends on|waits until|until)"
+# How a part of the cell that is no reason opens. Any `#<n>` counts, one the board cannot read too: a dependency
+# misspelt holds its row, where one taken for a reason would hold nothing. So does a bare number after a wait word, but
+# for a length of time.
+FORM_OPENS = re.compile(rf"[\s(]*(?:and\s+)?(?:(?:(?i:{WAIT_WORDS})\s+)?(?:OWNER\b|\d{{4}}-\d{{2}}-\d{{2}}|[\w./-]*#\d)"
+                        rf"|(?i:{WAIT_WORDS}\s+(?:issue\s+)?#?\d+\b(?!\s*(?:day|week|hour|month|min|sec|year))))")
+# What may stand beside a date in its part and make no sentence of it.
+BESIDE_DATE = re.compile(rf"\b(?:{WAIT_WORDS}|and)\b|[\W_]+", re.IGNORECASE)
+
+
+def _is_form(part):
+    """Whether a part of a *Depends on* cell, what stands between two `;`, is one the board judges and no reason."""
+    part = part.strip()
+    return (part.casefold() == "none" or SENT_BACK in part or UNPLACED in part or bool(FORM_OPENS.match(part))
+            or bool(ISSUE_REF.match(part)))
+
+
+def _split_depends(cell):
+    """[(part, whether it is judged)] of a *Depends on* cell. A cell that opens on words is written the old way, so
+    every part of it is judged, and the words hold its row."""
+    parts = [part.strip() for part in cell.split(";") if part.strip()]
+    old = bool(parts) and not _is_form(parts[0])
+    return [(part, old or _is_form(part)) for part in parts]
+
+
+def _judged(cell):
+    """A *Depends on* cell without the reason a `;` parts from its forms, which no rule reads."""
+    return "; ".join(part for part, judged in _split_depends(cell) if judged)
+
+
+def depends_reason(cell):
+    """The words a *Depends on* cell gives as its reason, or all of it where it is written the old way; else empty."""
+    parts = _split_depends(cell)
+    if parts and not _is_form(parts[0][0]):
+        return cell.strip()
+    return "; ".join(part for part, judged in parts if not judged)
+
+
+def _joined(parts):
+    """A *Depends on* cell of `parts`, (text, whether it is a form), opening on `none` where only a reason would."""
+    parts = [(text, form) for text, form in parts if text]
+    lead = [] if parts and parts[0][1] else ["none"]
+    return "; ".join(lead + [text for text, _ in parts])
+
+
+def _beside(mark, cell):
+    """`cell` with `mark` put first, in place of a `none` that would say nothing waits. After a `;` the words of a cell
+    written the old way would turn into a reason, and hold nothing once the mark is lifted."""
+    parts = [part for part, _ in _split_depends(cell) if part.casefold() != "none"]
+    return (", " if parts and not _is_form(parts[0]) and parts[0] == cell.split(";")[0].strip() else "; ").join(
+        [mark, "; ".join(parts)] if parts else [mark])
+
+
+def _unmarked(cell, *marks):
+    """A *Depends on* cell with each of `marks`, patterns, gone from it, so the rest reads as it would alone: `none`
+    where nothing is left to judge."""
+    if not any(re.search(mark, cell) for mark in marks):
+        return cell
+    left = []
+    for part, judged in _split_depends(cell):
+        rest = part
+        for mark in marks:
+            rest = re.sub(mark, " ", rest)
+        # Words left beside a mark in one part are no reason: they opened on none of the forms and hold the row.
+        left.append((rest.strip(" ,:.—–-") if rest != part else part, judged))
+    return _joined(left)
+
+
 def _without_owner(depends):
-    """*Depends on* with its OWNER gone, so the rest reads as it would alone; a cell of OWNER and nothing else is none."""
-    rest = OWNER.sub(" ", depends)
-    return depends if rest == depends else rest.strip(" ;,:.—–-") or "none"
+    """*Depends on* with its OWNER gone; a cell of OWNER and nothing else is none."""
+    return _unmarked(depends, OWNER.pattern)
+
+
+def _unread_part(part):
+    """Why the board cannot judge a part of a *Depends on* cell that is no reason, or None."""
+    left = OWNER.sub(" ", part.replace(SENT_BACK, " ").replace(UNPLACED, " "))
+    if left.strip().casefold() == "none" or left != part and not left.strip(" ,:.—–-"):
+        return None
+    dates = DATE.findall(left)
+    # A `;` in its place, so the word before it, `after`, cannot reach a bare number behind it.
+    here = DATE.sub(" ", FOREIGN_REF.sub(" ; ", left))
+    if not dates and not ISSUE_REF.search(here) and not FOREIGN_REF.search(left):
+        return "words with no issue and no date"
+    rest = ISSUE_REF.sub(" ", here)
+    if re.search(r"\d", rest):
+        return "a number that names no issue"
+    return "a date inside a sentence" if dates and BESIDE_DATE.sub("", rest) else None
+
+
+def depends_problem(cell):
+    """Why a *Depends on* cell is none of its known forms, or None: what a `tasks` write refuses, and `reconcile` names
+    in a row written before one did."""
+    parts = _split_depends(cell)
+    if not parts:
+        return "nothing"
+    if not _is_form(parts[0][0]) and _unread_part(parts[0][0]) is None:
+        # An issue in the middle of words, which no part after a `;` could tell from a reason.
+        return "words before the issue it names"
+    if any(OWNER.search(part) for part, judged in parts if not judged):
+        # Every reader of the mark takes it from the whole cell, and a lift would cut it out of the reason.
+        return "a reason that holds the mark OWNER"
+    found = next((why for part, judged in parts if judged and (why := _unread_part(part))), None)
+    if found:
+        return found
+    for text in DATE.findall(_judged(cell)):
+        try:
+            date.fromisoformat(text)
+        except ValueError:
+            return f"an impossible date {text}"
+    return None
+
+
+def _known_form(cell, what="--depends"):
+    """`cell`, refused where it is none of the known forms."""
+    why = depends_problem(cell)
+    if why:
+        raise Refusal(f"{what} {cell!r} is {why}; {KNOWN_FORMS}")
+    return cell
+
+
+def _known_forms(tasks):
+    """Refuse a rewrite that leaves a *Depends on* no form reads, so the old way ends with the first re-cut."""
+    for row in tasks.remaining + tasks.tracking:
+        _known_form(row.cells[DEPENDS], f"{row.key}'s Depends on")
 
 
 def model_problem(model):
@@ -643,6 +767,13 @@ def model_problem(model):
 
 # The labels that hold a launch whatever --berserk says; `question`, a human wait, is the one it lifts.
 HOLDING_LABELS = ("paused", "tracking")
+# The label that says no agent takes the issue: its row is the owner's whatever its cell, a date or an answer says.
+OWNERS_LABEL = "agent-skip"
+
+
+def _labels(row):
+    # GitHub's label names are case-insensitive: `Question` asks as `question` does.
+    return {label.strip().casefold() for label in row.cells[LABELS].split(",")}
 
 
 def _blocker(row, open_issues, today, berserk=False, restored=None):
@@ -652,31 +783,33 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
     if row.number is None:
         return "owed, not filed"
     cell = row.cells[DEPENDS] if restored is None else restored
-    # GitHub's label names are case-insensitive: `Question` asks as `question` does.
-    labels = {label.strip().casefold() for label in row.cells[LABELS].split(",")}
+    labels = _labels(row)
     # The cell may be behind GitHub, since not every write of the row refreshes it; a label added there still holds it.
     labels |= getattr(open_issues, "labels", {}).get(row.number, frozenset())
+    if OWNERS_LABEL in labels:
+        return "waits on a human"
     # *Depends on* alone carries the mark: *Task* is often the issue's title, which may name the word itself.
     if not berserk and ("question" in labels or OWNER.search(cell)):
         return "waits on a human"
     for label in HOLDING_LABELS:
         if label in labels:
             return f"labelled {label}"
-    if berserk and SENT_BACK in cell:
+    if SENT_BACK in cell:
         return SENT_BACK
     depends = _without_owner(cell) if berserk else cell
     if UNPLACED in depends:
         return "unplaced: no session has chosen its wave and group"
-    if depends.strip().casefold() != "none":
+    parts = _split_depends(depends)
+    if not parts or not _is_form(parts[0][0]) or any(_unread_part(part) for part, judged in parts if judged):
+        # Never judged here; `reconcile` names such a cell, and step 0 mends it.
+        return "depends on text the helper cannot judge"
+    depends = _judged(depends)
+    if depends.casefold() != "none":
         elsewhere = sorted({(repo, int(number)) for repo, number in FOREIGN_REF.findall(depends)})
         # A `;` in its place, so the word before it, `after`, cannot reach a bare number behind it.
         here = FOREIGN_REF.sub(" ; ", depends)
         dates = DATE.findall(here)
         numbers = {int("".join(groups)) for groups in ISSUE_REF.findall(DATE.sub(" ", here))}
-        stray = re.search(r"\d", ISSUE_REF.sub(" ", DATE.sub(" ", here)))
-        if (not dates and not numbers and not elsewhere) or stray:
-            # Free text is never judged here; step 0 turns a human wait into OWNER.
-            return "depends on text the helper cannot judge"
         # A typo, a deleted or moved issue or a pull request is in no list: a closed issue's pass is not its own.
         known = getattr(open_issues, "known", None)
         unknown = sorted(n for n in numbers if known is not None and n not in known)
@@ -831,8 +964,13 @@ class Weight:
 
 
 def _refs(cell, slug):
-    """(repository, number) of each issue a *Depends on* cell names, read as `_blocker` reads it: a bare #n is
-    `slug`'s, an `<owner>/<repo>#n` that repository's."""
+    """(repository, number) of each issue a *Depends on* cell waits for, read as `_blocker` reads it: a bare #n is
+    `slug`'s, an `<owner>/<repo>#n` that repository's, and one its reason names is no wait."""
+    return _named(_judged(cell), slug)
+
+
+def _named(cell, slug):
+    """`_refs` of a text that is no whole cell."""
     elsewhere = {(repo.casefold(), int(number)) for repo, number in FOREIGN_REF.findall(cell)}
     here = FOREIGN_REF.sub(" ; ", cell)
     return elsewhere | {(slug, int("".join(found))) for found in ISSUE_REF.findall(DATE.sub(" ", here))}
@@ -1102,10 +1240,9 @@ def _owner_marked(cells, sent_back=False):
     cells = list(cells)
     depends = cells[DEPENDS]
     if sent_back and SENT_BACK not in depends:
-        rest = _without_owner(depends)
-        cells[DEPENDS] = depends = SENT_BACK if rest.strip().casefold() == "none" else f"{SENT_BACK}; {rest}"
+        cells[DEPENDS] = depends = _beside(SENT_BACK, _without_owner(depends))
     if not OWNER.search(depends):
-        cells[DEPENDS] = "OWNER" if depends.strip().casefold() == "none" else f"OWNER; {depends}"
+        cells[DEPENDS] = _beside("OWNER", depends)
     return cells
 
 
@@ -1150,15 +1287,15 @@ def needing(line, paths):
 
 def lift(text, numbers):
     """`text` with each Remaining row of `numbers` freed of its human wait: OWNER and a --berserk send-back gone from
-    *Depends on* and `question` from *Labels*, since either holds the row by itself. *Task* holds nothing and is kept."""
+    *Depends on* and `question` from *Labels*, since either holds the row by itself. *Task* holds nothing and is kept,
+    and a row labelled `agent-skip` is left whole: no answer makes it an agent's."""
     lines = _lines(text)
     for i in _table(lines, _scan(lines), "Remaining")[2]:
         row = _row("Remaining", lines[i])
-        if row.number not in numbers:
+        if row.number not in numbers or OWNERS_LABEL in _labels(row):
             continue
         cells = list(row.cells)
-        rest = OWNER.sub(" ", cells[DEPENDS].replace(SENT_BACK, " ")).split(";")
-        cells[DEPENDS] = "; ".join(p.strip(" ,:.—–-") for p in rest if p.strip(" ,:.—–-")) or "none"
+        cells[DEPENDS] = _unmarked(cells[DEPENDS], OWNER.pattern, re.escape(SENT_BACK))
         kept = [label.strip() for label in cells[LABELS].split(",") if label.strip().casefold() != "question"]
         cells[LABELS] = ", ".join(label for label in kept if label) or "code"
         lines[i] = _line(cells, _cr([lines[i]]))
@@ -1170,6 +1307,7 @@ def place(text, wave, group, issue, task=None, labels=None, depends=None, model=
     waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open and a
     human must see, whose row is marked whatever the caller gave: True under --berserk, as for `return_to_remaining`.
     An unplaced row is replaced, keeping an omitted task, labels and conflicts, and its model in a new group."""
+    _known_form(depends or "OWNER", "depends")
     tasks = parse_tasks(text)
     key = f"#{issue}"
     old = next((r for r in _rows(tasks) if r.key == key), None)
@@ -1476,6 +1614,8 @@ def _caller_cells(cells):
         raise Refusal(f"--group {checked['group']!r} is not a group id")
     if "model" in checked and checked["model"] not in MODELS:
         raise Refusal(model_problem(checked["model"]))
+    if "depends" in checked:
+        _known_form(checked["depends"])
     return checked
 
 
@@ -1542,10 +1682,10 @@ def _cells_for(section, issue, tasks, cells, old=None, owned=frozenset()):
     before = kept.cells[DEPENDS] if kept else "none"
     if cells.get("group"):
         # The caller chose a group, so the row no longer waits for a session to choose one.
-        before = before.replace(UNPLACED, "").strip(" ;") or "none"
+        before = _unmarked(before, re.escape(UNPLACED))
     depends = cells.get("depends") or (UNPLACED if fresh else before)
     if "question" in issue.labels and not OWNER.search(depends):
-        depends = "OWNER" if depends.casefold() == "none" else f"OWNER; {depends}"
+        depends = _beside("OWNER", depends)
     model = cells.get("model") or (existing.model if existing else None) or (kept.cells[MODEL] if kept else None)
     if section == "Remaining" and model not in MODELS:
         model = "Opus"
@@ -1650,21 +1790,26 @@ def section_refs(text, slug):
             inside = bool(DEPENDS_HEADING.fullmatch(line))
             found = set() if inside and found is None else found
         elif inside:
-            found |= _refs(line, slug)
+            found |= _named(line, slug)
     return found
 
 
 def _without_refs(cell, gone, slug):
     """`cell` less each entry that is a reference of `gone` and nothing more. An entry holding other words is a
-    session's, and is kept whole."""
+    session's, and is kept whole, and so is its reason, after `none` where nothing else is left."""
     parts = BETWEEN.split(cell)
-    kept = []
+    judged = iter([each for part, each in _split_depends(cell)])
+    reason, kept = not next(judged, True), []
     for before, entry in zip(["", *parts[1::2]], parts[::2]):
-        named = _refs(entry, slug)
+        if ";" in before and entry.strip():
+            reason = not next(judged, True)
+        named = _named(entry, slug)
         words = ISSUE_REF.sub(" ", FOREIGN_REF.sub(" ", entry))
-        if not (named and named <= gone and REF_WORDS.fullmatch(words)):
-            kept.append((before, entry))
-    result = "".join((before if i else "") + entry for i, (before, entry) in enumerate(kept)) or "none"
+        if reason or not (named and named <= gone and REF_WORDS.fullmatch(words)):
+            kept.append((before, entry, reason))
+    result = "".join((before if i else "") + entry for i, (before, entry, _) in enumerate(kept)) or "none"
+    if kept and kept[0][2]:
+        result = f"none; {result}"
     # `after 71, 72` reads apart as it does not together, so a cell that loses more than was asked is left alone.
     return result if _refs(result, slug) - gone == _refs(cell, slug) - gone else cell
 
@@ -1711,13 +1856,31 @@ def settle_depends(text, sections, slug, is_open=lambda _ref: True):
     return _checked("\n".join(lines), text) if notes else text, notes, kept
 
 
+def odd_depends(tasks, today):
+    """A line for each row whose *Depends on* a session has to settle: one that is none of the known forms, and one
+    whose date to look again on has come, which no longer holds the row though nobody has looked."""
+    found = []
+    for row in tasks.remaining + tasks.tracking:
+        cell = row.cells[DEPENDS]
+        why = depends_problem(cell)
+        if why:
+            found.append(f"{row.key}'s Depends on {cell!r} is written the old way, {why}: {KNOWN_FORMS}")
+            continue
+        dates, reason = DATE.findall(_judged(cell)), depends_reason(cell)
+        if (row.section == "Remaining" and dates and reason and not OWNER.search(cell) and OWNERS_LABEL not in _labels(row)
+                and all(date.fromisoformat(text) <= today for text in dates)):
+            found.append(f"{row.key}'s date to look again on, {max(dates)}, has come: {reason}; set the next date, or take "
+                         "this one out where that wait is over")
+    return found
+
+
 def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset(), ends=lambda _row: None,
-              depends=lambda text: (text, [], [])):
+              depends=lambda text: (text, [], []), today=None):
     """(the list with every deterministic rule applied, one line per change, one per row left for a person).
 
     `issues` is every issue; `merged(branch)` whether its pull request merged; `owned` the issues `gh-issue-owned.sh`
     names, whose titles alone a new row may carry; `ends(row)` how the run that moved a row ends it, or None while its
-    executor works; `depends` is `settle_depends` over what the issues say, last, so a row placed here is compared."""
+    executor works; `depends` is `settle_depends` over what the issues say, last. `today` is `odd_depends`'."""
     notes, kept = [], []
     tasks = parse_tasks(text)
     # In progress is never rebuilt: each row is its session's or its run's to end, so a stale one is only named.
@@ -1756,7 +1919,7 @@ def reconcile(text, issues, merged=lambda _branch: False, owned=frozenset(), end
         text, done = settle(text, issues[number], new=True, owned=owned)
         notes.append(f"{done}{', unplaced' if where(issues[number]) == 'Remaining' else ''}")
     text, dropped, differ = depends(text)
-    return text, notes + dropped, kept + differ
+    return text, notes + dropped, kept + differ + (odd_depends(parse_tasks(text), today) if today else [])
 
 
 def _same_issues(before, after):
@@ -1778,6 +1941,7 @@ def rewrite_day(live, rebuilt):
     rebuilt = rebuilt.replace("\r\n", "\n").replace("\n", cr + "\n")
     before, after = parse_tasks(live), parse_tasks(rebuilt)
     _checked(rebuilt, live)
+    _known_forms(after)
     if sorted(r.line for r in before.in_progress) != sorted(r.line for r in after.in_progress):
         raise Refusal("the rewrite changes In progress; its rows change only through start, state, done and back")
     _same_issues(before, after)
@@ -1903,7 +2067,7 @@ def _whole_list(args, path, issues_source, merged_source, owned_source, sections
     def edit(text):
         result, done, kept = reconcile(text, issues, merged_source, owned,
                                        lambda row: row_end(main_checkout("."), path, row),
-                                       lambda text: settle_depends(text, sections, slug, is_open))
+                                       lambda text: settle_depends(text, sections, slug, is_open), date.today())
         notes[:] = done + kept
         return result if result != text else None
     _swap(path, edit)
@@ -2179,6 +2343,7 @@ def rewrite(live, read, rebuilt):
         raise Refusal("the rebuild changes the note above the sections, which is the owner's")
     before, after = parse_tasks(live), parse_tasks(rebuilt)
     groups(after)
+    _known_forms(after)
     unheld(before, after)
     # Another session's row is never the dispatcher's to drop or edit (spec section 4), whatever state.json holds.
     if sorted(r.line for r in before.in_progress) != sorted(r.line for r in after.in_progress):

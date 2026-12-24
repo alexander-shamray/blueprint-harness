@@ -75,6 +75,8 @@ REPAIR_GRANTS = tuple(f"Bash(bash .claude/scripts/{name}.sh:*)"
                       for name in ("commit-form", "git-reword-pr", "gh-pr-body", "pr-closure-input"))
 # Step 5's check of the paths a round's brief names, before the reviewer is spawned (test_review_brief.py).
 BRIEF_GRANTS = ("Bash(py -3.12 .claude/scripts/review_brief.py:*)",)
+# Step 2's one lock for the machine's heavy work (test_heavy_work.py).
+HEAVY_GRANTS = ("Bash(py -3.12 .claude/scripts/heavy_work.py:*)",)
 
 SKIP_WRITE = "Under --dispatched, skip this write"
 WHY = "(why: docs/commands/ship.md, *Dispatched: the one token /dispatch passes*)"
@@ -292,7 +294,8 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
 
     def test_the_grants_did_not_change(self):
         self.assertEqual(grants(SHIP), GRANTS_BEFORE + SYNC_GRANTS + DROP_GRANTS + MAIN_RED_GRANTS + INDEX_GRANTS
-                         + TASK_GRANTS + HANDOFF_GRANTS + HELD_GRANTS + CHECKS_GRANTS + REPAIR_GRANTS + BRIEF_GRANTS)
+                         + TASK_GRANTS + HANDOFF_GRANTS + HELD_GRANTS + CHECKS_GRANTS + REPAIR_GRANTS + BRIEF_GRANTS
+                         + HEAVY_GRANTS)
         self.assertEqual(grants(BRANCH), BRANCH_GRANTS_BEFORE + TASK_GRANTS[:1])
         self.assertIn("Write", GRANTS_BEFORE, "the result is written with a tool the command already holds")
 

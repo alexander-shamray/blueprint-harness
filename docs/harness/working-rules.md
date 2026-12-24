@@ -89,7 +89,7 @@ reason and its limits.
   the class row.** It declares no class and no touch set and carries no
   `PR:` trailer, so the gates that read them skip it, and a skipped step
   passes a required check. The night merges it, bar one the target
-  holds. The commit gate stands
+  holds or one that changes managed files alone. The commit gate stands
   down only where every commit's author and committer are Dependabot's; it
   judges by the identities a commit records, not by who pushed it. Once it
   judges, every commit in the range must carry the trailer and the form,
@@ -108,9 +108,15 @@ reason and its limits.
   a push to its branch, which can wait tens of minutes for its run, so the
   night asks once per head and reads again on a later pass, and a session
   asks, does other work and reads the head again, rather than polling.
-  One whose dependency the target holds the night only reports: the
-  owner lands it by that route, once they have read what no check reads
-  (`docs/commands/deps.md`, *A held dependency is a person's*).
+  One that changes managed files alone the night closes, naming the
+  blueprint-harness issue that makes the bump (*A bump of managed files is
+  the harness's* there).
+  Any other whose dependency the target holds the night never writes to: it
+  files one `Dependabot held:` issue an entry of the hold, whose executor
+  makes the bumps in one pull request and hands it back unmerged. The owner
+  answers there, or lands Dependabot's own by that route, once they have
+  read what no check reads (`docs/commands/deps.md`, *A held dependency is
+  a person's*).
 - **The class and the touch set** a pull request declares are the change
   contract's that `docs/harness-local.md` *Documents* names; a target
   with none declares none.

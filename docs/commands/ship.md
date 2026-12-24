@@ -846,6 +846,64 @@ reason, the reason goes in the PR body and in the report — `/pr` requires the
 body to state whether they ran, and a body that says they did is false
 otherwise.
 
+## Step 2: a whole stack
+
+On 2026-12-24 an executor on a low findings batch raised a whole platform, 29
+containers, to place one order before and after its change, beside six other
+executors and two CI runners. The processor stood at 91 to 100 %, the first
+pass ended with an unhealthy container and the second with a service that
+exited 139, so half an hour showed nothing, and every other night's suites ran
+on the same machine (blueprint-harness#1358). An executor was one seat whether
+it edited a document or ran a stack, and nothing asked before it started one.
+
+**When it is worth it.** Where the change cannot be shown by a test of the
+service with the containers it needs. Such a test starts two or three
+containers and names what failed; a whole stack starts everything and fails
+for reasons of its own. A low finding seldom needs one, and its pull request
+says what was not tried, so a reviewer knows what no run has shown.
+
+**One lock for the machine.** `heavy_work.py take` holds it for one session at
+a time, over every repository, in `~/.claude/heavy-work/state.json`, outside
+every checkout. It asks every 30 seconds and takes the lock only while it is
+free and the machine is under the limits a conductor starts nothing past
+(`overload` in that script; only Windows is read, and with no reading no limit
+holds it). After an hour it exits 3 with nothing taken, and the run goes on
+without the check: an executor that waited all night would hold a seat for
+nothing. Each wait is a line of its `status`, as is the holder, and of the
+conductor's own `status`. The wait is one background command, which the hang
+watch knows by name (`docs/commands/dispatch.md`, *A hung command*).
+
+**It counts as two more seats while it is held**, beside the one its executor
+has. A night with its own `--pairs` launches that many fewer, never under one;
+a conducted night leaves it to the pool, which counts it once over every
+night. Nothing that runs is stopped: what ends is not replaced. Two is a
+choice and not a measurement, since a stack's load is its repository's.
+Released, the seats are free at the next wake or watch, so `release` follows
+the check at once and not the session's end.
+
+**The lock names the stack, and only that name is ever taken down.** `take
+stack` makes a project name no one else can hold, `harness-heavy-` and twelve
+random hex digits, and every take-down is `docker compose -p <that name> down
+--volumes --remove-orphans`, refused for a name of any other shape. It runs
+with no Compose file in reach, so Compose goes by the project's label alone and
+a volume some file names is not touched. A stack the owner raised carries
+another name, so nothing here reaches it; and one an executor raises under a
+name of its own is not known here either, which is why the runbook allows only
+the one `take` printed.
+
+**A stack goes when its session does, however that ended.** `release` takes it
+down; `dispatch_run.py run`, which stands beside the executor, does so once
+the session has exited, a crash and a hang's end included; and where `run`
+died too, as when the machine restarts, the next `take` or the next night's
+`wake` finds the session's process gone, by its pid and its start time, and
+does it. A process that lives and cannot be read keeps its stack. A take-down
+that fails, as with Docker stopped, keeps the lock and is said, since the
+stack may still stand; the next one tries again. An attended session's stack
+has no `run` beside it, so it waits for that `take` or `wake`.
+
+Residual: the lock is asked for and not enforced. A `docker compose up` that
+never took it runs as it always did.
+
 ## Step 3: /commit
 
 Do not collapse the split to save a step. The commits are what `/pr` writes
