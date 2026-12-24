@@ -26,7 +26,7 @@ RED = re.compile(r"main is red(: .*)?")
 # What the rule says of a cell in none of its forms: the page shows the cell itself.
 UNREAD = re.compile(r"depends on text .*")
 # The rule's reasons that are a row's own *Depends on*, and not its group's or its author's.
-OWN_WAIT = re.compile(r"(?:waits|depends) .*")
+OWN_WAIT = re.compile(r"(?:waits|depends) .*|labelled agent-skip")
 ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 # The rule's reasons in the page's language; one not here is shown as it is.
 REASONS = [(re.compile(pattern), text) for pattern, text in (
@@ -40,6 +40,7 @@ REASONS = [(re.compile(pattern), text) for pattern, text in (
     (UNREAD.pattern, "ждёт"),
     (r"depends on an impossible date (.+)", "ждёт невозможной даты {}"),
     (r"model (.+) is not one of .*", "модель {} не из списка"),
+    (r"labelled agent-skip", "ждёт вас"),
     (r"labelled (.+)", "метка {}"),
     (re.escape(NOT_OWNERS), "заведена не вами"),
     (r"no slot left", "ждёт свободного исполнителя"),

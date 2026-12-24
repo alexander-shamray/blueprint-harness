@@ -743,6 +743,7 @@ class GraphTests(Case):
     @unittest.skipUnless(hasattr(dispatch_board, "depends_reason"), "the rendered dispatch_board.py has no reason yet")
     def test_the_card_gives_the_reason_as_written(self):
         for why, cell, said in (("waits on a human", "OWNER; by hand", "ждёт вас: by hand"),
+                                ("labelled agent-skip", "none; by hand", "ждёт вас: by hand"),
                                 ("waits until 2026-12-26", "2026-12-26; one release", "ждёт до 26.12: one release"),
                                 ("waits until 2027-01-02", "2027-01-02", "ждёт до 02.01.2027"),
                                 ("depends on open #7", "#7; same files", "ждёт #7: same files"),
