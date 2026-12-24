@@ -60,8 +60,9 @@ def always(condition, leg, steps=()):
             return (other[2] == leg) == (other[1] == "==")
         earlier = re.fullmatch(r"steps\.([\w-]+)\.outcome == 'success'", term)
         if earlier:
-            # A step its own condition skipped has another outcome, and leaves the job as green.
-            return any(value(step, "id") == earlier[1] and always(value(step, "if"), leg) for step in steps)
+            # A step its own condition skipped, or one that failed and was forgiven, leaves the job as green.
+            return any(value(step, "id") == earlier[1] and always(value(step, "if"), leg)
+                       and not value(step, "continue-on-error") for step in steps)
         return (term in ("", "!cancelled()", "!inputs.ref")
                 or term == "runner.os == 'Linux'" and leg.startswith("ubuntu"))
     return any(all(holds(term) for term in either.split(" && ")) for either in text.split(" || "))
@@ -170,6 +171,11 @@ jobs:
         run: echo x
       - if: steps.maybe.outcome == 'success'
         run: python -m unittest discover -s perhaps
+      - id: lenient
+        continue-on-error: true
+        run: echo x
+      - if: steps.lenient.outcome == 'success'
+        run: python -m unittest discover -s lucky
   legs:
     name: legs (${{ matrix.os }})
     strategy:
@@ -205,7 +211,7 @@ jobs:
         for job, path in (("plain", "elsewhere/test_a.py"), ("plain", "tools/sub/test_a.py"),
                           ("plain", "sometimes/test_a.py"), ("plain", "forgiven/test_a.py"),
                           ("plain", "ignored/test_a.py"), ("plain", "inside/test_a.py"), ("plain", "last/test_two.py"),
-                          ("plain", "perhaps/test_a.py"),
+                          ("plain", "perhaps/test_a.py"), ("plain", "lucky/test_a.py"),
                           ("legs (windows-latest)", ".claude/scripts/test_a.py"),
                           ("legs (windows-latest)", "own/test_a.py")):
             with self.subTest(path, job=job):
