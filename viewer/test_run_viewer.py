@@ -1495,6 +1495,10 @@ look(1580, 500); note("lower"); $("flat").onclick(); look(1580, 500); note("flat
 innerHeight = 600; look(1580, 500); note("resized");
 process.stdout.write(JSON.stringify(seen));
 """
+LATE_DRIVER = CANVAS + r"""
+const seen = []; for (const all of given) { take(all); look(1580, 880); seen.push([badges.length, inked.map(([text]) => text).filter(text => /^(⇡|✗ PR)/.test(text ?? "")), [...rooms.get("shop").at]]); }
+process.stdout.write(JSON.stringify(seen));
+"""
 KEPT_DRIVER = CANVAS + r"""
 // A wheel turned before the tasks have come does not spoil the first view of them.
 take({ repos: [], nodes: [] }); look(1580, 880); space.onwheel({ preventDefault() {}, deltaY: 100, clientX: 5, clientY: 5 });
@@ -2058,6 +2062,15 @@ class GraphPageTests(ScriptCase):
         self.assertEqual([True, every], seen["first"])
         self.assertEqual([["shop#7", "shed#1"], None], seen["hidden"])
         self.assertEqual([every, every], [seen["sought"], seen["reset"]])
+
+    def test_what_github_answers_after_the_first_view_has_room_over_its_island(self):
+        first, late = (self.graph({f"shop#{n}": [] for n in range(1, 6)},
+                                  **{f"shop#{n}": {"state": state} for n, state in enumerate(("work", "error", "owner", "waits", "ready"), 1)})
+                       for _ in range(2))
+        late["repos"][0].update(unread="HTTP 502", bumps=[{"number": 30, "title": "bump", "url": "u", "issue": None, "work": False}])
+        before, after = self.drive(LATE_DRIVER, [first, late])
+        self.assertEqual([[0, []], [1, ["⇡ 1", "✗ PR не читаются"]]], [before[:2], after[:2]])
+        self.assertEqual(before[2], after[2])
 
     def test_how_the_last_night_ended_is_a_line_of_the_card_and_not_its_state(self):
         told = "Последняя ночь: часть сделана: сервер; осталось: страница"
