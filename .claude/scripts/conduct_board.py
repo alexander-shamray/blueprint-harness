@@ -178,10 +178,20 @@ def run_dir(run):
     return directory
 
 
+def _read_shared(path):
+    """The text of a file another process may be replacing: Windows refuses to open it for that moment."""
+    for _ in range(dispatch_board.REPLACE_TRIES - 1):
+        try:
+            return _read(path)
+        except PermissionError:
+            time.sleep(dispatch_board.REPLACE_PAUSE)
+    return _read(path)
+
+
 def load(directory, name, kind=dict):
     path = Path(directory) / name
     try:
-        value = json.loads(_read(path))
+        value = json.loads(_read_shared(path))
     except FileNotFoundError:
         return kind()
     except (OSError, ValueError) as error:
