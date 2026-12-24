@@ -267,7 +267,20 @@ on its steps and on the owner in silence, so its time is never marked. A task
 that gave its seat up until another group lets its files go says whom it waits
 for and over how many files, runs nothing to mark, and is not counted among what
 waits for the owner. The
-list's edge is dragged to set its width, which the browser keeps.
+list's edge is dragged to set its width.
+
+Both views open as the reader left them, after a reload and after a switch
+between them: the filters, the searches, the chosen task and run, the camera,
+the lists opened and the scroll of the list and of the log. The browser keeps
+this in one record under the key `viewer`, written once a change has settled and
+read only as a page opens, so another tab moves nothing in this one; a record
+of another version is dropped, and storage that is off or full loses the memory
+alone. The view, the task and the run stand in the address as well, so *back*
+returns to them and a link opens them, whatever the record says; a filter that
+would hide a linked task lets it through. A task, run or agent that is gone by
+then is let go of alone, and the header says so. A log that is followed opens at
+its newest entry, and so does one whose session has begun anew. What an entry of
+the log had unfolded is not kept.
 
 *Граф задач* in the header opens the second view: every open task of the same
 repositories as a 3D graph, one island per repository, whose outline holds all
@@ -280,8 +293,7 @@ Shift turns it. When the tasks or the window change, a view that was moved keeps
 its turn, and its distance while the graph fits, and gets the graph back where
 it has gone out of the window; one brought near stays over its island. *Весь
 граф*, or a double click on empty ground, brings all of it into the window
-without losing the turn. *Плоский вид* shows the same layout straight on, and
-the browser keeps the choice.
+without losing the turn. *Плоский вид* shows the same layout straight on.
 
 ![The first view of a made-up graph of 100 tasks in seven repositories](docs/images/task-graph-after.png)
 
@@ -304,12 +316,13 @@ its log are.
 
 Filters leave states, repositories, new tasks or one task's chain. A click with
 Ctrl, Alt, Shift or Cmd leaves that one of its row alone, a button on each row
-sets or clears it, and *Исходные фильтры* returns to what the page opens with. A
-filter lays what it leaves out anew, and lets go of a chosen task it hides. At a
-refresh a task keeps its place while it still stands under what it waits on and
-has room for its label. A repository with nothing to draw is named in a line
-under the scene. A state is judged from the task list by the rule a night
-launches by, the rest of its group included:
+sets or clears it, and *Исходные фильтры* returns to what the page first opens
+with; beside it the page says how much the filters hide. A filter lays what it
+leaves out anew, and lets go of a chosen task it hides. At a refresh a task
+keeps its place while it still stands under what it waits on and has room for
+its label. A repository with nothing to draw is named in a line under the scene.
+A state is judged from the task list by the rule a night launches by, the rest
+of its group included:
 
 | State | From |
 |---|---|
@@ -467,6 +480,11 @@ py -3.12 -m unittest discover -s viewer -t .
 py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 py -3.12 -m unittest discover -s setup -t setup
 ```
+
+The viewer's `test_page_memory.py` runs the page in a headless Chrome or Edge,
+three at once and in about half a minute, and is skipped where a machine outside
+CI has none. Its `KEPT` and `PASSED` tables name every control of the page as
+kept or not kept, and it fails for one that neither names.
 
 After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run

@@ -1297,7 +1297,7 @@ const style = { setProperty: (name, value) => { style[name] = value; }, removePr
 const document = { createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id),
   createDocumentFragment: () => new Node("part"), querySelectorAll: () => [], querySelector: tag => document.getElementById(tag),
   body: { style } };
-const location = { hash: "", pathname: "/" }, history = { replaceState: () => {} }, addEventListener = () => {};
+const location = { hash: "", pathname: "/" }, history = { replaceState: () => {}, pushState: () => {} }, addEventListener = () => {};
 const matchMedia = () => ({ addEventListener }), clearTimeout = () => {}, requestAnimationFrame = () => {};
 document.getElementById("graph").hidden = true;
 // The list is as wide as it was last set, within the bounds its window gives it.
@@ -1351,7 +1351,7 @@ const open = async () => { hidden = null; listing = [button]; choose({ key: "x",
 })();
 """
 WIDTH_DRIVER = r"""
-const seen = [style["--side"] ?? null], note = () => seen.push([style["--side"] ?? null, kept.side ?? null]);
+const seen = [style["--side"] ?? null], note = () => { write(); seen.push([style["--side"] ?? null, JSON.parse(kept.viewer).side || null, kept.side ?? null]); };
 let captured = false;
 split.setPointerCapture = () => { captured = true; };
 split.hasPointerCapture = () => captured;
@@ -1509,7 +1509,7 @@ take({ repos: [], nodes: [] }); look(1580, 880); space.onwheel({ preventDefault(
 take(given); look(1580, 880); if (!cam.still) throw new Error("the first view is not fitted"); const first = [level, cam.pitch > 0, $("legend").open];
 $("flat").onclick(); $("legend").open = false; $("legend").ontoggle(); look(1580, 880);
 const yaw = cam.yaw; turn3(1, 0);
-process.stdout.write(JSON.stringify([first, [level, cam.pitch, cam.yaw === yaw], kept.flat, kept.legend, $("bare").textContent, [...plan.isles.keys()]]));
+process.stdout.write(JSON.stringify([first, [level, cam.pitch, cam.yaw === yaw], (write(), kept.viewer), [kept.flat, kept.legend], $("bare").textContent, [...plan.isles.keys()]]));
 """
 HOLD_DRIVER = CANVAS + r"""
 const seen = {}; let dash = [], start = null, curves = [];
@@ -1748,12 +1748,12 @@ class LayoutTests(ScriptCase):
 
     def test_the_width_of_the_list_is_set_by_hand_and_kept(self):
         first, idle, dragged, far, key, reset = self.drive(WIDTH_DRIVER, {"side": "400"})
-        self.assertEqual(("400px", ["400px", "400"]), (first, idle))
-        self.assertEqual(["500px", "500"], dragged)
+        self.assertEqual(("400px", ["400px", 400, None]), (first, idle))
+        self.assertEqual(["500px", 500, None], dragged)
         # What is kept is the width the window allowed, not where the pointer went.
-        self.assertEqual("680", far[1])
-        self.assertEqual(["660px", "660"], key)
-        self.assertEqual([None, None], reset)
+        self.assertEqual(680, far[1])
+        self.assertEqual(["660px", 660, None], key)
+        self.assertEqual([None, None, None], reset)
 
     def test_a_kept_width_that_is_no_number_is_passed_over(self):
         for side in (None, "wide"):
@@ -1946,8 +1946,11 @@ class GraphPageTests(ScriptCase):
 
     def test_the_flat_view_and_the_folded_legend_are_kept_and_an_empty_island_is_a_line(self):
         graph = self.graph({"shop#1": []})
-        first, flat, kept, legend, bare, islands = self.drive(KEPT_DRIVER, graph)
-        self.assertEqual([[False, True, True], [True, 0, True], "1", "closed"], [first, flat, kept, legend])
+        first, flat, kept, old, bare, islands = self.drive(KEPT_DRIVER, graph)
+        kept = json.loads(kept)
+        self.assertEqual([[False, True, True], [True, 0, True], True, False], [first, flat, kept["flat"], kept["legend"]])
+        # The keys of their own these had before there was one record go into it.
+        self.assertEqual([None, None], old)
         self.assertEqual(["shed: открытых задач нет", ["shop"]], [bare, islands])
         self.assertTrue(self.drive(KEPT_DRIVER, {**graph, "flat": True})[0][0])
 
