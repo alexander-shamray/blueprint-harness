@@ -498,7 +498,8 @@ class DependsFormTests(unittest.TestCase):
 
     def test_the_old_way_is_refused_and_held(self):
         for text in ("one release of overlap", "done by hand by a person on 2026-10-01; no session rewrites history",
-                     "2026-10-01 or later", "until the 2026-10-01 release", "OWNER, by hand", "2026-13-01", "14 days"):
+                     "2026-10-01 or later", "until the 2026-10-01 release", "OWNER, by hand", "2026-13-01", "14 days",
+                     "same files as #7"):
             with self.subTest(text=text):
                 self.assertFalse(self.ready(line(depends=text), berserk=True)[0])
                 for write in (lambda: db._caller_cells({"depends": text}),
