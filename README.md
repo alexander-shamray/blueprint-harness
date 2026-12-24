@@ -328,11 +328,12 @@ each open issue its hand-back names, or for a newer sync, where only that brings
 the fix; waiting on the owner; or an error. A line leads from it to each task
 whose *Depends on* names its number or says it waits for the sync, as `after the
 harness sync` does. Its card says which harness commit it brings and how many
-commits of `payload/` the repository is behind, and leads to the pull request
-and to the log, after its night as well. An older sync is not drawn, and one
-that landed goes at the next reading. Dependabot's open pull requests are a
-number over the island, `⇡`, and a click lists them, each with the task a night
-repairs or holds it under and whether an executor is on it.
+commits of `payload/` the repository is behind, as of the last fetch of the two
+checkouts, and leads to the pull request and to the log, after its night as
+well. An older sync is not drawn, and one that landed goes at the next reading.
+Dependabot's open pull requests are a number over the island, `⇡`, and a click
+lists them, each with the task a night repairs or holds it under and whether an
+executor is on it.
 
 A task no night has held in a group wears a dot until it is in work; a paused or
 tracked one never does. An open issue that is in no list comes from
