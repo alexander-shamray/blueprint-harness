@@ -9,7 +9,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from conduct_board import _class, _group_class
-from dispatch_board import DEPENDS, LABELS, NOT_OWNERS, TASK_AT, Issue, OpenIssues, Refusal, Tasks, _refs, _row, _rows
+from dispatch_board import (DEPENDS, LABELS, NOT_OWNERS, OWNER, TASK_AT, Group, Issue, OpenIssues, Refusal, Tasks, _refs,
+                            _row, _rows, _touch, group_claim)
+from dispatch_run import ACTIVE, PRE_LAUNCH
 
 SEVERITIES = ("critical", "high", "medium", "low")
 STATES = {"ready": "ready", "owner": "owner", "paused": "paused", "tracking": "tracking", "blocked": "waits",
@@ -31,7 +33,45 @@ REASONS = [(re.compile(pattern), text) for pattern, text in (
     (r"depends on an impossible date (.+)", "ждёт невозможной даты {}"),
     (r"model (.+) is not one of .*", "модель {} не из списка"),
     (r"labelled (.+)", "метка {}"),
-    (re.escape(NOT_OWNERS), "заведена не вами"))]
+    (re.escape(NOT_OWNERS), "заведена не вами"),
+    (r"no slot left", "ждёт свободного исполнителя"),
+    (r"main is red, and only its fix launches", "main красный, и запускается только его починка"),
+    (r"its paths are unknown, so it runs beside nothing", "неизвестно, какие файлы она тронет, поэтому идёт только одна"),
+    (r"(\S+) goes next, it yielded its seat", "раньше неё пойдёт {}, уступившая своё место"),
+    (r"(\S+) goes next, a rest passed over \d+ times", "раньше неё пойдёт {}, которую уже обходили"),
+    (r"a low findings batch of (\d+) open items?, held while other work is ready",
+     "пунктов мелких замечаний: {}; ждёт, пока есть другая работа"),
+    (r"a low findings batch whose items could not be read: (.+)", "не прочитать пункты мелких замечаний: {}"))]
+# How the dispatcher words a night's end. What an executor wrote itself is in none of these.
+ENDS = [(re.compile(pattern), text) for pattern, text in (
+    (r"merge not verified: none of the merges it names is from (.+)",
+     "слияние не подтверждено: ни одно из названных не из ветки {}"),
+    (r"merge not verified: (#\d+) is not a pull request from (.+)", "слияние не подтверждено: {} не из ветки {}"),
+    (r"merge not verified: (#\d+) is (\S+), not MERGED", "слияние не подтверждено: {} не влит, а {}"),
+    (r"merge not verified: (.+)", "слияние не подтверждено: {}"),
+    (r"the session was refused (.+) and wrote no result", "сессии отказали в {}, и итога она не записала"),
+    (r"a second crash: no result; exit (.+)", "сессия второй раз упала без итога, код {}"),
+    (r"a second crash: invalid result: (.+); exit (.+)", "сессия второй раз упала, её итог негоден: {}; код {}"),
+    (r"a second crash: run ended it: (.+)", "сессия второй раз зависла, и её остановили: {}"),
+    (r"it wrote no result, and its last message ends: (.+)", "итога нет, а последнее сообщение кончается так: {}"),
+    (r"it wrote (?:no|an invalid) result.* and ended asking the owner to run (.+), which .+", "просит вас запустить {}"),
+    (r"a second session: it wrote .+ and ended its turn on a verdict line naming (.+)",
+     "вторая сессия тоже кончилась просьбой запустить {}"),
+    (r"stopped mid-run: (.+)", "остановлена на ходу: {}"),
+    (r"it yielded its seat (\d+) times in a row and is held again: (.+)",
+     "уступала место подряд, раз: {}, и её снова держат: {}"),
+    (r"closed unmerged", "PR закрыт без слияния"),
+    (r"closed unmerged: (.+)", "PR закрыт без слияния: {}"),
+    (r"checks: (.+)", "не прошли проверки: {}"),
+    (r"network: (.+)", "GitHub не отвечал: {}"),
+    (r"merged with no review round", "влита без ревью"),
+    (r"its worktree is gone, so how its executor ended is unknown", "её каталога нет, и чем она кончилась, не видно"),
+    (r"its executor ran and left no session record: (.+)", "исполнитель работал, но записи о сессии не оставил: {}"),
+    (r"run refused before launch(?:, its marker unwritten)?: (.+)", "запуск отклонён: {}"))]
+HANDED_AS = {"handed-back": "вернула её вам", "stopped": "остановилась", "crash-hand-back": "упала",
+             PRE_LAUNCH: "не запустила её"}
+# How `held_back` names the holder whose *In progress* row carries no group.
+UNGROUPED = "an In progress row"
 
 
 @dataclass
@@ -44,6 +84,19 @@ class End:
     reason: str = ""
     labels: str = ""
     log: dict | None = None
+    # A status of `HANDED` where it failed.
+    how: str = ""
+    # What landed of the issue and what is left, where the night landed a part of it.
+    part: tuple | None = None
+
+
+@dataclass
+class Hold:
+    """What the open night says keeps a ready row from starting, and the keys of the rows of the groups that hold it."""
+    why: str
+    by: list = field(default_factory=list)
+    # False where it lacks an executor and nothing else.
+    waits: bool = True
 
 
 @dataclass
@@ -58,6 +111,7 @@ class Repo:
     # The issues whose work ended after the survey, which it still calls open.
     finished: frozenset = frozenset()
     ends: dict = field(default_factory=dict)
+    holds: dict = field(default_factory=dict)
 
     def __post_init__(self):
         self.key = (self.slug or self.name).casefold()
@@ -84,9 +138,69 @@ def group_labels(entry, key):
     return ""
 
 
-def russian(why):
-    found = ((pattern.fullmatch(why), text) for pattern, text in REASONS)
-    return next((text.format(*match.groups()) for match, text in found if match), why)
+def russian(why, table=REASONS, lead=""):
+    found = ((pattern.fullmatch(why), text) for pattern, text in table)
+    return next((text.format(*match.groups()) for match, text in found if match), why and lead + why)
+
+
+def ended(reason):
+    return russian(reason, ENDS, "ночь записала: ")
+
+
+def last(end, failed):
+    """How the newest night left a task whose state does not say it; with `failed` false, only what landed of it."""
+    said = ["часть сделана: {}; осталось: {}".format(*end.part)] if end.part else []
+    if failed and end.failed:
+        said.append(": ".join(filter(None, (HANDED_AS.get(end.how, end.how), ended(end.reason)))))
+    return f"Последняя ночь: {'; '.join(said)}" if said else ""
+
+
+def plural(number, one, few, many):
+    if number % 10 not in (1, 2, 3, 4) or number % 100 in (11, 12, 13, 14):
+        return f"{number} {many}"
+    return f"{number} {one if number % 10 == 1 else few}"
+
+
+def strings(value):
+    return [each for each in value if isinstance(each, str)] if isinstance(value, list) else []
+
+
+def holds(tasks, state, text):
+    """{row key: Hold} of the *Remaining* rows, from the open night's `state` and `text`, its copy of an issue's text by
+    number. The last `wake` judged every ready group, by the run's mode, so a conflicts cell alone holds nothing here;
+    a group that ended since then holds nothing either."""
+    entries, back = (state.get(key) if isinstance(state.get(key), dict) else {} for key in ("groups", "held_back"))
+    entries = {gid: entry for gid, entry in entries.items() if isinstance(entry, dict)}
+    progress, waiting, found = {}, {}, {}
+    for row in tasks.in_progress:
+        progress.setdefault(row.group or UNGROUPED, []).append(row.key)
+    for row in tasks.remaining:
+        waiting.setdefault(row.group, []).append(row)
+    # A group's id may be an earlier session's too, and this night's record of it says whether it still runs.
+    active = {gid: keys for gid, keys in progress.items() if gid not in entries or entries[gid].get("status") in ACTIVE}
+    for gid, rows in waiting.items():
+        why, entry = str(back.get(gid) or ""), entries.get(gid, {})
+        yielded = "yielded" in (entry.get("status"), entry.get("closed_from")) and isinstance(entry.get("waits"), dict)
+        waits = entry["waits"] if yielded else {}
+        over = why.removeprefix("overlaps ").split(", ") if why.startswith("overlaps ") else []
+        holders, paths = strings(waits.get("holders")), frozenset(strings(waits.get("paths")))
+        by = [each for each in dict.fromkeys(holders + over) if each in active]
+        if by:
+            texts = {row.number: text(row.number) for row in rows if row.number is not None}
+            own = group_claim(Group(gid, rows[0].wave, tuple(rows), ""), texts).paths
+            theirs = [path for each in by for path in strings(entries.get(each, {}).get("launch_paths"))]
+            shared = {path for path in own if any(_touch(path, other) for other in theirs)}
+            # The executor named these against all its holders together, so they count while all of them hold.
+            shared |= paths if set(holders) <= set(by) else set()
+            names = ", ".join("задача без группы" if each == UNGROUPED else each for each in by)
+            count = f": {plural(len(shared), 'общий файл', 'общих файла', 'общих файлов')}" if shared else ""
+            hold = Hold(f"{'держит' if len(by) == 1 else 'держат'} {names}{count}", [k for each in by for k in active[each]])
+        elif why and not over:
+            hold = Hold(russian(why), waits=why != "no slot left")
+        else:
+            continue
+        found.update((row.key, hold) for row in rows)
+    return found
 
 
 def _judged(repo, repos, today):
@@ -125,25 +239,33 @@ def _judged(repo, repos, today):
     return result
 
 
-def _state(section, title, end, kind):
+def _state(section, title, end, kind, depends=""):
     if end and end.alive:
         return "work"
     if RED.fullmatch(title):
         return "error"
     if section in ("Paused", "Tracking"):
         return section.casefold()
-    if end and end.failed and not (section == "In progress" and end.returned):
+    # A failure gives its row back marked `OWNER`, so one without the mark has been answered or placed anew since.
+    if end and end.failed and not (section == "In progress" and end.returned
+                                   or section == "Remaining" and not OWNER.search(depends)):
         return "error"
     return "work" if section == "In progress" else STATES[kind]
 
 
+def _id(repo, key):
+    return f"{repo.name}{key if key.startswith('#') else f' {key}'}"
+
+
 def _node(repo, key, number, title, state, why, **more):
     end = repo.ends.get(key)
-    return {"id": f"{repo.name}{key if number else f' {key}'}", "repo": repo.name, "number": number, "title": title,
-            "state": state, "why": russian(why), "reason": end.reason if end and state == "error" else "",
+    return {"id": _id(repo, key), "repo": repo.name, "number": number, "title": title,
+            "state": state, "why": russian(why), "reason": ended(end.reason) if end and state == "error" else "",
+            "last": last(end, state != "error") if end and state != "work" else "",
             "new": end is None and state not in ("work", "paused", "tracking"),
             "url": f"https://github.com/{repo.slug}/issues/{number}" if repo.slug and number else None,
-            "log": end.log if end and state == "work" else None, "severity": None, "group": None, "waits": [], **more}
+            "log": end.log if end and state == "work" else None, "severity": None, "group": None, "waits": [],
+            "held": [], **more}
 
 
 def _nodes(repo, repos, today):
@@ -160,7 +282,10 @@ def _nodes(repo, repos, today):
         depends = row.cells[DEPENDS] if row.section in ("Remaining", "Tracking") else ""
         waits = sorted(f"{repos[slug].name}#{number}" for slug, number in _refs(depends, repo.key)
                        if slug in repos and number in repos[slug].open)
-        yield _node(repo, row.key, row.number, title, _state(row.section, title, end, kind), why, waits=waits,
+        state, held = _state(row.section, title, end, kind, depends), []
+        if state == "ready" and (hold := repo.holds.get(row.key)):
+            state, why, held = "waits" if hold.waits else state, hold.why, sorted(_id(repo, key) for key in hold.by)
+        yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held,
                     severity=next((each for each in SEVERITIES if each in words), None),
                     group=row.group if row.group not in ("", "—", "-") else None)
     for issue in repo.outside:
@@ -181,7 +306,8 @@ def levels(start, following):
 
 def build(repos, today):
     """{"repos", "nodes"}: a node's `level` is its height, one under the lowest task it waits on, and `ahead` and
-    `behind` are the steps to each task it waits on and to each that waits on it."""
+    `behind` are the steps to each task it waits on and to each that waits on it. `held`, the tasks of the groups that
+    hold its files, is in none of these: that ends with the group, and is no dependency."""
     by_key = {repo.key: repo for repo in repos}
     nodes = [node for repo in repos if repo.tasks for node in _nodes(repo, by_key, today)]
     waits, holds = {node["id"]: node["waits"] for node in nodes}, {}
