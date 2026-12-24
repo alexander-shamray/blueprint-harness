@@ -103,7 +103,7 @@ def runs(job, leg):
     return found
 
 
-def unheld(claims, workflows, tracked):
+def unheld(claims, workflows, files):
     """What of `claims`, {job: globs}, the workflows' texts do not bear out, a line each."""
     problems = []
     for name, globs in claims.items():
@@ -114,7 +114,7 @@ def unheld(claims, workflows, tracked):
             continue
         found = runs(*legs[0])
         for glob in globs:
-            suites = [path for path in tracked
+            suites = [path for path in files
                       if sync_pr.glob_match(glob, path) and fnmatchcase(path.rpartition("/")[2], "test_*.py")]
             if not suites:
                 problems.append(f"{name}: {glob} matches no suite")
@@ -124,19 +124,23 @@ def unheld(claims, workflows, tracked):
     return problems
 
 
+def tracked(root):
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
+    return listed.decode("utf-8").split("\0")
+
+
 def of_checkout(root, claims):
     """`unheld` for a checkout's own workflows and tracked files."""
-    listed = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
     flows = sorted(p for p in (root / ".github" / "workflows").iterdir() if p.suffix in (".yml", ".yaml"))
-    return unheld(claims, [p.read_text(encoding="utf-8") for p in flows], listed.decode("utf-8").split("\0"))
+    return unheld(claims, [p.read_text(encoding="utf-8") for p in flows], tracked(root))
 
 
 class TheConfigIsHeldToTheWorkflows(unittest.TestCase):
     # The harness renders this suite under a target's config beside workflows of its own, and holds its own config in
     # harness_sync/tests/test_ci_suites.py.
-    @unittest.skipIf((ROOT / "payload/.claude/scripts/sync_pr.py").is_file(),
-                     "the harness's own config is held by harness_sync/tests")
     def test_each_suite_a_job_is_said_to_run_is_run_by_it(self):
+        if any(name.startswith("payload/") for name in tracked(ROOT)):
+            self.skipTest("the harness's own config is held by harness_sync/tests")
         config = json.loads((ROOT / ".harness" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual([], of_checkout(ROOT, config.get("local_suites", {}).get("ci", {})))
 
