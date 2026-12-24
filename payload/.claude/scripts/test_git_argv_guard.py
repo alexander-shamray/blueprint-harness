@@ -3169,6 +3169,48 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("echo " + "a" * (budget - 5))
         self.assertIsNone(module.scan_budget("git status"))
 
+    # One long word, subshells ahead of a write, heredocs and sums.
+    SCANNED = (
+        "echo " + "a" * 2000,
+        ";".join(f"(cd a{n};:)" for n in range(150)) + "; echo do; ls > out.md",
+        f"cat <<A{NEWLINE}x{NEWLINE}A{NEWLINE}" * 100,
+        "((a)) " * 300 + "<<4 ; ls",
+    )
+
+    def test_one_verdict_scans_its_line_a_bounded_number_of_times(self):
+        # The guard read each character of a long line some 35 times, the same scans over the same text, and that was
+        # most of what a verdict cost. A count rather than a clock, so a busy host cannot move it.
+        for command in self.SCANNED:
+            with self.subTest(command=command[:30]):
+                guard = self.guard_module()
+                scanner, reads = guard._quoting, [0]
+
+                def counted(*args, **kwargs):
+                    for step in scanner(*args, **kwargs):
+                        reads[0] += 1
+                        yield step
+
+                guard._quoting = counted
+                guard.offence(command)
+                self.assertGreater(reads[0], len(command), "the control: the count saw the line scanned")
+                self.assertLess(reads[0], 20 * len(command))
+
+    def test_no_reader_changes_what_a_verdict_shares(self):
+        # Each scan is handed to every reader of the verdict, so one that changed it would change a later judgement.
+        scans = {"heredocs": "_heredoc_spans", "literal": "_target_literal", "runs": "_raw_runs"}
+        seen = set()
+        for command in (*self.SCANNED, "cd a && for f in $'x' \"y\"; do cp -t docs $f 2>/dev/null; done",
+                        "env -C docs git add x; (cd b && mv x y) | tee z", "S=/tmp/x; cp a $S; sed -i s/a/b/ c > d"):
+            guard = self.guard_module()
+            guard.VERDICT_READS = held = {}
+            guard.offence(command)
+            guard.VERDICT_READS = None
+            for (kind, text), value in held.items():
+                if kind in scans:
+                    seen.add(kind)
+                    self.assertEqual(getattr(guard, scans[kind])(text), value, (kind, text[:80]))
+        self.assertEqual(set(scans), seen, "the control: every shared scan was compared")
+
     def test_an_expanding_heredoc_body_removes_its_continuations(self):
         # A body with an unquoted delimiter expands and removes
         # `\<newline>` first; joining continuations only in

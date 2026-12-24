@@ -1967,7 +1967,10 @@ cache, keyed by the string and the directories it is judged from, is what
 keeps the cost finite. It holds the
 verdict, not the visit, since remembering only that a string was seen returns
 no refusal the second time it appears, and a string reached inside its own
-evaluation is recorded as no verdict first so a cycle ends. The scanners as a
+evaluation is recorded as no verdict first so a cycle ends. Within one verdict
+the scans that several checks ask of the same line or word, its heredocs, runs
+and literals among them, are read once and shared (`verdict_read`): repeated,
+they read each character of a long line some 35 times. The scanners as a
 whole grow faster than linearly: measured, 200,000 plain characters took 6
 seconds and 1,000,000 took 58, against a default timeout then of 60. So a
 command past `LENGTH_BUDGET` is refused before any scan runs, at once and with
