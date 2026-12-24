@@ -420,6 +420,15 @@ class Retake(Bound):
         self.assertEqual("waits on the network or the runner, and a night takes it again", dr._waits(group_state(RUN, GID), set()))
         self.assertEqual("", self.sync_launch())
 
+    def test_a_sync_a_red_main_held_is_taken_again_once_it_closes(self):
+        self.assertEqual("", self.sync_launch())
+        self.assertEqual("", self.run_group())
+        self.write_result({**SYNC_HANDED, "filed": [], "decisions": [],
+                           "reason": "main is red: #847 https://github.com/o/r/issues/847"})
+        self.assertIn(f"{GID}: handed-back", run_cli(["result", RUN, GID]))
+        held = group_state(RUN, GID)["held"]
+        self.assertEqual(("closed", ["#847"]), (held["until"], held["issues"]))
+
     def test_what_a_hand_back_says_holds_it(self):
         for decisions, until, issues in (
                 (["kept a note", "taken again once closed: #847, #848"], "closed", ["#847", "#848"]),

@@ -571,6 +571,32 @@ after which it is a hand-back: a runner that failed three launches of one group
 is somebody's to look at. A sync's is recorded as the network's is, waiting on
 no issue.
 
+## A session a red main held
+
+A group whose review had ended and whose checks were green met an open `main is
+red` issue at `/ship` step 6, stopped, and waited for an answer nobody owed it
+(blueprint-harness#1405). So under `--dispatched` that is a hand-back whose
+`reason` is `main-red-open.sh`'s own lines, `main is red: #<n> <url>`, and
+`result` reads it as a yield, `waits on the red main, #<n>`: nothing is asked of
+the owner and the row goes back ready (blueprint-harness#1429).
+
+**It waits on each issue the lines name, however long that takes.** `wake` and
+`board` hold it as `not ready: waits on the red main, #<n>, until it closes`,
+and the first `wake` past the last close launches it on its own branch, by which
+time a later red is that `wake`'s own read to hold it on (*A red main*). A
+night's `watch` ends on the close while a pair is free (*When the night ends*),
+and a night that ended first leaves it to the next. Held so, it claims nothing,
+or it could keep the fix of the red from launching.
+
+**The answer to a red never waits for it.** A result naming an issue of its own
+group is a plain hand-back: two fixes that each met the other's issue would wait
+on one another for good.
+
+Every other condition and bound of a yield holds. An approved launch's hand-back
+stays the owner's, its one yes being spent, and a fourth yield in a row is a
+hand-back, whatever each was for. A sync's is recorded as waiting on those
+issues, so it is taken again once they close.
+
 ## A stop for a check alone
 
 `/ship` step 6 stops on a red check, or one it could not read, and that stop
@@ -1275,7 +1301,8 @@ night already holding the executor did not see until an exit
 repository's issue that could not be read counts as open. The watch exits on
 `ready: #<n> …`, the rows an open issue held at an earlier step that nothing
 holds now; a row already free at its first read is no news, since the wake
-that started it held that row for a reason of its own. A lift exits it too,
+that started it held that row for a reason of its own. A group that waits on a
+red `main` is such a row, held by that issue. A lift exits it too,
 a pair free or not: a row moved from *Paused* or *Tracking* to *Remaining*
 after the watch began, by a conductor's `tasks sync` or anyone's, prints on
 `to place:` where the move left it unplaced and on `ready: #<n> …` where it
@@ -1728,7 +1755,8 @@ for it.
 An open `main is red` issue stops every dispatched executor at `/ship` step 6,
 whatever its own checks read, but for the run answering it: one whose leading
 tag holds the issue's number and no other (`docs/commands/ship.md`, *Step 6:
-the gates*). A
+the gates*). One that has only that left waits for the close and asks nobody (*A
+session a red main held*). A
 group launched beside one spends its session and goes back. On
 blueprint-backend's run 20261109-093606 a group stopped there after 15 million
 tokens and about $10.53, every check on its pull request green, and `wake` then
@@ -1795,9 +1823,9 @@ closes on its green run. The dispatcher does none of it: it holds no grant for
 `gh run rerun` or for raw `gh issue close`, and nothing the night does widens a
 grant (*Grants*), while a revert is a landing only the fix's executor makes.
 `main-red-retry.yml` makes the rerun instead, within the bound that document
-gives, and closes the issue on a green try, and the next `wake` launches what
-was held. It does not wake a night: one that ended first leaves the held groups
-to the next.
+gives, and closes the issue on a green try, or on a newer green push run where
+the runner alone made the red, and the next `wake` launches what was held. It
+does not wake a night: one that ended first leaves the held groups to the next.
 
 It was written for blueprint-backend#2810: on 2026-12-15 Maven Central did not
 answer, the one rerun came minutes later inside the same outage, and `main`
@@ -1816,9 +1844,10 @@ with; a fix launched before that label is the one residue.
 
 What is left is the owner's: a red that outlasts the tries, a dispatched run a
 newer commit's run followed, and a green no try made, since a later push can
-skip the job that was red. The owner reruns the failed jobs with `gh run rerun
-<run id> --failed`, comments on the flaky tests tracker and closes the issue on
-a green run, or reverts, and the next `wake` launches.
+skip the job that was red, but for the newer push run that shows it did not.
+The owner reruns the failed jobs with `gh run rerun <run id> --failed`,
+comments on the flaky tests tracker and closes the issue on a green run, or
+reverts, and the next `wake` launches.
 
 `launch` reads it too, so resume's `moved, never launched` cannot start a group
 an earlier `wake` named before `main` turned red: unless the one open issue is

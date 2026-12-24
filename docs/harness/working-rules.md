@@ -209,11 +209,12 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   pull request to land reverts the one that turned `main` red, by
   `git-revert-pr.sh <n>`; the fix forward is a pull request of its own
   after it. A red run that a rerun turns green is a flake: it is a comment
-  on the flaky tests tracker, but for a `main-red-retry.yml` try's green
+  on the flaky tests tracker, but for a green `main-red-retry.yml` closes on
   (below), which is recorded on the issue it closes; an issue filed for the
   red `main` closes on that green run. That open issue, titled `main is red` or
   `main is red: <workflow>` and labelled `bug`, is the signal: `/ship` step 6
-  reads it with `main-red-open.sh` and stops as on a red check, but for a run
+  reads it with `main-red-open.sh` and stops as on a red check, or, dispatched,
+  hands the group back to wait for the close, but for a run
   started as `/ship #<n>` to answer it. While it is open `/dispatch`'s `wake`
   names only a group whose one issue it is, the fix a night may launch, and its
   sync launches refuse (`docs/commands/dispatch.md`, *A red main*).
@@ -239,9 +240,15 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   so on the issue and labels it `agent-skip`, so no night launches a fix or a
   revert for it, until a run of another event is red. The retry leaves a green
   try's close to the owner while a run of another event of that workflow is red,
-  or a `Red again` comment on the issue names one. Three tries an issue are all
+  or a `Red again` comment on the issue names one. It closes a push run's issue
+  on a newer green push run too, with no try, where GitHub's record shows all of
+  this: in every attempt of each push run red since, the runner or the network
+  alone made each job red, by the same rule; the newer commit contains theirs;
+  and no job of the newer run is red and each job that was red is green there,
+  not skipped. A test that failed in any of them is never closed so, nor is an
+  issue the retry closed or left before. Three tries an issue are all
   there are, so a red that stays is not hidden: the rerun and the close are then
-  the owner's, as they are for a green no try made. A session reruns no run of
+  the owner's, as they are for any other green no try made. A session reruns no run of
   `main` on a night, since a second caller would spend the same tries faster and
   a grant to rerun is one to hide a red with. The issue is answered meanwhile as
   above, its fix launched without waiting for a try. A green try is recorded on
