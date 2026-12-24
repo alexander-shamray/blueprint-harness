@@ -1424,7 +1424,7 @@ const localStorage = { getItem: key => kept[key] ?? null, setItem: (key, value) 
 const style = { setProperty: (name, value) => { style[name] = value; }, removeProperty: name => { delete style[name]; } };
 const document = { createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id),
   createDocumentFragment: () => new Node("part"), querySelectorAll: () => [], querySelector: tag => document.getElementById(tag),
-  body: { style } };
+  body: { style }, hasFocus: () => true };
 const location = { hash: "", pathname: "/" }, history = { replaceState: () => {}, pushState: () => {} }, addEventListener = () => {};
 const matchMedia = () => ({ addEventListener }), clearTimeout = () => {}, requestAnimationFrame = () => {};
 document.getElementById("graph").hidden = true;
