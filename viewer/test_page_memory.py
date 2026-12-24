@@ -266,6 +266,10 @@ cases["a link wins over the record, and what it leaves out is as it was"] = asyn
   // A task the filters hide is let through, and they alone that hide it.
   await open("/#graph&task=shop%234", { off: ["tracking", "paused"] }); same([part("task"), JSON.parse((win.write(), localStorage.viewer)).off], ["shop#4", ["paused"]], "a hidden task");
 };
+cases["a kept task its filters have come to hide is let go of, and they stay"] = async () => {
+  await open("/", { page: "graph", task: "shop#3", off: ["tracking", "paused"] });
+  same([part("task"), boxes()[5], $("#lost").textContent.includes("shop#3")], ["", false, true], "the task");
+};
 cases["a link to a run brings its line out"] = async () => {
   await open(`/#log&run=shed/${ARCHIVED}/B1`); same([chosen(), $("#archive").open, $("#all").checked], [`shed/${ARCHIVED}/B1`, true, false], "an archived run");
   await open(`/#log&run=shop/${RUN}/D1`); same([chosen(), $("#runs .task[aria-current=true]").closest("details").open], [`shop/${RUN}/D1`, true], "a finished one");
