@@ -96,7 +96,7 @@ is not waited for.
 Before any write the night asks `dependabot-own-read.sh` whether the pull
 request is wholly Dependabot's at that head. A foreign one, a fork's head
 or a commit by anyone else, is reported and never written to; one the read
-cannot judge waits for the next pass. The three write helpers ask the same
+cannot judge waits for the next pass. The write helpers ask the same
 question again themselves, so the night's read is what sorts and theirs is
 what guards.
 
