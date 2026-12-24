@@ -466,7 +466,8 @@ The journal's search and the graph's go by the same rules, which these are.
    words together: once no text holds each of them exactly, any of them may be
    similar, and one a text does hold to the letter has no edit there.
 4. **Never similar**: a word of up to 4 letters, one with a digit, `#`, `/`,
-   `\`, `_` or `.` in it, as typed or in its other reading, and a quoted piece.
+   `\`, `_` or `.` in it, and a quoted piece. One whose other reading alone has such a
+   sign is held to the letter in that reading and not in its own.
    Nor is anything similar to a word of the text that has a digit in it. So
    `#199` never finds `#198`, nor a hash another hash.
 5. **How much is forgiven**: one edit in a word of 5 to 8 letters, two in a

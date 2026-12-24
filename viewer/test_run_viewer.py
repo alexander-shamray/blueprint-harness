@@ -2755,7 +2755,9 @@ class SearchTests(ScriptCase):
     def test_a_short_word_or_one_with_a_digit_or_a_sign_is_never_similar(self):
         self.finds(("mian", [], ["main"]), ("mainn", ["main"], ["mein"]), ("#199", [], ["#198"]), ("#14099", [], ["#14098"]),
                    *((f"sear{sign}ch", [], ["search", f"saer{sign}ch"]) for sign in "1#/\\_."),
-                   ("abcdeff", [], ["abcde1f", "4abcdef"]), ("фисвуаа", [], ["abcde1f"]), ("ьфштюзн", ["main.py"], ["main.pu"]))
+                   ("abcdeff", [], ["abcde1f", "4abcdef"]), ("фисвуаа", [], ["abcde1f"]), ("ьфштюзн", ["main.py"], ["main.pu"]),
+                   # A dot in the other reading alone leaves the word's own as it is.
+                   ("клчюи", ["ключи"], ["rkxb."]), ("main.py", [], ["ьфштюзх"]))
 
     def test_how_many_edits_a_word_is_forgiven_goes_by_its_length(self):
         self.finds(("vewer", ["viewer"], ["vet"]), ("xiexer", [], ["viewer"]),
