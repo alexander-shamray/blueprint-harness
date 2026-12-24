@@ -357,9 +357,14 @@ class OverviewTests(Case):
         self.pooled()
         self.put(self.run / "children.json", "{")
         shown = self.runs.overview(5)["conducts"][0]
-        self.assertEqual(["why"], list(shown["pool"]))
+        self.assertEqual(["why", "machine"], list(shown["pool"]))
+        self.assertEqual((85, "bad"), (shown["pool"]["machine"]["use"], shown["pool"]["machine"]["marks"]["start"]))
         self.assertIn("children.json", shown["pool"]["why"])
         self.assertEqual("s1", shown["steps"][0]["id"])
+        for state, why in (("{", "state.json не читается"), ({"machine": {"use": 85}}, "запись в state.json не того вида")):
+            self.put(self.run / "state.json", state)
+            self.runs.pooled = {}
+            self.assertEqual({"why": why}, self.runs.overview(5)["conducts"][0]["pool"]["machine"])
 
     def test_the_executors_are_counted_once_in_a_while_and_not_at_each_question(self):
         self.pooled()
@@ -2063,10 +2068,10 @@ class LayoutTests(ScriptCase):
 
     def test_a_closed_run_or_one_that_cannot_be_counted_shows_none_of_the_others(self):
         closed = {"open": False, "pool": None, "minutes": None}
-        shut, faulty = self.resources(closed, {"pool": {"why": "Refusal: broken"}})
+        shut, faulty = self.resources(closed, {"pool": {"why": "Refusal: broken", "machine": self.pool()["machine"]}})
         self.assertEqual({}, shut["rows"])
-        self.assertEqual([("agents", "не прочитано: Refusal: broken")],
-                         [(key, row["said"]) for key, row in faulty["rows"].items()])
+        self.assertEqual({"agents": ("—", "не прочитано: Refusal: broken"), "machine": ("40 %", mock.ANY)},
+                         {key: (row["figure"], row["said"]) for key, row in faulty["rows"].items()})
 
     def test_a_list_with_nothing_open_says_so_above_the_archive(self):
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shed", False)]})
