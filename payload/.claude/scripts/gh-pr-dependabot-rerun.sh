@@ -35,14 +35,14 @@ count=$(printf '%s\n' "$runs" | jq length | tr -d '\r')
 reran=0
 refused=""
 broken=""
-while read -r id conclusion <&3; do
+while read -r id conclusion; do
   [[ "$id" =~ ^[0-9]+$ ]] || continue
   case "$conclusion" in
     cancelled) part=() ;;
     failure|timed_out|action_required|startup_failure|stale) part=(--failed) ;;
     *) continue ;;
   esac
-  if said=$(gh run rerun "$id" --repo "$repo" ${part[@]+"${part[@]}"} 2>&1); then
+  if said=$(gh run rerun "$id" --repo "$repo" ${part[@]+"${part[@]}"} 2>&1 < /dev/null); then
     echo "rerun $id"
     reran=$((reran + 1))
     continue
@@ -54,7 +54,7 @@ while read -r id conclusion <&3; do
   else
     broken="$broken; run $id: ${line:-no reason given}"
   fi
-done 3< <(printf '%s\n' "$rows")
+done < <(printf '%s\n' "$rows")
 
 left="$broken$refused"
 [ -z "$left" ] || echo "not rerun: ${left#; }" >&2
