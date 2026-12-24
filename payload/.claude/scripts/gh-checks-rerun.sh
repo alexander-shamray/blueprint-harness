@@ -140,7 +140,7 @@ rerun_runner() {
     echo "runner: $(rerun_said "$red" | tr '\n' ';' | sed 's/;$//; s/;/; /g'), after $tries reruns of $oid" >&2
     return 9
   fi
-  read -ra pauses <<< "$RERUN_PAUSES"
+  read -ra pauses < <(printf '%s\n' "$RERUN_PAUSES")
   pause=${pauses[tries]:-${pauses[0]}}
   wait=$(printf '%s\n' "$red" | jq --argjson pause "$pause" '[(map(.ended) | max) + $pause - now, 0] | max | ceil' |
            tr -d '\r')
