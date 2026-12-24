@@ -323,6 +323,9 @@ def _judged(repo, repos, today):
             cell = _without_sent_back(_without_owner(row.cells[DEPENDS]))
             labels = tuple(label.strip().casefold() for label in row.cells[LABELS].split(","))
             found = _class(row, Issue(row.number, "", True, labels), owned, open_set, today, {row.key: cell})
+            said_of = repo.said.get(row.number, {})
+            if repo.fresh and said_of.get("class") in ("paused", "tracking"):
+                found = said_of["class"], str(said_of.get("why") or "")
             # `question` in its labels holds it whatever was answered.
             if found[0] != "owner":
                 lifted[row.number], answers[row.key] = found, (said, cell)
