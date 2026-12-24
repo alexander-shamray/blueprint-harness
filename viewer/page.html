@@ -745,9 +745,9 @@ function searchFor(query = "") {
     },
     // The best first: the fewest edits, then the most whole words, then the layout it was typed in.
     best() {
-      const cost = (thing, how) => how.reduce((sum, { at, off }, n) => sum + 4 * off + at
-        + (off || [...places(thing.text, terms[n][at])].some(([from, to]) => !inWord(thing.text, from) && !inWord(thing.text, to)) ? 0 : 2), 0);
-      return Array.from(found(), ([thing, how]) => [thing, cost(thing, how)]).sort(([, a], [, b]) => a - b).map(([thing]) => thing);
+      const whole = ({ text }, form) => [...places(text, form)].some(([from, to]) => !inWord(text, from) && !inWord(text, to));
+      const cost = (thing, how) => how.reduce(([edits, parts, others], { at, off }, n) => [edits + off, parts + (!off && !whole(thing, terms[n][at])), others + at], [0, 0, 0]);
+      return Array.from(found(), ([thing, how]) => [thing, cost(thing, how)]).sort(([, a], [, b]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(([thing]) => thing);
     },
     // Where in a text that was found stands what found it, from and to, in order and none over another.
     marks(text) {
