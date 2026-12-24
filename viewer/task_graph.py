@@ -345,7 +345,7 @@ def _sync_node(repo, repos):
     sync, key = repo.sync, f"#{repo.sync.number}"
     state, why, waits = _sync_state(repo, repos)
     late = plural(sync.behind, "коммит", "коммита", "коммитов") if sync.behind else ""
-    behind = f"; репозиторий отстаёт на {late} в payload" if late else ""
+    behind = f"; репозиторий отстаёт на {late} в payload, считая от последнего git fetch" if late else ""
     return _node(repo, key, sync.number, f"синхронизация harness {sync.commit}", state, why, waits=waits, sync=True,
                  note=f"Приносит коммит harness {sync.commit}{behind}",
                  url=f"https://github.com/{repo.slug}/pull/{sync.number}",
