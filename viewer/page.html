@@ -380,7 +380,7 @@ function nightPart(n, about) {
 }
 
 // What is left of each resource, a row to each, in one panel over both views. The first of a row is what the folded strip
-// says of it. `level` is a class of colour, and red is for what the owner is to act on.
+// says of it. `level` is a class of colour, and red is for a value past its limit.
 const SIGNS = { ok: "✓", wait: "⚠", bad: "✗", dim: "?" }, STALE = 15;
 const aged = at => at && Date.now() - new Date(at) > STALE * 6e4 ? `замер ${spent(at)} назад` : "";
 const comma = (...said) => said.filter(Boolean).join(", ");
