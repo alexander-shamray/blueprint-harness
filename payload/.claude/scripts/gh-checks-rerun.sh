@@ -1,6 +1,7 @@
 # Sourced by pr-checks.sh for its `--rerun`, never run: whether a red head is red for the runner or the network alone, by
-# the steps GitHub records, and the bounded rerun of such a head. It writes two things, `gh run rerun` and a comment on
-# the flaky tests tracker. Why each rule is so: docs/commands/ship.md, *Step 6: the runner*.
+# the steps GitHub records, and the bounded rerun of such a head. It writes three things: `gh run rerun`, a comment on
+# the flaky tests tracker, and an issue for a cause that recurs. Why each rule is so: docs/commands/ship.md, *Step 6:
+# the runner*.
 
 # How often one head is rerun, whoever asked: GitHub's own record of each run's attempts is the count.
 RERUN_TRIES=2
@@ -9,6 +10,10 @@ RERUN_TRIES=2
 RERUN_PAUSES="${PR_CHECKS_RERUN_PAUSES:-300 600}"
 # One try starts several runs within seconds of each other; attempts further apart than this are two.
 RERUN_APART=240
+# How many reruns within a day, over every pull request, make the step they ended at an issue of its own. Above
+# RERUN_TRIES, so one head's bad half hour files nothing. dispatch_board.py knows the issue by its title's opening.
+RECURS_TIMES=3
+RECURS_TITLE="A runner's failure recurs: "
 
 # The steps GitHub adds itself before a job's own. The target's `runner_steps` name the rest.
 RUNNER_STEPS='["Set up job", "Initialize containers"]'
@@ -111,13 +116,73 @@ rerun_said() {
     | "\(.name | gsub("[`\\s]+"; " ")) \(.conclusion) at `\(.step | gsub("[`\\s]+"; " "))`, \($run.url)"' | tr -d '\r'
 }
 
+# `flaky_tracker <repo>`: the number of the owner's open flaky tests tracker, or nothing.
+flaky_tracker() {
+  gh_read issue list --repo "$1" --state open --label flaky --limit 100 --json number,title,author \
+    --jq "[.[] | select((.title | ascii_downcase) == \"flaky tests tracker\"
+                        and (.author.login | ascii_downcase) == (\"${1%%/*}\" | ascii_downcase)) | .number] | min // empty" | tr -d '\r'
+}
+
+# `cause_issue <repo> <red>`: the number of the open issue on a step the red jobs ended at, filed here at `high` once
+# RECURS_TIMES reruns of a day met it since such an issue last closed; nothing where there is none. The tracker's own
+# comments are the count. Comments and issues are the owner's alone, since anyone may write either on a public
+# repository, and its issue form labels theirs. A failed read or filing is said and costs the wait nothing.
+cause_issue() {
+  local repo="$1" red="$2" steps step open closed tracker="" since met said url
+  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
+  local LC_ALL=C
+  steps=$(printf '%s\n' "$red" | jq -r '[.[].jobs[].step | gsub("[`\\s]+"; " ")] | unique[]' | tr -d '\r')
+  open=$(gh_read issue list --repo "$repo" --state open --label bug --limit 1000 --json number,title,author) &&
+    [ "$(printf '%s\n' "$open" | jq length | tr -d '\r')" -lt 1000 ] ||
+    { echo "the open bugs could not be read whole, so no recurring cause was looked for" >&2; return 0; }
+  while IFS= read -r step; do
+    [ -n "$step" ] || continue
+    url=$(printf '%s\n' "$open" | jq -r --arg title "$RECURS_TITLE$step" --arg owner "${repo%%/*}" \
+            '[.[] | select(.title == $title and (.author.login | ascii_downcase) == ($owner | ascii_downcase)) | .number] | min // empty' | tr -d '\r')
+    [ -z "$url" ] || { printf '%s\n' "$url"; return 0; }
+  done < <(printf '%s\n' "$steps")
+  tracker=$(flaky_tracker "$repo") || tracker=""
+  [ -n "$tracker" ] || return 0
+  since=$(jq -nr 'now - 86400 | todate' | tr -d '\r')
+  # An issue closed today answered the reruns before it, so only the later ones count toward the next.
+  closed=$(gh_read issue list --repo "$repo" --state closed --label bug --limit 100 --json title,closedAt,author \
+             --search "\"${RECURS_TITLE% }\" in:title closed:>=${since%%T*}") &&
+    met=$(gh_read api "repos/$repo/issues/$tracker/comments?since=$since&per_page=100" --paginate) ||
+    { echo "the day's reruns could not be read, so no recurring cause was counted" >&2; return 0; }
+  while IFS= read -r step; do
+    [ -n "$step" ] || continue
+    said=$(printf '%s\n%s\n' "$closed" "$met" | jq -rs --arg step "$step" --arg title "$RECURS_TITLE$step" \
+             --arg since "$since" --arg owner "${repo%%/*}" --argjson times "$RECURS_TIMES" '
+      ([.[0][] | select(.title == $title and (.author.login | ascii_downcase) == ($owner | ascii_downcase)) | .closedAt]
+       + [$since] | max) as $from
+      | [.[1:][][] | select((.user.login | ascii_downcase) == ($owner | ascii_downcase) and .created_at >= $from)
+         | .body | capture("^Rerun [0-9]+ of [0-9]+ for pull request #(?<pr>[0-9]+) at ") as $pr
+         | [split("\n")[] | select(startswith("- ") and contains(" at `\($step)`, "))] | select(length > 0)
+         | .[] |= .[0:300] + ", for #\($pr.pr)"]
+      | if length < $times then empty else .[][] end' 2> /dev/null | tr -d '\r') ||
+      { echo "the day's reruns did not arrive whole, so no recurring cause was counted" >&2; return 0; }
+    [ -n "$said" ] || continue
+    url=$(printf '%s\n' "$RECURS_TITLE$step" '' \
+            "The step \`$step\` failed or was cancelled in $RECURS_TIMES reruns or more within a day. By the steps GitHub" \
+            "records, each failure below is the runner's or the network's and not a change's:" '' "$said" '' \
+            'Find what makes this step fail and remove it: a cache, a mirror, a longer limit, or the runner itself.' \
+            'While this is open, a group the runner stopped on it waits for it.' '' '## Severity' '' 'high' '' \
+            'Filed by hand rather than by a sweep: no second auditor verified it at filing.' |
+            bash "$(dirname "${BASH_SOURCE[0]}")/gh-issue-hand.sh" bug high code 2> /dev/null | tr -d '\r') || url=""
+    if [[ "${url##*/}" =~ ^[1-9][0-9]*$ ]]; then
+      echo "filed #${url##*/}: the runner failed at \`$step\` $RECURS_TIMES times in a day" >&2
+      printf '%s\n' "${url##*/}"
+      return 0
+    fi
+    echo "the runner failed at \`$step\` $RECURS_TIMES times in a day, and no issue could be filed for it" >&2
+  done < <(printf '%s\n' "$steps")
+}
+
 # `rerun_track <repo> <pr> <oid> <try> <red>`: the rerun as a comment on the target's flaky tests tracker, as the
 # conductor's reruns are. A target with none, or a comment that fails, costs the rerun nothing.
 rerun_track() {
   local number
-  number=$(gh_read issue list --repo "$1" --state open --label flaky --limit 100 --json number,title,author \
-             --jq "[.[] | select((.title | ascii_downcase) == \"flaky tests tracker\"
-                                 and (.author.login | ascii_downcase) == (\"${1%%/*}\" | ascii_downcase)) | .number] | min // empty" | tr -d '\r') || number=""
+  number=$(flaky_tracker "$1") || number=""
   [ -n "$number" ] || { echo "no flaky tests tracker is open to write the rerun on" >&2; return 0; }
   gh_write issue comment "$number" --repo "$1" --body "Rerun $4 of $RERUN_TRIES for pull request #$2 at ${3:0:7}, by \`/ship\`: each failure below is the runner's or the network's, by the steps GitHub records.
 
@@ -128,7 +193,7 @@ $(rerun_said "$5" | sed 's/^/- /')" > /dev/null || echo "the rerun is not on the
 # goes, or its failed jobs were started once more. 1 is a red of the change's, or a rerun GitHub refused; 9 the runner's
 # past its tries, on a line opening `runner:`; 8 no time left for the pause, or a head that moved; 3 a failed read.
 rerun_runner() {
-  local repo="$1" pr="$2" oid="$3" left="$5" runs red tries pause wait again id state reran="" pauses rc=0
+  local repo="$1" pr="$2" oid="$3" left="$5" runs red tries pause wait again id state reran="" pauses cause rc=0
   runs=$(head_runs "$repo" "$oid") || return 3
   red=$(red_of "$repo" "$pr" "$oid" "$runs" "$4") || return "$?"
   # GitHub reruns no run still going, and what it has yet to say may be the change's red.
@@ -137,7 +202,10 @@ rerun_runner() {
   [ "$red" != "[]" ] || return 0
   tries=$(tries_made "$repo" "$runs") || return 3
   if [ "$tries" -ge "$RERUN_TRIES" ]; then
-    echo "runner: $(rerun_said "$red" | tr '\n' ';' | sed 's/;$//; s/;/; /g'), after $tries reruns of $oid" >&2
+    cause=$(cause_issue "$repo" "$red")
+    # dispatch_run.py reads the number off this line, and the group waits on that issue too.
+    echo "runner: $(rerun_said "$red" | tr '\n' ';' | sed 's/;$//; s/;/; /g'), after $tries reruns of" \
+      "$oid${cause:+; its cause is #$cause}" >&2
     return 9
   fi
   read -ra pauses < <(printf '%s\n' "$RERUN_PAUSES")
@@ -164,5 +232,6 @@ rerun_runner() {
   [ -n "$reran" ] || return "$rc"
   echo "rerun$reran, try $((tries + 1)) of $RERUN_TRIES at $oid" >&2
   rerun_track "$repo" "$pr" "$oid" "$((tries + 1))" "$red"
+  cause_issue "$repo" "$red" > /dev/null
   return 0
 }

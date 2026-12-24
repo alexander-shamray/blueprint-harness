@@ -758,7 +758,8 @@ target*)
      was ended from outside: read `pr-checks.sh <n>` once, its 8 that stop.
      (why: docs/commands/ship.md, *Step 6: the wait*)
    - **It reruns what the runner failed**, never do it by hand. Its 9 and the
-     guard's 6 are no stop but a hand-back, the `runner:` line the `reason`.
+     guard's 6 are no stop but a hand-back, the `runner:` line the `reason`,
+     whole; an issue it says it `filed` is this run's.
      (why: docs/commands/ship.md, *Step 6: the runner*)
    - **Read `state` on every pass of the poll, before `mergeable`.**
      `CLOSED` is the closed-unmerged stop. `MERGED` means another route got
