@@ -3873,7 +3873,7 @@ hears the same event and files nothing: it runs `main`'s own script, reads of
 the run it heard only its conclusion, in the job's condition, and writes on the
 open issue only the job and step names of the default branch's workflow, a
 commit, a run link, an attempt's number and conclusion, the event and id of a
-run no push started and fixed text, and puts on or takes off the one label
+run of another event and fixed text, and puts on or takes off the one label
 `agent-skip`, never a line of a log, which can hold
 outside text. Admitted on 2026-12-01
 (#741), and read again for the two added events on 2026-12-11 (#1151): the
