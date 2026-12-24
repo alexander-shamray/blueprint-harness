@@ -59,7 +59,21 @@ A pull request merges only when every check is settled, none failed, at
 least one succeeded, and GitHub reports it `CLEAN`: mergeable and not
 behind a required update. `skipped` and `neutral` are settled and not
 failed; `cancelled`, `timed_out`, `action_required`, `startup_failure`,
-`stale` and `error` are failed; anything else waits. A finished job GitHub
+`stale` and `error` are failed; anything else waits.
+
+A cancelled run counts for nothing where a later run of its workflow, or
+one not cancelled, stands on the same head. Opening a pull request starts
+*Gates* several times at once and GitHub cancels all but one, not always
+the oldest, so a head GitHub calls `CLEAN` read as red
+(blueprint-harness#1353). The list and the merge helper leave such a run's
+checks out before the night sorts, and keep its failed and unfinished ones:
+a run that failed cancels its own other jobs too, and dropping those would
+read it as green. A rollup names a run's workflow and not its event, so
+there a cancelled check goes only where the other run has one of its name, or
+the ones its matrix or its called workflow became. `/ship`'s wait keeps the newest run instead, cancelled or
+not, since it does not also ask GitHub for `CLEAN`.
+
+A finished job GitHub
 leaves unfinished is settled by its conclusion, as `/ship`'s wait settles it
 (`docs/commands/ship.md`, *Step 6: the wait*). A rollup with no
 success in it is not green, because `gh-pr-merge-dependabot.sh` refuses
