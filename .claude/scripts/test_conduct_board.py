@@ -539,6 +539,7 @@ class TheSurvey(Workspace):
 
     def test_the_shipped_list_is_the_public_targets(self):
         shipped = json.loads((SCRIPTS.parent.parent / ".harness" / "conduct.json").read_text(encoding="utf-8"))
+        shipped.pop("actions")
         self.assertEqual({"private": True, "repos": [*REPOS[:4], "guidance-assistant"]}, shipped)
 
     def test_the_private_targets_come_from_the_owners_list_beside_the_checkouts(self):
@@ -1790,6 +1791,132 @@ class TheMachine(Workspace):
             slow = subprocess.TimeoutExpired("dash", 5)
             with mock.patch.object(heavy_work, "run_bounded", side_effect=slow):
                 self.assertNotIn("why", MACHINE())
+
+
+class TheMinutes(Workspace):
+    """What is left of the included minutes, over a GitHub that answers what each case sets."""
+
+    SHOP, TILL = "o/secret-shop", "o/secret-till"
+    LINE = "py -3.12 tools/ci-runner/ci-runner.py overflow"
+
+    def setUp(self):
+        super().setUp()
+        self.put(self.root / ".harness" / "conduct.json", json.dumps(
+            {"repos": REPOS, "private": True, "actions": {"included_minutes": 2000}}))
+        self.put(self.parent / ".private" / "harness-targets.json", json.dumps(
+            [{"repo": repo, "checks": ["build"], "config": {"repo": repo}, "runner": repo == self.SHOP}
+             for repo in (self.SHOP, self.TILL)]))
+        self.used, self.waited, self.asked, self.failed = 500, 0, [], {}
+        for patch in (mock.patch.object(cb, "path_which", lambda name: name), mock.patch.object(cb, "_child", self.child)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.start()
+
+    def child(self, argv, cwd):
+        self.assertEqual(["gh", "api"], argv[:2])
+        path = argv[2]
+        self.asked.append(path)
+        failed = next((answer for key, answer in self.failed.items() if key in path), None)
+        if failed:
+            return 1, "", failed
+        if "/billing/" in path:
+            asked = dict(part.split("=") for part in path.partition("?")[2].split("&"))
+            answer = {"timePeriod": {key: int(asked[key]) for key in ("year", "month", "day") if key in asked},
+                      "usageItems": [{"product": "Actions", "unitType": "Minutes", "grossQuantity": self.used,
+                                      "grossAmount": self.used * 0.006, "netAmount": 0}]}
+        elif "/jobs?" in path:
+            created = (cb.now() - timedelta(minutes=self.waited)).isoformat()
+            answer = {"total_count": 1, "jobs": [{"status": "queued", "labels": ["ci-runner"], "steps": [],
+                                                  "created_at": created, "started_at": created}]}
+        else:
+            runs = [{"id": 1}] if "status=queued" in path else []
+            answer = {"total_count": len(runs), "workflow_runs": runs}
+        return 0, json.dumps(answer), ""
+
+    def said(self, command="minutes"):
+        code, out = self.main(command, "--run", self.run_name)
+        self.assertEqual(0, code, out)
+        return out.splitlines()
+
+    def test_it_says_what_is_used_and_left_and_each_runners_queue(self):
+        self.waited = 4
+        whole, shop, till, advice = self.said()
+        self.assertTrue(whole.startswith("minutes: 1000 used this month, 1000 of 2000 left"), whole)
+        self.assertEqual("secret-shop: 500 min, $3.00 gross, $0.00 net; 1 queued, 0 running, runner busy 0 % of the last "
+                         "hour, longest wait 4 min", shop)
+        self.assertEqual("secret-till: 500 min, $3.00 gross, $0.00 net", till)
+        self.assertEqual("checks local: no job read has waited over 10 min", advice)
+
+    def test_a_wake_gives_one_advice_first_and_status_the_last_reading_without_asking(self):
+        self.assertIn("minutes: not read yet", self.said("status"))
+        self.assertEqual([], self.asked)
+        self.waited = 14
+        self.assertEqual(f"checks overflow: a job of secret-shop has waited over 10 min, and 1000 included minutes are "
+                         f"left: {self.LINE} on secret-shop", self.wake()[0])
+        asked = len(self.asked)
+        lines = [line for line in self.said("status") if line.startswith("minutes: ")]
+        self.assertEqual((1, asked), (len(lines), len(self.asked)))
+        self.assertIn("1000 of 2000 left", lines[0])
+        self.assertIn("secret-shop 1 queued", lines[0])
+
+    def test_under_the_reserve_it_says_stop_whatever_waits(self):
+        self.used, self.waited = 901, 60
+        self.assertEqual(f"checks stop: 198 included minutes are left, under the reserve of 200: {self.LINE} off "
+                         "secret-shop", self.wake()[0])
+
+    def test_an_answer_is_kept_ten_minutes_and_one_that_did_not_read_is_asked_again_by_minutes_alone(self):
+        self.failed = {"/billing/": "gh: Forbidden (HTTP 403)"}
+        self.wake()
+        asked = len(self.asked)
+        self.wake()
+        self.assertEqual(asked, len(self.asked))
+        self.failed = {}
+        self.assertIn("1000 of 2000 left", self.said()[0])
+        asked = len(self.asked)
+        self.said()
+        self.assertEqual(asked, len(self.asked))
+        later = cb.now() + timedelta(seconds=cb.MINUTES_KEPT)
+        with mock.patch.object(cb, "now", lambda: later):
+            self.said()
+        self.assertGreater(len(self.asked), asked)
+
+    def test_a_403_and_a_dropped_network_are_each_named_and_read_as_neither_none_nor_plenty(self):
+        self.waited = 60
+        for answer, why in (("gh: Resource not accessible by personal access token (HTTP 403)",
+                             "GitHub answered 403: the token lacks the account permission Plan, read-only"),
+                            ("error connecting to api.github.com", "GitHub could not be reached: error connecting"),
+                            ("gh: API rate limit exceeded (HTTP 403)", "its rate limit is used up")):
+            with self.subTest(answer=answer):
+                self.failed = {"/billing/": answer}
+                lines = self.said()
+                self.assertTrue(lines[0].startswith("minutes: unread, "), lines[0])
+                self.assertIn(why, lines[0])
+                self.assertTrue(lines[-1].startswith("checks local: unread, "), lines[-1])
+                self.assertIsNone(cb.load(self.run_dir, "minutes.json")["left"])
+
+    def test_jobs_that_did_not_read_are_named_and_overflow_nothing(self):
+        self.failed = {"/actions/runs": "gh: Forbidden (HTTP 403)"}
+        lines = self.said()
+        self.assertIn("jobs unread, GitHub answered 403: the token lacks the repository permission Actions", lines[1])
+        self.assertEqual("checks local: no job read has waited over 10 min, and the jobs of secret-shop are unread", lines[-1])
+
+    def test_an_unset_amount_prints_what_is_used_and_a_setting_out_of_shape_is_unread(self):
+        path = self.root / ".harness" / "conduct.json"
+        for actions, said in (({}, "minutes: 1000 used this month, included_minutes not set, so what is left is not known"),
+                              ({"reserve_minutes": 0}, "minutes: unread, conduct.json: each value under actions must be")):
+            with self.subTest(actions=actions):
+                self.put(path, json.dumps({"repos": REPOS, "private": True, "actions": actions}))
+                (self.run_dir / "minutes.json").unlink(missing_ok=True)
+                lines = self.said()
+                self.assertTrue(lines[0].startswith(said), lines[0])
+                self.assertTrue(lines[-1].startswith("checks local: "), lines[-1])
+
+    def test_with_no_private_target_nothing_is_asked_or_said(self):
+        self.put(self.root / ".harness" / "conduct.json", json.dumps({"repos": REPOS}))
+        cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"), "repos": REPOS})
+        self.assertEqual(["minutes: no private target, and a public one's are free"], self.said())
+        self.assertFalse([line for line in (*self.wake(), *self.said("status")) if line.startswith(("checks ", "minutes"))])
+        self.assertEqual([], self.asked)
 
 
 class Later(Workspace):

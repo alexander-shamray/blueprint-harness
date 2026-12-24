@@ -38,7 +38,7 @@ from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LA
                           SESSION_ID, SHA256, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields,
                           _sha256, _tree_paths, load_state, now, open_run, project_slug, restored, resumes,
                           save_state, state_lock)
-from harness_sync import private, weekly_limit
+from harness_sync import actions_minutes, private, weekly_limit
 from heavy_work import machine, overload
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -91,6 +91,10 @@ FILED_AS = re.compile(rb"(?:issues/|#)([1-9][0-9]*)")
 PRINTED = 120
 # For how many seconds a reading is used again: a `wake` goes by the one on which the listener woke the session.
 FRESH = 120
+# For how many seconds the Actions minutes last read are used again: GitHub's own figures lag the jobs by longer.
+MINUTES_KEPT = 600
+HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
+SWITCH = "py -3.12 tools/ci-runner/ci-runner.py"
 # The classes a night does not take, so a new issue in one waits on the owner however long a night runs beside it.
 ASKED = ("owner", "paused")
 # Which repository's night is started first where not all can be, by how its name ends.
@@ -651,6 +655,136 @@ def machine_line(read):
     return (f"machine: processor {read['use']} %, {read['queue']} threads waiting for it, a process start "
             f"{read['start']:.2f} s, at {read['at']}" + (", overloaded: nothing more is started" if overload(read)
                                                          else ""))
+
+
+# The Actions minutes
+
+def _github(path):
+    """The JSON GitHub's REST API answers for `path`, or `Unread`."""
+    gh = path_which("gh")
+    if not gh:
+        raise actions_minutes.Unread("no gh on PATH")
+    try:
+        code, out, err = _child([gh, "api", path], ROOT)
+    except Refusal as error:
+        raise actions_minutes.Unread(f"GitHub could not be reached: {one_line(error, 200)}") from None
+    if code:
+        found = HTTP_STATUS.search(err)
+        raise (actions_minutes.refused(int(found[1]), path, err) if found else
+               actions_minutes.Unread(f"GitHub could not be reached: {one_line(err or out, 200)}"))
+    try:
+        return json.loads(out)
+    except (ValueError, RecursionError):
+        raise actions_minutes.Unread("GitHub did not answer in JSON") from None
+
+
+def _queue(target):
+    try:
+        return actions_minutes.runner(_github, target.repo, now())
+    except actions_minutes.Unread as error:
+        return {"why": str(error)}
+
+
+def _private():
+    """Whether `.harness/conduct.json` adds the private targets, whose minutes alone are billed."""
+    try:
+        return bool(json.loads(_read(ROOT / ".harness" / "conduct.json")).get("private"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def minutes(directory, again=False):
+    """The private targets' minutes, their runners' queues and the advice on both: the run's last reading while it is
+    kept, or a new one, which asks GitHub, so it is called outside the run's lock. None with no private target. `again`
+    asks again where the last one did not read. What was not read is said under `why`, and `left` is None then."""
+    if not _private():
+        return None
+    kept = load(directory, "minutes.json")
+    at = moment(kept.get("at"))
+    if at and 0 <= (now() - at).total_seconds() < MINUTES_KEPT and not (again and "why" in kept):
+        return kept
+    read = {"at": stamp(), "left": None, "repos": {}, "runners": {}}
+    bounds = actions_minutes.Limits()
+    try:
+        targets = private.read(ROOT.parent / private.FILE)
+        if not targets:
+            return None
+        bounds = actions_minutes.limits(ROOT / ".harness" / "conduct.json")
+        with ThreadPoolExecutor(SHARE) as pool:
+            served = [target for target in targets if target.runner]
+            queues = pool.map(_queue, served)
+            read.update(actions_minutes.usage(_github, [target.repo for target in targets], bounds, now()))
+            read["runners"] = dict(zip((target.repo for target in served), queues))
+    except (private.PrivateError, actions_minutes.Unread) as error:
+        read["why"] = str(error)
+    waits = [each.get("wait") for each in read["runners"].values()]
+    read.update(included=bounds.included, reserve=bounds.reserve, bound=bounds.wait,
+                advice=actions_minutes.advice(read["left"], bounds, waits))
+    save(directory, "minutes.json", read)
+    return read
+
+
+def _left(read):
+    if "why" in read:
+        return f"unread, {read['why']}"
+    used = f"{sum(each['minutes'] for each in read['repos'].values()):.0f} used this month"
+    if read["left"] is None:
+        return f"{used}, included_minutes not set, so what is left is not known"
+    return (f"{used}, {read['left']} of {read['included']} left"
+            + (f", gone on {read['ends']} at the last day's {read['pace']}" if read["ends"] else ""))
+
+
+def _waits(queue):
+    if "why" in queue:
+        return f"jobs unread, {queue['why']}"
+    waited = "" if queue["waited"] is None else f", {queue['waited']:.0f} min on average in the last hour"
+    return (f"{queue['queued']} queued, {queue['running']} running, runner busy {queue['busy']} % of the last hour, "
+            f"longest wait {queue['wait']:.0f} min{waited}")
+
+
+def _short(repo):
+    return repo.rpartition("/")[2]
+
+
+def minutes_line(directory):
+    """The run's last reading on one line, as `machine_line` is: nothing here asks GitHub."""
+    if not _private():
+        return []
+    read = load(directory, "minutes.json")
+    if not read:
+        return ["minutes: not read yet"]
+    return ["; ".join([f"minutes: {_left(read)}", *(f"{_short(repo)} {_waits(queue)}"
+                                                    for repo, queue in read["runners"].items())]) + f"; at {read['at']}"]
+
+
+def minutes_lines(read):
+    """What `minutes` prints: the account's line, one for each private target, and the advice."""
+    if read is None:
+        return ["minutes: no private target, and a public one's are free"]
+    lines = [f"minutes: {_left(read)}, at {read['at']}"]
+    for repo in dict.fromkeys([*read["repos"], *read["runners"]]):
+        used = read["repos"].get(repo)
+        said = [f"{used['minutes']:.0f} min, ${used['gross']:.2f} gross, ${used['net']:.2f} net"] if used else []
+        lines.append(f"{_short(repo)}: {'; '.join(said + [_waits(q) for q in [read['runners'].get(repo)] if q])}")
+    return [*lines, advice_line(read)]
+
+
+def advice_line(read):
+    """`checks <advice>: <why>`, with the owner's line for the switch where the advice asks for one: this session's
+    token writes no variable."""
+    names = [_short(repo) for repo in read["runners"]]
+    late = [_short(repo) for repo, queue in read["runners"].items() if (queue.get("wait") or 0) > read["bound"]]
+    if read["advice"] == "stop":
+        return (f"checks stop: {read['left']} included minutes are left, under the reserve of {read['reserve']}"
+                + (f": {SWITCH} overflow off {' '.join(names)}" if names else ""))
+    if read["advice"] == "overflow":
+        return (f"checks overflow: a job of {', '.join(late)} has waited over {read['bound']} min, and {read['left']} "
+                f"included minutes are left: {SWITCH} overflow on {' '.join(late)}")
+    if read["left"] is None:
+        return f"checks local: {_left(read)}"
+    unread = [_short(repo) for repo, queue in read["runners"].items() if "why" in queue]
+    return (f"checks local: no job read has waited over {read['bound']} min"
+            + (f", and the jobs of {', '.join(unread)} are unread" if unread else ""))
 
 
 # Sleep, automerge and autofile
@@ -2656,6 +2790,7 @@ def wake(directory):
     if not stopped(directory):
         ask_stood(directory)
     read, held_up = None if stopped(directory) else reading(directory), None
+    spent = None if stopped(directory) else minutes(directory)
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         entries, waiting = load(directory, "children.json"), set(_open(questions))
@@ -2709,7 +2844,7 @@ def wake(directory):
             _keep_owed(directory, {**owed, "rows": owed["rows"] | said})
     lines = [*merges, *idle, *lines, *ask, *ready, *tail]
     _journal(directory, lines)
-    return lines
+    return [advice_line(spent), *lines] if spent else lines
 
 
 def _started(step, entries, **fields):
@@ -2886,7 +3021,7 @@ def status_lines(directory):
              + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
              + f", {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine")),
-             *heavy_work.lines(), weekly_limit.line(ROOT)]
+             *heavy_work.lines(), weekly_limit.line(ROOT), *minutes_line(directory)]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     # The report lists every move: a run makes many, and each wake reads this.
@@ -4500,7 +4635,7 @@ def _parser():
     which = s.add_mutually_exclusive_group(required=True)
     which.add_argument("--run")
     which.add_argument("--dry-run", action="store_true")
-    for name in ("status", "wake", "news", "report", "stop"):
+    for name in ("status", "minutes", "wake", "news", "report", "stop"):
         sub.add_parser(name).add_argument("--run", required=True)
     s = sub.add_parser("stop-group")
     s.add_argument("repo")
@@ -4604,6 +4739,8 @@ def main(argv=None):
             print("\n".join(survey(directory, names) + said))
         elif args.command == "status":
             print("\n".join(status_lines(directory)))
+        elif args.command == "minutes":
+            print("\n".join(minutes_lines(minutes(directory, again=True))))
         elif args.command == "stop-group":
             print(stop_group(directory, args.repo, args.group, args.reason))
         elif args.command == "issue":
