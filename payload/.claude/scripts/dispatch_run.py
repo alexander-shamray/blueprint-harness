@@ -2200,8 +2200,7 @@ def yields(root, candidates, branch_source=None, open_issues=frozenset()):
 
     Read from the runs' state.json, the last launch of any of its issues being the yield, so any later launch spends it.
     A worktree that is gone leaves nothing to go on with, and the group launches as a new one. Without `branch_source`
-    the claim is left out, as `launch` needs none. `open_issues` says whether a runner's cause or a red
-    `main` still stands."""
+    the claim is left out, as `launch` needs none. A wait on an issue stands while `open_issues` holds it."""
     entries, found, holds = _run_entries(root), {}, []
     for group in candidates:
         own = _own_issues(group)
@@ -4483,10 +4482,9 @@ def _answered_now(root, directory, state, tasks, listed, rows, body_source):
 def watch(root, run, tasks_path, open_source=None, today=None, body_source=None):
     """Wait for a row a filing helper adds unplaced that was not there when the watch began; an issue with no row, as
     an executor's filing is, waits for the next exit. It ends too on `pairs` raised past its lowest since the last wake
-    and past what runs; on a row lifted from Paused or Tracking; while a pair is free, by one read of `open_source` a
-    step, on a row whose last open issue closed, or the red `main` its group waited on, and on an answer, an approval, a
-    claim narrowed or a turn to `speed` since the last wake; on the stop file, its limit, a refused wake's UNREAD_WAIT
-    or, with none, no executor active."""
+    and what runs; on a row lifted from Paused or Tracking; while a pair is free, by one read of `open_source` a step, on
+    a row whose last open issue or red `main` closed and on an answer, an approval, a claim narrowed or a turn to `speed`
+    since the last wake; on the stop file, its limit, a refused wake's UNREAD_WAIT or, with none, no executor active."""
     directory = run_dir(root, run)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
