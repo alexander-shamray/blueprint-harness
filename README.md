@@ -447,6 +447,45 @@ command printed, so the server listens on this machine alone, refuses a request
 made under another host name, and sends no header that lets another site read
 it.
 
+### What a search finds
+
+The journal's search and the graph's go by the same rules, which these are.
+
+1. **Words.** What is typed is split at spaces, and each word is looked for by
+   itself, anywhere in the text and in any order; all of them have to be there.
+   A text in double quotes is one exact piece, and so is one whose closing quote
+   is not typed yet. Case makes no difference, nor does `ё` for `е`.
+2. **Layout.** A word in letters of one alphabet is also looked for as the same
+   keys give it in the other layout, English QWERTY or Russian ЙЦУКЕН, with the
+   punctuation keys that are letters in Russian: `ьфшт` finds `main`. A quoted
+   piece is not. Where only the other reading of a word found something, the
+   page says so: `искали также: main`.
+3. **The exact first.** Typos are forgiven only where the exact search, in both
+   layouts, found nothing in all it was over. The page then says `точных
+   совпадений нет, показаны похожие`. A word that is there to the letter is
+   still held to it.
+4. **Never similar**: a word of up to 4 letters, one with a digit, `#`, `/`,
+   `\`, `_` or `.` in it, as typed or in its other reading, and a quoted piece.
+   Nor is anything similar to a word of the text that has a digit in it. So
+   `#199` never finds `#198`, nor a hash another hash.
+5. **How much is forgiven**: one edit in a word of 5 to 8 letters, two in a
+   longer one. An edit is a letter too many, one too few, another one, or two
+   neighbours swapped. The word is compared with the beginning of each word of
+   the text, so it is found while it is still being typed; words there are runs
+   of letters, and each part of a hyphened one begins a word too.
+6. **The marks.** What was found is marked in the text shown: the piece itself,
+   or the whole of a similar word.
+
+The journal looks in the entries of the chosen kind, as they were written and as
+they are shown, and keeps their order by time; an entry that comes later is
+judged by the same rules, and one that is exact puts the similar ones away. The
+graph looks in the number and the title of every task, one a filter hides
+included, and lists under its field the 50 best: the fewest edits first, then
+those that hold the most of the words whole. The arrows move in that list, Enter
+or a click takes a task and Escape shuts it. A search starts 150 ms after the
+last key, gives way to the page every 10 ms of work and is ended by a newer key;
+over 5000 entries it answers within 100 ms.
+
 ## Counting lines
 
 ```bash
@@ -557,7 +596,7 @@ py -3.12 -m unittest discover -s setup -t setup
 ```
 
 The viewer's `test_page_memory.py` runs the page in a headless Chrome or Edge,
-three at once and in about half a minute, and is skipped where a machine outside
+four at once and in about half a minute, and is skipped where a machine outside
 CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
 names.
