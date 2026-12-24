@@ -218,7 +218,13 @@ another session changed it in between.
 - **`tasks reconcile` names each *Depends on* a session has to settle**: one
   in none of the forms above, `… is written the old way`, and one with a
   reason whose date has come, `…'s date to look again on, …, has come`, which
-  no longer holds the row. It changes neither.
+  no longer holds the row. It changes neither. A night's step 0.5 settles both
+  at its re-cut. An old cell is written in the form the line names, its words
+  kept after the `;`, or the `tasks rewrite` is refused. For a date, the session
+  looks whether what the reason waits for is there, by the issue and what it may
+  read, and takes the date out, leaving `none` where nothing else is waited for;
+  where it is not there or cannot be told, it sets the next date with the
+  reason.
 - **`tasks rewrite`** takes a whole list a session wrote and replaces the
   live one with it, refused unless *In progress* is unchanged and every
   issue's row is still in its section, and unless every *Depends on* in
