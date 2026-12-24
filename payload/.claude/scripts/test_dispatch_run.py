@@ -6973,6 +6973,11 @@ class AnsweredRedTests(StoppedByACheck):
             self.assertFalse(asks(text), text)
         self.assertFalse(asks("Repair it.", "Leave that, go on."))
 
+    def test_the_newest_of_two_issues_answers_is_the_last_by_its_day(self):
+        first, second = ("- 2026-11-05: Q: Go on? A: Repair it.", "- 2026-11-02: Q: Go on? A: Leave it.")
+        self.assertEqual([second, first], dr._new_decisions({"5": [], "7": []}, {5: [first], 7: [second]}))
+        self.assertEqual([first], dr._new_decisions({"5": []}, {5: [first], 7: [second]}), "one nothing is known of")
+
     def test_two_reasons_are_one_but_for_a_commit_a_run_and_a_time(self):
         before = {"reason": f"checks: lint cancelled in run 51539677041 at {OID}", "checks_stop": None}
         self.assertTrue(dr._same_reason(before, f"checks: Lint cancelled in run 51539703059 at {OID[::-1]}", None))
