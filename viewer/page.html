@@ -783,7 +783,7 @@ function searcher(field, things, show) {
     // What has come in while it worked.
     show(all(quest, things().filter(thing => !had.has(thing))));
   }
-  return { stop, soon(wait = REST) { const mine = stop(); owed = true; later = setTimeout(() => work(mine), wait); },
+  return { stop, owes: () => owed, soon(wait = REST) { const mine = stop(); owed = true; later = setTimeout(() => work(mine), wait); },
     // The answer owed is given at once; says whether one was.
     now() { if (!owed) return false; stop(); show(all(searchFor(field.value), things())); return true; } };
 }
@@ -1547,7 +1547,7 @@ function take(all) {
   for (const t of all.nodes) owners.set(t.id, t.repo);
   if (names !== isles.map(r => r.name).join()) boxes();
   const said = lexicon(); targets = all.nodes.map(({ id, title }) => findable(`${id} ${title}`, said, { id, title }));
-  if (!$("found").hidden) finder.soon(0);
+  if (finder.owes() || !$("found").hidden) finder.soon(0);
   const t = tasks.get(picked);
   if (t && !listedNow(t)) { if (linked) admit(t); else { lose("task", `Задачу ${picked} скрыли фильтры`); picked = null; } dials.forEach(sync => sync()); }
   linked &&= !!picked && !t; go("replaceState");

@@ -440,6 +440,9 @@ cases["search: the graph's list is worked by the arrows, Enter and Escape, and t
   await ask("shop", ["shop#1", "shop#2", "shop#3", "shop#4"]); key(find, "Escape"); await pause(60); same([shown(), part("task"), find.value], [null, "shed#2", "shop"], "Escape shuts the list alone");
   key(find, "ArrowDown"); await until(() => shown()?.length === 4, "the list again"); $("#finds li:nth-child(3)").click(); await until(() => part("task") === "shop#3", "a click");
   await ask("ыщз", []); same($("#foundsaid").textContent, "ничего не найдено", "nothing"); await ask("ырув", ["shed#1", "shed#2"]); same($("#foundsaid").textContent, "искали также: shed", "the other layout");
+  // The tasks are read again while the first answer is owed, which has them once.
+  const timer = win.setTimeout, waits = []; win.setTimeout = (act, wait) => { waits.push(wait); return timer.call(win, act, wait); };
+  key(find, "Escape"); type(find, "shed"); win.take(given.graph); win.setTimeout = timer; same([shown(), waits.filter(wait => wait < 300)], [null, [150, 0]], "begun anew"); await until(() => shown()?.length === 2, "each once");
   // One similar is not taken before it was shown.
   type(find, "titel shed#1"); key(find, "Enter"); same([shown(), part("task")], [["shed#1"], "shop#3"], "seen first"); key(find, "Enter"); await until(() => part("task") === "shed#1", "then taken");
   await ask("shop", ["shop#1", "shop#2", "shop#3", "shop#4"]); find.blur(); same(shown(), null, "left");
