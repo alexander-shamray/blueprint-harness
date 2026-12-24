@@ -7,6 +7,7 @@ set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/gh-checks-actions.sh"
+DUPLICATES_YIELD=1
 
 [ "$#" -eq 0 ] ||
   { echo "usage: pr-dependabot-list.sh   (no arguments)" >&2; exit 2; }

@@ -33,8 +33,22 @@ ACTIONS_STUCK='def stuck($run): (.conclusion // "") as $end
 # the newer one's. A judge of a rollup reads each check's newest, by workflow and name: one still going if any is, and
 # one left unfinished with a conclusion is not, else the one started last. Only a rollup check run carries `startedAt`;
 # `actions_rollup`'s are each workflow's newest already, and two of one name are two workflows' checks.
+# `uncounted` first drops a cancelled duplicate, the rule in docs/commands/deps.md, *Green is settled green*.
 ROLLUP_NEWEST='def rollup_run: type == "object" and .__typename == "CheckRun" and has("startedAt");
-  def newest: . as $all
+  def rollup_id: [.detailsUrl // "" | tostring | match("/actions/runs/([0-9]+)").captures[0].string | tonumber] | first;
+  def covers($name): . == $name or startswith($name + " / ") or startswith($name + " (");
+  def uncounted: . as $all
+    | ([ $all[] | select(rollup_run and (.workflowName // "") != "" and rollup_id != null) ]
+       | group_by([.workflowName, rollup_id])
+       | map({flow: .[0].workflowName, id: (.[0] | rollup_id), names: map(.name | tostring),
+              cut: any(.[]; .conclusion == "CANCELLED")})) as $runs
+    | $all | map(select(
+        (rollup_run and (.conclusion // "" | . == "CANCELLED" or . == "SKIPPED" or . == "NEUTRAL" or . == "SUCCESS")
+         and ((.name | tostring) as $name | .workflowName as $flow | rollup_id as $id
+              | any($runs[]; .flow == $flow and .id == $id and .cut)
+                and any($runs[]; .flow == $flow and .id != $id and (.id > $id or (.cut | not))
+                                 and (($name | contains("${{")) or any(.names[]; covers($name)))))) | not));
+  def newest: uncounted as $all
     | ([ $all[] | select(rollup_run) ] | group_by([.name, (.workflowName // "")])
        | map(max_by([(.status != "COMPLETED" and (.conclusion // "") == ""),
                                                                            (.startedAt // "")])))
@@ -49,14 +63,19 @@ actions_reading() {
   runs=$(gh_read api "repos/$repo/actions/runs?head_sha=$oid&per_page=100" --paginate) ||
     { echo "cannot read the workflow runs of $oid" >&2; return 3; }
   # A workflow run again for the same head and event, as the gates are on a description edit, answers for the
-  # newest run alone, which is the one GitHub requires.
-  kept=$(printf '%s\n' "$runs" | jq -s "$ACTIONS_KNOWN"'
+  # newest run alone, which is the one GitHub requires. A caller that sets DUPLICATES_YIELD takes the newest that was
+  # not cancelled instead, where there is one: the Dependabot reads, which ask GitHub for a CLEAN merge state too. A
+  # cancelled run newer than that one is a `duplicate`, of which only the failed and the unsettled jobs count.
+  kept=$(printf '%s\n' "$runs" | jq -s --arg yield "${DUPLICATES_YIELD:-}" "$ACTIONS_KNOWN"'
     if length == 0 or any(.[]; type != "object" or (.total_count | type) != "number"
                                or (.workflow_runs | type) != "array")
     then error("shape") else . end
     | { total: .[0].total_count, seen: ([.[].workflow_runs[]] | length),
-        runs: ([.[].workflow_runs[]] | group_by([.workflow_id, .event]) | map(max_by(.run_number))
-               | map({id, name: (.name // "workflow"), state: settled})) }' 2> /dev/null) ||
+        runs: ([.[].workflow_runs[]] | group_by([.workflow_id, .event])
+               | map(max_by([($yield != "" and settled != "cancelled"), .run_number]) as $kept
+                     | ($kept | .duplicate = false),
+                       (.[] | select(.run_number > $kept.run_number) | .duplicate = true))
+               | map({id, name: (.name // "workflow"), state: settled, duplicate})) }' 2> /dev/null) ||
     { echo "the workflow runs of $oid did not arrive as the JSON expected" >&2; return 3; }
   cut=$(printf '%s\n' "$kept" | jq '.total != .seen' | tr -d '\r')
   [ "$cut" = false ] ||
@@ -76,7 +95,8 @@ actions_reading() {
       | if .[0].total_count != ([.[].jobs[]] | length) then error("cut") else . end
       | [ .[].jobs[] | {name, state: settled, key: "job \(.id)", what: "job \(.id) of run \($run.id)",
                         stuck: stuck($run)} ]
-      | if length == 0 then [ {name: $run.name, state: $run.state} ]
+      | if $run.duplicate then map(select(.state != "cancelled" and (.state | passing | not)))
+        elif length == 0 then [ {name: $run.name, state: $run.state} ]
         elif $run.state == "pending" then . + [ {name: $run.name, state: "pending", key: "run \($run.id)",
           what: "run \($run.id)",
           stuck: (if any(.[]; .state == "pending" and .stuck == null) then null

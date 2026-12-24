@@ -121,7 +121,7 @@ class EachStateHasOneAction(unittest.TestCase):
 
     def test_the_action_table(self):
         table = {"green": "merge", "red-first": "rerun", "red": "repair", "red-main": "report",
-                 "blocked": "report", "pending": "wait", "foreign": "report", "held": "report"}
+                 "blocked": "report", "pending": "wait", "foreign": "report", "held": "prepare"}
         for state, action in table.items():
             with self.subTest(state=state):
                 self.assertEqual(action, deps.action_for(state, pr(), set()))
@@ -584,7 +584,7 @@ class OnePass(unittest.TestCase):
         self.assertEqual(["list"], tools.log)
         self.assertEqual([(7, "report", "foreign: the head is in another repository")], facts(events))
 
-    def test_a_held_pull_request_is_reported_and_never_written_to(self):
+    def test_a_held_pull_request_is_prepared_and_never_written_to(self):
         # Green, red, red after its rerun and stale alike: each would otherwise merge, rerun, repair or rebase.
         rows = [pr(7, title="Bump MassTransit from 8.1.0 to 9.0.0"),
                 red(8, title="chore(deps): bump masstransit.rabbitmq from 8 to 9"), stale(9), pr(10),
@@ -592,10 +592,14 @@ class OnePass(unittest.TestCase):
         rows[2]["title"] = "Bump the nuget group with 3 updates"
         tools = FakeTools(rows, hold=("MassTransit*", "nuget"))
         repaired = []
+
+        class Repair(deps.NoRepair):
+            def __call__(self, run_pass, reds):
+                repaired.extend(reds)
         self.state = night_state()
         self.state["deps"]["rerun"] = [OID]
         with contextlib.redirect_stdout(io.StringIO()):
-            deps.one_pass(self.state, tools, lambda run, reds: repaired.extend(reds), False)
+            deps.one_pass(self.state, tools, Repair(), False)
         events = self.state["deps"]["events"]
         self.assertEqual([("merge", 10, OID)], tools.writes)
         self.assertEqual([], repaired)
@@ -608,7 +612,7 @@ class OnePass(unittest.TestCase):
 
     def test_a_held_pull_request_is_held_in_a_dry_run_too(self):
         self.go(FakeTools([pr(7, title="Bump left-pad from 1 to 2")], hold=("left-pad",)), dry=True)
-        self.assertEqual("#7 held -> report  Bump left-pad from 1 to 2\n", self.printed)
+        self.assertEqual("#7 held -> prepare  Bump left-pad from 1 to 2\n", self.printed)
 
     def test_a_hold_that_cannot_be_read_merges_nothing(self):
         tools = FakeTools([pr(7)], hold=deps.Unread("could not read .harness/config.json: no such file"))
@@ -644,6 +648,32 @@ class OnePass(unittest.TestCase):
         self.assertEqual([("rerun", 7, OID)], tools.writes)
         self.assertEqual((7, "report", "red: this pass repairs nothing"), facts(events)[-1])
         self.assertEqual("red", events[-1]["state"])
+
+    def test_a_head_no_run_of_which_can_be_rerun_goes_on_to_its_repair(self):
+        repaired = []
+        tools = FakeTools([red()], main={"build": "success"})
+        tools.results[("rerun", 7)] = (4, "not rerun: run 51 cannot be rerun; This workflow run cannot be retried")
+        self.state = night_state()
+        for _ in range(2):
+            deps.one_pass(self.state, tools, lambda run_pass, reds: repaired.extend(reds), False)
+        self.assertEqual([("rerun", 7, OID)], tools.writes)
+        self.assertEqual([7], [row["number"] for row in repaired])
+        self.assertEqual([(7, "rerun", "no run of this head can be rerun: not rerun: run 51 cannot be rerun; This "
+                           "workflow run cannot be retried")], facts(self.state["deps"]["events"]))
+
+    def test_a_rerun_that_failed_or_was_refused_is_no_rerun(self):
+        for code, why in ((1, "rerun failed (exit 1): HTTP 502"), (3, "rerun refused: HTTP 502")):
+            with self.subTest(code=code):
+                tools, self.state = FakeTools([red()]), night_state()
+                tools.results[("rerun", 7)] = (code, "HTTP 502")
+                self.assertEqual([(7, "report", why)], facts(self.go(tools)))
+                self.assertEqual([], self.state["deps"]["rerun"])
+
+    def test_the_runs_a_rerun_left_are_named_in_its_event(self):
+        tools = FakeTools([red()])
+        tools.results[("rerun", 7)] = (0, "not rerun: run 51 cannot be rerun")
+        self.assertEqual([(7, "rerun", "reran the failed jobs: not rerun: run 51 cannot be rerun")],
+                         facts(self.go(tools)))
 
     def test_red_on_a_red_main_is_reported_not_repaired(self):
         repaired = []
@@ -1158,10 +1188,62 @@ class TheMorningReport(InRoot):
         self.assertIsNone(deps.open_deps_run(self.root))
 
 
+class WhatStoodSinceTheNightBefore(InRoot):
+
+    def left(self, day, *events, listed=(7, 8), reported=True):
+        run = deps.start_night(self.root, 2, NOW.replace(day=day))
+        directory = dr.run_dir(self.root, run)
+        state = dr.load_state(directory)
+        state["deps"].update(events=list(events), listed=None if listed is None else list(listed))
+        dr.save_state(directory, state)
+        state["deps"]["stood"] = deps.stood_before(self.root, run)
+        dr.save_state(directory, state)
+        if reported:
+            (directory / "report.md").write_text("done", encoding="utf-8")
+        return [each["pr"] for each in state["deps"]["stood"]]
+
+    def test_a_report_repeated_the_next_night_stood(self):
+        self.left(1, event(7, "report", "blocked: x"), event(8, "report", "blocked: x"))
+        self.assertEqual([7], self.left(2, event(7, "report", "blocked: x"), event(8, "report", "blocked: y")))
+        name = self.root.name
+        self.assertEqual([f"{name}#7 {event(7, 'report', 'x')['title']}: blocked: x"], deps.stood_lines(self.root))
+
+    def test_what_waits_merged_or_left_the_list_did_not(self):
+        for last, listed in ((event(7, "wait", "blocked: x"), (7,)), (event(7, "merge", "merged"), ()),
+                             (event(7, "report", "blocked: x"), ())):
+            with self.subTest(last=last, listed=listed):
+                self.root = Path(temp_root(self))
+                self.left(1, event(7, "report", "blocked: x"))
+                self.assertEqual([], self.left(2, last, listed=listed))
+                self.assertEqual([], deps.stood_lines(self.root))
+
+    def test_a_night_that_listed_nothing_is_passed_over(self):
+        self.left(1, event(7, "report", "blocked: x"))
+        self.assertEqual([], self.left(2, listed=None))
+        self.assertEqual([7], self.left(3, event(7, "report", "blocked: x")))
+
+    def test_a_chain_s_last_line_names_it(self):
+        self.left(1, event(7, "report", "blocked: x"))
+        self.left(2, event(7, "report", "blocked: x"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, deps.chain([str(self.root), "gone"], lambda checkout: 0, FakeKernel32()))
+        last = out.getvalue().splitlines()[-1]
+        self.assertTrue(last.startswith(f"needs a human, two nights running: {self.root.name}#7 "), last)
+
+
 class ANightFromItsCommandLine(InRoot):
 
-    def night(self, tools, *flags, run_command=lambda argv: 0, beside=None):
-        self.now = NOW
+    def test_a_night_keeps_what_stood_before_its_report(self):
+        for day in (3, 4):
+            self.night(FakeTools([pr(7, state="BLOCKED")]), at=NOW.replace(day=day))
+        names = sorted(p.name for p in (self.root / "artifacts" / "dispatch").iterdir())
+        stood = [dr.load_state(dr.run_dir(self.root, name))["deps"]["stood"] for name in names]
+        self.assertEqual([[], [{"pr": 7, "title": "Bump x from 1 to 2", "oid": OID,
+                                "why": "blocked: GitHub's merge state is BLOCKED"}]], stood)
+
+    def night(self, tools, *flags, run_command=lambda argv: 0, beside=None, at=NOW):
+        self.now = at
 
         def sleep(seconds):
             self.now += timedelta(seconds=seconds)
