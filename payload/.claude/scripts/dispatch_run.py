@@ -383,8 +383,8 @@ CAME_BACK = ("reason", "decided", "checks_stop", "loops")
 
 
 def _new_decisions(known, texts):
-    """The decisions `texts`, {issue: its decisions}, hold beyond `known`, a record's `decided`, in their order; none
-    for an issue the record says nothing of."""
+    """The decisions `texts`, {issue: its decisions}, hold beyond `known`, a record's `decided`; none
+    for an issue the record says nothing of. Those of several issues stand by their day, so the last is the newest."""
     found = []
     for number, now_held in texts.items():
         held = known.get(str(number)) if isinstance(known, dict) else None
@@ -396,7 +396,7 @@ def _new_decisions(known, texts):
                 counted[line] -= 1
             else:
                 found.append(line)
-    return found
+    return sorted(found, key=lambda line: line[2:12])
 
 
 def _same_reason(before, reason, stop):
