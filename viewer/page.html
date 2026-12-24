@@ -73,7 +73,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 </head>
 <body>
 <header><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><span id="sum"></span>
-  <span id="net" class="bad" role="status"></span></header>
+  <span id="net" class="bad" role="status"></span><span id="lost" class="wait" role="status"></span></header>
 <nav id="list" aria-label="Запуски и задачи">
   <div id="runs"></div>
   <details id="archive"><summary>Архив <small id="pastcount"></small></summary>
@@ -96,7 +96,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
   <div id="sift">
     <span id="states" role="group" aria-label="Состояния"></span><span id="islands" role="group" aria-label="Репозитории"></span>
     <input id="find" list="tasks" placeholder="Найти задачу: номер или слово" aria-label="Найти задачу"><datalist id="tasks"></datalist>
-    <button id="reset" type="button">Исходные фильтры</button><button id="home" type="button">Исходный вид</button><button id="centre" type="button" title="Показать весь граф, не меняя поворота">Весь граф</button><button id="flat" type="button"></button><button id="whole" type="button" hidden>Показать все задачи</button>
+    <button id="reset" type="button">Исходные фильтры</button><small id="hid"></small><button id="home" type="button">Исходный вид</button><button id="centre" type="button" title="Показать весь граф, не меняя поворота">Весь граф</button><button id="flat" type="button"></button><button id="whole" type="button" hidden>Показать все задачи</button>
     <small id="told" role="status"></small>
   </div>
   <div id="scene"><canvas id="space" tabindex="0" aria-label="Граф задач: стрелки поворачивают или двигают, плюс и минус приближают, Esc снимает выбор"></canvas>
@@ -140,8 +140,64 @@ const quiet = (at, marked = true) => { if (!at) return null;
   const late = marked && Math.round((Date.now() - at * 1e3) / 6e4) >= QUIET;
   const e = el("span", late ? "wait" : "dim", `${late ? "⚠ " : ""}ответ ${spent(at * 1e3)} назад`);
   e.title = "Когда задача последний раз что-то записала в свой журнал"; return e; };
-const FINISHED = ["done", "verified"], unfolded = new Set();
+const FINISHED = ["done", "verified"];
+
+// Where the reader was: one record, written once a change has settled and read as the page opens and never after, so that
+// another tab's does not move this one. Its fields here are what a page with no record opens with. A change of what one of
+// them means takes the next `v`, and a record of another is dropped.
+const NEW = { v: 1, page: "log", side: 0, legend: true, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
+  chain: "", task: "", bumped: "", find: "", cam: null, run: "", agent: "", session: "", read: null, kind: "", search: "",
+  follow: true, all: false, archive: false, unfolded: [], list: 0 };
+function recall() {
+  const found = { ...NEW }, kind = value => Array.isArray(value) ? "array" : typeof value;
+  // Storage may be off, and it may hold anything.
+  try {
+    const text = localStorage.getItem("viewer"), kept = JSON.parse(text);
+    if (kept?.v === NEW.v) for (const key in NEW) if (kind(kept[key]) === kind(NEW[key])) found[key] = kept[key];
+    // What was kept before there was a record.
+    if (text === null) Object.assign(found, { side: Number(localStorage.getItem("side")) || 0,
+      flat: localStorage.getItem("flat") === "1", legend: localStorage.getItem("legend") !== "closed" });
+  } catch {}
+  return found;
+}
+const mem = recall();
+let saving = 0;
+function write() {
+  clearTimeout(saving); saving = 0;
+  const now = { v: NEW.v, page: showing() ? "graph" : "log", side: mem.side, legend: $("legend").open, flat: level, off: [...off], gone: [...gone],
+    only, synced, chain: chain ?? "", task: picked ?? "", bumped: bumped ?? "", find: $("find").value, cam: snap(),
+    run: chosen?.key ?? "", agent: $("agent").value || "", session, read: readAt ?? spot(), kind: $("kind").value, search: $("search").value,
+    follow: $("follow").checked, all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-50), list: listAt ?? $("list").scrollTop };
+  try { localStorage.setItem("viewer", JSON.stringify(now)); for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
+}
+const save = () => { clearTimeout(saving); saving = setTimeout(write, 300); };
+// Whatever a reader does to the page is one of these. A scroll and a fold are also what the page does to itself as new
+// data comes, which in a tab nobody is in is no reason to write over the record of the one in use.
+for (const name of ["click", "change", "input", "keyup", "pointerup", "wheel", "scroll", "toggle"])
+  addEventListener(name, () => { if (!["scroll", "toggle"].includes(name) || document.hasFocus()) save(); }, true);
+addEventListener("pagehide", () => { if (saving) write(); });
+
+// The page, the task and the run stand in the address. What it names wins over the record, an empty name being none, and
+// what it leaves out is as it was.
+const address = () => `#${showing() ? "graph" : "log"}&task=${encodeURIComponent(picked ?? "")}&run=${encodeURIComponent(chosen?.key ?? "")}`;
+const named = () => { const [page, ...rest] = location.hash.slice(1).split("&"), names = new URLSearchParams(rest.join("&"));
+  return { page: ["graph", "log"].includes(page) ? page : null, task: names.get("task"), run: names.get("run") }; };
+// One click may change two of the three and is one step of the history. What the page changed by itself is none.
+let going = "";
+function go(how) {
+  if (!going) queueMicrotask(() => { const to = address(), by = going; going = "";
+    if (to !== location.hash) { history[by](null, "", to); save(); } });
+  if (going !== "replaceState") going = how;
+}
+// What the page had to let go of, said until another is chosen.
+const losses = {};
+const lose = (what, text = "") => { losses[what] = text; $("lost").textContent = Object.values(losses).filter(Boolean).join(" · "); };
+
+const unfolded = new Set(mem.unfolded);
 let listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "", missed = 0;
+// Where the list and the log are to stand once they are there and shown; whether the whole log has come; the kept agent
+// the server has not yet answered for; and whether the run is to be found in the list, and older runs were asked for to.
+let listAt = mem.list, readAt = null, full = false, guest = "", sought = false, widened = false;
 
 async function ask(path) {
   const answer = await fetch(path);
@@ -271,9 +327,19 @@ async function runs() {
       $("list").scrollTop = top;
       if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus();
     }
+    if (sought && chosen) {
+      if (reveal()) sought = widened = false;
+      else if (!$("all").checked) $("all").checked = widened = true;
+    }
+    settleList();
     // The server answers as if a file were empty when it meets it half-written, so one answer without the task is not enough.
     missed = away() ? missed + 1 : 0;
-    if (missed > 1) leave();
+    if (missed > 1) {
+      const { key } = chosen, there = buttons().length;
+      if (widened) $("all").checked = false;
+      leave();
+      if (!there) lose("run", `Журнал закрыт: ${key} больше нет в списке`);
+    }
   } catch (e) { $("net").textContent = e.told ? e.message : "Сервер не отвечает"; }
   setTimeout(runs, 5000);
 }
@@ -394,8 +460,10 @@ async function log() {
     const query = new URLSearchParams({ ...chosen.query, from: cursor, session, agent: $("agent").value });
     const got = await ask(`/api/log?${query}`);
     if (mine !== turn) return;
-    // Nothing of a log that starts over is being read yet.
-    if (got.reset) { $("log").replaceChildren(); pull = ""; $("follow").checked = true; }
+    // Nothing of a log that starts over is being read yet, but for one the page was opened again on.
+    if (got.reset) { $("log").replaceChildren(); pull = ""; if (session !== got.session) readAt = null; $("follow").checked = !readAt; }
+    if (guest && guest !== got.agent) lose("run", GUEST);
+    guest = ""; full = !got.more;
     [cursor, session] = [got.next, got.session];
     agents(got.agents, got.agent);
     // A session records its pull request again at every push.
@@ -404,10 +472,12 @@ async function log() {
     $("log").prepend(...rows.toReversed());
     if (rows.length || got.reset) sift(rows);
     // What is being read stays where it is while newer entries come in above it.
-    if (rows.length) $("log").scrollTop = $("follow").checked ? 0 : top + $("log").scrollHeight - tall;
+    if (readAt) settleLog();
+    else if (rows.length) $("log").scrollTop = $("follow").checked ? 0 : top + $("log").scrollHeight - tall;
     if (got.more) wait = 0;
   } catch (e) {
     if (mine !== turn) return;
+    if (e.told && guest) { $("agent").value = guest = ""; readAt = null; lose("run", GUEST); return restart(); }
     if (e.told) $("log").replaceChildren(el("p", "dim", e.message));
     // The session stays: the next answer may be a relaunch's, and the server tells one by it.
     if (e.told) cursor = 0;
@@ -416,42 +486,74 @@ async function log() {
   timer = setTimeout(log, wait);
 }
 
+const GUEST = "Журнала этого агента больше нет, показан журнал самой задачи";
+// The entry the reader has at the top, counted from the oldest, since newer ones come in above it, and how far into it.
+function spot() {
+  if ($("follow").checked) return null;
+  const box = $("log"), rows = [...box.querySelectorAll(".entry")], top = row => row.offsetTop - box.offsetTop;
+  const at = rows.findIndex(row => !row.hidden && top(row) + row.offsetHeight > box.scrollTop);
+  return at < 0 ? { n: -1, by: 0 } : { n: rows.length - 1 - at, by: box.scrollTop - top(rows[at]) };
+}
+// What is hidden has no scroll, so a page the reader comes back to is put where it was.
+function settleLog() {
+  if (showing() || !full) return;
+  const box = $("log"), row = readAt && [...box.querySelectorAll(".entry")].at(-1 - readAt.n);
+  if ($("follow").checked) box.scrollTop = 0;
+  else if (row && readAt.n >= 0) box.scrollTop = row.offsetTop - box.offsetTop + readAt.by;
+  readAt = null;
+}
+function settleList() { if (listAt == null || showing() || !drawn) return; $("list").scrollTop = listAt; listAt = null; }
+
 // The log goes with its task: one the list no longer holds, or holds under a closed fold, is not what is being looked at.
 const buttons = () => [...document.querySelectorAll(".task")].filter(b => b.dataset.key === chosen?.key);
 const away = () => chosen && !buttons().some(b => !b.closest("details:not([open])"));
 function leave() {
   buttons().forEach(b => b.setAttribute("aria-current", "false"));
   // An answer still on its way finds another turn and is dropped.
-  clearTimeout(timer); turn++; chosen = null;
+  clearTimeout(timer); turn++; chosen = readAt = null; sought = widened = false; go("replaceState");
   $("agent").replaceChildren(); $("count").textContent = "";
   $("log").replaceChildren(el("p", "dim", "Выберите задачу слева."));
 }
-function restart() { [cursor, session] = [0, ""]; $("log").replaceChildren(); $("count").textContent = ""; log(); }
-function choose(next) {
-  chosen = next; missed = 0; listed = ""; $("agent").replaceChildren(new Option("сама задача", ""));
+function restart(from = "") { [cursor, session, full] = [0, from, false]; $("log").replaceChildren(); $("count").textContent = ""; log(); }
+// With what is `kept` of a log it is opened again as it was: its agent, and the place in it while the session is the same.
+function choose(next, kept = {}) {
+  chosen = next; missed = 0; listed = ""; sought = widened = false; guest = kept.agent || ""; readAt = kept.follow ? null : kept.read ?? null;
+  $("agent").replaceChildren(new Option("сама задача", ""), ...guest ? [new Option(`агент: ${guest}`, guest)] : []); $("agent").value = guest;
+  lose("run"); go("pushState");
   document.querySelectorAll(".task").forEach(b => b.setAttribute("aria-current", String(b.dataset.key === next.key)));
-  restart();
+  restart(kept.session);
+}
+// The log of a run known by its key alone. Its line may be under a closed fold, or among the older runs, and is brought out.
+function seek(key, kept) {
+  const [repo, run = "", ...group] = key.split("/");
+  choose({ key, query: repo === "conduct" ? { conduct: 1, run } : { repo, run, group: group.join("/") } }, kept);
+  sought = !reveal();
+}
+function reveal() {
+  const all = buttons();
+  for (const b of all) for (let fold = b.closest("details"); fold; fold = fold.parentElement.closest("details")) fold.open = true;
+  return all.length > 0;
 }
 // A toggle does not bubble, so the list hears its folds on the way down. A fold drawn open sends one too.
 $("list").addEventListener("toggle", e => { if (!e.target.open && away()) leave(); }, true);
-$("agent").onchange = restart;
+$("agent").onchange = () => { readAt = null; restart(); };
 $("kind").onchange = $("search").oninput = () => sift($("log").querySelectorAll(".entry"));
 $("all").onchange = () => { drawn = ""; };
 // Scrolling down to read stops the jumps to the newest entry; coming back to the top starts them again. The margin is
 // less than an entry's height, so one that comes in above the reader does not start them.
-$("log").onscroll = () => { $("follow").checked = $("log").scrollTop < 10; };
+$("log").onscroll = () => { if (!showing()) $("follow").checked = $("log").scrollTop < 10; };
 $("follow").onchange = () => { if ($("follow").checked) $("log").scrollTop = 0; };
 
 // What is kept is the width the list came out at, since the window bounds it.
 function widen(width) {
   document.body.style.setProperty("--side", `${width}px`);
-  localStorage.setItem("side", $("list").offsetWidth);
+  mem.side = $("list").offsetWidth; save();
 }
-const split = $("split"), side = Number(localStorage.getItem("side"));
-if (side) document.body.style.setProperty("--side", `${side}px`);
+const split = $("split");
+if (mem.side) document.body.style.setProperty("--side", `${mem.side}px`);
 split.onpointerdown = e => { if (!e.button) split.setPointerCapture(e.pointerId); };
 split.onpointermove = e => { if (split.hasPointerCapture(e.pointerId)) widen(e.clientX); };
-split.ondblclick = () => { document.body.style.removeProperty("--side"); localStorage.removeItem("side"); };
+split.ondblclick = () => { document.body.style.removeProperty("--side"); mem.side = 0; };
 split.onkeydown = e => {
   const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
   if (step) { e.preventDefault(); widen($("list").offsetWidth + step); }
@@ -563,10 +665,13 @@ function shift(cam, right, up) {
   cam.x += right * ca + up * sa * sb; cam.y += up * cb; cam.z += up * ca * sb - right * sa;
 }
 
-const space = $("space"), off = new Set(["tracking"]), gone = new Set(), rooms = new Map();
-let synced = true, bumped = null, badges = [];
-let tasks = new Map(), isles = [], plan = pack(new Map(), 1, 1), cam = null, picked = null, chain = null, only = false, over = null;
-let shown = [], labels = [], wanted = false, inks = null, graphed = "", asking = 0, size = [0, 0], frame = "", level = localStorage.getItem("flat") === "1";
+// A kept filter of a state the page no longer has is dropped, and one of a repository it has not been told of hides nothing.
+const space = $("space"), off = new Set(mem.off.filter(key => key in TASKS)), gone = new Set(mem.gone), rooms = new Map();
+let synced = mem.synced, bumped = mem.bumped || null, badges = [];
+let tasks = new Map(), isles = [], plan = pack(new Map(), 1, 1), cam = null, picked = mem.task || null, chain = mem.chain || null, only = mem.only, over = null;
+// The camera to be put back once there are islands, and whether the address chose the task before the tasks had come.
+let camAt = mem.cam, linked = false;
+let shown = [], labels = [], wanted = false, inks = null, graphed = "", asking = 0, size = [0, 0], frame = "", level = mem.flat;
 const showing = () => !$("graph").hidden;
 // A point of the plan, so far right and down, on a terrace so deep: laid out in the plane of the screen, or stood up in depth.
 const solid = (x, v, deep = 0) => level ? [x, -v - deep * STEP, 0] : [x, -deep * DROP, -v / Math.sin(TILT)];
@@ -674,17 +779,36 @@ function frameAll(least = 0) {
   if (least > cam.dist) { cam.dist = least; for (let i = 0; i < 8; i++) step(least); }
 }
 function home() { lay(true); fit(); }
+
+// The island nearest to what the camera looks at, and the point a view is held by: such an island, or the middle of them all.
+const nearest = () => { const far = name => { const [x, y, z] = isle(name), i = plan.isles.get(name); return Math.hypot(x + i.w / 2 - cam.x, y - cam.y, z - cam.z); };
+  return [...plan.isles.keys()].sort((a, b) => far(a) - far(b))[0]; };
+const base = name => name ? isle(name) : solid(plan.w / 2, plan.h / 2);
+// A moved view as it is kept: by that point, since a layout made anew may set the islands elsewhere. One nobody has moved
+// is fitted to the window anew, and so is not kept.
+const room = () => [...size, plan.w, plan.h].map(Math.round).join();
+function snap() {
+  if (!cam || cam.still) return cam ? null : camAt;
+  const { yaw, pitch, dist, first, whole, put } = cam, held = neared() ? nearest() : "", [x, y, z] = base(held);
+  return { yaw, pitch, dist, first, whole, put: !!put, held, by: [cam.x - x, cam.y - y, cam.z - z], room: room() };
+}
+const sees = () => [...plan.isles.keys()].some(name => { const at = corners(name).map(flat).filter(Boolean);
+  return at.length && ["x", "y"].every((key, n) => Math.max(...at.map(p => p[key])) > 0 && Math.min(...at.map(p => p[key])) < size[n]); });
+function aim({ yaw, pitch, dist, first, whole, put, held, by, room: was }) {
+  Object.assign(cam, { yaw, pitch, put, still: false }); frameAll();
+  const to = base(held);
+  if (to) { const [x, y, z] = to.map((n, i) => n + by[i]); Object.assign(cam, { x, y, z, dist, first, whole }); }
+  if (!to || !sees()) { frameAll(); cam.put = false; } else if (was !== room()) keep({});
+}
 // All of the graph again, by the turn it has.
 function centre() { if (cam) { frameAll(); cam.put = false; redraw(); } }
 
 // The layout after the tasks or the filters changed. A view nobody has moved is fitted again; one that was moved keeps
 // its turn and goes with the middle of the graph, or, brought near, with the island it is over.
 function settle(anew) {
-  const far = name => { const [x, y, z] = isle(name), i = plan.isles.get(name); return Math.hypot(x + i.w / 2 - cam.x, y - cam.y, z - cam.z); };
-  const was = cam && !cam.still && stands(), held = was && neared() && [...plan.isles.keys()].sort((a, b) => far(a) - far(b))[0];
-  const base = () => held ? isle(held) : solid(plan.w / 2, plan.h / 2), from = was && base();
+  const was = cam && !cam.still && stands(), held = was && neared() && nearest(), from = was && base(held);
   if (lay(anew) && cam) {
-    const to = was && base();
+    const to = was && base(held);
     if (cam.still) fit(); else if (!to) frameAll(cam.dist);
     else { [cam.x, cam.y, cam.z] = [cam.x + to[0] - from[0], cam.y + to[1] - from[1], cam.z + to[2] - from[2]]; keep(was); }
   }
@@ -756,6 +880,7 @@ function draw() {
   const old = frame; frame = `${innerWidth}x${innerHeight}`;
   if (!cam || cam.still && old !== frame) home(); else if (cam.still && resized) fit(); else if (was) keep(was);
   const g = space.getContext("2d");
+  if (camAt && plan.isles.size) { const at = camAt; camAt = null; aim(at); }
   // A view of nothing is no view: what comes later is fitted, however the pointer has moved until then.
   if (!plan.isles.size) cam = null;
   g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, ...size); g.lineJoin = "round"; g.textBaseline = "alphabetic";
@@ -898,15 +1023,16 @@ const badge = e => { const box = space.getBoundingClientRect(), x = e.clientX - 
   return badges.find(({ box: [l, t, r, b] }) => x >= l && x <= r && y >= t && y <= b)?.name ?? null; };
 
 // A task found by the search or named on a card may be one the filters hide, so they let it through.
+function admit(t) { synced ||= !!t.sync; off.delete(t.state); gone.delete(t.repo); only &&= t.new; if (!listedNow(t)) chain = null; }
 function pick(id) {
-  picked = id; bumped = null; const t = tasks.get(id);
-  if (t && !listedNow(t)) { synced ||= !!t.sync; off.delete(t.state); gone.delete(t.repo); only &&= t.new; if (!listedNow(t)) chain = null; sieve(); }
+  picked = id; bumped = null; lose("task"); go("pushState"); const t = tasks.get(id);
+  if (t && !listedNow(t)) { admit(t); sieve(); }
   card(); redraw();
 }
 
 const leads = (text, url) => { const a = el("a", "", text); a.href = url; a.target = "_blank"; a.rel = "noreferrer"; return a; };
 // Dependabot's open pull requests of one repository, each with the task a night repairs or holds it under.
-function list(name) { picked = null; bumped = name; card(); redraw(); }
+function list(name) { picked = null; bumped = name; lose("task"); go("pushState"); card(); redraw(); }
 function bumps(r) {
   const ul = el("ul");
   ul.append(...r.bumps.map(b => { const li = el("li"), id = `${r.name}#${b.issue}`; li.append(leads(`#${b.number} ${b.title}`, b.url));
@@ -936,7 +1062,7 @@ function card() {
   const ways = el("p");
   if (t.url) ways.append(leads(t.sync ? "Pull request на GitHub" : "Задача на GitHub", t.url), " ");
   // A finished night is in the archive, and past the newest few only on demand; the log goes with its line there.
-  if (t.log) ways.append(link("Журнал", () => { const { repo, run, group, past } = t.log; if (past) $("archive").open = $("all").checked = true; turnTo(false); choose({ key: `${repo}/${run}/${group}`, query: t.log }); }), " ");
+  if (t.log) ways.append(link("Журнал", () => { const { repo, run, group, past } = t.log; if (past) $("archive").open = $("all").checked = true; turnTo(false); seek(`${repo}/${run}/${group}`); }), " ");
   ways.append(link(chain === t.id ? "Показать все задачи" : "Только её цепочка", () => { chain = chain === t.id ? null : t.id; sieve(); card(); }));
   rows.push(ways, ...list("Ждёт", t.waits), ...list("Её держит группа задач", holders(t)));
   const levels = Object.values(t.behind), direct = Object.keys(t.behind).filter(id => t.behind[id] === 1);
@@ -950,7 +1076,7 @@ function card() {
 // what does not depend on it, with nothing on the scene to say why.
 function sieve() {
   const t = tasks.get(picked);
-  if (t && !listedNow(t)) { picked = null; card(); }
+  if (t && !listedNow(t)) { picked = null; go("replaceState"); card(); }
   $("whole").hidden = !chain; dials.forEach(sync => sync()); settle(true);
 }
 const dials = [];
@@ -965,8 +1091,8 @@ function boxes() {
   const flip = (set, keys, key) => (on, lone) => {
     if (!lone) { set[on ? "delete" : "add"](key); return; }
     const was = keys.every(each => set.has(each) === (each !== key)); set.clear(); if (!was) keys.filter(each => each !== key).forEach(each => set.add(each)); };
-  const every = (set, keys, what) => { const b = el("button"), say = () => { b.textContent = set.size ? "все" : "ни одного"; b.title = `${set.size ? "Показать" : "Скрыть"} все ${what}`; };
-    b.type = "button"; b.onclick = () => { if (set.size) set.clear(); else keys.forEach(key => set.add(key)); sieve(); }; dials.push(say); say(); return b; };
+  const every = (set, keys, what) => { const b = el("button"), some = () => keys.some(key => set.has(key)), say = () => { b.textContent = some() ? "все" : "ни одного"; b.title = `${some() ? "Показать" : "Скрыть"} все ${what}`; };
+    b.type = "button"; b.onclick = () => { if (some()) set.clear(); else keys.forEach(key => set.add(key)); sieve(); }; dials.push(say); say(); return b; };
   const states = Object.keys(TASKS), names = isles.map(r => r.name), hint = "Щелчок с Ctrl или Shift оставит только это";
   $("states").replaceChildren(...states.map(key => box(() => !off.has(key), flip(off, states, key), TASKS[key][1], `${TASKS[key][0]} ${TASKS[key][2]}`, `${TASKS[key][3]}. ${hint}`)),
     every(off, states, "состояния"), box(() => synced, on => { synced = on; }, SYNC[1], `${SYNC[0]} синхронизации`, SYNC[3]), box(() => only, on => { only = on; }, FRESH[1], `${FRESH[0]} только новые`, FRESH[3]));
@@ -983,23 +1109,29 @@ function bare() {
     if (r.bumps?.length && !plan.isles.has(r.name)) { const b = el("button", "", `${r.name}: ${BUMPS[0]} ${r.bumps.length}`); b.type = "button"; b.onclick = () => list(r.name); rows.push(b); }
   }
   $("bare").replaceChildren(...rows);
+  const out = [...tasks.values()].filter(t => !listedNow(t)).length, shut = isles.filter(r => gone.has(r.name)).length;
+  const parts = [out && `задач ${out} из ${tasks.size}`, shut && `репозиториев ${shut} из ${isles.length}`].filter(Boolean);
+  $("hid").textContent = parts.length ? `Скрыто: ${parts.join(", ")}` : "";
 }
 $("signs").replaceChildren(...[...Object.values(TASKS), FRESH, SYNC, BUMPS].map(([sign, cls, word, means]) => { const li = el("li"); li.append(el("b", cls, `${sign} ${word}`), ` — ${means}`); return li; }),
   el("li", "", "→ — от задачи к той, что её ждёт; пунктир — между репозиториями"),
   el("li", "", "···▸ — от задачи идущей группы к той, которая начнётся не раньше, чем эта группа закончит"));
-$("legend").open = localStorage.getItem("legend") !== "closed";
-$("legend").ontoggle = () => { localStorage.setItem("legend", $("legend").open ? "open" : "closed"); redraw(); };
+$("legend").open = mem.legend;
+$("legend").ontoggle = redraw;
 
 function take(all) {
   const names = isles.map(r => r.name).join(), blind = all.repos.filter(r => r.error).map(r => r.name);
-  const kept = id => all.nodes.some(t => t.id === id) || blind.includes(owners.get(id));
+  const kept = id => all.nodes.some(t => t.id === id) || blind.includes(owners.get(id) ?? id?.split(/[# ]/)[0]);
   isles = all.repos; tasks = new Map(all.nodes.map(t => [t.id, t]));
+  for (const id of new Set([picked, chain])) if (id && !kept(id)) lose("task", `Задачи ${id} в графе больше нет`);
   if (!kept(picked)) picked = null;
   if (!kept(chain)) chain = null;
   for (const t of all.nodes) owners.set(t.id, t.repo);
   if (names !== isles.map(r => r.name).join()) boxes();
   $("tasks").replaceChildren(...all.nodes.map(t => { const o = el("option"); o.value = `${t.id} ${t.title}`; return o; }));
-  if (tasks.has(picked) && !listedNow(tasks.get(picked))) picked = null;
+  const t = tasks.get(picked);
+  if (t && !listedNow(t)) { if (linked) admit(t); else { lose("task", `Задачу ${picked} скрыли фильтры`); picked = null; } dials.forEach(sync => sync()); }
+  linked &&= !!picked && !t; go("replaceState");
   $("whole").hidden = !chain; settle(false); card();
 }
 const owners = new Map();
@@ -1023,19 +1155,20 @@ async function graph() {
 }
 
 function turnTo(on) {
+  if (on && !showing()) { listAt ??= $("list").scrollTop; readAt ??= spot(); }
   $("graph").hidden = !on;
   for (const part of [$("list"), split, document.querySelector("main")]) part.hidden = on;
   $("view").textContent = on ? "Журналы запусков" : "Граф задач";
-  history.replaceState(null, "", on ? "#graph" : location.pathname);
-  if (on) { card(); redraw(); graph(); }
+  go("pushState");
+  if (on) { card(); redraw(); graph(); } else { settleList(); settleLog(); }
 }
 $("view").onclick = () => turnTo(!showing());
-$("home").onclick = () => { cam = null; redraw(); };
+$("home").onclick = () => { cam = camAt = null; redraw(); };
 $("centre").onclick = centre;
 // The flat view is the same layout seen straight on, with nothing nearer or farther, so it does not turn.
 const lie = () => { $("flat").textContent = level ? "Объёмный вид" : "Плоский вид";
   $("how").textContent = `Левая кнопка двигает граф, ${level ? "" : "правая или Shift вращает, "}колесо приближает, двойной щелчок по пустому месту показывает весь граф.`; };
-$("flat").onclick = () => { level = !level; localStorage.setItem("flat", level ? "1" : "0"); if (cam) fit(); lie(); card(); redraw(); };
+$("flat").onclick = () => { level = !level; camAt = null; if (cam) fit(); lie(); card(); redraw(); };
 lie();
 $("whole").onclick = () => { chain = null; sieve(); card(); };
 $("find").onchange = () => { const id = [...tasks.keys()].find(id => $("find").value.startsWith(`${id} `)); if (id) { $("find").value = ""; pick(id); } };
@@ -1081,7 +1214,29 @@ addEventListener("keydown", e => { if (e.key === "Escape" && showing() && (picke
 for (const name of ["keydown", "keyup"]) addEventListener(name, e => { if (e.key === "Shift" && !drag) grip(!level && e.shiftKey); });
 addEventListener("resize", redraw);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { inks = null; redraw(); });
-if (location.hash === "#graph") turnTo(true);
+// Back, forward, or an address typed over this one.
+addEventListener("popstate", () => {
+  const { page, task, run } = named(); go("replaceState");
+  if (page && (page === "graph") !== showing()) turnTo(page === "graph");
+  if (task != null && task !== (picked ?? "")) {
+    const lacks = task && tasks.size && !tasks.has(task);
+    pick(lacks ? null : task || null); linked = !!picked && !tasks.size;
+    if (lacks) lose("task", `Задачи ${task} в графе больше нет`);
+  }
+  if (run != null && run !== (chosen?.key ?? "")) { lose("run"); if (run) seek(run); else leave(); }
+});
+{
+  const { page, task, run } = named(), log = run ?? mem.run; go("replaceState");
+  if (task != null) picked = task || null;
+  linked = !!picked; if (picked) bumped = null;
+  for (const name of ["find", "search", "kind"]) $(name).value = mem[name];
+  // A choice the page no longer offers leaves the box with none.
+  if ($("kind").selectedIndex < 0) $("kind").value = "";
+  for (const name of ["all", "follow"]) $(name).checked = mem[name];
+  $("archive").open = mem.archive;
+  if (log) seek(log, log === mem.run ? mem : {});
+  turnTo((page ?? mem.page) === "graph");
+}
 runs();
 </script>
 </body>

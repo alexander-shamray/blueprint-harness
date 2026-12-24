@@ -1,0 +1,413 @@
+"""What the page keeps over a reload and over a switch between its two pages, held in a browser.
+
+A page of the suite's own shows the viewer in a frame, works its controls and sends back what each case found, so the
+browser needs no driver.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from viewer import run_viewer as rv
+from viewer.test_run_viewer import RUN, sent
+
+ARCHIVED, OLD = "20251201-010101", "20251101-010101"
+PLACES = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+          r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+BROWSER = next(filter(None, [shutil.which(name) for name in ("google-chrome", "chromium", "chrome", "msedge")]
+                      + [place for place in PLACES if os.path.exists(place)]), None)
+# How often the page asks the server, in milliseconds, in place of its own five seconds.
+POLL = 200
+
+
+def given():
+    """What the server answers with: the runs, the graph and the log's entries."""
+    def group(gid, title, status="running"):
+        return {"id": gid, "title": title, "status": status, "log": True, "issues": [7]}
+
+    def night(repo, run, is_open, *groups):
+        return {"repo": repo, "run": run, "open": is_open, "groups": groups}
+    graph = sent({"shop#1": [], "shop#2": ["shop#1"], "shop#3": [], "shop#4": [], "shed#1": [], "shed#2": ["shed#1"]},
+                 ("shop", "shed", "yard"),
+                 **{"shop#3": {"state": "paused"}, "shop#4": {"state": "tracking"}, "shed#1": {"new": True},
+                    "shop#1": {"state": "work", "log": {"repo": "shop", "run": RUN, "group": "A2"}},
+                    "shed#2": {"state": "waits", "sync": True}})
+    for repo in graph["repos"][1:]:
+        repo["bumps"] = [{"number": 5, "title": "Bump", "url": "https://example.com/5", "issue": 1, "work": False}]
+    says = [{"kind": "tool", "tool": "Bash", "title": f"command {n}", "text": "output\n" * 3} if n % 5 == 0 else
+            {"kind": "say", "title": "", "text": f"line {n}"} for n in range(150)]
+    steps = [{"id": "S1", "status": "done", "kind": "run", "repo": "shop"}]
+    return {"runs": {"conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True}],
+                     "nights": [night("shop", RUN, True, *[group(f"A{n}", f"task {n}") for n in range(1, 30)],
+                                      group("D1", "finished", "done")),
+                                night("shed", ARCHIVED, False, group("B1", "archived", "done"))]},
+            "old": [night("yard", OLD, False, group("C1", "old", "done"))],
+            "graph": graph, "log": says, "agents": [{"id": "agent-one", "title": "reviewer"}], "session": "s1"}
+
+
+class Runs:
+    """The answers of `run_viewer.Runs` from what the case has given."""
+
+    def __init__(self):
+        self.given = given()
+
+    def overview(self, limit):
+        runs = self.given["runs"]
+        return {**runs, "nights": runs["nights"] + (self.given["old"] if limit > 5 else [])}
+
+    def graph(self):
+        return self.given["graph"]
+
+    def log(self, query):
+        """A log in parts of forty entries, the oldest first."""
+        agent, session = query.get("agent", ""), self.given["session"]
+        if agent and agent not in [each["id"] for each in self.given["agents"]]:
+            raise rv.NotFound("журнал не читается")
+        start = 0 if query.get("session", "") not in ("", session) else int(query.get("from", 0))
+        after = min(start + 40, len(self.given["log"]))
+        return {"session": session, "agent": agent, "agents": self.given["agents"], "reset": start == 0, "next": after,
+                "more": start < after < len(self.given["log"]), "entries": self.given["log"][start:after]}
+
+
+STORAGE = {"off": 'Object.defineProperty(window, "localStorage", { get() { throw new DOMException("off", "SecurityError"); } });',
+           "full": 'Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };'}
+
+
+# A script that does not even start says so at once.
+WATCH = """onerror = said => { fetch("/done", { method: "POST", body: JSON.stringify({ "the suite's script": said, "": "" }) }); };"""
+
+
+def handler(runs, port, script, done):
+    class Handler(rv.handler(runs, port)):
+        def send_header(self, name, value):
+            super().send_header(name, value.replace("frame-ancestors 'none'", "frame-ancestors 'self'"))
+
+        def _send(self, status, kind, body, policy="default-src 'none'"):
+            if kind == "text/html" and self.path != "/suite":
+                text = body.decode().replace("5000)", f"{POLL})").replace("wait = 5000", f"wait = {POLL}")
+                broken = STORAGE.get(self.path.partition("?")[2])
+                body = (text.replace('">\n"use strict";', f'">\n"use strict";\n{broken}', 1) if broken else text).encode()
+            super()._send(status, kind, body, policy)
+
+        def do_GET(self):
+            if self.path != "/suite":
+                return super().do_GET()
+            page = ('<!doctype html><meta charset="utf-8"><style>body { margin: 0 } iframe { border: 0; width: 1500px; height: 850px }'
+                    f"</style><iframe></iframe><script>{WATCH}</script><script>(() => {{{script}}})();</script>")
+            return self._send(200, "text/html", page.encode(), "default-src 'self' 'unsafe-inline'")
+
+        def do_POST(self):
+            value = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/given":
+                runs.given = {**given(), **value}
+            else:
+                done.update(value)
+            self._json(200, {})
+
+    return Handler
+
+
+# What a case needs of the page in the frame. A top-level function of the page, as `snap`, is a property of its window; a
+# top-level `let` is not, so the rest is read off what the page shows.
+TOOLS = r"""
+const frame = document.querySelector("iframe"), POLL = %d;
+let win, doc;
+const pause = ms => new Promise(done => setTimeout(done, ms)), $$ = (selector, of = doc) => [...of.querySelectorAll(selector)], $ = selector => doc.querySelector(selector);
+const same = (got, want, what) => { const [a, b] = [got, want].map(v => JSON.stringify(v)); if (a !== b) throw new Error(`${what}: ${a}, not ${b}`); };
+const until = async (test, what) => { for (const end = performance.now() + 8000; performance.now() < end; await pause(10)) { try { const got = test(); if (got) return got; } catch {} }
+  throw new Error(`never came: ${what}`); };
+const post = (path, value) => fetch(path, { method: "POST", body: JSON.stringify(value) });
+const showing = () => !$("#graph").hidden, chosen = () => $('.task[aria-current="true"]')?.dataset.key ?? null;
+const part = name => new URLSearchParams(win.location.hash.split("&").slice(1).join("&")).get(name);
+const entries = () => $$("#log .entry");
+// The list is drawn, the log has come whole, and the graph has been laid out and drawn.
+async function ready(of = win) {
+  await until(() => of.document.readyState === "complete" && $$("#runs h2", of.document).length, "the list");
+  await until(() => !$("#runs .task[aria-current=true], #past .task[aria-current=true]") || entries().length >= 150, "the log");
+  if (showing()) await until(() => $$("#islands label").length, "the graph");
+  await pause(60);
+}
+async function away() { frame.src = "about:blank"; await until(() => frame.contentWindow.location.href === "about:blank" && !frame.contentDocument.scripts.length, "a blank page"); }
+async function open(path = "/", record = null, changed = {}) {
+  await away(); localStorage.clear(); await post("/given", changed);
+  if (record !== null) localStorage.setItem("viewer", typeof record === "string" ? record : JSON.stringify({ v: 1, ...record }));
+  await enter(path);
+}
+async function enter(path) { frame.src = path; await until(() => frame.contentWindow.location.pathname === "/" && frame.contentDocument.querySelector("#view"), path);
+  win = frame.contentWindow; doc = frame.contentDocument; await ready(); }
+async function reload() { const old = win.document; win.location.reload(); await until(() => frame.contentDocument !== old && frame.contentDocument.querySelector("#view"), "a reload");
+  win = frame.contentWindow; doc = frame.contentDocument; await ready(); }
+const toGraph = async () => { if (!showing()) { $("#view").click(); await ready(); } }, toLog = async () => { if (showing()) { $("#view").click(); await ready(); } };
+const type = (box, text, name = "input") => { box.value = text; box.dispatchEvent(new win.Event(name, { bubbles: true })); };
+const wheel = (box, deltaY = -100) => box.dispatchEvent(new win.WheelEvent("wheel", { deltaY, clientX: 400, clientY: 300, bubbles: true, cancelable: true }));
+const key = (box, name) => { for (const each of ["keydown", "keyup"]) box.dispatchEvent(new win.KeyboardEvent(each, { key: name, bubbles: true, cancelable: true })); };
+const scroll = async (box, top) => { box.scrollTop = top; wheel(box, 0); await pause(60); };
+const pick = id => type($("#find"), `${id} title ${id}`, "change");
+const button = (row, text) => $$(`${row} button`).find(b => b.textContent.includes(text));
+const boxes = () => $$("#sift input[type=checkbox]").map(box => box.checked);
+const rough = view => view && { ...view, by: view.by.map(Math.round), dist: Math.round(view.dist), first: 0, whole: Math.round(view.whole) };
+const camera = () => rough(win.snap());
+const top = box => Math.round($(box).scrollTop);
+const run = async (name = "A1") => { $(`[data-key$="/${name}"]`).click(); await until(() => entries().length >= 150, "the log"); };
+const moved = async () => { await toGraph(); wheel($("#space")); key($("#space"), "ArrowLeft"); await pause(60); };
+""" % POLL
+
+# Every control of the two pages by a selector: what sets it, and what it then shows. One that is not kept says why.
+CONTROLS = r"""
+const KEPT = {
+  "#view": { set: toGraph, read: () => [showing(), $("#view").textContent] },
+  "#runs .task, #past .task": { set: () => run("A2"), read: () => [chosen(), part("run")] },
+  "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
+  "#archive > summary": { set: () => $("#archive > summary").click(), read: () => $("#archive").open },
+  "#all": { set: () => $("#all").click(), read: () => [$("#all").checked, $$("#past .task").length], late: () => $$("#past .task").length === 2 },
+  "#split": { set: () => key($("#split"), "ArrowRight"), read: () => $("#list").offsetWidth },
+  "#agent": { set: async () => { await run(); type($("#agent"), "agent-one", "change"); await until(() => entries().length >= 150, "the agent's log"); },
+    read: () => [$("#agent").value, chosen()] },
+  "#kind": { set: async () => { await run(); type($("#kind"), "tool", "change"); }, read: () => [$("#kind").value, $("#count").textContent] },
+  "#search": { set: async () => { await run(); type($("#search"), "line 14"); }, read: () => [$("#search").value, $("#count").textContent] },
+  "#follow": { set: async () => { await run(); $("#follow").click(); }, read: () => $("#follow").checked },
+  "#log": { set: async () => { await run(); await scroll($("#log"), 900); }, read: () => [top("#log"), $("#follow").checked] },
+  "#states button": { set: async () => { await toGraph(); $("#states button").click(); }, read: () => [boxes(), $("#states button")?.textContent] },
+  "#islands button": { set: async () => { await toGraph(); $("#islands button").click(); }, read: () => [boxes(), $("#islands button")?.textContent] },
+  "#find": { set: async () => { await toGraph(); type($("#find"), "shed"); }, read: () => $("#find").value },
+  "#reset": { set: async () => { await toGraph(); $("#states button").click(); $("#reset").click(); }, read: () => [boxes(), $("#hid").textContent] },
+  "#home": { set: async () => { await moved(); $("#home").click(); await pause(60); }, read: camera },
+  "#centre": { set: async () => { await moved(); $("#centre").click(); await pause(60); }, read: camera },
+  "#flat": { set: async () => { await toGraph(); $("#flat").click(); await pause(60); }, read: () => [$("#flat").textContent, $("#how").textContent] },
+  "#whole": { set: async () => { await toGraph(); pick("shop#1"); button("#card", "Только").click(); $("#whole").click(); await pause(60); },
+    read: () => [$("#whole").hidden, $("#hid").textContent, part("task")] },
+  "#space": { set: moved, read: camera },
+  "#legend > summary": { set: async () => { await toGraph(); $("#legend > summary").click(); }, read: () => $("#legend").open },
+  "#card button": { set: async () => { await toGraph(); pick("shop#1"); button("#card", "Только").click(); await pause(60); },
+    read: () => [$("#card").textContent, $("#whole").hidden, $("#hid").textContent, part("task")] },
+  "#bare button": { set: async () => { await toGraph(); $("#bare button").click(); }, read: () => $("#card").textContent },
+};
+// Each box of the filters is a control of its own.
+const FILTERS = "#states input, #islands input";
+const PASSED = { "a": "leads out of the page", "#log .entry summary": "one entry's own output, of thousands" };
+const CONTROL = "button, input, select, textarea, summary, a, canvas, [tabindex], [contenteditable]";
+const unnamed = () => $$(CONTROL).filter(e => ![...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].some(names => e.matches(names)));
+"""
+
+CASES = r"""
+const cases = {};
+async function keeps({ set, read, late }) {
+  await open(); const before = read(); await set(); if (late) await until(late, "the change"); await pause(60);
+  const want = read(), page = showing();
+  await reload(); if (late) await until(late, "the change after a reload");
+  same(read(), want, "after a reload"); same(showing(), page, "the page after a reload");
+  await (page ? toLog : toGraph)(); await pause(2 * POLL); await (page ? toGraph : toLog)(); same(read(), want, "after a switch and back");
+  // Set on one page, reloaded on the other.
+  await (page ? toLog : toGraph)(); await reload(); await (page ? toGraph : toLog)(); if (late) await until(late, "the change after both");
+  same(read(), want, "after a switch, a reload and back");
+  return [before, want];
+}
+// An action that takes the page back to how it opens leaves nothing to tell from the first view.
+const BACK = ["#reset", "#home"];
+for (const [selector, control] of Object.entries(KEPT)) cases[`kept: ${selector}`] = async () => {
+  const [before, want] = await keeps(control);
+  if (!BACK.includes(selector) && JSON.stringify(before) === JSON.stringify(want)) throw new Error("the case sets nothing");
+};
+// The rows hold seven states, all or none, the syncs, the new alone, and three repositories.
+for (let n = 0; n < 12; n++) cases[`kept: filter ${n}`] = () => keeps({ read: boxes,
+  set: async () => { await toGraph(); same($$(FILTERS).length, 12, "the boxes"); $$(FILTERS)[n].click(); } });
+cases["kept: the scroll of the list"] = () => keeps({ set: () => scroll($("#list"), 300), read: () => top("#list") });
+
+cases["every control is kept or named as not kept"] = async () => {
+  await open(); await run(); const seen = new Set(), look = () => { same(unnamed().map(e => e.outerHTML), [], "controls named nowhere");
+    for (const names of [...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)]) if ($(names)) seen.add(names); };
+  look(); await toGraph(); look(); pick("shop#1"); look(); button("#card", "Только").click(); await pause(60); look(); $("#bare button").click(); look();
+  same([...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].filter(names => !seen.has(names)), [], "names of no control");
+  $("#sift").append(doc.createElement("button")); same(unnamed().length, 1, "a control added");
+};
+cases["all of it at once"] = async () => {
+  await open(); await run("A3"); type($("#kind"), "say prompt pr", "change"); type($("#search"), "line"); await scroll($("#log"), 700); await scroll($("#list"), 200);
+  await toGraph(); $$(FILTERS)[3].click(); pick("shop#1"); wheel($("#space")); await pause(60);
+  const read = () => [boxes(), camera(), part("task"), part("run"), $("#kind").value, $("#search").value], want = read();
+  await reload(); same(read(), want, "the graph"); await toLog(); same([top("#log"), top("#list"), chosen()], [700, 200, `shop/${RUN}/A3`], "the journal");
+};
+cases["a reader's place holds as entries come in while the graph is shown, and over a reload"] = async () => {
+  await open(); await run(); await scroll($("#log"), 900);
+  const at = () => { const box = $("#log").getBoundingClientRect(); return entries().find(e => e.getBoundingClientRect().bottom > box.top + 1).textContent; }, want = at();
+  const more = [...given.log, ...Array.from({ length: 9 }, (_, n) => ({ kind: "say", title: "", text: `later ${n}` }))];
+  await toGraph(); await post("/given", { log: more }); await until(() => entries().length === 159, "the new entries"); await toLog(); same(at(), want, "after the graph");
+  await reload(); await until(() => entries().length === 159, "the log"); await pause(60); same(at(), want, "after a reload");
+};
+cases["following wins over the scroll"] = async () => {
+  await open("/", { run: `shop/${RUN}/A1`, session: "s1", follow: true, read: { n: 20, by: 5 } }); same([top("#log"), $("#follow").checked], [0, true], "the log");
+};
+cases["a log begun anew is read from its newest entry"] = async () => {
+  await open("/", { run: `shop/${RUN}/A1`, session: "s0", follow: false, read: { n: 20, by: 5 } }); same([top("#log"), $("#follow").checked], [0, true], "the log");
+};
+cases["back returns to the task, the run and the page"] = async () => {
+  await open(); const start = history.length; await run("A1"); await run("A2"); await toGraph(); pick("shop#1"); await pause(60); pick("shed#1"); await pause(60);
+  same(history.length - start, 5, "the steps"); const step = async n => { win.history.go(n); await pause(150); };
+  await step(-1); same([part("task"), showing()], ["shop#1", true], "one back"); if (!$("#card").textContent.includes("shop#1")) throw new Error("the card is another's");
+  await step(-1); same([part("task"), showing()], ["", true], "two back"); await step(-1); same([chosen(), showing()], [`shop/${RUN}/A2`, false], "three back");
+  await step(-1); same(chosen(), `shop/${RUN}/A1`, "four back"); await step(4); same([part("task"), chosen(), showing()], ["shed#1", `shop/${RUN}/A2`, true], "forward");
+};
+cases["one click that turns the page and opens a log is one step"] = async () => {
+  await open("/#graph&task=shop%231"); const start = history.length; button("#card", "Журнал").click(); await pause(60);
+  same([history.length - start, showing(), part("run")], [1, false, `shop/${RUN}/A2`], "the step");
+};
+cases["a link wins over the record, and what it leaves out is as it was"] = async () => {
+  const record = { page: "log", off: ["tracking", "waits"], task: "shed#1", search: "line", run: `shop/${RUN}/A1` };
+  await open("/#graph&task=shop%232", record); same([showing(), part("task"), part("run")], [true, "shop#2", `shop/${RUN}/A1`], "the link");
+  await open("/#graph&task=", record); same([showing(), part("task")], [true, ""], "an empty name");
+  await open("/#graph", record); same([showing(), part("task")], [true, "shed#1"], "the page alone");
+  // A task the filters hide is let through, and they alone that hide it.
+  await open("/#graph&task=shop%234", { off: ["tracking", "paused"] }); same([part("task"), JSON.parse((win.write(), localStorage.viewer)).off], ["shop#4", ["paused"]], "a hidden task");
+};
+cases["a link to a run brings its line out"] = async () => {
+  await open(`/#log&run=shed/${ARCHIVED}/B1`); same([chosen(), $("#archive").open, $("#all").checked], [`shed/${ARCHIVED}/B1`, true, false], "an archived run");
+  await open(`/#log&run=shop/${RUN}/D1`); same([chosen(), $("#runs .task[aria-current=true]").closest("details").open], [`shop/${RUN}/D1`, true], "a finished one");
+  await open(`/#log&run=yard/${OLD}/C1`); await until(chosen, "the old run"); await pause(3 * POLL); same([chosen(), $("#all").checked], [`yard/${OLD}/C1`, true], "an old one");
+};
+cases["what is gone is let go of alone, and said"] = async () => {
+  await open("/", { page: "graph", task: "shop#77", off: ["tracking", "waits"], run: `shop/${RUN}/Z9` });
+  await until(() => part("run") === "" && ["shop#77", "Z9"].every(name => $("#lost").textContent.includes(name)), "the word");
+  same([part("task"), $("#all").checked, boxes()[4], showing()], ["", false, false, true], "the rest");
+  pick("shop#1"); if ($("#lost").textContent.includes("shop#77")) throw new Error("it is said still");
+  await open("/", { run: `shop/${RUN}/A1`, agent: "agent-two", session: "s1" }); await until(() => $("#lost").textContent.includes("агента"), "the agent's word");
+  same([$("#agent").value, chosen(), entries().length], ["", `shop/${RUN}/A1`, 150], "the task's own log");
+  // Gone while the page is open, with the filters and the camera left as they are.
+  await open("/"); await moved(); pick("shop#1"); const view = () => [boxes(), win.snap().yaw, win.snap().pitch], was = view();
+  await post("/given", { graph: { ...given.graph, nodes: given.graph.nodes.filter(t => t.id !== "shop#1").map(t => ({ ...t, waits: [], ahead: {}, behind: {} })) } });
+  await until(() => $("#lost").textContent.includes("shop#1") && part("task") === "", "the word while open"); await pause(60); same(view(), was, "the filters and the turn");
+};
+cases["a list the server cannot read loses no choice"] = async () => {
+  const [shop, ...rest] = given.graph.repos, blind = { repos: [{ ...shop, error: "не читается", counts: {} }, ...rest], nodes: given.graph.nodes.filter(t => t.repo !== "shop") };
+  await open("/", { page: "graph", task: "shop#2" }, { graph: blind }); same([part("task"), $("#lost").textContent], ["shop#2", ""], "unread");
+  await post("/given", {}); await until(() => $("#card").textContent.includes("shop#2"), "the card");
+};
+cases["a camera that shows no island falls to the whole"] = async () => {
+  await open(); await moved(); const view = win.snap(); view.by = view.by.map(n => n + 1e5); await open("/", { page: "graph", cam: view }); await pause(60);
+  const now = win.snap(); same([now.yaw, now.put, now.held, Math.abs(now.dist / now.whole - 1) < 0.01], [view.yaw, false, "", true], "the view");
+};
+cases["a filter value of another day starts on, and what is hidden is counted"] = async () => {
+  await open("/", { page: "graph", off: ["tracking", "a state of old"], gone: ["a repository of old"], kind: "a kind of old" });
+  same([$$("#states input").slice(0, 7).map(box => box.checked), $("#islands button").textContent, $("#hid").textContent, $("#kind").value],
+    [[true, true, true, true, true, true, false], "ни одного", "Скрыто: задач 1 из 6", ""], "the filters");
+  same(JSON.parse((win.write(), localStorage.viewer)).off, ["tracking"], "the record"); $$("#islands input")[0].click();
+  same($("#hid").textContent, "Скрыто: задач 4 из 6, репозиториев 1 из 3", "a repository hidden"); $("#states button").click(); $("#islands button").click();
+  same($("#hid").textContent, "", "nothing hidden");
+};
+cases["the filters' reset leaves the camera, and the camera's the filters"] = async () => {
+  await open(); await moved(); const { yaw, pitch } = win.snap(); $$(FILTERS)[7].click(); $("#reset").click(); await pause(60); same([win.snap().yaw, win.snap().pitch], [yaw, pitch], "the turn");
+  $$(FILTERS)[3].click(); const was = boxes(); $("#home").click(); await pause(60); same([boxes(), win.snap()], [was, null], "the filters");
+};
+cases["a record of another version, or none that reads, opens the page as new"] = async () => {
+  await open(); await toGraph(); const fresh = [boxes(), $("#legend").open, $("#flat").textContent];
+  for (const text of ["{", "null", "7", JSON.stringify({ v: 2, page: "graph", off: [], legend: false, flat: true })]) {
+    await open("/", text); same(showing(), false, text); await toGraph(); same([boxes(), $("#legend").open, $("#flat").textContent], fresh, text); }
+  await open("/", { page: "graph", off: "all", unfolded: 7, find: null }); same([showing(), boxes()], [true, fresh[0]], "fields of another kind");
+};
+cases["the four keys of before go into the record"] = async () => {
+  await away(); localStorage.clear(); for (const [name, value] of [["side", "444"], ["flat", "1"], ["legend", "closed"]]) localStorage.setItem(name, value);
+  await enter("/#graph"); same([showing(), $("#legend").open, $("#flat").textContent], [true, false, "Объёмный вид"], "the page"); win.write();
+  same(Object.keys(localStorage), ["viewer"], "the keys"); same(JSON.parse(localStorage.viewer).side, 444, "the width");
+};
+cases["it is written once a change has settled"] = async () => {
+  await open(); await toGraph(); await pause(400); let times = 0; const put = win.Storage.prototype.setItem; win.Storage.prototype.setItem = function (...all) { times++; put.apply(this, all); };
+  for (let n = 0; n < 20; n++) { wheel($("#space"), 20); await pause(10); } same(times, 0, "while it moves"); await pause(450); same(times, 1, "after");
+  await pause(3 * POLL + 300); same(times, 1, "while nothing is done");
+};
+cases["another tab moves nothing here"] = async () => {
+  await open(); await moved(); const was = win.snap(), first = [win, doc], other = document.createElement("iframe"); document.body.append(other); other.src = "/#graph";
+  await until(() => other.contentDocument.querySelector("#islands label"), "the other"); [win, doc] = [other.contentWindow, other.contentDocument]; await ready();
+  key($("#space"), "ArrowUp"); $("#states button").click(); win.write(); [win, doc] = first; await pause(3 * POLL); same([win.snap(), boxes()[6]], [was, false], "this one"); other.remove();
+};
+for (const how of ["off", "full"]) cases[`storage that is ${how} loses the memory alone`] = async () => {
+  await open(`/?${how}`); await run(); await toGraph(); pick("shop#1"); $("#flat").click(); win.write(); await pause(60);
+  same([part("task"), $("#net").textContent, $("#flat").textContent], ["shop#1", "", "Объёмный вид"], "the page");
+};
+"""
+
+RUNNER = r"""
+(async () => {
+  const only = %s;
+  for (const [name, act] of Object.entries(cases)) if (only(name)) { let said = "";
+    try { await act(); } catch (error) { said = String(error.message) || "failed"; }
+    await post("/done", { [name]: said }); }
+  await post("/done", { "": "" });
+})();
+"""
+
+
+# The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
+# and the least number of cases it lets through.
+PARTS = {"controls": ('name => name.startsWith("kept: ") && !name.startsWith("kept: filter")', 24),
+         "filters": ('name => name.startsWith("kept: filter")', 12), "rules": ('name => !name.startsWith("kept: ")', 20)}
+
+
+def browse(only):
+    """What the cases `only` lets through have found, by name: nothing, or what is wrong."""
+    done, held, names = {}, tempfile.mkdtemp(), {"RUN": RUN, "ARCHIVED": ARCHIVED, "OLD": OLD, "given": given()}
+    server = rv.Server(("127.0.0.1", 0), None)
+    port = server.server_address[1]
+    told = "".join(f"const {name} = {json.dumps(value)};" for name, value in names.items()).replace("</", "<\\/")
+    server.RequestHandlerClass = handler(Runs(), port, told + TOOLS + CONTROLS + CASES + RUNNER % only, done)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with open(Path(held) / "said.txt", "w", encoding="utf-8") as said:
+            browser = subprocess.Popen(
+                [BROWSER or "google-chrome", "--headless=new", f"--user-data-dir={held}/profile", "--no-first-run",
+                 "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-gpu",
+                 "--window-size=1600,1000", f"http://127.0.0.1:{port}/suite"], stdout=said, stderr=said)
+            try:
+                end = time.monotonic() + 180
+                # The last answer has no name.
+                while "" not in done and browser.poll() is None and time.monotonic() < end:
+                    time.sleep(0.05)
+            finally:
+                browser.kill()
+                browser.wait()
+        if "" not in done:
+            log = (Path(held) / "said.txt").read_text(encoding="utf-8", errors="replace")
+            return {**done, f"the browser stopped after {list(done)[-1:]}": log[-2000:] or "with no word"}
+        return {name: wrong for name, wrong in done.items() if name}
+    finally:
+        server.shutdown()
+        server.server_close()
+        # On Windows the browser's own children hold the profile for a moment after it.
+        for _ in range(50):
+            shutil.rmtree(held, ignore_errors=True)
+            if not os.path.exists(held):
+                break
+            time.sleep(0.1)
+
+
+# A runner without a browser would pass over all of this unseen, so only a machine outside CI may skip it.
+@unittest.skipUnless(BROWSER or os.environ.get("CI"), "needs Chrome")
+class MemoryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with ThreadPoolExecutor(len(PARTS)) as pool:
+            cls.found = dict(zip(PARTS, pool.map(browse, [only for only, _ in PARTS.values()])))
+
+    def hold(self, part):
+        for name, wrong in self.found[part].items():
+            with self.subTest(name):
+                self.assertEqual("", wrong)
+        self.assertGreaterEqual(len(self.found[part]), PARTS[part][1])
+
+    def test_each_control_is_as_it_was_after_a_reload_and_after_the_other_page(self):
+        self.hold("controls")
+
+    def test_each_filter_is_as_it_was_after_a_reload_and_after_the_other_page(self):
+        self.hold("filters")
+
+    def test_the_rules_the_memory_goes_by(self):
+        self.hold("rules")
+
+
+if __name__ == "__main__":
+    unittest.main()
