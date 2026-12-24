@@ -39,7 +39,7 @@ from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LA
                           _sha256, _tree_paths, load_state, now, open_run, project_slug, restored, resumes,
                           save_state, state_lock)
 from harness_sync import actions_minutes, private, weekly_limit
-from heavy_work import machine, overload
+from heavy_work import QUEUE_LIMIT, START_LIMIT, machine, overload
 
 ROOT = Path(__file__).resolve().parents[2]
 PAIRS = range(1, 13)
@@ -73,6 +73,18 @@ EMPTY_FOR = 20
 # gap, so a load that hovers at either side moves nothing back and forth. *A range*, in docs/commands/conduct.md, has
 # what was measured.
 ROOM = {"use": 60, "queue": 20, "start": 0.15}
+# What a value is over at an overload. The processor's use has no such limit.
+OVERLOADED = {"use": None, "queue": QUEUE_LIMIT, "start": START_LIMIT}
+# How the reason of the run's own move begins, by its kind.
+MOVED_FOR = {"the machine is overloaded": "overload", "the machine gives no reading": "unread",
+             "every executor at work": "room"}
+# For how many hours `day.json` keeps the count of executors; how many minutes apart two equal counts are kept; and how
+# far apart two counts may be before nothing is known between them.
+DAY_HOURS, DAY_EVERY, DAY_GAP = 24, 10, 25
+# What an idle executor waits for: the first five of one a night holds, the rest of a free one.
+IDLE_KINDS = ("path", "wake", "unboarded", "empty", "unused",
+              "stopped", "overload", "starting", "owner", "nothing", "ending", "ceiling", "share", "raise", "overlaps",
+              "spent", "unplanned", "asked", "economy", "after", "held")
 # For how many minutes, in most of the readings since the last move, the machine must have room before the run takes a
 # further executor, by its mode, and be overloaded before it gives one up.
 CLIMB, FALL = {"speed": 5, "economy": 10}, 4
@@ -391,14 +403,22 @@ def _asked(low, high):
     return low if low == high else f"{low}-{high}"
 
 
-def pairs_line(directory):
-    free, _ = budget(directory, plan(directory), load(directory, "children.json"))
-    state = load(directory, "state.json")
+def pairs_facts(directory, steps, entries):
+    """The run's number of executors: `limit` now, its `range`, how many are `working`, how many no night holds, below
+    zero for those over the number, and whether it is `kept` at the lower end for want of a reading."""
+    state, held = load(directory, "state.json"), holding(directory, steps, entries)
     low, high = ends(state)
-    unread = state["pairs"] == low < high and "why" in (state.get("machine") or {})
-    return (f"pairs {state['pairs']}{f' of {low}-{high}' if low < high else ''}, free {max(0, free)}"
+    return {"limit": state["pairs"], "range": [low, high], "working": sum(night.live for night in held),
+            "free": shared(directory) - sum(night.held for night in held),
+            "kept": state["pairs"] == low < high and "why" in (state.get("machine") or {})}
+
+
+def pairs_line(directory):
+    facts = pairs_facts(directory, plan(directory), load(directory, "children.json"))
+    free, (low, high) = facts["free"], facts["range"]
+    return (f"pairs {facts['limit']}{f' of {low}-{high}' if low < high else ''}, free {max(0, free)}"
             + (f", {-free} over it until they end" if free < 0 else "")
-            + (", kept at the lower end while the machine gives no reading" if unread else ""))
+            + (", kept at the lower end while the machine gives no reading" if facts["kept"] else ""))
 
 
 def pairs_changes(directory, key="pairs_changed"):
@@ -406,6 +426,46 @@ def pairs_changes(directory, key="pairs_changed"):
     run opened before there could be one has no key."""
     return [f"{record['from']} to {record['to']} at {record['at']} by {record['by']}"
             for record in load(directory, "state.json").get(key, [])]
+
+
+def pairs_moves(state):
+    """Each move of the number by the run and each change of its range by the owner, the oldest first, as `pairs_changes`
+    prints them: its `kind`, one of `MOVED_FOR`'s, or where the owner asked, or `other`, beside the words."""
+    asked = {by: where for where, by in ASKED_IN.items()}
+
+    def kind(by):
+        why = by.removeprefix("the run: ")
+        return asked.get(by) or next((each for start, each in MOVED_FOR.items() if why.startswith(start)), "other")
+    return sorted(({**record, "kind": kind(record["by"])} for key in ("pairs_moved", "pairs_changed")
+                   for record in state.get(key, [])), key=lambda record: moment(record["at"]))
+
+
+def _within_day(at):
+    return (now() - moment(at)).total_seconds() < DAY_HOURS * 3600
+
+
+def keep_day(directory, limit, working):
+    """Add the number of executors and those at work now to `day.json`, one record for equal counts in a row until
+    `DAY_EVERY` minutes have passed."""
+    kept, at = [each for each in load(directory, "day.json", list) if _within_day(each["at"])], stamp()
+    if (not kept or (kept[-1]["limit"], kept[-1]["working"]) != (limit, working)
+            or (moment(at) - moment(kept[-1]["at"])).total_seconds() >= DAY_EVERY * 60):
+        save(directory, "day.json", [*kept, {"at": at, "limit": limit, "working": working}])
+
+
+def pool_facts(directory):
+    """What `status` says of the run's executors and of the machine under them, for the run viewer: `pairs_facts`, the
+    mode, the moves of the last day and the last one of any day, `idle_seats`, the last reading with `machine_marks`, and
+    the day's counts up to now. It writes nothing."""
+    state, steps, entries = load(directory, "state.json"), plan(directory), load(directory, "children.json")
+    facts, moves, read = pairs_facts(directory, steps, entries), pairs_moves(state), state.get("machine")
+    now_at = {"at": stamp(), "limit": facts["limit"], "working": facts["working"]}
+    return {**facts, "mode": mode_of(directory), "at": now_at["at"],
+            "moves": [each for each in moves[:-1] if _within_day(each["at"])] + moves[-1:],
+            "idle": idle_seats(directory, steps, entries, load(directory, "questions.json")),
+            "machine": {**read, "marks": machine_marks(read), "limits": OVERLOADED} if isinstance(read, dict) else None,
+            "day": [each for each in load(directory, "day.json", list) if _within_day(each["at"])] + [now_at],
+            "gap": DAY_GAP}
 
 
 # The range
@@ -655,6 +715,14 @@ def machine_line(read):
     return (f"machine: processor {read['use']} %, {read['queue']} threads waiting for it, a process start "
             f"{read['start']:.2f} s, at {read['at']}" + (", overloaded: nothing more is started" if overload(read)
                                                          else ""))
+
+
+def machine_marks(read):
+    """{value: `ok`, `wait` where it leaves no room for one more executor, `bad` over the limit of an overload}"""
+    if "why" in read:
+        return {}
+    return {key: "bad" if OVERLOADED[key] is not None and read[key] > OVERLOADED[key] else
+            "ok" if read[key] < most else "wait" for key, most in ROOM.items()}
 
 
 # The Actions minutes
@@ -2571,15 +2639,35 @@ def idle_counts(directory, held):
     return idle, min(idle, room), ready, starts
 
 
+def _why(kind, text, repo=None, names=(), count=None):
+    """One of `IDLE_KINDS` as `status` words it, with what the viewer words it by."""
+    return {"kind": kind, "repo": repo, "names": list(names), "count": count, "text": text}
+
+
 def idle_line(directory, steps, entries, questions):
-    """Why each executor no night runs is idle: held by a night beyond what it runs, or free in the pool, and why no
-    night takes it."""
+    """What `idle_seats` found, on one line."""
+    seats_idle = idle_seats(directory, steps, entries, questions)
+    if not seats_idle:
+        return "idle: none"
+    parts = [f"{each['seats']} {'held by' if each['night'] else 'free:'} {'; '.join(why['text'] for why in each['why'])}"
+             for each in seats_idle]
+    return one_line(f"idle {sum(each['seats'] for each in seats_idle)}: {'; '.join(parts)}")
+
+
+def idle_seats(directory, steps, entries, questions):
+    """Why each executor no night runs is idle, in parts: how many `seats`, the `night` that holds them beyond what it
+    runs, None for those free in the pool, for how many minutes each has `stood`, and `why`, by `_why`."""
     held = holding(directory, steps, entries)
     idle, _, ready, starts = idle_counts(directory, held)
     if not idle:
-        return "idle: none"
+        return []
     weight = heft(directory, {night.repo: starts[night.sid].issues for night in held if night.path})
     parts, left, unused = [], idle, seats(directory, held)
+
+    def part(count, night, since, kind, text, able=None):
+        text = f"{night.sid} {night.repo} {text}{stood(since)}"
+        parts.append({"seats": count, "night": night.sid, "stood": _unused_for(since),
+                      "why": [_why(kind, text, night.repo, count=able)]})
 
     def stood(since):
         aged = _unused_for(since)
@@ -2593,17 +2681,19 @@ def idle_line(directory, steps, entries, questions):
         since = unused.get(night.sid, [])
         if spare > 0:
             kept -= spare
-            parts.append(f"{spare} held by {night.sid} {night.repo} on the critical path, for the rows its merges free"
-                         f"{stood(since[kept:])}")
+            part(spare, night, since[kept:], "path", "on the critical path, for the rows its merges free")
         if kept > 0:
-            why = (f"for {able} ready there, launched at its next wake, an executor's exit or its watch's"
-                   f"{_held_back(night)}" if able else "which has not reached its board and keeps what it was "
-                   "launched with" if not night.boarded else "which runs none and keeps one until its next wake ends it"
-                   if not night.live else "until the next pool move gives it back")
-            parts.append(f"{kept} held by {night.sid} {night.repo} {why}{stood(since[:kept])}")
+            why = (("wake", f"for {able} ready there, launched at its next wake, an executor's exit or its watch's"
+                    f"{_held_back(night)}") if able else
+                   ("unboarded", "which has not reached its board and keeps what it was launched with")
+                   if not night.boarded else
+                   ("empty", "which runs none and keeps one until its next wake ends it") if not night.live else
+                   ("unused", "until the next pool move gives it back"))
+            part(kept, night, since[:kept], *why, able)
     if left:
-        parts.append(f"{left} free: {_free_why(directory, steps, entries, questions, held, ready, starts, True)}")
-    return one_line(f"idle {idle}: {'; '.join(parts)}")
+        parts.append({"seats": left, "night": None, "stood": [],
+                      "why": _free_reasons(directory, steps, entries, questions, held, ready, starts, True)})
+    return parts
 
 
 # A count in a free reason; a step's or an issue's number is part of the reason.
@@ -2663,19 +2753,25 @@ def _held_back(night):
                                                   for gid, why in sorted(held.items()))
 
 
-def _free_why(directory, steps, entries, questions, held, ready, starts, overlapped=False):
-    """Why no night takes a free executor; with `overlapped`, the ready work of a running night that cannot start beside
-    what it runs too, which every landing changes and no move of the session's mends, so it is no news to it."""
+def _free_why(*found):
+    return "; ".join(why["text"] for why in _free_reasons(*found))
+
+
+def _free_reasons(directory, steps, entries, questions, held, ready, starts, overlapped=False):
+    """Why no night takes a free executor, each by `_why`; with `overlapped`, the ready work of a running night that
+    cannot start beside what it runs too, which every landing changes and no move of the session's mends, so it is no
+    news to it."""
     if stopped(directory):
-        return "the run is stopped"
+        return [_why("stopped", "the run is stopped")]
     over = overload(load(directory, "state.json").get("machine"))
     if over:
-        return over
-    starting = candidates(directory, steps, entries, questions)
+        return [_why("overload", over)]
+    starting = [step["id"] for step in candidates(directory, steps, entries, questions)]
     if starting:
-        return f"{', '.join(step['id'] for step in starting)} may start at the next wake"
+        return [_why("starting", f"{', '.join(starting)} may start at the next wake", names=starting)]
     if not ready:
-        return held_heaviest(directory) or "nothing in scope is ready"
+        return ([_why("owner", f"{key} ({count} waiting) is held on OWNER", names=[key], count=count)
+                 for key, count in held_heaviest(directory)] or [_why("nothing", "nothing in scope is ready")])
     running, waiting, by_id, why = {night.repo: night for night in held}, set(_open(questions)), \
         {step["id"]: step for step in steps}, []
     spent = barren(directory, steps, entries, questions)
@@ -2684,47 +2780,51 @@ def _free_why(directory, steps, entries, questions, held, ready, starts, overlap
         pending = [s for s in steps if (s["kind"], s["status"], s["repo"]) == ("run", "pending", name)]
         asked = _by_number(waiting & set(pending[0]["blocked_by"])) if pending else []
         if night and night.ending:
-            why.append(f"{night.sid} {name} is ending, and what is ready there waits for the next night")
+            why.append(_why("ending", f"{night.sid} {name} is ending, and what is ready there waits for the next night",
+                            name))
         elif night and night.held >= SHARE:
-            why.append(f"{night.sid} {name} holds {SHARE}, /dispatch's ceiling")
+            why.append(_why("ceiling", f"{night.sid} {name} holds {SHARE}, /dispatch's ceiling", name, count=SHARE))
         elif night and not night.path:
-            why.append(f"{night.sid} {name} is counted at the share it was launched with")
+            why.append(_why("share", f"{night.sid} {name} is counted at the share it was launched with", name))
         elif night and night.held < min(SHARE, night.live + starts[night.sid].count):
-            why.append(f"{night.sid} {name} is raised at the next pool move")
+            why.append(_why("raise", f"{night.sid} {name} is raised at the next pool move", name))
         elif night:
             stuck = len(ready[name] - starts[night.sid].issues)
             if overlapped and stuck:
-                why.append(f"{night.sid} {name} can start {stuck} of its ready issues only once what it runs lands or "
-                           f"it has placed them{_held_back(night)}")
+                why.append(_why("overlaps", f"{night.sid} {name} can start {stuck} of its ready issues only once what "
+                                f"it runs lands or it has placed them{_held_back(night)}", name, count=stuck))
         elif name in spent and not asked and (not pending or barred(pending[0], spent, entries, questions)):
-            why.append(f"{name} has {len(ready[name])} ready, and {spent_line(spent[name])}")
+            why.append(_why("spent", f"{name} has {len(ready[name])} ready, and {spent_line(spent[name])}", name,
+                            count=len(ready[name])))
         elif not pending:
-            why.append(f"{name} has {len(ready[name])} ready and no step planned")
+            why.append(_why("unplanned", f"{name} has {len(ready[name])} ready and no step planned", name,
+                            count=len(ready[name])))
         elif asked:
-            why.append(f"{pending[0]['id']} {name} waits on the owner for {', '.join(asked)}")
+            why.append(_why("asked", f"{pending[0]['id']} {name} waits on the owner for {', '.join(asked)}", name, asked))
         else:
             after = [sid for sid in pending[0]["after"] if by_id[sid]["status"] != "done"]
             trivial = not after and mode_of(directory) == "economy" and light(directory, pending[0], steps)
-            why.append(f"{pending[0]['id']} {name} holds one low group, which in economy waits until no other night "
-                       "runs" if trivial else f"{pending[0]['id']} {name} waits on {', '.join(after) or 'its trigger'}")
-    return "; ".join(why) or "what is ready is held by the nights running"
+            why.append(_why("economy", f"{pending[0]['id']} {name} holds one low group, which in economy waits until no "
+                            "other night runs", name) if trivial else
+                       _why("after", f"{pending[0]['id']} {name} waits on {', '.join(after) or 'its trigger'}", name,
+                            after))
+    return why or [_why("held", "what is ready is held by the nights running")]
 
 
 def held_heaviest(directory, count=3):
-    """`<repo>#<n> (<k> waiting) is held on OWNER` for each of the `count` heaviest rows of the scope's lists marked
-    for the owner that other rows wait on, or None: with nothing ready, what idles the pool is the row the owner holds
-    that the most work is behind, and `nothing in scope is ready` would hide it."""
+    """(`<repo>#<n>`, how many rows wait on it) for each of the `count` heaviest rows of the scope's lists marked for the
+    owner that other rows wait on: with nothing ready, what idles the pool is the row the owner holds that the most work
+    is behind, and `nothing in scope is ready` would hide it."""
     weights, slugs, lists = weighed(directory)
     if weights is None:
-        return None
+        return []
     held = []
     for name, slug in slugs.items():
         for row in lists[slug].remaining if slug in lists else ():
             weight = weights.of(slug, [row.number]) if row.number and OWNER.search(row.cells[DEPENDS]) else None
             if weight and weight.cross + weight.same:
                 held.append((weight.rank, _rank(name), row.number, f"{name}#{row.number}", weight))
-    return "; ".join(f"{key} ({weight.cross + weight.same} waiting) is held on OWNER"
-                     for *_, key, weight in sorted(held, key=lambda each: each[:3])[:count]) or None
+    return [(key, weight.cross + weight.same) for *_, key, weight in sorted(held, key=lambda each: each[:3])[:count]]
 
 
 def count_idle(directory, steps, entries):
@@ -2736,6 +2836,7 @@ def count_idle(directory, steps, entries):
     idle, usable, *_ = idle_counts(directory, held)
     # An overloaded machine has no room for them, whatever is ready.
     usable = 0 if overload(state.get("machine")) else usable
+    keep_day(directory, state["pairs"], sum(night.live for night in held))
     at = stamp()
     hours, ready_hours, used_hours = idle_hours(state.get("idle"), at)
     save(directory, "state.json", {**state, "idle": {
