@@ -38,6 +38,8 @@ PAYLOAD_TREE_READERS = (
             "test_sweep_slices.TheCheckout",
             "test_sweep_slices.TheCheckoutReadsEachFileOnce")),
     (".claude/scripts/test_*.py", ("test_suite_select.TheTablesNameWhatTheSuitesHold",)),
+    ("**/test_*.py", ("test_ci_suites",)),
+    (".github/workflows/*", ("test_ci_suites",)),
     ("**/.gitignore", ("test_root_ignore_covers_nested",)),
     ("**/*.py", ("test_python_hygiene", "test_ship_sync.TheSyncRow")),
     (".claude/commands/*.md", (

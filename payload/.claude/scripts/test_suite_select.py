@@ -159,7 +159,7 @@ class WhatAChangeSelects(unittest.TestCase):
         # The table check among them, since a listing added to a suite is what it exists to catch.
         chosen, why = self.select([".claude/scripts/test_other.py"])
         self.assertIsNone(why)
-        self.assertEqual({"test_other", "test_python_hygiene", "test_ship_sync.TheSyncRow",
+        self.assertEqual({"test_other", "test_ci_suites", "test_python_hygiene", "test_ship_sync.TheSyncRow",
                           "test_pr_helpers.NoHelperNeedsBash4", "test_suite_select.TheTablesNameWhatTheSuitesHold"}
                          | ANYWHERE, chosen)
 
