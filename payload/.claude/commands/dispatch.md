@@ -259,9 +259,11 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    some part. Then run `py -3.12 .claude/scripts/dispatch_board.py tasks split
    --tasks <list> --run <run> <n>`, and `wake` again, which launches the parts.
    Mend a refusal of the file once; on any other, or with no such parts, launch
-   the group whole. A `split cut short: #<n>` line holds that issue until its
-   split is run again as it is. (why: docs/commands/dispatch.md, *A long
-   issue split*)
+   the group whole. A `split cut short: #<n>` line holds that issue, under
+   `end: drained` too: run its `tasks split` again, the file as it is, and
+   `wake` again before acting on the last line. One refused again is not
+   retried before the next exit: name it in the report and act on the last
+   line. (why: docs/commands/dispatch.md, *A long issue split*)
 
    **A free slot is watched**: once a `launch:` line, `launch: none`
    included, is acted on, where it named fewer groups than `free slots`, or
