@@ -131,7 +131,7 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
    | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |
    | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
    | `news: <issues> waits on the owner` | `news`, as step 5 reads it |
-   | `red <repo>#<n>: …` | Only its repair starts there: with no night there, plan one first; tell Telegram. `green again`: `unasked` alone |
+   | `red <repo>#<n>: …` | Only its repair starts: with no night there, plan one first; tell Telegram once. `green again`: `unasked` alone |
    | `Q<k> answered yes by automerge: …`, `Q<k>, asked: …` | A merge GitHub had not answered for, tried again: the first asks nothing, and where the question was sent, tell Telegram it is closed; the second stays the owner's (why: docs/commands/conduct.md, *Approvals*) |
    | `held <repo>#<n>: <why>` | A night held the rest at its part limit: `question add` it at once, or, where the issue's last comment says the rest waits on nothing, add it and `question answer` it yourself, named in step 6's summary |
    | `approved <repo>#<n>: stands, <why>` | Where it waits only on other work, the night's own next step, GitHub or time: nothing. Else mend it or tell Telegram |
