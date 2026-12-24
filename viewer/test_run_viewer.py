@@ -1513,7 +1513,7 @@ class ServerTests(Case):
         self.assertEqual("127.0.0.1", self.server.server_address[0])
 
     def test_a_page_served_under_another_name_is_refused(self):
-        for path in ("/", "/api/runs", "/api/graph"):
+        for path in ("/", "/api/runs", "/api/graph", "/api/search?q=a"):
             self.assertEqual(403, self.get(path, host=f"evil.example:{self.port}")[0].status)
 
     def test_the_page_runs_its_own_script_and_no_other(self):
@@ -1530,6 +1530,9 @@ class ServerTests(Case):
         self.assertEqual((200, "shop"), (answer.status, json.loads(text)["nights"][0]["repo"]))
         answer, text = self.get("/api/graph")
         self.assertEqual((200, ["shop"]), (answer.status, [repo["name"] for repo in json.loads(text)["repos"]]))
+        for query in ("", "?q=%22%27&since=x&kind=say+pr&repo=none"):
+            answer, text = self.get(f"/api/search{query}")
+            self.assertEqual((200, [], None), (answer.status, *(json.loads(text)[name] for name in ("groups", "state"))))
         answer, text = self.get(f"/api/log?repo=shop&run={RUN}&group=A1")
         self.assertEqual((404, ["error"]), (answer.status, list(json.loads(text))))
 
@@ -1633,7 +1636,7 @@ const document = { createElement: tag => new Node(tag), createElementNS: (_, tag
   body: { style }, hasFocus: () => true };
 const location = { hash: "", pathname: "/" }, history = { replaceState: () => {}, pushState: () => {} }, addEventListener = () => {};
 const matchMedia = () => ({ addEventListener }), clearTimeout = () => {}, requestAnimationFrame = () => {};
-document.getElementById("graph").hidden = true;
+document.getElementById("graph").hidden = document.getElementById("lookup").hidden = true;
 // The list is as wide as it was last set, within the bounds its window gives it.
 Object.defineProperty(document.getElementById("list"), "offsetWidth",
   { get: () => Math.min(Math.max(parseFloat(style["--side"] ?? 560), 240), 680) });
