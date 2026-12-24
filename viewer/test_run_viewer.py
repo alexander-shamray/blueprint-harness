@@ -1973,7 +1973,7 @@ class LayoutTests(ScriptCase):
         shown = self.drive(HEADS_DRIVER, {"conducts": [{**self.conduct("x", False), "steps": steps, "counts": {"done": 8}}, self.conduct("y", False)],
                                           "nights": nights})
         self.assertEqual((["Общий запуск выполнено 8 · не вышло 1", "Общий запуск все шаги сделаны",
-                           "shed выполнено 5 · передано вам 2, остановлено 1", "shop выполнено 1 · всё сделано", "barn "], None, []),
+                           "shed выполнено 5 · передано вам 2, остановлено 1, закрыто 1", "shop выполнено 1 · всё сделано", "barn "], None, []),
                          (shown["past"], shown["steps"], shown["heads"]))
 
     def test_what_is_left_is_told_by_parts_and_each_opens_its_tasks(self):

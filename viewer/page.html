@@ -369,7 +369,7 @@ function nightPart(n, about) {
   const box = el("section", n.open ? "repo" : ""), h = el("h2", "", `${n.repo} `);
   // A sync a later one replaced waits on nobody, and goes with what is finished.
   const over = n.groups.filter(g => [...FINISHED, "superseded"].includes(g.status)), finished = n.open ? over : [];
-  const rest = n.groups.filter(g => !over.includes(g) && g.status !== "closed").map(g => groupState(g)[2]);
+  const rest = n.groups.filter(g => !over.includes(g)).map(g => groupState(g)[2]);
   h.append(el("small", "", n.open ? `${day(n.started)} · открыт` : ending(n.started, n.counts, rest, n.groups.length ? "всё сделано" : "")));
   box.append(h);
   if (n.open && n.counts) box.append(...figures(n.counts), ...shares(n.counts, `night/${n.repo}/${n.run}`, about));
