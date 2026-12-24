@@ -1,5 +1,5 @@
 ---
-description: Land this repository's Dependabot pull requests - merge each green one, ask Dependabot to rebase a stale one, rerun a red one once, repair one that stays red, and report the rest; a script does it, this command only starts it and reads its report
+description: Land this repository's Dependabot pull requests - merge each green one, ask Dependabot to rebase a stale one, rerun a red one once, repair one that stays red, prepare a held one for the owner, and report the rest; a script does it, this command only starts it and reads its report
 argument-hint: "[--pairs <1-4>] [--cutoff <hh:mm>] [--dry-run]"
 allowed-tools: Read, Grep, Glob, Bash(py -3.12 .claude/scripts/deps_run.py night:*)
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(branch-reviewer), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer), Agent(check-auditor), Bash(claude:*)

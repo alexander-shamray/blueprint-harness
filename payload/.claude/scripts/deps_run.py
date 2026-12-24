@@ -23,7 +23,7 @@ from dispatch_board import Refusal
 GREEN_STATES = {"success", "skipped", "neutral"}
 FAILED_STATES = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale", "error"}
 
-ACTIONS = {"green": "merge", "red-first": "rerun", "red": "repair", "pending": "wait"}
+ACTIONS = {"green": "merge", "red-first": "rerun", "red": "repair", "pending": "wait", "held": "prepare"}
 PREFIX = re.compile(r"^\w+(?:\([^)]*\))?!?:\s*")
 DIRECTORY = re.compile(r"\s+in\s+/\S*")
 GROUP_TITLE = re.compile(r"bump the \S+ group\b")
@@ -70,7 +70,7 @@ def classify_pr(pr: dict, main_checks: dict[str, str], rerun_heads: set[str], as
 
 
 def action_for(state: str, pr: dict, asked_heads: set[str]) -> str:
-    """What the night does about a state: `merge`, `rebase`, `rerun`, `repair`, `report` or `wait`."""
+    """What the night does about a state: `merge`, `rebase`, `rerun`, `repair`, `prepare`, `report` or `wait`."""
     if state == "stale":
         return "wait" if pr["headRefOid"] in asked_heads else "rebase"
     return ACTIONS.get(state, "report")
@@ -86,8 +86,8 @@ def cause_of(title: str, branch: str = "") -> str:
     return f"{cause[:group.end()]} set {digest}{cause[group.end():]}" if group and digest else cause
 
 
-# A target's hold: dependencies a person lands, read from `.harness/config.json` (docs/commands/deps.md, *A held
-# dependency is a person's*).
+# A target's hold: dependencies a person lands and the night prepares, read from `.harness/config.json`
+# (docs/commands/deps.md, *A held dependency is a person's*).
 CONFIG = Path(".harness") / "config.json"
 HOLD_KEY = "deps_hold"
 
@@ -487,6 +487,10 @@ class NoRepair:
         for pr in reds:
             run_pass.record(pr, "red", "report", NOT_YET)
 
+    def prepare(self, run_pass, rows):
+        for pr in rows:
+            run_pass.record(pr, "held", "report", run_pass.why(pr, "held"))
+
     def reap(self):
         return False
 
@@ -637,7 +641,7 @@ class _Pass:
                 and "success" in checks and all(word in GREEN_STATES for word in checks))
 
     def rest(self, prs, repair):
-        reds = []
+        reds, held = [], []
         for pr in prs:
             state = self.state_of(pr)
             action = action_for(state, pr, set(self.deps["asked"]))
@@ -646,6 +650,8 @@ class _Pass:
                 self.record(pr, state, "report" if action == "merge" and self.red_lines else action, "dry run")
             elif action == "repair":
                 reds.append(pr)
+            elif action == "prepare":
+                held.append(pr)
             elif action == "rebase":
                 if self.may_write(pr, state):
                     self.write(pr, state, action, self.tools.rebase, "asked Dependabot to rebase",
@@ -661,6 +667,8 @@ class _Pass:
                 self.record(pr, state, action, self.why(pr, state))
         if reds:
             repair(self, reds)
+        if held:
+            repair.prepare(self, held)
 
     def bare(self, pr):
         """Whether a clean head has shown no check for too many passes: one whose branch starts none would
@@ -794,6 +802,17 @@ HOW = ("Reproduce the bump, or all of them together where several are named, on 
        "failed checks name, and land it; never push to the Dependabot branch.")
 TASK = "Repair the red Dependabot bump: {cause}"
 GROUP_LETTER = "D"
+# A held dependency's bumps, prepared together. The entry comes first, since one open issue an entry is one question.
+HELD_TITLE = "Dependabot held: {entry}: {cause}"
+HELD_TASK = "Prepare the held Dependabot bumps of {entry} in one pull request"
+HELD_HOW = ("Make every bump named on the issue on one branch of its own, with whatever edit its checks need, open one "
+            "pull request, get its checks green, and hand it back unmerged with the one question the owner must "
+            "answer; never push to a Dependabot branch.")
+HELD_WHY = ("This repository's `deps_hold` names this dependency, so its landing is the owner's decision. It rests on "
+            "a reading no check makes, of the licence or of the version, which is a resource only the owner has, so no "
+            "option of a run lifts it. Nothing waits on the owner before the pull request is open and green. Merge it "
+            "only once an entry under `## Owner decisions` here says yes. Say in the question what the new version "
+            "changes that a check cannot judge.")
 REPAIRED = "repaired: "
 LIMIT = "usage limit: resumes next night"
 UNCONFIRMED = "a repair's merge could not be confirmed in main"
@@ -879,10 +898,34 @@ def issue_text(cause: str, prs: list[dict]) -> str:
                       "Found by the `/deps` night, which read each pull request's check rollup.", "", ROUTE, ""])
 
 
-def file_cause(cause: str, prs: list[dict], tools) -> int:
-    """File the cause's issue and return its number. The helper places no row under the marker: the night does,
+def held_text(entry: str, prs: list[dict]) -> str:
+    """The same for a hold entry's bumps. A title too long for every cause names the ones it holds; the body has all."""
+    names = list(causes(prs))
+    while len(names) > 1 and len(HELD_TITLE.format(entry=entry, cause=JOIN.join(names))) > TITLE_LIMIT:
+        names.pop()
+    rows = [f"- #{pr['number']} at {pr['headRefOid']}: {_plain(pr['title'])}" for pr in prs]
+    return "\n".join([HELD_TITLE.format(entry=entry, cause=JOIN.join(names)), "", f"Severity: {SEVERITY}.", "",
+                      "Open Dependabot pull requests that belong together:", "", *rows, "", HELD_HOW, "", HELD_WHY, "",
+                      "Found by the `/deps` night, which reads each pull request's title.", "", ROUTE, ""])
+
+
+def held_issue(entry: str, prs: list[dict], issues: list[dict], owned) -> tuple[str, int | None]:
+    """`open` with the entry's newest open issue, `closed` with the newest that named one of these bumps, or `new`:
+    a closed issue answers for the versions it named and no later one. Only the owner's issues count."""
+    prefix = HELD_TITLE.format(entry=entry, cause="")
+    found = [i for i in issues if isinstance(i, dict) and board._number(i.get("number")) and i["number"] in owned
+             and str(i.get("title")).startswith(prefix)]
+    still = [i["number"] for i in found if i.get("state") != "CLOSED"]
+    if still:
+        return "open", max(still)
+    named = [i["number"] for i in found if set(causes(prs)) & set(i["title"][len(prefix):].split(JOIN))]
+    return ("closed", max(named)) if named else ("new", None)
+
+
+def file_cause(text: str, tools) -> int:
+    """File an issue's text and return its number. The helper places no row under the marker: the night does,
     or the `/dispatch` run it gives the issue to."""
-    code, out, err = tools.call("gh-issue-hand.sh", "bug", SEVERITY, "code", stdin=issue_text(cause, prs),
+    code, out, err = tools.call("gh-issue-hand.sh", "bug", SEVERITY, "code", stdin=text,
                                 env={board.DISPATCHED: "1"})
     if code:
         raise Refusal(f"gh-issue-hand.sh exited {code}: {_last_line(err or out)}")
@@ -892,13 +935,15 @@ def file_cause(cause: str, prs: list[dict], tools) -> int:
     return int(url.group(1))
 
 
-def _task(cause):
+def _task(cause, entry=None):
+    if entry:
+        return HELD_TASK.format(entry=entry)
     return TASK.format(cause=_plain(cause.replace(JOIN, " and "), TITLE_LIMIT))
 
 
-def place_cells(cause: str) -> dict:
+def place_cells(cause: str, entry=None) -> dict:
     """The row `tasks place` reads from `place-<n>.json`: ready, Opus, and waiting on nobody."""
-    return {"task": _task(cause), "labels": f"bug, {SEVERITY}, code", "depends": "none",
+    return {"task": _task(cause, entry), "labels": f"bug, {SEVERITY}, code", "depends": "none",
             "model": "Opus", "conflicts": "none"}
 
 
@@ -1056,9 +1101,9 @@ class Repairs:
         return next((record for name, record in self.records.items() if cause in name.split(JOIN)), None)
 
     @staticmethod
-    def _tell(run_pass, prs, action, outcome):
+    def _tell(run_pass, prs, action, outcome, state="red"):
         for pr in prs:
-            run_pass.record(pr, "red", action, outcome)
+            run_pass.record(pr, state, action, outcome)
 
     def _known(self, run_pass, record, prs):
         state, issue = record.get("state"), record.get("issue")
@@ -1085,6 +1130,70 @@ class Repairs:
                                f"{REPAIRED}asked Dependabot to rebase onto the fix of #{issue}", self.notes["asked"])
                 if len(self.notes["asked"]) > before:
                     record["rebased"].append(pr["number"])
+
+    def prepare(self, run_pass, rows):
+        """Held pull requests, an entry of the hold at a time: one issue, one executor and one question each."""
+        groups = {}
+        for pr in rows:
+            groups.setdefault(_plain(held_by(pr["title"], run_pass.hold)), []).append(pr)
+        for entry, prs in groups.items():
+            self._prepare(run_pass, entry, prs)
+
+    def _prepare(self, run_pass, entry, prs):
+        """One entry's pull requests: told who has them, or their preparation started where nothing holds it yet."""
+        def tell(action, why):
+            self._tell(run_pass, prs, action, f"held by {HOLD_KEY}: {why}", "held")
+        name = f"held {entry}"
+        record, row = self.records.get(name), None
+        if record and record.get("state") != "given":
+            return tell(*self._preparing(record))
+        if self.closed:
+            return tell("report", f"not prepared: {self.closed}")
+        try:
+            issues = self.tools.issues()
+            word, number = held_issue(entry, prs, issues, self.tools.owned())
+        except Unread as error:
+            return tell("report", f"not prepared: the issues could not be read: {error}")
+        if word == "closed":
+            return tell("report", f"#{number} is closed and this pull request still open: a person lands or closes it")
+        if record:
+            # Given earlier this night, and GitHub's list can lag the filing.
+            return tell(LEAVE, GIVEN.format(run=record["to"], issue=record["issue"]))
+        opened = self._opened()
+        if self.closed:
+            return tell("report", f"not prepared: {self.closed}")
+        if number:
+            standing, detail = self._standing(number, issues, Ledger(self.root))
+            if standing in ("tried", "owner"):
+                return tell(LEAVE, f"#{number} holds its preparation and its question to the owner")
+            if standing in ("working", "unread") or standing == "listed" and not opened:
+                return tell(*detail)
+            row = detail if standing == "untaken" else None
+        if run_pass.red_lines and not opened:
+            return tell(LEAVE, f"prepared once main is green: {'; '.join(run_pass.red_lines)}")
+        # From here on only the ones wholly Dependabot's: `_may_launch` has told the rest.
+        prs = self._may_launch(run_pass, {entry: prs}, opened, "held").get(entry)
+        if not prs:
+            return None
+        if not number:
+            try:
+                number = file_cause(held_text(entry, prs), self.tools)
+            except Refusal as error:
+                return tell("report", f"not prepared: {error}")
+        record = {"issue": number, "run": self.run, "prs": sorted(pr["number"] for pr in prs), "state": "filed",
+                  "why": "", "notes": [], "held": entry}
+        return tell(*self._begin(name, record, opened, row))
+
+    @staticmethod
+    def _preparing(record):
+        state, issue, why = record.get("state"), record.get("issue"), record.get("why") or ""
+        if state in ACTIVE:
+            return "wait", f"being prepared: #{issue}"
+        if state == "asked":
+            return LEAVE, f"prepared, and #{issue} asks the owner"
+        if state == "repaired":
+            return LEAVE, f"landed by #{issue}"
+        return {"limit": "wait", runs.YIELDED: LEAVE}.get(state, "report"), f"#{issue}: {why}"
 
     def _filed(self, run_pass, word, number, found, issues, ledger):
         """Causes an issue already names: fixed, so each pull request is asked once to rebase; another's to repair;
@@ -1187,7 +1296,7 @@ class Repairs:
         self.records[name] = record
         self.saved()
 
-    def _may_launch(self, run_pass, found, opened=None):
+    def _may_launch(self, run_pass, found, opened=None, state="red"):
         """The causes, each with its pull requests wholly Dependabot's, that may be filed or launched now; empty, with
         why told, when none may. A run open takes a cause whatever this night's own slots hold."""
         prs = [pr for rows in found.values() for pr in rows]
@@ -1199,10 +1308,10 @@ class Repairs:
         elif not opened and len(self.children) >= self.pairs:
             told = "wait", "waiting for a free executor"
         if told:
-            self._tell(run_pass, prs, *told)
+            self._tell(run_pass, prs, *told, state)
             return {}
         # Asked last, as it is the slow read; one it refuses has its own event, and is no part of the cause.
-        owned = {cause: [pr for pr in rows if run_pass.may_write(pr, "red")] for cause, rows in found.items()}
+        owned = {cause: [pr for pr in rows if run_pass.may_write(pr, state)] for cause, rows in found.items()}
         return {cause: rows for cause, rows in owned.items() if rows}
 
     def _new(self, run_pass, found):
@@ -1220,7 +1329,7 @@ class Repairs:
         """File the cause's issue and launch its executor, or leave it to the open run; what its pull requests are
         told."""
         try:
-            issue = file_cause(cause, prs, self.tools)
+            issue = file_cause(issue_text(cause, prs), self.tools)
         except Refusal as error:
             return "report", f"not repaired: {error}"
         record = {"issue": issue, "run": self.run, "prs": [pr["number"] for pr in prs], "state": "filed", "why": "",
@@ -1241,8 +1350,8 @@ class Repairs:
         if why:
             record.update(state="failed", why=f"not started: {why}")
             self.saved()
-            return "report", f"repair not started (#{issue}): {why}"
-        return "wait", f"repair started: #{issue}"
+            return "report", f"{'preparation' if record.get('held') else 'repair'} not started (#{issue}): {why}"
+        return "wait", f"{'preparation' if record.get('held') else 'repair'} started: #{issue}"
 
     def _taken(self):
         try:
@@ -1254,12 +1363,12 @@ class Repairs:
     def _launch(self, cause, record, row=None):
         """Place, fork, move and launch, then start `run`; the line that refused, or None once an executor runs. A
         `row` a `/dispatch` run placed and left is moved as it stands."""
-        directory, issue = runs.run_dir(self.root, self.run), record["issue"]
+        directory, issue, entry = runs.run_dir(self.root, self.run), record["issue"], record.get("held")
         try:
             wave, gid = (None, row.group) if row else fresh_group(board._read(self.tasks), self._taken())
             if not row:
-                board._write(directory / f"place-{issue}.json", json.dumps(place_cells(cause)) + "\n")
-            board._write(directory / f"{gid}.task.txt", f"{_task(cause)}. {HOW}\n")
+                board._write(directory / f"place-{issue}.json", json.dumps(place_cells(cause, entry)) + "\n")
+            board._write(directory / f"{gid}.task.txt", f"{_task(cause, entry)}. {HELD_HOW if entry else HOW}\n")
         except (OSError, Refusal) as error:
             return str(error)
         branch, worktree = repair_branch(cause, issue), f".claude/worktrees/deps-{issue}"
@@ -1336,6 +1445,8 @@ class Repairs:
         decision, reason = words[1], board.one_line(first.partition(" - ")[2] or first)
         if decision == "merged-claimed":
             return self.verify(cause, record)
+        if decision == "handed-back" and record.get("held"):
+            return self.asked(record, reason)
         if decision in runs.HANDED:
             return self.fail(cause, record, reason)
         if decision == runs.YIELDED:
@@ -1409,22 +1520,35 @@ class Repairs:
                                               f"/dispatch run goes on with it: {reason}")
         return "waiting"
 
+    def asked(self, record, reason) -> str:
+        """End a held entry's preparation: its row goes back marked as the owner's, which is what asks them, and its
+        issue, still open, says what the executor left."""
+        sent = not self._note(record, "tasks back", *self._tasks("back", record))
+        record.update(state="asked", why=reason)
+        if sent and record.get("issue"):
+            self._comment(record, f"The `/deps` night's preparation of these bumps ended, and the rest is the "
+                                  f"owner's: {reason}\n")
+        return "failed"
+
+    def _comment(self, record, text):
+        path = runs.run_dir(self.root, record["run"]) / f"deps-{record['issue']}-failure.txt"
+        try:
+            board._write(path, text)
+        except Refusal as error:
+            record.setdefault("notes", []).append(f"the comment was not written: {error}")
+            return
+        self._note(record, "issue_decisions.py comment",
+                   *self.tools.call("issue_decisions.py", "comment", str(record["issue"]), "--comment-file",
+                                    str(path), "--run", record["run"]))
+
     def fail(self, cause, record, reason) -> str:
         """Send the group back and say why on its issue, which stays open and so holds the cause from a retry."""
         sent = not self._note(record, "tasks back", *self._tasks("back", record))
         record.update(state="failed", why=reason)
         # Only with the row sent back: a `back` refused tonight is tried by every later night, and would comment again.
         if sent and record.get("issue"):
-            path = runs.run_dir(self.root, record["run"]) / f"deps-{record['issue']}-failure.txt"
-            try:
-                board._write(path, f"The `/deps` night's repair of this cause ended without a merge: {reason}\n\n"
-                                   "A later night does not try the cause again while this issue is open.\n")
-            except Refusal as error:
-                record.setdefault("notes", []).append(f"the failure comment was not written: {error}")
-                return "failed"
-            self._note(record, "issue_decisions.py comment",
-                       *self.tools.call("issue_decisions.py", "comment", str(record["issue"]), "--comment-file",
-                                        str(path), "--run", record["run"]))
+            self._comment(record, f"The `/deps` night's repair of this cause ended without a merge: {reason}\n\n"
+                                  "A later night does not try the cause again while this issue is open.\n")
         return "failed"
 
     def _adopt(self, run, gid, saved, groups):
@@ -1596,6 +1720,8 @@ def _repair_line(record):
         return "Still waiting", why or f"the repair of #{issue} had not ended"
     if state in ("unconfirmed", "stuck"):
         return "Needs a human", why
+    if state == "asked":
+        return "Needs a human", f"prepared, and #{issue} asks the owner: {why}"
     return "Needs a human", f"repair failed (#{issue}): {why}"
 
 
