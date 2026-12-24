@@ -35,7 +35,7 @@ count=$(printf '%s\n' "$runs" | jq length | tr -d '\r')
 
 # An unfinished run has no conclusion. It may hold the failed job, and the night gives a head one rerun, so that rerun
 # waits until every run can be in it.
-if grep -qE '^[0-9]+ $' <<< "$rows"; then
+if [[ "$rows"$'\n' == *' '$'\n'* ]]; then
   echo "nothing rerun yet: a run of $oid is unfinished" >&2
   exit 5
 fi
