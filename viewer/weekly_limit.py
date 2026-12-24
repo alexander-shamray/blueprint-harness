@@ -1,0 +1,166 @@
+"""How much of the subscription's limits is left, as the owner's status line last wrote it down.
+
+The run viewer's header and `conduct_board.py status` both show what `limits` returns. It opens that one file, the
+settings and a history of its own, never a credentials file, and calls no service.
+"""
+
+import contextlib
+import json
+import math
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+from dispatch_board import Refusal, _write
+
+# The key of .harness/conduct.json that names the reading's file, and the file without it.
+KEY, FILE = "usage_file", "~/.claude/usage-latest.json"
+HISTORY = Path("artifacts") / "viewer" / "usage-history.json"
+MINUTE, HOUR, DAY = 60, 3600, 86400
+# The status line runs only in an interactive session, so a reading older than this says its age.
+STALE = 15 * MINUTE
+# The history takes a reading an hour and keeps two weeks; the pace is the last day's, once that day holds six hours.
+EVERY, KEPT, PACE, ENOUGH = HOUR, 14 * DAY, DAY, 6 * HOUR
+LOW = 10
+WINDOWS = {"seven_day": ("неделя", 7 * DAY), "five_hour": ("5 часов", 5 * HOUR)}
+WEEK = "seven_day"
+SIGNS = {"ok": "✓", "wait": "⚠", "bad": "✗", "dim": "?"}
+LOCK = threading.Lock()
+READ = {}
+
+
+class NoReading(Exception):
+    """Why there is no reading, in words for the owner."""
+
+
+def _number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _text(path):
+    """A file's text, opened again only once it has changed: the page asks every five seconds, and on Windows a reader
+    holding the status line's file refuses its replacement."""
+    stat = path.stat()
+    version = stat.st_mtime_ns, stat.st_size
+    if READ.get(path, (None,))[0] != version:
+        READ[path] = version, path.read_text(encoding="utf-8")
+    return READ[path][1]
+
+
+def _source(root):
+    try:
+        named = json.loads(_text(Path(root) / ".harness" / "conduct.json")).get(KEY)
+    except (OSError, ValueError, RecursionError, AttributeError):
+        named = None
+    return named if isinstance(named, str) and named else FILE
+
+
+def _reading(name, now):
+    """(when it was taken, {window: (percent left, its reset)}) of the file `name`."""
+    try:
+        value = json.loads(_text(Path(name).expanduser()))
+    except FileNotFoundError:
+        raise NoReading(f"файла {name} нет") from None
+    except (OSError, RuntimeError):
+        raise NoReading(f"файл {name} не читается") from None
+    except (ValueError, RecursionError):
+        raise NoReading(f"файл {name} записан не целиком или повреждён") from None
+    try:
+        at, windows = datetime.fromisoformat(value["at"]).timestamp(), value["windows"]
+        found = {key: (windows[key]["percent_left"], windows[key]["resets_at"]) for key in WINDOWS
+                 if windows.get(key) is not None}
+        # A reset further off than its window is long is no time in seconds.
+        sound = at <= now + STALE and all(_number(left) and 0 <= left <= 100 and _number(reset)
+                                          and 10 ** 9 < reset <= at + WINDOWS[key][1] + DAY
+                                          for key, (left, reset) in found.items())
+    except (LookupError, AttributeError, TypeError, ValueError, OverflowError, OSError):
+        sound = False
+    if not sound:
+        raise NoReading(f"файл {name} не того вида")
+    return at, found
+
+
+def _history(root):
+    """The records of the week's window, the oldest first; none from a file that is absent or damaged."""
+    try:
+        kept = json.loads(_text(Path(root) / HISTORY))
+        return [each for each in kept if all(_number(each[key]) for key in ("at", "left", "resets_at"))]
+    except (OSError, ValueError, RecursionError, LookupError, TypeError):
+        return []
+
+
+def record(root, now=None):
+    """Keep the current reading in the history, where it is a new one and an hour past the last kept."""
+    now = time.time() if now is None else now
+    with contextlib.suppress(NoReading, OSError, Refusal), LOCK:
+        at, windows = _reading(_source(root), now)
+        kept = _history(root)
+        if WEEK not in windows or kept and at - kept[-1]["at"] < EVERY:
+            return
+        left, reset = windows[WEEK]
+        kept = [each for each in kept if each["at"] > at - KEPT] + [{"at": at, "left": left, "resets_at": reset}]
+        (Path(root) / HISTORY).parent.mkdir(parents=True, exist_ok=True)
+        _write(Path(root) / HISTORY, json.dumps(kept) + "\n")
+
+
+def _ends(kept, at, left, reset):
+    """(when the week runs out at the last day's pace, None where that pace never spends it; whether the pace is the
+    week's mean instead, for want of history)."""
+    # Claude Code may give one reset a few seconds apart in two readings.
+    day = [each for each in kept if at - PACE <= each["at"] < at and abs(each["resets_at"] - reset) < HOUR]
+    mean = not day or at - day[0]["at"] < ENOUGH
+    since, had = (reset - WINDOWS[WEEK][1], 100) if mean else (day[0]["at"], day[0]["left"])
+    spent = had - left
+    return (at + left * (at - since) / spent if spent > 0 and at > since else None), mean
+
+
+def _clock(at):
+    return datetime.fromtimestamp(at).strftime("%d.%m %H:%M")
+
+
+def _age(seconds):
+    minutes = int(seconds // MINUTE)
+    hours, days = minutes // 60, minutes // (60 * 24)
+    return f"{days} д {hours % 24} ч" if days else f"{hours} ч {minutes % 60} мин" if hours else f"{minutes} мин"
+
+
+def _shown(level, text, left=None):
+    return {"level": level, "left": left, "text": f"{SIGNS[level]} {text}"}
+
+
+def _window(key, at, left, reset, kept, now):
+    name = WINDOWS[key][0]
+    if reset <= now:
+        return _shown("dim", f"{name}: нет данных: сброс {_clock(reset)} прошёл, а замера после него нет")
+    level = "bad" if left < LOW else "ok"
+    said = [f"{name}: осталось {'всего ' if level == 'bad' else ''}{f'{left:.4g}'.replace('.', ',')} %",
+            f"сброс {_clock(reset)}"]
+    if key == WEEK and left > 0:
+        ends, mean = _ends(kept, at, left, reset)
+        if ends is None or ends >= reset:
+            said.append("хватит до сброса")
+        else:
+            level = "bad" if level == "bad" else "wait"
+            said.append(f"{'хватит' if ends > now else 'хватало'} до {_clock(ends)}")
+        if mean:
+            said[-1] += " (по среднему за неделю)"
+    if now - at > STALE:
+        said.append(f"замер {_age(now - at)} назад")
+    return _shown(level, ", ".join(said), left)
+
+
+def limits(root, now=None):
+    """What to show, a part per window, the week first: `level`, a colour's class; `text`, its sign and words; and
+    `left`, the percent for a bar, None where there is no reading of it."""
+    now = time.time() if now is None else now
+    try:
+        at, windows = _reading(_source(root), now)
+    except NoReading as why:
+        return [_shown("dim", f"неделя: нет данных: {why}")]
+    parts = [_window(key, at, *windows[key], _history(root), now) for key in WINDOWS if key in windows]
+    return parts if WEEK in windows else [_shown("dim", "неделя: нет данных: в замере её нет"), *parts]
+
+
+def line(root, now=None):
+    return " · ".join(part["text"] for part in limits(root, now))
