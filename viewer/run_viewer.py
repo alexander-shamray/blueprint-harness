@@ -1,7 +1,7 @@
 """A local page that follows /conduct and /dispatch runs by their logs.
 
 Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>], then open the address it prints.
-It only reads, bar its history of usage limits: runs, task lists, transcripts and, for the graph or an open run, GitHub.
+It only reads, bar what it keeps under artifacts/viewer/: runs, task lists, transcripts and, where asked, GitHub.
 """
 
 import argparse
@@ -11,6 +11,8 @@ import json
 import os
 import re
 import secrets
+import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -29,7 +31,8 @@ from dispatch_board import OpenIssues, Refusal, _blocker, _rows, parse_tasks  # 
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
                           _created, _held_why, _parts, _superseded, alive, project_slug)
 from harness_sync import private, weekly_limit  # noqa: E402
-from viewer import task_graph  # noqa: E402
+from heavy_work import machine, overload  # noqa: E402
+from viewer import search_index, task_graph  # noqa: E402
 
 PORT = 5310
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -52,6 +55,9 @@ POOL_KEPT = 15
 # conduct_board.py and dispatch_board.py read their checkout off a module's ROOT, which the reading below changes for as
 # long as it lasts, and the graph judges paths by it.
 BOARD = threading.RLock()
+# Seconds between two passes of the search's index over the journals, and between two readings of the machine while one has
+# something to read.
+INDEX_EVERY, CALM_EVERY = 30, 60
 # The statuses of a group whose work landed, which the page folds under the same name.
 FINISHED = ("done", "verified")
 
@@ -359,8 +365,9 @@ UNSEEN = {"error": "нет в списке", "syncs": 0, "unread": "", "today": 
 
 
 class Runs:
-    def __init__(self, root, projects=PROJECTS, pulls=None):
+    def __init__(self, root, projects=PROJECTS, pulls=None, filler=lambda: None):
         self.root, self.projects, self.progress = Path(root).resolve(), Path(projects), Progress()
+        self.filler = filler
         self.pulls = pulls or Pulls()
         self.nights, self.pooled = {}, {}
 
@@ -422,12 +429,16 @@ class Runs:
         files = [(_created(f) or 0, f) for f in folder.glob("*.jsonl") if SESSION.fullmatch(f.stem)]
         return min((pair for pair in files if pair[0] >= pid - START_SLACK), default=(0, recorded))[1]
 
-    def _group(self, path, directory, gid, entry):
-        result = read_json(directory / f"{gid}.json")
-        session = read_json(directory / f"{gid}.session.json")
+    @staticmethod
+    def _title(gid, entry):
         rows = [r for r in entry.get("rows") if isinstance(r, str)] if isinstance(entry.get("rows"), list) else []
         cells = [[c.strip() for c in row.strip().strip("|").split(" | ")] for row in rows]
         titles = [row[3] for row in cells if len(row) > 3]
+        return "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid)
+
+    def _group(self, path, directory, gid, entry):
+        result = read_json(directory / f"{gid}.json")
+        session = read_json(directory / f"{gid}.session.json")
         usage = entry.get("usage") if isinstance(entry.get("usage"), dict) else {}
         issues = entry.get("issues") if isinstance(entry.get("issues"), list) else []
         working, status = self._working(directory, gid, entry), self._ended(entry)
@@ -441,7 +452,7 @@ class Runs:
         elif status == YIELDED:
             waits = awaited_paths(entry.get("waits"))
         shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
-                 "title": "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid),
+                 "title": self._title(gid, entry),
                  "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),
                  "waits": waits, "sync": entry.get("kind") == "sync", "pr": entry.get("pr") or result.get("pr"),
                  "rounds": count(result.get("rounds")),
@@ -870,15 +881,79 @@ class Runs:
             raise NotFound("нет такой задачи в запуске")
         return self.transcript(path, directory, query["group"], entry)
 
+    @staticmethod
+    def _agents(folder):
+        """The subagents of a session, the oldest first, as the page chooses among their logs."""
+        agents = []
+        for path in sorted(folder.glob("agent-*.jsonl"), key=lambda p: (_created(p) or 0, p.stem)):
+            about = read_json(path.with_suffix(".meta.json"))
+            agents.append({"id": path.stem, "title": about.get("description") or about.get("agentType") or path.stem})
+        return agents
+
+    def journals(self):
+        """{file: what the page opens it by} of every journal the page can show of the last days: each group's, a
+        conductor's and their subagents'. A session of two nights is the newer one's."""
+        since, found = time.time() - search_index.KEPT_DAYS * 86400, {}
+
+        def add(file, *names):
+            if file is None:
+                return
+            found[file] = search_index.Journal(*names, session=file.stem)
+            folder = file.with_suffix("") / "subagents"
+            for agent in self._agents(folder):
+                found[folder / f"{agent['id']}.jsonl"] = search_index.Journal(*names, agent["id"], str(agent["title"]),
+                                                                              file.stem)
+        for name, path in self.repos().items():
+            base = path / "artifacts" / "dispatch"
+            for run in reversed(self._names(base)):
+                if (modified(base / run / "state.json") or 0) < since:
+                    continue
+                groups = read_json(base / run / "state.json").get("groups")
+                for gid, entry in groups.items() if isinstance(groups, dict) else ():
+                    if isinstance(entry, dict):
+                        add(self.transcript(path, base / run, gid, entry), name, run, gid, self._title(gid, entry))
+        base = self.root / "artifacts" / "conduct"
+        for run in reversed(self._names(base)):
+            if (modified(base / run / "state.json") or 0) >= since:
+                add(self._conductor(run), "conduct", run, "", "Оркестратор")
+        return found
+
+    def _index(self):
+        return self.root / "artifacts" / "viewer" / "search.db"
+
+    def fill(self):
+        """Keep the search's index up with the journals for as long as this process runs."""
+        index, read = search_index.Index(self._index(), entries), None
+
+        def calm():
+            nonlocal read
+            while read is None or time.monotonic() - read >= CALM_EVERY:
+                over, read = overload(machine()), time.monotonic()
+                if over:
+                    time.sleep(CALM_EVERY)
+        while True:
+            try:
+                index.refresh(self.journals(), calm)
+            except (OSError, sqlite3.Error) as error:
+                print(f"the search's index: {error}", file=sys.stderr, flush=True)
+            time.sleep(INDEX_EVERY)
+
+    def search(self, query):
+        self.filler()
+        try:
+            since = int(query.get("since", "0"))
+        except ValueError:
+            since = 0
+        asked = search_index.Asked(query.get("q", ""), query.get("repo", ""), query.get("run", ""),
+                                   tuple(query.get("kind", "").split()), max(0, min(since, 1 << 42)))
+        return search_index.search(self._index(), asked, entries)
+
     def log(self, query):
         file = self._file(query)
         if file is None:
             raise NotFound("журнала ещё нет")
         folder = file.with_suffix("") / "subagents"
-        agents = []
-        for path in sorted(folder.glob("agent-*.jsonl"), key=lambda p: (_created(p) or 0, p.stem)):
-            about = read_json(path.with_suffix(".meta.json"))
-            agents.append({"id": path.stem, "title": about.get("description") or about.get("agentType") or path.stem})
+        agents = self._agents(folder)
         session, agent = file.stem, query.get("agent", "")
         # A relaunched group has a new transcript: an offset into the old one means nothing in it, nor does its agent.
         moved = query.get("session", "") not in ("", session)
@@ -942,6 +1017,8 @@ def handler(runs, port):
                     return self._json(200, runs.overview(50 if query.get("all") else 5))
                 if url.path == "/api/graph":
                     return self._json(200, runs.graph())
+                if url.path == "/api/search":
+                    return self._json(200, runs.search(query))
                 if url.path == "/api/log":
                     return self._json(200, runs.log(query))
                 return self._json(404, {"error": "нет такой страницы"})
@@ -958,9 +1035,36 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
 
 
-def serve(root, port, projects=PROJECTS):
+class Filler:
+    """The process that fills the search's index: at the lowest priority, begun again where it has ended, and ended with
+    this one, whose end closes its input."""
+
+    def __init__(self, root):
+        self.root, self.child, self.lock = root, None, threading.Lock()
+
+    def __call__(self):
+        with self.lock:
+            if self.child is None or self.child.poll() is not None:
+                self.child = subprocess.Popen(
+                    [sys.executable, str(Path(__file__).resolve()), "--root", str(self.root), "--fill"],
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                    creationflags=subprocess.IDLE_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+
+
+def fill(root):
+    def ended():
+        sys.stdin.read()
+        # A step cut short is rolled back at the next opening.
+        os._exit(0)
+    if hasattr(os, "nice"):
+        os.nice(19)
+    threading.Thread(target=ended, daemon=True).start()
+    Runs(root).fill()
+
+
+def serve(root, port, projects=PROJECTS, filler=lambda: None):
     server = Server(("127.0.0.1", port), None)
-    server.RequestHandlerClass = handler(Runs(root, projects), server.server_address[1])
+    server.RequestHandlerClass = handler(Runs(root, projects, filler=filler), server.server_address[1])
     return server
 
 
@@ -968,13 +1072,19 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--root", type=Path, default=HERE.parent, help="blueprint-harness's main checkout")
+    parser.add_argument("--fill", action="store_true", help="fill the search's index until the input ends, which the "
+                                                            "viewer starts by itself")
     args = parser.parse_args(argv)
     if not (args.root / ".harness" / "conduct.json").is_file():
         parser.error(f"{args.root} holds no .harness/conduct.json")
+    if args.fill:
+        return fill(args.root)
+    filler = Filler(args.root)
     try:
-        server = serve(args.root, args.port)
+        server = serve(args.root, args.port, filler=filler)
     except OSError as error:
         parser.error(f"port {args.port} is not free: {error}")
+    filler()
     print(f"http://127.0.0.1:{server.server_address[1]}", flush=True)
     try:
         server.serve_forever()
