@@ -3043,6 +3043,25 @@ class TheQuestions(Workspace):
         self.ended("s1")
         self.assertEqual([], said(self.main("status", "--run", self.run_name)[1].splitlines()))
 
+    def test_an_approved_pull_request_a_running_night_leaves_standing_is_said_with_why(self):
+        # On 2026-12-24 an approved, green pull request stood for an hour beside a night that launched other work.
+        why = "PR #1367 of E3 is not launched: overlaps E2"
+        self.planned(step("s1"))
+        self.assertEqual(f"launch s1 {BACKEND} --pairs 4", self.wake()[0])
+        night = ThePool.dispatched(self, "s1", BACKEND, 4, running=1)
+        state = json.loads(night.read_text(encoding="utf-8"))
+        self.tasks(BACKEND, task_row(1364, "OWNER"), task_row(12, "OWNER"))
+
+        def said(lines):
+            return [line for line in lines if line.startswith(("approved ", "unasked "))]
+        stands = [f"approved {BACKEND}#1364: stands, {why}", f"unasked {BACKEND}#12"]
+        for kept, expected in (({"1364": why}, stands), ({}, [f"unasked {BACKEND}#12", f"unasked {BACKEND}#1364"]),
+                               ("text", [f"unasked {BACKEND}#12", f"unasked {BACKEND}#1364"])):
+            with self.subTest(kept=kept):
+                self.put(night, json.dumps({**state, "approvals_held": kept}))
+                self.assertEqual(expected, said(self.main("status", "--run", self.run_name)[1].splitlines()))
+                self.assertEqual(expected, said(self.wake()))
+
     def test_an_answer_is_recorded_by_the_repositorys_own_script_marked_and_its_row_synced_unmarked(self):
         self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
         self.assertEqual((0, "Q1"), self.ask("Что выбрать?", "--issue", f"{BACKEND}#7"))
