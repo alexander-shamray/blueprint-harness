@@ -186,10 +186,19 @@ the machine, to the cutoff.
 
 A red head is rerun once, by `gh-pr-dependabot-rerun.sh`, before anything
 else is concluded from it: a flaky check or a runner fault should cost a
-rerun, not an issue and an executor. A failed check is read before the
-merge state, so a head that is both red and conflicting is rerun first; a
-rebase gives a new head and new runs, and nothing is learnt by asking for
-one before the rerun.
+rerun, not an issue and an executor. The helper tries every failed run, and
+names at the end the ones it could not rerun; it used to end at the first,
+often a cancelled duplicate, and the run that had failed was never reached
+(blueprint-harness#1353). A cancelled run with no other of its workflow and
+event beside it is rerun whole. Where no run of the head can be rerun, by
+GitHub's own answer or because its red is another app's check, the head
+counts as rerun, exit 4, and the next pass finds it red and repairs it: a
+report there would stop it for good. A rerun that failed another way, a rate
+limit or a dropped connection, counts as none and is reported.
+
+A failed check is read before the merge state, so a head that is both red
+and conflicting is rerun first; a rebase gives a new head and new runs, and
+nothing is learnt by asking for one before the rerun.
 
 ## One cause, one repair
 

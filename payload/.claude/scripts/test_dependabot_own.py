@@ -33,6 +33,9 @@ case "$1 $2" in
   "run list") cat "$STUB_RUNS"; exit "${STUB_RUNS_EXIT:-0}" ;;
   "pr merge"|"pr comment"|"run rerun")
     { echo --; printf '%s\\n' "$@"; } >> "$STUB_LOG"
+    case " ${STUB_SPENT-} " in *" $3 "*)
+      echo "run $3 cannot be rerun; ${STUB_SPENT_WHY-This workflow run cannot be retried}" >&2; exit 1 ;;
+    esac
     exit "${STUB_WRITE_EXIT:-0}" ;;
 esac
 echo "unexpected gh call: $*" >&2; exit 9

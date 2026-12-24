@@ -31,7 +31,7 @@ UNNAMED_DIRECTORIES = re.compile(r"\sacross \d+ director(?:y|ies)\b")
 
 
 def failed_checks(pr: dict) -> list[str]:
-    """The names of a pull request's failed checks, once each."""
+    """The names of a pull request's failed checks, once each; the list helper leaves out a cancelled duplicate's."""
     return sorted({check["name"] for check in pr["checks"] if check["state"] in FAILED_STATES})
 
 
@@ -303,6 +303,8 @@ ROW_TEXTS = ("title", "headRefName", "mergeable", "mergeStateStatus")
 NOT_YET = "red: this pass repairs nothing"
 UNANSWERED = f"Dependabot has not rebased this head in {ASKED_PASSES} passes"
 ENDED = "the night ended before this write"
+# gh-pr-dependabot-rerun.sh's exit for a head no rerun can change.
+NO_RERUN = 4
 
 
 class Unread(Exception):
@@ -404,7 +406,9 @@ class Tools:
         return self._write("gh-pr-dependabot-rebase.sh", pr, oid)
 
     def rerun(self, pr: int, oid: str) -> tuple[int, str]:
-        return self._write("gh-pr-dependabot-rerun.sh", pr, oid)
+        """As `merge`, but for a line at 0 too: the runs it could not rerun beside the ones it did."""
+        code, out, err = self.call("gh-pr-dependabot-rerun.sh", str(pr), oid, limit=board.CHILD_TIMEOUT)
+        return code, _last_line(err or (out if code else ""))
 
     def issues(self) -> list[dict]:
         return self._read("gh-issue-list.sh")
@@ -579,6 +583,18 @@ class _Pass:
             self.record(pr, state, "report", f"{action} failed (exit {code}): {line}")
         return code == 0
 
+    def rerun(self, pr, state):
+        """The one rerun of a red head. A head no rerun can change has had it: the next pass finds it red."""
+        code, line = self.tools.rerun(pr["number"], pr["headRefOid"])
+        if code not in (0, NO_RERUN):
+            why = "refused" if code == 3 else f"failed (exit {code})"
+            self.record(pr, state, "report", f"rerun {why}: {line}")
+            return
+        self.deps["rerun"].append(pr["headRefOid"])
+        self.changed = True
+        done = "reran the failed jobs" if code == 0 else "no run of this head can be rerun"
+        self.record(pr, state, "rerun", f"{done}: {line}" if line else done)
+
     def merges(self, prs):
         """Merge each green pull request, one at a time, with a fresh list after every merge tried."""
         tried = set()
@@ -636,7 +652,7 @@ class _Pass:
                                self.deps["asked"])
             elif action == "rerun":
                 if self.may_write(pr, state):
-                    self.write(pr, state, action, self.tools.rerun, "reran the failed jobs", self.deps["rerun"])
+                    self.rerun(pr, state)
             elif state == "pending" and self.bare(pr):
                 self.record(pr, state, "report", f"no check has started on this head in {BARE_PASSES} passes")
             elif state == "stale" and self.unanswered(pr):

@@ -645,6 +645,32 @@ class OnePass(unittest.TestCase):
         self.assertEqual((7, "report", "red: this pass repairs nothing"), facts(events)[-1])
         self.assertEqual("red", events[-1]["state"])
 
+    def test_a_head_no_run_of_which_can_be_rerun_goes_on_to_its_repair(self):
+        repaired = []
+        tools = FakeTools([red()], main={"build": "success"})
+        tools.results[("rerun", 7)] = (4, "not rerun: run 51 cannot be rerun; This workflow run cannot be retried")
+        self.state = night_state()
+        for _ in range(2):
+            deps.one_pass(self.state, tools, lambda run_pass, reds: repaired.extend(reds), False)
+        self.assertEqual([("rerun", 7, OID)], tools.writes)
+        self.assertEqual([7], [row["number"] for row in repaired])
+        self.assertEqual([(7, "rerun", "no run of this head can be rerun: not rerun: run 51 cannot be rerun; This "
+                           "workflow run cannot be retried")], facts(self.state["deps"]["events"]))
+
+    def test_a_rerun_that_failed_or_was_refused_is_no_rerun(self):
+        for code, why in ((1, "rerun failed (exit 1): HTTP 502"), (3, "rerun refused: HTTP 502")):
+            with self.subTest(code=code):
+                tools, self.state = FakeTools([red()]), night_state()
+                tools.results[("rerun", 7)] = (code, "HTTP 502")
+                self.assertEqual([(7, "report", why)], facts(self.go(tools)))
+                self.assertEqual([], self.state["deps"]["rerun"])
+
+    def test_the_runs_a_rerun_left_are_named_in_its_event(self):
+        tools = FakeTools([red()])
+        tools.results[("rerun", 7)] = (0, "not rerun: run 51 cannot be rerun")
+        self.assertEqual([(7, "rerun", "reran the failed jobs: not rerun: run 51 cannot be rerun")],
+                         facts(self.go(tools)))
+
     def test_red_on_a_red_main_is_reported_not_repaired(self):
         repaired = []
         tools = FakeTools([red()], main={"build": "failure"})
