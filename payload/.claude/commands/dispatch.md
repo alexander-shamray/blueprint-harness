@@ -258,8 +258,10 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    builds and when it is done, and the issue's paths it changes, each of them in
    some part. Then run `py -3.12 .claude/scripts/dispatch_board.py tasks split
    --tasks <list> --run <run> <n>`, and `wake` again, which launches the parts.
-   Mend a refusal of the file once; on any other, or with no such parts, launch
-   the group whole. A `split cut short: #<n>` line holds that issue, under
+   Mend a refusal of the file once. With no such parts, launch the group whole;
+   on any other refusal `wake` again, and launch it whole only where that names
+   it in `launch:`, whose `long` line is then not acted on again. A `split cut
+   short: #<n>` line there or at any `wake` holds that issue, under
    `end: drained` too: run its `tasks split` again, the file as it is, and
    `wake` again before acting on the last line. One refused again is not
    retried before the next exit: name it in the report and act on the last

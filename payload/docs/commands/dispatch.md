@@ -332,7 +332,9 @@ and holds the issue, which launched whole would do the work of the parts filed.
 An issue held so is not ready, so the same `wake` can end on `end: drained`: the
 dispatcher runs the split again and wakes again first, or the night would end
 with parts still to launch. It tries once an exit, since a split GitHub keeps
-refusing would otherwise turn the two into a loop.
+refusing would otherwise turn the two into a loop. A first split refused may
+have filed a part, and `launch` does not read `splits`, so the dispatcher wakes
+again there too, and launches the issue whole only where that `wake` names it.
 
 A group whose conflicts cell named the issue for more than a file is named in
 each part's cell, so it keeps off them as it did.
