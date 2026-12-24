@@ -233,13 +233,13 @@ def survey(repos, ref, days, now=None, from_head=False):
             head = revision(repo, ref)
             if head is None:
                 raise RuntimeError(f"no commit on {ref}")
-            end = (datetime.datetime.fromtimestamp(int(git(repo, "show", "-s", "--format=%ct", head)),
+            end = (datetime.datetime.fromtimestamp(int(git(repo, "log", "-1", "--format=%ct", head)),
                                                    datetime.timezone.utc) if from_head else now)
             since = end - datetime.timedelta(days=days)
             row["since"] = since.date().isoformat()
             for key, sha in (("now", head), ("then", revision(repo, ref, since))):
                 if sha:
-                    date = git(repo, "show", "-s", "--format=%cs", sha).decode().strip()
+                    date = git(repo, "log", "-1", "--format=%cs", sha).decode().strip()
                     row[key] = {"commit": sha[:8], "date": date, "lines": measure(repo, sha)}
             span = f"{row['then']['commit']}..{head}" if row["then"] else head
             emails = git(repo, "log", "--no-merges", "--format=%aE", span).decode(errors="replace").split()

@@ -323,7 +323,7 @@ def _ensure_trailer(target: Path, branch: str, number: int) -> str:
     if remote is None:
         raise SyncError(f"#{number} is open for {branch} but origin has no such branch")
     _git(target, "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
-    if _has_trailer(target, _git(target, "show", "-s", "--format=%B", remote), f"PR: #{number}"):
+    if _has_trailer(target, _git(target, "log", "-1", "--format=%B", remote), f"PR: #{number}"):
         return remote
     _git(target, "checkout", "-q", "-B", branch, remote)
     return _add_trailer(target, branch, number, remote)
