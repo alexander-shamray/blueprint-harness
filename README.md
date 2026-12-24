@@ -297,9 +297,10 @@ that group holds, over files both need, a conflict the list names, or files of
 the group that are not known: it is no dependency, so it is in no chain and
 moves no terrace, and it goes once the group ends. A click on a task lights
 everything that depends on it, paler and numbered by the steps between them, and
-its card says what it waits on, what it holds, which group's tasks hold it, how
-its last night ended where the state does not say it, and where its issue and,
-while it runs, its log are.
+its card says what it waits on, with the reason its *Depends on* cell gives as
+it is written, what it holds, which group's tasks hold it, how its last night
+ended where the state does not say it, and where its issue and, while it runs,
+its log are.
 
 Filters leave states, repositories, new tasks or one task's chain. A click with
 Ctrl, Alt, Shift or Cmd leaves that one of its row alone, a button on each row
@@ -316,7 +317,7 @@ launches by, the rest of its group included:
 | error | the newest night that held it ended in a failure or a hand-back, and its row is marked `OWNER` or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
 | ready | nothing holds it or its group; the card says so where it waits only for a free executor |
 | waits | an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends |
-| waits on the owner | `OWNER`, the `question` label, an issue the owner did not open, or one not filed yet |
+| waits on the owner | `OWNER`, the `question` or `agent-skip` label, an issue the owner did not open, or one not filed yet |
 | paused, tracked | its section of the list; tracked tasks are hidden until asked for |
 
 A task no night has held in a group wears a dot until it is in work; a paused or

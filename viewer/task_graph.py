@@ -8,11 +8,14 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
+import dispatch_board
 from conduct_board import _class, _group_class
 from dispatch_board import (DEPENDS, LABELS, NOT_OWNERS, OWNER, TASK_AT, Group, Issue, OpenIssues, Refusal, Tasks, _refs,
                             _row, _rows, _touch, group_claim)
 from dispatch_run import ACTIVE, PRE_LAUNCH
 
+# It comes with a sync; before one the page gives no reason but for a cell the rule cannot read.
+depends_reason = getattr(dispatch_board, "depends_reason", lambda _cell: "")
 SEVERITIES = ("critical", "high", "medium", "low")
 STATES = {"ready": "ready", "owner": "owner", "paused": "paused", "tracking": "tracking", "blocked": "waits",
           "dated": "waits"}
@@ -20,6 +23,11 @@ STATES = {"ready": "ready", "owner": "owner", "paused": "paused", "tracking": "t
 # issue is closed.
 ROWLESS = ("ready", "owner", "paused", "tracking")
 RED = re.compile(r"main is red(: .*)?")
+# What the rule says of a cell in none of its forms: the page shows the cell itself.
+UNREAD = re.compile(r"depends on text .*")
+# The rule's reasons that are a row's own *Depends on*, and not its group's or its author's.
+OWN_WAIT = re.compile(r"(?:waits|depends) .*")
+ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 # The rule's reasons in the page's language; one not here is shown as it is.
 REASONS = [(re.compile(pattern), text) for pattern, text in (
     (r"depends on open (.+)", "ждёт {}"),
@@ -29,7 +37,7 @@ REASONS = [(re.compile(pattern), text) for pattern, text in (
     (r"grouped with a row not filed yet", "в одной группе с задачей, которой ещё нет на GitHub"),
     (r"depends on (\S+), which could not be read: .*", "не видно, закрыта ли {}"),
     (r"depends on (.+), which no issue in the list holds", "ждёт {}, а такой задачи нет"),
-    (r"depends on text .*", "по «Depends on» не понять, чего ждёт"),
+    (UNREAD.pattern, "ждёт"),
     (r"depends on an impossible date (.+)", "ждёт невозможной даты {}"),
     (r"model (.+) is not one of .*", "модель {} не из списка"),
     (r"labelled (.+)", "метка {}"),
@@ -141,6 +149,16 @@ def group_labels(entry, key):
 def russian(why, table=REASONS, lead=""):
     found = ((pattern.fullmatch(why), text) for pattern, text in table)
     return next((text.format(*match.groups()) for match, text in found if match), why and lead + why)
+
+
+def waits_for(why, cell, today):
+    """What holds a row by its own *Depends on*, in the page's words, and the reason the cell gives, as written."""
+    def day(found):
+        year, month, date = found.groups()
+        return f"{date}.{month}" + (f".{year}" if int(year) != today.year else "")
+    said = ISO_DATE.sub(day, russian(why)) if why.startswith("waits until ") else russian(why)
+    reason = cell.strip() if UNREAD.fullmatch(why) else depends_reason(cell)
+    return f"{said}: {reason}" if reason else said
 
 
 def ended(reason):
@@ -284,6 +302,8 @@ def _nodes(repo, repos, today):
         waits = sorted(f"{repos[slug].name}#{number}" for slug, number in _refs(depends, repo.key)
                        if slug in repos and number in repos[slug].open)
         state, held = _state(row.section, title, end, kind, depends), []
+        if row.section == "Remaining" and OWN_WAIT.fullmatch(why):
+            why = waits_for(why, depends.replace("\\|", "|"), today)
         if state == "ready" and (hold := repo.holds.get(row.key)):
             state, why, held = "waits" if hold.waits else state, hold.why, sorted(_id(repo, key) for key in hold.by)
         yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held,

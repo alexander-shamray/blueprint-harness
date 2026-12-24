@@ -9,12 +9,13 @@ import threading
 import time
 import types
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from viewer import run_viewer as rv
-import dispatch_run  # run_viewer puts its directory on the path
+from viewer import run_viewer as rv, task_graph
+import dispatch_board  # run_viewer puts its directory on the path
+import dispatch_run
 from dispatch_board import HEADERS, NUMBER_AT, SECTIONS, WAVE, Row
 
 SESSION = "11111111-2222-3333-4444-555555555555"
@@ -730,7 +731,7 @@ class GraphTests(Case):
         self.assertEqual({"shop#1": "work", "shop#2": "ready", "shop#3": "waits", "shop#4": "owner", "shop#5": "owner",
                           "shop#6": "paused", "shop#7": "error", "shop#8": "error", "shop#9": "tracking",
                           "shop#10": "waits", "shop#11": "waits", owed: "owner"}, {k: n["state"] for k, n in nodes.items()})
-        self.assertEqual(("ждёт #2", "ждёт вас", "cold; вернуть, когда: warm", "ночь записала: Run the script", "ждёт до 2099-01-01"), (
+        self.assertEqual(("ждёт #2", "ждёт вас", "cold; вернуть, когда: warm", "ночь записала: Run the script", "ждёт до 01.01.2099"), (
             nodes["shop#3"]["why"], nodes["shop#4"]["why"], nodes["shop#6"]["why"], nodes["shop#8"]["reason"],
             nodes["shop#10"]["why"]))
         self.assertEqual(("low", "medium", "B2", "https://github.com/own/shop/issues/3", None), (
@@ -738,6 +739,16 @@ class GraphTests(Case):
             nodes[owed]["url"]))
         counts = self.runs.graph()["repos"][0]["counts"]
         self.assertEqual({"work": 1, "ready": 1, "waits": 3, "owner": 3, "paused": 1, "error": 2, "tracking": 1}, counts)
+
+    @unittest.skipUnless(hasattr(dispatch_board, "depends_reason"), "the rendered dispatch_board.py has no reason yet")
+    def test_the_card_gives_the_reason_as_written(self):
+        for why, cell, said in (("waits on a human", "OWNER; by hand", "ждёт вас: by hand"),
+                                ("waits until 2026-12-26", "2026-12-26; one release", "ждёт до 26.12: one release"),
+                                ("waits until 2027-01-02", "2027-01-02", "ждёт до 02.01.2027"),
+                                ("depends on open #7", "#7; same files", "ждёт #7: same files"),
+                                ("depends on text the helper cannot judge", "one release", "ждёт: one release")):
+            with self.subTest(cell=cell):
+                self.assertEqual(said, task_graph.waits_for(why, cell, date(2026, 12, 1)))
 
     def test_every_reason_the_rule_gives_is_in_russian(self):
         self.tasks(self.row(1, "after #1, own/shed#9", group="B1"), self.row(2, "own/far#3", group="B2"),
