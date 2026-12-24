@@ -489,7 +489,8 @@ def _sync_node(repo, repos):
 
 
 def _kept_back(repo, key, title, hold, waiting, red):
-    """The class and the reason of a row its list calls ready and a night with a seat free would not start, or None."""
+    """The class and the reason of a row its list calls ready and a night with a seat free would not start, or would
+    start only alone, its paths being unknown; or None."""
     if key in waiting:
         return "unplaced", NOT_PLACED
     if hold and hold.waits:
@@ -554,7 +555,7 @@ def _nodes(repo, repos, today):
 
 def summary(tasks, work, read=True):
     """The numbers of one repository, for its island, its card, the run and `status`: `ready`, what a night with a seat
-    free could start now; `running`; `standing`, every other open task, by `parts`, the most first; and `done`, with
+    free could start now, beside others; `running`; `standing`, every other open task, by `parts`, the most first; and `done`, with
     those of it `done_today`. `tracking` is in none of them. `able` and `parts` hold the tasks' ids. With a list that is
     not `read` the numbers that come from it are None."""
     if not read:
