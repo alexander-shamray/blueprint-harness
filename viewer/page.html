@@ -33,7 +33,7 @@ h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h
 /* A repository is a card where there is no room for a row, and otherwise a row of the one grid whose columns all of them share. */
 .repo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .repo > * { grid-column: 1 / -1; min-width: 0; } .repo > .num { grid-column: auto; } .repo > h2 { margin: 0; } .fault { display: block; }
-@media (min-width: 701px) { @container (min-width: 440px) {
+@media (min-width: 701px) { @container (min-width: 380px) {
   .repos { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, max-content); column-gap: 16px; }
   .repo { grid-column: 1 / -1; grid-template-columns: subgrid; } .repo > h2 { grid-column: 1; } .repo > .num { text-align: right; } .repo > .num b { display: block; }
 } }
