@@ -366,10 +366,10 @@ else why the newest night left it to them.
 
 The newest open harness sync of a repository, the harness's own included, stands
 on its island too, square where the tasks are round, with a box of its own among
-the filters. It is no task, so the counts over the island leave it out and it
-has a number of its own there, `■`. It has no row, so its state comes from the
-newest night that took it: in work; ready, where it waits for an executor;
-waiting, with a line from
+the filters. It is no task, so the counts by state over the island leave it out
+and it has a number of its own there, `■`. It has no row, so its state comes
+from the newest night that took it: in work; ready, where it waits for an
+executor; waiting, with a line from
 each open issue its hand-back names, or for a newer sync, where only that brings
 the fix; waiting on the owner; or an error. A line leads from it to each task
 whose *Depends on* names its number or says it waits for the sync, as `after the
