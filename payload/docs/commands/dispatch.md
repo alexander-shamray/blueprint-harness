@@ -614,9 +614,10 @@ goes on where one of three holds:
 - **the runner failed it**: every red job ended at a step of the runner's, by
   the rule `/ship`'s own reruns take (`docs/commands/ship.md`, *Step 6: the
   runner*). A hand-back opening `runner:` past its yields is such a stop too;
-- **the answer says to repair it**: the word `repair` in the answer, not the
-  question, and not after `not`, `no`, `never` or `without`. A check the change
-  itself broke goes on by nothing else.
+- **the answer says to repair it**: the newest answer, and not its question,
+  holds the word `repair` in a sentence with no negation in it. A check the
+  change itself broke goes on by nothing else, and an answer that does not say
+  it plainly launches nothing.
 
 `wake` prints `red <g>: PR #<p> …` with which it was. The launcher's
 `(answered: …)` clause sends the session to step 6's rebase helper first, which
@@ -633,7 +634,8 @@ or a change on `main` sends it on. In a conducted night `tasks back` does the
 same with any group that comes back for the reason it came back for before,
 with an answer recorded between: the same words but for a commit, a run's
 number or a time, or a check's stop at the head it stopped at then. An answer
-newer than that return frees it. A hand-back with a script for the owner is
+newer than that return frees it, unless it is marked `(holds)`, and a return
+whose newest answer holds is marked for the owner. A hand-back with a script for the owner is
 marked as ever. `wake` keeps each in the state's `loops`, which the conductor's
 `wake` tells once (`/conduct`). A night with no conductor marks a return as
 ever, since nobody would hear of the loop.
