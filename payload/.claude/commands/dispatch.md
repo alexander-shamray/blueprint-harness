@@ -1,7 +1,7 @@
 ---
 description: Drain the backlog overnight - refresh the task list, put every issue waiting on a human to the owner one question at a time, then run up to --pairs headless /ship executors on groups that do not collide, and write the morning report
 argument-hint: "--pairs <1-4> [--lang <code>] [--dry-run] [--berserk] [--conducted]"
-allowed-tools: Read, Grep, Glob, Edit(artifacts/dispatch/**), Edit(./artifacts/dispatch/**), Bash(py -3.12 .claude/scripts/dispatch_board.py:*), Bash(py -3.12 .claude/scripts/issue_decisions.py:*), Bash(bash .claude/scripts/gh-issue-text.sh:*), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-hand.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(bash .claude/scripts/git-worktree-remove.sh:*), Bash(bash .claude/scripts/git-branch-drop.sh:*), Bash(bash .claude/scripts/git-worktree-sync.sh:*), Bash(py -3.12 .claude/scripts/sync_pr.py:*), Bash(git status:*), Bash(git branch --show-current), Bash(git rev-parse:*), Bash(git log:*), Bash(git worktree list:*), Bash(git fetch origin:*), Bash(git pull --ff-only), Bash(git merge-base --is-ancestor:*)
+allowed-tools: Read, Grep, Glob, Edit(artifacts/dispatch/**), Edit(./artifacts/dispatch/**), Bash(py -3.12 .claude/scripts/dispatch_board.py:*), Bash(py -3.12 .claude/scripts/issue_decisions.py:*), Bash(py -3.12 .claude/scripts/security_alerts.py:*), Bash(bash .claude/scripts/gh-issue-text.sh:*), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-hand.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(bash .claude/scripts/git-worktree-remove.sh:*), Bash(bash .claude/scripts/git-branch-drop.sh:*), Bash(bash .claude/scripts/git-worktree-sync.sh:*), Bash(py -3.12 .claude/scripts/sync_pr.py:*), Bash(git status:*), Bash(git branch --show-current), Bash(git rev-parse:*), Bash(git log:*), Bash(git worktree list:*), Bash(git fetch origin:*), Bash(git pull --ff-only), Bash(git merge-base --is-ancestor:*)
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(branch-reviewer), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer), Agent(check-auditor), Bash(claude:*), Bash(bash .claude/scripts/gh-issue-create.sh:*), Bash(bash .claude/scripts/gh-issue-sweep.sh:*), Bash(bash .claude/scripts/gh-issue-mutation.sh:*)
 ---
 
@@ -51,7 +51,18 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       It prints the new run's name; exit 3, an open run's: resume it as
       *Resume* says, with its pairs, language and flags, reporting any `kept`
       line. (why: docs/commands/dispatch.md, *Resume*)
-   3. Read GitHub and git: `bash .claude/scripts/gh-issue-list.sh`,
+   3. Take in the open security alerts, one issue a cause, under `--dry-run`
+      `read` in place of `place --run <run>`:
+
+      ```bash
+      py -3.12 .claude/scripts/security_alerts.py place --run <run>
+      ```
+
+      Name each line but a `tracked` one in the report; exit 2 or 3 is no
+      stop. A `left #<n>` line, whose alert only the owner may dismiss, is one
+      question of step 1's for all of its cause. (why:
+      docs/commands/dispatch.md, *Security alerts*)
+      Then read GitHub and git: `bash .claude/scripts/gh-issue-list.sh`,
       `git worktree list --porcelain`, and for each worktree's branch
       `git log --oneline origin/main..<branch>` and
       `bash .claude/scripts/pr-for-branch.sh <branch>`. Read a body through
