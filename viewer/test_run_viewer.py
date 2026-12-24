@@ -1168,6 +1168,12 @@ class GraphTests(Case):
         self.assertEqual(("waits", "в одной группе с #8, а та не готова"), self.card("shop#9"))
         self.assertEqual(["waits", "owner", "owner"], [nodes[f"shop#{n}"]["state"] for n in (8, 10, 11)])
 
+    def test_an_answered_task_paused_since_is_not_the_next_nights(self):
+        path = self.tasks(self.row(4, "OWNER"))
+        self.asked((4, "yes", 1))
+        self.survey((4, "paused", ""), listed=os.stat(path).st_mtime_ns)
+        self.assertEqual("paused", self.states()["shop#4"])
+
     def test_a_task_that_waits_for_the_owner_says_what_for(self):
         self.tasks(self.row(4, "OWNER"))
         merged = {"status": "done", "decisions": ["#4 left open: the operator is not chosen"]}
