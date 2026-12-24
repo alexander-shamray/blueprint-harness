@@ -541,6 +541,29 @@ its one yes being spent. A sync holds no row, so its hand-back is recorded as
 waiting on no issue: the next look takes it again, within the two retakes a
 night allows.
 
+## A session the runner ended
+
+`/ship` step 6 reruns a check that failed for the runner or the network, twice a
+head, and past that hands back with a `reason` opening `runner:`
+(`docs/commands/ship.md`, *Step 6: the runner*). `result` reads that as a yield
+too, `waits on the runner for PR #<n>`: nothing is asked of the owner and the
+row goes back ready (blueprint-harness#1382).
+
+**It does not go on at the next `wake`, as the network's does.** Its head has no
+rerun left, so a launch at once would read the same red and spend one of its
+three yields. `wake` and `board` hold it as `not ready: waits on the runner …`
+for half an hour, and then until one of two things is so: `origin/main` holds a
+commit its branch lacks, so that the rebase its prompt asks for gives it a new
+head with reruns of its own, or `pr-checks.sh` no longer reads its checks as
+red, since somebody reran them. In a repository where nothing else merges it
+therefore waits for the next merge or for that rerun. Held so, it claims
+nothing, since nobody can say how long a runner stays broken.
+
+Every other condition and bound of a yield holds, the three in a row included,
+after which it is a hand-back: a runner that failed three launches of one group
+is somebody's to look at. A sync's is recorded as the network's is, waiting on
+no issue.
+
 ## A stop for a check alone
 
 `/ship` step 6 stops on a red check, or one it could not read, and that stop
