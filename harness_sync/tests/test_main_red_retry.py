@@ -115,9 +115,10 @@ else:
 GH = r'''#!/usr/bin/env bash
 set -o pipefail
 filter=''
-# The first call STALLED names never answers.
+# The first call STALLED names is done and never answers.
 if [ -n "${STALLED:-}" ] && [[ "$*" == "$STALLED"* ]] && [ ! -e "$STUBS/stalled" ]; then
   : > "$STUBS/stalled"
+  "$PY" "$SIM" gh "$@" > /dev/null
   exec tail -f /dev/null
 fi
 args=("$@")
@@ -142,7 +143,7 @@ class Simulated(unittest.TestCase):
 
     def start(self, *args: str, state: dict | None = None, stalled: str = "", **changes) -> dict:
         """The state `retry.sh` left, its exit in `exit` and its output in `out`; a state it left may be passed in. The
-        first call that opens as `stalled` never answers, and then a call's bound is one a test can wait out."""
+        first call that opens as `stalled` is done and never answers, under a bound a test can wait out."""
         bash = find_bash()
         self.assertIsNotNone(bash, "bash is what the step runs under")
         state = {"now": RED_AT, "outage_ends": 10 ** 12, "issues": [issue()], "body": FILED, "comments": [],
@@ -166,7 +167,7 @@ class Simulated(unittest.TestCase):
             script = SCRIPT
             if stalled:
                 script = home / "retry.sh"
-                script.write_text(SCRIPT.read_text(encoding="utf-8").replace("timeout -v 60 ", "timeout -v 5 "),
+                script.write_text(SCRIPT.read_text(encoding="utf-8").replace("timeout -v 60 ", "timeout -v 10 "),
                                   encoding="utf-8", newline="\n")
             env = {**os.environ, "STUBS": home.as_posix(), "GH_REPO": "o/r", "STALLED": stalled,
                    "PY": Path(sys.executable).as_posix(), "SIM": (home / "sim.py").as_posix(),
@@ -572,14 +573,15 @@ class WhatItTries(Simulated):
                 self.assertIn("::error::", left["out"])
 
     def test_a_call_that_stalls_is_ended_and_the_wait_goes_on(self) -> None:
-        # The list of issues, and a read of one: each look that stalls is a failed one, and the next look tries.
-        for call in ("issue list", "api repos/o/r/issues/7/comments"):
+        # The list of issues and a read of one, whose look is a failed one, and a rerun, which is no refusal.
+        for call in ("issue list", "api repos/o/r/issues/7/comments", "run rerun"):
             with self.subTest(call=call):
                 left = self.start("--wait", stalled=call, outage_ends=RED_AT)
                 self.assertIn("sending signal", left["out"], "the log names the stall")
                 self.assertEqual(0, left["exit"], left["out"])
                 self.assertEqual(1, len(left["reruns"]), left["out"])
                 self.assertIn("Cause: ", left["closed"])
+                self.assertNotIn("GitHub refused", " ".join(self.written(left)))
 
     def test_a_cut_issue_list_tries_nothing(self) -> None:
         left = self.start(now=self.LATE, issues=[issue(number) for number in range(1, 1001)])
