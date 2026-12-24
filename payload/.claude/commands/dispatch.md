@@ -91,8 +91,7 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       `approved <g>: PR #<p> …` is a group whose open, green pull request the
       owner approved with `agent-merge-ok`, kept and named the same way, as is
       each `approval held …`. (why: docs/commands/dispatch.md, *An approved
-      pull request*) So is a `yielded`, `green`, `red`, `yield held` or `green
-      held` line.
+      pull request*) So is a `yielded`, `green`, `red` or `… held` line.
       Where the `take` verified, name `sync-<n>` beside its lines. A `spans`
       exit 2 is no stop: first re-cut those groups and `tasks rewrite` them
       as step 5 does, since its `reconcile` refuses that list.
