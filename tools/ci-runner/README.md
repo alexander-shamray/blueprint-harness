@@ -49,7 +49,8 @@ overflows (*The included minutes*).
   it; neither touches a runner (*The included minutes*).
 - `payload/.github/workflows/gates.yml` runs each of its jobs where
   `CI_RUNS_ON` says, and on `ubuntu-latest` where it is unset, so a target
-  that never sets it sees no change.
+  that never sets it sees no change. A job that may overflow reads
+  `CI_OVERFLOW_ON` first (*The included minutes*).
 
 ## The token
 
