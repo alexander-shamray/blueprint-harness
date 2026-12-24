@@ -1024,11 +1024,10 @@ frees a row `OWNER` or `question` holds at that night's next wake. A row whose
 is given with `--unblock question`. An issue answered since its repository's
 last night counts to `wake` as work left rather than as waiting, unless it is
 labelled `agent-skip`, which no answer lifts, or the answer was given with
-`--holds`: that one keeps the issue the owner's, so it is
-recorded with that script's `--holds`, no night frees the row by it
-(blueprint-harness#1273), and it goes with neither `--unblock` nor `--close`. A
-repository whose sync has not brought the flag refuses it, and nothing is
-recorded there.
+`--holds`: that one keeps the issue the owner's, so it is recorded with that
+script's `--holds`, no night frees the row by it (blueprint-harness#1273), and
+it goes with neither `--unblock` nor `--close`. A repository whose sync has not
+brought the flag refuses it, and nothing is recorded there.
 
 **An answer the running night cannot take is said.** `question answer` prints
 `not taken <repo>#<n>: <step>, run <run>, cannot free it: <why>` after its
