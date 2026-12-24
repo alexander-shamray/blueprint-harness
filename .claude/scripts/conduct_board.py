@@ -856,7 +856,7 @@ def _class(row, issue, owned, open_set, today, cells):
     if row.section == "In progress":
         return "blocked", IN_PROGRESS
     if OWNERS_LABEL in issue.labels:
-        return "owner", "waits on a human"
+        return "owner", f"labelled {OWNERS_LABEL}"
     why = _blocker(row, open_set, today, restored=cells.get(row.key))
     if why is None or why == UNPLACED:
         return "ready", ""
@@ -1306,7 +1306,7 @@ def blockers(key, issue, slugs):
 
 def movable(read, slugs, answered=()):
     """Each open issue the survey `read` shows that waits on none of SETTLED, itself or through what blocks it. One in
-    `answered` has an answer no night has read yet: its row says OWNER until one does."""
+    `answered` has an answer no night has read yet: its row says OWNER until one does, but none frees `agent-skip`."""
     listed = by_key(read)
 
     def waits(key, seen=()):
@@ -1314,7 +1314,7 @@ def movable(read, slugs, answered=()):
         if issue is None or key in seen:
             # Closed since, so its dependant is work; outside the scope, so no step here moves it.
             return key.rsplit("#", 1)[0] not in read
-        if key in answered:
+        if key in answered and issue.get("why") != f"labelled {OWNERS_LABEL}":
             return False
         if issue["class"] != "blocked":
             return issue["class"] in SETTLED
