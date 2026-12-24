@@ -1874,6 +1874,17 @@ class TheMinutes(Workspace):
         self.queued = False
         self.assertEqual(f"{plain}; no job waits in secret-shop: {self.LINE} off secret-shop", after(60))
 
+    def test_an_overflow_is_ended_where_the_minutes_no_longer_read(self):
+        self.waited = 60
+        self.assertIn(f"{self.LINE} on secret-shop", self.said()[-1])
+        self.queued, self.failed = False, {"/billing/": "gh: Forbidden (HTTP 403)"}
+        later = cb.now() + timedelta(minutes=20)
+        with mock.patch.object(cb, "now", lambda: later):
+            lines = self.said()
+        self.assertTrue(lines[1].startswith("secret-shop: 0 queued"), lines[1])
+        self.assertTrue(lines[-1].startswith("checks local: unread, "), lines[-1])
+        self.assertTrue(lines[-1].endswith(f"{self.LINE} off secret-shop"), lines[-1])
+
     def test_under_the_reserve_it_says_stop_whatever_waits(self):
         self.used, self.waited = 901, 60
         self.assertEqual(f"checks stop: 198 included minutes are left, under the reserve of 200: {self.LINE} off "
