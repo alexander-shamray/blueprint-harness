@@ -239,9 +239,15 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   so on the issue and labels it `agent-skip`, so no night launches a fix or a
   revert for it, until a run of another event is red. The retry leaves a green
   try's close to the owner while a run of another event of that workflow is red,
-  or a `Red again` comment on the issue names one. Three tries an issue are all
+  or a `Red again` comment on the issue names one. It closes a push run's issue
+  on a newer green push run too, with no try, where GitHub's record shows all of
+  this: in every attempt of each push run red since, the runner or the network
+  alone made each job red, by the same rule; the newer commit contains theirs;
+  and no job of the newer run is red and each job that was red is green there,
+  not skipped. A test that failed in any of them is never closed so, nor is an
+  issue the retry closed or left before. Three tries an issue are all
   there are, so a red that stays is not hidden: the rerun and the close are then
-  the owner's, as they are for a green no try made. A session reruns no run of
+  the owner's, as they are for any other green no try made. A session reruns no run of
   `main` on a night, since a second caller would spend the same tries faster and
   a grant to rerun is one to hide a red with. The issue is answered meanwhile as
   above, its fix launched without waiting for a try. A green try is recorded on

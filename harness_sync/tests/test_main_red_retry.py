@@ -47,7 +47,8 @@ def save():
 
 def api_run(run):
     done = run["ends"] <= now
-    return {"id": run["id"], "event": run.get("event", "push"), "head_branch": "main", "workflow_id": 9,
+    return {"id": run["id"], "event": run.get("event", "push"), "head_branch": "main",
+            "workflow_id": run.get("workflow", 9),
             "status": "completed" if done else "in_progress", "conclusion": run["conclusion"] if done else None,
             "run_attempt": run["attempt"], "head_sha": run["sha"], "updated_at": stamp(min(run["ends"], now)),
             "html_url": "https://github.com/o/r/actions/runs/%d" % run["id"]}
@@ -92,7 +93,11 @@ else:
         answer({"content": state["config"]})
     elif args[0] == "api" and "/jobs" in args[1]:
         run = args[1].split("/runs/")[1].split("/")[0]
-        answer({"jobs": state["jobs_of"].get(run, state["jobs"])})
+        # GitHub lists the latest attempt's jobs unless every attempt's are asked for.
+        earlier = state["earlier_jobs"].get(run, []) if "filter=all" in args[1] else []
+        answer({"jobs": earlier + state["jobs_of"].get(run, state["jobs"])})
+    elif args[0] == "api" and "/compare/" in args[1]:
+        answer({"status": state["compare"]})
     elif args[0] == "api" and "/comments" in args[1]:
         answer(state["comments"])
     elif args[0] == "api" and "/workflows/9/runs?branch=main&" in args[1]:
@@ -136,6 +141,7 @@ class Simulated(unittest.TestCase):
         self.assertIsNotNone(bash, "bash is what the step runs under")
         state = {"now": RED_AT, "outage_ends": 10 ** 12, "issues": [issue()], "body": FILED, "comments": [],
                  "runs": [run()], "closed": "", "stale": False, "fail": [], "bot": BOT, "labels": [], "jobs_of": {},
+                 "earlier_jobs": {}, "compare": "ahead",
                  "config": base64.encodebytes(json.dumps({"runner_steps": ["Pull the *"]}).encode()).decode(),
                  "jobs": [{"name": "build", "conclusion": "success", "steps": []},
                           {"name": "smoke (published images)", "conclusion": "failure", "steps": [
@@ -300,6 +306,81 @@ class AGreenTryCloses(Simulated):
         again = "Red again at abc123 on attempt 2: https://github.com/o/r/actions/runs/41"
         left = self.green_try(run(60, "success", event="schedule"), comments=(again,))
         self.assertIn("Cause: ", left["closed"], left["out"])
+
+
+class ANewerGreenPushRunCloses(Simulated):
+    """The issue's push run, 41, is red at a pull the target names, and run 50 is a newer push's, green in every job."""
+    PULL = {"name": "smoke (published images)", "conclusion": "cancelled", "steps": [
+        {"name": "Pull the images", "conclusion": "cancelled"}, {"name": "Run the suite", "conclusion": "skipped"}]}
+    TEST = {"name": "unit", "conclusion": "failure", "steps": [
+        {"name": "Set up job", "conclusion": "success"}, {"name": "Run the suite", "conclusion": "failure"}]}
+    GREEN = [{"name": name, "conclusion": "success", "steps": []} for name in ("smoke (published images)", "unit")]
+    FILING = {"name": "main-red", "conclusion": "skipped", "steps": []}
+    AGAIN = "Red again at bbb222 on attempt 2: https://github.com/o/r/actions/runs/45"
+
+    def look(self, red=None, green=None, runs=(), jobs=None, comments=(), **more) -> dict:
+        written = [{"user": BOT, "created_at": "2027-01-15T08:00:01Z", "body": body} for body in comments]
+        return self.start(runs=[run(50, "success", 1, "def456"), *runs, run()], comments=written,
+                          jobs_of={"41": red or [self.PULL], "50": green or [*self.GREEN, self.FILING], **(jobs or {})},
+                          **more)
+
+    def test_a_cancelled_fetch_followed_by_a_green_push_run_is_closed_with_its_cause(self) -> None:
+        left = self.look()
+        self.assertEqual((0, []), (left["exit"], left["reruns"]), left["out"])
+        self.assertTrue(left["closed"].startswith("Cause: "), left["out"])
+        for part in ("`smoke (published images)` (cancelled) at `Pull the images`", "abc123", "def456",
+                     "https://github.com/o/r/actions/runs/41", "https://github.com/o/r/actions/runs/50"):
+            self.assertIn(part, left["closed"].splitlines()[0])
+        self.assertTrue(left["closed"].endswith("Commented by .github/main-red/retry.sh."))
+
+    def test_a_failed_test_followed_by_a_green_run_is_a_persons(self) -> None:
+        for name, more in {"alone": {"red": [self.TEST]}, "beside a cancelled pull": {"red": [self.PULL, self.TEST]},
+                           "in an earlier attempt": {"earlier_jobs": {"41": [self.TEST]}},
+                           "in a red push run between": {"runs": [run(45, sha="bbb222")], "jobs": {"45": [self.TEST]}},
+                           "in a run the issue names, green since": {
+                               "runs": [run(45, "success", 3, "bbb222")], "comments": [self.AGAIN],
+                               "earlier_jobs": {"45": [self.TEST]}, "jobs": {"45": self.GREEN}}}.items():
+            with self.subTest(name):
+                self.assert_nothing_done(self.look(**more))
+
+    def test_every_red_push_run_between_is_judged_and_named(self) -> None:
+        left = self.look(runs=[run(45, sha="bbb222")], jobs={"45": [self.PULL]}, comments=[self.AGAIN])
+        self.assertIn("runs/41", left["closed"], left["out"])
+        self.assertIn("runs/45", left["closed"])
+
+    def test_a_green_that_does_not_answer_for_the_red_closes_nothing(self) -> None:
+        skipped = [{**self.GREEN[0], "conclusion": "skipped"}, self.GREEN[1]]
+        for name, more in {"the red job skipped": {"green": skipped}, "the red job gone": {"green": self.GREEN[1:]},
+                           "another job red": {"green": [*self.GREEN, {**self.TEST, "name": "lint"}]},
+                           "a commit without the red one's": {"compare": "diverged"},
+                           "an older commit": {"compare": "behind"},
+                           "a red nightly beside it": {"runs": [run(49, event="schedule")]},
+                           "another workflow's red on the issue": {
+                               "runs": [run(45, sha="bbb222", workflow=8)], "comments": [self.AGAIN],
+                               "jobs": {"45": [self.PULL]}},
+                           "one it closed before": {
+                               "comments": ["Cause: x\n\nCommented by .github/main-red/retry.sh."]}}.items():
+            with self.subTest(name):
+                self.assert_nothing_done(self.look(**more))
+
+    def test_a_scheduled_runs_issue_is_not_closed_by_another_run(self) -> None:
+        nightly = [run(50, "success", 1, "def456", event="schedule"), run(event="schedule")]
+        self.assert_nothing_done(self.start(runs=nightly, jobs_of={"41": [self.PULL], "50": self.GREEN}))
+
+    def test_a_push_run_still_going_between_is_waited_for(self) -> None:
+        self.assert_nothing_done(self.look(runs=[run(45, sha="bbb222", ends=RED_AT + 60)]))
+
+    def test_the_tries_do_not_stand_in_the_way(self) -> None:
+        spent = self.spent()
+        left = self.start(state=spent, runs=[run(50, "success", 1, "def456", spent["now"]), *spent["runs"]],
+                          jobs_of={"50": [*self.GREEN, {**self.GREEN[0], "name": "build"}]})
+        self.assertIn("Cause: ", left["closed"], left["out"])
+
+    def test_a_failed_read_closes_nothing_and_is_red(self) -> None:
+        for failing in ("api repos/o/r/compare", "api repos/o/r/actions/runs/50/jobs", "api repos/o/r/contents",
+                        "api repos/o/r/actions/runs/41/jobs"):
+            with self.subTest(failing):
+                self.assert_nothing_done(self.look(fail=[failing]), code=1)
 
 
 class ARunNoPushStarted(Simulated):

@@ -281,7 +281,8 @@ steer its verdict by accident; the workflow's header states what that leaves.
   [`record.sh`](../payload/.github/main-red/record.sh)).
 - A red `main` an outside outage caused is tried again without a person: a
   managed workflow reruns the failed jobs three times at growing waits, writes
-  each try on the issue and closes it on a green one
+  each try on the issue and closes it on a green one, or on a newer green push
+  run where GitHub's record shows the runner alone made the red
   ([`retry.sh`](../payload/.github/main-red/retry.sh)).
 - Actions are pinned by commit SHA ([`harness-local.md`](harness-local.md),
   *Residuals*), and the caches nothing will restore again are deleted, but for
