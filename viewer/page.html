@@ -506,7 +506,7 @@ function runnerRow(r, m) {
 const VALUES = { use: v => `процессор ${v} %`, queue: v => `ждут процессора: ${number(v)}`, start: v => `процесс стартует за ${v.toFixed(2).replace(".", ",")} с` };
 function machineRow(read) {
   if (!read || read.why) return resource({ key: "machine", level: "dim", name: "Ноутбук", short: "ноутбук", figure: "—",
-    detail: [read ? `замера нет: ${read.why}` : "замера ещё не было"] });
+    detail: [read ? `замера нет: ${read.why}` : "замера ещё не было", aged(read?.at)] });
   const marks = Object.values(read.marks), level = ["bad", "wait", "ok"].find(each => marks.includes(each));
   return resource({ key: "machine", level, name: "Ноутбук", short: "ноутбук", left: read.use, figure: `${read.use} %`,
     detail: [...Object.entries(VALUES).map(([name, say]) => { const mark = read.marks[name];
