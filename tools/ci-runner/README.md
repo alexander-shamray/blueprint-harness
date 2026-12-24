@@ -2,9 +2,9 @@
 
 A self-hosted GitHub Actions runner on the owner's machine for the private
 targets whose entry in the owner's list says `runner` (`README.md`, *The
-private targets*), whose Actions minutes are billed. It is meant to be on while
-their budget is spent, until the included minutes reset on 2027-01-01, and off
-otherwise.
+private targets*), whose Actions minutes are billed. The runners stay on, before and
+after the included minutes reset, and those minutes take only what overflows
+(*The included minutes*).
 
 - `compose.yml` writes one service and one volume, for a stand-in named
   `private-target`, since this repository names no private target. The switch
@@ -44,7 +44,9 @@ otherwise.
   and only then stops it.
   After half an hour of jobs still wanting it, `off` leaves the runner
   running, exits 1, and stops it when run again once they end. `cache` fetches
-  the actions' archives and changes nothing else.
+  the actions' archives and changes nothing else. `overflow on` sets a second
+  variable, `CI_OVERFLOW_ON`, to `"ubuntu-latest"`, and `overflow off` deletes
+  it; neither touches a runner (*The included minutes*).
 - `payload/.github/workflows/gates.yml` runs each of its jobs where
   `CI_RUNS_ON` says, and on `ubuntu-latest` where it is unset, so a target
   that never sets it sees no change.
@@ -54,18 +56,22 @@ otherwise.
 The switch reads a token from the `CI_RUNNER_TOKEN` environment variable and
 from nowhere else, and prints nothing of it. Make it a fine-grained personal
 access token whose repository access is the private targets with a runner
-alone, with four permissions:
+alone, with four repository permissions and one of the account's:
 
 - **Administration**, read and write, to fetch a runner registration token
   and list the repository's runners;
-- **Variables**, read and write, to set, read and delete `CI_RUNS_ON`;
+- **Variables**, read and write, to set, read and delete `CI_RUNS_ON` and
+  `CI_OVERFLOW_ON`;
 - **Actions**, read, for `off` to list the queued and running jobs that
   still want the runner. `off` reads them once before it deletes the
   variable, so a token without it is turned down with nothing changed
   (#1067);
 - **Contents**, read, for `on` and `cache` to read which actions the
   workflows pin. Without it `on` says so and goes on, and each job downloads
-  its actions as before.
+  its actions as before;
+- **Plan**, of the account, read-only, for `overflow on` to read what is left
+  of the included minutes. A token without it is turned down there, and
+  nothing else needs it.
 
 The token never enters a container. The switch fetches a registration token
 with it, valid for an hour and good only for registering a runner, and hands
@@ -146,6 +152,8 @@ py -3.12 tools/ci-runner/ci-runner.py on <repo>...
 py -3.12 tools/ci-runner/ci-runner.py status <repo>...
 py -3.12 tools/ci-runner/ci-runner.py cache <repo>...
 py -3.12 tools/ci-runner/ci-runner.py off <repo>...
+py -3.12 tools/ci-runner/ci-runner.py overflow on <repo>...
+py -3.12 tools/ci-runner/ci-runner.py overflow off <repo>...
 ```
 
 Each `<repo>` is a private target with a runner, as `name` or
@@ -162,7 +170,62 @@ runner registers again. If a runner is not online within five minutes, `on`
 deletes `CI_RUNS_ON`, should an earlier `on` have set it, exits 1, and names
 the Compose service whose log says why.
 
-Turn it off on 2027-01-01, once GitHub's own runners are paid for again.
+## The included minutes
+
+GitHub gives a private repository's jobs on its own runners a monthly amount
+free, and no paid minute is ever to be used: the owner's decision of
+2026-12-24. The runner takes the checks, and the included minutes only what
+overflows while its queue is long.
+
+- **What is read**: `/conduct` asks GitHub for the month's usage summary of
+  each private target and for the last whole day's, and for the jobs that
+  asked for each runner in the last hour. `conduct_board.py minutes --run
+  <run>` prints it, `status` prints the last reading on one line, and the run
+  viewer shows it. An answer is kept ten minutes.
+- **What the sessions' token needs**: the account permission *Plan*,
+  read-only, which only the owner can give, and *Actions*, read, on each
+  private target. Without *Plan* GitHub answers 403, and the line says so.
+- **The amount**: `actions` in `.harness/conduct.json`. `included_minutes` is
+  the plan's, 2000 on GitHub Free and 3000 on Pro; the file holds the lower,
+  which is never more than there is. Without it only what is used is printed.
+  GitHub gives the amount in dollars and guides by $0.006 a minute on its
+  standard Linux runner, so a minute on a dearer runner takes more than one.
+- **What it does not see**: a private repository of the account that is not in
+  the owner's list takes from the same amount uncounted. A private target's
+  minute that cost money makes what is left none, whatever the sum says.
+- **The advice**: each `wake` prints one of three.
+
+  | Advice | When |
+  |---|---|
+  | `checks stop` | Under `reserve_minutes` are left, 200 unless set |
+  | `checks overflow` | A job has been queued for a runner for over `overflow_wait_minutes`, 10 unless set, and the reserve is left |
+  | `checks local` | Neither, or what is left was not read |
+
+- **The switch is the owner's.** The sessions' token writes no variable, so
+  `/conduct` hands over the `overflow on` or `overflow off` line. `overflow
+  on` reads the minutes again itself and is refused, with nothing set, where
+  they were not read, `included_minutes` is not set, or less than the reserve
+  is left. `overflow off` reads nothing and always goes.
+- **The reserve is above zero**, and a file that says otherwise counts as
+  unread: the usage GitHub reports lags behind the jobs. One private target
+  used about 62 minutes an hour over 25 hours, so 200 is some three hours of
+  it. No key allows a paid minute.
+- **What moves**: the jobs whose `runs-on` reads `CI_OVERFLOW_ON` before
+  `CI_RUNS_ON`, as `payload/.github/workflows/gates.yml` says of its own. A
+  target's other workflows move nothing until theirs read it the same way.
+
+**GitHub's own budget is the hard bound**, since a job already queued runs on
+whatever the advice says. On <https://github.com/settings/billing>, under
+*Budgets and alerts*:
+
+1. *New budget*, then *Product-level budget*, and Actions as the product.
+2. The whole account as the scope, and 0 as the amount.
+3. Tick *Stop usage when budget limit is reached*: without it GitHub only
+   sends mail. Then *Create budget*.
+
+GitHub's documents do not say in so many words that a $0 budget leaves the
+included amount usable, so look once, after setting it, that a job on GitHub's
+runner still starts.
 
 ## When it goes offline
 
@@ -213,7 +276,8 @@ prints no token, and that what it hands Compose runs a runner for each
 repository it serves, under the label it sets, with its work directory off
 `/tmp` and Testcontainers pointed at `host.docker.internal` and its tool cache
 and Android SDK kept on the host, and which actions' archives it fetches and
-that a failed fetch stops no `on`, and that the image carries the `shellcheck` a
+that a failed fetch stops no `on`, and that `overflow on` sets nothing on an
+unread or a low amount, and that the image carries the `shellcheck` a
 target's `workflow-lint` job needs (#1051).
 `harness_sync/tests/test_gate_workflows.py` holds that each `gates.yml` job
 runs on `ubuntu-latest` with the variable unset. The two base images in

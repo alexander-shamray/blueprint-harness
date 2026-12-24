@@ -39,7 +39,8 @@ class FakeGitHub:
     def __init__(self, log: list, private: bool = True, listed: bool = True, online_after: int = 1,
                  public: tuple[str, ...] = (), container: str = "absent", dies: bool = False,
                  started: bool = False, jobs: tuple[int, ...] = (), readable: int | None = None,
-                 pins: tuple[str, ...] | None = (CHECKOUT, PYTHON), missing: tuple[str, ...] = ()) -> None:
+                 pins: tuple[str, ...] | None = (CHECKOUT, PYTHON), missing: tuple[str, ...] = (),
+                 used: float | Exception = 0) -> None:
         self.log, self.private, self.listed, self.public = log, private, listed, public
         self.online_after = online_after
         self.polls = 0
@@ -52,6 +53,17 @@ class FakeGitHub:
         self.container, self.dies = container, dies
         # The actions the workflows pin, None where the token cannot read them, and those whose archive does not come.
         self.pins, self.missing = pins, missing
+        # The minutes each private target used this month, or what reading them raises.
+        self.used = used
+
+    def read(self, path):
+        self.log.append(("read", path))
+        if isinstance(self.used, Exception):
+            raise self.used
+        asked = dict(part.split("=") for part in path.partition("?")[2].split("&"))
+        return {"timePeriod": {key: int(asked[key]) for key in ("year", "month", "day") if key in asked},
+                "usageItems": [{"product": "Actions", "unitType": "Minutes", "grossQuantity": self.used,
+                                "grossAmount": self.used * 0.006, "netAmount": 0}]}
 
     def is_private(self, repo):
         self.log.append(("is_private", repo))
@@ -76,14 +88,14 @@ class FakeGitHub:
         self.log.append(("registration_token", repo))
         return REGISTRATION
 
-    def variable(self, repo):
+    def variable(self, repo, name=ci_runner.VARIABLE):
         return None
 
-    def set_variable(self, repo):
-        self.log.append(("set_variable", repo))
+    def set_variable(self, repo, *named):
+        self.log.append(("set_variable", repo, *named))
 
-    def delete_variable(self, repo):
-        self.log.append(("delete_variable", repo))
+    def delete_variable(self, repo, *named):
+        self.log.append(("delete_variable", repo, *named))
 
     def action_pins(self, repo):
         self.log.append(("action_pins", repo))
@@ -247,6 +259,75 @@ class OrderTest(unittest.TestCase):
         code, _, text = run(["status", BACKEND], github=lambda log: FakeGitHub(log, container="running"))
         self.assertEqual(0, code)
         self.assertIn("CI_RUNS_ON=(unset) container=running runner=offline", text)
+
+
+class OverflowTest(unittest.TestCase):
+    """`overflow` sets its own variable alone, and never on minutes it does not know to be left."""
+
+    SET = ("set_variable", BACKEND, "CI_OVERFLOW_ON", '"ubuntu-latest"')
+
+    def turn(self, *argv, included=2000, targets=(BACKEND, FRONTEND), **github):
+        bounds = ci_runner.actions_minutes.Limits(included, 200)
+        with mock.patch.object(ci_runner.actions_minutes, "limits", lambda path: bounds), \
+                mock.patch.object(ci_runner, "billed", lambda: targets):
+            code, log, text = run(["overflow", *argv], github=lambda log: FakeGitHub(log, **github))
+        return code, [entry for entry in log if entry[0] != "read"], text
+
+    def test_on_sets_the_variable_where_the_reserve_is_left_and_not_a_minute_under_it(self):
+        # Both private targets' minutes count, though one is named.
+        self.assertEqual((0, [self.SET]), self.turn("on", BACKEND, used=900)[:2])
+        code, log, text = self.turn("on", BACKEND, used=900.5)
+        self.assertEqual((2, []), (code, log))
+        self.assertIn("199 included minutes are left, under the reserve of 200", text)
+
+    def test_on_is_refused_on_an_answer_that_was_not_read(self):
+        for unread, included, said in ((ci_runner.actions_minutes.refused(403, "users/o/settings/billing/x"), 2000,
+                                        "Plan, read-only"),
+                                       (ci_runner.actions_minutes.Unread("GitHub could not be reached (timed out)"), 2000,
+                                        "could not be reached"),
+                                       (0, None, "included_minutes is not set")):
+            with self.subTest(said=said):
+                code, log, text = self.turn("on", BACKEND, used=unread, included=included)
+                self.assertEqual((2, []), (code, log))
+                self.assertIn(said, text)
+                self.assertIn("no CI_OVERFLOW_ON was set", text)
+
+    def test_a_limit_out_of_shape_refuses_it_too(self):
+        with mock.patch.object(ci_runner, "CONDUCT", HERE / "absent.json"), \
+                mock.patch.object(ci_runner, "billed", lambda: (BACKEND,)):
+            self.assertEqual((2, []), run(["overflow", "on", BACKEND])[:2])
+
+    def test_off_deletes_it_and_reads_no_minutes(self):
+        code, log, _ = run(["overflow", "off", BACKEND, FRONTEND], github=lambda log: FakeGitHub(log, used=OSError()))
+        self.assertEqual((0, [("delete_variable", repo, "CI_OVERFLOW_ON") for repo in (BACKEND, FRONTEND)]), (code, log))
+
+    def test_it_needs_a_word_a_repository_and_a_runner(self):
+        for argv in ([], ["on"], [BACKEND], ["maybe", BACKEND]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                run(["overflow", *argv])
+        self.assertEqual((2, []), run(["overflow", "on", "alexander-shamray/blueprint-backend"])[:2])
+
+    def test_the_real_client_names_a_refused_and_an_unanswered_read(self):
+        github, path = ci_runner.GitHub(TOKEN), "users/o/settings/billing/usage/summary"
+        with mock.patch.object(github, "_call", return_value=(403, None)) as call:
+            with self.assertRaisesRegex(ci_runner.actions_minutes.Unread, "Plan, read-only"):
+                github.read(path)
+        call.assert_called_once_with("GET", f"/{path}")
+        with mock.patch.object(ci_runner.urllib.request, "urlopen", side_effect=TimeoutError("timed out")):
+            with self.assertRaisesRegex(ci_runner.actions_minutes.Unread, "could not be reached"):
+                github.read(path)
+
+    def test_the_real_client_writes_the_named_variable(self):
+        github, calls = ci_runner.GitHub(TOKEN), []
+
+        def call(method, path, body=None):
+            calls.append((method, path, body))
+            return {"GET": 404, "POST": 201, "DELETE": 204}[method], None
+        with mock.patch.object(github, "_call", side_effect=call):
+            ci_runner.overflow(github, "o/r", True)
+            ci_runner.overflow(github, "o/r", False)
+        self.assertEqual([("POST", "/repos/o/r/actions/variables", {"name": "CI_OVERFLOW_ON", "value": '"ubuntu-latest"'}),
+                          ("DELETE", "/repos/o/r/actions/variables/CI_OVERFLOW_ON", None)], calls[1:])
 
 
 class ArchiveTest(unittest.TestCase):
