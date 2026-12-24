@@ -600,8 +600,8 @@ function outline(points) {
 }
 
 // What stands over an island beside its name: [text, colour, whether a click on it lists Dependabot's pull requests].
-const heading = r => r.error ? [[`✗ ${r.error}`, "bad"]] : [...Object.keys(TASKS).filter(k => r.counts[k]).map(k => [`${TASKS[k][0]} ${r.counts[k]}`, TASKS[k][1]]),
-  ...r.new ? [[`${FRESH[0]} ${r.new}`, FRESH[1]]] : [], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD, "bad"]] : []];
+const heading = r => [...r.error ? [[`✗ ${r.error}`, "bad"]] : [...Object.keys(TASKS).filter(k => r.counts[k]).map(k => [`${TASKS[k][0]} ${r.counts[k]}`, TASKS[k][1]]),
+  ...r.new ? [[`${FRESH[0]} ${r.new}`, FRESH[1]]] : []], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD, "bad"]] : []];
 
 // Seats and shelves for what the filters leave. Laid out anew, every table takes the shape that suits the window; otherwise
 // each keeps its own, and the islands move only when one has grown. Answers whether they moved.
