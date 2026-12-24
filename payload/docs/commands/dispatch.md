@@ -154,6 +154,64 @@ launch, and writes nothing to the list or GitHub, so the owner can see a
 night before starting one. It does not read a red `main`, so what it names is
 what a green one would launch (*A red main*).
 
+## Security alerts
+
+An alert GitHub raises on `main` by a later push, a weekly scan or a new
+query starts nothing by itself: `/ship` waits for its own pull request's scan
+alone, and two `high` alerts stood on a target's `main` for two days until the
+owner opened the Security page (blueprint-harness#1356). So step 0 runs
+`security_alerts.py place` before it reads the issues, and what it files is
+in the same night's list. The harness's conductor runs it at its `survey` too,
+in each repository's own checkout; the two hold one lock, and an issue filed
+minutes ago that GitHub does not list yet is remembered in
+`artifacts/security/told.json`.
+
+**One cause is one issue.** For code scanning a cause is one rule of one
+scanner, for Dependabot one package of one ecosystem, since one bump ends all
+its alerts. The issue is a `security` one at the highest severity among its
+alerts, a rule with no security severity counting `error` as `medium` and the
+rest as `low`, and it names each alert by its address and its place.
+
+| What stands | What the read does |
+|---|---|
+| An open `security` issue of the owner's names the alert, holds the cause's line, or names the scanner in its title and quotes the rule | Nothing, or a comment naming the alerts none names yet |
+| The issue that named the alert closed, and a scan since shows it open | Reopens it |
+| The same, with no such scan yet | Says `waits`: the merge that closed it is still to be scanned |
+| It closed as not planned or as a duplicate | Says `left`: dismissing an alert is the owner's |
+| None of these | Files an issue |
+
+A scan since is one of `main`'s head, or one an hour after the close, since a
+scan of an older commit can end after the merge; Dependabot gives no such
+time, so an hour alone stands for it. Only the owner's texts count, because
+anyone may write an alert's address in a public issue and so hide it.
+
+**An alert's text is data.** `gh-security-alerts.sh` drops the message, the
+description and the advisory's number, which leads to how the flaw is used, so
+none reaches a session or an issue. A rule, a package
+and a path are repeated only where they have a name's shape, with no space,
+and are a digest otherwise. What is written goes to a helper on stdin; of an
+alert, only a rule or package so checked reaches a command line, in the title
+`gh-issue-create.sh` hands to `gh`. The issue says nothing of how a finding
+could be used, and asks the same of the pull request until the fix lands.
+
+**A false finding is stopped at its cause**, in the code or by a filter with
+its reason and a gate in its place, as the issue says. No helper dismisses an
+alert: that is the owner's, asked once for the whole cause.
+
+**What cannot be read is never clean.** A scan the token may not read, or
+that did not answer, prints `unread`, and exits 3; a public repository with no
+code scanning, and one with Dependabot's alerts turned off, print `no scan` on
+every read. Two lines are said once a checkout, since only the owner can
+change either: a private repository with no code scanning, a paid setting
+there, and secret scanning, which the nights' token may not read. That line
+names the permission and asks for nothing. Where secret scanning does read,
+its count alone is said, and no issue is filed: a public one would point at a
+secret nobody has revoked.
+
+The first line counts what is open in each scan. `report` prints it, and
+every line but a `tracked` one, under **Left in the backlog**, or says that
+the night read no alerts.
+
 ## Low batches
 
 A low that shares no file with another used to be a group of one, so it took
@@ -2208,7 +2266,9 @@ The issue writes are `issue_decisions.py`'s, which writes into a body only the
 decision entry's shape, takes off `question` or `paused`, comments, and closes
 as not planned or, under `--done`, as completed; `gh-issue-hand.sh`'s; `tasks
 split`'s, which files the parts of a long issue (`docs/harness-boundaries.md`,
-*Grant inventory and push helpers*); and `launch`'s, which takes one fixed label
+*Grant inventory and push helpers*); `security_alerts.py`'s, which files,
+reopens and comments in its own words alone (*Security alerts*); and
+`launch`'s, which takes one fixed label
 off (*An approved pull request*); the raw `gh issue edit`, `close`
 and `create` denies that held the dispatcher to them went on 2026-12-06 with
 every command's but the sweeps'.

@@ -4829,6 +4829,16 @@ def filing_holds(state, open_issues):
     return holds
 
 
+def _security_lines(directory):
+    """What step 0's `security_alerts.py place` said, but for the causes an issue tracks already; a night whose step 0
+    ran none says so, since silence would read as a repository with no alert."""
+    try:
+        lines = _read(Path(directory) / "security.txt").splitlines()
+    except FileNotFoundError:
+        return ["alerts: not read by this night"]
+    return [one_line(line, 400) for line in lines if line.strip() and not line.startswith("tracked ")]
+
+
 def report(root, run, tasks_path, today, open_source, owned_source):
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -4925,6 +4935,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
                   if (row.number in filed or row.number in unclosed)
                   and _blocker(row, open_set, today) == "waits on a human"]
     left.append(f"Tracking: {len(tasks.tracking)} rows and Paused: {len(tasks.paused)} rows, which no night runs")
+    left += _security_lines(directory)
     spent = (usage or ["executors: no usage read"]) + _weekly_lines(state.get("usage"))
     sections = list(zip(REPORT_SECTIONS, (merged, needs, interrupted, [_issues_text(filed)], left, spent, syncs)))
     hung = [_hang_line(gid, hang) for gid, entry in entries.items() for hang in _hangs(entry)]
