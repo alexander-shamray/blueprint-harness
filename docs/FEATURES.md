@@ -290,6 +290,10 @@ steer its verdict by accident; the workflow's header states what that leaves.
 - A self-hosted runner with an on/off switch serves the private targets, and an
   hourly watch on GitHub's own runner files an issue when it takes no job
   ([`tools/ci-runner/README.md`](../tools/ci-runner/README.md)).
+- The conductor reads how many included Actions minutes are left and how long
+  the runner's jobs wait, and advises where checks run; its owner's switch
+  refuses to overflow onto minutes that are low or were not read
+  (that page, *The included minutes*).
 - First-time setup documents and their site are generated from
   `setup/manifest.json` ([`setup/`](setup/)), a scan fails on a program the
   scripts start and the manifest does not name, the documents' external links
