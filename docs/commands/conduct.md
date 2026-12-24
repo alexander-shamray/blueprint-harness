@@ -1111,6 +1111,33 @@ prints `not known whether …` and refuses nothing, the answer being on record b
 then. On 2026-12-14 a conductor answered such a row and reported the issue as on
 its way, and it stood on `OWNER` until the owner asked why (#1214).
 
+**The owner's list is the run viewer's, and `status` prints it.** `owner: <n>:
+<repo>#<m> (holds <k>), Q<j>; on a day: <repo>#<m> <date>` is the list the owner
+sees at the top of the journal, by the same function (`README.md`, *The run
+viewer*), so its length is the number in the page's header, but for what
+`status`, asking GitHub nothing, does not see. A question's text there is the
+one `question add --prompt` gave in the run's language, else the English one.
+
+A row marked `OWNER` that says nothing of what is to be decided is not in it,
+and `status` names it, `unsaid <repo>#<n>`: a session that marks a row owes the
+owner the words, so the conductor writes them after a `;` in its *Depends on*,
+by `tasks place`, or asks the question, or takes the mark off. A row marked with
+a day to come, `OWNER, 2026-12-26; <what>`, is one the owner has agreed a day
+for, so it is not `unasked` until that day. No night starts it before that day
+or after.
+
+**A hand-back over the runner, the network, a check or a sync is the
+conductor's.** It asks the owner nothing they could decide, so it is not in
+their list, and `wake` and `status` print it as `unasked <repo>#<n>: <why>`,
+a sync by its pull request's number, whatever question was answered before the
+night that handed it back began, until one is asked or answered since. After 30
+minutes the line ends `; late, <m> min with no answer`, and the page shows it as
+late. The conductor looks into it, mends or reruns what failed, and records what
+it did by `question add` and `question answer`, which frees the row; it asks the
+owner only where its look finds something for them to decide. On 2026-12-24 a
+check a runner had cancelled stood among six issues the page said waited for the
+owner, who asked which of them were theirs (#1416).
+
 **An issue waiting on the owner that no question names is said.** `wake`
 and `status` print `unasked <repo>#<n>` for each issue the last survey classes
 `owner` or `paused`, the set the interview asks about, that no question of the

@@ -304,6 +304,25 @@ class TheRun(Workspace):
         self.assertTrue(any(line.startswith("tasks: not counted: Refusal") for line in lines), lines)
         self.assertIn("open questions: none", lines)
 
+    def test_status_gives_the_owners_list_of_the_run_viewer_and_names_a_mark_that_says_nothing(self):
+        from viewer import run_viewer
+        self.start()
+        self.tasks(BACKEND, *(f"| 1 | Z{n} | {n} | T | bug | {cell} | Opus | none |" for n, cell in (
+            (901, "OWNER; which operator"), (902, "#901"), (903, "OWNER"), (904, "OWNER, 2099-01-01; the rewrite"))))
+        self.ask("Which of the two?")
+        found = run_viewer.Runs(self.root, pulls=run_viewer.Unasked).graph()["yours"]
+        lines = self.main("status", "--run", self.run_name)[1].splitlines()
+        self.assertIn(f"owner: {len(found['now'])}: {BACKEND}#901 (holds 1), Q1; on a day: {BACKEND}#904 2099-01-01", lines)
+        self.assertEqual([f"unsaid {BACKEND}#903"], [line.split(":")[0] for line in lines if line.startswith("unsaid ")])
+        self.assertIn("1 on the conductor", next(line for line in lines if line.startswith("tasks: ")))
+
+    def test_a_question_keeps_its_text_in_the_runs_language_for_the_viewer(self):
+        self.start()
+        told = self.put(self.run_dir / "told.txt", "Какой из двух?\n")
+        self.assertEqual((0, "Q1"), self.ask("Which of the two?", "--prompt", told))
+        asked = cb.load(self.run_dir, "questions.json")["Q1"]
+        self.assertEqual(("Which of the two?", "Какой из двух?"), (asked["text"], asked["prompt"]))
+
     def test_a_count_of_the_tasks_that_fails_leaves_the_rest_of_status(self):
         self.start()
         self.put(self.run_dir / "children.json", "{}")
@@ -312,7 +331,7 @@ class TheRun(Workspace):
         self.assertIn("tasks: not counted: KeyError: 'x'", lines)
         self.assertIn("open questions: none", lines)
 
-    def test_status_is_thirteen_lines_at_most(self):
+    def test_status_is_fourteen_lines_at_most(self):
         self.start()
         self.planned(step("s1"), step("s2", ADMIN), wait("s3", cond="date", until="2099-01-01"), step("s4", FRONTEND))
         self.wake()
@@ -321,7 +340,7 @@ class TheRun(Workspace):
         self.ask()
         self.main("stop", "--run", self.run_name)
         lines = self.main("status", "--run", self.run_name)[1].splitlines()
-        self.assertLessEqual(len(lines), 13)
+        self.assertLessEqual(len(lines), 14)
         for line in ("done: s1", "failed: s2", "open questions: Q1", "live: none"):
             self.assertIn(line, lines)
 
@@ -3353,6 +3372,60 @@ class TheQuestions(Workspace):
         self.main("stop", "--run", self.run_name)
         self.assertFalse([line for line in self.wake() if line.startswith("unasked ")])
 
+    def surveyed(self, *numbers, kind="owner"):
+        cb.save(self.run_dir, "survey.json", {BACKEND: {"held": None, "read": cb.stamp(), "updated": {}, "issues": [
+            {"number": n, "class": kind, "title": "Title", "why": "waits on a human"} for n in numbers]}})
+
+    def unasked(self):
+        """The `unasked` lines of `wake`, which `status` prints alike."""
+        said = [line for line in self.wake() if line.startswith("unasked ")]
+        self.assertEqual(said, [line for line in self.main("status", "--run", self.run_name)[1].splitlines() if line.startswith("unasked ")])
+        return said
+
+    def test_a_row_of_a_day_agreed_with_the_owner_is_unasked_only_once_the_day_comes(self):
+        self.surveyed(8)
+        self.planned(step("s1"))
+        for day, said in (("2099-01-01", []), ("2026-01-01", [f"unasked {BACKEND}#8"])):
+            self.tasks(BACKEND, task_row(8, f"OWNER, {day}; the rewrite"))
+            with self.subTest(day):
+                self.assertEqual(said, self.unasked())
+
+    def test_a_hand_back_over_the_runner_is_unasked_with_why_until_it_is_answered(self):
+        self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
+        self.surveyed(8)
+        self.planned(step("s1"))
+        self.tasks(BACKEND, task_row(8, "OWNER"))
+        # A question answered before the night began is no answer to how it ended.
+        self.ask("Which one?", "--issue", f"{BACKEND}#8")
+        self.answer("Q1")
+        launched, began = cb.stamp(), cb.now()
+        night = self.parent / BACKEND / "artifacts" / "dispatch" / "20200101-000000"
+        self.put(night / "report.md", "ended")
+        for minutes, late in ((40, "; late, 40 min with no answer"), (5, "")):
+            self.put(night / "state.json", json.dumps({"groups": {"A1": {
+                "status": "returned", "closed_from": "handed-back", "keys": ["#8"], "issues": [8], "launched": launched,
+                "reason": "runner: web was cancelled"}}}))
+            self.put(night / "A1.session.json", json.dumps({"ended": (began - timedelta(minutes=minutes)).isoformat()}))
+            with self.subTest(minutes):
+                self.assertEqual([f"unasked {BACKEND}#8: runner: web was cancelled{late}"], self.unasked())
+        self.ask("Go on?", "--issue", f"{BACKEND}#8")
+        self.assertEqual([], self.unasked())
+        self.answer("Q2")
+        self.assertEqual([], self.unasked())
+
+    def test_a_sync_the_newest_night_left_is_unasked_by_its_pull_request(self):
+        self.planned(step("s1"))
+        base = self.parent / BACKEND / "artifacts" / "dispatch"
+        entry = {"kind": "sync", "status": "closed", "closed_from": "handed-back", "pr": 90, "keys": [], "reason": "a dirty tree"}
+        self.put(base / "20200101-000000" / "state.json", json.dumps({"groups": {"sync-1": entry}}))
+        self.assertEqual([f"unasked {BACKEND}#90: a dirty tree"], self.unasked())
+        self.put(base / "20200101-000000" / "state.json", json.dumps({"groups": {"sync-1": {**entry, "reason": "closed unmerged"}}}))
+        self.assertEqual([], self.unasked())
+        # A later night that took none leaves nothing to say of a pull request that may be closed by now.
+        self.put(base / "20200101-000000" / "state.json", json.dumps({"groups": {"sync-1": entry}}))
+        self.put(base / "20200102-000000" / "state.json", json.dumps({"groups": {}}))
+        self.assertEqual([], self.unasked())
+
     def test_a_running_nights_held_rest_and_owner_rows_are_said_before_a_survey_reads_them(self):
         # On 2026-12-10 a night held a chain's root on OWNER after three parts, and for three hours the conductor's
         # wake read a survey taken before it and said nothing.
@@ -3893,7 +3966,6 @@ class TheApprovals(Workspace):
         code, said = self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge", told=None)
         self.assertEqual(2, code)
         self.assertIn("takes --prompt", said)
-        self.assertIn("--prompt goes with", self.ask("Which?", "--prompt", self.run_dir / "ask.txt")[1])
         state = cb.load(self.run_dir, "state.json")
         cb.save(self.run_dir, "state.json", {**state, "lang": "en"})
         self.assertEqual((0, "Q1"), self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge", told=None))

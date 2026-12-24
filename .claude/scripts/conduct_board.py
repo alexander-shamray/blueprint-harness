@@ -3138,7 +3138,8 @@ def wake(directory):
     started = [line for line in lines if not line.startswith(("pool ", "stop ", "mode ", "pairs "))]
     tail = [] if started else [held_up] if held_up else _idle(directory, steps, questions)
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
-    ask = [] if stopped(directory) else owner_lines(directory, steps, entries)
+    yours = None if stopped(directory) else viewed(directory)[1]
+    ask = [] if stopped(directory) else owner_lines(directory, steps, entries, yours["conductor"] if yours else ())
     ready = [] if stopped(directory) else ready_lines(directory, steps, questions)
     red = [] if stopped(directory) else red_lines(directory)
     loops = [] if stopped(directory) else loop_lines(directory, steps, entries)
@@ -3236,8 +3237,20 @@ def unasked(directory, marked=()):
     named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()}
     read = load(directory, "survey.json")
     found = {(name, issue["number"]) for name in read for issue in read[name]["issues"] if issue["class"] in ASKED}
-    return [f"{name}#{number}" for name, number in sorted(found | set(marked), key=lambda key: (_rank(key[0]), key))
-            if (name, number) not in named]
+    found = (found | set(marked)) - named
+    found -= _on_a_day(directory, {name for name, _ in found})
+    return [f"{name}#{number}" for name, number in sorted(found, key=lambda key: (_rank(key[0]), key))]
+
+
+def _on_a_day(directory, names):
+    """(repository, number) of each row of `names` whose `OWNER` stands beside a day to come: the owner has agreed to it,
+    so until that day there is nothing to ask."""
+    repos, found = scope(directory), set()
+    for repo in (repos[name] for name in names & repos.keys() if not repos[name].held):
+        with contextlib.suppress(OSError, TypeError, ValueError, Refusal):
+            found |= {(repo.name, row.number) for row in parse_tasks(_read(repo.tasks)).remaining
+                      if max(owners_days(row.cells[DEPENDS]), default=date.min) > date.today()}
+    return found
 
 
 def marked_now(directory, steps):
@@ -3314,20 +3327,25 @@ def loop_lines(directory, steps, entries):
     return [f"loops {key}: {one_line(new[key].removeprefix(LOOPS))}" for key in sorted(new)]
 
 
-def owner_lines(directory, steps, entries):
+def owner_lines(directory, steps, entries, theirs=()):
     """`approved <repo>#<n>: stands, <why>` for each approval a running night has not launched, `held <repo>#<n>: <why>`
     for each rest one held, then `unasked <repo>#<n>` for every other row waiting on the owner that no question names,
-    read from the survey and the running nights' task lists."""
+    read from the survey and the running nights' task lists, and for each of `theirs`, the hand-backs the viewer finds
+    waiting on this session, with why, whatever question was asked before it."""
     marked = marked_now(directory, steps)
     named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()}
     held = {key: why for key, why in held_rests(directory, steps, entries, marked).items() if key not in named}
     approved = standing_approvals(directory, steps, entries)
     shown = {f"{name}#{number}" for name, number in (*held, *approved)}
+    back = {f"{each['repo']}#{each['number']}": f": {one_line(each['why'], 160)}"
+            + (f"; late, {each['minutes']} min with no answer" if each["late"] else "")
+            for each in theirs if each["repo"] in scope(directory)}
     return ([f"approved {name}#{number}: stands, {approved[name, number]}" for name, number in sorted(
                 approved, key=lambda key: (_rank(key[0]), key))]
             + [f"held {name}#{number}: {held[name, number]}" for name, number in sorted(
                 held, key=lambda key: (_rank(key[0]), key))]
-            + [f"unasked {key}" for key in unasked(directory, marked) if key not in shown])
+            + [f"unasked {key}{back.get(key, '')}" for key in dict.fromkeys([*unasked(directory, marked), *back])
+               if key not in shown])
 
 
 def unread_answers(directory, steps):
@@ -3351,21 +3369,40 @@ def freeable(read, answered):
 # How `status` words the parts of what stands, which the viewer has in Russian; one not here is told by its name.
 STANDS_FOR = {"tasks": "on tasks", "date": "on a date", "owner": "on the owner", "answered": "answered, for the next night",
               "stopped": "stopped", "paused": "paused", "files": "on files", "main": "on a red main",
-              "unplaced": "not placed"}
+              "unplaced": "not placed", "conductor": "on the conductor"}
 
 
-def tasks_line(directory):
-    """The run's tasks in the four numbers the run viewer leads with, from the viewer's own `Runs.totals`. It asks GitHub
-    nothing, so it knows neither an open sync's pull request a row waits on nor an approval that a label alone tells. A
-    closed run has no such numbers: they are counted by the lists as they are now."""
+def viewed(directory):
+    """(the run's numbers, the list of what waits for the owner, why neither could be counted) from the run viewer's own
+    functions. They ask GitHub nothing here, so they know neither an open sync's pull request a row waits on nor an
+    approval that a label alone tells. A closed run has no such numbers: they are counted by the lists as they are now."""
     try:
         if opened() != directory.name:
-            return "tasks: not counted, the run is closed"
+            return None, None, "not counted, the run is closed"
         # The viewer imports this module, so it is imported once that is whole.
         from viewer import run_viewer
-        found = run_viewer.Runs(ROOT, pulls=run_viewer.Unasked).totals(directory.name)
+        runs = run_viewer.Runs(ROOT, pulls=run_viewer.Unasked)
+        lists = runs._lists()
+        return runs.totals(directory.name, lambda: lists), lists[2], ""
     except (ImportError, Refusal, OSError, LookupError, TypeError, ValueError, AttributeError) as error:
-        return one_line(f"tasks: not counted: {type(error).__name__}: {error}")
+        return None, None, one_line(f"not counted: {type(error).__name__}: {error}")
+
+
+def yours_lines(yours):
+    """`owner: <n>: …`, the run viewer's own list, *Ждёт вас*, by what each holds, then `unsaid <repo>#<n>` for each row
+    marked `OWNER` with nothing that says what is to be decided, which is this session's to mend."""
+    def told(item):
+        return f"{item['id']} (holds {item['holds']})" if item["holds"] else item["id"]
+    line = f"owner: {len(yours['now'])}" + (f": {', '.join(map(told, yours['now']))}" if yours["now"] else "")
+    line += f"; on a day: {', '.join(f'{item['id']} {item['day']}' for item in yours['dated'])}" if yours["dated"] else ""
+    return [line] + [f"unsaid {key}: marked OWNER, and nothing says what the owner is to decide: write it in its Depends "
+                     "on, or take the mark off" for key in yours["unsaid"]]
+
+
+def tasks_line(found, why):
+    """The run's tasks in the four numbers the run viewer leads with, of `viewed`."""
+    if why:
+        return f"tasks: {why}"
     if found is None:
         return "tasks: none, the run names no repository"
     said = [f"{found[key]} {word}" for key, word in (("ready", "ready"), ("running", "in work"), ("standing", "standing"))
@@ -3381,12 +3418,14 @@ def tasks_line(directory):
 def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
+    found, yours, uncounted = viewed(directory)
     lines = [f"run {state['run']}, mode {mode_of(directory)}, --lang {state['lang']}, --sleep {_on(state.get('sleep'))}, "
              f"automerge {_on(state.get('automerge'))}, autofile {_on(state.get('autofile'))}"
              + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
              + f", {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine")),
-             tasks_line(directory), *heavy_work.lines(), weekly_limit.line(ROOT), *minutes_line(directory)]
+             tasks_line(found, uncounted), *(yours_lines(yours) if yours else []), *heavy_work.lines(),
+             weekly_limit.line(ROOT), *minutes_line(directory)]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     # The report lists every move: a run makes many, and each wake reads this.
@@ -3402,7 +3441,7 @@ def status_lines(directory):
         lines.append(f"added: {'; '.join(added_lines(directory))}")
     lines += [f"{name}: {', '.join(_ids(steps, name))}" for name in STATUSES if _ids(steps, name)]
     lines.append(f"open questions: {', '.join(waiting) or 'none'}")
-    lines += owner_lines(directory, steps, entries)
+    lines += owner_lines(directory, steps, entries, yours["conductor"] if yours else ())
     lines += [f"spent {name}: {spent_line(nights)}" for name, nights in _spent(directory, steps).items()]
     lines += weight_lines(directory)
     live = [f"{step['id']} {step['repo'] or step['cond']['type']}" for step in steps if step["status"] == "running"
@@ -3507,12 +3546,10 @@ def own_script(directory, script, texts=(), publishes=(), paths=()):
 
 def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None, script=None, texts=(), publishes=(),
                  paths=(), told=None, stood=None):
-    """A question's new id, with each of the `blocks` steps held on it. `told` is an approval's text in the run's
-    language, which its prompt carries, and `stood` the key of the pull request `ask_stood` asks about."""
+    """A question's new id, with each of the `blocks` steps held on it. `told` is its text in the run's language, which the
+    run viewer shows and an approval's prompt carries, and `stood` the key of the pull request `ask_stood` asks about."""
     text = _part("question", text)
     if told is not None:
-        if kind == "answer":
-            raise Refusal("--prompt goes with a merge or a script question, which a prompt asks")
         told = _part("question", told)
     if script is None and (texts or publishes or paths):
         raise Refusal("--texts, --publishes and --paths go with --script")
@@ -3534,6 +3571,7 @@ def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None,
         if told is None and lang.split("-")[0].casefold() != "en":
             raise Refusal(f"a {kind} question takes --prompt, a file with its text in the run's language, {lang}: the "
                           "owner reads it in the prompt")
+    if kind != "answer" or told:
         extra["prompt"] = told or text
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
