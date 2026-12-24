@@ -314,7 +314,7 @@ launches by, the rest of its group included:
 | State | From |
 |---|---|
 | in work | an *In progress* row, or a group a live night runs |
-| error | the newest night that held it ended in a failure or a hand-back, and its row is marked `OWNER` or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
+| error | the newest night that held it ended in a failure or a hand-back, and its row is marked `OWNER` with no answer, below, or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
 | ready | nothing holds it or its group; the card says so where it waits only for a free executor |
 | waits | an answer the next night is to take, below; an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends |
 | waits on the owner | `OWNER` with no such answer, the `question` or `agent-skip` label, an issue the owner did not open, or one not filed yet |
@@ -323,12 +323,14 @@ launches by, the rest of its group included:
 A row keeps its `OWNER` until a night takes it off, so one the owner has
 answered is not shown as theirs: its question in the open conductor run is
 answered, with none open beside it and no night begun on the issue since, or its
-issue carries `agent-merge-ok`. Its card says `ответ получен` with the
-question's id and that the next night takes it, or what else still holds it, or,
-for an answer given with `--holds`, that answer. No answer frees an issue
-labelled `question` or `agent-skip`. A task that does wait on the owner says
-what for: the reason its cell gives, else the open question, else why the newest
-night left it to them.
+issue carries `agent-merge-ok`; an approved pull request settles its whole
+group. Its card says `ответ получен` with the question's id, or `слияние
+одобрено` where only the label tells, and that the next night takes it, or what
+else still holds it, or, for an answer given with `--holds`, that answer. A row
+the running night can free loses its `OWNER` at that night's next `wake`. No
+answer frees an issue labelled `question` or `agent-skip`. A task that does wait
+on the owner says what for: the reason its cell gives, else the open question,
+else why the newest night left it to them.
 
 The newest open harness sync of a repository, the harness's own included, stands
 on its island too, square where the tasks are round, with a box of its own among

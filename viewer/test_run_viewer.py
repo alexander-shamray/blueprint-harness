@@ -1164,7 +1164,7 @@ class GraphTests(Case):
         self.assertEqual(("waits", "ждёт #5; ответ получен (Q1)", ["shop#5"]),
                          tuple(nodes["shop#4"][k] for k in ("state", "why", "waits")))
         self.assertEqual(("waits", "в одной группе с #7, а та не готова; ответ получен (Q2)"), self.card("shop#6"))
-        # The night running now takes neither the answered task nor the ready one of its group.
+        # Until a night takes the mark off, the ready one of its group waits with it.
         self.assertEqual(("waits", "в одной группе с #8, а та не готова"), self.card("shop#9"))
         self.assertEqual(["waits", "owner", "owner"], [nodes[f"shop#{n}"]["state"] for n in (8, 10, 11)])
 
