@@ -1813,7 +1813,7 @@ class GraphPageTests(ScriptCase):
         self.assertIn("Ждут, пока закончит её группа#2 title shop#2", cards["shop#1"])
         self.assertIn("Зависят от неё: 1 ", cards["shop#1"])
         self.assertEqual("shop#1", seen["chose"])
-        self.assertIn("общие файлы или конфликт", seen["signs"])
+        self.assertIn("не раньше, чем эта группа закончит", seen["signs"])
 
     def test_how_the_last_night_ended_is_a_line_of_the_card_and_not_its_state(self):
         told = "Последняя ночь: часть сделана: сервер; осталось: страница"

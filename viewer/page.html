@@ -711,7 +711,7 @@ function route(from, to, lane, whole = false) {
   return [...way, solid(x, gap(last)), solid(x, end(b, j <= i), j <= i ? b.deep : 0)];
 }
 
-// The tasks of the groups that hold this one, over files or a conflict the list names, all of its own repository. A server not yet restarted names none.
+// The tasks of the groups that hold this one, all of its own repository. A server not yet restarted names none.
 const holders = t => (t.held ?? []).filter(id => tasks.has(id));
 
 const FONT = "system-ui, sans-serif";
@@ -953,7 +953,7 @@ function bare() {
 }
 $("signs").replaceChildren(...[...Object.values(TASKS), FRESH].map(([sign, cls, word, means]) => { const li = el("li"); li.append(el("b", cls, `${sign} ${word}`), ` — ${means}`); return li; }),
   el("li", "", "→ — от задачи к той, что её ждёт; пунктир — между репозиториями"),
-  el("li", "", "···▸ — от задачи идущей группы к той, которую эта группа держит: у них общие файлы или конфликт"));
+  el("li", "", "···▸ — от задачи идущей группы к той, которая начнётся не раньше, чем эта группа закончит"));
 $("legend").open = localStorage.getItem("legend") !== "closed";
 $("legend").ontoggle = () => { localStorage.setItem("legend", $("legend").open ? "open" : "closed"); redraw(); };
 
