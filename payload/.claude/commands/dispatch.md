@@ -51,8 +51,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       It prints the new run's name; exit 3, an open run's: resume it as
       *Resume* says, with its pairs, language and flags, reporting any `kept`
       line. (why: docs/commands/dispatch.md, *Resume*)
-   3. Take in the open security alerts, one issue a cause, `timeout` 600000,
-      under `--dry-run` `read` in place of `place --run <run>`:
+   3. Read GitHub and git, the open security alerts first, which become one
+      issue a cause: `timeout` 600000, and under `--dry-run` `read` in place
+      of `place --run <run>`:
 
       ```bash
       py -3.12 .claude/scripts/security_alerts.py place --run <run>
@@ -62,7 +63,7 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       stop. A `left #<n>` line, whose alert only the owner may dismiss, is one
       question of step 1's for all of its cause. (why:
       docs/commands/dispatch.md, *Security alerts*)
-      Then read GitHub and git: `bash .claude/scripts/gh-issue-list.sh`,
+      Then `bash .claude/scripts/gh-issue-list.sh`,
       `git worktree list --porcelain`, and for each worktree's branch
       `git log --oneline origin/main..<branch>` and
       `bash .claude/scripts/pr-for-branch.sh <branch>`. Read a body through
