@@ -180,9 +180,10 @@ overflows while its queue is long.
 
 - **What is read**: `/conduct` asks GitHub for the month's usage summary of
   each private target and for the last whole day's, and for the jobs that
-  asked for each runner in the last hour. `conduct_board.py minutes --run
-  <run>` prints it, `status` prints the last reading on one line, and the run
-  viewer shows it. An answer is kept ten minutes.
+  asked for each runner in the last hour, over the runs made within a day.
+  `conduct_board.py minutes --run <run>` prints it, `status` prints the last
+  reading on one line, and the run viewer shows it. An answer is kept ten
+  minutes.
 - **What the sessions' token needs**: the account permission *Plan*,
   read-only, which only the owner can give, and *Actions*, read, on each
   private target. Without *Plan* GitHub answers 403, and the line says so.
