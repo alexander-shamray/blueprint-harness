@@ -4929,6 +4929,108 @@ class TheNews(Workspace):
         self.assertRegex(text, rf"- {BACKEND}#4, first read \S+: closed\n")
         self.assertRegex(text, rf"- {BACKEND}#5, first read \S+: open, ready\n")
 
+    def test_a_red_main_filed_or_reopened_beside_a_running_night_is_news_and_another_title_is_not(self):
+        self.planned(step("s1"))
+        self.wake()
+        self.issue(BACKEND, 4, title="main is red: ci")
+        self.issue(BACKEND, 5, title="main is redder")
+        self.issue(BACKEND, 6, title="main is red: ci", owned=False)
+        cb.survey(self.run_dir, told=False)
+        told = [f"new {BACKEND}#4 ready (s1 runs there) main is red: ci"]
+        # The stranger's is asked about as any of theirs is, with no word of its title.
+        self.assertEqual(told, [line for line in self.news() if "#6" not in line])
+        self.assertEqual({f"{BACKEND}#4"}, set(cb.load(self.run_dir, "red.json")))
+        self.issue(BACKEND, 4, title="main is red: ci", is_open=False, updated="2026-12-02T00:00:00Z")
+        cb.survey(self.run_dir, told=False)
+        self.assertEqual((["none"], {}), (self.news(), cb.load(self.run_dir, "red.json")))
+        self.issue(BACKEND, 4, title="main is red: ci", updated="2026-12-03T00:00:00Z")
+        cb.survey(self.run_dir, told=False)
+        self.assertEqual([f"changed {BACKEND}#4 ready (was closed; s1 runs there) main is red: ci"], self.news())
+        self.assertEqual("2026-12-03T00:00:00Z", cb.load(self.run_dir, "red.json")[f"{BACKEND}#4"]["since"])
+
+    def test_wake_says_how_many_ready_issues_a_red_main_holds_until_it_is_closed(self):
+        self.issue(BACKEND, 3, "question")
+        self.issue(BACKEND, 4, title="main is red", updated="2026-12-02T10:00:00Z")
+        cb.survey(self.run_dir, told=False)
+        since = cb.moment("2026-12-02T10:00:00Z").isoformat(timespec="minutes")
+        line = f"red {BACKEND}#4: 2 ready issues wait on it, since {since}"
+        self.assertEqual([[line], [line]], [[said for said in self.wake() if said.startswith("red ")] for _ in "ab"])
+        self.issue(BACKEND, 4, title="main is red", is_open=False)
+        cb.survey(self.run_dir, told=False)
+        self.assertFalse([said for said in self.wake() if said.startswith("red ")])
+
+    def test_a_red_main_still_open_is_told_again_at_twenty_minutes_and_then_hourly(self):
+        filed = cb.now()
+        self.issue(BACKEND, 4, title="main is red: ci", updated=filed.isoformat())
+        cb.survey(self.run_dir, told=False)
+
+        def told(minutes):
+            with mock.patch.object(cb, "now", lambda: filed + timedelta(minutes=minutes)):
+                return bool(cb.red_due(self.run_dir))
+        self.assertEqual([19, False, 20, True, 21, False, 79, False, 80, True, 139, False, 140, True],
+                         [each for at in (19, 20, 21, 79, 80, 139, 140) for each in (at, told(at))])
+        # What a stopped listener missed is told once.
+        self.assertEqual([True, False], [told(500), told(501)])
+        self.put(self.run_dir / "stop", "x")
+        self.assertFalse(told(900))
+
+    def test_a_red_main_no_line_named_is_told_at_the_next_look(self):
+        # The first read of a repository is news of nothing, so a `main` red before it would be told only on the hour.
+        self.issue(BACKEND, 4, title="main is red: ci")
+        (self.run_dir / "survey.json").unlink()
+        cb.survey(self.run_dir, told=False)
+        self.assertEqual(["none"], self.news())
+        self.assertIn(f"red {BACKEND}#4: 3 ready issues", cb.red_due(self.run_dir))
+        self.assertIsNone(cb.red_due(self.run_dir))
+
+    RED_RUN = {"workflow_id": 5, "event": "push", "run_number": 10}
+
+    def github(self, step="Test", conclusion="failure", newest="success", number=11, body=None):
+        """GitHub's answers of a red run 77, whose one job ended at `step`, and of the newest run beside it."""
+        api = f"repos/o/{BACKEND}"
+        body = f"Red: https://github.com/o/{BACKEND}/actions/runs/77" if body is None else body
+        answers = {f"{api}/issues/4": {"body": body}, f"{api}/actions/runs/77": self.RED_RUN,
+                   f"{api}/actions/workflows/5/runs?branch=main&event=push&status=completed&per_page=1":
+                       {"workflow_runs": [{"conclusion": newest, "run_number": number, "html_url": "https://run/11"}]},
+                   f"{api}/actions/runs/77/jobs?filter=all&per_page=100":
+                       {"jobs": [{"steps": [{"name": "Set up job", "conclusion": "success"},
+                                            {"name": step, "conclusion": conclusion}]}, {"steps": None}]}}
+        return mock.patch.object(cb, "_github", answers.__getitem__)
+
+    def test_a_check_that_failed_and_a_newer_green_run_ask_the_owner_at_once(self):
+        self.planned(step("s1"))
+        self.wake()
+        self.issue(BACKEND, 4, title="main is red: ci")
+        cb.survey(self.run_dir, told=False)
+        self.news()
+        with self.github():
+            cb.survey(self.run_dir, told=False)
+        self.assertEqual([f"changed {BACKEND}#4 owner (was ready; s1 runs there) main is red: ci"], self.news())
+        self.assertIn(f"unasked {BACKEND}#4", self.wake())
+        why = next(i["why"] for i in cb.load(self.run_dir, "survey.json")[BACKEND]["issues"] if i["number"] == 4)
+        self.assertIn("https://run/11", why)
+
+    def test_only_a_check_that_failed_and_is_green_since_is_a_persons(self):
+        repo = cb.repositories([BACKEND])[0]
+        config = json.loads((repo.path / ".harness" / "config.json").read_text(encoding="utf-8"))
+        self.put(repo.path / ".harness" / "config.json", json.dumps({**config, "runner_steps": ["Restore*", "Pull", "*"]}))
+        for given, green in (({}, True), ({"conclusion": "timed_out"}, True), ({"step": "Pull it"}, True),
+                             ({"step": "Restore packages"}, False), ({"step": "Pull"}, False),
+                             ({"step": "Set up job"}, False), ({"conclusion": "cancelled"}, False),
+                             ({"newest": "failure"}, False), ({"number": 10}, False), ({"body": "no run"}, False),
+                             ({"body": "https://github.com/o/other/actions/runs/77"}, False)):
+            with self.subTest(given), self.github(**given):
+                self.assertEqual("https://run/11" if green else None, cb.green_since(repo, 4))
+        with mock.patch.object(cb, "_github", side_effect=cb.actions_minutes.Unread("no network")):
+            self.assertIsNone(cb.green_since(repo, 4))
+
+    def test_a_red_main_under_repair_or_the_owners_already_is_not_asked_about(self):
+        for kind, why, asked in (("ready", "", True), ("blocked", "grouped with #2", True), ("owner", "", False),
+                                 ("blocked", cb.IN_PROGRESS, False), ("paused", "", False)):
+            with self.subTest(kind, why=why):
+                self.assertEqual(asked, cb.red_unsettled({"title": "main is red", "class": kind, "why": why}))
+        self.assertFalse(cb.red_unsettled({"title": "main is red:", "class": "ready", "why": ""}))
+
     def test_a_read_begun_before_the_one_kept_neither_replaces_it_nor_is_news(self):
         self.issue(BACKEND, 4)
         older = cb.read_each(cb.repositories([BACKEND]), cb.read_repo)

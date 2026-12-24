@@ -578,6 +578,56 @@ class AListener(Runs):
         self.assertEqual([cr.POLL, cr.POLL, cr.SETTLE, cr.POLL], self.slept)
         self.assertEqual((0, "none"), self.main("news", "--run", self.run_name))
 
+    def test_a_red_main_filed_beside_a_running_night_ends_the_listener_and_another_title_does_not(self):
+        self.running_night()
+        for title, polls in (("main is redder", 4), ("main is red: ci", None)):
+            with self.subTest(title), mock.patch.object(cr, "free_change", return_value=None):
+                self.slept.clear()
+                number = 4 if polls else 5
+
+                def filed():
+                    if len(self.slept) == 1:
+                        self.issue(BACKEND, number, title=title, updated="2026-12-02T00:00:00Z")
+                    if self.slept.count(cr.POLL) == polls:
+                        self.put(self.run_dir / "stop", "x")
+                self.meanwhile = filed
+                self.assertEqual((0, "ended listen: the run is stopped or closed" if polls else "news"), self.listen())
+                (self.run_dir / "stop").unlink(missing_ok=True)
+        self.assertEqual((0, f"new {BACKEND}#5 ready (s1 runs there) main is red: ci"),
+                         self.main("news", "--run", self.run_name))
+
+    def test_a_red_main_still_open_ends_the_listener_when_it_is_to_be_told_again(self):
+        self.running_night()
+        self.issue(BACKEND, 5, title="main is red: ci", updated=cb.stamp())
+        cb.survey(self.run_dir)
+        late = cb.now() + timedelta(minutes=20)
+
+        def passed():
+            if len(self.slept) == 2:
+                clock = mock.patch.object(cb, "now", lambda: late)
+                clock.start()
+                self.addCleanup(clock.stop)
+        self.meanwhile = passed
+        with mock.patch.object(cr, "free_change", return_value=None):
+            code, said = self.listen()
+        self.assertEqual((0, [cr.POLL] * 2), (code, self.slept))
+        self.assertRegex(said, rf"^red {BACKEND}#5: 1 ready issues wait on it, since \S+$")
+
+    def test_a_run_green_after_a_red_main_is_seen_though_it_changes_no_issue(self):
+        self.running_night()
+        self.issue(BACKEND, 5, title="main is red: ci")
+        cb.survey(self.run_dir)
+        green = {1: None, 5: "https://run/11"}
+        with mock.patch.object(cr, "free_change", return_value=None), \
+                mock.patch.object(cr, "green_since", lambda repo, number: green[number]), \
+                mock.patch.object(cb, "green_since", lambda repo, number: green[number]):
+            self.assertEqual([BACKEND], cr._stale(self.run_dir))
+            self.assertEqual((0, "news"), self.listen())
+            # Asked once, it is the owner's, and is read for a green run no more.
+            self.assertEqual([], cr._stale(self.run_dir))
+        self.assertEqual((0, f"changed {BACKEND}#5 owner (was ready; s1 runs there) main is red: ci"),
+                         self.main("news", "--run", self.run_name))
+
     def test_a_row_a_running_night_moves_to_the_owner_wakes_the_session_with_github_unchanged(self):
         # A night's `tasks back` or `place` writes only its task list, which GitHub's times never show.
         self.tasks(BACKEND, task_row(1))

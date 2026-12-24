@@ -17,10 +17,10 @@ from pathlib import Path
 
 import conduct_board
 import conduct_watch
-from conduct_board import (CONDITIONS, ISSUE, add_question, additions, free_change, hang_lines, held_here, later,
-                           listed_at, load, moment, new_step, night_run, night_text, open_night, opened, owe, place_new,
-                           plan, reached, read_repo, rebalance, repository, run_dir, save, scope, stamp, stands, stopped,
-                           survey, untold)
+from conduct_board import (CONDITIONS, ISSUE, add_question, additions, free_change, green_since, hang_lines,
+                           held_here, later, listed_at, load, moment, new_step, night_run, night_text, open_night,
+                           opened, owe, place_new, plan, reached, read_repo, rebalance, red_due, red_unsettled,
+                           repository, run_dir, save, scope, stamp, stands, stopped, survey, untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _hold_of, _remove_temp, executor_temp,
@@ -401,7 +401,8 @@ def _rewritten(repo, last):
 
 def _stale(directory):
     """The repositories of the scope where GitHub changed an issue, or the task list was written, after the last survey
-    read it, or whose lifted row that survey could not move, which a survey moves."""
+    read it, or whose lifted row that survey could not move, which a survey moves, or whose red `main` a newer run found
+    green, which changes no issue."""
     kept = load(directory, "survey.json")
     stale = []
     for repo in scope(directory).values():
@@ -409,6 +410,9 @@ def _stale(directory):
         known = last.get("updated", {})
         if not repo.held and (last.get("unmoved") or _rewritten(repo, last) or any(
                 number not in known or later(at, known[number]) for number, at in _probe(repo).items())):
+            stale.append(repo.name)
+        elif not repo.held and any(green_since(repo, issue["number"]) for issue in last.get("issues", ())
+                                   if red_unsettled(issue)):
             stale.append(repo.name)
     return stale
 
@@ -427,8 +431,8 @@ def _pause(directory):
     that fails is made again a glance later; the pass after the wait is what counts a failure."""
     for at in range(POLL // GLANCE):
         with contextlib.suppress(Refusal, OSError):
-            # The pass has just looked at all but what stands.
-            woke = (_glance(directory) if at else None) or stands(directory)
+            # The pass has just looked at all but what stands and what is still red.
+            woke = red_due(directory) or (_glance(directory) if at else None) or stands(directory)
             if woke:
                 return woke
         SLEEP(GLANCE)
@@ -437,8 +441,8 @@ def _pause(directory):
 
 def listen(directory):
     """Wait until GitHub changes an issue of the scope, a running night hands a group back, a task list marks a row
-    `OWNER` or something has stood too long, in a way the session has not been told of, and end then, so its exit wakes
-    the session: idle waiting costs no tokens, and what changed together is one wake."""
+    `OWNER`, a `main` stays red or something has stood too long, in a way the session has not been told of, and end
+    then, so its exit wakes the session: idle waiting costs no tokens, and what changed together is one wake."""
     me = _process(os.getpid())
     with state_lock(directory):
         held = load(directory, "listener.json")
