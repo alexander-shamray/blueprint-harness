@@ -954,7 +954,7 @@ def _prompt_for(directory, gid, entry, run, flag=False, left=""):
         by = red.get("by") if _texts(red.get("by")) else []
         left = (f" (answered: a red check stopped PR #{red['pr']}, open from this branch, and the answer on its issue "
                 f"sends it on: {_red_why(red['why'], by)}. Run step 6's rebase helper with start first, which takes "
-                "main in and gives the head checks of its own"
+                "main in"
                 f"{', then repair the check' if red['why'] == 'repair' else ''}; then have what changed reviewed, run what is still owed and carry on to the merge{A_PART}){left}")
     script = entry.get("resumed")
     if isinstance(script, str) and HANDOFF_SCRIPT.fullmatch(script):
@@ -2663,6 +2663,8 @@ def read_red(root, group, sent, body_source):
         raise _failed(code, out, err, f"whose PR #{pr}'s red check is could not be read: pr-checks.sh exited {code}")
     said = [text.strip() for text in err.splitlines()]
     mended = _changed_workflow(Path(root) / worktree, [m[1] for m in map(WORKFLOW.fullmatch, said) if m])
+    if code == 9 and not mended and not int(git(Path(root) / worktree, "rev-list", "--count", "HEAD..origin/main")):
+        raise StillRed(f"the runner failed PR #{pr}'s checks, and main has not moved, so only a rerun gives them anew")
     why = ("main" if mended else "runner" if code == 9
            else "repair" if _asks_repair(answers) else None)
     if why is None:

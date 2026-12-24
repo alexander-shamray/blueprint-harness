@@ -613,7 +613,9 @@ goes on where one of three holds:
   whoever broke the check;
 - **the runner failed it**: every red job ended at a step of the runner's, by
   the rule `/ship`'s own reruns take (`docs/commands/ship.md`, *Step 6: the
-  runner*). A hand-back opening `runner:` past its yields is such a stop too;
+  runner*), and `main` holds a commit the head lacks, or the rebase would leave
+  the same head with the same red. A hand-back opening `runner:` past its
+  yields is such a stop too;
 - **the answer says to repair it**: the newest answer, and not its question,
   holds the word `repair` in a sentence with no negation in it. A check the
   change itself broke goes on by nothing else, and an answer that does not say
@@ -621,8 +623,7 @@ goes on where one of three holds:
 
 `wake` prints `red <g>: PR #<p> …` with which it was. The launcher's
 `(answered: …)` clause sends the session to step 6's rebase helper first, which
-takes `main` in and gives the head checks of its own, then to a review of what
-changed and on by `/ship`. It lifts no gate, so a path only the owner approves
+takes `main` in, then to a review of what changed and on by `/ship`. It lifts no gate, so a path only the owner approves
 is no bar here as it is to a green one: the session reviews what it lands, as
 any launch does. A decision marked `(holds)`, a head that moved and a worktree
 that is not clean refuse it as they do a green one.
