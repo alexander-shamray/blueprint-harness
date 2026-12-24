@@ -1,4 +1,5 @@
 import http.client
+import hashlib
 import json
 import os
 import re
@@ -1497,7 +1498,7 @@ class GraphTests(Case):
         return self.runs.graph()["yours"]
 
     def test_who_waits_goes_by_what_is_said_and_not_by_the_mark(self):
-        # The rows of blueprint-harness#1416's table, made up: a day agreed, a choice with no day, and a check a runner cancelled.
+        # Six such rows stood in one list on 2026-12-24, and the owner asked which were theirs: a day agreed, a choice with no day, and a check a runner cancelled.
         day = (date.today() + timedelta(days=2)).isoformat()
         self.tasks(self.row(1, f"OWNER, {day}; rewrite the history", group="B1"), self.row(2, "OWNER; choose the operator", group="B2"),
                    self.row(3, "#2", group="B3"), self.row(4, "OWNER", group="A1"), self.row(5, "OWNER", group="B5"))
@@ -1576,7 +1577,8 @@ class GraphTests(Case):
 
     def test_a_question_about_no_listed_issue_is_an_item_of_its_own(self):
         self.tasks(self.row(4, "OWNER"), ("Paused", "| 6 | T | bug | cold | warm |"))
-        script = {"kind": "script", "script": "artifacts/handoff/a.py", "prompt": "Запустить?", "issue": None, "repo": None}
+        self.put(self.root / "artifacts" / "handoff" / "a.py", "pass")
+        script = {"kind": "script", "script": "artifacts/handoff/a.py", "sha256": hashlib.sha256(b"pass").hexdigest(), "prompt": "Запустить?", "issue": None, "repo": None}
         merge = {"kind": "merge", "pr": 12, "prompt": "Готово"}
         stood = {"stood": "shed#30@abc", "issue": None, "repo": None, "text": "Dependabot's pull request shed#30 was left to a person two "
                  "/deps nights running: Bump x: red. What should be done with it?"}
@@ -1606,8 +1608,18 @@ class GraphTests(Case):
         self.held("#4", status="returned", closed_from="handed-back", reason="cut", issues=[4])
         self.put(self.night / "A1.json", {"reason": f"refused; run `! bash .claude/scripts/gh-pr-merge.sh 12 {oid}` and carry on"})
         self.assertEqual(f"! bash .claude/scripts/gh-pr-merge.sh 12 {oid}", self.yours()["now"][0]["command"])
-        self.put(self.repo / "artifacts" / "dispatch" / "handbacks.json", {tree: {"issues": [4], "script": "artifacts/handoff/fix.sh"}})
+        script, records = self.repo / tree / "artifacts" / "handoff" / "fix.sh", self.repo / "artifacts" / "dispatch" / "handbacks.json"
+        self.put(script, "true")
+        record = {"issues": [4], "script": "artifacts/handoff/fix.sh", "sha256": hashlib.sha256(b"true").hexdigest()}
+        self.put(records, {tree: record})
         self.assertEqual(f"! bash {(self.repo / tree).as_posix()}/artifacts/handoff/fix.sh", self.yours()["now"][0]["command"])
+        # Neither a script that is not the one handed back nor a command of the executor's own words is there to be copied.
+        for other in ({"sha256": "0" * 64}, {"script": "../../fix.sh"}, {"script": "artifacts/handoff/../fix.sh"},
+                      {"script": "artifacts/handoff/gone.sh"}):
+            self.put(self.night / "A1.json", {"reason": "run ! bash /tmp/x.sh, ! bash .claude/scripts/../x.sh or ! py -3.12 x.py"})
+            self.put(records, {tree: {**record, **other}})
+            with self.subTest(other):
+                self.assertEqual("", self.yours()["now"][0]["command"])
         self.put(self.night / "A1.json", {"reason": "nothing to run!"})
         self.put(self.repo / "artifacts" / "dispatch" / "handbacks.json", {})
         self.assertEqual("", self.yours()["now"][0]["command"])
