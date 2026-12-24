@@ -344,8 +344,8 @@ class ARunNoPushStarted(Simulated):
         self.assertEqual((len(left["comments"]), []), (len(again["comments"]), again["reruns"]))
 
     def test_a_job_green_elsewhere_at_the_commit_is_said_once_and_keeps_a_fix_off(self) -> None:
-        runs = [run(event="schedule"), run(50, "failure")]
-        jobs = {"41": self.PULL, "50": self.GREEN + self.TEST}
+        runs = [run(event="schedule"), run(50, "success")]
+        jobs = {"41": self.PULL, "50": self.GREEN}
         left = self.start(runs=runs, jobs_of=jobs)
         self.assertEqual([], left["reruns"], "said at once, though no try is due")
         self.assertEqual([["--add-label", "agent-skip"]], left["labels"])
@@ -358,12 +358,35 @@ class ARunNoPushStarted(Simulated):
 
     def test_a_job_red_or_missing_elsewhere_or_green_at_another_commit_says_nothing(self) -> None:
         nightly = run(event="schedule")
-        for name, other, jobs in (("red", run(50), self.PULL), ("missing", run(50), self.TEST),
-                                  ("another commit", run(50, sha="def456"), self.GREEN),
-                                  ("a pull request's", run(50, event="pull_request"), self.GREEN)):
+        for name, other, jobs in (("red", run(50, "success"), self.PULL), ("missing", run(50, "success"), self.TEST),
+                                  ("another commit", run(50, "success", sha="def456"), self.GREEN),
+                                  ("a pull request's", run(50, "success", event="pull_request"), self.GREEN),
+                                  ("red beside the green job", run(50), self.GREEN + self.TEST)):
             with self.subTest(name):
                 left = self.start(runs=[nightly, other], jobs_of={"41": self.PULL, "50": jobs})
                 self.assertEqual(([], []), (left["labels"], left["comments"]), left["out"])
+
+    def test_a_red_of_another_event_takes_the_label_off_for_good_whatever_the_retry_does(self) -> None:
+        jobs = {"41": self.PULL, "50": self.GREEN, "51": self.TEST}
+        said = self.start(runs=[run(event="schedule"), run(50, "success")], jobs_of=jobs)
+        self.assertEqual([["--add-label", "agent-skip"]], said["labels"])
+        spent = {"user": BOT, "created_at": "2027-01-15T08:00:01Z",
+                 "body": "No try left: x\n\nCommented by .github/main-red/retry.sh."}
+        again = {"user": BOT, "created_at": "2027-01-15T08:00:02Z",
+                 "body": "Red again at def456 on attempt 2: https://github.com/o/r/actions/runs/51"}
+        push = run(51, sha="def456")
+        for name, more in {"by its run": {"runs": [push, *said["runs"]]},
+                           "by its comment": {"runs": [run(52, "success"), *said["runs"], push],
+                                              "comments": [*said["comments"], again]},
+                           "past the tries": {"runs": [push, *said["runs"]], "comments": [*said["comments"], spent]},
+                           "beside a green try": {"runs": [push, run(event="schedule", conclusion="success"),
+                                                           said["runs"][1]]}}.items():
+            with self.subTest(name):
+                left = self.start(state=said, **more)
+                self.assertEqual(["--remove-label", "agent-skip"], left["labels"][-1], left["out"])
+                self.assertIn("A fix is wanted: ", self.written(left)[-1])
+        later = self.start(state=left)
+        self.assertEqual((2, len(left["comments"])), (len(later["labels"]), len(later["comments"])), "once")
 
     def test_a_label_that_fails_is_red_and_costs_no_try(self) -> None:
         left = self.start(now=self.DUE, runs=[run(event="schedule"), run(50, "success")], fail=["issue edit"],
