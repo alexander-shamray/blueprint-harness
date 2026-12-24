@@ -1020,9 +1020,10 @@ def held_text(entry: str, prs: list[dict]) -> str:
                       "Found by the `/deps` night, which reads each pull request's title.", "", ROUTE, ""])
 
 
-def held_issue(entry: str, prs: list[dict], issues: list[dict], owned) -> tuple[int | None, dict[str, int]]:
+def held_issue(entry: str, prs: list[dict], issues: list[dict], owned, covered) -> tuple[int | None, dict[str, int]]:
     """The entry's newest open issue, or None, and by cause the newest closed one that named it, where no open one
-    does: a closed issue answers for the versions it named and no other. Only the owner's issues count."""
+    does: a closed issue answers for the versions it named and no other. Only the owner's issues count. `covered` is
+    `Ledger.covered`, since a long title leaves out causes the issue's body has."""
     prefix = HELD_TITLE.format(entry=entry, cause="")
     found = [i for i in issues if isinstance(i, dict) and board._number(i.get("number")) and i["number"] in owned
              and str(i.get("title")).startswith(prefix)]
@@ -1032,7 +1033,8 @@ def held_issue(entry: str, prs: list[dict], issues: list[dict], owned) -> tuple[
         closed = item.get("state") == "CLOSED"
         if not closed:
             still.append(item["number"])
-        named.update(dict.fromkeys(item["title"][len(prefix):].split(JOIN), item["number"] if closed else None))
+        names = {*item["title"][len(prefix):].split(JOIN), *covered.get(item["number"], ())}
+        named.update(dict.fromkeys(names, item["number"] if closed else None))
     return max(still, default=None), {cause: named[cause] for cause in causes(prs) if named.get(cause)}
 
 
@@ -1105,11 +1107,11 @@ class Ledger:
 
     `given` are those a night filed for a `/dispatch` run, `tried` those any run moved or any night began to repair,
     `rebased` the pull requests already asked to rebase onto a fix, and `asked` and `failed` how a night's preparation
-    of a held entry, or a repair, ended."""
+    of a held entry, or a repair, ended, and `covered` every cause a night filed a held entry's issue for."""
 
     def __init__(self, root):
         self.given, self.tried, self.rebased = set(), set(), {}
-        self.asked, self.failed = set(), set()
+        self.asked, self.failed, self.covered = set(), set(), {}
         base = Path(root) / "artifacts" / "dispatch"
         for path in base.iterdir() if base.is_dir() else []:
             if not path.is_dir() or not runs.RUN_NAME.fullmatch(path.name):
@@ -1129,6 +1131,7 @@ class Ledger:
 
     def _read(self, record):
         issue, state = record.get("issue"), record.get("state")
+        self.covered.setdefault(issue, set()).update(record.get("causes") or [])
         if state in ("asked", "failed"):
             (self.asked if state == "asked" else self.failed).add(issue)
         if state == "repaired":
@@ -1306,9 +1309,10 @@ class Repairs:
             return tell(*self._preparing(record))
         if self.closed:
             return tell("report", f"not prepared: {self.closed}")
+        ledger, filed = Ledger(self.root), []
         try:
             issues = self.tools.issues()
-            number, closed = held_issue(entry, prs, issues, self.tools.owned())
+            number, closed = held_issue(entry, prs, issues, self.tools.owned(), ledger.covered)
         except Unread as error:
             return tell("report", f"not prepared: the issues could not be read: {error}")
         prs = unanswered(closed)
@@ -1321,7 +1325,6 @@ class Repairs:
         if self.closed:
             return tell("report", f"not prepared: {self.closed}")
         if number:
-            ledger = Ledger(self.root)
             standing, detail = self._standing(number, issues, ledger)
             # A run it was given to hands it back to the owner; a night's own preparation may have failed instead.
             if standing == "tried" and number not in ledger.asked and (
@@ -1340,11 +1343,11 @@ class Repairs:
             return None
         if not number:
             try:
-                number = file_cause(held_text(entry, prs), self.tools)
+                number, filed = file_cause(held_text(entry, prs), self.tools), list(causes(prs))
             except Refusal as error:
                 return tell("report", f"not prepared: {error}")
         record = {"issue": number, "run": self.run, "prs": sorted(pr["number"] for pr in prs), "state": "filed",
-                  "why": "", "notes": [], "held": entry, "closed": closed}
+                  "why": "", "notes": [], "held": entry, "closed": closed, "causes": filed}
         return tell(*self._begin(name, record, opened, row))
 
     @staticmethod
