@@ -1,7 +1,7 @@
 """A local page that follows /conduct and /dispatch runs by their logs.
 
 Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>], then open the address it prints.
-It only reads: the runs and task lists of the checkouts /conduct works in, and the sessions' transcripts.
+It only reads: runs, task lists, the sessions' transcripts and, while the graph is open, open pull requests on GitHub.
 """
 
 import argparse
@@ -12,6 +12,7 @@ import re
 import secrets
 import sys
 import threading
+import time
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,6 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 
+import sync_pr  # noqa: E402
 from conduct_board import later as launched_after  # noqa: E402
 from dispatch_board import OpenIssues, Refusal, _blocker, _rows, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
@@ -39,6 +41,9 @@ CHUNK = 4 * 1024 * 1024
 CUT = 20_000
 # An executor's pid file is written as it starts, its transcript a moment later, by clocks that may round apart.
 START_SLACK = 5
+# Seconds between two readings of a repository's pull requests, and how many are read at once: the limit on GitHub's
+# side is one for the page and for every executor.
+PULLS_EVERY, PULLS_AT_ONCE = 120, 3
 # The statuses of a group whose work landed, which the page folds under the same name.
 FINISHED = ("done", "verified")
 
@@ -108,6 +113,65 @@ def awaited_paths(waits):
     if not (isinstance(holders, list) and holders and isinstance(paths, list) and paths):
         return None
     return f"{', '.join(map(str, holders))}: {task_graph.plural(len(paths), 'файл', 'файла', 'файлов')}"
+
+
+# Pull requests
+
+def behind(root, path):
+    """How many commits of the harness's payload the checkout at `path` is without, None where that cannot be told."""
+    try:
+        manifest = sync_pr.read(["git", "-C", str(path), "show", f"{sync_pr.MAIN}:{sync_pr.MANIFEST}"])
+        commit, _ = sync_pr.parse_manifest(manifest, path.name)
+        return int(sync_pr.read(["git", "-C", str(root), "rev-list", "--count", f"{commit}..{sync_pr.MAIN}", "--",
+                                 "payload"]))
+    except (sync_pr.Refusal, ValueError):
+        return None
+
+
+def open_pulls(root, path, slug):
+    """What the graph shows of a repository's open pull requests into `main`: {"sync": the newest sync's number, commit
+    and how far the repository is behind, or None, "bumps": Dependabot's}. Raises `sync_pr.Refusal`."""
+    rows = sync_pr.read_json(["gh", "pr", "list", "--repo", slug, "--state", "open", "--base", "main", "--limit",
+                              sync_pr.LIST_LIMIT, "--json", "number,title,headRefName,isCrossRepository,body,author"])
+    if not isinstance(rows, list) or not all(isinstance(row, dict) and type(row.get("number")) is int for row in rows):
+        raise sync_pr.Refusal("gh pr list returned no list of pull requests")
+    if len(rows) >= int(sync_pr.LIST_LIMIT):
+        raise sync_pr.Refusal(f"gh pr list returned {len(rows)} pull requests, its limit, so the list may be cut")
+    syncs = [row for row in rows if row.get("isCrossRepository") is False and sync_pr.is_sync_body(str(row.get("body")))
+             and sync_pr.SYNC_HEAD.fullmatch(str(row.get("headRefName")))]
+    newest = max(syncs, key=lambda row: row["number"], default=None)
+    return {"sync": newest and {"number": newest["number"], "commit": newest["headRefName"].rpartition("-")[2],
+                                "behind": behind(root, path)},
+            "bumps": [{"number": row["number"], "title": str(row.get("title"))} for row in rows
+                      if isinstance(row.get("author"), dict) and row["author"].get("login") == "app/dependabot"]}
+
+
+class Pulls:
+    """The repositories' open pull requests, read behind the page's back, so that no answer waits for GitHub."""
+
+    def __init__(self, read=open_pulls):
+        self.read, self.kept, self.lock, self.slots = read, {}, threading.Lock(), threading.Semaphore(PULLS_AT_ONCE)
+
+    def of(self, root, path, slug):
+        """(what the last reading that worked gave, {} before the first; why the last one did not work, or "")."""
+        with self.lock:
+            entry = self.kept.setdefault(slug, {"due": 0, "found": {}, "why": ""})
+            if time.monotonic() >= entry["due"]:
+                # No second reading starts beside this one, however long GitHub takes to answer.
+                entry["due"] = float("inf")
+                threading.Thread(target=self._ask, args=(entry, root, path, slug), daemon=True).start()
+            return entry["found"], entry["why"]
+
+    def _ask(self, entry, root, path, slug):
+        found, why = None, "чтение прервалось"
+        try:
+            with self.slots:
+                found, why = self.read(root, path, slug), ""
+        except sync_pr.Refusal as error:
+            why = str(error)
+        finally:
+            with self.lock:
+                entry.update(due=time.monotonic() + PULLS_EVERY, why=why, **{"found": found} if found else {})
 
 
 # A conductor's steps
@@ -249,8 +313,9 @@ class Progress:
 # Runs
 
 class Runs:
-    def __init__(self, root, projects=PROJECTS):
+    def __init__(self, root, projects=PROJECTS, pulls=None):
         self.root, self.projects, self.progress = Path(root).resolve(), Path(projects), Progress()
+        self.pulls = pulls or Pulls()
         self.nights = {}
 
     def repos(self):
@@ -324,7 +389,8 @@ class Runs:
         # left a dirty tree or a refused session, and is theirs to look at.
         waits = None
         if entry.get("kind") == "sync" and status == "handed-back":
-            waits = self._holding(path, entry, str(result.get("reason") or entry.get("reason") or ""))
+            held = self._held_over(path, entry, str(result.get("reason") or entry.get("reason") or ""))
+            waits = ", ".join(issue.rpartition("/")[2] for issue in held) or None
             status = "unmerged" if waits else status
         elif status == YIELDED:
             waits = awaited_paths(entry.get("waits"))
@@ -342,13 +408,15 @@ class Runs:
                          activity=last_write(file))
         return shown
 
-    def _holding(self, path, entry, reason):
-        """What a handed-back sync waits for, None where that is the owner: the issues the dispatcher recorded, unless
-        the task list keeps one from every session, or the one the reason names in a run from before it recorded any."""
+    def _held_over(self, path, entry, reason):
+        """What a handed-back sync waits for, nothing where that is the owner: the issues the dispatcher recorded,
+        unless the task list keeps one from every session, or the one the reason names in a run from before it
+        recorded any."""
         held = entry.get("held") if isinstance(entry.get("held"), dict) else {}
         issues = [i for i in held["issues"] if isinstance(i, str)] if isinstance(held.get("issues"), list) else []
         if not issues:
-            return awaited(reason, path.name, entry.get("pr"))
+            found = awaited(reason, path.name, entry.get("pr"))
+            return [found] if found else []
         tasks, kept = self._tasks(path), ("waits on a human", "labelled paused", "labelled tracking")
         # Judged as the report judges it, but from the list alone: the page reads no GitHub.
         owners = {row.key for row in (*tasks.paused, *tasks.tracking)} | {
@@ -356,8 +424,8 @@ class Runs:
         # A payload finding is named with its repository, which in the harness is this one.
         repo = read_json(path / ".harness" / "config.json").get("repo")
         if {*owners, *(f"{repo}{key}" for key in owners)} & set(issues):
-            return None
-        return ", ".join(issue.rpartition("/")[2] for issue in issues)
+            return []
+        return issues
 
     @staticmethod
     def _tasks(path):
@@ -497,28 +565,42 @@ class Runs:
         return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True)}
 
     def _held(self, path):
-        """{issue key: (night's directory, group, record)} of the newest night that held each issue in a group."""
-        base, held = path / "artifacts" / "dispatch", {}
+        """({issue key: (night's directory, group, record)} of the newest night that held each issue in a group, a sync
+        by its pull request's number; {pull request: the issue the newest /deps night repairs or holds it under})."""
+        base, held, repairs = path / "artifacts" / "dispatch", {}, {}
         for run in reversed(self._names(base)):
             path = base / run / "state.json"
             text = read_text(path)
             # Hundreds of nights are read at each poll and all but a few have ended, so what one held is kept.
             if self.nights.get(path, (None,))[0] is not text:
-                groups, found = read_json(path).get("groups"), {}
+                state, found = read_json(path), {}
+                groups = state.get("groups")
                 entries = [(g, e) for g, e in groups.items() if isinstance(e, dict)] if isinstance(groups, dict) else []
                 for gid, entry in sorted(entries, key=lambda each: str(each[1].get("launched") or "")):
                     keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
+                    keys = [f"#{entry.get('pr')}"] if entry.get("kind") == "sync" else keys
                     found.update((key, (base / run, gid, entry)) for key in keys if isinstance(key, str))
-                self.nights[path] = text, found
+                self.nights[path] = text, found, self._repairs(state)
             held.update(self.nights[path][1])
-        return held
+            repairs.update(self.nights[path][2])
+        return held, repairs
+
+    @staticmethod
+    def _repairs(state):
+        notes = state.get("deps") if isinstance(state.get("deps"), dict) else {}
+        records = notes["repairs"].values() if isinstance(notes.get("repairs"), dict) else ()
+        return {pr: record["issue"] for record in records if isinstance(record, dict)
+                and type(record.get("issue")) is int and isinstance(record.get("prs"), list)
+                for pr in record["prs"] if type(pr) is int}
 
     def _end(self, path, key, directory, gid, entry):
         alive = self._working(directory, gid, entry)
-        log = alive and self.transcript(path, directory, gid, entry) is not None
+        # A sync's record is on no other card, so its log is led to after its end too.
+        log = (alive or entry.get("kind") == "sync") and self.transcript(path, directory, gid, entry) is not None
+        past = {"past": True} if (directory / "report.md").is_file() else {}
         return task_graph.End(alive, self._ended(entry) in HANDED, entry.get("status") in ("returned", "closed"),
                               cut(str(entry.get("reason") or "")), task_graph.group_labels(entry, key),
-                              {"repo": path.name, "run": directory.name, "group": gid} if log else None,
+                              {"repo": path.name, "run": directory.name, "group": gid, **past} if log else None,
                               str(self._ended(entry) or ""), _parts(entry.get("decisions")).get(key))
 
     def _holds(self, path, tasks):
@@ -530,6 +612,28 @@ class Runs:
         if tasks is None or night is None or (night / "report.md").is_file():
             return {}
         return task_graph.holds(tasks, state, lambda number: read_text(night / "bodies" / f"{number}.txt"))
+
+    def _sync(self, path, pull, held):
+        """The open sync `pull` as the graph takes it, None once a night has landed it."""
+        if not pull:
+            return None
+        sync = task_graph.Sync(pull["number"], pull["commit"], pull.get("behind"))
+        if f"#{sync.number}" not in held:
+            return sync
+        directory, gid, entry = held[f"#{sync.number}"]
+        sync.status = str(self._ended(entry) or "")
+        if sync.status in FINISHED:
+            return None
+        if sync.status == "handed-back":
+            reason = read_json(directory / f"{gid}.json").get("reason") or entry.get("reason") or ""
+            sync.issues = [issue for issue in self._held_over(path, entry, str(reason))
+                           if task_graph.ISSUE.fullmatch(issue)]
+            hold = entry.get("held") if isinstance(entry.get("held"), dict) else {}
+            sync.replaced = hold.get("until") == "superseded"
+        elif sync.status in ACTIVE and (directory / "report.md").is_file():
+            # Its night closed without reading how it ended, so nobody runs it.
+            sync.status = ""
+        return sync
 
     def _survey(self):
         """{repository: what the open conductor run's last survey holds of it}, empty with no open run or no survey."""
@@ -545,23 +649,32 @@ class Runs:
         """Every repository's open tasks, for the page's second view."""
         survey, repos = self._survey(), []
         for name, path in self.repos().items():
-            config, read, held = read_json(path / ".harness" / "config.json"), survey.get(name, {}), self._held(path)
+            config, read = read_json(path / ".harness" / "config.json"), survey.get(name, {})
+            held, repairs = self._held(path)
             slug, file = config.get("repo"), path.parent / str(config.get("task_list"))
+            slug = slug if isinstance(slug, str) and SLUG.fullmatch(slug) else None
+            pulls, unread = self.pulls.of(self.root, path, slug) if slug else ({}, "")
+            sync = self._sync(path, pulls.get("sync"), held)
             tasks, said = self._tasks(path), {f"#{issue['number']}": issue["number"] for issue in read.get("issues", ())}
             # A row's work can land after the survey that still calls its issue open.
             finished = {number for key, number in said.items() if key in held
                         and self._ended(held[key][2]) in (*FINISHED, "merged-claimed")
                         and launched_after(read_json(held[key][0] / f"{held[key][1]}.session.json").get("ended"),
                                            read.get("read"))}
-            shown = said.keys() | {row.key for row in _rows(tasks)} if tasks else ()
+            shown = said.keys() | {row.key for row in _rows(tasks)} if tasks else set()
+            shown |= {f"#{sync.number}"} if sync else set()
+            working = {key for key in {f"#{issue}" for issue in repairs.values()} if key in held
+                       and self._working(*held[key])}
+            bumps = [{**bump, "url": f"https://github.com/{slug}/pull/{bump['number']}",
+                      "issue": repairs.get(bump["number"]), "work": f"#{repairs.get(bump['number'])}" in working}
+                     for bump in pulls.get("bumps", ())]
             try:
                 fresh = os.stat(file).st_mtime_ns == read.get("listed")
             except OSError:
                 fresh = False
-            repos.append(task_graph.Repo(name, slug if isinstance(slug, str) and SLUG.fullmatch(slug) else None,
-                                         tasks, read, fresh, frozenset(finished),
+            repos.append(task_graph.Repo(name, slug, tasks, read, fresh, frozenset(finished),
                                          {key: self._end(path, key, *held[key]) for key in shown if key in held},
-                                         self._holds(path, tasks)))
+                                         self._holds(path, tasks), sync, bumps, unread))
         return task_graph.build(repos, date.today())
 
     def _conductor(self, run):
