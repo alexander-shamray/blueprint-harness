@@ -67,6 +67,8 @@ GROUPED = "grouped with "
 # The title of the issue a red `main` files, bare or with its workflow, as `main-red-open.sh` matches it. A survey shows
 # a stranger's title as NOT_OWNERS, so none of theirs reads so.
 RED = re.compile(r"main is red(: .+)?")
+# How the why of one begins whose red a newer run found green.
+GREEN_AGAIN = "main is green again by "
 # Minutes after which a red `main` still open is told of again, and between the tellings after that one.
 RED_AGAIN, RED_EVERY = 20, 60
 # The steps GitHub adds itself before a job's own, as gh-checks-rerun.sh names them.
@@ -1082,8 +1084,8 @@ def read_repo(repo, today):
             kind, why = _group_class(rows[number], tasks.remaining, judged)
         found = {"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)}
         if red_unsettled(found) and (green := green_since(repo, number)):
-            found.update({"class": "owner", "why": one_line(f"main is green again by {green}, and a check had failed: a "
-                                                            "person states the cause and closes it")})
+            found.update({"class": "owner", "why": one_line(f"{GREEN_AGAIN}{green}, and a check had failed: a person "
+                                                            "states the cause and closes it")})
         issues.append(found)
     return {"held": None, "read": at, "updated": {str(n): when for n, when in open_set.updated.items()},
             "issues": issues, "lifted": sorted(lifted), "listed": at_listed, "hints": hints}
@@ -1412,7 +1414,10 @@ def _reds(directory, kept):
         if name in read:
             ready = sum(issue["class"] == "ready" and not RED.fullmatch(issue["title"]) for issue in read[name]["issues"])
             since = moment(kept[key]["since"]).isoformat(timespec="minutes")
-            lines[key] = f"red {key}: {ready} ready issues wait on it, since {since}"
+            green = any(f"{name}#{issue['number']}" == key and issue["why"].startswith(GREEN_AGAIN)
+                        for issue in read[name]["issues"])
+            lines[key] = f"red {key}: {ready} ready issues wait on it, since {since}" + (
+                "; green again, so its close is a person's" if green else "")
     return lines
 
 
