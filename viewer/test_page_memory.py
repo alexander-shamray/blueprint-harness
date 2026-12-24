@@ -1,4 +1,4 @@
-"""What the page keeps over a reload and over a switch between its two pages, held in a browser.
+"""What the page keeps over a reload and over a switch between its pages, held in a browser.
 
 A page of the suite's own shows the viewer in a frame, works its controls and sends back what each case found, so the
 browser needs no driver.
@@ -51,7 +51,13 @@ def given():
             "idle": [], "machine": None, "day": [], "gap": 25, "at": "2026-01-01T12:00:00+00:00"}
     counts = {"done": 1, "running": 1, "left": 2, "parts": {"tasks": ["shop#2"], "ready": ["shed#1"]}}
     tasks = {"shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
-    return {"runs": {"tasks": tasks, "conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True, "counts": counts,
+    # What the search over every journal finds of the log above: a command and a line, by their numbers in it.
+    hits = [{"at": 1767225600000, "kind": kind, "nth": nth, "session": "s1", "agent": "", "about": "", "text": text}
+            for kind, nth, text in (("tool", 30, "Bash command 30 output"), ("say", 33, "  line 33"))]
+    search = {"groups": [{"repo": "shop", "run": RUN, "group": "A1", "title": "task 1", "more": True, "hits": hits}],
+              "similar": False, "cut": False, "full": False, "state": {"until": 1767225600000, "left": 0, "floor": 0},
+              "runs": [{"repo": "shop", "run": RUN}, {"repo": "shed", "run": ARCHIVED}, {"repo": "conduct", "run": RUN}]}
+    return {"search": search, "runs": {"tasks": tasks, "conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True, "counts": counts,
                                                "pool": pool}],
                      "nights": [night("shop", RUN, True, *[group(f"A{n}", f"task {n}") for n in range(1, 30)],
                                       group("D1", "finished", "done")),
@@ -72,6 +78,12 @@ class Runs:
 
     def graph(self):
         return self.given["graph"]
+
+    def search(self, query):
+        """What was given, for any words, with what was asked for as the task's name."""
+        found = self.given["search"]
+        asked = " ".join(f"{name}={query[name]}" for name in ("repo", "run", "kind") if query.get(name))
+        return {**found, "groups": [{**group, "title": asked or group["title"]} for group in found["groups"]] if query.get("q") else []}
 
     def log(self, query):
         """A log in parts of forty entries, or ten parts of a long one, the oldest first."""
@@ -155,7 +167,9 @@ async function enter(path) { frame.src = path; await until(() => frame.contentWi
   win = frame.contentWindow; doc = frame.contentDocument; await ready(); }
 async function reload() { const old = win.document; win.location.reload(); await until(() => frame.contentDocument !== old && frame.contentDocument.querySelector("#view"), "a reload");
   win = frame.contentWindow; doc = frame.contentDocument; await ready(); }
-const toGraph = async () => { if (!showing()) { $("#view").click(); await ready(); } }, toLog = async () => { if (showing()) { $("#view").click(); await ready(); } };
+const place = () => showing() ? "graph" : $("#lookup").hidden ? "log" : "search";
+const to = async page => { if (place() !== page) { $(page === "search" || page === "log" && !showing() ? "#seeker" : "#view").click(); await ready(); } };
+const toGraph = () => to("graph"), toLog = () => to("log"), toSearch = async () => { await to("search"); await until(() => $("#lookrun").options.length > 1, "the choices"); };
 const type = (box, text, name = "input") => { box.value = text; box.dispatchEvent(new win.Event(name, { bubbles: true })); };
 const wheel = (box, deltaY = -100) => box.dispatchEvent(new win.WheelEvent("wheel", { deltaY, clientX: 400, clientY: 300, bubbles: true, cancelable: true }));
 const key = (box, name) => { for (const each of ["keydown", "keyup"]) box.dispatchEvent(new win.KeyboardEvent(each, { key: name, bubbles: true, cancelable: true })); };
@@ -171,9 +185,16 @@ const run = async (name = "A1") => { $(`[data-key$="/${name}"]`).click(); await 
 const moved = async () => { await toGraph(); wheel($("#space")); key($("#space"), "ArrowLeft"); await pause(60); };
 """ % POLL
 
-# Every control of the two pages by a selector: what sets it, and what it then shows. One that is not kept says why.
+# Every control of the three pages by a selector: what sets it, and what it then shows. One that is not kept says why.
 CONTROLS = r"""
+const chooses = (box, value) => ({ set: async () => { await toSearch(); type($("#look"), "line"); type($(box), value, "change"); await until(() => $$("#hits .hit").length, "the hits"); },
+  read: () => [$(box).value, $("#hits h2")?.textContent], late: () => $$("#hits .hit").length });
 const KEPT = {
+  "#seeker": { set: toSearch, read: () => [place(), $("#seeker").textContent, $("#view").textContent] },
+  "#look": { set: async () => { await toSearch(); type($("#look"), "line 33"); }, read: () => [$("#look").value, $$("#hits mark").map(m => m.textContent)], late: () => $$("#hits mark").length },
+  "#lookrepo": chooses("#lookrepo", "shed"), "#lookrun": chooses("#lookrun", `conduct/${RUN}`), "#lookkind": chooses("#lookkind", "error"), "#lookdays": chooses("#lookdays", "30"),
+  "#hits .hit": { set: async () => { await toSearch(); type($("#look"), "line"); (await until(() => $$("#hits .hit")[1], "the hits")).click(); await until(() => $(".entry.at"), "the entry"); await pause(60); },
+    read: () => [chosen(), part("run"), top("#log"), $("#follow").checked] },
   "#view": { set: toGraph, read: () => [showing(), $("#view").textContent] },
   "#runs .task, #past .task": { set: () => run("A2"), read: () => [chosen(), part("run")] },
   "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
@@ -217,12 +238,12 @@ CASES = r"""
 const cases = {};
 async function keeps({ set, read, late }) {
   await open(); const before = read(); await set(); if (late) await until(late, "the change"); await pause(60);
-  const want = read(), page = showing();
+  const want = read(), page = place(), other = page === "graph" ? "log" : "graph";
   await reload(); if (late) await until(late, "the change after a reload");
-  same(read(), want, "after a reload"); same(showing(), page, "the page after a reload");
-  await (page ? toLog : toGraph)(); await pause(2 * POLL); await (page ? toGraph : toLog)(); same(read(), want, "after a switch and back");
+  same(read(), want, "after a reload"); same(place(), page, "the page after a reload");
+  await to(other); await pause(2 * POLL); await to(page); if (late) await until(late, "the change after a switch"); same(read(), want, "after a switch and back");
   // Set on one page, reloaded on the other.
-  await (page ? toLog : toGraph)(); await reload(); await (page ? toGraph : toLog)(); if (late) await until(late, "the change after both");
+  await to(other); await reload(); await to(page); if (late) await until(late, "the change after both");
   same(read(), want, "after a switch, a reload and back");
   return [before, want];
 }
@@ -240,7 +261,7 @@ cases["kept: the scroll of the list"] = () => keeps({ set: () => scroll($("#list
 cases["every control is kept or named as not kept"] = async () => {
   await open(); await run(); const seen = new Set(), look = () => { same(unnamed().map(e => e.outerHTML), [], "controls named nowhere");
     for (const names of [...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)]) if ($(names)) seen.add(names); };
-  look(); await toGraph(); look(); pick("shop#1"); look(); button("#card", "Только").click(); await pause(60); look(); $("#bare button").click(); look();
+  look(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); look(); await toGraph(); look(); pick("shop#1"); look(); button("#card", "Только").click(); await pause(60); look(); $("#bare button").click(); look();
   same([...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].filter(names => !seen.has(names)), [], "names of no control");
   $("#sift").append(doc.createElement("button")); same(unnamed().length, 1, "a control added");
 };
@@ -427,6 +448,26 @@ cases["search: what was found is marked in the journal, and one exact entry that
   type($("#search"), "куы"); await until(() => $("#count").textContent === "0 из 4", "none"); type($("#search"), "кув"); await until(() => $("#alike").textContent === "искали также: red", "the other layout");
   type($("#search"), ""); await until(() => $("#count").textContent === "4 из 4" && !lit().length, "all of it"); same($("#alike").textContent, "", "nothing said");
 };
+cases["search: one over every journal marks what it found, and a click opens the journal at that entry"] = async () => {
+  await open(); await run("A2"); type($("#kind"), "error", "change"); type($("#search"), "zebra"); await toSearch(); same($$("#hits .hit").length, 0, "with nothing asked");
+  type($("#look"), "output 30"); await until(() => $$("#hits .hit").length === 2, "the hits");
+  same($$("mark", $("#hits .hit")).map(m => m.textContent), ["30", "output"], "the marks"); same($("#hits h2").textContent.startsWith("shop · task 1"), true, "the task");
+  same($("#hits p").textContent, "в этом журнале есть ещё", "what is left out"); const steps = history.length;
+  $("#hits .hit").click(); await until(() => $(".entry.at"), "the entry"); await pause(60); const at = $(".entry.at"), log = box($("#log"));
+  same([at.textContent.includes("command 30"), at.querySelector("details").open, place(), chosen(), history.length - steps], [true, true, "log", `shop/${RUN}/A1`, 1], "the entry");
+  same([box(at).top >= log.top, box(at).bottom <= log.bottom, $("#follow").checked, $("#kind").value, $("#search").value], [true, true, false, "", ""], "in sight");
+  win.history.back(); await until(() => place() === "search" && $("#look").value === "output 30", "the search again");
+};
+cases["search: the page of it says how far the index has come and what an answer leaves out"] = async () => {
+  const told = async (search, want) => { await post("/given", { search: { ...given.search, ...search } }); type($("#look"), "line"); key($("#look"), "Enter");
+    await until(() => want.every(words => $("#where").textContent.includes(words)), want.join()); };
+  const state = given.search.state, now = new Date(); await open("/#search"); await toSearch(); same(place(), "search", "a link");
+  await told({ state: { ...state, until: now.getTime() } }, [`проиндексировано до ${now.toLocaleTimeString("ru", { timeStyle: "short" })}`]);
+  await told({ state: { ...state, left: 1234e6 } }, ["проиндексировано не всё, осталось 1,2 ГБ"]); await told({ state: null }, ["индекс ещё не создан"]);
+  await told({ state: { ...state, floor: now.getTime() - 2 * 864e5 } }, ["записи раньше"]); await told({ full: true }, ["показаны 2 новейших"]);
+  await told({ cut: true, groups: [] }, ["поиск прерван по времени"]); same($("#looksaid").textContent.includes("ничего"), false, "nothing is claimed"); await told({ groups: [] }, ["ничего не найдено"]);
+  await post("/given", {}); type($("#look"), "дшту"); key($("#look"), "Enter"); await until(() => $("#looksaid").textContent === "искали также: line", "the other layout");
+};
 cases["search: the graph's list is worked by the arrows, Enter and Escape, and the mouse"] = async () => {
   await open(); await toGraph(); const find = $("#find"), shown = () => $("#found").hidden ? null : $$("#finds li").map(li => li.dataset.id), aimed = () => $("#finds [aria-selected=true]")?.dataset.id;
   const ask = async (text, want) => { type(find, text); await until(() => JSON.stringify(shown()) === JSON.stringify(want), `${want} for ${text}`); };
@@ -466,8 +507,8 @@ RUNNER = r"""
 
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
-PARTS = {"controls": ('name => name.startsWith("kept: ") && !name.startsWith("kept: filter")', 27),
-         "search": ('name => name.startsWith("search: ")', 4), "filters": ('name => name.startsWith("kept: filter")', 14), "rules": ('name => !/^(kept|search): /.test(name)', 23)}
+PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits|#seeker)/.test(name)', 27), "looks": ('name => /^kept: #(look|hits|seeker)/.test(name)', 7),
+         "search": ('name => name.startsWith("search: ")', 6), "filters": ('name => name.startsWith("kept: filter")', 14), "rules": ('name => !/^(kept|search): /.test(name)', 23)}
 
 
 def browse(only):
@@ -523,6 +564,9 @@ class MemoryTests(unittest.TestCase):
 
     def test_each_control_is_as_it_was_after_a_reload_and_after_the_other_page(self):
         self.hold("controls")
+
+    def test_each_control_of_the_search_is_as_it_was_after_a_reload_and_after_the_other_page(self):
+        self.hold("looks")
 
     def test_each_filter_is_as_it_was_after_a_reload_and_after_the_other_page(self):
         self.hold("filters")
