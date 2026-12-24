@@ -147,6 +147,19 @@ which that repository's next night prints beside the row at its rebuild. A
 question that does not read, or that its repository's owner did not open, gives
 no hint.
 
+**Security alerts become issues first.** Before it reads the issues, the
+`survey` command runs each repository's own `security_alerts.py place`, side
+by side, which keeps one `security` issue a cause
+(`docs/commands/dispatch.md`, *Security alerts*), so a repository whose only
+work is an alert reads `ready` and gets a night (blueprint-harness#1356). Its
+lines follow the issues, each behind its repository's name. A repository whose
+helper is missing, until a sync brings it, or did not answer is named
+`unread`, never passed over as one with no alert. `--dry-run` runs `read`,
+which files nothing. The listener's own surveys leave the alerts alone: they
+come minutes apart, and each would read every scan again. The last lines are
+kept in `alerts.json`, and `report` prints them under *Security alerts* with
+how many are open in each repository.
+
 `issue <repo>#<n>` prints an issue's text through its repository's
 `gh-issue-text.sh`. The interview cannot describe an issue without it, and the
 command is granted nothing else that could read one.

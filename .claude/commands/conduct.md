@@ -59,7 +59,11 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
 
 1. **Survey.** `survey` prints `<repo>#<n> <class> <title>` per open issue.
    Where an issue's text decides order, or a `hint:` line names one, read it
-   with `issue <repo>#<n>`. (why: docs/commands/conduct.md, *The survey*)
+   with `issue <repo>#<n>`. After the issues it prints what it did with each
+   repository's open security alerts: tell the owner once of each `unread`,
+   `no scan`, `secrets` and `not done` line, and ask of a `left #<n>` one as
+   step 3 does, one question for all of its cause. (why:
+   docs/commands/conduct.md, *The survey*)
    Then `scope look`, for listed repositories outside the scope:
 
    | Line | Do |
