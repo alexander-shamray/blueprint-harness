@@ -102,14 +102,20 @@ def terms_of(query):
     return found
 
 
-def similar(db, word, most):
+class Late(Exception):
+    """The search has used the time it is given."""
+
+
+def similar(db, word, most, in_time=lambda: None):
     """The beginnings of the index's words that `most` edits make of `word`, the nearest first. The words are walked as a
-    tree, a letter at a step, and a branch is left once no word on it can be near enough."""
+    tree, a letter at a step, and a branch is left once no word on it can be near enough. `in_time` is called at each
+    step and may raise."""
     found, size, far = [], len(word), most + 1
     after = "SELECT word FROM words WHERE word > ? ORDER BY word LIMIT 1"
     first = "SELECT word FROM words WHERE word >= ? ORDER BY word LIMIT 1"
 
     def visit(prefix, row, before):
+        in_time()
         if row[size] <= most:
             found.append((row[size], prefix))
             return
@@ -488,17 +494,32 @@ class Reader:
                           "(? = '' OR repo = ?) AND (? = '' OR run = ?)", (asked.repo, asked.repo, asked.run, asked.run))
         self.files = {row[0]: dict(zip(names, row)) for row in rows}
         self.groups, self.count, self.cut, self.full = {}, 0, False, False
+        # One statement may work long before its first row; the short ones between are timed by `_in_time`.
+        db.set_progress_handler(lambda: time.monotonic() > self.end, 10_000)
+
+    def _in_time(self):
+        if time.monotonic() > self.end:
+            raise Late
 
     def look(self, alike):
-        """Gather the newest entries that hold every word, by their task."""
+        """Gather the newest entries that hold every word, by their task, as far as the time goes."""
+        try:
+            self._look(alike)
+        except (Late, sqlite3.OperationalError):
+            if time.monotonic() <= self.end:
+                raise
+            self.cut = True
+
+    def _look(self, alike):
         if alike:
             for term in self.asked.terms:
                 for form in term if term[0].most else ():
-                    form.near = similar(self.db, form.text, form.most) if form.most else ()
+                    form.near = similar(self.db, form.text, form.most, self._in_time) if form.most else ()
             if not any(form.near for term in self.asked.terms for form in term):
                 return
         for day, in self.db.execute("SELECT day FROM days WHERE (day + 1) * ? > ? ORDER BY day DESC",
                                     (DAY, self.asked.since)).fetchall():
+            self._in_time()
             asked = asked_of(self.db, day, self.asked.terms, alike)
             if asked is None:
                 continue
@@ -511,9 +532,7 @@ class Reader:
                 f"WHERE {'e.id = f.id AND' if asked else ''} at >= ? AND at < ? ORDER BY at DESC, e.id DESC",
                 (*asked, max(day * DAY, self.asked.since), (day + 1) * DAY))
             for row in rows:
-                if time.monotonic() > self.end:
-                    self.cut = True
-                    return
+                self._in_time()
                 if self.count >= SHOWN:
                     self.full = True
                     return
