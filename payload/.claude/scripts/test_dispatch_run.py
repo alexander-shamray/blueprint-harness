@@ -6497,6 +6497,57 @@ class YieldTests(TwoAtWork):
         dr.save_state(state_dir(), state)
         self.assertIn("B1: handed-back pr #9 - it yielded its seat 3 times", self.ends(reason=self.RUNNER, pr=9))
 
+    RED = "main is red: #70 https://github.com/o/r/issues/70"
+
+    def ends_on_a_red_main(self):
+        self.commit("src/c/one.cs")
+        self.assertEqual(f"B1: yielded pr #9 - waits on the red main, #70; {self.RED}", self.ends(reason=self.RED, pr=9))
+        self.assertEqual("", self.tasks("back", "B1"))
+        self.frees()
+
+    def test_a_group_a_red_main_alone_held_goes_on_after_its_close_with_no_answer(self):
+        self.ends_on_a_red_main()
+        cells = self.row().cells
+        self.assertEqual(("Fix `src/b/one.cs`", "none"), (cells[db.TASK], cells[db.DEPENDS]), "nobody is asked")
+        # However long it stands, and it keeps nobody from what it changed, the fix of the red least of all.
+        self.clock += timedelta(hours=9)
+        self.assertEqual({"B1": "waits on the red main, #70, until it closes"}, dr.runner_waits(self.found(70)))
+        self.assertEqual({}, dr.yielded_claims(self.found(70)))
+        self.assertEqual({}, dr.runner_waits(self.found()))
+        woke = self.wake()
+        self.assertIn("yielded B1: goes on in .claude/worktrees/b1 on feat/b1; it waited on the red main, #70", woke)
+        self.assertIn("B1", woke[-1])
+        self.begin("B1")
+        task_text("B1", "Fix b")
+        told = dr._prompt_for(state_dir(), "B1", group_state(RUN, "B1"), RUN)
+        self.assertIn("(yielded: the previous session ended because main was red, #70, and nothing else stopped it", told)
+
+    def test_the_close_of_the_red_main_ends_the_watch_a_wake_follows(self):
+        self.ends_on_a_red_main()
+        self.fork("C1")
+        self.begin("C1")
+        reads = iter([{70}, {70}, set()])
+        with mock.patch.object(dr, "SLEEP", lambda seconds: None):
+            said = dr.watch(".", RUN, "todo.md", lambda: db.OpenIssues(next(reads)))
+        self.assertEqual("ready: #1712", said)
+
+    def test_a_red_main_the_group_is_to_answer_or_no_line_of_the_helpers_is_a_hand_back(self):
+        for reason in (self.RED.replace("#70", "#1712"), f"{self.RED}; {self.RED.replace('#70', '#1712')}",
+                       "main is red", f"the merge: {self.RED}"):
+            with self.subTest(reason):
+                state = dr.load_state(state_dir())
+                state["groups"]["B1"].update(status="running", absorbed=None)
+                dr.save_state(state_dir(), state)
+                self.assertIn("B1: handed-back", self.ends(reason=reason, pr=9))
+
+    def test_two_red_mains_are_both_waited_for(self):
+        both = f"{self.RED}; {self.RED.replace('#70', '#71')}"
+        self.assertIn("B1: yielded pr #9 - waits on the red main, #70, #71; ", self.ends(reason=both, pr=9))
+        self.assertEqual("", self.tasks("back", "B1"))
+        self.assertIn("B1", dr.runner_waits(self.found(71)))
+        self.assertIsNone(dr._red_of({"holders": [], "paths": [], "red": ["70"]}))
+        self.assertIsNone(dr._red_of({"holders": [], "paths": [], "red": []}))
+
     def test_only_a_reason_that_opens_on_the_network_waits_on_it(self):
         self.assertEqual("B1: handed-back - the network: is down", self.ends(reason="the network: is down"))
 
