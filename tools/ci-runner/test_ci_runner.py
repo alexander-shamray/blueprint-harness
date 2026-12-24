@@ -7,6 +7,7 @@ import io
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -18,12 +19,16 @@ _SPEC = importlib.util.spec_from_file_location("ci_runner", HERE / "ci-runner.py
 ci_runner = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(ci_runner)
 
+sys.path.insert(0, str(HERE))
+import prune_caches  # noqa: E402
+
 TOKEN = "github_pat_SECRET_SWITCH_TOKEN"
 REGISTRATION = "SECRET_REGISTRATION_TOKEN"
 # The repositories the switch serves here are invented: this suite is public, and the real ones are the owner's list's.
 NAMES = ("secret-shop", "secret-till")
 NAME = NAMES[0]
 BACKEND, FRONTEND = (f"{ci_runner.OWNER}/{name}" for name in NAMES)
+PLATFORM = f"https://github.com/acme/platform.git#{'d' * 40}"
 CHECKOUT, PYTHON = f"actions/checkout@{'a' * 40}", f"actions/setup-python@{'b' * 40}"
 
 
@@ -40,7 +45,7 @@ class FakeGitHub:
                  public: tuple[str, ...] = (), container: str = "absent", dies: bool = False,
                  started: bool = False, jobs: tuple[int, ...] = (), readable: int | None = None,
                  pins: tuple[str, ...] | None = (CHECKOUT, PYTHON), missing: tuple[str, ...] = (),
-                 used: float | Exception = 0) -> None:
+                 used: float | Exception = 0, mounted: tuple[str, ...] = (), uncarried: bool = False) -> None:
         self.log, self.private, self.listed, self.public = log, private, listed, public
         self.online_after = online_after
         self.polls = 0
@@ -53,6 +58,8 @@ class FakeGitHub:
         self.container, self.dies = container, dies
         # The actions the workflows pin, None where the token cannot read them, and those whose archive does not come.
         self.pins, self.missing = pins, missing
+        # Where the container that is there has a mount, and whether what it holds elsewhere cannot be copied out.
+        self.mounted, self.uncarried = mounted, uncarried
         # The minutes each private target used this month, or what reading them raises.
         self.used = used
 
@@ -103,6 +110,12 @@ class FakeGitHub:
             raise ci_runner.Failed(f"GET /repos/{repo}/git/trees/HEAD?recursive=1: GitHub answered 403")
         return list(self.pins)
 
+    def checkout_pins(self, repo):
+        self.log.append(("checkout_pins", repo))
+        if self.pins is None:
+            raise ci_runner.Failed(f"GET /repos/{repo}/git/trees/HEAD?recursive=1: GitHub answered 403")
+        return [PLATFORM] if self.pins else []
+
 
 def run(argv, github=None, environ=None):
     log: list = []
@@ -114,9 +127,16 @@ def run(argv, github=None, environ=None):
             fake.started = True
             fake.container = "exited" if fake.dies else "running"
         if "ps" in args:
-            return "" if fake.container == "absent" else f'{{"State":"{fake.container}"}}\n'
+            return "" if fake.container == "absent" else f'{{"ID":"c1","State":"{fake.container}"}}\n'
+        if args[0] == "inspect":
+            return "".join(f"{path}\n" for path in fake.mounted)
+        if "carry" in args:
+            if fake.uncarried:
+                raise ci_runner.Failed("docker run: exit 1: no space left on device")
+            return "carried /root/.npm\n"
         if args[0] == "run":
-            return "".join(f"missing {pin} curl: (28) stalled\n" if pin in fake.missing else f"fetched {pin}\n" for pin in fake.pins)
+            return "".join(f"missing {pin} curl: (28) stalled\n" if pin in fake.missing else f"fetched {pin}\n"
+                           for pin in args[args.index("/cache") + 1:])
         return ""
 
     out, err = io.StringIO(), io.StringIO()
@@ -190,8 +210,8 @@ class OrderTest(unittest.TestCase):
         code, log, _ = run(["on", BACKEND],
                            github=lambda log: FakeGitHub(log, container="running", online_after=0, started=True))
         self.assertEqual(0, code)
-        self.assertEqual(["is_private", "runner_status", "docker ps", "action_pins", "docker run", "set_variable"],
-                         kinds(log))
+        self.assertEqual(["is_private", "runner_status", "docker ps", "action_pins", "docker run", "checkout_pins",
+                          "docker run", "set_variable"], kinds(log))
 
     def test_a_runner_whose_container_dies_is_not_waited_on(self):
         code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, online_after=10**9, dies=True))
@@ -211,8 +231,8 @@ class OrderTest(unittest.TestCase):
     def test_a_registration_github_no_longer_lists_is_cleared_before_the_runner_starts(self):
         _, log, _ = run(["on", BACKEND], github=lambda log: FakeGitHub(log, listed=False))
         order = kinds(log)
-        self.assertEqual(["is_private", "runner_status", "docker rm", "docker volume", "registration_token",
-                          "docker up"], order[:6])
+        self.assertEqual(["is_private", "runner_status", "docker ps", "docker rm", "docker volume",
+                          "registration_token", "docker up"], order[:7])
         volume = next(entry[1] for entry in log if entry[0] == "docker" and entry[1][0] == "volume")
         self.assertEqual(("volume", "rm", "--force", f"ci-runner_{NAME}"), volume)
 
@@ -336,11 +356,12 @@ class ArchiveTest(unittest.TestCase):
     def test_on_fetches_the_archives_before_the_variable_sends_the_runner_a_job(self):
         code, log, text = run(["on", BACKEND])
         self.assertEqual(0, code)
-        self.assertEqual(["action_pins", "docker run", "set_variable"], kinds(log)[-3:])
+        self.assertEqual(["action_pins", "docker run", "checkout_pins", "docker run", "set_variable"], kinds(log)[-5:])
         self.assertIn("2 fetched", text)
 
     def test_on_goes_on_where_the_pins_cannot_be_read_or_an_archive_does_not_come(self):
-        for broken, said in (({"pins": None}, "Contents: read"), ({"missing": (PYTHON,)}, PYTHON)):
+        for broken, said in (({"pins": None}, "Contents: read"), ({"missing": (PYTHON,)}, PYTHON),
+                             ({"missing": (PLATFORM,)}, PLATFORM)):
             for state in ({}, {"container": "running", "online_after": 0, "started": True}):
                 with self.subTest(said=said, state=state):
                     code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, **broken, **state))
@@ -350,26 +371,27 @@ class ArchiveTest(unittest.TestCase):
     def test_cache_touches_no_runner_and_no_variable_and_reads_every_repository_where_none_is_named(self):
         code, log, _ = run(["cache"])
         self.assertEqual(0, code)
-        self.assertEqual(["action_pins", "docker run"] * 2, kinds(log))
+        self.assertEqual(["action_pins", "docker run", "checkout_pins", "docker run"] * 2, kinds(log))
         self.assertEqual([BACKEND, FRONTEND], [entry[1] for entry in log if entry[0] == "action_pins"])
 
     def test_cache_that_misses_an_archive_names_it_and_fails(self):
         code, _, text = run(["cache", BACKEND], github=lambda log: FakeGitHub(log, missing=(PYTHON,)))
         self.assertEqual(1, code)
         self.assertIn(f"not fetched: {PYTHON} curl: (28) stalled", text)
+        self.assertIn("git checkouts: 1 fetched", text)
 
     def test_a_container_that_does_not_start_is_named_by_its_cause_without_the_script(self):
         done = mock.Mock(returncode=125, stdout="", stderr="Unable to find image 'ci-runner:local' locally")
         with mock.patch.object(ci_runner.subprocess, "run", return_value=done):
             with self.assertRaises(ci_runner.Failed) as raised:
-                ci_runner.fill_archives(FakeGitHub([]), BACKEND, NAME, ci_runner.docker)
+                ci_runner.fill(FakeGitHub([]), BACKEND, NAME, ci_runner.docker)
         self.assertIn(NAME, str(raised.exception))
         self.assertIn("Unable to find image", str(raised.exception))
         self.assertNotIn("curl", str(raised.exception))
 
     def test_a_repository_that_pins_no_action_starts_no_container(self):
         code, log, _ = run(["cache", BACKEND], github=lambda log: FakeGitHub(log, pins=()))
-        self.assertEqual((0, ["action_pins"]), (code, kinds(log)))
+        self.assertEqual((0, ["action_pins", "checkout_pins"]), (code, kinds(log)))
 
     def test_the_archives_are_written_where_the_runner_mounts_them_from_the_image_compose_builds(self):
         _, log, _ = run(["cache", BACKEND])
@@ -410,6 +432,67 @@ class ArchiveTest(unittest.TestCase):
             with self.assertRaises(ci_runner.Failed):
                 github.action_pins("r")
 
+    def test_the_checkouts_are_the_included_addresses_with_a_commit_in_any_yaml_file(self):
+        commit = "c" * 40
+        files = {
+            "deploy/platform.yml": f"""
+include:
+  - https://github.com/acme/one.git#{commit}:deploy/compose.yml
+  - path: "https://github.com/acme/two.git#{commit}"
+  # - https://github.com/acme/commented.git#{commit}
+  - https://github.com/acme/branch.git#main
+  - https://user:secret@github.com/acme/private.git#{commit}
+services:
+  web:
+    extends:
+      file: https://github.com/acme/three.git#{commit}:web.yml
+    build:
+      context: https://github.com/acme/built.git#{commit}
+""",
+            ".github/workflows/ci.yml": f"- https://github.com/acme/workflow.git#{commit}\n",
+            "notes.md": f"- https://github.com/acme/prose.git#{commit}\n",
+        }
+        tree = [{"type": "blob", "path": path, "sha": str(n)} for n, path in enumerate(files)]
+        answers = {f"/repos/r/git/blobs/{n}": {"content": base64.encodebytes(text.encode()).decode()}
+                   for n, text in enumerate(files.values())}
+        answers["/repos/r/git/trees/HEAD?recursive=1"] = {"truncated": False, "tree": tree}
+        github = ci_runner.GitHub(TOKEN)
+        with mock.patch.object(github, "_call", side_effect=lambda method, path, body=None: (200, answers[path])):
+            self.assertEqual([f"https://github.com/acme/{name}.git#{commit}" for name in ("one", "three", "two")],
+                             github.checkout_pins("r"))
+
+    def test_the_checkouts_are_written_where_compose_reads_them_in_the_runner(self):
+        _, log, _ = run(["cache", BACKEND])
+        args = [entry[1] for entry in log if entry[0] == "docker"][-1]
+        host = args[args.index("--volume") + 1].removesuffix(":/cache")
+        self.assertIn(f"- {host}:/root/.cache/docker-compose\n", ci_runner.composed(NAMES))
+        self.assertEqual(PLATFORM, args[-1])
+
+    @unittest.skipUnless(sys.platform == "linux", "the script runs in the runner's Linux image")
+    def test_a_checkout_takes_its_name_only_once_it_is_whole(self):
+        def fetch(cache, *pins, before=""):
+            return subprocess.run(["bash", "-c", before + ci_runner.FETCH_CHECKOUTS, "fetch", cache, *pins],
+                                  capture_output=True, text=True, encoding="utf-8", check=True).stdout.splitlines()
+
+        with tempfile.TemporaryDirectory() as root:
+            source, cache = Path(root, "source"), Path(root, "cache")
+            git = ["git", "-C", str(source), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            subprocess.run(["git", "init", "--quiet", str(source)], check=True)
+            (source / "compose.yml").write_text("services: {}\n")
+            subprocess.run([*git, "add", "."], check=True)
+            subprocess.run([*git, "commit", "--quiet", "--message", "one"], check=True)
+            commit = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True,
+                                    check=True).stdout.strip()
+            pin, absent = f"file://{source}#{commit}", f"file://{root}/absent#{'e' * 40}"
+            self.assertEqual([f"missing {pin} timed out"], fetch(str(cache), pin, before="timeout() { return 124; }\n"))
+            self.assertEqual([], list((cache / "git").iterdir()))
+            lines = fetch(str(cache), absent, pin)
+            self.assertRegex(lines[0], f"^missing {re.escape(absent)} .+")
+            self.assertEqual([f"fetched {pin}"], lines[1:])
+            self.assertEqual([f"kept {pin}"], fetch(str(cache), pin))
+            self.assertEqual("services: {}\n", (cache / "git" / commit / "compose.yml").read_text())
+            self.assertEqual(["git"], [path.name for path in cache.iterdir()])
+
     @unittest.skipIf(os.name == "nt", "the script runs in the runner's Linux image")
     def test_the_fetch_keeps_a_whole_archive_alone_and_stops_at_a_host_that_does_not_answer(self):
         def fetch(cache, curl, *pins):
@@ -440,6 +523,62 @@ class ArchiveTest(unittest.TestCase):
                              sorted(path.relative_to(cache).as_posix() for path in cache.rglob("*.gz")))
             self.assertEqual(f"https://codeload.github.com/actions/setup-python/tar.gz/{'b' * 40}",
                              asked.read_text().splitlines()[-1])
+
+
+class CarryTest(unittest.TestCase):
+    """A container made before the caches were mounted gives them up to the host before it is replaced."""
+
+    def test_on_carries_what_the_container_holds_before_anything_replaces_it(self):
+        for state in ("running", "exited"):
+            for listed, first in ((True, "docker up"), (False, "docker rm")):
+                with self.subTest(state=state, listed=listed):
+                    code, log, text = run(["on", BACKEND],
+                                          github=lambda log: FakeGitHub(log, container=state, listed=listed))
+                    self.assertEqual(0, code)
+                    order = kinds(log)
+                    self.assertEqual(["docker inspect", "docker run"], order[3:5])
+                    self.assertLess(4, order.index(first))
+                    self.assertIn("carried to the host: /root/.npm", text)
+        args = next(entry[1] for entry in log if entry[0] == "docker" and "carry" in entry[1])
+        self.assertIn(f"/var/lib/ci-runner/{NAME}:/runner-directory", args)
+        self.assertEqual(("c1", *(f"{path}:{directory}" for directory, path, _ in ci_runner.CACHES)),
+                         args[args.index("carry") + 1:])
+
+    def test_a_container_with_every_mount_is_not_copied_and_one_with_some_gives_the_rest(self):
+        mounts = tuple(mount for *_, mount in ci_runner.CACHES)
+        for mounted, rows in ((mounts, []), (mounts[:-1], ["/usr/share/dotnet:_dotnet"])):
+            _, log, _ = run(["on", BACKEND], github=lambda log: FakeGitHub(log, container="exited", mounted=mounted))
+            carried = [entry[1] for entry in log if entry[0] == "docker" and "carry" in entry[1]]
+            self.assertEqual(rows, [row for args in carried for row in args[args.index("c1") + 1:]])
+
+    def test_a_copy_that_fails_leaves_the_container_as_it_was(self):
+        code, log, text = run(["on", BACKEND],
+                              github=lambda log: FakeGitHub(log, container="exited", listed=False, uncarried=True))
+        self.assertEqual(1, code)
+        self.assertEqual("docker run", kinds(log)[-1])
+        self.assertIn("no space left", text)
+
+    @unittest.skipUnless(sys.platform == "linux", "the script runs in the runner's Linux image")
+    def test_the_copy_skips_what_the_container_never_made_and_fails_on_a_cut_one(self):
+        docker = """docker() {
+  case $1 in
+    diff) printf 'C /root\\nA /root/.npm\\nA /root/.npm/f\\nA /root/.gradle.old\\n' ;;
+    cp) [ "$2" = c1:/root/.npm/. ] && tar -c -C "$HELD" . ; return "$CUT" ;;
+  esac
+}
+"""
+        with tempfile.TemporaryDirectory() as root:
+            held, to = Path(root, "held"), Path(root, "to")
+            held.mkdir()
+            (held / "f").write_text("kept")
+            script = docker + ci_runner.CARRY.replace("/runner-directory", str(to))
+            for cut, code in (("0", 0), ("1", 1)):
+                done = subprocess.run(["bash", "-c", script, "carry", "c1", "/root/.npm:_npm", "/root/.gradle:_gradle"],
+                                      capture_output=True, text=True, encoding="utf-8",
+                                      env={**os.environ, "HELD": str(held), "CUT": cut})
+                self.assertEqual((code, "" if code else "carried /root/.npm\n"), (done.returncode, done.stdout))
+            self.assertEqual("kept", (to / "_npm" / "f").read_text())
+            self.assertEqual(["_npm"], [path.name for path in to.iterdir()])
 
 
 class TokenTest(unittest.TestCase):
@@ -577,6 +716,23 @@ class ComposeTest(unittest.TestCase):
             workdir = f"/var/lib/ci-runner/{name}"
             self.assertIn(f"- {workdir}/_hostedtoolcache:/opt/hostedtoolcache\n", self.text)
             self.assertIn(f"- {workdir}/_android-sdk:/opt/android-sdk\n", self.text)
+
+    def test_each_runner_keeps_its_home_caches_across_a_recreation(self):
+        environment = self.text.split("\nx-environment: &environment\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("  DOTNET_INSTALL_DIR: /opt/dotnet", environment.splitlines())
+        self.assertEqual({"/root/.nuget/packages", "/root/.npm", "/root/.gradle", "/root/.cache/docker-compose",
+                          "/opt/dotnet"}, {mount for *_, mount in ci_runner.CACHES})
+        for name in NAMES:
+            for directory, _, mount in ci_runner.CACHES:
+                self.assertIn(f"- {ci_runner.RUNNERS}/{name}/{directory}:{mount}\n", self.text)
+
+    def test_the_runner_prunes_every_cache_it_mounts_after_a_job(self):
+        self.assertEqual({mount for *_, mount in ci_runner.CACHES}, set(prune_caches.CACHES))
+        hook = re.search(r"(?m)^  ACTIONS_RUNNER_HOOK_JOB_COMPLETED: (.+)/(.+)$", self.text)
+        copied = re.search(r"(?m)^COPY (job-completed\.sh prune_caches\.py) (.+)/$", DockerfileTest.text)
+        self.assertEqual(copied.group(2), hook.group(1))
+        self.assertIn(hook.group(2), copied.group(1).split())
+        self.assertEqual(hook.group(1), prune_caches.STAMP.parent.as_posix())
 
     def test_each_runner_reads_its_action_archives_where_the_variable_says_and_cannot_write_them(self):
         environment = self.text.split("\nx-environment: &environment\n", 1)[1].split("\n\n", 1)[0]
