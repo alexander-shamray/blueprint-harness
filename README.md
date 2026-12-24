@@ -132,6 +132,9 @@ with and why, each line with its owner.
   repository's Python and workflows, the payload's included (*Changes*).
 - `.github/workflows/sync.yml` — the sync pull request `main`'s payload opens
   in each target, every four hours or on dispatch (*The sync workflow*).
+- `.github/workflows/action-pins.yml` — the weekly comparison of each action
+  pin here and under `payload/` with its newest release, filing one issue for
+  those behind (`docs/harness-local.md`, *Residuals*).
 - `.github/workflows/runner-watch.yml` — the hourly look for a private
   target's runner that takes no job (`tools/ci-runner/README.md`, *When it
   goes offline*).
@@ -166,7 +169,7 @@ its sessions run under the harness it develops.
   `targets/`, the rest of `docs/`, `CLAUDE.md`, `IMPORT.md`, `README.md`,
   `.github/workflows/ci.yml`, `.github/workflows/codeql.yml`,
   `.github/workflows/main-red-rerun.yml`, `.github/workflows/rulesets.yml`,
-  `.github/workflows/runner-watch.yml`,
+  `.github/workflows/runner-watch.yml`, `.github/workflows/action-pins.yml`,
   `.github/workflows/sync.yml`, `.github/workflows/main-red-guard.yml` with
   `.github/main-red-guard/causes.json`, `setup/`, `tools/`, `rulesets/`,
   `targets.json`, `.github/duplication-gate/baseline.json`, `.gitattributes`

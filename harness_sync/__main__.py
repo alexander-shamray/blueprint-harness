@@ -10,7 +10,7 @@ from harness_sync.config import ConfigError
 from harness_sync.guard import GuardError, decide, outputs
 from harness_sync.legs import should_test
 from harness_sync.pr import GhCli, SyncError, open_sync_pr
-from harness_sync import private, render
+from harness_sync import action_pins, private, render
 from harness_sync.ruleset import (DATA_PATH, GhApi, RulesetError, load as load_rulesets, run_apply, run_check,
                                   with_private)
 from harness_sync.render import RenderError
@@ -46,6 +46,9 @@ def _build_parser() -> argparse.ArgumentParser:
     rap = sub.add_parser("ruleset-apply", help="PUT a repository's data to its main ruleset, or POST it when there is none, then check it", epilog=exits)
     rap.add_argument("repo", help="owner/name, a key of the data's checks")
     sub.add_parser("private-mask", help="print the workflow commands that mask each private target's name in a job's log")
+    pin = sub.add_parser("action-pins", help="list the action pins behind their newest release, reading each action's tags from GitHub",
+                         epilog="exit 0: none behind, or the issue was filed; 1: some behind, or a call failed")
+    pin.add_argument("--file", metavar="RUN_URL", help="file them as one issue, or rewrite the open one, naming this workflow run")
     return parser
 
 
@@ -108,6 +111,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"::error::{exc}")
             return 1
         return 0
+    if args.command == "action-pins":
+        return action_pins.run(Path.cwd(), args.file)
     if args.command in ("ruleset-check", "ruleset-apply"):
         return _rulesets(args)
     try:
