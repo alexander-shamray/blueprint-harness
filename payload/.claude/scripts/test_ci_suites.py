@@ -195,7 +195,8 @@ jobs:
 
     def test_a_suite_an_unconditional_line_runs_is_held(self):
         for job, path in (("plain", "tools/test_a.py"), ("plain", ".github/a-gate/test_a.py"),
-                          ("plain", "last/test_one.py"), ("plain", "after/test_a.py"), ("legs (ubuntu-latest)", ".claude/scripts/test_a.py"),
+                          ("plain", "last/test_one.py"), ("plain", "after/test_a.py"),
+                          ("legs (ubuntu-latest)", ".claude/scripts/test_a.py"),
                           ("legs (ubuntu-latest)", "own/test_a.py")):
             with self.subTest(path):
                 self.assertEqual([], self.judged(job, path))
