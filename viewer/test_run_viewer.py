@@ -1500,7 +1500,7 @@ innerHeight = 600; look(1580, 500); note("resized");
 process.stdout.write(JSON.stringify(seen));
 """
 LATE_DRIVER = CANVAS + r"""
-const seen = []; for (const all of given) { take(all); look(1580, 880); seen.push([badges.length, inked.map(([text]) => text).filter(text => /^(⇡|✗ PR)/.test(text ?? "")), [...rooms.get("shop").at]]); }
+const seen = []; for (const all of given) { take(all); look(1580, 880); seen.push([badges.length, inked.map(([text]) => text).filter(text => /^(⇡|✗ (PR|список))/.test(text ?? "")), [...rooms.get("shop").at]]); }
 process.stdout.write(JSON.stringify(seen));
 """
 KEPT_DRIVER = CANVAS + r"""
@@ -2075,9 +2075,12 @@ class GraphPageTests(ScriptCase):
         before, after = self.drive(LATE_DRIVER, [first, late])
         self.assertEqual([[0, []], [1, ["⇡ 1", "✗ PR не читаются"]]], [before[:2], after[:2]])
         self.assertEqual(before[2], after[2])
-        # They do not go with a task list that cannot be read.
-        late["repos"][0]["error"] = "список задач не читается"
-        self.assertEqual(after, self.drive(LATE_DRIVER, [first, late])[1])
+        # They stand beside a task list that cannot be read, on the narrowest island too.
+        told = ["✗ список задач не читается", *after[1]]
+        for few in (first, self.graph({"shop#1": []})):
+            blind = {**late, "nodes": [], "repos": [{**late["repos"][0], "error": "список задач не читается"}, late["repos"][1]]}
+            seated, unread = self.drive(LATE_DRIVER, [few, blind])
+            self.assertEqual([1, told, seated[2]], unread)
 
     def test_how_the_last_night_ended_is_a_line_of_the_card_and_not_its_state(self):
         told = "Последняя ночь: часть сделана: сервер; осталось: страница"
