@@ -65,8 +65,9 @@ class PruneTest(unittest.TestCase):
         self.file(DOTNET, "sdk/10.0.3/dotnet.runtimeconfig.json", 1, config)
         used, unused = (self.file(DOTNET, f"shared/Microsoft.AspNetCore.App/{version}/f", 400)
                         for version in ("10.0.7", "9.0.1"))
+        standard = self.file(DOTNET, "packs/NETStandard.Library.Ref/2.1.0/f", 400)
         self.prune()
-        self.assertEqual([True, False], [used.exists(), unused.exists()])
+        self.assertEqual([True, False, True], [used.exists(), unused.exists(), standard.exists()])
         # An SDK that does not say what it runs on keeps every runtime.
         self.file(DOTNET, "sdk/10.0.4/f", 1)
         unused = self.file(DOTNET, "shared/Microsoft.AspNetCore.App/9.0.1/f", 400)
