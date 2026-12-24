@@ -610,9 +610,18 @@ class Runs:
                              **{key: q[key] if isinstance(q.get(key), (int, float)) else None for key in ("wait", "busy")}}
                             for repo, q in runners.items() if isinstance(q, dict)]}
 
+    @staticmethod
+    def _machine(directory):
+        """The machine's last reading by itself, or `why` there is none."""
+        state = read_json(directory / "state.json")
+        try:
+            return conduct_board.machine_facts(state) if state else {"why": "state.json не читается"}
+        except (LookupError, TypeError):
+            return {"why": "запись в state.json не того вида"}
+
     def _pool(self, directory):
         """`conduct_board.pool_facts` of the open run, which `status` goes by, or `why` it cannot be told: a file met
-        half-written, or a run begun by an older board, loses this row of the page alone."""
+        half-written, or a run begun by an older board, loses the executors' row alone and leaves the machine's."""
         with BOARD:
             at, facts = self.pooled.get(directory, (None, None))
             if at is not None and time.monotonic() - at < POOL_KEPT:
@@ -621,7 +630,7 @@ class Runs:
             try:
                 facts = conduct_board.pool_facts(directory)
             except (Refusal, OSError, LookupError, TypeError, ValueError, AttributeError) as error:
-                facts = {"why": f"{type(error).__name__}: {cut(str(error))}"}
+                facts = {"why": f"{type(error).__name__}: {cut(str(error))}", "machine": self._machine(directory)}
             finally:
                 conduct_board.ROOT = own
             self.pooled = {directory: (time.monotonic(), facts)}

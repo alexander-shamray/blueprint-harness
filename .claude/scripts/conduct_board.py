@@ -458,12 +458,12 @@ def pool_facts(directory):
     mode, the moves of the last day and the last one of any day, `idle_seats`, the last reading with `machine_marks`, and
     the day's counts up to now. It writes nothing."""
     state, steps, entries = load(directory, "state.json"), plan(directory), load(directory, "children.json")
-    facts, moves, read = pairs_facts(directory, steps, entries), pairs_moves(state), state.get("machine")
+    facts, moves = pairs_facts(directory, steps, entries), pairs_moves(state)
     now_at = {"at": stamp(), "limit": facts["limit"], "working": facts["working"]}
     return {**facts, "mode": mode_of(directory), "at": now_at["at"],
             "moves": [each for each in moves[:-1] if _within_day(each["at"])] + moves[-1:],
             "idle": idle_seats(directory, steps, entries, load(directory, "questions.json")),
-            "machine": {**read, "marks": machine_marks(read), "limits": OVERLOADED} if isinstance(read, dict) else None,
+            "machine": machine_facts(state),
             "day": [each for each in load(directory, "day.json", list) if _within_day(each["at"])] + [now_at],
             "gap": DAY_GAP}
 
@@ -723,6 +723,12 @@ def machine_marks(read):
         return {}
     return {key: "bad" if OVERLOADED[key] is not None and read[key] > OVERLOADED[key] else
             "ok" if read[key] < most else "wait" for key, most in ROOM.items()}
+
+
+def machine_facts(state):
+    """The run's last reading with `machine_marks` and the limits they go by, None before the first."""
+    read = state.get("machine")
+    return {**read, "marks": machine_marks(read), "limits": OVERLOADED} if isinstance(read, dict) else None
 
 
 # The Actions minutes

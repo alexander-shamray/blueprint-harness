@@ -1647,6 +1647,11 @@ class TheMachine(Workspace):
         cb.save(self.run_dir, "state.json", {**state, "machine": {"at": cb.stamp(), "why": "no counter"}})
         self.assertEqual(("no counter", {}), tuple(cb.pool_facts(self.run_dir)["machine"][key] for key in ("why", "marks")))
 
+    def test_the_machines_facts_need_nothing_but_the_state(self):
+        self.assertIsNone(cb.machine_facts({}))
+        self.assertEqual({**self.SLOW, "marks": {"use": "wait", "queue": "ok", "start": "bad"}, "limits": cb.OVERLOADED},
+                         cb.machine_facts({"machine": self.SLOW}))
+
     def test_no_night_starts_past_a_limit_and_the_listener_names_it_once_the_load_has_passed(self):
         self.start()
         self.planned(step("s1"))
