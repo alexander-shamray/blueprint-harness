@@ -378,7 +378,13 @@ class TheSurvey(Workspace):
         self.tasks(BACKEND, task_row(1, "OWNER; by hand"), task_row(2, "OWNER"))
         self.survey("--repos", BACKEND)
         read = {BACKEND: cb.load(self.run_dir, "survey.json")[BACKEND]}
-        self.assertEqual([f"{BACKEND}#2"], cb.movable(read, {}, {f"{BACKEND}#1", f"{BACKEND}#2"}))
+        answered = {f"{BACKEND}#1", f"{BACKEND}#2"}
+        self.assertEqual([f"{BACKEND}#2"], cb.movable(read, {}, cb.freeable(read, answered)))
+        steps = cb.plan(self.run_dir)
+        for spent in ({}, {BACKEND: 3}):
+            with self.subTest(spent=spent), mock.patch.object(cb, "_spent", lambda *_: spent), \
+                    mock.patch.object(cb, "unread_answers", lambda *_: answered):
+                self.assertIn(f"plan: no step moves {BACKEND}#2", cb._idle(self.run_dir, steps, {}))
 
     def test_a_row_still_in_paused_whose_issue_lost_the_label_is_work_and_moved(self):
         # A label lifted on GitHub by anyone: the row left under Paused idled a running night until its next step 0.
