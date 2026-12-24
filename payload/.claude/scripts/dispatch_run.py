@@ -2378,7 +2378,7 @@ def _red_why(why, by):
     if why == "main" and len(by) == 2:
         return f"main has since changed {by[1]}, which the red check runs from, in {by[0]}"
     return ("the runner or the network failed the check, and nothing in the change did" if why == "runner"
-            else "the change broke the check, and the answer asks for its repair")
+            else "the answer asks for the repair of the check")
 
 
 # The owner's yes to the merge of a pull request a night left open, put on its issue (docs/commands/dispatch.md, *An
@@ -2669,10 +2669,10 @@ def read_red(root, group, sent, body_source):
         raise _failed(code, out, err, f"whose PR #{pr}'s red check is could not be read: pr-checks.sh exited {code}")
     said = [text.strip() for text in err.splitlines()]
     mended = _changed_workflow(Path(root) / worktree, [m[1] for m in map(WORKFLOW.fullmatch, said) if m])
-    if code == 9 and not mended and not int(git(Path(root) / worktree, "rev-list", "--count", "HEAD..origin/main")):
+    moved = code == 9 and int(git(Path(root) / worktree, "rev-list", "--count", "HEAD..origin/main"))
+    why = "main" if mended else "runner" if moved else "repair" if _asks_repair(answers) else None
+    if why is None and code == 9:
         raise StillRed(f"the runner failed PR #{pr}'s checks, and main has not moved, so only a rerun gives them anew")
-    why = ("main" if mended else "runner" if code == 9
-           else "repair" if _asks_repair(answers) else None)
     if why is None:
         named = next((text for text in said if text.startswith("the red is the change's")), "the red is the change's")
         raise StillRed(f"PR #{pr} is red, and no answer says to repair it: {one_line(named, 200)}")

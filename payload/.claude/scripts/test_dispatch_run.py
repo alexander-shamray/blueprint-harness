@@ -6849,6 +6849,9 @@ class AnsweredRedTests(StoppedByACheck):
         self.answers(self.GO)
         self.assertNotIn("B1", self.woke()[-1])
         self.assertIn("main has not moved, so only a rerun gives them anew", self.loops()["1712"])
+        self.answers(self.GO, self.MEND)
+        self.assertTrue(self.woke()[-2].endswith("the answer asks for the repair of the check"))
+        self.answers(self.GO)
         self.moves_main("src/z/two.cs")
         self.assertEqual("launch: B1", self.woke()[-1])
 
