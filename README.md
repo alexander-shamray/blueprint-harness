@@ -462,8 +462,9 @@ The journal's search and the graph's go by the same rules, which these are.
    page says so: `искали также: main`.
 3. **The exact first.** Typos are forgiven only where the exact search, in both
    layouts, found nothing in all it was over. The page then says `точных
-   совпадений нет, показаны похожие`. A word that is there to the letter is
-   still held to it.
+   совпадений нет, показаны похожие`. That is judged for all the
+   words together: once no text holds each of them exactly, any of them may be
+   similar, and one a text does hold to the letter has no edit there.
 4. **Never similar**: a word of up to 4 letters, one with a digit, `#`, `/`,
    `\`, `_` or `.` in it, as typed or in its other reading, and a quoted piece.
    Nor is anything similar to a word of the text that has a digit in it. So
