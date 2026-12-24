@@ -168,8 +168,8 @@ const KEPT = {
   "#view": { set: toGraph, read: () => [showing(), $("#view").textContent] },
   "#runs .task, #past .task": { set: () => run("A2"), read: () => [chosen(), part("run")] },
   "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
-  "#runs .tally button": { set: () => $("#runs .tally button + button").click(),
-    read: () => [$$("#runs .tally button").map(b => b.getAttribute("aria-expanded")), $$("#runs .parts").map(ul => ul.hidden ? "" : ul.textContent)] },
+  "#runs .chip": { set: () => $("#runs .chip + .chip").click(),
+    read: () => [$$("#runs .chip").map(b => b.getAttribute("aria-expanded")), $$("#runs .parts").map(ul => ul.hidden ? "" : ul.textContent)] },
   "#archive > summary": { set: () => $("#archive > summary").click(), read: () => $("#archive").open },
   "#all": { set: () => $("#all").click(), read: () => [$("#all").checked, $$("#past .task").length], late: () => $$("#past .task").length === 2 },
   "#split": { set: () => key($("#split"), "ArrowRight"), read: () => $("#list").offsetWidth },
@@ -220,9 +220,9 @@ for (const [selector, control] of Object.entries(KEPT)) cases[`kept: ${selector}
   const [before, want] = await keeps(control);
   if (!BACK.includes(selector) && JSON.stringify(before) === JSON.stringify(want)) throw new Error("the case sets nothing");
 };
-// The rows hold seven states, all or none, the syncs, the new alone, and three repositories.
-for (let n = 0; n < 12; n++) cases[`kept: filter ${n}`] = () => keeps({ read: boxes,
-  set: async () => { await toGraph(); same($$(FILTERS).length, 12, "the boxes"); $$(FILTERS)[n].click(); } });
+// The rows hold nine states, all or none, the syncs, the new alone, and three repositories.
+for (let n = 0; n < 14; n++) cases[`kept: filter ${n}`] = () => keeps({ read: boxes,
+  set: async () => { await toGraph(); same($$(FILTERS).length, 14, "the boxes"); $$(FILTERS)[n].click(); } });
 cases["kept: the scroll of the list"] = () => keeps({ set: () => scroll($("#list"), 300), read: () => top("#list") });
 
 cases["every control is kept or named as not kept"] = async () => {
@@ -272,7 +272,7 @@ cases["a link wins over the record, and what it leaves out is as it was"] = asyn
 };
 cases["a kept task its filters have come to hide is let go of, and they stay"] = async () => {
   await open("/", { page: "graph", task: "shop#3", off: ["tracking", "paused"] });
-  same([part("task"), boxes()[5], $("#lost").textContent.includes("shop#3")], ["", false, true], "the task");
+  same([part("task"), boxes()[7], $("#lost").textContent.includes("shop#3")], ["", false, true], "the task");
 };
 cases["a link to a run brings its line out"] = async () => {
   await open(`/#log&run=shed/${ARCHIVED}/B1`); same([chosen(), $("#archive").open, $("#all").checked], [`shed/${ARCHIVED}/B1`, true, false], "an archived run");
@@ -282,7 +282,7 @@ cases["a link to a run brings its line out"] = async () => {
 cases["what is gone is let go of alone, and said"] = async () => {
   await open("/", { page: "graph", task: "shop#77", off: ["tracking", "waits"], run: `shop/${RUN}/Z9` });
   await until(() => part("run") === "" && ["shop#77", "Z9"].every(name => $("#lost").textContent.includes(name)), "the word");
-  same([part("task"), $("#all").checked, boxes()[4], showing()], ["", false, false, true], "the rest");
+  same([part("task"), $("#all").checked, boxes().slice(4, 7), showing()], ["", false, [false, false, false], true], "the rest");
   pick("shop#1"); if ($("#lost").textContent.includes("shop#77")) throw new Error("it is said still");
   await open("/", { run: `shop/${RUN}/A1`, agent: "agent-two", session: "s1" }); await until(() => $("#lost").textContent.includes("агента"), "the agent's word");
   same([$("#agent").value, chosen(), entries().length], ["", `shop/${RUN}/A1`, 150], "the task's own log");
@@ -290,6 +290,33 @@ cases["what is gone is let go of alone, and said"] = async () => {
   await open("/"); await moved(); pick("shop#1"); const view = () => [boxes(), win.snap().yaw, win.snap().pitch], was = view();
   await post("/given", { graph: { ...given.graph, nodes: given.graph.nodes.filter(t => t.id !== "shop#1").map(t => ({ ...t, waits: [], ahead: {}, behind: {} })) } });
   await until(() => $("#lost").textContent.includes("shop#1") && part("task") === "", "the word while open"); await pause(60); same(view(), was, "the filters and the turn");
+};
+// Two repositories whose names and numbers are of unlike widths, the second with a list that cannot be read.
+const headed = () => { const ids = (n, repo) => Array.from({ length: n }, (_, i) => `${repo}#${i + 1}`), [night] = given.runs.nights;
+  const counts = { done: 503, running: 4, left: 212, parts: { date: ids(1, "shop"), tasks: ids(200, "shop"), owner: ids(1, "shop"), ready: ids(10, "shop") }, paused: 35 };
+  return { runs: { ...given.runs, nights: [{ ...night, groups: night.groups.slice(0, 1), counts }, { ...night, repo: "a-much-longer-warehouse-backend", groups: [], counts: { done: 7, running: 0, left: null } }] } }; };
+const box = e => e.getBoundingClientRect();
+cases["the repositories' numbers stand under one another, and in cards where the window is narrow"] = async () => {
+  const sides = () => $$("#runs .repo").map(repo => $$(".num", repo).map(n => [Math.round(box(n).left), Math.round(box(n).right)]));
+  for (const [width, row] of [[1500, true], [701, true], [700, false]]) {
+    frame.style.width = `${width}px`; await open("/", null, headed()); const [one, two] = sides(); same(one, two, `the columns at ${width}`); same(one.length, 3, "the numbers");
+    const [name, number] = [$(".repo h2"), $(".repo .num")].map(box); same(number.top < name.bottom, row, `a row at ${width}`);
+    same($("#list").scrollWidth <= $("#list").clientWidth, true, `the list's width at ${width}`); }
+  frame.style.width = "";
+};
+cases["a chip says its state, opens its list under them all, and is found again after a refresh"] = async () => {
+  frame.style.height = "300px"; await open("/", null, headed()); const repo = () => $("#runs .repo"), chips = () => $$(".chip", repo()), lists = () => $$(".parts:not([hidden])", repo());
+  same(chips().map(b => b.textContent), ["? Ждут вас 1", "▸ Готовы 10", "⛓ Ждут задач 200", "◷ Ждут даты 1"], "the chips");
+  same([chips().every(b => b.tagName === "BUTTON" && b.tabIndex === 0), $(".shares").ariaHidden], [true, "true"], "what the keyboard and a reader reach");
+  if (!$$(".shares span", repo()).every(e => box(e).width >= 3)) throw new Error("a piece is narrower than 3 px");
+  chips()[0].focus(); chips()[0].click(); const old = repo(); await scroll($("#list"), 40);
+  const { nights: [night, ...rest], ...runs } = headed().runs; await post("/given", { runs: { ...runs, nights: [{ ...night, counts: { ...night.counts, done: 504 } }, ...rest] } });
+  await until(() => repo() !== old && $(".repo .num").textContent.startsWith("504"), "the refresh");
+  same([chips().map(b => b.getAttribute("aria-expanded")), lists().length, doc.activeElement.textContent, top("#list")], [["true", "false", "false", "false"], 1, "? Ждут вас 1", 40], "the chip");
+  if (box(lists()[0]).top < Math.max(...chips().map(b => box(b).bottom))) throw new Error("the list is among the chips");
+  const looks = e => { const { backgroundColor, color } = win.getComputedStyle(e); return [backgroundColor, color]; };
+  const [pressed, other] = chips().map(looks); if (pressed[0] === other[0] || pressed[0] === pressed[1]) throw new Error("a pressed chip is not filled");
+  frame.style.height = "";
 };
 const unread = () => { const [shop, ...rest] = given.graph.repos;
   return { repos: [{ ...shop, error: "не читается", counts: {} }, ...rest], nodes: given.graph.nodes.filter(t => t.repo !== "shop") }; };
@@ -309,14 +336,14 @@ cases["a camera that shows no island falls to the whole"] = async () => {
 };
 cases["a filter value of another day starts on, and what is hidden is counted"] = async () => {
   await open("/", { page: "graph", off: ["tracking", "a state of old"], gone: ["a repository of old"], kind: "a kind of old" });
-  same([$$("#states input").slice(0, 7).map(box => box.checked), $("#islands button").textContent, $("#hid").textContent, $("#kind").value],
-    [[true, true, true, true, true, true, false], "ни одного", "Скрыто: задач 1 из 6", ""], "the filters");
+  same([$$("#states input").slice(0, 9).map(box => box.checked), $("#islands button").textContent, $("#hid").textContent, $("#kind").value],
+    [[...Array(8).fill(true), false], "ни одного", "Скрыто: задач 1 из 6", ""], "the filters");
   same(JSON.parse((win.write(), localStorage.viewer)).off, ["tracking"], "the record"); $$("#islands input")[0].click();
   same($("#hid").textContent, "Скрыто: задач 4 из 6, репозиториев 1 из 3", "a repository hidden"); $("#states button").click(); $("#islands button").click();
   same($("#hid").textContent, "", "nothing hidden");
 };
 cases["the filters' reset leaves the camera, and the camera's the filters"] = async () => {
-  await open(); await moved(); const { yaw, pitch } = win.snap(); $$(FILTERS)[7].click(); $("#reset").click(); await pause(60); same([win.snap().yaw, win.snap().pitch], [yaw, pitch], "the turn");
+  await open(); await moved(); const { yaw, pitch } = win.snap(); $$(FILTERS)[9].click(); $("#reset").click(); await pause(60); same([win.snap().yaw, win.snap().pitch], [yaw, pitch], "the turn");
   $$(FILTERS)[3].click(); const was = boxes(); $("#home").click(); await pause(60); same([boxes(), win.snap()], [was, null], "the filters");
 };
 cases["a record of another version, or none that reads, opens the page as new"] = async () => {
@@ -338,7 +365,7 @@ cases["it is written once a change has settled"] = async () => {
 cases["another tab moves nothing here"] = async () => {
   await open(); await moved(); const was = win.snap(), first = [win, doc], other = document.createElement("iframe"); document.body.append(other); other.src = "/#graph";
   await until(() => other.contentDocument.querySelector("#islands label"), "the other"); [win, doc] = [other.contentWindow, other.contentDocument]; await ready();
-  key($("#space"), "ArrowUp"); $("#states button").click(); win.write(); [win, doc] = first; await pause(3 * POLL); same([win.snap(), boxes()[6]], [was, false], "this one"); other.remove();
+  key($("#space"), "ArrowUp"); $("#states button").click(); win.write(); [win, doc] = first; await pause(3 * POLL); same([win.snap(), boxes()[8]], [was, false], "this one"); other.remove();
 };
 cases["a tab nobody is in leaves the record to the one in use"] = async () => {
   await open(); await toGraph(); pick("shop#1"); await pause(400); doc.hasFocus = () => false; localStorage.setItem("viewer", "another's");
@@ -365,7 +392,7 @@ RUNNER = r"""
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
 PARTS = {"controls": ('name => name.startsWith("kept: ") && !name.startsWith("kept: filter")', 25),
-         "filters": ('name => name.startsWith("kept: filter")', 12), "rules": ('name => !name.startsWith("kept: ")', 20)}
+         "filters": ('name => name.startsWith("kept: filter")', 14), "rules": ('name => !name.startsWith("kept: ")', 22)}
 
 
 def browse(only):
