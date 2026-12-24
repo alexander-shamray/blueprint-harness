@@ -263,11 +263,11 @@ payload finding is the harness's, so the fix's own sync supersedes this one. A
 target-local one, such as a local file citing a path the sync deletes, is fixed
 in the target, and this sync is taken again once that merges. The harness is not
 the checkout's repository, so a payload finding is filed with
-`gh-issue-harness.sh`, whose repository is a literal and which only `/ship`
-holds: a route or repository word to `gh-issue-create.sh` would be declared by
-the caller, which is why no command is granted that helper. A `low` goes where
-its code is, as the user-level filing rule sends it: a payload one on the
-harness's one open `Low findings batch`, and a target-local one on the
+`gh-issue-harness.sh`, whose repository is a literal and which no command but
+`/ship` holds: a route or repository word to `gh-issue-create.sh` would be
+declared by the caller, which is why no command is granted that helper. A `low`
+goes where its code is, as the user-level filing rule sends it: a payload one on
+the harness's one open `Low findings batch`, and a target-local one on the
 target's own, each a checklist item `gh-issue-batch.sh` adds, with `harness`
 or `here` for the repository; the merge goes on, and a `nit` is not filed.
 The batch replaced an issue per sync, titled `Low findings left by
