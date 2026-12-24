@@ -362,6 +362,15 @@ class TheSurvey(Workspace):
         self.assertEqual({BACKEND, ADMIN}, {name for name, found in cb.load(self.run_dir, "survey.json").items()
                                             if found["issues"]})
 
+    def test_an_issue_labelled_agent_skip_is_the_owners_whatever_its_row_says(self):
+        self.start()
+        for number in range(1, 5):
+            self.issue(BACKEND, number, "agent-skip")
+        self.tasks(BACKEND, task_row(1), task_row(2, "2026-01-01; by hand"),
+                   in_progress=["| A9 | 4 | Fix it | `fix/it` | started |"])
+        self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in enumerate(("owner",) * 3 + ("blocked",), 1)],
+                         [line for line in self.survey() if line.endswith(" Title")])
+
     def test_a_row_still_in_paused_whose_issue_lost_the_label_is_work_and_moved(self):
         # A label lifted on GitHub by anyone: the row left under Paused idled a running night until its next step 0.
         self.start()
@@ -3019,6 +3028,8 @@ class TheQuestions(Workspace):
                  {**placed, "groups": {"G1": {"status": "pending", "keys": ["#7"]}}}, (), "", (), None),
                 ("a label the answer left", {}, ("question", "bug"), "", (),
                  held + "the issue is still labelled question"),
+                ("a label no answer lifts", {}, ("agent-skip",), "", (),
+                 held + "the issue is still labelled agent-skip"),
                 ("the label it lifted", {}, ("question",), "", ("--unblock", "question"), None),
                 ("an executor at work on it", {"groups": {"F1": {"status": "running", "keys": ["#7"], "rows": []}}}, (),
                  "", (), held + "F1 works on it from the text it launched with, and may hand it back as if unanswered"),
