@@ -357,8 +357,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
    <wave> <group> <n>`, which reads it. A `Dependabot red:` or
    `Dependabot held:` issue, a `/deps` night's, takes `none`. One whose body
-   says `Depends on <owner>/<repo>#<n>` takes that, not `OWNER`. One that needs a
-   human, or that a low batch left open, keeps `depends` at `OWNER`; it, a
+   says `Depends on <owner>/<repo>#<n>` takes that, not `OWNER`. One that needs
+   a human, or that a low batch left open, keeps `depends` at `OWNER`; it, a
    `heavy:` one, to split, and `waits on the owner` from `place` go in the
    report.
    For a `part landed #<n>` line of `tasks done`, `depends` is what is left's
