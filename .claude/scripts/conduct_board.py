@@ -3066,7 +3066,7 @@ def ask_stood(directory):
     asked = {question.get("stood") for path in conduct_dir().glob("*/questions.json")
              for question in load(path.parent, "questions.json").values()}
     for name, repo in scope(directory).items():
-        for each in _stood(repo):
+        for each in () if repo.held else _stood(repo):
             key = f"{name}#{each['pr']}@{each['oid']}"
             if key in asked:
                 continue

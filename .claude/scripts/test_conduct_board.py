@@ -2824,6 +2824,11 @@ class TheQuestions(Workspace):
         self.start()
         self.assertEqual([], asks())
 
+    def test_a_repository_held_from_the_run_is_not_asked_about(self):
+        self.stood("20261204-010000", {"pr": 7, "title": "Bump x", "oid": "a" * 40, "why": "blocked"})
+        self.put(self.parent / BACKEND / ".claude" / "commands" / "dispatch.md", "--pairs\n")
+        self.assertEqual([], [line for line in self.wake() if line.startswith("ask ")])
+
     def test_a_deps_state_of_another_shape_asks_nothing(self):
         for at, kept in enumerate((None, "x", [1], [{"pr": "7", "oid": "a"}], [{"pr": 7}])):
             night = self.parent / BACKEND / "artifacts" / "dispatch" / f"2026120{at + 1}-010000"
