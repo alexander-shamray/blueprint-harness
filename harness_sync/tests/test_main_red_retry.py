@@ -1,5 +1,6 @@
 """The payload's `main-red-retry.yml` and the script it starts, run against a simulated GitHub and a simulated clock."""
 
+import base64
 import json
 import os
 import re
@@ -15,6 +16,7 @@ from harness_sync.tests.test_gate_workflows import (
 ROOT = Path(__file__).resolve().parents[2]
 RETRY = WORKFLOWS / "main-red-retry.yml"
 SCRIPT = ROOT / "payload" / ".github" / "main-red" / "retry.sh"
+JUDGE = ROOT / "payload" / ".claude" / "scripts" / "gh-checks-rerun.sh"
 TEXT = RETRY.read_text(encoding="utf-8")
 MINUTE = 60
 RED_AT = 1_800_000_000
@@ -73,6 +75,9 @@ else:
     elif args[:2] == ["issue", "comment"]:
         state["comments"].append({"user": state["bot"], "created_at": stamp(now), "body": comment})
         save()
+    elif args[:2] == ["issue", "edit"]:
+        state["labels"].append(args[3:])
+        save()
     elif args[:2] == ["issue", "close"]:
         state["closed"] = args[args.index("--comment") + 1]
         save()
@@ -83,17 +88,19 @@ else:
         run["ends"] = now + 600
         run["conclusion"] = "success" if now >= state["outage_ends"] else "failure"
         save()
+    elif args[0] == "api" and "/contents/.harness/config.json?ref=main" in args[1]:
+        answer({"content": state["config"]})
     elif args[0] == "api" and "/jobs" in args[1]:
-        answer({"jobs": state["jobs"]})
+        run = args[1].split("/runs/")[1].split("/")[0]
+        answer({"jobs": state["jobs_of"].get(run, state["jobs"])})
     elif args[0] == "api" and "/comments" in args[1]:
         answer(state["comments"])
-    elif args[0] == "api" and "/workflows/9/runs?branch=main&event=push" in args[1]:
-        answer({"workflow_runs": [api_run(run) for run in state["runs"] if run.get("event", "push") == "push"]})
-    elif args[0] == "api" and "/workflows/9/runs?branch=main&event=" in args[1]:
-        event = args[1].split("&event=")[1].split("&")[0]
-        assert "&status=completed&" in args[1], args[1]
+    elif args[0] == "api" and "/workflows/9/runs?branch=main&" in args[1]:
+        asked = dict(part.split("=") for part in args[1].split("?")[1].split("&"))
         answer({"workflow_runs": [api_run(run) for run in state["runs"]
-                                  if run.get("event") == event and run["ends"] <= now]})
+                                  if asked.get("event") in (None, run.get("event", "push"))
+                                  and asked.get("head_sha") in (None, run["sha"])
+                                  and ("status" not in asked or run["ends"] <= now)]})
     elif args[0] == "api":
         answer(next(api_run(run) for run in state["runs"] if args[1].endswith("/runs/%d" % run["id"])))
     else:
@@ -128,7 +135,8 @@ class Simulated(unittest.TestCase):
         bash = find_bash()
         self.assertIsNotNone(bash, "bash is what the step runs under")
         state = {"now": RED_AT, "outage_ends": 10 ** 12, "issues": [issue()], "body": FILED, "comments": [],
-                 "runs": [run()], "closed": "", "stale": False, "fail": [], "bot": BOT,
+                 "runs": [run()], "closed": "", "stale": False, "fail": [], "bot": BOT, "labels": [], "jobs_of": {},
+                 "config": base64.encodebytes(json.dumps({"runner_steps": ["Pull the *"]}).encode()).decode(),
                  "jobs": [{"name": "build", "conclusion": "success", "steps": []},
                           {"name": "smoke (published images)", "conclusion": "failure", "steps": [
                               {"name": "Checkout", "conclusion": "success"},
@@ -153,9 +161,9 @@ class Simulated(unittest.TestCase):
             left = json.loads((home / "state.json").read_text(encoding="utf-8"))
         return {**left, "exit": done.returncode, "out": done.stdout + done.stderr}
 
-    def spent(self) -> dict:
+    def spent(self, **first) -> dict:
         """The state three red tries leave, by one look when each is due and one after the last ended."""
-        state = {"now": RED_AT}
+        state = {"now": RED_AT, **first}
         for minutes in (15, 30, 60, 0):
             ended = state["runs"][0]["ends"] if "runs" in state else RED_AT
             state = self.start(state=state, now=ended + minutes * MINUTE)
@@ -294,6 +302,93 @@ class AGreenTryCloses(Simulated):
         self.assertIn("Cause: ", left["closed"], left["out"])
 
 
+class ARunNoPushStarted(Simulated):
+    """The issue's own run, 41, is scheduled or dispatched, and the default jobs are red at a step the target names."""
+    TEST = [{"name": "unit", "conclusion": "failure", "steps": [
+        {"name": "Set up job", "conclusion": "success"}, {"name": "Run the suite", "conclusion": "failure"}]}]
+    PULL = [{"name": "smoke (published images)", "conclusion": "cancelled", "steps": [
+        {"name": "Pull the images", "conclusion": "cancelled"}, {"name": "Run the suite", "conclusion": "skipped"}]}]
+    GREEN = [{"name": "smoke (published images)", "conclusion": "success", "steps": []}]
+    DUE = RED_AT + 15 * MINUTE
+
+    def test_the_runners_red_has_the_same_tries_and_no_more(self) -> None:
+        for event in ("schedule", "workflow_dispatch"):
+            with self.subTest(event):
+                left = self.spent(runs=[run(event=event)], jobs=self.PULL)
+                self.assertEqual(5, left["runs"][0]["attempt"], "three reruns past attempt 2")
+                self.assertEqual(["Try 1 of 3:", "Try 2 of 3:", "Try 3 of 3:", "No try left:"],
+                                 [re.match(r"[^:]+:", body).group() for body in self.written(left)])
+                self.assertEqual("", left["closed"])
+
+    def test_a_green_try_closes_unless_a_push_run_is_red(self) -> None:
+        nightly = run(event="schedule")
+        tried = self.start(now=self.DUE, runs=[nightly], outage_ends=RED_AT)
+        later = self.DUE + 30 * MINUTE
+        left = self.start(state=tried, now=later)
+        self.assertIn("Cause: an outage", left["closed"], left["out"])
+        left = self.start(state=tried, now=later, runs=[*tried["runs"], run(50, sha="def456")])
+        self.assertEqual("", left["closed"], left["out"])
+        self.assertIn("the newest completed `push` run", self.written(left)[-1])
+
+    def test_a_failed_test_is_never_retried_beside_a_runners_red_or_alone(self) -> None:
+        for name, jobs in {"alone": self.TEST, "beside a cancelled pull": self.PULL + self.TEST, "no job": []}.items():
+            with self.subTest(name):
+                self.assert_nothing_done(self.start(now=self.DUE, runs=[run(event="schedule")], jobs=jobs))
+
+    def test_a_test_red_after_a_try_is_said_and_retried_no_more(self) -> None:
+        tried = self.start(now=self.DUE, runs=[run(event="schedule")], jobs=self.PULL)
+        left = self.start(state=tried, now=self.DUE + 600 * MINUTE, jobs=self.TEST)
+        self.assertEqual([], left["reruns"])
+        self.assertTrue(self.written(left)[-1].startswith("Left open: "), left["out"])
+        again = self.start(state=left, jobs=self.PULL)
+        self.assertEqual((len(left["comments"]), []), (len(again["comments"]), again["reruns"]))
+
+    def test_a_job_green_elsewhere_at_the_commit_is_said_once_and_keeps_a_fix_off(self) -> None:
+        runs = [run(event="schedule"), run(50, "failure")]
+        jobs = {"41": self.PULL, "50": self.GREEN + self.TEST}
+        left = self.start(runs=runs, jobs_of=jobs)
+        self.assertEqual([], left["reruns"], "said at once, though no try is due")
+        self.assertEqual([["--add-label", "agent-skip"]], left["labels"])
+        self.assertIn("- `smoke (published images)`: https://github.com/o/r/actions/runs/50", self.written(left)[0])
+        due = self.start(state=left, now=self.DUE)
+        self.assertEqual((1, 2), (len(due["reruns"]), len(due["comments"])), "said once, and still retried")
+        # A test red in its place is a fix's, so the label comes off again.
+        test = self.start(state=due, now=self.DUE + 600 * MINUTE, jobs_of={"41": self.TEST, "50": self.GREEN})
+        self.assertEqual(["--remove-label", "agent-skip"], test["labels"][-1])
+
+    def test_a_job_red_or_missing_elsewhere_or_green_at_another_commit_says_nothing(self) -> None:
+        nightly = run(event="schedule")
+        for name, other, jobs in (("red", run(50), self.PULL), ("missing", run(50), self.TEST),
+                                  ("another commit", run(50, sha="def456"), self.GREEN),
+                                  ("a pull request's", run(50, event="pull_request"), self.GREEN)):
+            with self.subTest(name):
+                left = self.start(runs=[nightly, other], jobs_of={"41": self.PULL, "50": jobs})
+                self.assertEqual(([], []), (left["labels"], left["comments"]), left["out"])
+
+    def test_a_label_that_fails_is_red_and_costs_no_try(self) -> None:
+        left = self.start(now=self.DUE, runs=[run(event="schedule"), run(50, "success")], fail=["issue edit"],
+                          jobs_of={"41": self.PULL, "50": self.GREEN})
+        self.assertEqual((1, 1), (left["exit"], len(left["reruns"])), left["out"])
+
+    def test_a_run_still_going_and_a_newer_commit_after_a_dispatch_hold_the_rerun(self) -> None:
+        going = run(50, "success", sha="def456", ends=self.DUE + 60)
+        for event in ("schedule", "workflow_dispatch"):
+            self.assert_nothing_done(self.start(now=self.DUE, runs=[going, run(event=event)], jobs=self.PULL))
+        over = run(50, "success", sha="def456")
+        self.assert_nothing_done(self.start(now=self.DUE, runs=[over, run(event="workflow_dispatch")], jobs=self.PULL))
+        self.assertEqual(1, len(self.start(now=self.DUE, runs=[over, run(event="schedule")], jobs=self.PULL)["reruns"]))
+
+    def test_an_unread_list_of_steps_retries_nothing(self) -> None:
+        left = self.start(now=self.DUE, runs=[run(event="schedule")], fail=["api repos/o/r/contents"])
+        self.assertEqual((1, []), (left["exit"], left["reruns"]))
+
+    def test_the_judge_is_the_pull_requests_own(self) -> None:
+        for name in ("RUNNER_STEPS", "RERUN_JUDGE"):
+            texts = [re.search(rf"(?ms)^{name}='.*?'$", path.read_text(encoding="utf-8")) for path in (SCRIPT, JUDGE)]
+            self.assertTrue(all(texts), name)
+            self.assertEqual(*(text.group() for text in texts))
+
+
 class WhatItTries(Simulated):
     LATE = RED_AT + 600 * MINUTE
 
@@ -318,7 +413,7 @@ class WhatItTries(Simulated):
             "a stranger's": {"issues": [issue(bot=False), issue(login="someone", bot=False)]},
             "no run named": {"body": "main is red"},
             "another repository's run": {"body": "https://github.com/o/other/actions/runs/41"},
-            "a scheduled run": {"runs": [run(event="schedule")]},
+            "a pull request's run": {"runs": [run(event="pull_request")]},
             "closed since the listing": {"stale": True},
         }.items():
             with self.subTest(name):

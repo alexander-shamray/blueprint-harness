@@ -1801,11 +1801,17 @@ or not a night is open, the bound is counted on the issue by one writer, where a
 second would spend the same tries faster, and the grant would be a write on a
 session nobody is watching, one that could hide a red.
 
-What is left is the owner's: a red that outlasts the tries, a run no push
-started, and a green no try made, since a later push can skip the job that was
-red. The owner reruns the failed jobs with `gh run rerun <run id> --failed`,
-comments on the flaky tests tracker and closes the issue on a green run, or
-reverts, and the next `wake` launches.
+A scheduled or dispatched run's red has the same tries where the runner or the
+network alone made it. Where its red jobs are green at the same commit in
+another run, the workflow says so on the issue and labels it `agent-skip`, which
+keeps `wake` from launching a fix or a revert for a commit nothing is wrong
+with; a fix launched before that label is the one residue.
+
+What is left is the owner's: a red that outlasts the tries, a dispatched run a
+newer commit's run followed, and a green no try made, since a later push can
+skip the job that was red. The owner reruns the failed jobs with `gh run rerun
+<run id> --failed`, comments on the flaky tests tracker and closes the issue on
+a green run, or reverts, and the next `wake` launches.
 
 `launch` reads it too, so resume's `moved, never launched` cannot start a group
 an earlier `wake` named before `main` turned red: unless the one open issue is
