@@ -50,7 +50,10 @@ class Case(unittest.TestCase):
                       "usage": {"input_tokens": 1, "output_tokens": 2}, "launched": "2026-01-01T01:01:01+00:00"}
         self.state()
         self.folder = self.projects / rv.project_slug(str(self.repo / ".claude/worktrees/a"))
-        self.runs = rv.Runs(self.root, self.projects)
+        # What GitHub would answer for each repository, by its slug: (what is open, why it could not be read).
+        self.pulls = {}
+        reader = types.SimpleNamespace(of=lambda root, path, slug: self.pulls.get(slug, ({}, "")))
+        self.runs = rv.Runs(self.root, self.projects, reader)
         self.ask = {"repo": "shop", "run": RUN, "group": "A1"}
 
     def put(self, path, value):
@@ -963,11 +966,194 @@ class GraphTests(Case):
         self.survey()
         self.assertEqual((None, {}), tuple(self.runs.graph()["repos"][1][k] for k in ("error", "counts")))
 
+    def synced(self, number=90, repo="shop", bumps=(), **entry):
+        """An open sync of the repository, and with `entry` the night that held it."""
+        self.pulls[f"own/{repo}"] = {"sync": {"number": number, "commit": "abc1234", "behind": 3}, "bumps": list(bumps)}, ""
+        if entry:
+            held = {**self.entry, "kind": "sync", "keys": [], "issues": [], "rows": None, "pr": number, **entry}
+            self.put(self.root.parent / repo / "artifacts" / "dispatch" / RUN / "state.json",
+                     {"run": RUN, "groups": {f"sync-{number}": held}})
+
+    def test_an_open_sync_with_a_running_group_is_one_node_in_work(self):
+        self.synced(status="running", session_id=None)
+        self.put(self.night / "sync-90.pid", f"{os.getpid()}\n")
+        self.working(said("on it"))
+        node, = self.nodes().values()
+        self.assertEqual(("shop#90", "work", True, "https://github.com/own/shop/pull/90", {**self.ask, "group": "sync-90"}),
+                         tuple(node[k] for k in ("id", "state", "sync", "url", "log")))
+        self.assertEqual("Приносит коммит harness abc1234; репозиторий отстаёт на 3 коммита в payload", node["note"])
+        self.assertEqual({"work": 1}, self.runs.graph()["repos"][0]["counts"])
+
+    def test_a_sync_takes_its_state_from_the_night_that_held_it(self):
+        for entry, state, why in (({}, "ready", "ждёт свободного исполнителя"),
+                                  ({"status": "relaunch"}, "work", ""), ({"status": "merged-claimed"}, "work", ""),
+                                  ({"status": "closed", "closed_from": "handed-back", "reason": "a dirty tree"}, "owner", "ждёт вас"),
+                                  ({"status": "closed", "closed_from": "stopped", "reason": "checks: web"}, "error", ""),
+                                  ({"status": "crashed-before-launch", "reason": "no"}, "error", "")):
+            self.synced(**entry)
+            with self.subTest(entry):
+                node, = self.nodes().values()
+                self.assertEqual((state, why), (node["state"], node["why"]))
+        self.synced(status="closed", closed_from="stopped", reason="checks: web")
+        self.assertEqual("не прошли проверки: web", self.nodes()["shop#90"]["reason"])
+        # A night that closed over a running sync runs it no more.
+        self.synced(status="running")
+        self.assertEqual("work", self.states()["shop#90"])
+        self.put(self.night / "report.md", "x")
+        self.assertEqual("ready", self.states()["shop#90"])
+
+    def test_a_sync_handed_back_over_an_issue_has_its_line_until_the_issue_is_closed(self):
+        self.tasks(self.row(9), repo="shed")
+        held = {"until": "superseded", "issues": ["own/shed#9"]}
+        self.synced(status="closed", closed_from="handed-back", reason="a defect", held=held)
+        node = self.nodes()["shop#90"]
+        self.assertEqual(("waits", ["shed#9"], "ждёт shed#9", 1), tuple(node[k] for k in ("state", "waits", "why", "level")))
+        self.tasks(self.row(10), repo="shed")
+        node = self.nodes()["shop#90"]
+        self.assertEqual(("waits", []), (node["state"], node["waits"]))
+        self.assertIn("ждёт следующей синхронизации", node["why"])
+        # One of its own repository only holds the same head, and an older record names it in its reason alone.
+        self.tasks(self.row(4), self.row(12))
+        for over in ({"held": {"until": "closed", "issues": ["#4"]}}, {"reason": "waits for shop#4"}):
+            self.tasks(self.row(4), self.row(12))
+            self.synced(status="closed", **{"closed_from": "handed-back", "reason": "", **over})
+            self.assertEqual(("waits", ["shop#4"]), tuple(self.nodes()["shop#90"][k] for k in ("state", "waits")))
+            self.tasks(self.row(12))
+            self.assertEqual("ready", self.states()["shop#90"])
+        # An issue only the owner can move leaves the sync with them.
+        self.tasks(self.row(4, "OWNER"))
+        self.synced(status="closed", closed_from="handed-back", held={"until": "closed", "issues": ["#4"]})
+        self.assertEqual("owner", self.states()["shop#90"])
+
+    def test_a_task_that_waits_for_a_sync_has_a_line_from_it(self):
+        self.synced()
+        self.tasks(self.row(1, "#90"), self.row(2, "after the harness sync", group="B1"), self.row(3, group="B2"),
+                   self.row(4, "someday, see sync_pr.py and sync.yml", group="B3"))
+        self.tasks(self.row(5, "own/shop#90"), repo="shed")
+        waits = {key: node["waits"] for key, node in self.nodes().items()}
+        self.assertEqual({"shop#1": ["shop#90"], "shop#2": ["shop#90"], "shop#3": [], "shop#4": [], "shop#90": [],
+                          "shed#5": ["shop#90"]}, waits)
+        self.assertEqual("waits", self.states()["shed#5"])
+
+    def test_a_sync_is_drawn_where_the_task_list_cannot_be_read(self):
+        self.put(self.tasks(), "# not a list")
+        self.tasks(self.row(5, "own/shop#90"), repo="shed")
+        self.synced(status="closed", closed_from="stopped", reason="checks: web")
+        graph = self.runs.graph()
+        self.assertEqual("список задач не читается", graph["repos"][0]["error"])
+        self.assertEqual({"shop#90": "error", "shed#5": "waits"}, {node["id"]: node["state"] for node in graph["nodes"]})
+
+    def test_a_sync_that_landed_is_gone(self):
+        self.synced(status="closed", closed_from="verified")
+        self.assertEqual({}, self.nodes())
+        self.pulls["own/shop"] = {"sync": None, "bumps": []}, ""
+        self.assertEqual({}, self.nodes())
+
+    def test_dependabots_pull_requests_are_counted_and_one_under_repair_is_in_work(self):
+        self.tasks(("In progress", "| D1 | 7 | T | b | s |"))
+        self.pulls["own/shop"] = {"sync": None, "bumps": [{"number": 30, "title": "bump a"}, {"number": 31, "title": "bump b"}]}, ""
+        self.held("#7", gid="D1", status="running", session_id=None)
+        state = json.loads((self.night / "state.json").read_text(encoding="utf-8"))
+        self.put(self.night / "state.json", {**state, "kind": "deps", "deps": {"repairs": {"bump a": {"issue": 7, "prs": [30]}}}})
+        self.put(self.night / "D1.pid", f"{os.getpid()}\n")
+        graph = self.runs.graph()
+        self.assertEqual([("shop#7", "work")], [(node["id"], node["state"]) for node in graph["nodes"]])
+        self.assertEqual([{"number": 30, "title": "bump a", "url": "https://github.com/own/shop/pull/30", "issue": 7, "work": True},
+                          {"number": 31, "title": "bump b", "url": "https://github.com/own/shop/pull/31", "issue": None, "work": False}],
+                         graph["repos"][0]["bumps"])
+
+    def test_a_repository_whose_pull_requests_cannot_be_read_says_so_and_keeps_what_it_had(self):
+        self.synced()
+        self.pulls["own/shop"] = self.pulls["own/shop"][0], "gh pr list failed: HTTP 502"
+        graph = self.runs.graph()
+        self.assertEqual([("shop", "gh pr list failed: HTTP 502"), ("shed", "")], [(r["name"], r["unread"]) for r in graph["repos"]])
+        self.assertEqual(["shop#90"], [node["id"] for node in graph["nodes"]])
+
     def test_a_night_that_changes_is_read_again(self):
         self.tasks(self.row(7, "OWNER"))
         self.assertEqual("owner", self.states()["shop#7"])
         self.held("#7", status="stopped")
         self.assertEqual("error", self.states()["shop#7"])
+
+
+class PullsTests(unittest.TestCase):
+    FOOTER = "Text\n\nOpened by the blueprint-harness sync workflow, in run https://example.test/1."
+
+    def rows(self, *rows):
+        with mock.patch.object(rv.sync_pr, "read_json", return_value=list(rows)), mock.patch.object(rv, "behind", return_value=4):
+            return rv.open_pulls(Path("harness"), Path("shop"), "own/shop")
+
+    def pull(self, number, head="chore/harness-sync-abc1234", **fields):
+        return {"number": number, "title": f"T{number}", "headRefName": head, "isCrossRepository": False, "body": self.FOOTER,
+                "author": {"login": "app/github-actions"}, **fields}
+
+    def test_only_the_newest_sync_is_drawn(self):
+        found = self.rows(self.pull(5), self.pull(9, "chore/harness-sync-def5678"), self.pull(7), self.pull(11, "fix/a"),
+                          self.pull(12, isCrossRepository=True), self.pull(13, body="no footer"))
+        self.assertEqual({"sync": {"number": 9, "commit": "def5678", "behind": 4}, "bumps": []}, found)
+
+    def test_dependabots_are_told_by_their_author(self):
+        found = self.rows(self.pull(5, "dependabot/a", author={"login": "app/dependabot"}), self.pull(6, "dependabot/b"))
+        self.assertEqual({"sync": None, "bumps": [{"number": 5, "title": "T5"}]}, found)
+
+    def test_an_answer_out_of_shape_or_cut_is_refused(self):
+        for rows in ([{"title": "no number"}], [self.pull(n) for n in range(1, 201)]):
+            with self.subTest(len(rows)), self.assertRaises(rv.sync_pr.Refusal):
+                self.rows(*rows)
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_how_far_a_repository_is_behind_counts_the_payloads_commits(self):
+        with tempfile.TemporaryDirectory() as held:
+            root = Path(held) / "both"
+            git = lambda *args: subprocess.run(  # noqa: E731
+                ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", *args],
+                check=True, capture_output=True, encoding="utf-8").stdout.strip()
+            for folder in ("payload", ".harness"):
+                (root / folder).mkdir(parents=True)
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "first")
+            first = git("rev-parse", "HEAD")
+            for name in ("payload/a", "payload/b", "other"):
+                (root / name).write_text(name, encoding="utf-8")
+                git("add", name)
+                git("commit", "-q", "-m", name)
+            self.assertIsNone(rv.behind(root, root))
+            (root / ".harness" / "manifest.json").write_text(json.dumps({"harness_commit": first, "files": {}}), encoding="utf-8")
+            git("add", ".")
+            git("commit", "-q", "-m", "manifest")
+            git("update-ref", rv.sync_pr.MAIN, "HEAD")
+            self.assertEqual(2, rv.behind(root, root))
+
+    def test_a_reading_goes_on_behind_the_page_and_a_failed_one_keeps_the_last(self):
+        answers, clock = [{"sync": None, "bumps": [1]}, rv.sync_pr.Refusal("no network"), {"sync": None, "bumps": []}], [0.0]
+        gate, asked = threading.Event(), []
+
+        def read(*where):
+            asked.append(where)
+            gate.wait(10)
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        pulls = rv.Pulls(read)
+
+        def settled():
+            for thread in threading.enumerate():
+                if thread.name.endswith("(_ask)"):
+                    thread.join(10)
+            return pulls.of("harness", "shop", "own/shop")
+        with mock.patch.object(rv.time, "monotonic", lambda: clock[0]):
+            # Asked again before GitHub has answered, it starts no second reading.
+            self.assertEqual([({}, "")] * 2, [pulls.of("harness", "shop", "own/shop") for _ in range(2)])
+            gate.set()
+            first = {"sync": None, "bumps": [1]}
+            self.assertEqual((first, ""), settled())
+            self.assertEqual(1, len(asked))
+            for expected in ((first, "no network"), ({"sync": None, "bumps": []}, "")):
+                clock[0] += rv.PULLS_EVERY
+                pulls.of("harness", "shop", "own/shop")
+                self.assertEqual(expected, settled())
+        self.assertEqual([("harness", "shop", "own/shop")] * 3, asked)
 
 
 class ServerTests(Case):
