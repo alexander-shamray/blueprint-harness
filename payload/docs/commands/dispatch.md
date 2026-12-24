@@ -315,8 +315,10 @@ a reading of the text, which no helper makes. A `long <g>:` line names a group
 about to launch that is one issue of four paths or more and 400 words or more, a
 fifth of the 322 issues this repository's nights had read by 2026-12-24; both
 are choices. A group whose work is on a branch already, a `Low findings batch`,
-a part, and an issue split before are never named. A group left whole launches
-in the same wake, so it is asked about once.
+a part, and an issue split before are never named. A group whose text gives no
+such parts launches whole in the same wake, so it is asked about once. One whose
+split was refused with nothing filed is named again by the next `wake`, and
+launches whole there.
 
 **`tasks split` holds the parts to the text.** It refuses, with nothing filed, a
 part whose path the issue does not name, a path of the issue no part holds, and
