@@ -506,7 +506,7 @@ nothing more is started:
   listener with `start: <steps>` where a night can start. Until then the free
   executors wake nobody, since the load passes by itself.
 
-`machine` in `conduct_board.py` is the one place the load is read, and
+`machine` in `heavy_work.py` is the one place the load is read, and
 `state.json`'s `machine` keeps the last reading, by which `status`, the idle
 reason and the idle count go: an executor idle under an overload is not one
 ready work could take. A reading under two minutes old is used again, so the
@@ -533,6 +533,17 @@ starts slow. The limits are this machine's. Only Windows is read; elsewhere, or
 where a read fails, `status` says `machine: no reading, so no limit holds a
 start: <why>`, and the pool goes on by the run's number alone, which in a range
 is its lower end.
+
+**Heavy work is seats too.** An executor's whole Compose stack or load run
+takes one lock for the machine (`payload/docs/commands/ship.md`, *Step 2: a
+whole stack*), which counts as two seats beside the executor's own while it is
+held (#1358). The pool shares the run's number less those two, never under
+one. They come out of the nights' own numbers, the lightest night's first and
+under what it runs too, so what ends beside the work is not replaced and
+nothing that runs is stopped; the first pass after the release gives them
+back. The run's number itself does not move, and the two are not idle
+executors. `status` prints a `heavy work: …` line for the holder and for each
+session that waits, with why.
 
 **A range.** On 2026-12-23 the owner changed the number by hand from 6 to 7, to
 8 and back to 6; eight overloaded the machine, and hours later three executors
