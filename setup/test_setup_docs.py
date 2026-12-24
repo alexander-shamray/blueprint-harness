@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "payload/.github/setup-gate"))
 import setup_coverage  # noqa: E402  (the payload's copy, put on the path above)
 import setup_docs  # noqa: E402
 
-PROSE_LIMIT = 80
+WRAP = 80
 GENERATE = "run `py -3.12 payload/.github/setup-gate/setup_docs.py generate`"
 
 
@@ -54,7 +54,7 @@ class ThisRepositoryTests(unittest.TestCase):
                     named = found[tool["download"]]
                     self.assertTrue(any(rel.startswith("docs/setup/") for rel in named), named)
 
-    def test_the_documents_keep_prose_to_the_comment_gates_width(self) -> None:
+    def test_the_documents_keep_prose_to_the_generators_wrap(self) -> None:
         unwrappable = re.compile(r"^\s*(?:\||#|```)")
         for rel, text in setup_docs.documents(ROOT).items():
             fenced = False
@@ -64,7 +64,7 @@ class ThisRepositoryTests(unittest.TestCase):
                 if fenced or unwrappable.match(line):
                     continue
                 width = len(re.sub(r"https?://\S+", "u", line))
-                self.assertLessEqual(width, PROSE_LIMIT, f"{rel}:{number}")
+                self.assertLessEqual(width, WRAP, f"{rel}:{number}")
 
 
 if __name__ == "__main__":
