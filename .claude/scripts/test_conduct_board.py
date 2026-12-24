@@ -2791,6 +2791,47 @@ class TheQuestions(Workspace):
         self.assertIn("answered before", self.answer("Q1")[1])
         self.assertEqual((0, "released s2, s3"), self.answer("Q2"))
 
+    def stood(self, run, *kept, report=True, kind="deps", repo=BACKEND):
+        night = self.parent / repo / "artifacts" / "dispatch" / run
+        self.put(night / "state.json", json.dumps({"kind": kind, "deps": {"stood": list(kept)}, "groups": {}}))
+        if report:
+            self.put(night / "report.md", "done")
+
+    def test_a_report_two_deps_nights_repeated_is_asked_once_a_head(self):
+        def left(oid, title="Bump x from 1 to 2"):
+            return {"pr": 7, "title": title, "oid": oid * 40, "why": "blocked: no check succeeded"}
+        self.stood("20261204-010000", left("a"))
+        # Neither a night still running nor a /dispatch run is the newest reported /deps night.
+        self.stood("20261205-010000", left("c"), report=False)
+        self.stood("20261206-010000", left("c"), kind="dispatch")
+        asks = lambda: [line for line in self.wake() if line.startswith("ask ")]  # noqa: E731
+        self.assertEqual(["ask Q1"], asks())
+        question = cb.load(self.run_dir, "questions.json")["Q1"]
+        self.assertEqual(("answer", None), (question["kind"], question["issue"]))
+        for part in (f"{BACKEND}#7", "Bump x from 1 to 2", "blocked: no check succeeded"):
+            self.assertIn(part, question["text"])
+        self.assertEqual([], asks())
+        self.assertEqual((0, "released none"), self.answer("Q1", "Close it."))
+        self.stood("20261207-010000", left("a"))
+        self.assertEqual([], asks())
+        self.stood("20261208-010000", left("b"))
+        self.assertEqual(["ask Q2"], asks())
+        # A later run of this checkout does not ask again.
+        self.main("stop", "--run", self.run_name)
+        self.main("report", "--run", self.run_name)
+        # Two runs started within one second would take one name.
+        self.run_dir.rename(self.run_dir.with_name("20200101-000000"))
+        self.start()
+        self.assertEqual([], asks())
+
+    def test_a_deps_state_of_another_shape_asks_nothing(self):
+        for at, kept in enumerate((None, "x", [1], [{"pr": "7", "oid": "a"}], [{"pr": 7}])):
+            night = self.parent / BACKEND / "artifacts" / "dispatch" / f"2026120{at + 1}-010000"
+            self.put(night / "state.json", json.dumps({"kind": "deps", "deps": {"stood": kept}}))
+            self.put(night / "report.md", "done")
+            with self.subTest(stood=kept):
+                self.assertEqual([], [line for line in self.wake() if line.startswith("ask ")])
+
     def test_an_issue_waiting_on_the_owner_that_no_question_names_is_said_until_one_does(self):
         # Four `owner` issues went unasked in a run of 2026-12-10 with six executors idle, and nothing said why.
         self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
