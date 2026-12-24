@@ -7035,9 +7035,9 @@ class StateLockTests(InRoot):
         # The gate's subject: every writer it judged, named, so a renamed helper cannot leave it reading none.
         writers = {function.name for source in sources for function, call, _ in _call_sites(ast.parse(source))
                    if _named(call, "save_state")}
-        self.assertEqual(["_close", "_launch_moved", "_note_held", "_note_held_back", "_note_placed", "_note_refused",
-                          "_note_released", "_note_split", "_note_standing", "_record_move",
-                          "_unrecorded", "_wake", "absorb", "new_run", "record_stop", "resume", "save_notes",
+        self.assertEqual(["_close", "_launch_moved", "_note_held", "_note_held_back", "_note_loops", "_note_placed",
+                          "_note_refused", "_note_released", "_note_split", "_note_standing", "_record_move",
+                          "_unrecorded", "_wake", "absorb", "new_run", "note_loop", "record_stop", "resume", "save_notes",
                           "sync_close", "sync_launch", "take_reading", "undo", "verify", "wake"], sorted(writers))
 
     def test_the_save_gate_names_a_load_modify_save_with_no_lock(self):
