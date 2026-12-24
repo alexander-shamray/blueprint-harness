@@ -289,13 +289,13 @@ named, as far as a small window has room; the rest are by the pointer, by a
 click, and once the view is near.
 Paused and tracked ones are small and hollow. The ties between two repositories
 are one faint line led between the islands, until the pointer or a click is on a
-task at an end of one. A dotted line leads from each task of a group that has
-another task's files to that task: it is no dependency, so it is in no chain and
-moves no terrace, and it goes once the group ends. A click on a task lights
-everything that depends on it, paler and numbered by the steps between them, and
-its card says what it waits on, what it holds, which tasks have its files, how
-its last night ended where the state does not say it, and where its issue and,
-while it runs, its log are.
+task at an end of one. A dotted line leads from each task of a group to a task
+that group holds, over files both need or a conflict the list names: it is no
+dependency, so it is in no chain and moves no terrace, and it goes once the
+group ends. A click on a task lights everything that depends on it, paler and
+numbered by the steps between them, and its card says what it waits on, what it
+holds, which group's tasks hold it, how its last night ended where the state
+does not say it, and where its issue and, while it runs, its log are.
 
 Filters leave states, repositories, new tasks or one task's chain. A click with
 Ctrl, Alt, Shift or Cmd leaves that one of its row alone, a button on each row
@@ -311,7 +311,7 @@ launches by, the rest of its group included:
 | in work | an *In progress* row, or a group a live night runs |
 | error | the newest night that held it ended in a failure or a hand-back, and its row is marked `OWNER` or is still *In progress* and not begun again; or a red `main` issue |
 | ready | nothing holds it or its group; the card says so where it waits only for a free executor |
-| waits | an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that has its files and how many, until that group ends |
+| waits | an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and how many files they are known to share, until that group ends |
 | waits on the owner | `OWNER`, the `question` label, an issue the owner did not open, or one not filed yet |
 | paused, tracked | its section of the list; tracked tasks are hidden until asked for |
 
