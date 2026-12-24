@@ -406,11 +406,11 @@ it moved; the listener does it between wakes (*Waking*). A number lowered
 between a night's `wake` and its moves is never passed: `tasks move` refuses a
 group past it, before its rows leave *Remaining*, so none is marked for the
 owner, and a group once moved is counted, so no later move lowers the night
-below it but an overload's (*The machine's load*), which its `launch` does not
-ask about. A raised number ends the night's `watch`, which a conducted night
-keeps running beside its executors, and its next wake launches what it
-allows (`docs/commands/dispatch.md`, *The conducted token*). Both reach a
-repository with the harness sync that carries them. A night the owner
+below it but an overload's or heavy work's (*The machine's load*), which its
+`launch` does not ask about. A raised number ends the night's `watch`, which a
+conducted night keeps running beside its executors, and its next wake launches
+what it allows (`docs/commands/dispatch.md`, *The conducted token*). Both reach
+a repository with the harness sync that carries them. A night the owner
 started, without `--conducted`, is counted by the share it was given and
 never moved.
 
