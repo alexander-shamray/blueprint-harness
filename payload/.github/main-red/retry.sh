@@ -153,7 +153,7 @@ $SIGNED" || return 1
 look() {
   local issue=$1 body first own red_jobs red_steps elsewhere='' withdrawn='' beside workflow newest run status conclusion attempt sha url ended comments tries last_run last_at
   local jobs_tried due failed try_conclusion='' try_attempt='' try_sha try_url kind at tried number jobs last_attempt
-  local again='' left='' other='' event
+  local again='' left='' closed='' other='' event
   local spent='' total=${#WAITS[@]}
   body=$(gh issue view "$issue" --json body,state --jq 'select(.state == "OPEN") | .body') || return 1
   [[ $body =~ github\.com/"$GH_REPO"/actions/runs/([0-9]+) ]] ||
@@ -180,7 +180,8 @@ look() {
         ["again", $at, (.body | capture("/actions/runs/(?<id>[0-9]+)").id), 0, "-"]
       elif (.body | test("\nCommented by \\.github/main-red/retry\\.sh\\.\\s*$") | not) then empty
       elif (.body | startswith("No try left: ")) then ["spent", $at, 0, 0, "-"]
-      elif (.body | startswith("Left open: ") or startswith("Cause: ")) then ["left", $at, 0, 0, "-"]
+      elif (.body | startswith("Left open: ")) then ["left", $at, 0, 0, "-"]
+      elif (.body | startswith("Cause: ") or startswith("The failed jobs passed ")) then ["closed", $at, 0, 0, "-"]
       elif (.body | startswith("Green elsewhere: ")) then ["elsewhere", $at, 0, 0, "-"]
       elif (.body | startswith("A fix is wanted: ")) then ["withdrawn", $at, 0, 0, "-"]
       elif (.body | startswith("GitHub refused that rerun")) then ["refused", $at, 0, 0, "-"]
@@ -196,6 +197,7 @@ look() {
     case $kind in
       spent) spent=1 ;;
       left) left=1 ;;
+      closed) closed=1 ;;
       elsewhere) elsewhere=1 ;;
       withdrawn) elsewhere='' withdrawn=1 ;;
       again) again+=" $tried" ;;
@@ -226,7 +228,7 @@ $SIGNED" || return 1
     # Green by a push or a person's rerun is not a try: a push can skip the job that was red, or be the fix. One this
     # script closed or left before is a person's too, since somebody reopened it or was told so.
     if [ "$try_conclusion" != success ] || [ "$try_attempt" != "$last_attempt" ]; then
-      [ "$own" = push ] && [ "$run" != "$first" ] && [ -z "$left" ] ||
+      [ "$own" = push ] && [ "$run" != "$first" ] && [ -z "$left$closed" ] ||
         { echo "#$issue: run $run is green, and not by the last try, so its cause is a person's to state"; return 0; }
       newer_green "$issue" "$workflow" "$first" "$run" "$sha" "$url" "$again" || return 1
       return 0
