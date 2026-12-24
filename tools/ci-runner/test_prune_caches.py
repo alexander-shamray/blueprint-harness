@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -80,9 +81,14 @@ class PruneTest(unittest.TestCase):
             line = json.dumps({"key": name, "integrity": "sha512-" + base64.b64encode(digest).decode()})
             return self.file(NPM, f"_cacache/index-v5/aa/bb/{name}", 1, f"\nsum\t{line}")
 
-        gone, kept = entry("gone", 31), entry("kept", 1)
-        self.prune()
-        self.assertEqual([False, True], [gone.exists(), kept.exists()])
+        gone, kept, package = entry("gone", 31), entry("kept", 1), self.file(NUGET, "pkg/1.0.0/f", 31)
+        for cache in prune_caches.CACHES:
+            (self.root / cache.strip("/")).mkdir(parents=True, exist_ok=True)
+        # Cut off at the first slow delete, which is another cache's.
+        with mock.patch.object(prune_caches.shutil, "rmtree", side_effect=[None] * 5 + [KeyboardInterrupt]):
+            with self.assertRaises(KeyboardInterrupt):
+                self.prune()
+        self.assertEqual([False, False, True], [package.exists(), gone.exists(), kept.exists()])
 
     @unittest.skipUnless(hasattr(os, "O_NOATIME"), "only Linux reads without an access time")
     def test_the_prune_does_not_count_as_a_read(self):

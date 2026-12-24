@@ -121,6 +121,8 @@ def prune(caches: dict[str, tuple[str, ...]], now: float, bound: int = BOUND, do
     for root in roots:
         for path in dangling(root):
             path.unlink(missing_ok=True)
+    # Last, and slow: a prune cut off here has left every cache fit to use.
+    for root in roots:
         shutil.rmtree(root / ASIDE, ignore_errors=True)
     return gone, total
 
