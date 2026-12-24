@@ -111,9 +111,12 @@ reason and its limits.
   One that changes managed files alone the night closes, naming the
   blueprint-harness issue that makes the bump (*A bump of managed files is
   the harness's* there).
-  Any other whose dependency the target holds the night only reports: the
-  owner lands it by that route, once they have read what no check reads
-  (`docs/commands/deps.md`, *A held dependency is a person's*).
+  Any other whose dependency the target holds the night never writes to: it
+  files one `Dependabot held:` issue an entry of the hold, whose executor
+  makes the bumps in one pull request and hands it back unmerged. The owner
+  answers there, or lands Dependabot's own by that route, once they have
+  read what no check reads (`docs/commands/deps.md`, *A held dependency is
+  a person's*).
 - **The class and the touch set** a pull request declares are the change
   contract's that `docs/harness-local.md` *Documents* names; a target
   with none declares none.
