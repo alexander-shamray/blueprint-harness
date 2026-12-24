@@ -233,21 +233,30 @@ line counts the executors whose process runs and the groups finished over the
 open nights, and what waits for the owner in them, with the unanswered
 questions of an open conductor run. An open night's heading counts issues:
 those it finished, those that run, with the running syncs named beside them,
-since a sync has no issue, and the *Remaining* and *Paused* rows of the
-repository's task list, *Remaining* including what waits on another issue or
-on the owner. A list that cannot be read leaves its two numbers out. A
-finished night says only how many it finished: the issues of its merged
-groups, less those its `result.json`, where it left one, names as still open.
+since a sync has no issue, and those left in the repository, as the graph below
+judges them. What is left is told by its parts: ready, waiting for another task
+or for anything else but a date, waiting for a date, waiting for the owner,
+answered, and stopped. Each part is a button that opens its tasks under the
+heading, each with what it waits for and a link to its issue. The paused tasks,
+the tracked ones and the open syncs are not in what is left: each of the three
+has a number of its own. Where the task list cannot be read, the heading names
+it in place of what is left; where the last reading from GitHub failed, it says
+so beside the numbers. A finished night says only how many it finished: the
+issues of its merged groups, less those its `result.json`, where it left one,
+names as still open.
 The conductor's heading counts its steps, the running nights apart from the
 waits and the questions, and, above them, the issues of the whole run: those
 finished or run by every night begun while it was open, the owner's included,
 but not one a run of `/deps` opens, and by an older one a step of it went on
 with and has not been launched again since, an issue of two nights once, and
-the rows of the task list of every repository it holds or such a night ran in,
-one with no open night included. If one of those lists cannot be read, the two
-numbers are left out. The log closes when its task leaves the list or is
-folded away. A harness sync handed back over an issue is shown as waiting for
-that issue's fix, and is not counted among what waits for the owner, unless
+what is left, by the same parts, in every repository it holds or such a night
+ran in, one with no open night included. A list that cannot be read is named
+beside the sum of the others. While the run is open that line also says how many
+issues of those repositories were opened and how many closed since the local
+midnight, and names a repository it has no such reading of. The log closes when
+its task leaves the list or is folded away. A harness sync handed back over an
+issue is shown as waiting for that issue's fix, and is not counted among what
+waits for the owner, unless
 the task list keeps the issue from every session: it waits on the owner, or is
 paused or tracked. A sync stopped by its closed pull request has been
 replaced, and so, once a later sync of the night has begun, has one shown
@@ -357,8 +366,10 @@ else why the newest night left it to them.
 
 The newest open harness sync of a repository, the harness's own included, stands
 on its island too, square where the tasks are round, with a box of its own among
-the filters. It has no row, so its state comes from the newest night that took
-it: in work; ready, where it waits for an executor; waiting, with a line from
+the filters. It is no task, so the counts over the island leave it out and it
+has a number of its own there, `■`. It has no row, so its state comes from the
+newest night that took it: in work; ready, where it waits for an executor;
+waiting, with a line from
 each open issue its hand-back names, or for a newer sync, where only that brings
 the fix; waiting on the owner; or an error. A line leads from it to each task
 whose *Depends on* names its number or says it waits for the sync, as `after the
@@ -373,10 +384,12 @@ executor is on it.
 A task no night has held in a group wears a dot until it is in work; a paused or
 tracked one never does. An open issue that is in no list comes from the survey
 the open conductor run keeps, whose age the page gives; with no such survey the
-page says that these are not shown. Between two surveys a label changed or an
-issue closed on GitHub is not seen, since the page asks GitHub for the open pull
-requests and the open issues labelled `agent-merge-ok` alone: every two minutes
-for each repository while the graph is open, by `gh` and in the background.
+page says that these are not shown. Between two surveys an issue closed on
+GitHub, or a label changed there other than `agent-merge-ok`, moves no task,
+since the page asks GitHub only for the open pull requests, the open issues
+labelled `agent-merge-ok` and, for the day's two numbers alone, the issues
+changed since the local midnight: every two minutes for each repository, by `gh`
+and in the background, while the graph is open or the journal shows an open run.
 Where that fails the island is outlined in red and says so, the reason is under
 the scene, and what the last reading gave stays. A list that cannot be read is
 said so under the scene, or on its island where the page has drawn it before.
@@ -388,9 +401,9 @@ py -3.12 viewer/run_viewer.py
 
 Then open `http://127.0.0.1:5310`. It only reads the run directories, the task
 lists, the conductor's survey and questions, the sessions' transcripts, the open
-pull requests, that label and the usage reading, and writes one file,
-`artifacts/viewer/usage-history.json`, which keeps the week's reading at most
-once an hour, for two weeks, for the pace above. An answer goes through Telegram
+pull requests, that label, the issues changed today and the usage reading, and
+writes one file, `artifacts/viewer/usage-history.json`, which keeps the week's
+reading at most once an hour, for two weeks, for the pace above. An answer goes through Telegram
 or the terminal, and so does a stop. A log can hold a secret a command printed,
 so the server listens on this machine alone, refuses a request made under
 another host name, and sends no header that lets another site read it.
