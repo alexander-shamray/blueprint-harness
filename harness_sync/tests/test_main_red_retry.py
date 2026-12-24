@@ -358,8 +358,11 @@ class ANewerGreenPushRunCloses(Simulated):
                            "another workflow's red on the issue": {
                                "runs": [run(45, sha="bbb222", workflow=8)], "comments": [self.AGAIN],
                                "jobs": {"45": [self.PULL]}},
-                           "one it closed before": {
-                               "comments": ["Cause: x\n\nCommented by .github/main-red/retry.sh."]}}.items():
+                           "one it closed so before": {
+                               "comments": ["Cause: x\n\nCommented by .github/main-red/retry.sh."]},
+                           "one a green try closed before": {
+                               "comments": ["The failed jobs passed on the same commit after 1 of 3 tries: x\n\n"
+                                            "Commented by .github/main-red/retry.sh."]}}.items():
             with self.subTest(name):
                 self.assert_nothing_done(self.look(**more))
 
