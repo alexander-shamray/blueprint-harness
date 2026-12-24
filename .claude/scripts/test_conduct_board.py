@@ -1873,6 +1873,9 @@ class TheMinutes(Workspace):
         self.assertEqual(plain, after(40))
         self.queued = False
         self.assertEqual(f"{plain}; no job waits in secret-shop: {self.LINE} off secret-shop", after(60))
+        # Said by one reading, however often that is printed, and not by the next.
+        self.assertIn(f"{self.LINE} off secret-shop", after(65))
+        self.assertEqual(plain, after(80))
 
     def test_an_overflow_is_ended_where_the_minutes_no_longer_read(self):
         self.waited = 60

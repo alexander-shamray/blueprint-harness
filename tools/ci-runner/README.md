@@ -204,7 +204,8 @@ overflows while its queue is long.
   | `checks local` | Neither, or what is left was not read |
 
   After an overflow was advised, `checks local` ends on the `overflow off`
-  line once no job waits for that runner. It does not say so as soon as the
+  line once no job waits for that runner, in one reading and not again until
+  another overflow is advised. It does not say so as soon as the
   queue is short, which would have the switch turned back and forth by hand.
 
 - **The switch is the owner's.** The sessions' token writes no variable, so
