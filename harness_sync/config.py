@@ -9,7 +9,7 @@ from harness_sync.render import RenderError, validate_settings
 # `manifests` is read past and never validated: the edit guard's dependency-manifest rule is gone with the denies it
 # narrowed, and a target's own config may still carry the key until that target drops it.
 _TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words",
-             "shared_documents")
+             "shared_documents", "runner_steps")
 
 
 class ConfigError(Exception):
@@ -26,6 +26,7 @@ class Config:
     deps_hold: tuple[str, ...] = ()
     own_words: tuple[str, ...] = ()
     shared_documents: tuple[str, ...] = ()
+    runner_steps: tuple[str, ...] = ()
 
 
 def _strings(key: str, value: object) -> list[str]:
@@ -59,6 +60,16 @@ def _shared_documents(value: object) -> list[str]:
         if any(char in path for char in "\\*?[") or any(part in ("", ".", "..") for part in path.split("/")):
             raise ConfigError(f"'shared_documents' entry {path!r} must be one file's relative POSIX path, not a glob")
     return documents
+
+
+def _runner_steps(value: object) -> list[str]:
+    # gh-checks-rerun.sh compares each with a job's step names, whole or, before a last `*`, by its opening. A star
+    # elsewhere would match no step, and one alone would call every red the runner's.
+    steps = _strings("runner_steps", value)
+    for step in steps:
+        if not step.rstrip("*").strip() or "*" in step[:-1]:
+            raise ConfigError(f"'runner_steps' entry {step!r} must be a step's name, or its opening and one last '*'")
+    return steps
 
 
 def _own_words(value: object) -> list[str]:
@@ -108,4 +119,5 @@ def load_config(path: Path) -> Config:
         deps_hold=tuple(_deps_hold(raw.get("deps_hold", []))),
         own_words=tuple(_own_words(raw.get("own_words", []))),
         shared_documents=tuple(_shared_documents(raw.get("shared_documents", []))),
+        runner_steps=tuple(_runner_steps(raw.get("runner_steps", []))),
     )

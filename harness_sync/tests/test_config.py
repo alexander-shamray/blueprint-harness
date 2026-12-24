@@ -91,6 +91,16 @@ class ConfigTests(unittest.TestCase):
                     self.load({**MINIMAL, "shared_documents": value})
                 self.assertIn("shared_documents", str(ctx.exception))
 
+    def test_runner_steps_are_step_names_whole_or_by_their_opening(self) -> None:
+        self.assertEqual(self.load(MINIMAL).runner_steps, ())
+        named = ["Install the tools", "Run actions/checkout@*"]
+        self.assertEqual(self.load({**MINIMAL, "runner_steps": named}).runner_steps, tuple(named))
+        for value in ("Install", [1], [""], [" "], ["*"], ["**"], ["* tools"], ["Install **"]):
+            with self.subTest(value=value):
+                with self.assertRaises(ConfigError) as ctx:
+                    self.load({**MINIMAL, "runner_steps": value})
+                self.assertIn("runner_steps", str(ctx.exception))
+
     def test_non_object_top_level(self) -> None:
         with self.assertRaises(ConfigError):
             self.load([])

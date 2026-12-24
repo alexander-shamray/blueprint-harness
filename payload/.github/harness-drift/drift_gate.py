@@ -44,7 +44,7 @@ GATE_FILES = (
 )
 # The config's keys, as harness_sync.config takes them; `manifests` is read past, as it is there.
 _TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words",
-             "shared_documents")
+             "shared_documents", "runner_steps")
 _HOOK_TOKEN = re.compile(
     r"(?<![\w$.-])(?P<path>[\w.-]+(?:/[\w.-]+)+)"
     r"|(?<![\w$./-])(?P<bare>[\w-][\w.-]*\.(?:py|sh))(?![\w/.-])"
@@ -308,6 +308,13 @@ def config_problems(raw: object) -> list[str]:
         problems += [f"{CONFIG} 'shared_documents' entry {path!r} must be one file's relative POSIX path, not a glob"
                      for path in shared if any(char in path for char in "\\*?[")
                      or any(part in ("", ".", "..") for part in path.split("/"))]
+    steps = raw.get("runner_steps", [])
+    if not isinstance(steps, list) or not all(isinstance(step, str) for step in steps):
+        problems.append(f"{CONFIG} 'runner_steps' must be a list of strings")
+    else:
+        # gh-checks-rerun.sh reads each as a step's name: a star alone would call every red check the runner's.
+        problems += [f"{CONFIG} 'runner_steps' entry {step!r} must be a step's name, or its opening and one last '*'"
+                     for step in steps if not step.rstrip("*").strip() or "*" in step[:-1]]
     words = raw.get("own_words", [])
     # Each is a digest, so a copy of the config made by mistake spells no word; the harness's own leaves the list out.
     if not isinstance(words, list) or not all(

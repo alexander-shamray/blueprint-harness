@@ -44,7 +44,9 @@ caught where it is made and not at the next sync.
   night matches against a pull request's title, or an `own_words` that is
   not a list of sha256 digests, or a `shared_documents` that is not a list
   of relative POSIX file paths, a glob refused, the documents
-  `dispatch_board.py` leaves out of every claim. Its
+  `dispatch_board.py` leaves out of every claim, or a `runner_steps` that is
+  not a list of step names, each whole or its opening and one last `*`, the
+  steps `pr-checks.sh --rerun` counts as the runner's. Its
   `settings` are refused by the renderer, as apply's are;
 - a manifest, config, base or renderer that cannot be read, a renderer that
   refuses the config, a manifest path that is not a canonical relative POSIX
