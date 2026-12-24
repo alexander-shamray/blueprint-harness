@@ -431,7 +431,7 @@ class Runs:
             found = awaited(reason, path.name, entry.get("pr"))
             return [found] if found else []
         tasks, kept = self._tasks(path), ("waits on a human", "labelled paused", "labelled tracking")
-        # Judged as the report judges it, but from the list alone: the page reads no GitHub.
+        # Judged as the report judges it, but from the list alone: the page reads no issue from GitHub.
         owners = {row.key for row in (*tasks.paused, *tasks.tracking)} | {
             row.key for row in tasks.remaining if _blocker(row, OpenIssues(), date.today()) in kept} if tasks else set()
         # A payload finding is named with its repository, which in the harness is this one.
