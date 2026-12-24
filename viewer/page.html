@@ -517,7 +517,7 @@ function showResources({ limits = [], conducts }) {
   const run = conducts.find(c => c.open), rows = limits.map(limitRow);
   if (run?.pool) rows.push(agentsRow(run.pool, `conduct/${run.run}`));
   if (run?.minutes) rows.push(minutesRow(run.minutes), ...(run.minutes.runners ?? []).map(r => runnerRow(r, run.minutes)));
-  if (run?.pool && !run.pool.why) rows.push(machineRow(run.pool.machine));
+  if (run?.pool) rows.push(machineRow(run.pool.machine));
   $("rows").replaceChildren(...rows.map(({ row }) => row));
   $("strip").replaceChildren(...rows.flatMap(({ brief }, at) => at ? [" · ", brief] : [brief]));
   redraw();
