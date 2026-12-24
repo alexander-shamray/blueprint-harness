@@ -494,7 +494,8 @@ class DependsFormTests(unittest.TestCase):
 
     def test_a_wait_word_before_an_issue_after_a_semicolon_is_a_wait_and_before_a_length_of_time_a_reason(self):
         self.assertEqual((False, "depends on open #1440"), self.ready(line(depends="#7; after issue #1440"), {1440}))
-        self.assertEqual("after 14 days of overlap", db.depends_reason("2026-10-01; after 14 days of overlap"))
+        for reason in ("after 14 days of overlap", "after 2 years of use"):
+            self.assertEqual(reason, db.depends_reason(f"2026-10-01; {reason}"))
 
     def test_the_old_way_is_refused_and_held(self):
         for text in ("one release of overlap", "done by hand by a person on 2026-10-01; no session rewrites history",
