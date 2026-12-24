@@ -409,11 +409,6 @@ def run_script(step: str) -> str | None:
     return "\n".join(line[width:] for line in lines) + "\n"
 
 
-def command_words(script: str) -> list[str]:
-    """The first word of every command in a shell script, `$(...)` and backticks included."""
-    return [command[0] for command in commands(script)]
-
-
 def commands(script: str, comments: list[tuple[int, int]] | None = None,
              assignments: list[tuple[str, int]] | None = None,
              targets: list[list] | None = None) -> list[list[str]]:
