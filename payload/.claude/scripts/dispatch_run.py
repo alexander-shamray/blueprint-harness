@@ -1224,6 +1224,12 @@ def _splits(records):
     return {number: split["parts"] for number, split in records.items() if split.get("placed") is True}
 
 
+def cut_short(records, group):
+    """The issues of `group` whose split filed parts, or may have, and gave them no rows. Launched whole, the group
+    would do the work of those parts, so `wake` holds it and `tasks move` refuses it."""
+    return sorted(n for n in _own_issues(group) if n in records and n not in _splits(records))
+
+
 def whole_landed(root, candidates, ready_map, open_set, splits):
     """{group id: (issue, its parts)} for each ready group of one split issue whose every part a run merged and closed:
     nothing is left of it but its close. A part closed any other way leaves the group to an executor, which looks."""
@@ -4468,8 +4474,7 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
     records = _split_records(root)
     splits = _splits(records)
     for group in candidates:
-        # Launched whole, it would do the work of the parts already filed.
-        cut = sorted(n for n in _own_issues(group) if n in records and n not in splits)
+        cut = cut_short(records, group)
         if cut and ready_map[group.id][0]:
             ready_map[group.id] = False, SPLIT_SHORT
             out.append(f"split cut short: {_issues_text(cut)}")
