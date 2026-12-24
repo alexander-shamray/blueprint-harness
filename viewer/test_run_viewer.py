@@ -1117,6 +1117,18 @@ class GraphTests(Case):
             with self.subTest(answer):
                 self.assertEqual(state, self.states()["shop#4"])
 
+    def test_an_approval_is_of_the_whole_group(self):
+        self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER"), self.row(6, "OWNER", group="B1"))
+        self.pulls["own/shop"] = {"sync": None, "bumps": [], "approved": [4]}, ""
+        self.assertEqual({"shop#4": "waits", "shop#5": "waits", "shop#6": "owner"}, self.states())
+        self.pulls.clear()
+        for kind, state in (("merge", "waits"), ("answer", "owner")):
+            self.asked((4, "yes", 1, {"kind": kind}))
+            with self.subTest(kind):
+                self.assertEqual(state, self.states()["shop#5"])
+        self.asked((4, "yes", 1, {"kind": "merge"}), (5, None, 0))
+        self.assertEqual("owner", self.states()["shop#5"])
+
     def test_an_answer_that_holds_its_task_says_what_for(self):
         self.tasks(self.row(4, "OWNER"))
         self.asked((4, "yes", 1), (4, "not before the image is out", 2, {"holds": True}))
