@@ -3275,8 +3275,8 @@ LOOPS = "loops: "
 
 def loop_lines(directory, steps, entries):
     """`loops <repo>#<n>: answered <n> times, still <why>` for each issue a running night, or the last survey, holds as
-    going round, once for each such line: nobody owes it an answer, so what mends it is this session's to find."""
-    read, found = load(directory, "survey.json"), {}
+    going round, once for each such line while it stands: nobody owes it an answer, so what mends it is this session's to find."""
+    read, found, unread = load(directory, "survey.json"), {}, set()
     for key, issue in by_key(read).items():
         if str(issue.get("why", "")).startswith(LOOPS):
             found[key] = issue["why"]
@@ -3284,6 +3284,7 @@ def loop_lines(directory, steps, entries):
         try:
             kept = load_state(night.path).get("loops") if night.path else None
         except Refusal:
+            unread.add(night.repo)
             continue
         for number, why in kept.items() if isinstance(kept, dict) else ():
             if number.isdecimal() and isinstance(why, str):
@@ -3291,8 +3292,10 @@ def loop_lines(directory, steps, entries):
     with state_lock(directory):
         told = load(directory, "loops.json")
         new = {key: why for key, why in found.items() if told.get(key) != why}
-        if new:
-            save(directory, "loops.json", {**told, **new})
+        # One that ended is forgotten, so the same words tell of it again where it starts over.
+        stands = {key: why for key, why in told.items() if key in found or key.rsplit("#", 1)[0] in unread}
+        if new or stands != told:
+            save(directory, "loops.json", {**stands, **new})
     return [f"loops {key}: {one_line(new[key].removeprefix(LOOPS))}" for key in sorted(new)]
 
 
