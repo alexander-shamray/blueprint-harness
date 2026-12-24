@@ -1824,8 +1824,8 @@ closes on its green run. The dispatcher does none of it: it holds no grant for
 grant (*Grants*), while a revert is a landing only the fix's executor makes.
 `main-red-retry.yml` makes the rerun instead, within the bound that document
 gives, and closes the issue on a green try, or on a newer green push run where
-the runner alone made the red, and the next `wake` launches what was held. It does not wake a night: one that ended first leaves the held groups
-to the next.
+the runner alone made the red, and the next `wake` launches what was held. It
+does not wake a night: one that ended first leaves the held groups to the next.
 
 It was written for blueprint-backend#2810: on 2026-12-15 Maven Central did not
 answer, the one rerun came minutes later inside the same outage, and `main`
