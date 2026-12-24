@@ -56,6 +56,25 @@ runners_red() {
   grep -q $'^own\t' <<<"$judged" || red_jobs=$(cut -f 2- <<<"$judged")
 }
 
+# Sets `other` to the red a run of an event but $2 left on the issue, $3 its `Red again` runs, or stands with; else empty.
+other_red() {
+  local workflow=$1 own=$2 number event newest
+  other=''
+  for number in $3; do
+    event=$(gh api "repos/$GH_REPO/actions/runs/$number" --jq .event) || return 1
+    [ "$event" = "$own" ] || { other="the \`Red again\` of run $number, a \`$event\` run,"; return 0; }
+  done
+  for event in push schedule workflow_dispatch; do
+    [ "$event" != "$own" ] || continue
+    newest=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&event=$event&status=completed&per_page=1" \
+      --jq '.workflow_runs[0] | "\(.conclusion // "none") \(.html_url)"') || return 1
+    case ${newest%% *} in
+      failure | cancelled | timed_out | startup_failure)
+        other="the newest completed \`$event\` run, \`${newest%% *}\` at ${newest#* },"; return 0 ;;
+    esac
+  done
+}
+
 # Says on the issue that each of `red_jobs` is green at the same commit in another run of the workflow, once that is so,
 # and keeps the nights from a fix or a revert of a commit nothing is wrong with.
 say_green_elsewhere() {
@@ -86,7 +105,7 @@ $SIGNED" || return 1
 
 # Sets `waiting` where a later look may still try or close.
 look() {
-  local issue=$1 body first own red_jobs elsewhere='' beside workflow newest run status conclusion attempt sha url ended comments tries last_run last_at
+  local issue=$1 body first own red_jobs elsewhere='' withdrawn='' beside workflow newest run status conclusion attempt sha url ended comments tries last_run last_at
   local jobs_tried due failed try_conclusion try_attempt try_sha try_url kind at tried number jobs last_attempt
   local again='' left='' other='' event
   local spent='' total=${#WAITS[@]}
@@ -117,6 +136,7 @@ look() {
       elif (.body | startswith("No try left: ")) then ["spent", $at, 0, 0, "-"]
       elif (.body | startswith("Left open: ")) then ["left", $at, 0, 0, "-"]
       elif (.body | startswith("Green elsewhere: ")) then ["elsewhere", $at, 0, 0, "-"]
+      elif (.body | startswith("A fix is wanted: ")) then ["withdrawn", $at, 0, 0, "-"]
       elif (.body | startswith("GitHub refused that rerun")) then ["refused", $at, 0, 0, "-"]
       elif (.body | test("^Try [0-9]+ of [0-9]+: ")) then
         ["try", $at, (.body | capture("/actions/runs/(?<id>[0-9]+)").id),
@@ -131,11 +151,24 @@ look() {
       spent) spent=1 ;;
       left) left=1 ;;
       elsewhere) elsewhere=1 ;;
+      withdrawn) elsewhere='' withdrawn=1 ;;
       again) again+=" $tried" ;;
       refused) last_attempt=0 ;;
       try) tries=$((tries + 1)) last_run=$tried last_attempt=$number last_at=$at jobs_tried=$jobs ;;
     esac
   done <<<"$comments"
+
+  # Whatever this run ended on, a red of another event on the same issue is for a night to fix, so the label goes.
+  if [ -n "$elsewhere" ]; then
+    other_red "$workflow" "$own" "$again" || return 1
+    if [ -n "$other" ]; then
+      gh issue edit "$issue" --remove-label "$NO_FIX" >/dev/null || return 1
+      gh issue comment "$issue" --body "A fix is wanted: $other is no part of what was green elsewhere, so \`$NO_FIX\` is off again.
+
+$SIGNED" || return 1
+      elsewhere='' withdrawn=1
+    fi
+  fi
 
   case $conclusion in
   success)
@@ -148,20 +181,7 @@ look() {
       { echo "#$issue: run $run is green, and not by the last try, so its cause is a person's to state"; return 0; }
     # The try cleared a run of one event alone, so a red that a run of another left on this issue, or stands with, is
     # not the retry's to close.
-    for number in $again; do
-      event=$(gh api "repos/$GH_REPO/actions/runs/$number" --jq .event) || return 1
-      [ "$event" = "$own" ] || { other="the \`Red again\` of run $number, a \`$event\` run,"; break; }
-    done
-    for event in push schedule workflow_dispatch; do
-      [ -z "$other" ] || break
-      [ "$event" != "$own" ] || continue
-      newest=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&event=$event&status=completed&per_page=1" \
-        --jq '.workflow_runs[0] | "\(.conclusion // "none") \(.html_url)"') || return 1
-      case ${newest%% *} in
-        failure | cancelled | timed_out | startup_failure)
-          other="the newest completed \`$event\` run, \`${newest%% *}\` at ${newest#* }," ;;
-      esac
-    done
+    other_red "$workflow" "$own" "$again" || return 1
     if [ -n "$other" ]; then
       [ -n "$left" ] || gh issue comment "$issue" --body "Left open: the try at $try_url is green, and $other is not cleared by it, so the close is the owner's.
 
@@ -193,7 +213,8 @@ $SIGNED" || return 1
         return 0
       fi
       # A lost label or comment is said again at the next look, and costs the try nothing.
-      [ -n "$elsewhere" ] || say_green_elsewhere "$issue" "$workflow" "$run" "$sha" "$url" ||
+      [ -n "$elsewhere$withdrawn" ] || { other_red "$workflow" "$own" "$again" &&
+        { [ -n "$other" ] || say_green_elsewhere "$issue" "$workflow" "$run" "$sha" "$url"; }; } ||
         { echo "::error::#$issue does not say whether its red jobs are green elsewhere"; bad=1; }
     fi
     if [ "$tries" -ge "$total" ]; then
