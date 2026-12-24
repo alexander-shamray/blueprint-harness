@@ -2265,10 +2265,11 @@ def pool(directory, steps, entries, nights, over=None):
     return share, {night.sid: ceiling[night.sid] for night in movable if ceiling[night.sid] != night.ceiling}
 
 
-def move_ceilings(directory, steps, entries, moves, over=None):
+def move_ceilings(directory, steps, entries, moves, ran, over=None):
     """Write each running night's new ceiling into its own run's state.json, under that run's lock: never below what it
     holds by then, but while the machine is `over` its limit or heavy work holds seats. (A line for each that moved,
-    how many executors the pool gave out that a night had begun to run meanwhile and no raise here went without.)"""
+    how many executors the pool gave out that a night had begun to run since `ran`, what each ran as the pool shared,
+    and no raise here went without.)"""
     lines, short, heavy = {}, 0, heavy_work.seats()
     moved = [night for night in holding(directory, steps, entries) if night.sid in moves]
     # The lowered first, since what one of them did not give up no other may be raised by.
@@ -2281,7 +2282,7 @@ def move_ceilings(directory, steps, entries, moves, over=None):
                 less = min(short, to - night.held)
                 to, short = to - less, short - less
             elif not over:
-                short += max(0, live - moves[night.sid])
+                short += max(0, live - max(moves[night.sid], ran.get(night.sid, 0)))
             if _number(was) and was != to:
                 save_state(night.path, {**state, "pairs": to})
                 lines[night.sid] = f"pool {night.sid} {night.repo}: {was} to {to}"
@@ -2332,9 +2333,10 @@ def rebalance(directory):
         settle_asks(steps, entries, set(_open(questions)))
         nights = candidates(directory, steps, entries, questions)
         lines += move_pairs(directory, read, steps, entries, nights)
+        ran = {night.sid: night.live for night in holding(directory, steps, entries)}
         share, moves = pool(directory, steps, entries, nights, over)
         if not share:
-            lines += move_ceilings(directory, steps, entries, moves, over)[0]
+            lines += move_ceilings(directory, steps, entries, moves, ran, over)[0]
         count_idle(directory, steps, entries)
     if lines:
         _journal(directory, lines)
@@ -2675,8 +2677,9 @@ def wake(directory):
                 lines.append(f"wait {step['id']} {step['cond']['type']}")
             nights = candidates(directory, steps, entries, questions)
             lines += move_pairs(directory, read, steps, entries, nights)
+            ran = {night.sid: night.live for night in holding(directory, steps, entries)}
             share, moves = pool(directory, steps, entries, nights, over)
-            moved, short = move_ceilings(directory, steps, entries, moves, over)
+            moved, short = move_ceilings(directory, steps, entries, moves, ran, over)
             lines += moved
             # A night took back, as this ran, what was to start another, which waits for the next pass then.
             while short > 0 and share:
