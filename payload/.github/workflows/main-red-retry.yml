@@ -51,6 +51,7 @@ jobs:
           set -euo pipefail
           # `main`'s own copy, whatever run this event heard, and the one file read, so no action is pinned here for a
           # target to keep out of its Dependabot's reach.
-          gh api "repos/$GH_REPO/contents/.github/main-red/retry.sh?ref=main" \
+          # Bounded, or a stalled read holds the runner until the job's limit; the schedule brings the next start.
+          timeout -v 60 gh api "repos/$GH_REPO/contents/.github/main-red/retry.sh?ref=main" \
             -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/main-red-retry.sh"
           bash "$RUNNER_TEMP/main-red-retry.sh" ${WAIT:+"$WAIT"}

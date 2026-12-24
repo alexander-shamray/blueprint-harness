@@ -56,6 +56,10 @@ concurrency:
 # commit gate's suite, which reads these scripts for head code, refuses a
 # function that runs what it is handed.
 
+# `timeout` bounds each try, since neither `git` nor `gh` gives up on a
+# connection that stalls: the try fails and is made again. The bounds keep a
+# step whose every try stalls inside the job's own limit.
+
 # Each job runs where the repository variable `CI_RUNS_ON`, a label or list in
 # JSON, says, and on `ubuntu-latest` where it is unset. Blueprint-harness's
 # `tools/ci-runner/` sets it on a private target to its own runner.
@@ -137,7 +141,7 @@ jobs:
             for pause in 0 5 10 20; do
               if [ "$got" = no ]; then
                 sleep "$pause"
-                if gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+                if timeout -v 30 gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
                   -f state=pending -f context="$gate" -f target_url="$RUN_URL" \
                   -f description="judging the head with the base commit's gate" > /dev/null; then got=yes; fi
               fi
@@ -230,7 +234,7 @@ jobs:
           for pause in 0 5 10 20; do
             if [ "$got" = no ]; then
               sleep "$pause"
-              if pr=$(gh pr view "$PR" --repo "$REPO" \
+              if pr=$(timeout -v 30 gh pr view "$PR" --repo "$REPO" \
                 --json number,url,body,commits,closingIssuesReferences,headRefOid,author); then got=yes; fi
             fi
           done
@@ -244,7 +248,7 @@ jobs:
               sleep "$pause"
               # `$url` is a GraphQL variable, not the shell's, so the query stays in single quotes.
               # shellcheck disable=SC2016
-              if read=$(gh api graphql -f url="https://github.com/$REPO/pull/$PR" -f query='
+              if read=$(timeout -v 30 gh api graphql -f url="https://github.com/$REPO/pull/$PR" -f query='
                 query($url: URI!) { resource(url: $url) { ... on PullRequest {
                   closingIssuesReferences(first: 100) { pageInfo { hasNextPage } nodes { url title } } } } }'); then got=yes; fi
             fi
@@ -405,7 +409,7 @@ jobs:
           for pause in 0 5 10 20; do
             if [ "$got" = no ]; then
               sleep "$pause"
-              if git -C "$hist" fetch -q --no-tags --filter=blob:none \
+              if timeout -v 60 git -C "$hist" fetch -q --no-tags --filter=blob:none \
                 -- origin '+refs/heads/main:refs/remotes/origin/main'; then got=yes; fi
             fi
           done
@@ -433,7 +437,7 @@ jobs:
           for pause in 0 5 10 20; do
             if [ "$got" = no ]; then
               sleep "$pause"
-              if git -C "$dest" fetch -q --no-tags --depth 1 -- origin "$sha"; then got=yes; fi
+              if timeout -v 60 git -C "$dest" fetch -q --no-tags --depth 1 -- origin "$sha"; then got=yes; fi
             fi
           done
           if [ "$got" = no ]; then
@@ -557,7 +561,7 @@ jobs:
           for pause in 0 5 10 20; do
             if [ "$got" = no ]; then
               sleep "$pause"
-              if pr_json=$(gh pr view "$PR" --repo "$REPO" --json number,body,changedFiles); then got=yes; fi
+              if pr_json=$(timeout -v 30 gh pr view "$PR" --repo "$REPO" --json number,body,changedFiles); then got=yes; fi
             fi
           done
           if [ "$got" = no ]; then
@@ -568,7 +572,7 @@ jobs:
           for pause in 0 5 10 20; do
             if [ "$got" = no ]; then
               sleep "$pause"
-              if files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate \
+              if files=$(timeout -v 30 gh api "repos/$REPO/pulls/$PR/files" --paginate \
                 --jq '.[] | {filename, previous_filename, status}'); then got=yes; fi
             fi
           done
@@ -680,7 +684,7 @@ jobs:
             for pause in 0 5 10 20; do
               if [ "$got" = no ]; then
                 sleep "$pause"
-                if gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+                if timeout -v 30 gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
                   -f state="$state" -f context="$gate" -f target_url="$RUN_URL" \
                   -f description="$description" > /dev/null; then got=yes; fi
               fi
