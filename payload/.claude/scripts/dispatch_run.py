@@ -399,6 +399,12 @@ def _new_decisions(known, texts):
     return sorted(found, key=lambda line: line[2:12])
 
 
+def _holding(texts):
+    """The first issue of `texts`, {issue: its decisions}, whose own newest decision holds it, or None: a later answer on
+    another issue of the group lifts no hold."""
+    return next((number for number, decided in sorted(texts.items()) if decided and holds(decided[-1])), None)
+
+
 def _same_reason(before, reason, stop):
     """Whether a return for `reason`, stopped by its checks as `stop` says, is the one `before` records over again: the
     same words but for a commit, a run's number or a time, or a check's stop at the very head it stopped at then."""
@@ -426,9 +432,10 @@ def looped(root, run, gid, reason):
                        and each.get("kind") != "sync" and set(_entry_issues(each)) == set(_entry_issues(entry))), None)
     if before is None or not _same_reason(before, reason, entry.get("checks_stop")):
         return None
-    answers = _new_decisions(before.get("decided"), {int(n): d for n, d in _decided(directory, entry).items()})
+    texts = {int(n): d for n, d in _decided(directory, entry).items()}
+    answers = _new_decisions(before.get("decided"), texts)
     # One that holds the row keeps it the owner's, and marked.
-    if not answers or holds(answers[-1]):
+    if not answers or _holding(texts) is not None:
         return None
     earlier = before.get("loops") if isinstance(before.get("loops"), dict) else {}
     times = earlier["times"] if _count(earlier.get("times")) else 0
@@ -463,8 +470,8 @@ def loop_holds(root, candidates, resumed, body_source):
         loop = last.get("loops") if last and last.get("status") == "returned" else None
         if not isinstance(loop, dict) or not _count(loop.get("times")) or not isinstance(loop.get("why"), str):
             continue
-        new = _new_decisions(last.get("decided"), {n: _decisions(body_source(n)) for n in sorted(own)})
-        if not new or any(map(holds, new[-1:])):
+        texts = {n: _decisions(body_source(n)) for n in sorted(own)}
+        if not _new_decisions(last.get("decided"), texts) or _holding(texts) is not None:
             found[group.id] = loops_text(loop["times"], one_line(loop["why"], 200))
     return found
 
@@ -2648,10 +2655,9 @@ def read_red(root, group, sent, body_source):
     worktree, branch, stop = _slash(sent["worktree"]), sent["branch"], sent["checks_stop"]
     pr, head = stop["pr"], stop["head"]
     answers = _answers_since(sent, group, body_source)
-    for number in sorted(_own_issues(group)):
-        decided = _decisions(body_source(number))
-        if decided and holds(decided[-1]):
-            raise Refusal(f"the owner's last decision on #{number} holds it")
+    held = _holding({n: _decisions(body_source(n)) for n in _own_issues(group)})
+    if held is not None:
+        raise Refusal(f"the owner's last decision on #{held} holds it")
     if _open_pull(root, branch) != (pr, head):
         raise Refusal(f"PR #{pr} is not open at its reviewed head {head}")
     code, out, err = _read_github([git_bash(), ".claude/scripts/pr-checks.sh", str(pr), "--whose"], root, child=_child)
