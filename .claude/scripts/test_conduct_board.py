@@ -8,6 +8,7 @@ import io
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -1632,6 +1633,20 @@ class TheMachine(Workspace):
             with self.subTest(read=read):
                 self.assertEqual(over, cb.overload(read))
 
+    def test_a_value_is_marked_by_the_limits_the_run_moves_by(self):
+        roomy = {key: most - 0.01 for key, most in cb.ROOM.items()}
+        over = {"use": 100, "queue": heavy_work.QUEUE_LIMIT + 1, "start": heavy_work.START_LIMIT + 0.01}
+        # The processor's use alone lowers no number, so it is never red.
+        for read, marks in ((roomy, ["ok"] * 3), (cb.ROOM, ["wait"] * 3), (over, ["wait", "bad", "bad"]),
+                            ({"why": "no counter"}, [])):
+            with self.subTest(read=read):
+                self.assertEqual(marks, list(cb.machine_marks(read).values()))
+        self.start()
+        self.assertIsNone(cb.pool_facts(self.run_dir)["machine"])
+        state = cb.load(self.run_dir, "state.json")
+        cb.save(self.run_dir, "state.json", {**state, "machine": {"at": cb.stamp(), "why": "no counter"}})
+        self.assertEqual(("no counter", {}), tuple(cb.pool_facts(self.run_dir)["machine"][key] for key in ("why", "marks")))
+
     def test_no_night_starts_past_a_limit_and_the_listener_names_it_once_the_load_has_passed(self):
         self.start()
         self.planned(step("s1"))
@@ -2063,6 +2078,76 @@ class TheRange(Later):
         self.live["s1"] = 1
         self.passes(self.OVER, self.OVER)
         self.assertEqual([(4, 3), (3, 2)], self.moves())
+
+    def facts(self):
+        return cb.pool_facts(self.run_dir)
+
+    def test_the_viewers_facts_are_what_status_prints_for_a_range_and_a_fixed_number(self):
+        self.opened("2-4")
+        self.passes(*[self.ROOMY] * 5)
+        for pairs, spelled in (("2-4", "3 of 2-4"), ("3", "3")):
+            with self.subTest(pairs=pairs):
+                self.main("pairs", pairs, "--by", "telegram", "--run", self.run_name)
+                facts, said = self.facts(), self.main("status", "--run", self.run_name)[1].splitlines()
+                self.assertEqual(f"pairs {spelled}, free {facts['free']}", said[1])
+                self.assertEqual((3, cb.pairs_range(pairs)), (facts["limit"], tuple(facts["range"])))
+                self.assertEqual("idle: none" if not facts["idle"] else f"idle {sum(p['seats'] for p in facts['idle'])}",
+                                 said[2].partition(": ")[0] if facts["idle"] else said[2])
+                for part in facts["idle"]:
+                    for why in part["why"]:
+                        self.assertIn(why["text"], said[2])
+
+    def test_a_move_of_the_runs_and_one_of_the_owners_stand_in_the_order_they_came(self):
+        self.opened("2-4")
+        self.passes(*[self.ROOMY] * 5)
+        self.main("pairs", "2-3", "--by", "telegram", "--run", self.run_name)
+        self.passes(*[self.OVER] * 4)
+        self.assertEqual([("terminal", 4, "2-4"), ("room", 2, 3), ("telegram", "2-4", "2-3"), ("overload", 3, 2)],
+                         [(each["kind"], each["from"], each["to"]) for each in self.facts()["moves"]])
+        # A day on, the last is told still, and those before it are not.
+        self.skew += 25 * 60
+        self.assertEqual(["overload"], [each["kind"] for each in self.facts()["moves"]])
+        state = cb.load(self.run_dir, "state.json")
+        cb.save(self.run_dir, "state.json", {**state, "machine": {"at": cb.stamp(), "why": "no counter"}, "pairs": 3})
+        self.passes(*[{"why": "no counter"}] * 4)
+        self.assertEqual("unread", self.facts()["moves"][-1]["kind"])
+        self.assertTrue(self.facts()["kept"])
+
+    def test_more_at_work_than_a_lowered_number_are_counted_whole(self):
+        self.opened("1-4")
+        self.live = {"s1": 2, "s2": 2}
+        for sid, repo in self.NIGHTS.items():
+            self.dispatched(sid, repo, 2, running=2)
+        self.main("pairs", "3", "--by", "terminal", "--run", self.run_name)
+        facts = self.facts()
+        self.assertEqual((4, 3, -1, []), tuple(facts[key] for key in ("working", "limit", "free", "idle")))
+
+    def test_the_days_counts_are_kept_once_for_equal_ones_and_for_a_day(self):
+        self.opened("2-4", ready=0)
+        # A fixed number is counted too, and equal counts ten minutes apart are one record each.
+        self.passes(*[self.FULL] * 10)
+        # The first is of the wake before the number was lowered.
+        _, *day = cb.load(self.run_dir, "day.json", list)
+        self.assertIn(len(day), (2, 3))
+        self.assertEqual({(2, 2)}, {(each["limit"], each["working"]) for each in day})
+        self.live["s1"] = 0
+        self.passes(self.FULL, fill=False)
+        self.passes(self.FULL, fill=False)
+        self.assertEqual(1, cb.load(self.run_dir, "day.json", list)[-1]["working"])
+        facts = self.facts()
+        self.assertEqual((facts["at"], 1), (facts["day"][-1]["at"], facts["day"][-1]["working"]))
+        self.skew += 25 * 60
+        self.assertEqual(1, len(self.facts()["day"]))
+        self.passes(self.FULL)
+        self.assertEqual(1, len(cb.load(self.run_dir, "day.json", list)))
+
+    def test_the_facts_write_nothing(self):
+        self.opened()
+        self.passes(self.ROOMY)
+        files = lambda: {path: path.read_bytes() for path in self.parent.rglob("*") if path.is_file()}  # noqa: E731
+        before = files()
+        self.facts()
+        self.assertEqual(before, files())
 
     def test_the_fall_ends_at_the_lower_end(self):
         self.opened("2-4")
@@ -2503,6 +2588,13 @@ class TheIdle(Workspace):
         self.main("stop", "--run", self.run_name)
         self.dispatched("s1", BACKEND, 2, running=2)
         self.assertEqual("idle: none", self.idle_line())
+
+    def test_each_reason_is_of_a_kind_the_viewer_is_told_of(self):
+        source = (SCRIPTS / "conduct_board.py").read_text(encoding="utf-8")
+        body = source[source.index("def idle_seats("):source.index("def held_heaviest(")]
+        named = {*re.findall(r'_why\("(\w+)"', body), *re.findall(r'\("(\w+)", (?:f?"(?:for|which|until))', body),
+                 *re.findall(r'part\(\w+, night, [^"\n]*"(\w+)"', body)}
+        self.assertEqual(set(cb.IDLE_KINDS), named)
 
     def test_wake_says_rows_a_close_freed_where_the_only_night_waits_on_another_step(self):
         self.start(pairs=4)
