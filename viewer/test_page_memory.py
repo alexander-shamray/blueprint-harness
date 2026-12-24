@@ -49,7 +49,7 @@ def given():
     pool = {"working": 1, "limit": 2, "range": [1, 4], "free": 1, "kept": False, "mode": "speed", "moves": [
                 {"at": "2026-01-01T10:00:00+00:00", "from": 3, "to": 2, "by": "the run", "kind": "overload"}],
             "idle": [], "machine": None, "day": [], "gap": 25, "at": "2026-01-01T12:00:00+00:00"}
-    counts = {"done": 1, "running": 1, "left": 2, "parts": {"tasks": ["shop#2"], "ready": ["shed#1"]}}
+    counts = {"ready": 1, "running": 1, "standing": 2, "done": 1, "able": ["shed#1"], "parts": {"tasks": ["shop#2"], "paused": ["shop#3"]}}
     tasks = {"shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
     # What the search over every journal finds of the log above: a command and a line, by their numbers in it.
     hits = [{"at": 1767225600000, "kind": kind, "nth": nth, "session": "s1", "agent": "", "about": "", "text": text}
@@ -198,7 +198,8 @@ const KEPT = {
   "#view": { set: toGraph, read: () => [showing(), $("#view").textContent] },
   "#runs .task, #past .task": { set: () => run("A2"), read: () => [chosen(), part("run")] },
   "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
-  "#runs .chip": { set: () => $("#runs .chip + .chip").click(),
+  "#runs button.num": { set: () => $("#runs button.num").click(), read: () => $$("#runs button.num").map(b => [b.getAttribute("aria-expanded"), b.textContent]) },
+  "#runs .chip": { set: () => { $$("#runs button.num")[1].click(); $("#runs .chip + .chip").click(); },
     read: () => [$$("#runs .chip").map(b => b.getAttribute("aria-expanded")), $$("#runs .parts").map(ul => ul.hidden ? "" : ul.textContent)] },
   "#resources > summary": { set: () => $("#resources > summary").click(), read: () => [$("#resources").open, $("#strip").offsetWidth > 0] },
   "#resources .chip": { set: () => $("#resources .chip").click(),
@@ -253,15 +254,15 @@ for (const [selector, control] of Object.entries(KEPT)) cases[`kept: ${selector}
   const [before, want] = await keeps(control);
   if (!BACK.includes(selector) && JSON.stringify(before) === JSON.stringify(want)) throw new Error("the case sets nothing");
 };
-// The rows hold nine states, all or none, the syncs, the new alone, and three repositories.
-for (let n = 0; n < 14; n++) cases[`kept: filter ${n}`] = () => keeps({ read: boxes,
-  set: async () => { await toGraph(); same($$(FILTERS).length, 14, "the boxes"); $$(FILTERS)[n].click(); } });
+// The rows hold twelve states, all or none, the syncs, the new alone, and three repositories.
+for (let n = 0; n < 17; n++) cases[`kept: filter ${n}`] = () => keeps({ read: boxes,
+  set: async () => { await toGraph(); same($$(FILTERS).length, 17, "the boxes"); $$(FILTERS)[n].click(); } });
 cases["kept: the scroll of the list"] = () => keeps({ set: () => scroll($("#list"), 300), read: () => top("#list") });
 
 cases["every control is kept or named as not kept"] = async () => {
   await open(); await run(); const seen = new Set(), look = () => { same(unnamed().map(e => e.outerHTML), [], "controls named nowhere");
     for (const names of [...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)]) if ($(names)) seen.add(names); };
-  look(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); look(); await toGraph(); look(); pick("shop#1"); look(); button("#card", "Только").click(); await pause(60); look(); $("#bare button").click(); look();
+  $$("#runs button.num")[1].click(); look(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); look(); await toGraph(); look(); pick("shop#1"); look(); button("#card", "Только").click(); await pause(60); look(); $("#bare button").click(); look();
   same([...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].filter(names => !seen.has(names)), [], "names of no control");
   $("#sift").append(doc.createElement("button")); same(unnamed().length, 1, "a control added");
 };
@@ -305,7 +306,7 @@ cases["a link wins over the record, and what it leaves out is as it was"] = asyn
 };
 cases["a kept task its filters have come to hide is let go of, and they stay"] = async () => {
   await open("/", { page: "graph", task: "shop#3", off: ["tracking", "paused"] });
-  same([part("task"), boxes()[7], $("#lost").textContent.includes("shop#3")], ["", false, true], "the task");
+  same([part("task"), boxes()[10], $("#lost").textContent.includes("shop#3")], ["", false, true], "the task");
 };
 cases["a link to a run brings its line out"] = async () => {
   await open(`/#log&run=shed/${ARCHIVED}/B1`); same([chosen(), $("#archive").open, $("#all").checked], [`shed/${ARCHIVED}/B1`, true, false], "an archived run");
@@ -315,7 +316,7 @@ cases["a link to a run brings its line out"] = async () => {
 cases["what is gone is let go of alone, and said"] = async () => {
   await open("/", { page: "graph", task: "shop#77", off: ["tracking", "waits"], run: `shop/${RUN}/Z9` });
   await until(() => part("run") === "" && ["shop#77", "Z9"].every(name => $("#lost").textContent.includes(name)), "the word");
-  same([part("task"), $("#all").checked, boxes().slice(4, 7), showing()], ["", false, [false, false, false], true], "the rest");
+  same([part("task"), $("#all").checked, boxes().slice(4, 10), showing()], ["", false, Array(6).fill(false), true], "the rest");
   pick("shop#1"); if ($("#lost").textContent.includes("shop#77")) throw new Error("it is said still");
   await open("/", { run: `shop/${RUN}/A1`, agent: "agent-two", session: "s1" }); await until(() => $("#lost").textContent.includes("агента"), "the agent's word");
   same([$("#agent").value, chosen(), entries().length], ["", `shop/${RUN}/A1`, 150], "the task's own log");
@@ -326,26 +327,28 @@ cases["what is gone is let go of alone, and said"] = async () => {
 };
 // Two repositories whose names and numbers are of unlike widths, the second with a list that cannot be read.
 const headed = () => { const ids = (n, repo) => Array.from({ length: n }, (_, i) => `${repo}#${i + 1}`), [night] = given.runs.nights;
-  const counts = { done: 503, running: 4, left: 212, parts: { date: ids(1, "shop"), tasks: ids(200, "shop"), owner: ids(1, "shop"), ready: ids(10, "shop") }, paused: 35 };
-  return { runs: { ...given.runs, nights: [{ ...night, groups: night.groups.slice(0, 1), counts }, { ...night, repo: "a-much-longer-warehouse-backend", groups: [], counts: { done: 7, running: 0, left: null } }] } }; };
+  const counts = { ready: 10, running: 4, standing: 202, done: 503, done_today: 24, able: ids(10, "shop"), parts: { tasks: ids(200, "shop"), date: ids(1, "shop"), owner: ids(1, "shop") }, tracking: 35 };
+  return { runs: { ...given.runs, nights: [{ ...night, groups: night.groups.slice(0, 1), counts }, { ...night, repo: "a-much-longer-warehouse-backend", groups: [], counts: { ready: null, running: 0, standing: null, done: 7, able: [], parts: {} } }] } }; };
 const box = e => e.getBoundingClientRect();
 cases["the repositories' numbers stand under one another, and in cards where the window is narrow"] = async () => {
   const sides = () => $$("#runs .repo").map(repo => $$(".num", repo).map(n => [Math.round(box(n).left), Math.round(box(n).right)]));
   for (const [width, row] of [[1500, true], [761, true], [701, true], [700, false]]) {
-    frame.style.width = `${width}px`; await open("/", null, headed()); const [one, two] = sides(); same(one, two, `the columns at ${width}`); same(one.length, 3, "the numbers");
+    frame.style.width = `${width}px`; await open("/", null, headed()); const [one, two] = sides(); same(one, two, `the columns at ${width}`); same(one.length, 4, "the numbers");
     const [name, number] = [$(".repo h2"), $(".repo .num")].map(box); same(number.top < name.bottom, row, `a row at ${width}`);
     same($("#list").scrollWidth <= $("#list").clientWidth, true, `the list's width at ${width}`); }
   frame.style.width = "";
 };
 cases["a chip says its state, opens its list under them all, and is found again after a refresh"] = async () => {
   frame.style.height = "300px"; await open("/", null, headed()); const repo = () => $("#runs .repo"), chips = () => $$(".chip", repo()), lists = () => $$(".parts:not([hidden])", repo());
-  same(chips().map(b => b.textContent), ["? Ждут вас 1", "▸ Готовы 10", "⛓ Ждут задач 200", "◷ Ждут даты 1"], "the chips");
+  const numbers = () => $$(".num", repo()); same([chips().length, numbers().map(n => n.textContent)], [0, ["10 ▸ готовы", "4 ● в работе", "202 ⊘ стоят", "503 ☑ выполнено сегодня 24"]], "the numbers");
+  const tall = numbers().map(n => parseFloat(win.getComputedStyle(n.querySelector("b")).fontSize)); same(tall.slice(1).every(each => each < tall[0]), true, "the first is the largest");
+  numbers()[2].click(); same(chips().map(b => b.textContent), ["⛓ Ждут задач 200", "◷ Ждут даты 1", "? Ждут вас 1"], "the chips");
   same([chips().every(b => b.tagName === "BUTTON" && b.tabIndex === 0), $(".shares").ariaHidden], [true, "true"], "what the keyboard and a reader reach");
   if (!$$(".shares span", repo()).every(e => box(e).width >= 3)) throw new Error("a piece is narrower than 3 px");
   chips()[0].focus(); chips()[0].click(); const old = repo(); await scroll($("#list"), 40);
   const { nights: [night, ...rest], ...runs } = headed().runs; await post("/given", { runs: { ...runs, nights: [{ ...night, counts: { ...night.counts, done: 504 } }, ...rest] } });
-  await until(() => repo() !== old && $(".repo .num").textContent.startsWith("504"), "the refresh");
-  same([chips().map(b => b.getAttribute("aria-expanded")), lists().length, doc.activeElement.textContent, top("#list")], [["true", "false", "false", "false"], 1, "? Ждут вас 1", 40], "the chip");
+  await until(() => repo() !== old && numbers()[3].textContent.startsWith("504"), "the refresh");
+  same([chips().map(b => b.getAttribute("aria-expanded")), lists().length, doc.activeElement.textContent, top("#list")], [["true", "false", "false"], 1, "⛓ Ждут задач 200", 40], "the chip");
   if (box(lists()[0]).top < Math.max(...chips().map(b => box(b).bottom))) throw new Error("the list is among the chips");
   const looks = e => { const { backgroundColor, color } = win.getComputedStyle(e); return [backgroundColor, color]; };
   const [pressed, other] = chips().map(looks); if (pressed[0] === other[0] || pressed[0] === pressed[1]) throw new Error("a pressed chip is not filled");
@@ -374,14 +377,14 @@ cases["a moved view is as it was however late the panel over it is filled"] = as
 };
 cases["a filter value of another day starts on, and what is hidden is counted"] = async () => {
   await open("/", { page: "graph", off: ["tracking", "a state of old"], gone: ["a repository of old"], kind: "a kind of old" });
-  same([$$("#states input").slice(0, 9).map(box => box.checked), $("#islands button").textContent, $("#hid").textContent, $("#kind").value],
-    [[...Array(8).fill(true), false], "ни одного", "Скрыто: задач 1 из 6", ""], "the filters");
+  same([$$("#states input").slice(0, 12).map(box => box.checked), $("#islands button").textContent, $("#hid").textContent, $("#kind").value],
+    [[...Array(11).fill(true), false], "ни одного", "Скрыто: задач 1 из 6", ""], "the filters");
   same(JSON.parse((win.write(), localStorage.viewer)).off, ["tracking"], "the record"); $$("#islands input")[0].click();
   same($("#hid").textContent, "Скрыто: задач 4 из 6, репозиториев 1 из 3", "a repository hidden"); $("#states button").click(); $("#islands button").click();
   same($("#hid").textContent, "", "nothing hidden");
 };
 cases["the filters' reset leaves the camera, and the camera's the filters"] = async () => {
-  await open(); await moved(); const { yaw, pitch } = win.snap(); $$(FILTERS)[9].click(); $("#reset").click(); await pause(60); same([win.snap().yaw, win.snap().pitch], [yaw, pitch], "the turn");
+  await open(); await moved(); const { yaw, pitch } = win.snap(); $$(FILTERS)[12].click(); $("#reset").click(); await pause(60); same([win.snap().yaw, win.snap().pitch], [yaw, pitch], "the turn");
   $$(FILTERS)[3].click(); const was = boxes(); $("#home").click(); await pause(60); same([boxes(), win.snap()], [was, null], "the filters");
 };
 cases["a record of another version, or none that reads, opens the page as new"] = async () => {
@@ -403,7 +406,7 @@ cases["it is written once a change has settled"] = async () => {
 cases["another tab moves nothing here"] = async () => {
   await open(); await moved(); const was = win.snap(), first = [win, doc], other = document.createElement("iframe"); document.body.append(other); other.src = "/#graph";
   await until(() => other.contentDocument.querySelector("#islands label"), "the other"); [win, doc] = [other.contentWindow, other.contentDocument]; await ready();
-  key($("#space"), "ArrowUp"); $("#states button").click(); win.write(); [win, doc] = first; await pause(3 * POLL); same([win.snap(), boxes()[8]], [was, false], "this one"); other.remove();
+  key($("#space"), "ArrowUp"); $("#states button").click(); win.write(); [win, doc] = first; await pause(3 * POLL); same([win.snap(), boxes()[11]], [was, false], "this one"); other.remove();
 };
 cases["a tab nobody is in leaves the record to the one in use"] = async () => {
   await open(); await toGraph(); pick("shop#1"); await pause(400); doc.hasFocus = () => false; localStorage.setItem("viewer", "another's");
@@ -510,8 +513,9 @@ RUNNER = r"""
 
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
-PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits|#seeker)/.test(name)', 27), "looks": ('name => /^kept: #(look|hits|seeker)/.test(name)', 7),
-         "search": ('name => name.startsWith("search: ")', 6), "filters": ('name => name.startsWith("kept: filter")', 14), "rules": ('name => !/^(kept|search): /.test(name)', 23)}
+PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits|#seeker)/.test(name)', 28), "looks": ('name => /^kept: #(look|hits|seeker)/.test(name)', 7),
+         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search): /.test(name)', 23),
+         "filters": ('name => /^kept: filter .$/.test(name)', 10), "more filters": ('name => /^kept: filter ..$/.test(name)', 7)}
 
 
 def browse(only):
@@ -573,6 +577,7 @@ class MemoryTests(unittest.TestCase):
 
     def test_each_filter_is_as_it_was_after_a_reload_and_after_the_other_page(self):
         self.hold("filters")
+        self.hold("more filters")
 
     def test_the_two_searches_at_work(self):
         self.hold("search")
