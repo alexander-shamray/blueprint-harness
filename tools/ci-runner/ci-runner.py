@@ -1,8 +1,7 @@
 """Turn a private target's CI onto the runner on this machine, or back: `on|off|status|cache|overflow on|off <repo>...`.
 
-`on` sets `CI_RUNS_ON` once GitHub lists the runner online; `off` deletes it, then stops the runner once no job wants
-it. `cache`, and each `on`, fetches the pinned actions' archives. `overflow` sets or deletes `CI_OVERFLOW_ON`, on only
-over included minutes known to be left. The token: `CI_RUNNER_TOKEN` alone, printed nowhere.
+`on` sets `CI_RUNS_ON` once the runner is online; `off` deletes it, then stops the runner once no job wants it. `cache`
+fetches the pinned actions' archives, as `on` does. `overflow` turns `CI_OVERFLOW_ON`. Token: `CI_RUNNER_TOKEN` alone.
 """
 
 import argparse

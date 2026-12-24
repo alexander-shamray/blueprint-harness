@@ -2,9 +2,9 @@
 
 A self-hosted GitHub Actions runner on the owner's machine for the private
 targets whose entry in the owner's list says `runner` (`README.md`, *The
-private targets*), whose Actions minutes are billed. The runners stay on, before and
-after the included minutes reset, and those minutes take only what overflows
-(*The included minutes*).
+private targets*), whose Actions minutes are billed. The runners stay on,
+before and after the included minutes reset, and those minutes take only what
+overflows (*The included minutes*).
 
 - `compose.yml` writes one service and one volume, for a stand-in named
   `private-target`, since this repository names no private target. The switch
