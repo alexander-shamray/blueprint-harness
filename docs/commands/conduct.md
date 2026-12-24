@@ -771,6 +771,29 @@ Of a silent executor it reads the night's `state.json` and the group's result:
 one that has ended, and whose end its night has still to read, is that night's.
 Idle executors wait for what `status` names.
 
+**A red `main` wakes the session at once, night or no night** (#1405). On
+2026-12-24 a private target's `main` went red at 13:43 UTC and its issue was
+filed at 13:44 beside a running night, so it was kept as already told, that
+night's to take. Seven ready issues stood behind it, since only its repair
+starts, until the owner asked at 14:33. So an issue titled `main is red`, bare
+or with its workflow, that the owner or the repository's own workflow filed is
+news as it is filed or reopened. While it is open, each `wake` prints `red
+<repo>#<n>: <n> ready issues wait on it, since <time>`, and the listener ends
+with that line 20 minutes after it went red and every hour after that.
+`red.json` keeps since when, by GitHub's last change of the issue as it was
+first seen, and how often it was told; what fell due while no listener ran is
+told once.
+
+One whose red run failed in a check, and whose workflow's newest run of the same
+event on `main` is green, is a person's: a push can skip the job that was red,
+or be its fix, so the repair script leaves the cause and the close to them
+(`docs/harness/working-rules.md`, *CI*). Nothing on the issue says so, so the
+survey reads the runs, and the listener on each pass, and shows the issue as the
+owner's: that is news beside a running night too, and `wake` prints it as
+`unasked`. The run read is the one the issue's text names, a check is any step
+but GitHub's own and those the target's `runner_steps` name, and one an executor
+is at work on is left to it. A red the runner alone caused is asked of nobody.
+
 **A hand-back wakes the session from the night's own files** (#1319). On
 2026-12-23 a night handed back a reviewed pull request at 19:31, and another
 marked an issue `OWNER` at 18:28, and both waited until the owner asked at
@@ -892,12 +915,12 @@ owner.
 
 What the listener finds in a repository whose night runs is that night's: its
 first step places what is new, and what it changes there is its own work, so
-none of it wakes the session but a new issue waiting on the owner, which no
-night takes and is asked in Telegram then rather than after the night, and a
-row the night moved to the owner: a give-back the session may answer while
-the night runs, which waited for the owner's word on 2026-12-11 (#1128). Those
-the listener finds first in the night's files, without GitHub (*Waking*). An
-issue opened and closed between two reads wakes nobody either.
+none of it wakes the session but a red `main` (*Waking*), a new issue waiting on
+the owner, which no night takes and is asked in Telegram then rather than after
+the night, and a row the night moved to the owner: a give-back the session may
+answer while the night runs, which waited for the owner's word on 2026-12-11
+(#1128). The last the listener finds first in the night's files, without GitHub
+(*Waking*). An issue opened and closed between two reads wakes nobody either.
 
 A `ready` issue in a repository with no night ahead is a night planned for
 it, under *No idle relaunch*: GitHub changed it after the last night there
@@ -1476,6 +1499,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
 | `outside.json` | The issues outside the scope the owner was told of |
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
+| `red.json` | Since when each open red `main` is so and how often the session was told (*Waking*) |
 | `readings.json`, `stands.json` | The machine's readings since the last move of the pairs (*Budget*); what stands, since when and whether it was told (*Waking*) |
 | `day.json` | The number of executors and those at work over the last day, a record at each change and every ten minutes, for the run viewer's chart |
 | `syncs.json`, `sync.json` | The syncs nights handed back to wait on a fix, and the last `sync.yml` dispatch: the commit, when and why (*Waking*) |

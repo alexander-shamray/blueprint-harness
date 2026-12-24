@@ -64,6 +64,13 @@ NAMED = re.compile(rf"\b(?:{STEP_ID.pattern}|{QUESTION_ID.pattern})\b|{ISSUE.pat
 BLOCKER = re.compile(r"(?<![\w/.-])#([0-9]+)")
 IN_PROGRESS = "in progress"
 GROUPED = "grouped with "
+# The title of the issue a red `main` files, bare or with its workflow, as `main-red-open.sh` matches it. A survey shows
+# a stranger's title as NOT_OWNERS, so none of theirs reads so.
+RED = re.compile(r"main is red(: .+)?")
+# Minutes after which a red `main` still open is told of again, and between the tellings after that one.
+RED_AGAIN, RED_EVERY = 20, 60
+# The steps GitHub adds itself before a job's own, as gh-checks-rerun.sh names them.
+RUNNER_STEPS = ("Set up job", "Initialize containers")
 # How many nights of a repository may end in a row with nothing merged before a further one needs the owner's word.
 BARREN = 3
 # How many minutes a night may run nothing, with nothing to start, before the run ends it: longer than any of the 76
@@ -1073,7 +1080,11 @@ def read_repo(repo, today):
         kind, why = judged[number]
         if kind == "ready" and number in rows:
             kind, why = _group_class(rows[number], tasks.remaining, judged)
-        issues.append({"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)})
+        found = {"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)}
+        if red_unsettled(found) and (green := green_since(repo, number)):
+            found.update({"class": "owner", "why": one_line(f"main is green again by {green}, and a check had failed: a "
+                                                            "person states the cause and closes it")})
+        issues.append(found)
     return {"held": None, "read": at, "updated": {str(n): when for n, when in open_set.updated.items()},
             "issues": issues, "lifted": sorted(lifted), "listed": at_listed, "hints": hints}
 
@@ -1215,6 +1226,7 @@ def survey(directory=None, names=None, told=True):
             fresh = {name: found for name, found in read.items()
                      if not later(before.get(name, {}).get("read"), found["read"])}
             _record_news(directory, before, fresh, told)
+            _keep_red(directory, before, fresh, told)
             # One taken out of the scope while it was read is no part of the survey.
             save(directory, "survey.json", {name: found for name, found in {**before, **fresh}.items()
                                             if name in inside})
@@ -1297,7 +1309,8 @@ def _record_news(directory, before, read, told):
     """Append to news.json what changed in each repository of `read` since its read in `before`. A change the
     listener found is held for the session, but one in a repository whose night is running, which that night takes,
     and an issue opened and closed already: a new issue there that waits on the owner is not one a night takes, nor
-    is a row the night moved to the owner, but one `owe` told of already."""
+    is a row the night moved to the owner, but one `owe` told of already; and a red `main`, filed or reopened, holds
+    all that night could launch."""
     records, at = load(directory, "news.json", list), stamp()
     owed = _owed(directory)
     owned = owed["rows"].union(*owed["handed"].values())
@@ -1311,6 +1324,7 @@ def _record_news(directory, before, read, told):
             during = running.get(name)
             # A row the night moved to the owner is a give-back the session may answer while the night still runs.
             asks = issue["class"] in ASKED if kind == "new" else (kind, issue["class"]) == ("changed", "owner")
+            asks = asks or bool(RED.fullmatch(issue["title"])) and (kind == "new" or was == "closed")
             seen = issue["class"] == "owner" and f"{name}#{issue['number']}" in owned
             quiet = told or seen or (kind, issue["class"]) == ("new", "closed") or (during and not asks)
             records.append({"issue": f"{name}#{issue['number']}", "kind": kind, "class": issue["class"], "was": was,
@@ -1320,6 +1334,102 @@ def _record_news(directory, before, read, told):
     told_now = {f"{name}#{issue['number']}" for name, found in read.items() for issue in found["issues"]
                 if issue["class"] == "owner"}
     _keep_owed(directory, {**owed, "rows": owed["rows"] | told_now})
+
+
+# A red main
+
+def red_unsettled(issue):
+    """Whether a survey's issue says that `main` is red, is not yet the owner's and has no executor at work on it."""
+    return bool(RED.fullmatch(issue["title"])) and issue["class"] in ("ready", "blocked", "dated") \
+        and issue["why"] != IN_PROGRESS
+
+
+def _check_failed(jobs, named):
+    """Whether a job of the run failed at a step that is not the runner's, as `.claude/scripts/gh-checks-rerun.sh` tells
+    them: by GitHub's own steps and those the target's `runner_steps` name, one ending in `*` by its beginning."""
+    def runners(step):
+        return any(step.startswith(name[:-1]) if name.endswith("*") else step == name for name in named)
+    return any(step["conclusion"] in ("failure", "timed_out") and not runners(step["name"])
+               for job in jobs for step in job.get("steps") or ())
+
+
+def green_since(repo, number):
+    """The address of the green run that followed the red one the issue names, of the same workflow and event, where a
+    check had failed in the red one; else None, also where GitHub does not say. The repair script closes what the
+    runner alone caused, and leaves this to a person whom nothing on the issue tells."""
+    with contextlib.suppress(actions_minutes.Unread, OSError, ValueError, LookupError, TypeError, AttributeError):
+        api = f"repos/{repo.slug}"
+        run = re.search(rf"github\.com/{re.escape(repo.slug)}/actions/runs/([0-9]+)", _github(f"{api}/issues/{number}")["body"])
+        red = _github(f"{api}/actions/runs/{run[1]}")
+        newest = _github(f"{api}/actions/workflows/{red['workflow_id']}/runs?branch=main&event={red['event']}"
+                         "&status=completed&per_page=1")["workflow_runs"][0]
+        if newest["conclusion"] != "success" or newest["run_number"] <= red["run_number"]:
+            return None
+        named = json.loads(_read(repo.path / ".harness" / "config.json")).get("runner_steps") or []
+        # Of every attempt: a rerun that passed is not what the issue was filed for.
+        jobs = _github(f"{api}/actions/runs/{run[1]}/jobs?filter=all&per_page=100")["jobs"]
+        return newest["html_url"] if _check_failed(jobs, (*RUNNER_STEPS, *(n for n in named if n not in ("", "*")))) else None
+    return None
+
+
+def _red_times(since):
+    """How many times one red since then is to have been told of by now."""
+    minutes = (now() - moment(since)).total_seconds() / 60
+    return 1 if minutes < RED_AGAIN else 2 + int((minutes - RED_AGAIN) // RED_EVERY)
+
+
+def _keep_red(directory, before, read, told):
+    """Keep in red.json since when each open red `main` of `read` is so and how often the session was told of it: once by
+    these lines where they are `told`, or by the news `_record_news` made of it; one neither named is told next."""
+    kept = load(directory, "red.json")
+    for name, found in read.items():
+        old = before.get(name) or {"held": True}
+        known = set() if old.get("held") else {issue["number"] for issue in old["issues"]}
+        shown = {} if found["held"] else {f"{name}#{issue['number']}": issue["number"] for issue in found["issues"]
+                                          if RED.fullmatch(issue["title"])}
+        kept = {key: record for key, record in kept.items() if key.rsplit("#", 1)[0] != name or key in shown}
+        for key, number in shown.items():
+            if key not in kept:
+                # GitHub's last change of it, as it is first seen, is its filing or its reopening.
+                at = found["updated"].get(str(number))
+                since = at if moment(at) else found["read"]
+                newly = not old.get("held") and number not in known
+                kept[key] = {"since": since, "told": _red_times(since) if told or newly else 0}
+    save(directory, "red.json", kept)
+
+
+def _reds(directory, kept):
+    """{issue: its line} of each red `main` `kept` holds, in a repository the last survey still shows."""
+    read, lines = load(directory, "survey.json"), {}
+    for key in sorted(kept, key=lambda key: (_rank(key.rsplit("#", 1)[0]), key)):
+        name = key.rsplit("#", 1)[0]
+        if name in read:
+            ready = sum(issue["class"] == "ready" and not RED.fullmatch(issue["title"]) for issue in read[name]["issues"])
+            since = moment(kept[key]["since"]).isoformat(timespec="minutes")
+            lines[key] = f"red {key}: {ready} ready issues wait on it, since {since}"
+    return lines
+
+
+def red_lines(directory):
+    """`red <repo>#<n>: <n> ready issues wait on it, since <time>` for each red `main` in the scope."""
+    return [*_reds(directory, load(directory, "red.json")).values()]
+
+
+def red_due(directory):
+    """The lines of each red `main` still open that is to be told again, `RED_AGAIN` minutes after it went red and every
+    `RED_EVERY` after that, or None. What was missed meanwhile is one telling."""
+    with state_lock(directory):
+        if stopped(directory):
+            return None
+        kept = load(directory, "red.json")
+        due = {key: line for key, line in _reds(directory, kept).items()
+               if _red_times(kept[key]["since"]) > kept[key]["told"]}
+        for key in due:
+            kept[key]["told"] = _red_times(kept[key]["since"])
+        if due:
+            save(directory, "red.json", kept)
+            _journal(directory, due.values())
+    return one_line("; ".join(due.values())) if due else None
 
 
 def _marked(repo):
@@ -2955,12 +3065,13 @@ def wake(directory):
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
     ask = [] if stopped(directory) else owner_lines(directory, steps, entries)
     ready = [] if stopped(directory) else ready_lines(directory, steps, questions)
+    red = [] if stopped(directory) else red_lines(directory)
     if ask:
         with state_lock(directory):
             # What it says here of a row is no news to the session again.
             owed, said = _owed(directory), {line.split(" ")[1].rstrip(":") for line in ask}
             _keep_owed(directory, {**owed, "rows": owed["rows"] | said})
-    lines = [*merges, *idle, *lines, *ask, *ready, *tail]
+    lines = [*merges, *red, *idle, *lines, *ask, *ready, *tail]
     _journal(directory, lines)
     return [advice_line(spent), *lines] if spent else lines
 
