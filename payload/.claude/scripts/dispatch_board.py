@@ -2204,9 +2204,9 @@ def _placement(directory, issue):
 def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import (GITHUB_WAIT, RESUME_RECORD, YIELDED, _close, _field, _note_held, _note_placed, _record_move,
-                              _texts, answered, berserk, left_open, load_state, part_lines, parts_spent,
-                              record_handback, record_stop, rest_held, reused, run_dir, split_issue, split_placed,
-                              still_blocked)
+                              _split_records, _texts, answered, berserk, cut_short, left_open, load_state, part_lines,
+                              parts_spent, record_handback, record_stop, rest_held, reused, run_dir, split_issue,
+                              split_placed, still_blocked)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -2265,6 +2265,11 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
             group = next((g for g in groups(tasks) if g.id == args.group), None)
             if group is None:
                 raise Refusal(f"{args.group} is not a group in Remaining")
+            # An earlier `wake` may have named the group before its split was tried and filed some of the parts.
+            cut = cut_short(_split_records(args.root), group)
+            if cut:
+                raise Refusal(f"split cut short: {', '.join(f'#{n}' for n in cut)}; {args.group} stays in Remaining "
+                              "until its split is run again")
             slug = args.group.lower()
             result = move_to_in_progress(text, group, args.branch or f"chore/dispatch-{slug}",
                                          args.worktree or f".claude/worktrees/dispatch-{slug}", today)
