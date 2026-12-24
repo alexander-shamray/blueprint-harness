@@ -231,29 +231,40 @@ it; a step with no such time, or a wait with no repository, stays; finished
 runs are in an archive section, closed until it is opened. The page's first
 line counts the executors whose process runs and the groups finished over the
 open nights, and what waits for the owner in them, with the unanswered
-questions of an open conductor run. An open night's heading counts issues:
-those it finished, those that run, with the running syncs named beside them,
-since a sync has no issue, and those left in the repository, as the graph below
-judges them. What is left is told by its parts: ready, waiting for another task
-or for anything else but a date, waiting for a date, waiting for the owner,
-answered, and stopped. Each part is a button that opens its tasks under the
-heading, each with what it waits for and a link to its issue. The paused tasks,
-the tracked ones and the open syncs are not in what is left: each of the three
-has a number of its own. Where the task list cannot be read, the heading names
-it in place of what is left; where the last reading from GitHub failed, it says
-so beside the numbers. A finished night says only how many it finished: the
-issues of its merged groups, less those its `result.json`, where it left one,
-names as still open.
-The conductor's heading counts its steps, the running nights apart from the
-waits and the questions, and, above them, the issues of the whole run: those
-finished or run by every night begun while it was open, the owner's included,
-but not one a run of `/deps` opens, and by an older one a step of it went on
-with and has not been launched again since, an issue of two nights once, and
-what is left, by the same parts, in every repository it holds or such a night
-ran in, one with no open night included. A list that cannot be read is named
-beside the sum of the others. While the run is open that line also says how many
-issues of those repositories were opened and how many closed since the local
-midnight, once one of them has been read today, and names those that have not.
+questions of an open conductor run.
+
+An open night's heading leads with three numbers of issues: those it finished,
+those that run and those left in the repository, as the graph below judges them.
+A bar shows what is left by its parts, and under it each part is a button with
+its sign and number: waiting for the owner, stopped, ready, answered, waiting
+for another task or for anything else but a date, and waiting for a date. That
+order is by what asks for a hand, and the first two alone are coloured whole.
+The signs and colours are those of the graph below. A button opens its tasks
+under the whole row, each with what it waits for and a link to its issue. The
+paused tasks, the tracked ones and the syncs, which have no issue, are not in
+what is left, and stand in one small line after the parts. Where the task list
+cannot be read, what is left has no number and a line names the list; where the
+last reading from GitHub failed, a line says so. The repositories' headings are
+rows of one grid, their numbers under one another, and cards in a window of 700
+pixels or less, or where the list is dragged narrow. A finished night or
+conductor run has one line: how many issues it finished, and how it ended, by
+the states of what it did not finish. A night's number is the issues of its
+merged groups, less those its `result.json`, where it left one, names as still
+open.
+The conductor's heading counts the issues of the whole run in the same way:
+those finished or run by every night begun while it was open, the owner's
+included, but not one a run of `/deps` opens, and by an older one a step of it
+went on with and has not been launched again since, an issue of two nights once,
+and what is left, by the same parts, in every repository it holds or such a
+night ran in, one with no open night included. A list that cannot be read is
+named beside the sum of the others. While the run is open its heading also says,
+at the right, how many issues of those repositories were opened and how many
+closed since the local midnight, once one of them has been read today, and its
+tooltip names those that have not. The run's own steps are counted over their
+list, the running nights apart from the waits and the questions.
+
+![The journal of two made-up repositories](docs/images/journal-counts-light.png)
+
 The log closes when its task leaves the list or is folded away. A harness sync
 handed back over an issue is shown as waiting for that issue's fix, and is not
 counted among what waits for the owner, unless
@@ -317,7 +328,9 @@ without losing the turn. *Плоский вид* shows the same layout straight 
 ![The first view of a made-up graph of 100 tasks in seven repositories](docs/images/task-graph-after.png)
 
 The colour of a mark is its state and nothing else, and the filters, the counts
-over an island, the card and the legend, which folds, take it from one table. In
+over an island, the card, the legend, which folds, and the journal's buttons
+take it from one table. What waits has one colour and three signs: for an answer
+the next night takes, for a date, and for a task or anything else. In
 the first view the tasks in work, failed, ready or waiting on the owner are
 named, as far as a small window has room; the rest are by the pointer, by a
 click, and once the view is near.

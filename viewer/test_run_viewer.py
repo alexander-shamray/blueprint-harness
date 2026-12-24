@@ -1464,9 +1464,13 @@ class PageTests(unittest.TestCase):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
         table = re.search(r"const TASKS = \{(.*?)\};", page, re.S)[1]
         found = re.findall(r'(\w+): \["(.)", "(\w+)", "([^"]+)", "[^"]+"\]', table)
-        self.assertEqual({*rv.task_graph.STATES.values(), "work", "error"}, {each[0] for each in found})
-        for at in (1, 2, 3):
+        waits = {*rv.task_graph.WAITING.values(), "tasks"}
+        self.assertEqual({*rv.task_graph.STATES.values(), "work", "error"} - {"waits"} | waits, {each[0] for each in found})
+        for at in (1, 3):
             self.assertEqual(len(found), len({each[at] for each in found}))
+        # What waits is told apart by its sign, and has one colour among the others' own.
+        self.assertEqual(1, len({each[2] for each in found if each[0] in waits}))
+        self.assertEqual(len(found) - len(waits) + 1, len({each[2] for each in found}))
 
     def test_the_colours_of_the_states_read_as_text_and_are_told_apart_by_a_colour_blind_reader(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
@@ -1497,13 +1501,17 @@ class PageTests(unittest.TestCase):
                 [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]], seen)]
             return times([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099],
                           [0.0259040371, 0.7827717662, -0.808675766]], cones)
-        self.assertEqual(7, len(states))
+        self.assertEqual(9, len(states))
         for theme in (0, 1):
             for state, ink in states.items():
                 for ground in ("bg", "card"):
                     self.assertGreaterEqual(contrast(inks[ink][theme], inks[ground][theme]), 4.5, (state, ground, theme))
-            # The two that recede are hollow besides, so they are not among those only a colour would part.
-            loud = [state for state in states if state not in ("paused", "tracking")]
+            # A chip is of the card's ground with an edge of its own, and pressed it is dim with the page's ground for ink.
+            for ground in ("bg", "card"):
+                self.assertGreaterEqual(contrast(inks["edge"][theme], inks[ground][theme]), 3, (ground, theme))
+                self.assertGreaterEqual(contrast(inks["dim"][theme], inks[ground][theme]), 4.5, (ground, theme))
+            # The two that recede are hollow besides, so they are not among those only a colour would part, and what waits has one colour.
+            loud = [state for state in states if state not in ("paused", "tracking", "answered", "date")]
             for sight in sights:
                 for n, one in enumerate(loud):
                     for other in loud[:n]:
@@ -1514,7 +1522,7 @@ class PageTests(unittest.TestCase):
 # The least of a document the page's script needs: it writes an element as its tag, its link and what it holds.
 DOCUMENT = r"""
 class Node {
-  constructor(tag) { this.tag = tag; this.kids = []; this.dataset = {}; }
+  constructor(tag) { this.tag = tag; this.kids = []; this.dataset = {}; this.style = {}; }
   append(...kids) { this.kids.push(...kids); }
   prepend(...kids) { this.kids.unshift(...kids); }
   replaceChildren(...kids) { this.kids = kids; }
@@ -1554,17 +1562,28 @@ runs().then(() => process.stdout.write(JSON.stringify({ open: $("runs").textCont
   sum: $("sum").textContent, count: $("pastcount").textContent, hidden: !!$("archive").hidden, net: $("net").textContent })));
 """
 PARTS_DRIVER = r"""
-const all = (node, tag) => [...node.tag === tag ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, tag))];
+const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))], cls = name => node => node.className?.split(" ").includes(name);
 fetch = async () => ({ ok: true, json: async () => given });
 (async () => {
-  const seen = {}, look = () => ({ buttons: all($("runs"), "button").filter(b => b.className !== "task").map(b => [b.textContent, b.className]),
-    lists: all($("runs"), "ul").map(ul => ul.hidden ? null : ul.toString()) });
-  const press = text => all($("runs"), "button").find(b => b.textContent.includes(text)).onclick();
-  await runs(); seen.text = $("runs").textContent; seen.first = look(); press("ждут задач"); seen.pressed = look();
-  drawn = ""; await runs(); seen.again = look(); press("ждут задач"); seen.shut = look();
+  const seen = {}, own = node => all(node, cls("chip")).map(b => [b.textContent, b.className, b.kids[0].className]);
+  const look = () => all($("runs"), cls("parts")).map(ul => ul.hidden ? null : ul.toString());
+  const press = text => all($("runs"), cls("chip")).find(b => b.textContent.includes(text)).onclick();
+  await runs();
+  const [run] = all($("runs"), cls("total"));
+  Object.assign(seen, { order: run.kids.map(kid => kid.className || kid.tag), chips: own(run), numbers: all(run, cls("num")).map(n => n.textContent),
+    pieces: all(run, cls("shares")).flatMap(bar => bar.kids.map(p => [p.title, p.style.flexGrow])), aside: all(run, cls("chips")).map(row => row.kids.at(-1).textContent),
+    today: all(run, cls("today")).map(t => [t.textContent, t.title]), faults: all(run, cls("fault")).map(f => f.textContent), first: look() });
+  press("Ждут задач"); seen.pressed = look(); drawn = ""; await runs(); seen.again = look(); press("Ждут задач"); seen.shut = look();
   seen.table = Object.fromEntries(Object.entries(PARTS).map(([part, [state]]) => [part, state]));
   process.stdout.write(JSON.stringify(seen));
 })();
+"""
+HEADS_DRIVER = r"""
+const all = (node, name) => [...node.className?.split(" ").includes(name) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, name))];
+fetch = async () => ({ ok: true, json: async () => given });
+runs().then(() => process.stdout.write(JSON.stringify({ net: $("net").textContent,
+  heads: ["total", "repo"].flatMap(name => all($("runs"), name)).map(box => [all(box, "num").map(n => n.textContent), all(box, "chips").map(row => row.textContent)]),
+  steps: $("runs").textContent.match(/Шаги: [^◆○●]*?осталось \d+/g), past: $("past").kids.map(box => box.kids.find(kid => ["h2", "div"].includes(kid.tag)).textContent) })));
 """
 LIMITS_DRIVER = r"""
 const seen = [];
@@ -1746,7 +1765,7 @@ FILTER_DRIVER = CANVAS + r"""
 take(given); look(1580, 880);
 const seen = {}, note = name => { seen[name] = [[...off].sort(), [...gone].sort(), only, chain, picked]; }, dial = (row, text) => $(row).kids.find(kid => kid.textContent.trim().endsWith(text));
 const click = (label, more = {}) => { const box = label.kids[0]; label.onclick({ target: label, ...more }); box.checked = !box.checked; box.onchange(); };
-note("first"); click(dial("states", "ждёт"), { ctrlKey: true }); note("alone"); click(dial("states", "ждёт"), { shiftKey: true }); note("again");
+note("first"); click(dial("states", "ждёт задач"), { ctrlKey: true }); note("alone"); click(dial("states", "ждёт задач"), { shiftKey: true }); note("again");
 dial("states", "ни одного").onclick(); note("none"); dial("states", "все").onclick(); note("all");
 click(dial("islands", "shed")); note("one"); dial("islands", "все").onclick(); dial("islands", "ни одного").onclick(); note("bare");
 $("reset").onclick(); note("reset");
@@ -1827,10 +1846,6 @@ class ScriptCase(unittest.TestCase):
                                   capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(0, done.returncode, done.stderr)
         return json.loads(done.stdout)
-
-
-TALLY = (r"(?:шаги: |задачи: )?выполнено \d+(?: · (?:(?:в работе|идут ночи|ожидания|вопросы|осталось|на паузе) \d+"
-         r"(?: \+ \d+ синхронизаци[яий])?|в работе: (?:\d+ )?синхронизаци[яий]))*")
 
 
 class LayoutTests(ScriptCase):
@@ -1936,58 +1951,69 @@ class LayoutTests(ScriptCase):
         self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958?S2передано вам", shown["open"])
         self.assertIn("ждут вас 1", shown["sum"])
 
-    def test_a_heading_says_how_much_is_done_and_left(self):
+    def test_a_heading_leads_with_what_is_done_in_work_and_left(self):
         steps = [{"id": f"s{i}", "status": status, "kind": kind} for i, (status, kind) in enumerate(
             (("done", "run"), ("done", "wait"), ("running", "run"), ("running", "run"), ("running", "wait"),
              ("pending", "run"), ("pending", "run"), ("pending", "wait"), ("failed", "run")))]
-        runs = [{**self.conduct("x", is_open), "steps": steps, "counts": counts} for is_open, counts in
-                ((True, {"done": 30, "running": 2, "left": 61, "paused": 10}), (False, {"done": 8}))]
-        nights = [{**self.night("shop", True), "counts": {"done": 17, "running": 0, "left": 30, "paused": 10}},
-                  {**self.night("shut", True), "counts": {"done": 4, "running": 2, "left": None, "paused": None}},
-                  {**self.night("shed", False), "counts": {"done": 5}}]
-        shown = self.drive(LIST_DRIVER, {"conducts": runs, "nights": nights})
-        self.assertEqual(["задачи: выполнено 30 · в работе 2 · осталось 61 · на паузе 10",
-                          "шаги: выполнено 2 · идут ночи 2 · ожидания 1 · осталось 3",
-                          "выполнено 17 · в работе 0 · осталось 30 · на паузе 10", "выполнено 4 · в работе 2"],
-                         re.findall(TALLY, shown["open"]))
-        self.assertEqual(["задачи: выполнено 8", "шаги: выполнено 2", "выполнено 5"], re.findall(TALLY, shown["past"]))
+        run = {**self.conduct("x", True), "steps": steps, "counts": {"done": 30, "running": 2, "left": 61, "paused": 10}}
+        nights = [{**self.night("shop", True), "counts": {"done": 17, "running": 0, "left": 30}},
+                  {**self.night("shut", True), "counts": {"done": 4, "running": 2, "left": None, "paused": None}}]
+        shown = self.drive(HEADS_DRIVER, {"conducts": [run], "nights": nights})
+        # What cannot be read keeps its place in the row, so that the numbers beside it stay under their own.
+        self.assertEqual([[["30 выполнено", "2 в работе", "61 осталось"], ["на паузе 10"]],
+                          [["17 выполнено", "0 в работе", "30 осталось"], []], [["4 выполнено", "2 в работе", ""], []]], shown["heads"])
+        self.assertEqual(["Шаги: выполнено 2 · идут ночи 2 · ожидания 1 · осталось 3"], shown["steps"])
+
+    def test_a_closed_run_is_one_line_of_what_it_did_and_how_it_ended(self):
+        steps = [{"id": "s1", "status": "done"}, {"id": "s2", "status": "failed"}, {"id": "s3", "status": "failed", "superseded": True}]
+        groups = [{"id": f"A{n}", "title": "t", "status": status} for n, status in
+                  enumerate(("done", "handed-back", "handed-back", "stopped", "superseded", "closed"))]
+        nights = [{**self.night("shed", False), "counts": {"done": 5}, "groups": groups}, {**self.night("shop", False), "counts": {"done": 1}},
+                  {**self.night("barn", False), "groups": []}]
+        shown = self.drive(HEADS_DRIVER, {"conducts": [{**self.conduct("x", False), "steps": steps, "counts": {"done": 8}}, self.conduct("y", False)],
+                                          "nights": nights})
+        self.assertEqual((["Общий запуск выполнено 8 · не вышло 1", "Общий запуск все шаги сделаны",
+                           "shed выполнено 5 · передано вам 2, остановлено 1", "shop выполнено 1 · всё сделано", "barn "], None, []),
+                         (shown["past"], shown["steps"], shown["heads"]))
 
     def test_what_is_left_is_told_by_parts_and_each_opens_its_tasks(self):
-        parts = {"stopped": ["shop#6"], "tasks": ["shop#3", "shop#4"], "ready": ["shed#1"], "later": ["shop#9"]}
-        counts = {"done": 5, "running": 1, "left": 5, "parts": parts, "paused": 2, "tracking": 1, "syncs": 1, "unread": ["barn"],
+        parts = {"later": ["shop#9"], "date": ["shop#8"], "tasks": ["shop#3", "shop#4"], "answered": ["shop#5"], "ready": ["shed#1"],
+                 "stopped": ["shop#6"], "owner": []}
+        counts = {"done": 5, "running": 1, "left": 7, "parts": parts, "paused": 2, "tracking": 1, "syncs": 2, "syncing": 1, "unread": ["barn"],
                   "blind": ["shed"], "today": {"came": 23, "gone": 41, "without": ["barn"]}}
         tasks = {"shop#3": {"title": "Third", "why": "ждёт #2", "url": "https://example.test/3"},
                  "shop#4": {"title": "<b>Fourth", "why": "", "url": None}}
-        shown = self.drive(PARTS_DRIVER, {"conducts": [{**self.conduct("x", True), "counts": counts}], "nights": [], "tasks": tasks})
-        # A part of nothing is not told, and one the page has no word for is, or the parts would not add up.
-        self.assertIn("задачи: выполнено 5 · в работе 1 · осталось 5: ▸ готовы 1, … ждут задач 2, ✗ остановлены 1, … later 1"
-                      " · на паузе 2 · отслеживаются 1 · открытых синхронизаций: 1 · за сегодня: +23, закрыто 41 (без barn)"
-                      " · ✗ список задач не читается: barn · ✗ PR не читаются: shed", shown["text"])
-        self.assertEqual([["▸ готовы 1", "ok"], ["… ждут задач 2", "wait"], ["✗ остановлены 1", "bad"], ["… later 1", "wait"]],
-                         shown["first"]["buttons"])
-        opened = [None, "<ul><li><a https://example.test/3>shop#3 Third</a> — ждёт #2</li><li>shop#4 <b>Fourth</li></ul>", None, None]
-        self.assertEqual([[None] * 4, opened, opened, [None] * 4], [shown[key]["lists"] for key in ("first", "pressed", "again", "shut")])
-        # The page's colour of a part is of the state the graph gives its tasks.
-        kinds = {"date": "dated", "answered": "answered"}
-        for part, state in shown["table"].items():
-            self.assertEqual(part, task_graph.part(state, kinds.get(part, "")))
-        self.assertEqual({*task_graph.PARTS.values(), *task_graph.WAITING.values(), "tasks"}, shown["table"].keys())
+        given = {"conducts": [{**self.conduct("x", True), "counts": counts}], "nights": [], "tasks": tasks}
+        shown = self.drive(PARTS_DRIVER, given)
+        # A part of nothing is not told, and one the page has no word for is, last, or the parts would not add up.
+        self.assertEqual([["✗ Остановлены 1", "chip bad", "bad"], ["▸ Готовы 1", "chip", "ok"], ["✓ Ответ получен 1", "chip", "wait"],
+                          ["⛓ Ждут задач 2", "chip", "wait"], ["◷ Ждут даты 1", "chip", "wait"], ["… later 1", "chip", "dim"]], shown["chips"])
+        self.assertEqual([["Остановлены: 1", 1], ["Готовы: 1", 1], ["Ответ получен: 1", 1], ["Ждут задач: 2", 2], ["Ждут даты: 1", 1],
+                          ["later: 1", 1]], shown["pieces"])
+        self.assertEqual(["5 выполнено", "1 в работе", "7 осталось"], shown["numbers"])
+        self.assertEqual([["сегодня +23 −41", "Открыто задач за сегодня: 23, закрыто: 41; без barn"]], shown["today"])
+        self.assertEqual(["на паузе 2 · отслеживаются 1 · синхронизаций идёт 1 · открытых синхронизаций 2"], shown["aside"])
+        self.assertEqual(["✗ список задач не читается: barn", "✗ PR не читаются: shed"], shown["faults"])
+        # The lists stand under the whole row of chips, and the steps are not beside the tasks.
+        self.assertEqual(["head", "figures", "shares", "chips", *["dim parts"] * 6, "bad fault", "bad fault", "task"], shown["order"][:13])
+        opened = [None] * 3 + ["<ul><li><a https://example.test/3>shop#3 Third</a> — ждёт #2</li><li>shop#4 <b>Fourth</li></ul>"] + [None] * 2
+        self.assertEqual([[None] * 6, opened, opened, [None] * 6], [shown[key] for key in ("first", "pressed", "again", "shut")])
+        # What asks for a hand comes first, and it alone is coloured whole.
+        counts["parts"] = {"ready": ["shed#1"], "stopped": ["shop#6"], "owner": ["shop#7"], "tasks": ["shop#3"]}
+        chips = self.drive(PARTS_DRIVER, given)["chips"]
+        self.assertEqual([["? Ждут вас 1", "chip own", "own"], ["✗ Остановлены 1", "chip bad", "bad"], ["▸ Готовы 1", "chip", "ok"]], chips[:3])
+        # Each part has the row of the graph's table for the state its tasks have there.
+        state = {task_graph.part(state): state for state in ("ready", "owner", "error")}
+        self.assertEqual({**state, **{part: part for part in (*task_graph.WAITING.values(), task_graph.part("waits"))}}, shown["table"])
 
-    def test_a_heading_names_the_running_syncs_beside_the_issues(self):
-        given = [({"running": 3, "syncing": 3}, "в работе 3 + 3 синхронизации"),
-                 ({"running": 1, "syncing": 1}, "в работе 1 + 1 синхронизация"),
-                 ({"running": 0, "syncing": 1}, "в работе: синхронизация"),
-                 ({"running": 0, "syncing": 5}, "в работе: 5 синхронизаций"),
-                 ({"running": 0, "syncing": None}, "в работе 0")]
-        nights = [{**self.night(f"r{i}", True), "counts": {"done": 0, **counts}} for i, (counts, _) in enumerate(given)]
-        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": nights})
-        self.assertEqual([f"выполнено 0 · {words}" for _, words in given], re.findall(TALLY, shown["open"]))
+    def test_nothing_left_shows_no_bar_and_no_chips(self):
+        given = {"conducts": [{**self.conduct("x", True), "counts": {"done": 5, "running": 0, "left": 0, "parts": None}}], "nights": []}
+        self.assertEqual([[["5 выполнено", "0 в работе", "0 осталось"], []]], self.drive(HEADS_DRIVER, given)["heads"])
 
     def test_an_asked_step_is_counted_apart_from_the_nights(self):
         run = {**self.conduct("x", True), "steps": [{"id": "s1", "status": "running", "kind": "ask"}]}
-        shown = self.drive(LIST_DRIVER, {"conducts": [run], "nights": []})
-        self.assertEqual(["шаги: выполнено 0 · идут ночи 0 · ожидания 0 · вопросы 1 · осталось 0"],
-                         re.findall(TALLY, shown["open"]))
+        shown = self.drive(HEADS_DRIVER, {"conducts": [run], "nights": []})
+        self.assertEqual(["Шаги: выполнено 0 · идут ночи 0 · ожидания 0 · вопросы 1 · осталось 0"], shown["steps"])
 
     def test_the_first_line_counts_executors_and_no_refused_sync(self):
         groups = [{"id": "A1", "title": "A1", "status": "running", "alive": True},
@@ -2014,8 +2040,8 @@ class LayoutTests(ScriptCase):
     def test_a_night_from_a_server_not_yet_restarted_is_shown(self):
         # The page is read from disk at each load, and the server that answers it may be an older one.
         shown = self.drive(LIST_DRIVER, {"conducts": [self.conduct("x", True)], "nights": [self.night("shop", True)]})
-        self.assertEqual(("", ["шаги: выполнено 1 · идут ночи 0 · ожидания 0 · осталось 0"]),
-                         (shown["net"], re.findall(TALLY, shown["open"])))
+        self.assertEqual("", shown["net"])
+        self.assertNotIn("осталось", shown["open"].replace("Шаги: выполнено 1 · идут ночи 0 · ожидания 0 · осталось 0", ""))
         self.assertIn("shop task", shown["open"])
 
     def test_a_log_goes_with_its_task(self):
@@ -2079,7 +2105,7 @@ def sent(waits, names=("shop", "shed"), **more):
 # A hundred tasks in seven repositories: how many of each state every one holds, in the order they are numbered.
 CROWD = {"alpha": "work:1 ready:3 waits:2 owner:1 paused:4 tracking:3", "bravo-backend": "work:2 ready:6 owner:2 paused:14 tracking:2",
          "charlie-frontend": "error:1 waits:3 paused:11", "delta": "work:1 waits:2 paused:1 tracking:1",
-         "echo-warehouse-backend": "work:2 error:1 ready:4 owner:2 waits:14 paused:3", "foxtrot": "ready:1 waits:9 paused:2",
+         "echo-warehouse-backend": "work:2 error:1 ready:4 owner:2 waits:11 date:2 answered:1 paused:3", "foxtrot": "ready:1 waits:9 paused:2",
          "golf": "ready:1 paused:1"}
 # A waiting task of these repositories waits on one a little before it, and these wait across repositories.
 CHAINS = ("alpha", "echo-warehouse-backend", "foxtrot")
@@ -2096,7 +2122,7 @@ def crowd():
             key = f"{name}#{n}"
             waits[key] = [f"{name}#{n - 1 - n % 3}"] if name in CHAINS and state == "waits" else []
             waits[key] += [ACROSS[key]] if key in ACROSS else []
-            more[key] = {"state": state, "title": f"{TITLE[n % 7 * 5:]} {n}", "new": state in ("ready", "waits", "owner") and n % 3 > 0}
+            more[key] = {**({"state": "waits", "part": state} if state in ("date", "answered") else {"state": state}), "title": f"{TITLE[n % 7 * 5:]} {n}", "new": state in ("ready", "waits", "owner") and n % 3 > 0}
     return sent(waits, tuple(CROWD), **more)
 
 
@@ -2210,10 +2236,13 @@ class GraphPageTests(ScriptCase):
         self.assertEqual([True] * 4, [fitted for _, fitted in seen.values()])
 
     def test_a_state_has_one_colour_and_one_sign_everywhere(self):
-        for shown in self.drive(COLOUR_DRIVER, crowd()):
+        states = self.drive(COLOUR_DRIVER, crowd())
+        for shown in states:
             with self.subTest(shown["state"]):
                 told, colour = f"{shown['sign']} {shown['word']}", shown["colour"]
-                self.assertEqual([[told], [told]], [shown["filter"], shown["legend"]])
+                # The kinds of waiting share a colour, so each has its sign and word among theirs.
+                alike = [f"{each['sign']} {each['word']}" for each in states if each["colour"] == colour]
+                self.assertEqual([alike, alike], [shown["filter"], shown["legend"]])
                 self.assertIn(told, shown["card"])
                 for place in ("counts", "marks"):
                     self.assertEqual({colour}, set(shown[place]), place)
@@ -2221,9 +2250,10 @@ class GraphPageTests(ScriptCase):
     def test_the_filters_are_set_all_at_once_alone_and_back(self):
         graph = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": []}, **{"shop#2": {"state": "waits"}})
         seen = self.drive(FILTER_DRIVER, graph)
-        states = sorted({*rv.task_graph.STATES.values(), "work", "error"})
+        waits = {*rv.task_graph.WAITING.values(), "tasks"}
+        states = sorted({*rv.task_graph.STATES.values(), "work", "error"} - {"waits"} | waits)
         opened = [["tracking"], [], False, None, None]
-        rest = [state for state in states if state != "waits"]
+        rest = [state for state in states if state != "tasks"]
         self.assertEqual([opened, [rest, *opened[1:]], [[], *opened[1:]], [states, *opened[1:]], [[], *opened[1:]]],
                          [seen[name] for name in ("first", "alone", "again", "none", "all")])
         self.assertEqual([["shed"], ["shed", "shop"], opened], [seen["one"][1], seen["bare"][1], seen["reset"]])
