@@ -30,8 +30,8 @@ CACHES = {
     "/root/.cache/docker-compose": ("git/*", "oci/*", ".part.*"),
     DOTNET: ("sdk/*",),
 }
-# What an SDK installs beside itself, under its runtime's version.
-COMPANIONS = ("shared/*/*", "host/fxr/*", "packs/*/*", "templates/*")
+# What an SDK installs beside itself under its runtime's version, which `NETStandard.Library.Ref` is not.
+COMPANIONS = ("shared/*/*", "host/fxr/*", "packs/Microsoft.*/*", "templates/*")
 
 
 def measure(path: Path) -> tuple[int, float]:
