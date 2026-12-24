@@ -309,7 +309,7 @@ launches by, the rest of its group included:
 | State | From |
 |---|---|
 | in work | an *In progress* row, or a group a live night runs |
-| error | the newest night that held it ended in a failure or a hand-back, and its row is marked `OWNER` or is still *In progress* and not begun again; or a red `main` issue |
+| error | the newest night that held it ended in a failure or a hand-back, and its row is marked `OWNER` or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
 | ready | nothing holds it or its group; the card says so where it waits only for a free executor |
 | waits | an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends |
 | waits on the owner | `OWNER`, the `question` label, an issue the owner did not open, or one not filed yet |
