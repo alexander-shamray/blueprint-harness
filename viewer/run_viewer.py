@@ -670,22 +670,29 @@ class Runs:
                               for q, v in questions.items() if isinstance(v, dict)],
                 "log": log is not None}
 
-    def overview(self, limit):
-        """The newest `limit` runs of each repository, and any older one still open."""
+    @staticmethod
+    def _recent(directory):
+        """Whether a run was written in the days whose journals the search holds."""
+        return (modified(directory / "state.json") or 0) >= time.time() - search_index.KEPT_DAYS * 86400
+
+    def overview(self, limit, recent=False):
+        """The newest `limit` runs of each repository, any older one still open and, where `recent`, each one the search
+        may lead to."""
         # Judged once for all the headings of this answer, and not at all where none of them says what is left.
         nights, lists = [], functools.cache(self._lists)
         for name, path in self.repos().items():
             base = path / "artifacts" / "dispatch"
             taken = 0
             for run in self._names(base):
-                if taken >= limit and (base / run / "report.md").is_file():
+                if taken >= limit and (base / run / "report.md").is_file() and not (recent and self._recent(base / run)):
                     continue
                 night = self.night(name, run, lists)
                 # The conductor keeps its answers in a run directory with no groups, which is no night.
                 if night["groups"] or night["open"]:
                     nights.append(night)
                     taken += 1
-        runs = self._names(self.root / "artifacts" / "conduct")[:limit]
+        base = self.root / "artifacts" / "conduct"
+        runs = [run for n, run in enumerate(self._names(base)) if n < limit or recent and self._recent(base / run)]
         conducts = [self.conduct(run, until, lists) for run, until in zip(runs, ["~", *runs])]
         # What the parts of the headings name, once however many of them do.
         tasks = {key: {"title": node["title"], "url": node["url"],
@@ -893,7 +900,7 @@ class Runs:
     def journals(self):
         """{file: what the page opens it by} of every journal the page can show of the last days: each group's, a
         conductor's and their subagents'. A session of two nights is the newer one's."""
-        since, found = time.time() - search_index.KEPT_DAYS * 86400, {}
+        found = {}
 
         def add(file, *names):
             if file is None:
@@ -906,7 +913,7 @@ class Runs:
         for name, path in self.repos().items():
             base = path / "artifacts" / "dispatch"
             for run in reversed(self._names(base)):
-                if (modified(base / run / "state.json") or 0) < since:
+                if not self._recent(base / run):
                     continue
                 groups = read_json(base / run / "state.json").get("groups")
                 for gid, entry in groups.items() if isinstance(groups, dict) else ():
@@ -914,7 +921,7 @@ class Runs:
                         add(self.transcript(path, base / run, gid, entry), name, run, gid, self._title(gid, entry))
         base = self.root / "artifacts" / "conduct"
         for run in reversed(self._names(base)):
-            if (modified(base / run / "state.json") or 0) >= since:
+            if self._recent(base / run):
                 add(self._conductor(run), "conduct", run, "", "Оркестратор")
         return found
 
@@ -1014,7 +1021,7 @@ def handler(runs, port):
                     return self._send(200, "text/html", page.encode(), f"default-src 'none'; connect-src 'self'; "
                                       f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'")
                 if url.path == "/api/runs":
-                    return self._json(200, runs.overview(50 if query.get("all") else 5))
+                    return self._json(200, runs.overview(*(50, True) if query.get("all") else (5,)))
                 if url.path == "/api/graph":
                     return self._json(200, runs.graph())
                 if url.path == "/api/search":
