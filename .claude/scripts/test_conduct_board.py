@@ -5016,7 +5016,10 @@ class TheNews(Workspace):
         with self.github():
             cb.survey(self.run_dir, told=False)
         self.assertEqual([f"changed {BACKEND}#4 owner (was ready; s1 runs there) main is red: ci"], self.news())
-        self.assertIn(f"unasked {BACKEND}#4", self.wake())
+        said = self.wake()
+        self.assertIn(f"unasked {BACKEND}#4", said)
+        self.assertTrue(next(line for line in said if line.startswith("red ")).endswith(
+            "; green again, so its close is a person's"))
         why = next(i["why"] for i in cb.load(self.run_dir, "survey.json")[BACKEND]["issues"] if i["number"] == 4)
         self.assertIn("https://run/11", why)
 
