@@ -147,6 +147,18 @@ def run(argv, github=None, environ=None):
     return code, log, out.getvalue() + err.getvalue()
 
 
+@contextlib.contextmanager
+def holding(files):
+    """The real client over a repository `r` whose default branch holds `files`, and the answers it is given."""
+    tree = [{"type": "blob", "path": path, "sha": str(n)} for n, path in enumerate(files)]
+    answers = {f"/repos/r/git/blobs/{n}": {"content": base64.encodebytes(text.encode()).decode()}
+               for n, text in enumerate(files.values())}
+    answers["/repos/r/git/trees/HEAD?recursive=1"] = {"truncated": False, "tree": tree}
+    github = ci_runner.GitHub(TOKEN)
+    with mock.patch.object(github, "_call", side_effect=lambda method, path, body=None: (200, answers[path])):
+        yield github, answers
+
+
 def kinds(log):
     return [entry[0] if entry[0] != "docker" else "docker " + entry[1][entry[1].index("--file") + 2]
             if "--file" in entry[1] else "docker " + entry[1][0] for entry in log]
@@ -420,12 +432,7 @@ class ArchiveTest(unittest.TestCase):
             ".github/actions/suite/action.yml": f"runs:\r\n  steps:\r\n    - uses: actions/setup-node@{commit}\r\n",
             "docs/workflow.yml": f"- uses: not/read@{commit}\n",
         }
-        tree = [{"type": "blob", "path": path, "sha": str(n)} for n, path in enumerate(files)]
-        answers = {f"/repos/r/git/blobs/{n}": {"content": base64.encodebytes(text.encode()).decode()}
-                   for n, text in enumerate(files.values())}
-        answers["/repos/r/git/trees/HEAD?recursive=1"] = {"truncated": False, "tree": tree}
-        github = ci_runner.GitHub(TOKEN)
-        with mock.patch.object(github, "_call", side_effect=lambda method, path, body=None: (200, answers[path])):
+        with holding(files) as (github, answers):
             self.assertEqual([f"actions/{name}@{commit}" for name in ("cache", "checkout", "setup-node")],
                              github.action_pins("r"))
             answers["/repos/r/git/trees/HEAD?recursive=1"]["truncated"] = True
@@ -452,12 +459,7 @@ services:
             ".github/workflows/ci.yml": f"- https://github.com/acme/workflow.git#{commit}\n",
             "notes.md": f"- https://github.com/acme/prose.git#{commit}\n",
         }
-        tree = [{"type": "blob", "path": path, "sha": str(n)} for n, path in enumerate(files)]
-        answers = {f"/repos/r/git/blobs/{n}": {"content": base64.encodebytes(text.encode()).decode()}
-                   for n, text in enumerate(files.values())}
-        answers["/repos/r/git/trees/HEAD?recursive=1"] = {"truncated": False, "tree": tree}
-        github = ci_runner.GitHub(TOKEN)
-        with mock.patch.object(github, "_call", side_effect=lambda method, path, body=None: (200, answers[path])):
+        with holding(files) as (github, answers):
             self.assertEqual([f"https://github.com/acme/{name}.git#{commit}" for name in ("one", "three", "two")],
                              github.checkout_pins("r"))
 
