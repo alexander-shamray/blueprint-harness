@@ -1020,6 +1020,11 @@ class GraphTests(Case):
             self.assertEqual(("waits", ["shop#4"]), tuple(self.nodes()["shop#90"][k] for k in ("state", "waits")))
             self.tasks(self.row(12))
             self.assertEqual("ready", self.states()["shop#90"])
+        # A hold that names no issue asks nothing of the owner either: a defect with no number, or a network that failed.
+        for until, state in (("superseded", "waits"), ("closed", "ready")):
+            self.synced(status="closed", closed_from="handed-back", reason="see shop#12", held={"until": until, "issues": []})
+            self.assertEqual((state, []), tuple(self.nodes()["shop#90"][k] for k in ("state", "waits")))
+            self.assertEqual("unmerged", self.group()["status"])
         # An issue only the owner can move leaves the sync with them.
         self.tasks(self.row(4, "OWNER"))
         self.synced(status="closed", closed_from="handed-back", held={"until": "closed", "issues": ["#4"]})

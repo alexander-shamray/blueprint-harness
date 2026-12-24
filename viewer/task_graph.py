@@ -320,7 +320,7 @@ def _sync_state(repo, repos):
     sync, end = repo.sync, repo.ends.get(f"#{repo.sync.number}")
     if end and end.alive or sync.status in (*ACTIVE, "merged-claimed"):
         return "work", "", []
-    if sync.status == "handed-back" and sync.issues:
+    if sync.status == "handed-back" and (sync.issues or sync.replaced):
         named = {each.name.casefold(): each.key for each in repos.values()}
         waits, still = [], []
         for issue in sync.issues:

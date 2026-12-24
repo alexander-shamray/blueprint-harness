@@ -107,6 +107,17 @@ def last_write(transcript):
     return max((at for at in map(modified, files) if at is not None), default=None)
 
 
+# What a sync waits for where its hold names no issue, after "ждёт исправления".
+OPEN_HOLDS = {"superseded": "в новой синхронизации", "closed": "связи с GitHub"}
+
+
+def open_hold(entry):
+    """Until when a hold that names no issue lasts, None for any other: a defect only a newer sync brings the fix of,
+    or, `closed`, a network that failed, after which any night takes the sync again."""
+    held = entry.get("held") if isinstance(entry.get("held"), dict) else {}
+    return None if held.get("issues") else held.get("until")
+
+
 def awaited_paths(waits):
     """`X3: 5 файлов` of what a group that gave its seat up waits for, None where its record does not say."""
     holders, paths = (waits.get(key) if isinstance(waits, dict) else None for key in ("holders", "paths"))
@@ -390,7 +401,7 @@ class Runs:
         waits = None
         if entry.get("kind") == "sync" and status == "handed-back":
             held = self._held_over(path, entry, str(result.get("reason") or entry.get("reason") or ""))
-            waits = ", ".join(issue.rpartition("/")[2] for issue in held) or None
+            waits = ", ".join(issue.rpartition("/")[2] for issue in held) or OPEN_HOLDS.get(open_hold(entry))
             status = "unmerged" if waits else status
         elif status == YIELDED:
             waits = awaited_paths(entry.get("waits"))
@@ -414,6 +425,8 @@ class Runs:
         recorded any."""
         held = entry.get("held") if isinstance(entry.get("held"), dict) else {}
         issues = [i for i in held["issues"] if isinstance(i, str)] if isinstance(held.get("issues"), list) else []
+        if open_hold(entry):
+            return []
         if not issues:
             found = awaited(reason, path.name, entry.get("pr"))
             return [found] if found else []
@@ -629,7 +642,9 @@ class Runs:
             sync.issues = [issue for issue in self._held_over(path, entry, str(reason))
                            if task_graph.ISSUE.fullmatch(issue)]
             hold = entry.get("held") if isinstance(entry.get("held"), dict) else {}
-            sync.replaced = hold.get("until") == "superseded"
+            sync.replaced = hold.get("until") == "superseded" and bool(sync.issues or open_hold(entry))
+            if open_hold(entry) == "closed":
+                sync.status = ""
         elif sync.status in ACTIVE and (directory / "report.md").is_file():
             # Its night closed without reading how it ended, so nobody runs it.
             sync.status = ""
