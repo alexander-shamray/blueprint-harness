@@ -211,7 +211,10 @@ class DriftGateParity(unittest.TestCase):
                  {**good, "deps_hold": ["left pad"]}, {**good, "deps_hold": ["x", "\t"]},
                  *({**good, "shared_documents": value} for value in (
                      [], ["docs/adr.md", "README.md"], "docs/adr.md", [1], [""], ["docs/*.md"], ["/docs/adr.md"],
-                     ["docs\\adr.md"], ["docs/"], ["./docs/adr.md"], ["docs/../adr.md"]))]
+                     ["docs\\adr.md"], ["docs/"], ["./docs/adr.md"], ["docs/../adr.md"])),
+                 *({**good, "runner_steps": value} for value in (
+                     [], ["Install the tools", "Run actions/checkout@*"], "Install", [1], [""], [" "], ["*"], ["**"],
+                     ["Install *", "* tools"], ["Install **"]))]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
             for raw in cases:
