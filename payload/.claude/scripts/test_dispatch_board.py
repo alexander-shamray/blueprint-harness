@@ -486,10 +486,15 @@ class DependsFormTests(unittest.TestCase):
         self.assertEqual((True, ""), self.ready(line(depends=f"OWNER; {reason}"), berserk=True))
 
     def test_a_dependency_misspelt_after_a_semicolon_is_no_reason(self):
-        for text in ("OWNER; and after blueprint-backend#857", "2026-10-01; #1440-#1442"):
+        for text in ("OWNER; and after blueprint-backend#857", "2026-10-01; #1440-#1442", "#7; depends on 1440",
+                     "#7; until 1440", "#7; after 8"):
             with self.subTest(text=text):
                 self.assertIsNotNone(db.depends_problem(text))
                 self.assertFalse(self.ready(line(depends=text), berserk=True)[0])
+
+    def test_a_wait_word_before_an_issue_after_a_semicolon_is_a_wait_and_before_a_length_of_time_a_reason(self):
+        self.assertEqual((False, "depends on open #1440"), self.ready(line(depends="#7; after issue #1440"), {1440}))
+        self.assertEqual("after 14 days of overlap", db.depends_reason("2026-10-01; after 14 days of overlap"))
 
     def test_the_old_way_is_refused_and_held(self):
         for text in ("one release of overlap", "done by hand by a person on 2026-10-01; no session rewrites history",
