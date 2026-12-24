@@ -115,7 +115,8 @@ own call, such as `tasks done --run`, read from its `state.json`.
   on n`), another repository's issue as `<owner>/<repo>#n`, ISO dates,
   or `OWNER` for an owner's decision, and after a `;` a reason in words,
   which is kept and never judged: `OWNER; the owner rewrites it by hand`.
-  A part after a `;` that opens on an issue, a date or `OWNER` is another
+  A part after a `;` that opens on an issue, a date or `OWNER`, or on a wait
+  word and a bare number that is no length of time, `until 1440`, is another
   wait and no reason, and a reason may not hold the word `OWNER`, which marks
   the row wherever it stands. A wait on something no issue list holds, a
   release or a supplier, is a date to look again on with its reason,

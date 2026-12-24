@@ -640,7 +640,7 @@ WAIT_WORDS = r"(?:after|waits on|wait on|waiting on|blocked by|depends on|waits 
 # misspelt holds its row, where one taken for a reason would hold nothing. So does a bare number after a wait word, but
 # for a length of time.
 FORM_OPENS = re.compile(rf"[\s(]*(?:and\s+)?(?:(?:(?i:{WAIT_WORDS})\s+)?(?:OWNER\b|\d{{4}}-\d{{2}}-\d{{2}}|[\w./-]*#\d)"
-                        rf"|(?i:{WAIT_WORDS}\s+(?:issue\s+)?#?\d+\b(?!\s*(?:day|week|hour|month|min))))")
+                        rf"|(?i:{WAIT_WORDS}\s+(?:issue\s+)?#?\d+\b(?!\s*(?:day|week|hour|month|min|sec|year))))")
 # What may stand beside a date in its part and make no sentence of it.
 BESIDE_DATE = re.compile(rf"\b(?:{WAIT_WORDS}|and)\b|[\W_]+", re.IGNORECASE)
 
