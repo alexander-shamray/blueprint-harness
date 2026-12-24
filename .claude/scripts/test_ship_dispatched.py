@@ -471,8 +471,26 @@ class HeldGroupYields(unittest.TestCase):
     def test_the_dispatcher_sends_it_back_and_launches_it_with_no_fork_and_no_flag(self):
         dispatch = flat((ROOT / ".claude" / "commands" / "dispatch.md").read_text(encoding="utf-8"))
         self.assertIn(f"{dispatch_run.YIELDED}: tasks back as above, which marks nothing", dispatch)
-        self.assertIn("A resumed, approved or yielded group skips the fork", dispatch)
-        self.assertIn("a yielded one neither", dispatch)
+        self.assertIn("A resumed, approved, yielded or green group skips the fork", dispatch)
+        self.assertIn("launch takes --resumed or --approved, the last two neither", dispatch)
+
+
+class AStopForACheckAlone(unittest.TestCase):
+    """The words `dispatch_run.py` reads of such a stop, and the clause it answers with, are the ones /ship is told."""
+
+    def test_ship_is_told_each_word_the_dispatcher_reads(self):
+        text = flat(ship())
+        self.assertIn("Where the PR's own checks, no red main or guard, are all that stop, "
+                      f"reason opens {dispatch_run.CHECKS} .", text)
+        # The one stop whose words another rule gives, the wait's stuck check, opens so too.
+        self.assertIn(f"its line the reason after {dispatch_run.CHECKS} .", text)
+        line = between(text, "Once a round has ended and nothing merged", "the last reviewed head")
+        self.assertIn("decisions holds a line reviewed <oid>", line)
+        self.assertTrue(dispatch_run.REVIEWED.fullmatch("reviewed <oid>".replace("<oid>", "a" * 40)))
+
+    def test_a_reviewed_head_is_taken_from_the_launchers_clause_alone(self):
+        rule = between(flat(ship()), "Never read the review's state from the PR", "step 6 is owed")
+        self.assertIn(f"unless the launcher's {dispatch_run.GREEN_CLAUSE} …) clause names the PR's head", rule)
 
 
 class SharedDocuments(unittest.TestCase):

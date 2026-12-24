@@ -284,7 +284,31 @@ class TheHelperRefusesBeforeItPushes(Fixture):
                          "the hook never moved origin, so this test proved nothing")
         self.assertNotEqual(0, result.returncode, result.stdout)
         self.assertIn("origin refused the push", result.stderr)
+        self.assertNotIn("network:", result.stderr, "a refusal is an answer, and /ship would run it again")
         self.assertEqual(theirs, self.remote(), "the push landed over a tip it never fetched")
+
+    def test_a_push_the_network_dropped_says_so_and_a_second_run_publishes(self):
+        # /ship's step 6 runs the helper again on a `network:` line and stops on any other failure. A pre-push hook
+        # fails the push alone, after the reads, with what git prints where the connection drops.
+        self.amend()
+        before = self.remote()
+        self.at('h="$(git rev-parse --git-path hooks)"; mkdir -p "$h"\n'
+                'cat > "$h/pre-push" <<EOF\n'
+                '#!/bin/sh\n'
+                'echo "fatal: unable to access origin: Recv failure: Connection was reset" >&2\n'
+                'exit 1\n'
+                'EOF\n'
+                'chmod +x "$h/pre-push"\n')
+        result = self.helper()
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertRegex(result.stderr, r"(?m)^network: git push got no answer")
+        self.assertIn("Connection was reset", result.stderr, "what git printed was swallowed")
+        self.assertNotIn("origin refused the push", result.stderr)
+        self.assertEqual(before, self.remote())
+        self.at('rm "$(git rev-parse --git-path hooks)/pre-push"')
+        again = self.helper()
+        self.assertEqual(0, again.returncode, again.stderr)
+        self.assertEqual(self.head(), self.remote())
 
 
 class TheHelperPublishesTheBranchInHand(Fixture):
