@@ -617,7 +617,7 @@ function lay(anew) {
     if (r.error && held && own.every(t => held.at.has(t.id))) { shapes.set(r.name, [measure(held)]); continue; }
     if (!own.length) continue;
     const told = heading(r).reduce((sum, [text]) => sum + Math.max(36, text.length * 9), 0), least = Math.max(WIDE, Math.ceil(Math.max(r.name.length * 9, told) / UNIT));
-    const most = Math.max(least, Math.min(40, own.length * WIDE)), widths = held ? [held.cols] : Array.from({ length: most - least + 1 }, (_, i) => least + i);
+    const most = Math.max(least, Math.min(40, own.length * WIDE)), widths = held ? [Math.max(held.cols, least)] : Array.from({ length: most - least + 1 }, (_, i) => least + i);
     shapes.set(r.name, widths.map(cols => measure(seat(cols, own, tied, held))));
   }
   const sizes = all => JSON.stringify([...all].map(([name, s]) => [name, s.cols, [...s.rows]]).sort());
