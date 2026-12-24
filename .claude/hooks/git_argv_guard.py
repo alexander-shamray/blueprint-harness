@@ -1415,6 +1415,17 @@ def heredoc_spans(command, unclosed=None, openers=None):
     """Every heredoc body in `command`, as `(start, end, expands)`: `end` is just
     past the closing line, and a bare `<<EOF` expands where a quoted one does
     not. See `docs/harness-boundaries.md`, *Git argv guard hook*."""
+    spans, tail, introducers = verdict_read(("heredocs", command), lambda: _heredoc_spans(command))
+    if unclosed is not None:
+        unclosed.extend(tail)
+    if openers is not None:
+        openers.extend(introducers)
+    return spans
+
+
+def _heredoc_spans(command):
+    """`heredoc_spans`' scan: the spans, the opener left unclosed if one is, and each span's own opener."""
+    unclosed, openers = [], []
     # One pass: `data` is appended to while the scanner walks it, sorted by construction.
     data, spans, pending = [], [], 0
     sums = _Sums(command)
@@ -1438,17 +1449,15 @@ def heredoc_spans(command, unclosed=None, openers=None):
             # find means either an unterminated heredoc, whose tail is data and
             # over-refuses, or a delimiter read wrongly, whose tail holds
             # commands. Scanning the tail is wrong only in the safe direction.
-            if unclosed is not None:
-                unclosed.append(index)
+            unclosed.append(index)
             break
         pending = end
         spans.append((start, pending, expands))
         data.append((start, pending))
         # One for one with `spans`: a reader pairing bodies with openers takes
         # them here, since re-deriving the list disagrees with this scan's skips.
-        if openers is not None:
-            openers.append(index)
-    return spans
+        openers.append(index)
+    return spans, unclosed, openers
 
 
 def strip_heredocs(command):
@@ -1698,6 +1707,9 @@ def dollar_quotes(command):
     `shlex` has no rule for either, so `$'git'` would tokenise as `$git` and skip
     every check. `end` is past the closing quote; only `$'…'` decodes escapes.
     """
+    # Most lines hold neither, and one verdict asks this of the whole line about ten times.
+    if "$'" not in command and '$"' not in command:
+        return []
     states = quote_states(command)
     found, index = [], 0
     while index < len(command):
@@ -1977,13 +1989,14 @@ def word_end(command, position, ordinary):
     return position
 
 
-def redirection_spans(command):
+def redirection_spans(command, ordinary=None):
     """Every redirection in `command`, as `(start, end)` character offsets.
     `start` is the descriptor where written and the operator otherwise, `end` is
     past the target word; a heredoc introducer goes with its delimiter, and a
-    here-string is matched before it, since `<<<` has `<<` as a prefix.
+    here-string is matched first. `ordinary` is `ordinary_positions(command)`, read.
     """
-    ordinary = ordinary_positions(command)
+    if ordinary is None:
+        ordinary = ordinary_positions(command)
 
     def plain(position):
         return position < len(command) and ordinary[position]
@@ -3251,9 +3264,10 @@ def trap_offence(segment):
 # The directory the command runs in, from the hook event; `main` sets it.
 EVENT_CWD = None
 
-# What one verdict has read off the disk, keyed by the reading; `offence`'s outermost call opens it and closes it.
-# A command is judged once per write and directory, and each judgement resolved the same few paths some twenty
-# times, at about a millisecond each on Windows.
+# What one verdict has read, off the disk or by a scan of the command, keyed by the reading; `offence`'s outermost
+# call opens it and closes it. A command is judged once per write and directory, and each judgement resolved the same
+# few paths some twenty times, at about a millisecond each on Windows, and scanned the same line or word up to nine
+# times. What it returns is shared, so no caller changes it.
 VERDICT_READS = None
 
 
@@ -3411,6 +3425,11 @@ def lands_trees(verb, words):
 
 def target_literal(word):
     """The text shell `word` spells, or `None` for a substitution or a parse failure."""
+    return verdict_read(("literal", word), lambda: _target_literal(word))
+
+
+def _target_literal(word):
+    """`target_literal`'s body, uncached."""
     if word.startswith(("<(", ">(")) or substitutions(word):
         return None
     try:
@@ -3847,8 +3866,13 @@ def raw_runs(command):
     `shlex` removes the quotes that decide whether `~` or `$` expands. Each
     `RUN_OPERATORS` entry decides whether a `cd` moves the next run's shell.
     """
+    return verdict_read(("runs", command), lambda: _raw_runs(command))
+
+
+def _raw_runs(command):
+    """`raw_runs`' body, uncached: a nest of subshells keeps the whole line's runs and not each level's."""
     ordinary = ordinary_positions(command)
-    spans = dict(redirection_spans(command))
+    spans = dict(redirection_spans(command, ordinary))
     runs, words, written, index = [], [], [], 0
 
     def finish():
@@ -3870,7 +3894,7 @@ def raw_runs(command):
             if close is None:
                 break
             words.append(command[index:close + 1])
-            runs.extend(["(", *raw_runs(command[index + 1:close]), ")"])
+            runs.extend(["(", *_raw_runs(command[index + 1:close]), ")"])
             index = close + 1
             continue
         end = word_end(command, index, ordinary)
@@ -4557,7 +4581,8 @@ def standing_in(command, starts):
 
 def performed_text(command):
     """What bash performs of `command`: no heredoc body, no comment, no continuation."""
-    return separate_lines(join_continuations(strip_comments(strip_heredocs(command))))
+    return verdict_read(("performed", command), lambda: separate_lines(
+        join_continuations(strip_comments(strip_heredocs(command)))))
 
 
 # Substitutions and evaluators both recurse, and a crafted nest of either would

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# File one issue in the harness repository from a target, for /ship's sync row,
-# and nowhere else: closed-set kind, severity and area, title and body as bytes
-# on stdin with the hand route's last line. The owner's open issue of that exact
-# title takes the body as a comment, so a re-taken sync adds to its issue.
+# File one issue in the harness from a target, for /ship and gh-issue-batch.sh,
+# and for the /deps night in deps_run.py's fixed wording: closed-set kind,
+# severity and area, title and body on stdin with the hand route's last line.
+# The owner's open issue of that exact title takes the body as a comment.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 # `bounded`, which every `gh` call below runs under: GNU `timeout` where it is installed, a watchdog on macOS.

@@ -39,7 +39,8 @@ from review_helpers import (
 HOOK = SCRIPTS.parent / "hooks" / "guard-git-argv.py"
 # What the hook imports and runs, so it is compiled once rather than on every call.
 BODY = HOOK.with_name("git_argv_guard.py")
-# Well under the harness's 60 seconds, and far over what any case here takes.
+# Well under the harness's 60 seconds, and far over what any case here takes: seconds of processor time for a verdict
+# judged in this process (`judged_in_time`), and of the clock for a process started for one.
 HOOK_TIMEOUT = 20
 # A verdict judged in this process that has not arrived by the harness's own 60 seconds never will: the process ends
 # with every thread's stack on stderr, which the shard runner reports as a unit that did not finish.
@@ -79,6 +80,19 @@ def judged_in_process(hook, event, cwd=None, env=None):
             os.chdir(here)
             faulthandler.cancel_dump_traceback_later()
     return status or 0, out.getvalue(), err.getvalue()
+
+
+def judged_in_time(case, hook, event, cwd=None, env=None):
+    """`judged_in_process`, failing `case` on a verdict that took more than `HOOK_TIMEOUT` seconds of processor time.
+    A verdict that arrives after the harness's 60 seconds is no verdict, so a slow answer is the failure and not a pass
+    that took long. Processor time, because a busy host stretches the clock and not the guard's own work; a guard that
+    waits rather than works is `HANG_BOUND`'s, on the clock.
+    """
+    started = time.process_time()
+    result = judged_in_process(hook, event, cwd=cwd, env=env)
+    if time.process_time() - started > HOOK_TIMEOUT:
+        case.fail(f"no verdict within {HOOK_TIMEOUT}s of processor time: {event['tool_input']['command'][:80]!r}")
+    return result
 
 
 def judged_by_a_process(hook, event, cwd=None, env=None):
@@ -140,13 +154,7 @@ class TheGitArgvGuard(unittest.TestCase):
         `cwd` is the directory the hook runs in, the process's own when `None`.
         """
         event = {"tool_name": tool, "tool_input": {"command": command}}
-        # A verdict that arrives after the harness's 60 seconds is no verdict,
-        # and a hook with none is non-blocking, so a slow answer is the failure
-        # and not a pass that took long.
-        started = time.monotonic()
-        status, stdout, stderr = judged_in_process(HOOK, event, cwd=cwd)
-        if time.monotonic() - started > HOOK_TIMEOUT:
-            self.fail(f"no verdict within {HOOK_TIMEOUT}s: {command[:80]!r}")
+        status, stdout, stderr = judged_in_time(self, HOOK, event, cwd=cwd)
         self.assertEqual(0, status, stderr)
         if not stdout.strip():
             return None
@@ -3169,6 +3177,48 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("echo " + "a" * (budget - 5))
         self.assertIsNone(module.scan_budget("git status"))
 
+    # One long word, subshells ahead of a write, heredocs and sums.
+    SCANNED = (
+        "echo " + "a" * 2000,
+        ";".join(f"(cd a{n};:)" for n in range(150)) + "; echo do; ls > out.md",
+        f"cat <<A{NEWLINE}x{NEWLINE}A{NEWLINE}" * 100,
+        "((a)) " * 300 + "<<4 ; ls",
+    )
+
+    def test_one_verdict_scans_its_line_a_bounded_number_of_times(self):
+        # The guard read each character of a long line some 35 times, the same scans over the same text, and that was
+        # most of what a verdict cost. A count rather than a clock, so a busy host cannot move it.
+        for command in self.SCANNED:
+            with self.subTest(command=command[:30]):
+                guard = self.guard_module()
+                scanner, reads = guard._quoting, [0]
+
+                def counted(*args, **kwargs):
+                    for step in scanner(*args, **kwargs):
+                        reads[0] += 1
+                        yield step
+
+                guard._quoting = counted
+                guard.offence(command)
+                self.assertGreater(reads[0], len(command), "the control: the count saw the line scanned")
+                self.assertLess(reads[0], 20 * len(command))
+
+    def test_no_reader_changes_what_a_verdict_shares(self):
+        # Each scan is handed to every reader of the verdict, so one that changed it would change a later judgement.
+        scans = {"heredocs": "_heredoc_spans", "literal": "_target_literal", "runs": "_raw_runs"}
+        seen = set()
+        for command in (*self.SCANNED, "cd a && for f in $'x' \"y\"; do cp -t docs $f 2>/dev/null; done",
+                        "env -C docs git add x; (cd b && mv x y) | tee z", "S=/tmp/x; cp a $S; sed -i s/a/b/ c > d"):
+            guard = self.guard_module()
+            guard.VERDICT_READS = held = {}
+            guard.offence(command)
+            guard.VERDICT_READS = None
+            for (kind, text), value in held.items():
+                if kind in scans:
+                    seen.add(kind)
+                    self.assertEqual(getattr(guard, scans[kind])(text), value, (kind, text[:80]))
+        self.assertEqual(set(scans), seen, "the control: every shared scan was compared")
+
     def test_an_expanding_heredoc_body_removes_its_continuations(self):
         # A body with an unquoted delimiter expands and removes
         # `\<newline>` first; joining continuations only in
@@ -3980,6 +4030,20 @@ class TheInProcessVerdictIsTheProcesss(unittest.TestCase):
         # The control: the sample holds both verdicts, so agreement is not two judges that refuse, or admit, alike.
         self.assertEqual({True, False}, set(verdicts))
 
+    def test_a_verdict_is_bounded_by_its_processor_time(self):
+        # Work past the bound fails the case; the same time spent waiting, which is what a busy host adds, does not.
+        event = {"tool_name": "Bash", "tool_input": {"command": "ls"}}
+        for spent, line in (("working", "while time.process_time() < end: pass"), ("waiting", "time.sleep(0.6)")):
+            hook = os.path.join(temp_root(self), HOOK.name)
+            with open(os.path.join(os.path.dirname(hook), BODY.name), "w", encoding="utf-8") as handle:
+                handle.write(f"import time\ndef main():\n    end = time.process_time() + 0.6\n    {line}\n")
+            with self.subTest(spent=spent), mock.patch.dict(globals(), HOOK_TIMEOUT=0.3):
+                if spent == "working":
+                    with self.assertRaisesRegex(AssertionError, "no verdict within 0.3s of processor time"):
+                        judged_in_time(self, hook, event)
+                else:
+                    self.assertEqual((0, "", ""), judged_in_time(self, hook, event))
+
     def test_a_cache_of_one_verdict_does_not_reach_the_next(self):
         # `TEMP` read once and kept would admit the second event as it did the first.
         hook = AWriteIntoWhatTheTargetDenies.hook_denying(self, ".claude/**")
@@ -4021,10 +4085,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         # A `/dispatch` executor runs this suite with the variable set, which only `env` may set here.
         environment = {**{name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"},
                        **(env or {})}
-        started = time.monotonic()
-        status, stdout, stderr = judged_in_process(hook, event, env=environment)
-        if time.monotonic() - started > HOOK_TIMEOUT:
-            self.fail(f"no verdict within {HOOK_TIMEOUT}s: {command[:80]!r}")
+        status, stdout, stderr = judged_in_time(self, hook, event, env=environment)
         self.assertEqual(0, status, stderr)
         if not stdout.strip():
             return None

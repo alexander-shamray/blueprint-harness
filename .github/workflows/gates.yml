@@ -59,13 +59,27 @@ concurrency:
 # Each job runs where the repository variable `CI_RUNS_ON`, a label or list in
 # JSON, says, and on `ubuntu-latest` where it is unset. Blueprint-harness's
 # `tools/ci-runner/` sets it on a private target to its own runner.
+
+# A job that may overflow reads `CI_OVERFLOW_ON`, of the same form, first, so
+# work queued for that runner can go to GitHub's; unset, it changes nothing.
+# GitHub bills each job there rounded up to a whole minute.
+
+# - `gates` may: it is short, installs no package, and every merge waits for
+#   it. A fresh runner also holds no earlier suite's leftovers.
+# - `gate-suites` stays: the site build's packages come from the runner's pip
+#   cache, and a slow run would pass a minute and be billed two.
+# - `duplication-gate` stays: `npm ci` fills from the runner's npm cache.
+
+# cache-cleanup.yml says why its jobs may. No other workflow here reads it:
+# main-red-retry.yml can hold a runner for hours, so a private target keeps it
+# on a runner of its own.
 jobs:
   gates:
     # A hung judge ends the job at this limit with its gates' statuses still
     # pending, which holds the merge, rather than every check waiting six
     # hours.
     timeout-minutes: 15
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_OVERFLOW_ON || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     # The suites' job stands the commit and locality suites down on it.
     outputs:
       dependabot: ${{ steps.dependabot.outputs.own }}

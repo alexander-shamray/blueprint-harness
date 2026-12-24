@@ -1967,7 +1967,10 @@ cache, keyed by the string and the directories it is judged from, is what
 keeps the cost finite. It holds the
 verdict, not the visit, since remembering only that a string was seen returns
 no refusal the second time it appears, and a string reached inside its own
-evaluation is recorded as no verdict first so a cycle ends. The scanners as a
+evaluation is recorded as no verdict first so a cycle ends. Within one verdict
+the scans that several checks ask of the same line or word, its heredocs, runs
+and literals among them, are read once and shared (`verdict_read`): repeated,
+they read each character of a long line some 35 times. The scanners as a
 whole grow faster than linearly: measured, 200,000 plain characters took 6
 seconds and 1,000,000 took 58, against a default timeout then of 60. So a
 command past `LENGTH_BUDGET` is refused before any scan runs, at once and with
@@ -2310,6 +2313,18 @@ rewritten origin; 12 origin's URLs, origin or the pull requests could not be
 read. A push origin refuses, a lease that no longer holds among them, exits with
 git's own status.
 
+**The checks wait writes three things, and only under `--rerun`.** `Bash(bash
+.claude/scripts/pr-checks.sh:*)` admits a read of a pull request's checks, and
+with that flag `gh run rerun` on the failed runs of that pull request's head,
+one comment on the flaky tests tracker, and one issue at `high`, through
+`gh-issue-hand.sh`, for a step those comments show failing three times in a day.
+It spells each itself, from the number it was given: no caller names a run, a
+repository or a text. It starts none where one failure is the change's own, by
+the steps GitHub records and a list read from `main`, nor a third on one head
+(`docs/commands/ship.md`, *Step 6: the runner*). A rerun runs the same commit
+again, so it can turn no red the change made into a green one but a flaky
+test's, which is why a failed test is never rerun.
+
 **A reader of pull requests is granted by its whole command line.** `Bash(py
 -3.12 .claude/scripts/sync_pr.py:*)` admits `list`, `verify <n>`, `review-diff
 <n> <out>`, `local-suites`, `run-local-suites <n> --head <oid>`, the one that
@@ -2361,6 +2376,16 @@ link; its one child is `git show` of `origin/main`'s
 `docs/harness/working-rules.md`, so no argument chooses a revision or reaches
 git, or a text to write.
 
+**The machine's heavy work goes by one lock.** `Bash(py -3.12
+.claude/scripts/heavy_work.py:*)`, `/ship`'s, admits `take stack|load`,
+`release` and `status`, and no argument is a project, a path or a command. It
+writes `~/.claude/heavy-work/state.json` alone, and its one child beside `git`
+and the load reading's shell is `docker compose -p <project> down --volumes
+--remove-orphans`, for a project of the shape it makes itself. `release` is
+refused to any session but the holder. Residual: a session that writes that
+file by other means can name another run's `harness-heavy-` stack, never one of
+another name, and heavy work that never asks for the lock is not stopped.
+
 **A worktree on a sync branch is granted by its whole command line.**
 `Bash(bash .claude/scripts/git-worktree-sync.sh:*)` admits `<path> <branch>`
 and nothing else. A prefix grant on `git worktree add` also buys `-B`, which
@@ -2408,8 +2433,9 @@ classifier's to approve or refuse, an approval running it unprompted; and
 whether an allow rule without `:*` is a prefix match has never been measured,
 as *The ext transport and pinned grants* says.
 
-**`gh-issue-harness.sh` files in the harness from a target, and only /ship holds
-it.** `<bug|test-gap|enhancement> <critical|high|medium|low>
+**`gh-issue-harness.sh` files in the harness from a target, for /ship, the only
+command that holds it, and for the `/deps` night.**
+`<bug|test-gap|enhancement> <critical|high|medium|low>
 <harness|harness,test|documentation|code|code,test>`, with the stdin shape of
 `gh-issue-create.sh` and the hand route's last line (an enhancement's is the
 request route's), for the sync row, which finds payload defects from a target
@@ -2418,17 +2444,28 @@ and no word selects it: a word `gh-issue-create.sh` took would be the caller's
 to declare, which is why no command is granted that helper. So the grant is the
 boundary: `/ship`'s frontmatter names the helper, the settings do not allow it,
 and both sweeps deny it by the same key as the force-push helpers, for the day
-someone allows it globally. It first refuses with exit 5 a title or body naming
-a private target, as `private-names.sh` judges after reading the harness's
-visibility (`docs/harness/working-rules.md`, *Issues and the task list*), then
-searches the open issues for that exact title and comments on a match the
-repository owner opened instead of creating, as `gh-issue-suppresses.sh` judges
-authorship, so an issue anyone else opened under a sync row's predictable title
-takes nothing; every `gh` call is under a timeout, and a failed search files
-nothing. It skips the label sibling, which resolves the checkout's repository,
-so a label the harness lacks fails the create rather than being made. Residual:
-`/ship` can file any text in the harness that names no private target, which is
-its whole use.
+someone allows it globally. The night's call passes no grant: `deps_run.py`,
+which `/deps` is granted and a scheduled task runs unattended, starts the helper
+as a child process, in `file_in_harness`. What bounds that caller is its fixed
+wording: the arguments are always `bug medium code`, and `managed_text` writes
+the title and the body from constants, filling in only the bump's cause, which
+`cause_of` makes of the pull request's title and, for a group, the digest ending
+its branch, cut to 120 plain characters by `_plain`, and the pull requests that
+raised it, each as the target's repository and its number, or, where the helper
+refuses a private target's name, a phrase naming none (`docs/commands/deps.md`,
+*A bump of managed files is the harness's*). The helper first refuses with exit
+5 a title or body naming a private target, as `private-names.sh` judges after
+reading the harness's visibility (`docs/harness/working-rules.md`, *Issues and
+the task list*), then searches the open issues for that exact title and comments
+on a match the repository owner opened instead of creating, as
+`gh-issue-suppresses.sh` judges authorship, so an issue anyone else opened under
+a sync row's predictable title takes nothing; every `gh` call is under a
+timeout, and a failed search files nothing. It skips the label sibling, which
+resolves the checkout's repository, so a label the harness lacks fails the
+create rather than being made. Residual: `/ship` can file any text in the
+harness that names no private target, which is its whole use, and a Dependabot
+pull request's title reaches a public issue, in those plain characters, with
+nobody reading it first.
 
 **`gh-issue-sibling.sh` files a defect in the sibling whose code it is, and
 only /ship holds it.** `<repository> <security|bug|test-gap|enhancement>
@@ -2534,7 +2571,13 @@ the title of an open issue the owner or an admitted workflow opened, and at
 most fifty a day; while it is off, each filing is the owner's to allow at
 `approve-issue`'s own prompt. It lifts no prompt for a script, a merge, a label
 or a comment, adds no permission to `.claude/settings.json` and touches nothing
-in the managed deny core. Residual: what it files in a day is text the session
+in the managed deny core. The issues of open security alerts are outside the
+setting and its count: the conductor's `survey` has each repository's own
+`security_alerts.py place` file, reopen and comment on them with no prompt, as
+that repository's night does. What bounds those is the helper: one issue a
+cause, in words of its own, and of an alert only its address, severity, place
+and a rule or package with a name's shape (`docs/commands/dispatch.md`,
+*Security alerts*). Residual: what it files in a day is text the session
 wrote, which nobody read before it was public, and the issue is the owner's by
 its author, so a night may work on it as on any other of theirs.
 
@@ -3830,7 +3873,8 @@ hears the same event and files nothing: it runs `main`'s own script, reads of
 the run it heard only its conclusion, in the job's condition, and writes on the
 open issue only the job and step names of the default branch's workflow, a
 commit, a run link, an attempt's number and conclusion, the event and id of a
-run no push started and fixed text, never a line of a log, which can hold
+run of another event and fixed text, and puts on or takes off the one label
+`agent-skip`, never a line of a log, which can hold
 outside text. Admitted on 2026-12-01
 (#741), and read again for the two added events on 2026-12-11 (#1151): the
 red-main titles by `main-red-open.sh`'s own rule, whose suffix is a workflow
@@ -3851,7 +3895,11 @@ body on 2026-12-22 (#1259), above which the recorder writes the names of the
 jobs no runner took, their time in the queue, the names, conclusions and
 attempts of those that failed before, a commit and fixed text, and the same,
 with the run's link, in the comment `record.sh --beside` writes on an issue
-already open. Held:
+already open. Admitted on 2026-12-24 (#1354): blueprint-harness's
+`Action pins are behind their newest release`, which its `action-pins.yml`
+files with the paths, action names and tags its own workflows hold, a commit,
+a run link and a release tag of `v` and three numbers, the one text read from
+an action's repository. Held:
 the NuGet audit, whose body quotes advisory text; the ruleset read-back,
 answered by a ruleset; and the deployed object store and realm checks,
 answered by a deployment.
