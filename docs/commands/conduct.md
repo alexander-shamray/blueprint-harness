@@ -655,6 +655,13 @@ functions: `pairs_facts`, `idle_seats` and the last reading. A reason an
 executor is idle has a kind, one of `IDLE_KINDS`, which the page words in
 Russian; a test of each side holds the two to one set.
 
+**The tasks are said in four numbers.** `status` prints `tasks: <n> ready; <n> in
+work; <n> standing (<n> <reason>, …); <n> done`, from `Runs.totals`, the function
+the run viewer leads with (`README.md`, *The run viewer*), so the two count
+alike, but for a row that waits on an open sync's pull request, which `status`,
+asking GitHub nothing, does not see. A count that fails is said on that line and
+leaves the rest.
+
 The owner may change the number, or the range, while the run is open, in the
 terminal or in Telegram, and `start`, which names the open run, never does.
 `pairs <n> --by terminal|telegram`, or `pairs <min>-<max>`, takes 1 to 12 under
