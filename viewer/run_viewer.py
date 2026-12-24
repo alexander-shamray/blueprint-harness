@@ -701,6 +701,7 @@ class Runs:
         # A merge or a script answered `no` frees nothing.
         if not spent and (asked.get("kind") == "answer" or said != "no"):
             found.answered, found.holds = qid, said if asked.get("holds") else ""
+            found.merge = asked.get("kind") == "merge"
         return found
 
     def graph(self):
