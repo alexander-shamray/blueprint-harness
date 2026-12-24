@@ -395,9 +395,10 @@ class DispatchPlacesACauseANightGaveIt(unittest.TestCase):
     def test_the_placing_step_names_the_title_the_night_files(self):
         text = collapsed(COMMANDS / "dispatch.md")
         loop = text[text.index("2. **The night loop.**"):text.index("3. **The morning report.**")]
-        self.assertIn("A `Dependabot red: <cause>` issue is a `/deps` night's for this run, `depends` `none`.", loop)
+        self.assertIn("A `Dependabot red:` or `Dependabot held:` issue, a `/deps` night's, takes `none`.", loop)
         script = (COMMANDS.parent / "scripts" / "deps_run.py").read_text(encoding="utf-8")
         self.assertIn('ISSUE_TITLE = "Dependabot red: {cause}"', script)
+        self.assertIn('HELD_TITLE = "Dependabot held: {entry}: {cause}"', script)
 
 
 class DispatchSendsAStoppedWindowGroupBack(unittest.TestCase):

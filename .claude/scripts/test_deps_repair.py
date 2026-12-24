@@ -1101,6 +1101,156 @@ class ACauseBesideAnOpenDispatchRun(Repairing):
         self.assertIn("not repaired: the task list could not be read", events[-1]["outcome"])
 
 
+class AHeldDependencyIsPreparedOnce(Repairing):
+    TITLE = "Dependabot held: MassTransit: bump masstransit from 8 to 9; bump masstransit.rabbitmq from 8 to 9"
+
+    def held(self, *listings, **more):
+        rows = [pr(7, title="Bump MassTransit from 8 to 9 in /a"), red(8, title="Bump MassTransit.RabbitMQ from 8 to 9")]
+        return RepairTools(*(listings or (rows,)), hold=("MassTransit*",), **more)
+
+    def asking(self, **more):
+        return {**issue(40, title=self.TITLE), **more}
+
+    def test_an_entry_s_bumps_are_one_issue_and_one_executor_and_nothing_is_written_to_them(self):
+        tools = self.held()
+        events = self.go(tools)
+        self.assertEqual([], tools.writes)
+        self.assertEqual([(7, "wait", "held by deps_hold: preparation started: #40"),
+                          (8, "wait", "held by deps_hold: preparation started: #40")], facts(events))
+        (text, env), = tools.filed
+        self.assertEqual({db.DISPATCHED: "1"}, env)
+        self.assertEqual(self.TITLE, text.splitlines()[0])
+        for part in (f"- #7 at {OID}: Bump MassTransit", f"- #8 at {OID}: Bump MassTransit.RabbitMQ",
+                     "the owner's decision", "a resource only the owner has", "`## Owner decisions`"):
+            self.assertIn(part, text)
+        self.assertEqual(["gh-issue-hand.sh", "tasks place", "git-worktree-fork.sh", "tasks move", "launch"],
+                         tools.names())
+        self.assertEqual(1, len(tools.children))
+        self.go(tools)
+        self.assertEqual(1, len(tools.filed))
+        self.assertEqual((8, "wait", "held by deps_hold: being prepared: #40"), facts(events)[-1])
+
+    def test_the_prompt_asks_for_one_pull_request_handed_back_unmerged(self):
+        self.go(self.held())
+        prompt = (self.directory / "D1.task.txt").read_text(encoding="utf-8")
+        self.assertIn("Prepare the held Dependabot bumps of MassTransit in one pull request", prompt)
+        self.assertIn("hand it back unmerged", prompt)
+        # A flag in a group's task text is one its executor would read as its own.
+        self.assertNotIn(" --", prompt)
+
+    def test_two_entries_are_two_questions(self):
+        rows = [pr(7, title="Bump MassTransit from 8 to 9"), pr(8, title="Bump left-pad from 1 to 2")]
+        tools = RepairTools(rows, hold=("MassTransit*", "left-pad"))
+        self.go(tools)
+        self.assertEqual(2, len(tools.filed))
+
+    def test_the_executor_s_hand_back_is_the_question_and_no_failure(self):
+        tools = self.held()
+        self.go(tools)
+        tools.calls.clear()
+        tools.result("D1: handed-back - PR #50 is green; does the new licence suit us?")
+        tools.children[0].code = 0
+        self.assertTrue(self.repair.reap())
+        self.assertEqual(["result", "tasks back", "issue_decisions.py"], tools.names())
+        self.assertIn("does the new licence suit us?", Path(tools.calls[-1][4]).read_text(encoding="utf-8"))
+        record, = self.records().values()
+        self.assertEqual("asked", record["state"])
+        self.assertEqual("Needs a human", deps._repair_line(record)[0])
+        self.assertEqual((8, deps.LEAVE, "held by deps_hold: prepared, and #40 asks the owner"),
+                         facts(self.go(tools))[-1])
+
+    def earlier(self, state):
+        """An earlier night whose record of the entry's issue ended in `state`."""
+        directory = dr.run_dir(self.root, deps.start_night(self.root, 2, NOW - timedelta(days=1)))
+        night = dr.load_state(directory)
+        night["deps"]["repairs"] = {"held MassTransit": {"issue": 40, "state": state, "held": "MassTransit"}}
+        dr.save_state(directory, night)
+
+    def test_a_preparation_that_failed_is_reported_the_next_night_not_called_a_question(self):
+        self.earlier("failed")
+        tools = self.held(issues=[self.asking()])
+        self.assertEqual((8, "report", "held by deps_hold: its preparation was tried and did not end in a question: "
+                                       "#40"), facts(self.go(tools))[-1])
+        self.assertEqual([], tools.calls)
+
+    def test_a_dispatch_run_s_hand_back_is_the_question_whatever_the_night_s_record_says(self):
+        for state in (dr.YIELDED, "failed"):
+            for ended in ({"status": "handed-back"}, {"status": "returned", "closed_from": "handed-back"}):
+                with self.subTest(state=state, ended=ended):
+                    self.setUp()
+                    self.earlier(state)
+                    directory = dr.run_dir(self.root, dr.new_run(self.root, 2, "en", NOW - timedelta(hours=9)))
+                    run = dr.load_state(directory)
+                    run["groups"]["B1"] = {"issues": [40], **ended}
+                    dr.save_state(directory, run)
+                    tools = self.held(issues=[self.asking()])
+                    self.assertEqual((8, deps.LEAVE, "held by deps_hold: #40 holds its preparation and its question "
+                                                     "to the owner"), facts(self.go(tools))[-1])
+
+    def test_a_later_night_asks_nothing_again_while_the_issue_is_open(self):
+        # A newer version of a bump the open issue does not name is the same question.
+        for title in (self.TITLE, "Dependabot held: MassTransit: bump masstransit from 7 to 8"):
+            with self.subTest(title=title):
+                self.setUp()
+                self.earlier("asked")
+                tools = self.held(issues=[self.asking(title=title)])
+                self.assertEqual((8, deps.LEAVE, "held by deps_hold: #40 holds its preparation and its question to "
+                                                 "the owner"), facts(self.go(tools))[-1])
+                self.assertEqual([], tools.calls + tools.writes)
+
+    def test_a_closed_issue_answers_for_the_versions_it_named_alone(self):
+        tools = self.held(issues=[self.asking(state="CLOSED")])
+        self.assertEqual((8, "report", "held by deps_hold: #40 is closed and this pull request still open: a person "
+                                       "lands or closes it"), facts(self.go(tools))[-1])
+        self.assertEqual([], tools.calls)
+        self.setUp()
+        tools = self.held([pr(7, title="Bump MassTransit from 8 to 10")], issues=[self.asking(state="CLOSED")])
+        self.go(tools)
+        self.assertEqual(1, len(tools.filed))
+
+    def test_a_stranger_s_issue_under_the_title_is_no_question(self):
+        tools = self.held(issues=[self.asking()])
+        tools.owned_issues = frozenset()
+        self.go(tools)
+        self.assertEqual(1, len(tools.filed))
+
+    def test_beside_an_open_run_the_issue_is_given_to_it_once(self):
+        tools = self.held()
+        told = f"held by deps_hold: given to /dispatch run {DISPATCH}: #40"
+        for _ in range(2):
+            events = self.go(tools, beside=lambda: DISPATCH, opened=DISPATCH)
+        self.assertEqual([(7, deps.LEAVE, told), (8, deps.LEAVE, told)], facts(events))
+        self.assertEqual(["gh-issue-hand.sh"], tools.names())
+
+    def test_one_not_wholly_dependabot_s_is_left_out(self):
+        tools = self.held()
+        tools.owns[7] = (3, "foreign: commit abc")
+        self.assertEqual([(7, "report", "foreign: commit abc"),
+                          (8, "wait", "held by deps_hold: preparation started: #40")], facts(self.go(tools)))
+        self.assertNotIn("- #7 ", tools.filed[0][0])
+        # Nor does a later pass say its preparation is under way.
+        self.assertEqual([(7, "report", "foreign: commit abc")],
+                         [fact for fact in facts(self.go(tools)) if fact[0] == 7])
+
+    def test_on_a_red_main_nothing_is_prepared(self):
+        tools = self.held(red=["main is red: #90 build"])
+        self.assertEqual((8, deps.LEAVE, "held by deps_hold: prepared once main is green: main is red: #90 build"),
+                         facts(self.go(tools))[-1])
+        self.assertEqual([], tools.calls)
+
+    def test_issues_that_cannot_be_read_prepare_nothing(self):
+        tools = self.held(issues=())
+        tools.issue_list = deps.Unread("gh did not answer")
+        self.assertIn("not prepared: the issues could not be read", self.go(tools)[-1]["outcome"])
+        self.assertEqual([], tools.calls)
+
+    def test_a_title_too_long_for_every_cause_keeps_them_in_the_body(self):
+        rows = [pr(n, title=f"Bump MassTransit.{'x' * 60}{n} from 8 to 9") for n in range(1, 6)]
+        text = deps.held_text("MassTransit", rows)
+        self.assertLessEqual(len(text.splitlines()[0]), deps.TITLE_LIMIT)
+        self.assertIn("- #5 at ", text)
+
+
 class BesideDispatchAndResuming(Repairing):
 
     def test_a_dispatch_run_opened_mid_night_is_given_the_next_cause(self):

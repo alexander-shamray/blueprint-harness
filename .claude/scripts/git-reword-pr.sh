@@ -38,13 +38,13 @@ judge 9 commit_gate --pr "$pr" "$parent" "$worded"
 
 # The commit is the first one replayed, the only one that is one past its parent.
 replay "rewording $sha" "[ \"\$(git rev-list --count $parent..HEAD)\" != 1 ] || \
-git show -s --format=%B $worded | git commit --quiet --amend --allow-empty --cleanup=whitespace -F -" "$parent"
+git log -1 --format=%B $worded | git commit --quiet --amend --allow-empty --cleanup=whitespace -F -" "$parent"
 
 # What a review read is the tree, so a rewrite that moved it, or left the message, is put back rather than published.
 # The tree was clean, so the reset discards nothing of the caller's.
 reworded=$(git rev-parse "HEAD~$(git rev-list --count "$sha..$tip")")
 if [ "$(git rev-parse 'HEAD^{tree}')" != "$(git rev-parse "$tip^{tree}")" ] ||
-  [ "$(git show -s --format=%B "$reworded")" != "$(git show -s --format=%B "$worded")" ]; then
+  [ "$(git log -1 --format=%B "$reworded")" != "$(git log -1 --format=%B "$worded")" ]; then
   git reset --quiet --hard "$tip"
   echo "the rewrite changed more than the message of $sha; the branch is as it was" >&2
   exit 6
