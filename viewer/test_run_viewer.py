@@ -825,6 +825,11 @@ class GraphTests(Case):
             with self.subTest(why):
                 self.assertEqual((said, held), tuple(self.nodes()["shop#2"][k] for k in ("why", "held")))
 
+    def test_a_group_held_for_a_conflict_alone_names_no_file(self):
+        self.tasks(("In progress", "| A1 | 1 | T | b | s |"), self.row(2, group="B1"))
+        self.waiting(A1={"keys": ["#1"], "status": "running", "launch_paths": ["lib/z.py"]})
+        self.assertEqual(("держит A1", ["shop#1"]), tuple(self.nodes()["shop#2"][k] for k in ("why", "held")))
+
     def test_a_group_that_yielded_is_held_over_the_files_it_named(self):
         self.tasks(("In progress", "| A1 | 1 | T | b | s |"), self.row(2, group="B1"))
         waits = {"holders": ["A1"], "paths": [f"docs/{n}.md" for n in range(5)]}
@@ -1798,17 +1803,17 @@ class GraphPageTests(ScriptCase):
         self.assertEqual([[*chain, "var(--text)"], [*hold, "var(--text)"]], seen["held"]["lit"])
         for name in ("ended", "old"):
             self.assertEqual([[*chain, "var(--dim)"]], seen[name]["lines"], name)
-            self.assertNotIn("файл", "".join(seen[name]["cards"].values()), name)
+            self.assertNotRegex("".join(seen[name]["cards"].values()), "групп[аы]", name)
         # It is no dependency: the held task stays among those tied to none, and counts in no chain.
         self.assertEqual({"shop#1": 0, "shop#3": 1}, {k: v for k, v in seen["held"]["bands"].items() if k != "shop#2"})
         self.assertLess(seen["held"]["bands"]["shop#2"], 0)
         cards = seen["held"]["cards"]
         self.assertIn("держит L17: 4 общих файла", cards["shop#2"])
-        self.assertIn("Её файлы заняты#1 title shop#1", cards["shop#2"])
-        self.assertIn("Ждут её файлов#2 title shop#2", cards["shop#1"])
+        self.assertIn("Её держит группа задач#1 title shop#1", cards["shop#2"])
+        self.assertIn("Ждут, пока закончит её группа#2 title shop#2", cards["shop#1"])
         self.assertIn("Зависят от неё: 1 ", cards["shop#1"])
         self.assertEqual("shop#1", seen["chose"])
-        self.assertIn("чья группа заняла файлы", seen["signs"])
+        self.assertIn("общие файлы или конфликт", seen["signs"])
 
     def test_how_the_last_night_ended_is_a_line_of_the_card_and_not_its_state(self):
         told = "Последняя ночь: часть сделана: сервер; осталось: страница"

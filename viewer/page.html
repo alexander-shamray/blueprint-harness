@@ -711,7 +711,7 @@ function route(from, to, lane, whole = false) {
   return [...way, solid(x, gap(last)), solid(x, end(b, j <= i), j <= i ? b.deep : 0)];
 }
 
-// The tasks whose group has this one's files, all of its own repository. A server not yet restarted names none.
+// The tasks of the groups that hold this one, over files or a conflict the list names, all of its own repository. A server not yet restarted names none.
 const holders = t => (t.held ?? []).filter(id => tasks.has(id));
 
 const FONT = "system-ui, sans-serif";
@@ -771,7 +771,7 @@ function draw() {
     ties.push(tie);
     if (from.t.repo !== p.t.repo) { const key = `${from.t.repo}>${p.t.repo}`; pairs.set(key, [...pairs.get(key) ?? [], tie]); }
   }
-  // A hold by files is no dependency, so it is lit from its own two ends alone and is in no chain.
+  // A group's hold is no dependency, so it is lit from its own two ends alone and is in no chain.
   for (const p of shown) for (const id of holders(p.t)) {
     const from = by.get(id); if (from) ties.push({ from, p, held: true, lit: [id, p.t.id].some(end => end === over || end === picked) });
   }
@@ -909,9 +909,9 @@ function card() {
   if (t.url) { const a = el("a", "", "Задача на GitHub"); a.href = t.url; a.target = "_blank"; a.rel = "noreferrer"; ways.append(a, " "); }
   if (t.log) ways.append(link("Журнал", () => { const { repo, run, group } = t.log; turnTo(false); choose({ key: `${repo}/${run}/${group}`, query: t.log }); }), " ");
   ways.append(link(chain === t.id ? "Показать все задачи" : "Только её цепочка", () => { chain = chain === t.id ? null : t.id; sieve(); card(); }));
-  rows.push(ways, ...list("Ждёт", t.waits), ...list("Её файлы заняты", holders(t)));
+  rows.push(ways, ...list("Ждёт", t.waits), ...list("Её держит группа задач", holders(t)));
   const levels = Object.values(t.behind), direct = Object.keys(t.behind).filter(id => t.behind[id] === 1);
-  rows.push(...list("Держит", direct), ...list("Ждут её файлов", [...tasks.values()].filter(each => holders(each).includes(t.id)).map(each => each.id)));
+  rows.push(...list("Держит", direct), ...list("Ждут, пока закончит её группа", [...tasks.values()].filter(each => holders(each).includes(t.id)).map(each => each.id)));
   if (levels.length) rows.push(el("p", "", `Зависят от неё: ${levels.length} — ` + [...new Set(levels)].sort((a, b) => a - b)
     .map(l => `уровень ${l}: ${levels.filter(x => x === l).length}`).join(", ")));
   box.replaceChildren(...rows.filter(row => row.textContent));
@@ -953,7 +953,7 @@ function bare() {
 }
 $("signs").replaceChildren(...[...Object.values(TASKS), FRESH].map(([sign, cls, word, means]) => { const li = el("li"); li.append(el("b", cls, `${sign} ${word}`), ` — ${means}`); return li; }),
   el("li", "", "→ — от задачи к той, что её ждёт; пунктир — между репозиториями"),
-  el("li", "", "···▸ — от задачи, чья группа заняла файлы, к той, что ждёт этих файлов"));
+  el("li", "", "···▸ — от задачи идущей группы к той, которую эта группа держит: у них общие файлы или конфликт"));
 $("legend").open = localStorage.getItem("legend") !== "closed";
 $("legend").ontoggle = () => { localStorage.setItem("legend", $("legend").open ? "open" : "closed"); redraw(); };
 
