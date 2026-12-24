@@ -20,7 +20,7 @@ EVENTS='["push", "schedule", "workflow_dispatch"]'
 NO_FIX=agent-skip
 
 # Bounds every call below: `gh` never gives up on a connection that stalls, and one would hold the wait to the job's
-# limit. A call ended so is a failed one, and `-v` names it in the log.
+# limit. A call ended so exits 124 and `-v` names it in the log; a write among them may have landed.
 gh() { timeout -v 60 gh "$@"; }
 
 # Whether a red job is the runner's, by the steps GitHub records: `.claude/scripts/gh-checks-rerun.sh` owns the rule and
@@ -308,6 +308,9 @@ ${failed:-- no job of it reads as failed}
 $SIGNED" || return 1
     if gh run rerun "$run" --failed; then
       echo "#$issue: try $((tries + 1)) of $total started on run $run"
+    elif [ $? -eq 124 ]; then
+      # GitHub may have taken it, so the try keeps the attempt its comment names, and the next look reads the run.
+      echo "#$issue: try $((tries + 1)) of $total on run $run was not answered"
     else
       gh issue comment "$issue" --body "GitHub refused that rerun, which still counts as a try.
 
