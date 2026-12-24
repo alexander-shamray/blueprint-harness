@@ -17,6 +17,9 @@ body { margin: 0; height: 100vh; display: grid;
 header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px;
   border-bottom: 1px solid var(--line); background: var(--card); }
 h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; } .tally { display: block; }
+.tally button { padding: 0; border: 0; background: none; font-size: inherit; text-decoration: underline dotted; cursor: pointer; }
+.tally button[aria-expanded="true"] { text-decoration-style: solid; }
+.parts { margin: 0 0 6px; padding-left: 18px; overflow-wrap: anywhere; } .parts a { color: var(--run); }
 nav { overflow: auto; padding: 0 12px 16px; }
 #split { border-left: 1px solid var(--line); cursor: col-resize; touch-action: none; user-select: none; }
 #split:is(:hover, :active, :focus-visible) { background: var(--run); }
@@ -254,7 +257,12 @@ function stepLine(s) {
 
 // A server started before the page was changed sends no counts, and a list it could not read leaves some out.
 const TALLY = { done: "выполнено", running: "в работе", nights: "идут ночи", waits: "ожидания", asks: "вопросы",
-  left: "осталось", paused: "на паузе" };
+  left: "осталось", paused: "на паузе", tracking: "отслеживаются" };
+// The parts of what is left, in the order they are told: the state of the graph that gives each its sign and colour, its
+// word, and what is in it.
+const PARTS = { ready: ["ready", "готовы", "Их ничто не держит"], tasks: ["waits", "ждут задач", "Их держит другая задача, её группа или иное условие, кроме даты"],
+  date: ["waits", "ждут даты", "Их черёд придёт в названный день"], owner: ["owner", "ждут вас", "Нужно ваше решение"],
+  answered: ["waits", "ответ получен", "Вы ответили, и их возьмёт следующая ночь"], stopped: ["error", "остановлены", "Ночь не справилась или main красный"] };
 const SYNCS = { one: "синхронизация", few: "синхронизации", many: "синхронизаций" }, PLURAL = new Intl.PluralRules("ru");
 // A running sync has no issue, so it is named beside the number of issues, and alone where no issue runs.
 const counted = (counts, key, word) => {
@@ -262,18 +270,40 @@ const counted = (counts, key, word) => {
   if (!n) return `${word} ${counts[key]}`;
   return counts.running ? `${word} ${counts.running} + ${n} ${syncs}` : `${word}: ${n === 1 ? "" : `${n} `}${syncs}`;
 };
-const tally = (counts, unit = "") => el("small", "tally", unit + Object.entries(TALLY)
-  .filter(([key]) => counts[key] != null).map(([key, word]) => counted(counts, key, word)).join(" · "));
+// The number of each part is a button that opens the list of its tasks, put into `lists` for under the heading. What was
+// opened is kept by key, as a fold is. A part this page does not know yet is told by its name, or the sum would not hold.
+function parted(parts, key, about, lists) {
+  return Object.keys({ ...PARTS, ...parts }).filter(name => parts[name]?.length).flatMap((name, at) => {
+    const [is, word, means] = PARTS[name] || ["waits", name, ""], [sign, cls] = TASKS[is], own = `part/${key}/${name}`;
+    const b = el("button", cls, `${sign} ${word} ${parts[name].length}`), ul = el("ul", "dim parts");
+    const show = () => { const on = unfolded.has(own); b.setAttribute("aria-expanded", String(on)); ul.hidden = !on;
+      ul.replaceChildren(...on ? parts[name].map(id => { const t = about[id] || {}, text = `${id} ${t.title ?? ""}`, li = el("li");
+        li.append(t.url ? leads(text, t.url) : text, t.why ? ` — ${t.why}` : ""); return li; }) : []); };
+    b.type = "button"; b.dataset.key = own; b.title = means;
+    b.onclick = () => { unfolded[unfolded.has(own) ? "delete" : "add"](own); show(); };
+    show(); lists.push(ul); return at ? [", ", b] : [b]; });
+}
+function tally(counts, unit = "", key = "", about = {}, lists = []) {
+  const line = el("small", "tally", unit), { today, unread, blind } = counts;
+  const told = Object.entries(TALLY).filter(([name]) => counts[name] != null).map(([name, word]) => name === "left" && counts.parts
+    ? [`${word} ${counts.left}: `, ...parted(counts.parts, key, about, lists)] : [counted(counts, name, word)]);
+  if (counts.syncs) told.push([`открытых синхронизаций: ${counts.syncs}`]);
+  if (today) told.push([`за сегодня: +${today.came}, закрыто ${today.gone}${today.without.length ? ` (без ${today.without.join(", ")})` : ""}`]);
+  if (unread) told.push([el("span", "bad", `✗ список задач не читается: ${unread.join(", ")}`)]);
+  if (blind) told.push([el("span", "bad", `${UNREAD}: ${blind.join(", ")}`)]);
+  told.forEach((parts, at) => line.append(at ? " · " : "", ...parts));
+  return line;
+}
 
-function conductPart(c) {
-  const box = document.createDocumentFragment();
+function conductPart(c, about) {
+  const box = document.createDocumentFragment(), lists = [];
   const h = el("h2", "", "Общий запуск "); h.append(el("small", "", `${day(c.started)}${c.open ? " · открыт" : ""}`));
   const steps = (...names) => c.steps.filter(s => names.includes(s.status)).length;
   const running = kind => c.steps.filter(s => s.status === "running" && s.kind === kind).length;
-  if (c.counts) h.append(tally(c.counts, "задачи: "));
+  if (c.counts) h.append(tally(c.counts, "задачи: ", `conduct/${c.run}`, about, lists));
   h.append(tally({ done: steps(...FINISHED), ...c.open && { nights: running("run"), waits: running("wait"),
     asks: running("ask") || null, left: steps("pending") } }, "шаги: "));
-  box.append(h, task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
+  box.append(h, ...lists, task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет",
     quiet: quiet(c.activity, false) }, c.log));
   for (const q of c.questions.filter(q => q.answer == null))
@@ -286,16 +316,16 @@ function conductPart(c) {
   return box;
 }
 
-function nightPart(n) {
-  const box = document.createDocumentFragment();
+function nightPart(n, about) {
+  const box = document.createDocumentFragment(), lists = [];
   const h = el("h2", "", `${n.repo} `); h.append(el("small", "", `${day(n.started)}${n.open ? " · открыт" : ""}`));
-  if (n.counts) h.append(tally(n.counts));
+  if (n.counts) h.append(tally(n.counts, "", `night/${n.repo}/${n.run}`, about, lists));
   // A sync a later one replaced waits on nobody, and goes with what is finished.
   const finished = n.open ? n.groups.filter(g => [...FINISHED, "superseded"].includes(g.status)) : [];
   const live = g => groupState(g)[1] === "run";
   const shown = n.groups.filter(g => !finished.includes(g));
   if (n.open) shown.sort((a, b) => live(b) - live(a));
-  box.append(h, ...shown.map(g => groupTask(n, g)), ...folded(`finished/night/${n.repo}/${n.run}`, finished.map(g => groupTask(n, g))));
+  box.append(h, ...lists, ...shown.map(g => groupTask(n, g)), ...folded(`finished/night/${n.repo}/${n.run}`, finished.map(g => groupTask(n, g))));
   if (!n.groups.length) box.append(el("p", "dim", "задач ещё нет"));
   return box;
 }
@@ -317,8 +347,8 @@ async function runs() {
     const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
       drawn = text;
-      const parts = open => [...all.conducts.filter(c => c.open === open).map(conductPart),
-        ...all.nights.filter(n => n.open === open).map(nightPart)];
+      const parts = open => [...all.conducts.filter(c => c.open === open).map(c => conductPart(c, all.tasks)),
+        ...all.nights.filter(n => n.open === open).map(n => nightPart(n, all.tasks))];
       const now = parts(true), past = parts(false);
       const held = document.activeElement?.dataset?.key, top = $("list").scrollTop;
       $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
@@ -706,7 +736,7 @@ function outline(points) {
 
 // What stands over an island beside its name: [text, colour, whether a click on it lists Dependabot's pull requests].
 const heading = r => [...r.error ? [[`✗ ${r.error}`, "bad"]] : [...Object.keys(TASKS).filter(k => r.counts[k]).map(k => [`${TASKS[k][0]} ${r.counts[k]}`, TASKS[k][1]]),
-  ...r.new ? [[`${FRESH[0]} ${r.new}`, FRESH[1]]] : []], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD, "bad"]] : []];
+  ...r.new ? [[`${FRESH[0]} ${r.new}`, FRESH[1]]] : []], ...r.syncs ? [[`${SYNC[0]} ${r.syncs}`, SYNC[1]]] : [], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD, "bad"]] : []];
 
 // Seats and shelves for what the filters leave. Laid out anew, every table takes the shape that suits the window; otherwise
 // each keeps its own, and the islands move only when one has grown. Answers whether they moved.
@@ -1103,7 +1133,7 @@ $("reset").onclick = () => { off.clear(); off.add("tracking"); gone.clear(); onl
 // A repository with nothing to draw takes a line under the scene and no island.
 function bare() {
   const rows = isles.filter(r => !gone.has(r.name) && !plan.isles.has(r.name)).map(r => r.error ? el("span", "bad", `✗ ${r.name}: ${r.error}`)
-    : el("span", "dim", `${r.name}: ${Object.keys(r.counts).length ? "все задачи скрыты фильтрами" : "открытых задач нет"}`));
+    : el("span", "dim", `${r.name}: ${Object.keys(r.counts).length || r.syncs ? "все задачи скрыты фильтрами" : "открытых задач нет"}`));
   for (const r of isles) if (!gone.has(r.name)) {
     if (r.unread) rows.push(el("span", "bad", `✗ ${r.name}: pull request'ы не читаются: ${r.unread}`));
     if (r.bumps?.length && !plan.isles.has(r.name)) { const b = el("button", "", `${r.name}: ${BUMPS[0]} ${r.bumps.length}`); b.type = "button"; b.onclick = () => list(r.name); rows.push(b); }

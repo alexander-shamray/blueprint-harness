@@ -379,7 +379,9 @@ class CountTests(ListCase):
 
     def test_issues_are_counted_and_not_groups(self):
         self.tasks(in_progress=[1, 2, 6], remaining=[8, 9, 10], tracking=[11], paused=[12])
-        self.assertEqual({"done": 3, "running": 2, "left": 3, "paused": 1},
+        # The one handed back is in no hands and in no other number.
+        self.assertEqual({"done": 3, "running": 2, "left": 4, "paused": 1, "tracking": 1,
+                          "parts": {"stopped": ["shop#6"], "tasks": ["shop#8", "shop#9", "shop#10"]}},
                          self.counts(A1=("running", 1, 2), B1=("done", 3, 4), B2=("verified", 5), B3=("handed-back", 6)))
 
     def test_a_sync_is_in_no_number(self):
@@ -416,16 +418,17 @@ class CountTests(ListCase):
             got = self.counts(A1=("running", 3), B1=("done", 3))
             self.assertEqual((0, 1), (got["done"], got["running"]), config)
 
-    def test_a_list_that_cannot_be_read_leaves_its_numbers_out(self):
-        self.assertEqual({"done": 1, "running": 0}, self.counts(B1=("done", 3)))
+    def test_a_list_that_cannot_be_read_is_named_and_leaves_its_numbers_out(self):
+        unread = {"done": 1, "running": 0, "unread": ["shop"]}
+        self.assertEqual(unread, self.counts(B1=("done", 3)))
         self.put(self.root.parent / ".todo" / "shop.md", "## Remaining\n\n| half")
-        self.assertEqual({"done": 1, "running": 0}, self.counts(B1=("done", 3)))
+        self.assertEqual(unread, self.counts(B1=("done", 3)))
         self.tasks(remaining=[8])
         self.assertEqual(1, self.counts(B1=("done", 3))["left"])
         for config in ("{", {}, {"task_list": 5}, {"task_list": ""}):
             self.put(self.repo / ".harness" / "config.json", config)
             with self.subTest(config):
-                self.assertEqual({"done": 1, "running": 0}, self.counts(B1=("done", 3)))
+                self.assertEqual(unread, self.counts(B1=("done", 3)))
 
     def test_a_finished_night_says_only_what_it_finished(self):
         # The list is today's, so it says nothing of this night.
@@ -487,7 +490,8 @@ class TotalTests(ListCase):
         self.began("20260101-020202", ("running", 1), ("done", 3, 4))
         # The same number in another repository is another issue.
         self.began("20260101-020202", ("done", 3), repo=self.shed, ended=True)
-        self.assertEqual({"done": 3, "running": 1, "left": 3, "paused": 3}, self.total())
+        self.assertEqual({"done": 3, "running": 1, "left": 3, "paused": 3,
+                          "parts": {"tasks": ["shop#8", "shop#9", "shed#8"]}}, self.total())
 
     def test_the_total_of_what_runs_is_the_sum_of_the_headings(self):
         sync = {"status": "running", "kind": "sync"}
@@ -505,7 +509,7 @@ class TotalTests(ListCase):
 
     def test_a_repository_with_no_night_yet_has_its_list_counted(self):
         self.tasks("shed", remaining=[8, 9])
-        self.assertEqual({"done": 0, "running": 0, "left": 2}, self.total())
+        self.assertEqual({"done": 0, "running": 0, "left": 2, "parts": {"tasks": ["shed#8", "shed#9"]}}, self.total())
 
     def test_an_issue_of_two_nights_is_counted_once(self):
         self.began("20260101-020202", ("done", 3, 4), ended=True)
@@ -562,7 +566,7 @@ class TotalTests(ListCase):
         self.began("20260101-020202", ("running", 1), ("done", 3), conducted=False)
         self.assertEqual({"done": 1, "running": 1, "left": 0}, self.total())
         self.began("20260101-020202", ("running", 1), ("done", 3), repo=self.barn, conducted=False)
-        self.assertEqual({"done": 2, "running": 2, "left": 2}, self.total())
+        self.assertEqual({"done": 2, "running": 2, "left": 2, "parts": {"tasks": ["barn#8", "barn#9"]}}, self.total())
 
     def test_a_run_directory_that_is_no_dispatch_night_is_passed_over(self):
         self.tasks("barn", remaining=[8])
@@ -592,15 +596,36 @@ class TotalTests(ListCase):
         self.assertEqual({"done": 2, "running": 0, "left": 0}, self.total())
         self.assertEqual({"done": 1}, self.total(at=1))
 
-    def test_one_list_that_cannot_be_read_leaves_the_sum_out(self):
+    def test_a_list_that_cannot_be_read_is_named_beside_the_sum_of_the_others(self):
         self.tasks(remaining=[8])
         self.began("20260101-020202", ("done", 3))
         self.assertEqual(1, self.total()["left"])
         self.put(self.conductor / RUN / "state.json", {"repos": ["shop", "shed", "absent"]})
-        self.assertEqual({"done": 1, "running": 0}, self.total())
+        rest = {"done": 1, "running": 0, "left": 1, "parts": {"tasks": ["shop#8"]}}
+        self.assertEqual({**rest, "unread": ["absent"]}, self.total())
         self.put(self.conductor / RUN / "state.json", {"repos": ["shop", "shed"]})
         self.put(self.root.parent / ".todo" / "shed.md", "## Remaining\n\n| half")
-        self.assertEqual({"done": 1, "running": 0}, self.total())
+        self.assertEqual({**rest, "unread": ["shed"]}, self.total())
+        self.put(self.root.parent / ".todo" / "shop.md", "## Remaining\n\n| half")
+        self.assertEqual({"done": 1, "running": 0, "unread": ["shed", "shop"]}, self.total())
+
+    def test_what_came_and_went_today_is_told_with_the_repositories_it_is_not_known_of(self):
+        today, before = date.today().isoformat(), (date.today() - timedelta(days=1)).isoformat()
+        for name in ("shop", "shed"):
+            self.put(self.root.parent / name / ".harness" / "config.json", {"repo": f"own/{name}", "task_list": f".todo/{name}.md"})
+        self.assertNotIn("today", self.total())
+        self.pulls["own/shop"] = {"today": {"day": today, "came": 3, "gone": 1}}, ""
+        for day, told in ((today, {"came": 5, "gone": 5, "without": []}), (before, {"came": 3, "gone": 1, "without": ["shed"]})):
+            self.pulls["own/shed"] = {"today": {"day": day, "came": 2, "gone": 4}}, ""
+            with self.subTest(day):
+                self.assertEqual(told, self.total()["today"])
+
+    def test_an_open_sync_and_pull_requests_that_cannot_be_read_are_told_apart_from_the_tasks(self):
+        self.tasks(remaining=[8])
+        self.put(self.repo / ".harness" / "config.json", {"repo": "own/shop", "task_list": ".todo/shop.md"})
+        self.pulls["own/shop"] = {"sync": {"number": 90, "commit": "abc1234"}}, "HTTP 502"
+        self.assertEqual({"done": 0, "running": 0, "left": 1, "parts": {"tasks": ["shop#8"]}, "syncs": 1, "blind": ["shop"]},
+                         self.total())
 
     def test_a_run_that_names_no_repository_has_no_total(self):
         for repos in (None, 5, [], [7, []]):
@@ -982,7 +1007,39 @@ class GraphTests(Case):
         self.assertEqual(("shop#90", "work", True, "https://github.com/own/shop/pull/90", {**self.ask, "group": "sync-90"}),
                          tuple(node[k] for k in ("id", "state", "sync", "url", "log")))
         self.assertEqual("Приносит коммит harness abc1234; репозиторий отстаёт на 3 коммита в payload, считая от последнего git fetch", node["note"])
-        self.assertEqual({"work": 1}, self.runs.graph()["repos"][0]["counts"])
+        # It is no task, so it is counted apart from them.
+        repo = self.runs.graph()["repos"][0]
+        self.assertEqual(({}, {}, 1), (repo["counts"], repo["parts"], repo["syncs"]))
+
+    def test_the_journal_counts_each_state_as_the_graph_does_and_its_parts_add_up(self):
+        self.tasks(("In progress", "| A9 | 1 | T | b | s |"), self.row(2, group="B1"), self.row(3, "after #2", group="B2"),
+                   self.row(4, "OWNER", group="B3"), self.row(5, "OWNER", group="B4"), self.row(6, "OWNER", group="B5"),
+                   self.row(7, "2099-01-01", group="B6"), self.row(8, labels="bug, paused", group="B7"),
+                   self.row(9, "after #2", group="B8"), ("Paused", "| 10 | T | bug | cold | warm |"),
+                   ("Tracking", self.row(11)[1]))
+        self.held("#6", status="returned", closed_from="handed-back", reason="Run the script")
+        self.asked((5, "yes", 1))
+        # An open issue that is in no list, as the graph has it.
+        self.survey((12, "ready", ""))
+        self.synced()
+        shown, graph = self.runs.overview(5), self.runs.graph()
+        counts, told = shown["nights"][0]["counts"], graph["repos"][0]["counts"]
+        self.assertEqual({"ready": ["shop#2", "shop#12"], "tasks": ["shop#3", "shop#9"], "date": ["shop#7"],
+                          "owner": ["shop#4"], "answered": ["shop#5"], "stopped": ["shop#6"]}, counts["parts"])
+        size = {part: len(ids) for part, ids in counts["parts"].items()}
+        self.assertEqual((8, 8, 1), (counts["left"], sum(size.values()), counts["syncs"]))
+        self.assertEqual({"work": 1, "ready": size["ready"], "waits": size["tasks"] + size["date"] + size["answered"],
+                          "owner": size["owner"], "error": size["stopped"], "paused": counts["paused"],
+                          "tracking": counts["tracking"]}, told)
+        self.assertEqual({key for ids in counts["parts"].values() for key in ids}, shown["tasks"].keys())
+        self.assertEqual({"title": "T", "why": "ждёт #2", "url": "https://github.com/own/shop/issues/3"}, shown["tasks"]["shop#3"])
+        self.assertIn("ночь записала: Run the script", shown["tasks"]["shop#6"]["why"])
+
+    def test_a_task_its_group_or_the_night_holds_waits_for_tasks(self):
+        self.tasks(self.row(1), self.row(2, "2099-01-01"), self.row(3, group="B1"))
+        with mock.patch.object(self.runs, "_holds", return_value={"#3": task_graph.Hold("держит A9")}):
+            nodes = self.nodes()
+        self.assertEqual(["tasks", "date", "tasks"], [nodes[f"shop#{n}"]["part"] for n in (1, 2, 3)])
 
     def test_a_sync_takes_its_state_from_the_night_that_held_it(self):
         for entry, state, why in (({}, "ready", "ждёт свободного исполнителя"),
@@ -1209,6 +1266,28 @@ class GraphTests(Case):
 class PullsTests(unittest.TestCase):
     FOOTER = "Text\n\nOpened by the blueprint-harness sync workflow, in run https://example.test/1."
 
+    TODAY = {"day": "2026-01-01", "came": 2, "gone": 1}
+
+    def setUp(self):
+        self.moved = rv.moved
+        held = mock.patch.object(rv, "moved", return_value=self.TODAY)
+        held.start()
+        self.addCleanup(held.stop)
+
+    def test_what_came_and_went_is_counted_from_the_local_midnight(self):
+        at = datetime.combine(date.today(), datetime.min.time()).astimezone(timezone.utc)
+        before, after = ((at + timedelta(seconds=n)).strftime("%Y-%m-%dT%H:%M:%SZ") for n in (-1, 0))
+        rows = [[after, None], [after, after], [before, after], [before, None], [before, before]]
+        with mock.patch.object(rv.sync_pr, "read", return_value="".join(json.dumps(row) + "\n" for row in rows)) as read:
+            self.assertEqual({"day": date.today().isoformat(), "came": 2, "gone": 2}, self.moved("own/shop"))
+            self.assertIn(f"since={after}", " ".join(read.call_args.args[0]))
+            read.return_value = ""
+            self.assertEqual((0, 0), tuple(self.moved("own/shop")[key] for key in ("came", "gone")))
+            for text in ("no JSON", "[5]", "[null, null]", "7"):
+                read.return_value = text
+                with self.subTest(text), self.assertRaises(rv.sync_pr.Refusal):
+                    self.moved("own/shop")
+
     def rows(self, *rows, approved=()):
         with mock.patch.object(rv.sync_pr, "read_json", side_effect=[list(rows), list(approved)]), mock.patch.object(rv, "behind", return_value=4):
             return rv.open_pulls(Path("harness"), Path("shop"), "own/shop")
@@ -1220,11 +1299,12 @@ class PullsTests(unittest.TestCase):
     def test_only_the_newest_sync_is_drawn(self):
         found = self.rows(self.pull(5), self.pull(9, "chore/harness-sync-def5678"), self.pull(7), self.pull(11, "fix/a"),
                           self.pull(12, isCrossRepository=True), self.pull(13, body="no footer"))
-        self.assertEqual({"sync": {"number": 9, "commit": "def5678", "behind": 4}, "bumps": [], "approved": []}, found)
+        self.assertEqual({"sync": {"number": 9, "commit": "def5678", "behind": 4}, "bumps": [], "approved": [],
+                          "today": self.TODAY}, found)
 
     def test_dependabots_are_told_by_their_author(self):
         found = self.rows(self.pull(5, "dependabot/a", author={"login": "app/dependabot"}), self.pull(6, "dependabot/b"))
-        self.assertEqual({"sync": None, "bumps": [{"number": 5, "title": "T5"}], "approved": []}, found)
+        self.assertEqual({"sync": None, "bumps": [{"number": 5, "title": "T5"}], "approved": [], "today": self.TODAY}, found)
 
     def test_an_approved_pull_request_is_told_by_its_issues_label(self):
         with mock.patch.object(rv.sync_pr, "read_json", side_effect=[[], [{"number": 4}]]) as read:
@@ -1442,6 +1522,19 @@ LIST_DRIVER = r"""
 fetch = async () => ({ ok: true, json: async () => given });
 runs().then(() => process.stdout.write(JSON.stringify({ open: $("runs").textContent, past: $("past").textContent,
   sum: $("sum").textContent, count: $("pastcount").textContent, hidden: !!$("archive").hidden, net: $("net").textContent })));
+"""
+PARTS_DRIVER = r"""
+const all = (node, tag) => [...node.tag === tag ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, tag))];
+fetch = async () => ({ ok: true, json: async () => given });
+(async () => {
+  const seen = {}, look = () => ({ buttons: all($("runs"), "button").filter(b => b.className !== "task").map(b => [b.textContent, b.className]),
+    lists: all($("runs"), "ul").map(ul => ul.hidden ? null : ul.toString()) });
+  const press = text => all($("runs"), "button").find(b => b.textContent.includes(text)).onclick();
+  await runs(); seen.text = $("runs").textContent; seen.first = look(); press("ждут задач"); seen.pressed = look();
+  drawn = ""; await runs(); seen.again = look(); press("ждут задач"); seen.shut = look();
+  seen.table = Object.fromEntries(Object.entries(PARTS).map(([part, [state]]) => [part, state]));
+  process.stdout.write(JSON.stringify(seen));
+})();
 """
 FOLD_DRIVER = r"""
 const find = (node, tag) => node.tag === tag ? node : (node.kids || []).map(kid => find(kid, tag)).find(Boolean);
@@ -1809,6 +1902,27 @@ class LayoutTests(ScriptCase):
                          re.findall(TALLY, shown["open"]))
         self.assertEqual(["задачи: выполнено 8", "шаги: выполнено 2", "выполнено 5"], re.findall(TALLY, shown["past"]))
 
+    def test_what_is_left_is_told_by_parts_and_each_opens_its_tasks(self):
+        parts = {"stopped": ["shop#6"], "tasks": ["shop#3", "shop#4"], "ready": ["shed#1"], "later": ["shop#9"]}
+        counts = {"done": 5, "running": 1, "left": 5, "parts": parts, "paused": 2, "tracking": 1, "syncs": 1, "unread": ["barn"],
+                  "blind": ["shed"], "today": {"came": 23, "gone": 41, "without": ["barn"]}}
+        tasks = {"shop#3": {"title": "Third", "why": "ждёт #2", "url": "https://example.test/3"},
+                 "shop#4": {"title": "<b>Fourth", "why": "", "url": None}}
+        shown = self.drive(PARTS_DRIVER, {"conducts": [{**self.conduct("x", True), "counts": counts}], "nights": [], "tasks": tasks})
+        # A part of nothing is not told, and one the page has no word for is, or the parts would not add up.
+        self.assertIn("задачи: выполнено 5 · в работе 1 · осталось 5: ▸ готовы 1, … ждут задач 2, ✗ остановлены 1, … later 1"
+                      " · на паузе 2 · отслеживаются 1 · открытых синхронизаций: 1 · за сегодня: +23, закрыто 41 (без barn)"
+                      " · ✗ список задач не читается: barn · ✗ PR не читаются: shed", shown["text"])
+        self.assertEqual([["▸ готовы 1", "ok"], ["… ждут задач 2", "wait"], ["✗ остановлены 1", "bad"], ["… later 1", "wait"]],
+                         shown["first"]["buttons"])
+        opened = [None, "<ul><li><a https://example.test/3>shop#3 Third</a> — ждёт #2</li><li>shop#4 <b>Fourth</li></ul>", None, None]
+        self.assertEqual([[None] * 4, opened, opened, [None] * 4], [shown[key]["lists"] for key in ("first", "pressed", "again", "shut")])
+        # The page's colour of a part is of the state the graph gives its tasks.
+        kinds = {"date": "dated", "answered": "answered"}
+        for part, state in shown["table"].items():
+            self.assertEqual(part, task_graph.part(state, kinds.get(part, "")))
+        self.assertEqual({*task_graph.PARTS.values(), *task_graph.WAITING.values(), "tasks"}, shown["table"].keys())
+
     def test_a_heading_names_the_running_syncs_beside_the_issues(self):
         given = [({"running": 3, "syncing": 3}, "в работе 3 + 3 синхронизации"),
                  ({"running": 1, "syncing": 1}, "в работе 1 + 1 синхронизация"),
@@ -1905,7 +2019,7 @@ def sent(waits, names=("shop", "shed"), **more):
     repos = [rv.task_graph.Repo(name, f"own/{name}", None) for name in names]
     with mock.patch.object(rv.task_graph, "_nodes", side_effect=lambda repo, *_: [
             {"id": key, "repo": repo.name, "number": int(key.split("#")[1]), "title": f"title {key}", "state": "ready",
-             "why": "", "reason": "", "new": False, "url": None, "log": None, "severity": None, "group": None,
+             "part": None, "why": "", "reason": "", "new": False, "url": None, "log": None, "severity": None, "group": None,
              "waits": held, **more.get(key, {})} for key, held in waits.items() if key.split("#")[0] == repo.name]):
         for repo in repos:
             repo.tasks = rv.task_graph.Tasks()
@@ -2182,6 +2296,7 @@ class GraphPageTests(ScriptCase):
                                          "issue": issue, "work": issue == 7} for n, issue in ((30, 7), (31, None))])
         graph["repos"][1]["unread"] = "HTTP 502"
         seen = self.drive(SYNC_DRIVER, graph)
+        self.assertIn("■ 1", seen["text"])
         # The other marks are round.
         self.assertEqual(1, seen["squares"])
         self.assertIn("⇡ 2", seen["text"])

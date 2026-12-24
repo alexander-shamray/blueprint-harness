@@ -45,7 +45,9 @@ def given():
     says = [{"kind": "tool", "tool": "Bash", "title": f"command {n}", "text": "output\n" * 3} if n % 5 == 0 else
             {"kind": "say", "title": "", "text": f"line {n}"} for n in range(150)]
     steps = [{"id": "S1", "status": "done", "kind": "run", "repo": "shop"}]
-    return {"runs": {"conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True}],
+    counts = {"done": 1, "running": 1, "left": 2, "parts": {"tasks": ["shop#2"], "ready": ["shed#1"]}}
+    tasks = {"shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
+    return {"runs": {"tasks": tasks, "conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True, "counts": counts}],
                      "nights": [night("shop", RUN, True, *[group(f"A{n}", f"task {n}") for n in range(1, 30)],
                                       group("D1", "finished", "done")),
                                 night("shed", ARCHIVED, False, group("B1", "archived", "done"))]},
@@ -166,6 +168,8 @@ const KEPT = {
   "#view": { set: toGraph, read: () => [showing(), $("#view").textContent] },
   "#runs .task, #past .task": { set: () => run("A2"), read: () => [chosen(), part("run")] },
   "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
+  "#runs .tally button": { set: () => $("#runs .tally button + button").click(),
+    read: () => [$$("#runs .tally button").map(b => b.getAttribute("aria-expanded")), $$("#runs .parts").map(ul => ul.hidden ? "" : ul.textContent)] },
   "#archive > summary": { set: () => $("#archive > summary").click(), read: () => $("#archive").open },
   "#all": { set: () => $("#all").click(), read: () => [$("#all").checked, $$("#past .task").length], late: () => $$("#past .task").length === 2 },
   "#split": { set: () => key($("#split"), "ArrowRight"), read: () => $("#list").offsetWidth },
@@ -360,7 +364,7 @@ RUNNER = r"""
 
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
-PARTS = {"controls": ('name => name.startsWith("kept: ") && !name.startsWith("kept: filter")', 24),
+PARTS = {"controls": ('name => name.startsWith("kept: ") && !name.startsWith("kept: filter")', 25),
          "filters": ('name => name.startsWith("kept: filter")', 12), "rules": ('name => !name.startsWith("kept: ")', 20)}
 
 
