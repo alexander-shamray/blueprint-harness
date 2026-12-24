@@ -1,6 +1,6 @@
-"""The two writes a night makes on a pull request it will not merge yet: a rebase request and a rerun.
+"""The writes a night makes on a pull request it does not merge: a rebase request, a rerun and a hand-over.
 
-Both are aimed by the ownership check, so each refusal is asserted by its message and by nothing reaching the stubbed
+Each is aimed by the ownership check, so each refusal is asserted by its message and by nothing reaching the stubbed
 `gh`.
 """
 
@@ -11,6 +11,7 @@ from test_dependabot_own import OID, OTHER, StubbedGh, commit, view
 
 REBASE = "gh-pr-dependabot-rebase.sh"
 RERUN = "gh-pr-dependabot-rerun.sh"
+HAND = "gh-pr-dependabot-hand.sh"
 
 
 def runs(*conclusions, workflow=None, event="pull_request"):
@@ -77,6 +78,37 @@ class TheRebaseRequest(StubbedGh, unittest.TestCase):
 
     def test_the_comment_s_own_exit_is_the_helper_s(self):
         self.assertEqual(1, self.run_helper(REBASE, "7", OID, STUB_WRITE_EXIT="1").returncode)
+
+
+class TheHandOver(StubbedGh, unittest.TestCase):
+
+    def setUp(self):
+        self.stub_gh()
+
+    def test_it_closes_the_pull_request_naming_the_harness_issue(self):
+        result = self.run_helper(HAND, "7", OID, "77")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([["pr", "close", "7", "--repo", "acme/widgets", "--comment",
+                           "Every file this changes is managed by alexander-shamray/blueprint-harness, so the bump is "
+                           "made there and reaches this repository with a harness sync: "
+                           "alexander-shamray/blueprint-harness#77."]], self.writes())
+
+    def test_bad_arguments_exit_2(self):
+        for args, message in ((("7", OID), "usage:"), (("7", OID, "77", "x"), "usage:"),
+                              (("7", OID, "0"), "harness issue must be"), (("7", OID, "77 x"), "harness issue must be"),
+                              (("x", OID, "77"), "pr must be a number"), (("7", "abc", "77"), "head oid must be")):
+            with self.subTest(args=args):
+                self.assert_refused(self.run_helper(HAND, *args), message, code=2)
+        self.assertFalse(self.calls.exists(), "a bad argument still asked GitHub something")
+
+    def test_a_foreign_or_moved_pull_request_is_not_closed(self):
+        self.assert_refused(self.run_helper(HAND, "7", OID, "77", view_body=view(login="someone")),
+                            "foreign: the author is someone")
+        self.assert_refused(self.run_helper(HAND, "7", OID, "77", view_body=view(oid=OTHER),
+                                            commits_body=[commit(sha=OTHER)]), f"the head is {OTHER}, not {OID}")
+
+    def test_the_close_s_own_exit_is_the_helper_s(self):
+        self.assertEqual(1, self.run_helper(HAND, "7", OID, "77", STUB_WRITE_EXIT="1").returncode)
 
 
 class TheRerun(StubbedGh, unittest.TestCase):

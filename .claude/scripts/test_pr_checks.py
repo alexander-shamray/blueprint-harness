@@ -607,7 +607,7 @@ class ShipWaitsThroughIt(unittest.TestCase):
     def test_it_is_the_runbooks_one_wait_on_checks(self):
         text = self.SHIP.read_text(encoding="utf-8")
         step = text.split("6. **Merge, then tear the workspace down.**")[1]
-        self.assertLess(step.index("bash .claude/scripts/pr-checks.sh <n> --watch"),
+        self.assertLess(step.index("bash .claude/scripts/pr-checks.sh <n> --rerun"),
                         step.index("bash .claude/scripts/main-red-open.sh"))
         self.assertNotRegex(text, r"gh pr checks[^`\n]*--watch", "a watch that reads a stuck check as pending for good")
 
@@ -626,10 +626,15 @@ class ShipWaitsThroughIt(unittest.TestCase):
         self.assertTrue(any("exit 5" in line for line in code_lines(helper)), "no line exits 5")
         step = self.SHIP.read_text(encoding="utf-8").split("6. **Merge, then tear the workspace down.**")[1]
         # The gate block names the code a conflict, and every CONFLICTING read takes the rebase.
-        mapped = step.index("bash .claude/scripts/pr-checks.sh <n> --watch   # exit 5 is a conflict")
+        mapped = step.index("bash .claude/scripts/pr-checks.sh <n> --rerun   # exit 5 is a conflict")
         resolved = step.index("`CONFLICTING` read at any point, is a rebase:")
         self.assertLess(mapped, resolved)
         self.assertLess(resolved, step.index("bash .claude/scripts/git-rebase-onto-main.sh <branch> start"))
+
+    def test_step_six_hands_back_on_the_runners_failure_with_its_line(self):
+        self.assertIn("9, such a head past its tries", HELPER.read_text(encoding="utf-8"))
+        step = " ".join(self.SHIP.read_text(encoding="utf-8").split("6. **Merge, then tear")[1].split())
+        self.assertIn("Its 9 and the guard's 6 are no stop but a hand-back, the `runner:` line the `reason`", step)
 
     def test_ship_is_granted_it(self):
         front = self.SHIP.read_text(encoding="utf-8").split("---")[1]

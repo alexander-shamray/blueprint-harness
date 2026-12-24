@@ -238,7 +238,7 @@ class ShipReadsIt(unittest.TestCase):
 
     def test_the_read_follows_the_checks_wait_and_stops_the_chain(self):
         body = (COMMANDS / "ship.md").read_text(encoding="utf-8").split("6. **Merge, then tear the workspace down.**")[1]
-        self.assertLess(body.index("pr-checks.sh <n> --watch"), body.index("bash .claude/scripts/main-red-open.sh"))
+        self.assertLess(body.index("pr-checks.sh <n> --rerun"), body.index("bash .claude/scripts/main-red-open.sh"))
         self.assertIn("**An open `main is red` issue is a red check**", body)
 
 

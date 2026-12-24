@@ -1,4 +1,4 @@
-"""The two reads a Dependabot night is built on: the open pull requests with their checks, and `main`'s checks.
+"""The reads a Dependabot night is built on: the open pull requests with their checks, `main`'s, and a head's files.
 
 A pull request the night did not read is never green, so what these cases hold is each way a read can fail to be one:
 a listing that is not a list, one cut at its limit, and a check state outside the words the night's table knows.
@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from review_helpers import BASH, SCRIPTS, setUpModule, temp_root  # noqa: F401
+from test_dependabot_own import StubbedGh
 
 LIST = SCRIPTS / "pr-dependabot-list.sh"
 MAIN = SCRIPTS / "pr-main-checks.sh"
@@ -286,6 +287,33 @@ class TheChecksOnMain(StubbedReads, unittest.TestCase):
     def test_an_unresolved_repository_exits_2(self):
         self.assert_exit(self.read(STUB_OWNER=""), 2, "resolved to nothing")
         self.assert_exit(self.read(STUB_OWNER_EXIT="1"), 2, "cannot resolve this checkout")
+
+
+class TheFilesOfAPullRequest(StubbedGh, unittest.TestCase):
+
+    def setUp(self):
+        self.stub_gh()
+
+    def test_every_page_s_names_are_printed_and_a_rename_s_old_one(self):
+        pages = '[{"filename": "a.yml"}, {"filename": "b.yml", "previous_filename": "old.yml"}]\n[{"filename": "c"}]'
+        result = self.run_helper("pr-dependabot-files.sh", "7", files=pages)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["a.yml", "b.yml", "old.yml", "c"], json.loads(result.stdout))
+        self.assertIn("api repos/acme/widgets/pulls/7/files?per_page=100 --paginate",
+                      self.calls.read_text(encoding="utf-8"))
+
+    def test_a_list_that_is_not_whole_is_refused(self):
+        cut = [{"filename": f"f{n}"} for n in range(3000)]
+        for files, code in (("oops", 3), ("", 3), ([], 3), ({"message": "Not Found"}, 3), ([{"name": "x"}], 3),
+                            ([{"filename": None}], 3), (cut, 4)):
+            with self.subTest(files=str(files)[:40]):
+                result = self.run_helper("pr-dependabot-files.sh", "7", files=files)
+                self.assertEqual((code, ""), (result.returncode, result.stdout), result.stderr)
+
+    def test_bad_arguments_exit_2(self):
+        for args in ((), ("7", "8"), ("7a",)):
+            with self.subTest(args=args):
+                self.assertEqual(2, self.run_helper("pr-dependabot-files.sh", *args).returncode)
 
 
 if __name__ == "__main__":

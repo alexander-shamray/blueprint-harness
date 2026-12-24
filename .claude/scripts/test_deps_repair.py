@@ -1062,7 +1062,8 @@ class ACauseBesideAnOpenDispatchRun(Repairing):
 
     def test_an_untaken_issue_the_owner_must_answer_is_not_launched(self):
         for name, cells, labels in (("an OWNER row", {"depends": "OWNER"}, []), ("a label", {}, [{"name": "Paused"}]),
-                                    ("a label and no row", None, [{"name": "question"}])):
+                                    ("a label and no row", None, [{"name": "question"}]),
+                                    ("an agent's no and no row", None, [{"name": "agent-skip"}])):
             with self.subTest(name=name):
                 self.setUp()
                 self.given()
@@ -1208,6 +1209,58 @@ class AHeldDependencyIsPreparedOnce(Repairing):
         self.go(tools)
         self.assertEqual(1, len(tools.filed))
 
+    def test_a_bump_no_closed_issue_names_is_prepared_beside_one_that_is_named(self):
+        rows = [pr(7, title="Bump MassTransit from 8 to 9"), pr(8, title="Bump left-pad from 1 to 2")]
+        for others in ([], [issue(41, title="Dependabot held: every dependency: bump left-pad from 1 to 2")]):
+            with self.subTest(open=len(others)):
+                self.setUp()
+                closed = issue(39, title="Dependabot held: every dependency: bump masstransit from 8 to 9",
+                               state="CLOSED")
+                tools = RepairTools(rows, hold=("*",), issues=[closed, *others])
+                named = (7, "report", "held by deps_hold: #39 is closed and this pull request still open: a person "
+                                      "lands or closes it")
+                told = facts(self.go(tools))
+                self.assertEqual({named[:2], (8, "report" if others else "wait")}, {fact[:2] for fact in told})
+                self.assertIn(named, told)
+                self.assertEqual([] if others else ["- #8 at"],
+                                 [line[:7] for text, _ in tools.filed for line in text.splitlines()
+                                  if line.startswith("- #")])
+                # Nor does a later pass call the named one part of what is being prepared.
+                self.assertEqual(named, [fact for fact in facts(self.go(tools)) if fact[0] == 7][-1])
+
+    def test_a_closed_issue_answers_for_the_bumps_its_title_had_no_room_for(self):
+        rows = [pr(n, title=f"Bump MassTransit.{'x' * 60}{n} from 8 to 9") for n in range(1, 6)]
+        tools = self.held(rows)
+        self.go(tools)
+        title = tools.filed[0][0].splitlines()[0]
+        self.assertNotIn(f"{'x' * 60}5 ", title)
+        night = dr.load_state(self.directory)
+        night["deps"]["repairs"] = self.records()
+        dr.save_state(self.directory, night)
+        self.state_["deps"].update(repairs={}, events=[])
+        self.repair = None
+        tools = self.held(rows, issues=[issue(40, title=title, state="CLOSED")])
+        self.assertEqual({(n, "report") for n in range(1, 6)}, {fact[:2] for fact in facts(self.go(tools))})
+        self.assertEqual([], tools.filed)
+
+    def test_a_record_that_replaced_a_closed_issue_s_keeps_what_that_one_answered_for(self):
+        night = dr.load_state(self.directory)
+        night["deps"]["repairs"] = {"held MassTransit": {"issue": 41, "state": "asked", "causes": ["bump b"],
+                                                         "closed": {"bump a": 40}}}
+        dr.save_state(self.directory, night)
+        self.assertEqual({40: {"bump a"}, 41: {"bump b"}}, deps.Ledger(self.root).covered)
+
+    def test_a_hold_of_everything_is_a_held_entry_and_its_hand_back_a_question(self):
+        tools = RepairTools([pr(7, title="Bump MassTransit from 8 to 9")], hold=("*",))
+        self.assertEqual([(7, "wait", "held by deps_hold: preparation started: #40")], facts(self.go(tools)))
+        self.assertEqual("Dependabot held: every dependency: bump masstransit from 8 to 9",
+                         tools.filed[0][0].splitlines()[0])
+        self.assertIn("hand it back unmerged", (self.directory / "D1.task.txt").read_text(encoding="utf-8"))
+        tools.result("D1: handed-back - PR #50 is green")
+        tools.children[0].code = 0
+        self.repair.reap()
+        self.assertEqual(["asked"], [record["state"] for record in self.records().values()])
+
     def test_a_stranger_s_issue_under_the_title_is_no_question(self):
         tools = self.held(issues=[self.asking()])
         tools.owned_issues = frozenset()
@@ -1304,13 +1357,16 @@ class BesideDispatchAndResuming(Repairing):
             return cli(["night", *flags], root=self.root, run_command=lambda argv: 0, clock=lambda: self.now,
                        tools=tools, sleep=sleep, kernel32=FakeKernel32())
 
-    def unfinished(self, status="running", reported=False):
+    def unfinished(self, status="running", reported=False, held=None, reason=None):
         state = dr.load_state(self.directory)
         state["groups"]["D1"] = {"status": status, "issues": [40], "branch": "fix/deps-x-40",
                                  "worktree": ".claude/worktrees/deps-40", "merge_oid": MERGED}
         state["deps"]["repairs"] = {CAUSE: {"issue": 40, "run": self.run_name, "group": "D1", "prs": [7],
                                             "branch": "fix/deps-x-40", "worktree": ".claude/worktrees/deps-40",
                                             "state": "running", "why": "", "notes": []}}
+        if held:
+            state["groups"]["D1"]["reason"] = reason
+            state["deps"]["repairs"][CAUSE]["held"] = held
         state["deps"].update(asked=[OID], rerun=[OTHER])
         dr.save_state(self.directory, state)
         if reported:
@@ -1327,6 +1383,21 @@ class BesideDispatchAndResuming(Repairing):
         self.assertEqual(["list"], tools.log)
         self.assertEqual([self.run_name], sorted(p.name for p in self.directory.parent.iterdir()))
         self.assertIn(f"{CAUSE}: repair failed (#40)", (self.directory / "report.md").read_text(encoding="utf-8"))
+
+    def test_a_held_entry_s_hand_back_a_resume_finds_is_the_question_and_no_failure(self):
+        for status, state in (("handed-back", "asked"), ("stopped", "failed")):
+            with self.subTest(status=status):
+                self.setUp()
+                self.unfinished(status, held="MassTransit", reason="does the new licence suit us?")
+                tools = RepairTools([])
+                tools.answers[(BOARD, "resume")] = [(0, f"back D1: {status}\n", "")]
+                self.assertEqual(0, self.night(tools)[0])
+                self.assertEqual(["resume", "tasks back", "issue_decisions.py", "usage"], tools.names())
+                self.assertEqual(state, dr.load_state(self.directory)["deps"]["repairs"][CAUSE]["state"])
+                if state == "asked":
+                    comment = next(argv[4] for argv in tools.calls if argv[0] == "issue_decisions.py")
+                    self.assertIn("the owner's: does the new licence suit us?",
+                                  Path(comment).read_text(encoding="utf-8"))
 
     def test_a_night_ended_between_a_yield_and_its_back_sends_it_back_ready(self):
         self.unfinished("yielded")

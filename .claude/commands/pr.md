@@ -74,7 +74,7 @@ under the first two.
 
 ## Body
 
-Wrapped at 80 columns, British spelling, no emoji. Structure:
+No line over 120 columns, British spelling, no emoji. Structure:
 
 1. **An opening sentence or two** saying what the branch is and how it is
    organised — `Five commits, each self-contained.`

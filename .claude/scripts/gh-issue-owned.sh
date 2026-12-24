@@ -26,6 +26,7 @@ BOT="app/github-actions"
 ADMITTED=(
   "A sync run failed, so a target may be behind the payload"
   "drift pin is behind blueprint-backend's main"
+  "Action pins are behind their newest release"
 )
 # A recurring red main's title, which the red-main recorder writes with the failed test's id and nothing else: the
 # pattern holds the suffix to that id's characters, unittest's or a .NET runner's, so no title it admits carries text

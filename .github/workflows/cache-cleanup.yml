@@ -20,7 +20,9 @@ on:
 permissions: {}
 
 # Each job runs where the repository variable `CI_RUNS_ON` says, as gates.yml's
-# jobs do, and on `ubuntu-latest` where it is unset.
+# jobs do, and on `ubuntu-latest` where it is unset. Both may overflow, so each
+# reads `CI_OVERFLOW_ON` first: they run seconds, on `gh` and `jq` alone, and
+# start once a merge or a close, so the minute each is billed is a rare one.
 jobs:
   closed-pull-request:
     # A fork's pull request, and an event Dependabot started, are handed a
@@ -31,7 +33,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]'
     timeout-minutes: 5
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_OVERFLOW_ON || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     permissions:
       actions: write
     steps:
@@ -48,7 +50,7 @@ jobs:
   superseded:
     if: github.event_name == 'push'
     timeout-minutes: 5
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_OVERFLOW_ON || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     # Two pushes close together would each delete the same ids, and the second
     # delete of one fails; the later run waits for the earlier instead.
     concurrency:

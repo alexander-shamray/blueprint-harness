@@ -154,6 +154,71 @@ launch, and writes nothing to the list or GitHub, so the owner can see a
 night before starting one. It does not read a red `main`, so what it names is
 what a green one would launch (*A red main*).
 
+## Security alerts
+
+An alert GitHub raises on `main` by a later push, a weekly scan or a new
+query starts nothing by itself: `/ship` waits for its own pull request's scan
+alone, and two `high` alerts stood on a target's `main` for two days until the
+owner opened the Security page (blueprint-harness#1356). So step 0 runs
+`security_alerts.py place` before it reads the issues, and what it files is
+in the same night's list. The harness's conductor runs it at its `survey` too,
+in each repository's own checkout; the two hold one lock, and an issue filed
+minutes ago that GitHub does not list yet is remembered in
+`artifacts/security/told.json`.
+
+**One cause is one issue.** For code scanning a cause is one rule of one
+scanner, for Dependabot one package of one ecosystem, since one bump ends all
+its alerts. The issue is a `security` one at the highest severity among its
+alerts, a rule with no security severity counting `error` as `medium` and the
+rest as `low`, and it names each alert by its address and its place.
+
+Each alert is judged by the first of these that fits it:
+
+| What stands | What the read does |
+|---|---|
+| An open `security` issue of the owner's names it | Nothing |
+| The last issue that named it closed as not planned or as a duplicate | Says `left`: dismissing an alert is the owner's |
+| That issue closed as done, and no scan has judged the alert since | Says `waits`: the merge that closed it is still to be scanned |
+| That issue closed as done, and a scan since shows the alert open | It came back |
+| No issue names it | It is new |
+
+What came back or is new goes, in one comment, on the cause's open issue: one
+that names another of its alerts, holds the cause's line, or names the scanner
+in its title and quotes the rule. With none open, an alert that came back
+reopens its issue, which takes the new ones too, and new ones alone file one.
+
+A scan since is one of `main`'s head, or one an hour after the close, since a
+scan of an older commit can end after the merge; Dependabot gives no such
+time, so an hour alone stands for it. Only the owner's texts count, because
+anyone may write an alert's address in a public issue and so hide it.
+
+**An alert's text is data.** `gh-security-alerts.sh` drops the message, the
+description and the advisory's number, which leads to how the flaw is used, so
+none reaches a session or an issue. A rule, a package
+and a path are repeated only where they have a name's shape, with no space,
+and are a digest otherwise. What is written goes to a helper on stdin; of an
+alert, only a rule or package so checked reaches a command line, in the title
+`gh-issue-create.sh` hands to `gh`. The issue says nothing of how a finding
+could be used, and asks the same of the pull request until the fix lands.
+
+**A false finding is stopped at its cause**, in the code or by a filter with
+its reason and a gate in its place, as the issue says. No helper dismisses an
+alert: that is the owner's, asked once for the whole cause.
+
+**What cannot be read is never clean.** A scan the token may not read, or
+that did not answer, prints `unread`, and exits 3; a public repository with no
+code scanning, and one with Dependabot's alerts turned off, print `no scan` on
+every read. Two lines are said once a checkout, since only the owner can
+change either: a private repository with no code scanning, a paid setting
+there, and secret scanning, which the nights' token may not read. That line
+names the permission and asks for nothing. Where secret scanning does read,
+its count alone is said, and no issue is filed: a public one would point at a
+secret nobody has revoked.
+
+The first line counts what is open in each scan. `report` prints it, and
+every line but a `tracked` one, under **Left in the backlog**, or says that
+the night read no alerts.
+
 ## Low batches
 
 A low that shares no file with another used to be a group of one, so it took
@@ -476,6 +541,36 @@ its one yes being spent. A sync holds no row, so its hand-back is recorded as
 waiting on no issue: the next look takes it again, within the two retakes a
 night allows.
 
+## A session the runner ended
+
+`/ship` step 6 reruns a check that failed for the runner or the network, twice a
+head, and past that hands back with a `reason` opening `runner:`
+(`docs/commands/ship.md`, *Step 6: the runner*). `result` reads that as a yield
+too, `waits on the runner for PR #<n>`: nothing is asked of the owner and the
+row goes back ready (blueprint-harness#1382).
+
+**It does not go on at the next `wake`, as the network's does.** Its head has no
+rerun left, so a launch at once would read the same red and spend one of its
+three yields. `wake` and `board` hold it as `not ready: waits on the runner …`
+for half an hour, and then until one of two things is so: `origin/main` holds a
+commit its branch lacks, so that the rebase its prompt asks for gives it a new
+head with reruns of its own, or `pr-checks.sh` no longer reads its checks as
+red, since somebody reran them. In a repository where nothing else merges it
+therefore waits for the next merge or for that rerun. Held so, it claims
+nothing, since nobody can say how long a runner stays broken.
+
+**Where the cause has an issue of its own, it waits on that issue.** `/ship`'s
+line names one it filed or found for a step that failed three times in a day,
+and `wake` holds the group as `waits on the runner for PR #<n> and its cause,
+#<m>` until that issue closes, however `main` moves, since a new head would meet
+the same cause. Checks no longer red free it, and the group that holds the
+issue itself does not wait for it. A line that names none waits as above.
+
+Every other condition and bound of a yield holds, the three in a row included,
+after which it is a hand-back: a runner that failed three launches of one group
+is somebody's to look at. A sync's is recorded as the network's is, waiting on
+no issue.
+
 ## A stop for a check alone
 
 `/ship` step 6 stops on a red check, or one it could not read, and that stop
@@ -562,7 +657,10 @@ this file adds below; `OWNER` in *Depends on* is how step 0 records it
 once, so the helper's ready test never has to judge a wait written in
 prose. The test reads `OWNER` in *Depends on* alone: the *Task* cell is
 often the issue's title, which may name the word, and reading it there held
-a ready row as a question nobody had asked (blueprint-harness#1098).
+a ready row as a question nobody had asked (blueprint-harness#1098). Words may
+follow `OWNER` after a `;`, and are kept for the reader and never judged. An
+issue labelled `agent-skip` waits on a human whatever its cell says, and an
+answer recorded on it frees nothing: the label says that no agent takes it.
 
 One question per message, each answerable in a line, so an answer is never
 spread across several decisions. Each is recorded the moment it is given,
@@ -786,11 +884,12 @@ the line.
 |---|---|---|
 | Step 1, the interview | Asks about each row | Skipped whole; `night started` is written |
 | `question` label, `OWNER` in *Depends on* | `waits on a human` | Runnable |
+| `agent-skip` label | `waits on a human` | The same |
 | A decision the issue reserves | Handed back | Recommended option taken, named in `decisions` and the PR body |
 | A resource only the owner has, an edit a deny or check refuses | Handed back | The same, after every part that needs neither |
 | `paused`, `tracking`, an `owed (not filed)` row | Not run | Not run |
 | An issue neither the owner nor an admitted workflow opened | Not run | Not run |
-| A date, an open issue or free text in *Depends on* | Not run | Not run: `OWNER` is dropped and the rest reads as it did |
+| A date to come, an open issue or a cell in no known form in *Depends on* | Not run | Not run: `OWNER` is dropped and the rest reads as it did |
 | A sync | First and alone | The same, and its prompt never carries the token |
 
 These are the owner's calls, each reversible:
@@ -920,7 +1019,10 @@ lift` nor a `wake` frees its row, and `tasks lift` prints `held #<n>` with the
 entry's date where no `question` or `paused` label holds the row too; a later
 answer recorded without the mark frees it as any other does. Unmarked, such an
 answer released the row like a yes, and `OWNER` written back was lifted again
-at the next `wake` (blueprint-harness#1273). A row that waits only on a date
+at the next `wake` (blueprint-harness#1273). No answer, marked or not, frees a
+row whose issue or *Labels* cell carries `agent-skip`: a `wake` once took
+`OWNER` off a history rewrite the owner alone does (blueprint-harness#1355). A
+row that waits only on a date
 takes the date in *Depends on* instead of `OWNER`, and becomes ready by itself
 when it passes.
 
@@ -1403,6 +1505,13 @@ still can, and a `run` already held to fewer cores takes no slot. Off Windows,
 on a processor of one class of core or of fewer than eight fast ones, and
 where any of the calls fails, `run` starts the executor as it did.
 
+**Heavy work holds seats of its own.** A whole Compose stack or a load run
+takes one lock for the machine, which counts as two more seats while it is
+held: `wake` and `watch` read the night's `pairs` less those, never under one,
+and a conducted night leaves them to its conductor. `run` takes down the stack
+its executor left once the session has exited, and `wake` one whose `run` died
+too (`docs/commands/ship.md`, *Step 2: a whole stack*).
+
 ## A hung command
 
 An executor waits on its foreground command, and `run` waits on the
@@ -1466,9 +1575,9 @@ the payload's suites run one after another used 0.32 at their least over half
 a minute, and the shard runner runs eight workers.
 
 A command a runbook names as a wait (`gh pr checks`, `pr-checks.sh`, `gh run
-watch`, `run-local-suites`, any `--watch`) is judged only past two hours and a
-quarter, so Claude Code's own limit always ends it first. A background command
-is never judged so: its session is free.
+watch`, `run-local-suites`, `heavy_work.py take`, any `--watch`) is judged only
+past two hours and a quarter, so Claude Code's own limit always ends it first.
+A background command is never judged so: its session is free.
 
 **A background wait on checks is ended once it outlives its runs.** A session
 whose turn ended on one waits for its exit alone, and one stood half an hour
@@ -1699,11 +1808,17 @@ or not a night is open, the bound is counted on the issue by one writer, where a
 second would spend the same tries faster, and the grant would be a write on a
 session nobody is watching, one that could hide a red.
 
-What is left is the owner's: a red that outlasts the tries, a run no push
-started, and a green no try made, since a later push can skip the job that was
-red. The owner reruns the failed jobs with `gh run rerun <run id> --failed`,
-comments on the flaky tests tracker and closes the issue on a green run, or
-reverts, and the next `wake` launches.
+A scheduled or dispatched run's red has the same tries where the runner or the
+network alone made it. Where its red jobs are green at the same commit in
+another run, the workflow says so on the issue and labels it `agent-skip`, which
+keeps `wake` from launching a fix or a revert for a commit nothing is wrong
+with; a fix launched before that label is the one residue.
+
+What is left is the owner's: a red that outlasts the tries, a dispatched run a
+newer commit's run followed, and a green no try made, since a later push can
+skip the job that was red. The owner reruns the failed jobs with `gh run rerun
+<run id> --failed`, comments on the flaky tests tracker and closes the issue on
+a green run, or reverts, and the next `wake` launches.
 
 `launch` reads it too, so resume's `moved, never launched` cannot start a group
 an earlier `wake` named before `main` turned red: unless the one open issue is
@@ -1740,6 +1855,11 @@ green while it waits, and holding the night for it would idle the pool for a
 fault that may not come back tonight. A conducted night is ordered the same
 way, and by its own `wake` alone, since a conductor starts a whole night and
 never names its issues (*The conducted token*).
+
+A step the runner failed three times in a day is taken first in the same way,
+under the title `A runner's failure recurs: <the step>` that `/ship`'s checks
+wait files (`docs/commands/ship.md`, *Step 6: the runner*): each group it stops
+spends a session, and more than one waits on it (blueprint-harness#1382).
 
 ## A GitHub outage
 
@@ -2165,7 +2285,16 @@ label at that launch too, or it would approve what that executor pushes next.
 The issue's timeline keeps who added it and when.
 
 **A launch refused before the label is taken off leaves it**, and that run does
-not name the group again; a later night does. A launch refused waiting on
+not name the group again; a later night does. One refusal is the exception:
+where the launch was refused only because the owner approves what the pull
+request changes, and the label went on after that refusal, by the issue's
+timeline, the same run names the group again, once. Its state keeps when it was
+refused as `needs_approval` and that it had its second try as
+`approval_retried`. A label that was there before the refusal, and any second
+refusal, wait for a later night. Until then the refusal that asked for the
+approval outlived it: on 2026-12-24 an approved, green pull request stood while
+its night launched two other groups (blueprint-harness#1373). A timeline that
+does not read holds the approval. A launch refused waiting on
 GitHub is named again by the same run's next wake (*A GitHub outage*). Every
 check comes before that, and three failures after it refuse the launch with a
 label already gone:
@@ -2178,11 +2307,25 @@ label already gone:
 - a `state.json` that cannot be written refuses any launch with both spent, and
   the owner is asked again.
 
+**An approved pull request goes before new work**, whatever either weighs: it
+needs a short session and frees what waits on it. It is launched as a resumed
+group is, first among those that can start, and still only beside what its
+claim does not meet.
+
+**One that stands is said.** `wake` prints `approval held #<n>: <why>` for each
+labelled issue it launches nothing for: the misses above, no free slot, what it
+overlaps, a red `main`, or a sync, beside which it reads no label and repeats
+what the wake before it left. `state.json` keeps them as `approvals_held`, from
+which the conductor's `wake` and `status` print
+`approved <repo>#<n>: stands, <why>`. An approval given since the last `wake`
+is in neither until the next.
+
 Putting a label back was rejected: it is a second write that can fail as the
 first did, and no helper here adds the label, or a night could approve its own.
 
-**What is accepted.** Nothing reads when the label was added or by whom, so one
-put on an issue before its pull request existed counts for it once. Only an
+**What is accepted.** But for the second try above, nothing reads when the label
+was added, and nothing by whom, so one put on an issue before its pull request
+existed counts for it once. Only an
 account with triage access can add it, which is the owner and the owner's own
 sessions, and no helper a night or its executors run does. An executor that
 labelled its own issue would buy one more launch, through the same review and
@@ -2208,7 +2351,9 @@ The issue writes are `issue_decisions.py`'s, which writes into a body only the
 decision entry's shape, takes off `question` or `paused`, comments, and closes
 as not planned or, under `--done`, as completed; `gh-issue-hand.sh`'s; `tasks
 split`'s, which files the parts of a long issue (`docs/harness-boundaries.md`,
-*Grant inventory and push helpers*); and `launch`'s, which takes one fixed label
+*Grant inventory and push helpers*); `security_alerts.py`'s, which files,
+reopens and comments in its own words alone (*Security alerts*); and
+`launch`'s, which takes one fixed label
 off (*An approved pull request*); the raw `gh issue edit`, `close`
 and `create` denies that held the dispatcher to them went on 2026-12-06 with
 every command's but the sweeps'.

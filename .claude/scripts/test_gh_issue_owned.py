@@ -48,6 +48,7 @@ class OwnedIssues(unittest.TestCase):
         admitted = ["main is red", "main is red: ci", "main is red: Broker permissions",
                     "A sync run failed, so a target may be behind the payload",
                     "drift pin is behind blueprint-backend's main",
+                    "Action pins are behind their newest release",
                     "A red main's cause recurs: FAIL: test_x (test_dispatch_sync.Retake.test_x)",
                     "A red main's cause recurs: ERROR: test_y (m.C)",
                     "A red main's cause recurs: Failed Blueprint.Api.Tests.Orders+Nested.Creates",
@@ -83,7 +84,8 @@ class OwnedIssues(unittest.TestCase):
         lines = code_lines(OWNED.read_text(encoding="utf-8"))
         start = lines.index("ADMITTED=(")
         self.assertEqual(['"A sync run failed, so a target may be behind the payload"',
-                          '"drift pin is behind blueprint-backend\'s main"'],
+                          '"drift pin is behind blueprint-backend\'s main"',
+                          '"Action pins are behind their newest release"'],
                          [entry.strip() for entry in lines[start + 1:lines.index(")", start)]])
         owned = "\n".join(lines)
         self.assertIn('$title == "main is red" or', owned)
