@@ -989,6 +989,8 @@ class GraphTests(Case):
         self.tasks(self.row(2, group="B1"))
         for why, state, said in (("no slot left", "ready", "ждёт свободного исполнителя"),
                                  ("D1 goes next, it yielded its seat", "waits", "раньше неё пойдёт D1, уступившая своё место"),
+                                 ("loops: answered 2 times, still PR #9 is red", "waits",
+                                  "у оркестратора: ответ был, а причина та же: PR #9 is red"),
                                  ("main is red, and only its fix launches", "waits",
                                   "main красный, и запускается только его починка")):
             self.waiting(why)

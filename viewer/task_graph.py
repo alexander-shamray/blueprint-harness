@@ -63,6 +63,7 @@ REASONS = [(re.compile(pattern), text) for pattern, text in (
     (r"(\S+) goes next, a rest passed over \d+ times", "раньше неё пойдёт {}, которую уже обходили"),
     (r"a low findings batch of (\d+) open items?, held while other work is ready",
      "пунктов мелких замечаний: {}; ждёт, пока есть другая работа"),
+    (r"loops: answered (?:once|(\d+) times), still (.+)", "у оркестратора: ответ был, а причина та же: {1}"),
     (r"a low findings batch whose items could not be read: (.+)", "не прочитать пункты мелких замечаний: {}"))]
 # How the dispatcher words a night's end. What an executor wrote itself is in none of these.
 ENDS = [(re.compile(pattern), text) for pattern, text in (

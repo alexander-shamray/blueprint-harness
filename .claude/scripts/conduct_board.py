@@ -32,8 +32,8 @@ import issue_decisions
 import issue_filing
 from dispatch_board import (CHILD_TIMEOUT, DEPENDS, DISPATCHED, FOREIGN_REF, NOT_OWNERS, OWNER, TASK, UNPLACED,
                             Refusal, _blocker, _child, _number, _read, _write, all_issues, git, git_bash, groups, helper,
-                            issues_from, one_line, open_issues, owned_issues, parse_tasks, path_which, run_bounded,
-                            where)
+                            issue_body, issues_from, one_line, open_issues, owned_issues, parse_tasks, path_which,
+                            run_bounded, where)
 from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LANG, PROJECTS, RECEIPT_NAME, RUN_NAME,
                           SESSION_ID, SHA256, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields,
                           _sha256, _tree_paths, load_state, now, open_run, project_slug, restored, resumes,
@@ -1044,14 +1044,23 @@ def _group_class(row, remaining, judged):
     return "ready", ""
 
 
-def _lifted_cells(repo, candidates):
+def _lifted_cells(repo, candidates, loops=None):
     """{row's key: its *Depends on* before it was sent back} for each group the owner's script resumes, and each whose
-    pull request a check alone stopped and is green since, where that checkout's own night takes such a one up."""
+    pull request a check alone stopped and is green since, or goes on red by an answer, where that checkout's own night
+    takes such a one up. `loops`, a dict, gets {group id: why} of each that night holds as going round."""
     found = resumes(repo.path, candidates)[0]
     # Both come with a sync, to this checkout and to that one.
     if hasattr(dispatch_run, "greens"):
         with contextlib.suppress(OSError):
-            if "def greens(" in _read(repo.path / ".claude" / "scripts" / "dispatch_run.py"):
+            theirs = _read(repo.path / ".claude" / "scripts" / "dispatch_run.py")
+            if hasattr(dispatch_run, "loop_holds") and "def loop_holds(" in theirs and loops is not None:
+                stuck = {}
+                found = {**dispatch_run.greens(repo.path, candidates, found, stuck=stuck)[0], **found}
+                with contextlib.suppress(Refusal):
+                    loops.update(dispatch_run.loop_holds(repo.path, candidates, found,
+                                                         lambda number: issue_body(repo.path, number)))
+                loops.update(stuck)
+            elif "def greens(" in theirs:
                 found = {**dispatch_run.greens(repo.path, candidates, found)[0], **found}
     return restored(found)
 
@@ -1077,14 +1086,18 @@ def read_repo(repo, today):
     current = {number: issue for number, issue in sorted(listed.items()) if issue.open}
     lifted = [row.number for row in tasks.paused + tasks.tracking
               if row.number in current and where(current[row.number]) == "Remaining"]
+    loops = {}
     try:
         # A group whose hand-back script the owner has run is judged as it read before it was sent back.
-        cells = _lifted_cells(repo, groups(tasks))
+        cells = _lifted_cells(repo, groups(tasks), loops)
     except Refusal:
         # Groups the night's first step has to cut again resume nothing until it has.
         cells = {}
     judged = {number: _class(rows.get(number), issue, owned, open_set, today, cells)
               for number, issue in current.items()}
+    # One that goes round is ready by its row alone, and a night started for it would end with nothing moved.
+    judged.update({row.number: ("blocked", loops[row.group]) for row in tasks.remaining
+                   if row.group in loops and judged.get(row.number, ("",))[0] == "ready"})
     hints = {str(number): said for number, row in rows.items() if judged.get(number, ("",))[0] == "blocked"
              and row.section == "Remaining" and (said := _hint(repo, row, open_set.foreign))}
     issues = []
@@ -3113,12 +3126,13 @@ def wake(directory):
     ask = [] if stopped(directory) else owner_lines(directory, steps, entries)
     ready = [] if stopped(directory) else ready_lines(directory, steps, questions)
     red = [] if stopped(directory) else red_lines(directory)
+    loops = [] if stopped(directory) else loop_lines(directory, steps, entries)
     if ask:
         with state_lock(directory):
             # What it says here of a row is no news to the session again.
             owed, said = _owed(directory), {line.split(" ")[1].rstrip(":") for line in ask}
             _keep_owed(directory, {**owed, "rows": owed["rows"] | said})
-    lines = [*merges, *red, *idle, *lines, *ask, *ready, *tail]
+    lines = [*merges, *red, *idle, *lines, *loops, *ask, *ready, *tail]
     _journal(directory, lines)
     return [advice_line(spent), *lines] if spent else lines
 
@@ -3253,6 +3267,33 @@ def standing_approvals(directory, steps, entries):
             if number.isdecimal() and isinstance(why, str):
                 found[night.repo, int(number)] = one_line(why)
     return found
+
+
+# How dispatch_run.py opens why it holds a group that came back for a reason it was answered for.
+LOOPS = "loops: "
+
+
+def loop_lines(directory, steps, entries):
+    """`loops <repo>#<n>: answered <n> times, still <why>` for each issue a running night, or the last survey, holds as
+    going round, once for each such line: nobody owes it an answer, so what mends it is this session's to find."""
+    read, found = load(directory, "survey.json"), {}
+    for key, issue in by_key(read).items():
+        if str(issue.get("why", "")).startswith(LOOPS):
+            found[key] = issue["why"]
+    for night in holding(directory, steps, entries):
+        try:
+            kept = load_state(night.path).get("loops") if night.path else None
+        except Refusal:
+            continue
+        for number, why in kept.items() if isinstance(kept, dict) else ():
+            if number.isdecimal() and isinstance(why, str):
+                found[f"{night.repo}#{number}"] = why
+    with state_lock(directory):
+        told = load(directory, "loops.json")
+        new = {key: why for key, why in found.items() if told.get(key) != why}
+        if new:
+            save(directory, "loops.json", {**told, **new})
+    return [f"loops {key}: {one_line(new[key].removeprefix(LOOPS))}" for key in sorted(new)]
 
 
 def owner_lines(directory, steps, entries):
