@@ -316,9 +316,19 @@ launches by, the rest of its group included:
 | in work | an *In progress* row, or a group a live night runs |
 | error | the newest night that held it ended in a failure or a hand-back, and its row is marked `OWNER` or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
 | ready | nothing holds it or its group; the card says so where it waits only for a free executor |
-| waits | an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends |
-| waits on the owner | `OWNER`, the `question` or `agent-skip` label, an issue the owner did not open, or one not filed yet |
+| waits | an answer the next night is to take, below; an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends |
+| waits on the owner | `OWNER` with no such answer, the `question` or `agent-skip` label, an issue the owner did not open, or one not filed yet |
 | paused, tracked | its section of the list; tracked tasks are hidden until asked for |
+
+A row keeps its `OWNER` until a night takes it off, so one the owner has
+answered is not shown as theirs: its question in the open conductor run is
+answered, with none open beside it and no night begun on the issue since, or its
+issue carries `agent-merge-ok`. Its card says `ответ получен` with the
+question's id and that the next night takes it, or what else still holds it, or,
+for an answer given with `--holds`, that answer. No answer frees an issue
+labelled `question` or `agent-skip`. A task that does wait on the owner says
+what for: the reason its cell gives, else the open question, else why the newest
+night left it to them.
 
 The newest open harness sync of a repository, the harness's own included, stands
 on its island too, square where the tasks are round, with a box of its own among
@@ -336,28 +346,27 @@ lists them, each with the task a night repairs or holds it under and whether an
 executor is on it.
 
 A task no night has held in a group wears a dot until it is in work; a paused or
-tracked one never does. An open issue that is in no list comes from
-the survey the open conductor run keeps, whose age the page gives; with no such
-survey the page says that these are not shown. Between two surveys a label
-changed or an issue closed on GitHub is not seen, since the page asks GitHub
-for the open pull requests alone: every two minutes for each repository while
-the graph is open, by `gh` and in the background. Where that fails the island is
-outlined in red and says so, the reason is under the scene, and what the last
-reading gave stays. A list that cannot be read is said so under the
-scene, or on its island where the page has drawn it before. From the main
-checkout:
+tracked one never does. An open issue that is in no list comes from the survey
+the open conductor run keeps, whose age the page gives; with no such survey the
+page says that these are not shown. Between two surveys a label changed or an
+issue closed on GitHub is not seen, since the page asks GitHub for the open pull
+requests and the open issues labelled `agent-merge-ok` alone: every two minutes
+for each repository while the graph is open, by `gh` and in the background.
+Where that fails the island is outlined in red and says so, the reason is under
+the scene, and what the last reading gave stays. A list that cannot be read is
+said so under the scene, or on its island where the page has drawn it before.
+From the main checkout:
 
 ```bash
 py -3.12 viewer/run_viewer.py
 ```
 
 Then open `http://127.0.0.1:5310`. It only reads the run directories, the task
-lists, the conductor's survey, the sessions' transcripts and the open pull
-requests: an answer goes
-through Telegram or the terminal, and so does a stop. A log can hold a secret a
-command printed, so the server listens on this machine alone, refuses a request
-made under another host name, and sends no header that lets another site read
-it.
+lists, the conductor's survey and questions, the sessions' transcripts, the open
+pull requests and that label: an answer goes through Telegram or the terminal,
+and so does a stop. A log can hold a secret a command printed, so the server
+listens on this machine alone, refuses a request made under another host name,
+and sends no header that lets another site read it.
 
 ## Counting lines
 
