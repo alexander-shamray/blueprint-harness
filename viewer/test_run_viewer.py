@@ -981,7 +981,7 @@ class GraphTests(Case):
         node, = self.nodes().values()
         self.assertEqual(("shop#90", "work", True, "https://github.com/own/shop/pull/90", {**self.ask, "group": "sync-90"}),
                          tuple(node[k] for k in ("id", "state", "sync", "url", "log")))
-        self.assertEqual("Приносит коммит harness abc1234; репозиторий отстаёт на 3 коммита в payload", node["note"])
+        self.assertEqual("Приносит коммит harness abc1234; репозиторий отстаёт на 3 коммита в payload, считая от последнего git fetch", node["note"])
         self.assertEqual({"work": 1}, self.runs.graph()["repos"][0]["counts"])
 
     def test_a_sync_takes_its_state_from_the_night_that_held_it(self):
