@@ -6969,7 +6969,7 @@ class AnsweredRedTests(StoppedByACheck):
         for text in ("Yes, repair it.", "No rerun helps; the night repairs the check"):
             self.assertTrue(asks(text), text)
         for text in ("Go on.", "Do not repair it", "Don't try to repair it", "Go on without any repair", "No repair",
-                     "Nobody should repair it"):
+                     "Nobody should repair it", "Do not rerun ci.yml or repair it"):
             self.assertFalse(asks(text), text)
         self.assertFalse(asks("Repair it.", "Leave that, go on."))
 
