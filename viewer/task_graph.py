@@ -167,8 +167,8 @@ def strings(value):
 
 def holds(tasks, state, text):
     """{row key: Hold} of the *Remaining* rows, from the open night's `state` and `text`, its copy of an issue's text by
-    number. The last `wake` judged every ready group, by the run's mode, so a conflicts cell alone holds nothing here;
-    a group that ended since then holds nothing either."""
+    number. The last `wake` judged every ready group, by the run's mode, so a conflicts cell counts only where it
+    held the group back, and then with no file to name; a group that ended since then holds nothing either."""
     entries, back = (state.get(key) if isinstance(state.get(key), dict) else {} for key in ("groups", "held_back"))
     entries = {gid: entry for gid, entry in entries.items() if isinstance(entry, dict)}
     progress, waiting, found = {}, {}, {}
@@ -307,7 +307,7 @@ def levels(start, following):
 def build(repos, today):
     """{"repos", "nodes"}: a node's `level` is its height, one under the lowest task it waits on, and `ahead` and
     `behind` are the steps to each task it waits on and to each that waits on it. `held`, the tasks of the groups that
-    hold its files, is in none of these: that ends with the group, and is no dependency."""
+    hold it, is in none of these: that ends with the group, and is no dependency."""
     by_key = {repo.key: repo for repo in repos}
     nodes = [node for repo in repos if repo.tasks for node in _nodes(repo, by_key, today)]
     waits, holds = {node["id"]: node["waits"] for node in nodes}, {}
