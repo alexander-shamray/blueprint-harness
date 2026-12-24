@@ -1228,7 +1228,7 @@ addEventListener("popstate", () => {
 {
   const { page, task, run } = named(), log = run ?? mem.run; go("replaceState");
   if (task != null) picked = task || null;
-  linked = !!picked; if (picked) bumped = null;
+  linked = !!task; if (picked) bumped = null;
   for (const name of ["find", "search", "kind"]) $(name).value = mem[name];
   // A choice the page no longer offers leaves the box with none.
   if ($("kind").selectedIndex < 0) $("kind").value = "";
