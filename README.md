@@ -289,6 +289,12 @@ for and over how many files, runs nothing to mark, and is not counted among what
 waits for the owner. The
 list's edge is dragged to set its width.
 
+While a run is open, a repository whose `main` is red is named first of all, at
+the top of the page over either view, with its issue and the number of ready
+tasks it holds, since only its repair starts there. The line goes once the
+issue is closed: the conductor's survey says when, and without one the task
+list, at the night's next reconcile.
+
 Between the header and either view stands one panel, *Ресурсы*, with a row for
 each resource: its sign and name, a bar, the number, and a line of detail.
 Folded, it is one strip of the same signs and numbers.
