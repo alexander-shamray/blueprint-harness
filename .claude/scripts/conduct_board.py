@@ -1367,8 +1367,8 @@ def _check_failed(jobs, named):
 
 def green_since(repo, number):
     """The address of the green run that followed the red one the issue names, of the same workflow and event, where a
-    check had failed in the red one; else "", and None where GitHub did not answer. The repair script closes what the
-    runner alone caused, and leaves this to a person whom nothing on the issue tells."""
+    check had failed in the red one; else "", and None where GitHub did not answer. The repair script leaves this
+    to a person whom nothing on the issue tells; what the runner alone caused is asked of nobody."""
     try:
         api = f"repos/{repo.slug}"
         run = re.search(rf"github\.com/{re.escape(repo.slug)}/actions/runs/([0-9]+)", _github(f"{api}/issues/{number}")["body"])

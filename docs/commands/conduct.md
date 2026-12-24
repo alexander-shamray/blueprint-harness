@@ -793,9 +793,10 @@ owner's: that is news beside a running night too, and `wake` prints it as
 `unasked`. The run read is the one the issue's text names, a check is any step
 but GitHub's own and those the target's `runner_steps` name, and one an executor
 is at work on is left to it. The line then ends `green again, so its close is a
-person's`. A red the runner alone caused asks nobody here, since its close is
-the repair script's to make (#1405, item 2), and until it is closed the hourly
-line goes on telling of it.
+person's`. A red the runner alone caused is asked of nobody, whether a try of
+the repair script closes it or a newer run was green before the first one: that
+close is to be the script's too (#1429), and until then the hourly line alone
+tells of the issue.
 
 **A hand-back wakes the session from the night's own files** (#1319). On
 2026-12-23 a night handed back a reviewed pull request at 19:31, and another
