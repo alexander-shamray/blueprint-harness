@@ -1,7 +1,7 @@
 """Turn a private target's CI onto the runner on this machine, or back: `on|off|status|cache|overflow on|off <repo>...`.
 
 `on` sets `CI_RUNS_ON` once the runner is online; `off` deletes it, then stops the runner once no job wants it. `cache`
-fetches the pinned actions' archives, as `on` does. `overflow` turns `CI_OVERFLOW_ON`. Token: `CI_RUNNER_TOKEN` alone.
+fetches the pinned actions and git checkouts, as `on` does. `overflow` turns `CI_OVERFLOW_ON`. Token: `CI_RUNNER_TOKEN`.
 """
 
 import argparse
@@ -15,6 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -44,11 +45,25 @@ DRAIN_POLL = 15
 IMAGE = "ci-runner:local"
 # On the engine's host, outside every work directory; compose.yml mounts each repository's own read-only.
 ARCHIVES = "/var/lib/ci-runner/_action-archives"
+# Each runner's directory on the engine's host, and the caches in it: its name there, where a container older than the
+# mount holds it, and where compose.yml mounts it.
+RUNNERS = "/var/lib/ci-runner"
+CACHES = (("_nuget-packages", "/root/.nuget/packages", "/root/.nuget/packages"),
+          ("_npm", "/root/.npm", "/root/.npm"),
+          ("_gradle", "/root/.gradle", "/root/.gradle"),
+          ("_docker-compose", "/root/.cache/docker-compose", "/root/.cache/docker-compose"),
+          ("_dotnet", "/usr/share/dotnet", "/opt/dotnet"))
 # The files that name actions: the workflows, and each composite action the repository keeps.
 USES_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml|(?:.*/)?action\.ya?ml")
 # `owner/repo[/path]@<commit>`. A tag or a branch is not matched: its archive would be kept under a commit it leaves.
 PIN = re.compile(r"""^\s*(?:-\s+)?["']?uses["']?\s*:\s*["']?([\w.-]+/[\w.-]+)(/[\w./-]+)?@([0-9a-f]{40})\b""",
                  re.ASCII | re.MULTILINE)
+# A Compose file goes by any name, so each YAML file outside the workflows' directory is read.
+YAML_FILE = re.compile(r"(?!\.github/).*\.ya?ml")
+# An `include` entry, or an included or extended `file`, at a git address with a commit. A build's `context` is left out:
+# BuildKit fetches it into a cache of its own. An address holding a user or a token is never matched, nor printed.
+CHECKOUT = re.compile(r"""^\s*(?:-\s+)?(?:["']?(?:path|file|include)["']?\s*:\s*)?["']?"""
+                      r"""(https://[^\s"'#@]+)#([0-9a-f]{40})(?![0-9a-zA-Z])""", re.ASCII | re.MULTILINE)
 # Run in a container of the runner's image, over the cache directory and the pins. The runner looks for
 # `<owner>_<repo>/<commit>.tar.gz`, and an archive takes that name only once it is whole. An HTTP error (curl's 22) is
 # one archive's; any other is the host's, so the rest are not tried, each to stall in its turn.
@@ -73,6 +88,43 @@ for pin; do
     case $code in 0|22) ;; *) down=1 ;; esac
   fi
   echo "missing $pin" $why
+done
+"""
+# The same over Compose's own cache, which holds the checkout of a commit in `git/<commit>` and takes any directory of
+# that name for a whole one, so it is fetched beside and renamed. What a job fetched meanwhile stays.
+FETCH_CHECKOUTS = r"""
+cache=$1; shift
+export GIT_TERMINAL_PROMPT=0
+for pin; do
+  url=${pin%#*} commit=${pin##*#}
+  if [ -e "$cache/git/$commit" ]; then echo "kept $pin"; continue; fi
+  if why=$(mkdir -p "$cache/git" 2>&1 && mktemp -d "$cache/.part.XXXXXX" 2>&1); then
+    part=$why
+    if why=$(git init --quiet "$part" 2>&1 && git -C "$part" remote add origin "$url" 2>&1 &&
+        timeout 1800 git -C "$part" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 \
+          fetch --quiet --depth=1 origin "$commit" 2>&1 &&
+        git -C "$part" checkout --quiet FETCH_HEAD 2>&1 && chmod 755 "$part" 2>&1); then
+      if mv -T "$part" "$cache/git/$commit" 2> /dev/null; then echo "fetched $pin"; continue; fi
+      rm -rf "$part"
+      if [ -e "$cache/git/$commit" ]; then echo "kept $pin"; continue; fi
+      why="could not be put in place"
+    fi
+    rm -rf "$part"
+  fi
+  echo "missing $pin" ${why:-timed out}
+done
+"""
+# Copy each `<path in the container>:<directory>` out of a container, running or stopped, through the engine's socket.
+# `docker diff` says which of them it has: a runner that never built with Gradle has no `.gradle`.
+CARRY = r"""
+set -o pipefail
+container=$1; shift
+changed=$(docker diff "$container") || exit
+for row; do
+  from=${row%:*} to=/runner-directory/${row##*:}
+  grep -qxF -e "A $from" -e "C $from" <<< "$changed" || continue
+  mkdir -p "$to" && docker cp "$container:$from/." - | tar -x -C "$to" || exit
+  echo "carried $from"
 done
 """
 
@@ -163,19 +215,25 @@ class GitHub:
             raise actions_minutes.refused(status, path)
         return data
 
-    def action_pins(self, repo: str) -> list[str]:
-        """The `owner/repo@<commit>` of each action the default branch pins, a called workflow's repository left out."""
+    def _texts(self, repo: str, wanted: re.Pattern) -> Iterator[str]:
+        """The text of each file of the default branch whose path `wanted` matches."""
         tree = self._expect("GET", f"/repos/{repo}/git/trees/HEAD?recursive=1", (200,))[1]
         if tree["truncated"]:
             raise Failed(f"{repo}: GitHub listed only part of its files")
-        pins = set()
         for entry in tree["tree"]:
-            if entry["type"] == "blob" and USES_FILE.fullmatch(entry["path"]):
+            if entry["type"] == "blob" and wanted.fullmatch(entry["path"]):
                 blob = self._expect("GET", f"/repos/{repo}/git/blobs/{entry['sha']}", (200,))[1]
-                text = base64.b64decode(blob["content"]).decode("utf-8", "replace")
-                pins |= {f"{action}@{commit}" for action, path, commit in PIN.findall(text)
-                         if not path.startswith("/.github/workflows/")}
-        return sorted(pins)
+                yield base64.b64decode(blob["content"]).decode("utf-8", "replace")
+
+    def action_pins(self, repo: str) -> list[str]:
+        """The `owner/repo@<commit>` of each action the default branch pins, a called workflow's repository left out."""
+        return sorted({f"{action}@{commit}" for text in self._texts(repo, USES_FILE)
+                       for action, path, commit in PIN.findall(text) if not path.startswith("/.github/workflows/")})
+
+    def checkout_pins(self, repo: str) -> list[str]:
+        """The `<address>#<commit>` of each git checkout the default branch's Compose files include."""
+        return sorted({f"{url}#{commit}" for text in self._texts(repo, YAML_FILE)
+                       for url, commit in CHECKOUT.findall(text)})
 
 
 def repositories() -> tuple[str, ...]:
@@ -240,48 +298,88 @@ def resolve(repo: str) -> tuple[str, str]:
     return f"{OWNER}/{name}", name
 
 
-def container_state(name: str, run_docker) -> str:
+def container(name: str, run_docker) -> dict | None:
     # Compose prints one object per line; releases before 2.21 printed one array.
     text = run_docker(compose("ps", "--all", "--format", "json", name)).strip()
     containers = json.loads(text) if text.startswith("[") else [json.loads(line) for line in text.splitlines()]
-    return containers[0]["State"] if containers else "absent"
+    return containers[0] if containers else None
 
 
-def fill_archives(github, repo: str, name: str, run_docker) -> None:
-    """Fetch each pinned action's archive the runner's cache does not hold yet. It touches no runner's container."""
-    try:
-        pins = github.action_pins(repo)
-    except Failed as failure:
-        raise Failed(f"{repo}: no action archive fetched: {failure}. "
-                     f"The pins are read with the token's Contents: read") from None
-    if not pins:
-        print(f"{repo}: its workflows pin no action by commit")
+def container_state(name: str, run_docker) -> str:
+    held = container(name, run_docker)
+    return held["State"] if held else "absent"
+
+
+def carry_caches(repo: str, name: str, held: dict | None, run_docker) -> None:
+    """Copy to the host what a container made before the caches were mounted holds of them, before it is replaced."""
+    if held is None:
         return
-    lines = run_docker(["run", "--rm", "--volume", f"{ARCHIVES}/{name}:/cache", "--entrypoint", "bash", IMAGE,
-                        "-c", FETCH, "fetch", "/cache", *pins]).splitlines()
+    mounted = run_docker(["inspect", "--format", "{{range .Mounts}}{{println .Destination}}{{end}}",
+                          held["ID"]]).splitlines()
+    rows = [f"{path}:{directory}" for directory, path, mount in CACHES if mount not in mounted]
+    if not rows:
+        return
+    try:
+        lines = run_docker(["run", "--rm", "--volume", "/var/run/docker.sock:/var/run/docker.sock",
+                            "--volume", f"{RUNNERS}/{name}:/runner-directory", "--entrypoint", "bash", IMAGE,
+                            "-c", CARRY, "carry", held["ID"], *rows]).splitlines()
+    except Failed as failure:
+        raise Failed(f"{repo}: the caches its container holds were not carried to the host: {failure}; the container is "
+                     f"as it was, and `on` again tries anew. `docker rm --force {held['ID']}` gives them up") from None
+    print(f"{repo}: caches carried to the host: {', '.join(line.removeprefix('carried ') for line in lines) or 'none'}")
+
+
+def fetch(repo: str, what: str, pins: list[str], script: str, cache: str, run_docker) -> None:
+    """Fetch each pin the cache does not hold yet. It touches no runner's container."""
+    if not pins:
+        print(f"{repo}: it pins no {what} by commit")
+        return
+    lines = run_docker(["run", "--rm", "--volume", f"{cache}:/cache", "--entrypoint", "bash", IMAGE,
+                        "-c", script, "fetch", "/cache", *pins]).splitlines()
     done = {word: [line.split(" ", 1)[1] for line in lines if line.startswith(word + " ")]
             for word in ("kept", "fetched", "missing")}
-    print(f"{repo}: action archives: {len(done['fetched'])} fetched, {len(done['kept'])} already there")
+    print(f"{repo}: {what}s: {len(done['fetched'])} fetched, {len(done['kept'])} already there")
     if done["missing"]:
-        raise Failed(f"{repo}: action archives not fetched: {'; '.join(done['missing'])}")
+        raise Failed(f"{repo}: {what}s not fetched: {'; '.join(done['missing'])}")
 
 
-def offer_archives(github, repo: str, name: str, run_docker) -> None:
-    """`on`'s fill: a runner without an archive downloads it as before, so a failure is said and stops nothing."""
+def fill(github, repo: str, name: str, run_docker) -> None:
+    """Fetch the pinned actions' archives and git checkouts, the second whether or not the first came."""
+    failures = []
+    for what, read, script, cache in (
+            ("action archive", github.action_pins, FETCH, f"{ARCHIVES}/{name}"),
+            ("git checkout", github.checkout_pins, FETCH_CHECKOUTS, f"{RUNNERS}/{name}/_docker-compose")):
+        try:
+            pins = read(repo)
+        except Failed as failure:
+            failures.append(f"{repo}: no {what} fetched: {failure}. The pins are read with the token's Contents: read")
+            continue
+        try:
+            fetch(repo, what, pins, script, cache, run_docker)
+        except Failed as failure:
+            failures.append(str(failure))
+    if failures:
+        raise Failed("; ".join(failures))
+
+
+def offer(github, repo: str, name: str, run_docker) -> None:
+    """`on`'s fill: a job downloads what the runner lacks as before, so a failure is said and stops nothing."""
     try:
-        fill_archives(github, repo, name, run_docker)
+        fill(github, repo, name, run_docker)
     except Failed as failure:
         print(f"ci-runner: {failure}; a job downloads what is missing", file=sys.stderr)
 
 
 def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
     listed = github.runner_status(repo, runner_name(name))
+    held = container(name, run_docker)
     # A new token would make Compose recreate a running runner and cut off the job it holds.
-    if listed == "online" and container_state(name, run_docker) == "running":
-        offer_archives(github, repo, name, run_docker)
+    if listed == "online" and held and held["State"] == "running":
+        offer(github, repo, name, run_docker)
         github.set_variable(repo)
         print(f"{repo}: on, {VARIABLE}={VALUE}, its runner already running")
         return
+    carry_caches(repo, name, held, run_docker)
     # A registration GitHub no longer lists, removed after two weeks offline, is cleared so the runner registers anew.
     if listed is None:
         run_docker(compose("rm", "--stop", "--force", name))
@@ -298,7 +396,7 @@ def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
             raise Failed(f"{repo}: the runner was started but {why}; {VARIABLE} is unset. "
                          f"`docker compose -p {PROJECT} logs {name}` says why")
         sleep(POLL)
-    offer_archives(github, repo, name, run_docker)
+    offer(github, repo, name, run_docker)
     github.set_variable(repo)
     print(f"{repo}: on, {VARIABLE}={VALUE}")
 
@@ -384,7 +482,7 @@ def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=doc
             elif args.command == "off":
                 turn_off(github, repo, name, run_docker, sleep, clock)
             elif args.command == "cache":
-                fill_archives(github, repo, name, run_docker)
+                fill(github, repo, name, run_docker)
             elif args.command == "overflow":
                 overflow(github, repo, turn == "on")
             else:

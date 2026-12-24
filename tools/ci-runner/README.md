@@ -25,14 +25,13 @@ overflows (*The included minutes*).
 - A runner is recreated by each `on` that starts it, whose fresh
   registration token changes its environment, and after a change to
   `compose.yml` or `Dockerfile`. It keeps its registration volume, its work
-  directory and two directories under it on the host: `_hostedtoolcache`,
+  directory and what is under it on the host: `_hostedtoolcache`,
   mounted at `/opt/hostedtoolcache`, which `AGENT_TOOLSDIRECTORY` names and
   where the `setup-*` actions keep the Node, Java and Python they download,
   and `_android-sdk`, mounted at `/opt/android-sdk`, which
   `ANDROID_SDK_ROOT` names, so `setup-android` finds its `sdkmanager` and
-  packages there. Everything else in the container's layer, its home
-  directory with Gradle's and npm's caches included, starts empty, and the
-  next job fills it again (#1094).
+  packages there (#1094), and the home caches, as *The home caches* below
+  says. Everything else in the container's layer starts empty.
 - Each runner reads the archives of the actions its workflows pin from
   `/var/lib/ci-runner/_action-archives/<repo>` on the host, as *The actions'
   archives* below says.
@@ -44,9 +43,10 @@ overflows (*The included minutes*).
   and only then stops it.
   After half an hour of jobs still wanting it, `off` leaves the runner
   running, exits 1, and stops it when run again once they end. `cache` fetches
-  the actions' archives and changes nothing else. `overflow on` sets a second
-  variable, `CI_OVERFLOW_ON`, to `"ubuntu-latest"`, and `overflow off` deletes
-  it; neither touches a runner (*The included minutes*).
+  the actions' archives and the pinned git checkouts and changes nothing else.
+  `overflow on` sets a second variable, `CI_OVERFLOW_ON`, to `"ubuntu-latest"`,
+  and `overflow off` deletes it; neither touches a runner (*The included
+  minutes*).
 - `payload/.github/workflows/gates.yml` runs each of its jobs where
   `CI_RUNS_ON` says, and on `ubuntu-latest` where it is unset, so a target
   that never sets it sees no change. A job that may overflow reads
@@ -68,8 +68,8 @@ alone, with four repository permissions and one of the account's:
   variable, so a token without it is turned down with nothing changed
   (#1067);
 - **Contents**, read, for `on` and `cache` to read which actions the
-  workflows pin. Without it `on` says so and goes on, and each job downloads
-  its actions as before;
+  workflows pin and which git addresses the Compose files include. Without it
+  `on` says so and goes on, and each job downloads them as before;
 - **Plan**, of the account, read-only, for `overflow on` to read what is left
   of the included minutes. A token without it is turned down there, and
   nothing else needs it.
@@ -88,7 +88,7 @@ repository: `on` asks GitHub for each one's visibility before it starts
 anything, and turns every one down if any is public.
 
 The runner is not ephemeral either: it serves job after job, and its tool
-cache, home directory and anything a job leaves outside its workspace stay.
+cache, home caches and anything a job leaves outside its workspace stay.
 `gates.yml` runs each judge from the base commit before any head code, which
 on GitHub's fresh runners keeps a head suite from steering a verdict; here a
 head suite's leftovers reach the judges of every later run. An ephemeral
@@ -130,6 +130,44 @@ only reads there, so the switch fills it (#1320).
 A runner started before its `compose.yml` had the mount does not read the
 archives until it is recreated, by an `off` and an `on`.
 
+## The home caches
+
+Five caches lie in the runner's work directory on the host, so a recreated
+runner keeps them (#1400):
+
+| On the host | In the runner | What fills it |
+|---|---|---|
+| `_nuget-packages` | `~/.nuget/packages` | NuGet |
+| `_npm` | `~/.npm` | npm |
+| `_gradle` | `~/.gradle` | Gradle and its wrapper |
+| `_docker-compose` | `~/.cache/docker-compose` | Compose, with the checkout of each git address a file includes |
+| `_dotnet` | `/opt/dotnet` | `setup-dotnet`, which `DOTNET_INSTALL_DIR` sends there |
+
+- **The first `on` after the mounts came**: a container made before them holds
+  the caches in its own layer. Before `on` replaces such a container, running
+  or stopped, it copies them to the host. A copy that fails ends the `on` with
+  the container as it was, so nothing is lost and `on` again tries anew. `on`
+  over a runner already online replaces nothing and copies nothing, so moving
+  a runner to the mounts takes an `off` and an `on`.
+- **The pinned git checkouts**: Compose fetches an included git address at a
+  commit once and keeps it, but a new commit is fetched by the first job that
+  meets it, silently, for as long as the line takes. `on` and `cache` fetch it
+  ahead, for each `https` address with a whole commit that a YAML file outside
+  `.github/` on the default branch includes or extends. An entry is one to a
+  line, as `- <address>`, `path:` or `file:`. A build's `context` is
+  BuildKit's to keep and is not fetched, nor is a private repository's
+  address, since the fetch holds no token. A fetch has half an hour.
+- **What is deleted**: at the end of a job, once a day, the runner deletes what
+  no job has read for 30 days, then, while the five together hold over 20 GB,
+  what was read longest ago. `job-completed.sh` is the runner's end-of-job hook
+  and `prune_caches.py` does the work; the job's log has its line, and a prune
+  that fails or takes over five minutes does not fail the job. A package, a
+  Gradle distribution, a checkout or an SDK goes whole. A .NET runtime stays
+  while an SDK that runs on it does.
+- **What it does not delete**: Gradle's own bookkeeping, which Gradle cleans,
+  and the few files of the .NET directory that belong to no version. They count
+  towards the 20 GB.
+
 ## Reaching a container a job starts
 
 A port such a container publishes is on Docker Desktop's host, not on the
@@ -160,9 +198,9 @@ py -3.12 tools/ci-runner/ci-runner.py overflow off <repo>...
 Each `<repo>` is a private target with a runner, as `name` or
 `alexander-shamray/name`; `status` or `cache` with none takes every one. The
 first `on` builds the image, which takes a few minutes. `on` over a runner
-already running and online only fetches the archives it lacks and sets the
-variable, so the job it holds runs on. A runner stopped by `off` keeps its
-registration, and `restart: unless-stopped` brings a
+already running and online only fetches the archives and checkouts it lacks and
+sets the variable, so the job it holds runs on. A runner stopped by `off` keeps
+its registration, and `restart: unless-stopped` brings a
 running one back after a reboot and leaves a stopped one stopped.
 
 GitHub removes a self-hosted runner that has been offline for two weeks. `on`
@@ -281,9 +319,11 @@ The suites hold when the watch files, stays silent and closes, and that it
 names no target; and the switch's refusals, its order on and off, that it
 prints no token, and that what it hands Compose runs a runner for each
 repository it serves, under the label it sets, with its work directory off
-`/tmp` and Testcontainers pointed at `host.docker.internal` and its tool cache
-and Android SDK kept on the host, and which actions' archives it fetches and
-that a failed fetch stops no `on`, and that `overflow on` sets nothing on an
+`/tmp` and Testcontainers pointed at `host.docker.internal` and its tool cache,
+Android SDK and home caches kept on the host, and that an older container's
+caches are copied out before it is replaced, and what the prune deletes and
+leaves, and which actions' archives and git checkouts it fetches and that a
+failed fetch stops no `on`, and that `overflow on` sets nothing on an
 unread or a low amount, and that the image carries the `shellcheck` a
 target's `workflow-lint` job needs (#1051).
 `harness_sync/tests/test_gate_workflows.py` holds that each `gates.yml` job

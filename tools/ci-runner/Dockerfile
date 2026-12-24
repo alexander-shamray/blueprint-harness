@@ -17,3 +17,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends shellcheck \
     && rm -rf /var/lib/apt/lists/* \
     && shellcheck --version
+# compose.yml names the script as the runner's end-of-job hook. It lies outside
+# `/actions-runner`, which GitHub's documents ask of a hook,
+# and needs the base image's Python.
+COPY job-completed.sh prune_caches.py /opt/ci-runner/
+RUN python3 --version
