@@ -1306,7 +1306,7 @@ def blockers(key, issue, slugs):
 
 def movable(read, slugs, answered=()):
     """Each open issue the survey `read` shows that waits on none of SETTLED, itself or through what blocks it. One in
-    `answered` has an answer no night has read yet: its row says OWNER until one does, but none frees `agent-skip`."""
+    `answered` has an answer no night has read yet: its row says OWNER until one does."""
     listed = by_key(read)
 
     def waits(key, seen=()):
@@ -1314,7 +1314,7 @@ def movable(read, slugs, answered=()):
         if issue is None or key in seen:
             # Closed since, so its dependant is work; outside the scope, so no step here moves it.
             return key.rsplit("#", 1)[0] not in read
-        if key in answered and issue.get("why") != f"labelled {OWNERS_LABEL}":
+        if key in answered:
             return False
         if issue["class"] != "blocked":
             return issue["class"] in SETTLED
@@ -2788,7 +2788,8 @@ def _idle(directory, steps, questions):
         return lines
     # The end is read from GitHub now, never from what an earlier survey kept.
     survey(directory, told=False)
-    read, answered = load(directory, "survey.json"), unread_answers(directory, steps)
+    read = load(directory, "survey.json")
+    answered = freeable(read, unread_answers(directory, steps))
     # What is ready where the last nights came to nothing is no step's to move, but the owner's.
     spent = {name: read.pop(name) for name in _spent(directory, steps) if name in read}
     left = movable(read, {r.slug: r.name for r in scope(directory).values() if r.slug}, answered)
@@ -2903,6 +2904,12 @@ def unread_answers(directory, steps):
         if told and all(later(told, at) for at in nights if at):
             found.add(f"{asked['repo']}#{asked['issue']}")
     return found
+
+
+def freeable(read, answered):
+    """`answered` less each issue the survey `read` shows labelled `agent-skip`, which no answer frees for a night."""
+    listed = by_key(read)
+    return {key for key in answered if listed.get(key, {}).get("why") != f"labelled {OWNERS_LABEL}"}
 
 
 def status_lines(directory):
