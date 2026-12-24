@@ -21,6 +21,8 @@ RUN = "20261204-010000"
 
 OID = "a" * 40
 OTHER = "b" * 40
+GATES, SITE = ".github/workflows/gates.yml", ".github/workflows/setup-site.yml"
+HARNESS_ISSUES = "https://github.com/alexander-shamray/blueprint-harness/issues/"
 
 
 def pr(number=7, title="Bump x from 1 to 2", oid=OID, checks=(("build", "success"),), state="CLEAN",
@@ -121,7 +123,8 @@ class EachStateHasOneAction(unittest.TestCase):
 
     def test_the_action_table(self):
         table = {"green": "merge", "red-first": "rerun", "red": "repair", "red-main": "report",
-                 "blocked": "report", "pending": "wait", "foreign": "report", "held": "prepare"}
+                 "blocked": "report", "pending": "wait", "foreign": "report", "held": "prepare",
+                 "managed": "hand", "untold": "wait"}
         for state, action in table.items():
             with self.subTest(state=state):
                 self.assertEqual(action, deps.action_for(state, pr(), set()))
@@ -438,11 +441,33 @@ class FakeTools:
     def __init__(self, *listings, red=(), main=None, hold=()):
         self.listings, self.red, self.main, self.held = list(listings), list(red), main or {}, hold
         self.log, self.writes, self.owns, self.results = [], [], {}, {}
+        self.files, self.filed, self.reads = {}, [], []
 
     def hold(self):
         if isinstance(self.held, BaseException):
             raise self.held
         return self.held
+
+    def managed(self):
+        return frozenset({GATES, SITE})
+
+    def changed(self, number):
+        self.reads.append(number)
+        found = self.files.get(number, ["src/Api/Api.csproj"])
+        if isinstance(found, BaseException):
+            raise found
+        return found
+
+    def repo(self):
+        return "acme/widgets"
+
+    def file_in_harness(self, text):
+        self.filed.append(text)
+        return self.results.get("file", (0, f"{HARNESS_ISSUES}77"))
+
+    def hand(self, number, oid, issue):
+        self.writes.append(("hand", number, oid, issue))
+        return self.results.get(("hand", number), (0, ""))
 
     def list_prs(self):
         self.log.append("list")
@@ -619,6 +644,97 @@ class OnePass(unittest.TestCase):
         events = self.go(tools)
         self.assertEqual([], tools.writes)
         self.assertEqual([(None, "report", "could not read .harness/config.json: no such file")], facts(events))
+
+    def test_a_bump_of_managed_files_alone_is_handed_to_the_harness_and_never_repaired(self):
+        # Red, red after its rerun, stale, green and held alike: each would otherwise be rerun, repaired, rebased,
+        # merged or prepared here, where the drift gate refuses the bump for good.
+        title = "chore: bump actions/upload-pages-artifact from 5.0.0 to 5.0.1"
+        rows = [red(7, title=title), red(8, oid=OTHER, title=title), {**stale(9), "headRefOid": "c" * 40},
+                pr(10, oid="d" * 40), pr(11, oid="e" * 40, title="Bump left-pad from 1 to 2")]
+        tools = FakeTools(rows, hold=("left-pad",))
+        tools.files = {7: [SITE], 8: [GATES, SITE], 9: [GATES], 10: [GATES], 11: [GATES]}
+        self.state = night_state()
+        self.state["deps"]["rerun"] = [OTHER]
+        repaired = []
+
+        class Repair(deps.NoRepair):
+            def __call__(self, run_pass, reds):
+                repaired.extend(reds)
+
+            prepare = __call__
+        with contextlib.redirect_stdout(io.StringIO()):
+            deps.one_pass(self.state, tools, Repair(), False)
+        self.assertEqual([("hand", number, row["headRefOid"], 77) for number, row in zip(range(7, 12), rows)],
+                         sorted(tools.writes))
+        self.assertEqual([], repaired)
+        for event in self.state["deps"]["events"]:
+            self.assertEqual(("managed", "hand", "handed to blueprint-harness#77"),
+                             (event["state"], event["action"], event["outcome"]))
+        # One bump is one issue, whichever pull requests raise it.
+        self.assertEqual(3, len(tools.filed))
+        self.assertEqual("Dependabot managed: bump actions/upload-pages-artifact from 5.0.0 to 5.0.1",
+                         tools.filed[0].splitlines()[0])
+        self.assertIn("- acme/widgets#7\n- acme/widgets#8\n", tools.filed[0])
+        self.assertEqual(deps.ROUTE, tools.filed[0].splitlines()[-1])
+
+    def test_a_bump_that_also_changes_a_file_of_the_target_s_own_is_sorted_as_any_other(self):
+        tools = FakeTools([red(7)])
+        tools.files = {7: [GATES, ".github/workflows/ci.yml"]}
+        self.go(tools)
+        self.assertEqual([("rerun", 7, OID)], tools.writes)
+        self.assertEqual([], tools.filed)
+
+    def test_the_files_are_read_once_a_head(self):
+        tools = FakeTools([pr(7, checks=(("build", "pending"),))])
+        self.go(tools)
+        self.go(tools)
+        self.assertEqual([7], tools.reads)
+
+    def test_a_bump_whose_files_cannot_be_read_waits_and_the_pass_goes_on(self):
+        tools = FakeTools([red(7), pr(8, oid=OTHER)])
+        tools.files = {7: deps.Unread("no answer")}
+        events = self.go(tools)
+        self.assertEqual([("merge", 8, OTHER)], tools.writes)
+        self.assertIn((7, "wait", "the files it changes could not be read: no answer"), facts(events))
+
+    def test_a_managed_bump_that_is_not_wholly_dependabot_s_is_not_handed(self):
+        tools = FakeTools([red(7)])
+        tools.files, tools.owns[7] = {7: [SITE]}, (3, "foreign: commit x was made by someone")
+        self.assertEqual([(7, "report", "foreign: commit x was made by someone")], facts(self.go(tools)))
+        self.assertEqual(([], []), (tools.writes, tools.filed))
+
+    def test_a_filing_that_failed_closes_nothing(self):
+        for answer in ((3, "cannot search the harness's open issues"), (0, "https://github.com/x/y/issues/3")):
+            with self.subTest(answer=answer):
+                self.state = night_state()
+                tools = FakeTools([red(7)])
+                tools.files, tools.results["file"] = {7: [SITE]}, answer
+                events = self.go(tools)
+                self.assertEqual([], tools.writes)
+                self.assertEqual("report", events[-1]["action"])
+                self.assertIn("not handed to blueprint-harness", events[-1]["outcome"])
+
+    def test_a_close_that_failed_is_reported_and_not_tried_again_on_that_head(self):
+        tools = FakeTools([red(7)])
+        tools.files, tools.results[("hand", 7)] = {7: [SITE]}, (1, "HTTP 502")
+        self.go(tools)
+        events = self.go(tools)
+        self.assertEqual(1, len(tools.writes))
+        self.assertEqual([(7, "report", "hand failed (exit 1): HTTP 502")], facts(events))
+        self.assertEqual("Needs a human", deps.section_of(events))
+
+    def test_a_private_target_goes_unnamed_in_the_harness(self):
+        class Private(FakeTools):
+            def file_in_harness(self, text):
+                super().file_in_harness(text)
+                return (5, "names a private target") if "acme/widgets" in text \
+                    else (0, f"{HARNESS_ISSUES}78#issuecomment-5")
+        tools = Private([red(7)])
+        tools.files = {7: [SITE]}
+        self.go(tools)
+        self.assertEqual([("hand", 7, OID, 78)], tools.writes)
+        self.assertIn("a private target's pull request", tools.filed[1])
+        self.assertNotIn("widgets", tools.filed[1])
 
     def test_own_that_cannot_say_waits(self):
         tools = FakeTools([pr(7)])
@@ -947,7 +1063,8 @@ class TheHelpersBehindTools(InRoot):
         named = set(re.findall(r'"([a-z][a-z-]*\.sh)"', source))
         self.assertEqual({"pr-dependabot-list.sh", "pr-main-checks.sh", "dependabot-own-read.sh",
                           "gh-pr-merge-dependabot.sh", "gh-pr-dependabot-rebase.sh", "gh-pr-dependabot-rerun.sh",
-                          "gh-issue-list.sh", "gh-issue-hand.sh", "git-worktree-fork.sh", "git-worktree-remove.sh",
+                          "gh-issue-list.sh", "gh-issue-hand.sh", "gh-issue-harness.sh", "pr-dependabot-files.sh",
+                          "gh-pr-dependabot-hand.sh", "git-worktree-fork.sh", "git-worktree-remove.sh",
                           "git-branch-drop.sh"}, named)
         for name in sorted(named | {"main-red-open.sh"}):
             with self.subTest(helper=name):
@@ -1024,6 +1141,37 @@ class TheHelpersBehindTools(InRoot):
         for body, verdict in cases:
             with self.subTest(body=body):
                 self.assertEqual(verdict, self.helper("dependabot-own-read.sh", body).own(7, OID))
+
+    def test_the_managed_files_are_the_manifest_s_and_one_that_cannot_be_read_is_unread(self):
+        path = self.root / ".harness" / "manifest.json"
+        path.parent.mkdir()
+        tools = deps.Tools(self.root)
+        for body in (None, "oops", "[]", "{}", '{"files": []}', '{"files": {}}'):
+            with self.subTest(body=body):
+                if body is not None:
+                    path.write_text(body, encoding="utf-8")
+                with self.assertRaises(deps.Unread):
+                    tools.managed()
+        path.write_text(json.dumps({"harness_commit": OID, "files": {SITE: "0" * 64}}), encoding="utf-8")
+        self.assertEqual({SITE}, tools.managed())
+
+    def test_the_files_a_pull_request_changes_are_the_helper_s_and_another_shape_is_unread(self):
+        self.assertEqual([SITE], self.printing("pr-dependabot-files.sh", [SITE]).changed(7))
+        self.assertEqual(["7"], self.helper("pr-dependabot-files.sh", "echo \"[\\\"$1\\\"]\"\n").changed(7))
+        for printed in ("oops", {}, [], [7]):
+            with self.subTest(printed=printed):
+                with self.assertRaises(deps.Unread):
+                    self.printing("pr-dependabot-files.sh", printed).changed(7)
+
+    def test_a_filing_hands_the_harness_helper_its_labels_and_the_text(self):
+        tools = self.helper("gh-issue-harness.sh", 'echo "$*"\nhead -n 1\n')
+        self.assertEqual((0, "Dependabot managed: x"), tools.file_in_harness("Dependabot managed: x\n\nbody\n"))
+        tools = self.helper("gh-issue-harness.sh", 'echo "$*" >&2\nexit 5\n')
+        self.assertEqual((5, "bug medium code"), tools.file_in_harness("x"))
+
+    def test_a_hand_over_names_the_pull_request_its_head_and_the_issue(self):
+        tools = self.helper("gh-pr-dependabot-hand.sh", 'echo "$*" >&2\nexit 3\n')
+        self.assertEqual((3, f"7 {OID} 77"), tools.hand(7, OID, 77))
 
     def test_a_write_hands_the_helper_the_number_and_oid_and_returns_its_last_line(self):
         body = 'echo noise >&2\necho "refused: $1 $2" >&2\nexit 3\n'
@@ -1113,8 +1261,9 @@ class TheMorningReport(InRoot):
 
     def test_the_sections_come_in_the_spec_s_order(self):
         sections = self.sections(self.report())
-        self.assertEqual(["Merged", "Repaired", "Still waiting", "Needs a human", "Usage"], list(sections))
-        for name in ("Merged", "Repaired", "Still waiting", "Needs a human"):
+        self.assertEqual(["Merged", "Repaired", "Handed over", "Still waiting", "Needs a human", "Usage"],
+                         list(sections))
+        for name in ("Merged", "Repaired", "Handed over", "Still waiting", "Needs a human"):
             self.assertEqual(["- none"], sections[name], name)
 
     def test_the_section_is_the_last_event_s(self):
@@ -1133,7 +1282,8 @@ class TheMorningReport(InRoot):
         sections = self.sections(self.report(events, seen))
         placed = {name: [int(re.match(r"- #(\d+) ", row).group(1)) for row in rows if row != "- none"]
                   for name, rows in sections.items() if name != "Usage"}
-        self.assertEqual({"Merged": [1], "Repaired": [2], "Still waiting": [3, 6], "Needs a human": [4, 5]}, placed)
+        self.assertEqual({"Merged": [1], "Repaired": [2], "Handed over": [], "Still waiting": [3, 6],
+                          "Needs a human": [4, 5]}, placed)
         self.assertIn("- #4 Bump dep4: foreign: the head is in another repository", sections["Needs a human"])
 
     def test_a_held_pull_request_is_under_needs_a_human(self):
@@ -1148,11 +1298,13 @@ class TheMorningReport(InRoot):
 
     def test_a_pull_request_that_left_the_list_unmerged_is_under_no_heading(self):
         # Closed by Dependabot or merged by hand mid-night: it is neither waiting nor anyone's to act on.
-        events = [event(7, "merge", "merged"), event(8, "rebase", "asked"), event(9, "report", "blocked: x")]
-        seen = {"7": "Bump a", "8": "Bump b", "9": "Bump c", "10": "Bump d", "11": "Bump e"}
+        events = [event(7, "merge", "merged"), event(8, "rebase", "asked"), event(9, "report", "blocked: x"),
+                  event(12, "hand", "handed to blueprint-harness#77")]
+        seen = {"7": "Bump a", "8": "Bump b", "9": "Bump c", "10": "Bump d", "11": "Bump e", "12": "Bump f"}
         text = self.report(events, seen, listed=[11])
         sections = self.sections(text)
         self.assertEqual(["- #7 Bump a: merged"], sections["Merged"])
+        self.assertEqual(["- #12 Bump f: handed to blueprint-harness#77"], sections["Handed over"])
         self.assertEqual(["- #11 Bump e: listed, and nothing was done about it"], sections["Still waiting"])
         self.assertEqual(["- none"], sections["Needs a human"])
         self.assertIn("No longer open, and not merged by this night: #8 Bump b; #9 Bump c; #10 Bump d.", text)
