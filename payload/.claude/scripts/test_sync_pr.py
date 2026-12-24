@@ -99,6 +99,8 @@ class FakeGh:
         self.fail = None  # a substring of the gh argv that fails
         self.calls = []
         self.rules = []  # what main's rules read answers
+        self.runs = []  # each read of a head's workflow runs takes the next, and the last answers again
+        self.jobs = {}  # run id -> its jobs
         self.checks = None  # what pr-checks.sh answers: (code, stdout, stderr)
 
     def __call__(self, argv, cwd=None, timeout=60):
@@ -123,6 +125,12 @@ class FakeGh:
             return 0, json.dumps({"truncated": self.truncated, "tree": self.tree}), ""
         if argv[1] == "api" and argv[2].startswith("repos/{owner}/{repo}/rules/branches/main"):
             return 0, json.dumps(self.rules), ""
+        if argv[1] == "api" and "/actions/runs?" in argv[2]:
+            rows = self.runs[0] if len(self.runs) == 1 else self.runs.pop(0)
+            return 0, json.dumps({"total_count": len(rows), "workflow_runs": rows}), ""
+        if argv[1] == "api" and "/actions/runs/" in argv[2]:
+            rows = self.jobs[int(argv[2].split("/actions/runs/")[1].split("/")[0])]
+            return 0, json.dumps({"total_count": len(rows), "jobs": rows}), ""
         raise AssertionError(f"unexpected gh call {argv}")
 
 
@@ -1184,12 +1192,17 @@ class LocalSuitesTests(SyncCase):
         self.assertEqual(2, self.cli("local-suites")[0])
 
 
-class RunLocalSuitesTests(SyncCase):
-    """The route that replaced a grant on `unittest discover`: nothing on its command line names what runs."""
-
+class TakenSyncCase(SyncCase):
     PASSES = "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
     FAILS = "import unittest\nclass T(unittest.TestCase):\n    def test_no(self):\n        self.fail('boom')\n"
     config = {**CONFIG, "local": ["docs/local.md", "tools/**"]}
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("CI_POLL", 0), ("_overload", lambda: None)):  # the machine's own load decides nothing here
+            patch = mock.patch.object(sync_pr, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def take(self, files):
         """A sync proved as `/ship` takes one: the suites on the target's main, and the checkout at the head."""
@@ -1201,6 +1214,10 @@ class RunLocalSuitesTests(SyncCase):
         head = self.start()
         git(self.root, "checkout", "-q", head)
         return head
+
+
+class RunLocalSuitesTests(TakenSyncCase):
+    """The route that replaced a grant on `unittest discover`: nothing on its command line names what runs."""
 
     def test_every_listed_suite_runs_and_a_failure_is_exit_1_naming_it(self):
         head = self.take({"tools/test_good.py": self.PASSES, "tools/sub/test_bad.py": self.FAILS})
@@ -1268,6 +1285,189 @@ class RunLocalSuitesTests(SyncCase):
                      ["run-local-suites", "7", "--head", "0" * 40, "-s", "elsewhere"]):
             with self.subTest(argv=argv):
                 self.assertEqual(2, self.cli(*argv)[0])
+
+
+class WhatCiHasPassedTests(TakenSyncCase):
+    """`tools/` is the CI job's by the config and `own/` no job's."""
+
+    config = {**CONFIG, "local": ["docs/local.md", "tools/**", "own/**"],
+              "local_suites": {"ci": {"suites": ["tools/**"]}}}
+    URL = "https://github.com/o/r/actions/runs/"
+
+    def setUp(self):
+        super().setUp()
+        self.gh.runs = [[]]
+
+    def ci(self, head, *runs):
+        """One read of the head's runs, each `(id, conclusion or None while it runs, what differs of the run)`."""
+        rows = []
+        for number, conclusion, differs in runs:
+            status = "completed" if conclusion else "in_progress"
+            rows.append({"id": number, "run_number": number, "workflow_id": 1, "head_sha": head, "status": status,
+                         "event": "pull_request", "html_url": f"{self.URL}{number}", **differs})
+            self.gh.jobs[number] = [{"name": "suites", "head_sha": rows[-1]["head_sha"], "status": status,
+                                     "conclusion": conclusion}]
+        return rows
+
+    def take_two(self):
+        # The first of two runs leaves its bytecode, which every target ignores.
+        return self.take({"tools/test_ci.py": self.FAILS, "own/test_own.py": self.PASSES,
+                          ".gitignore": "__pycache__/\n"})
+
+    def local(self, head):
+        code, out, err = self.cli("run-local-suites", "7", "--head", head)
+        self.assertIn("== own/test_own.py: ok in ", out, out + err)
+        return code, out
+
+    def test_a_suite_a_green_job_ran_at_the_head_is_skipped_and_named_with_the_run(self):
+        head = self.take_two()
+        self.gh.runs = [self.ci(head, (41, "success", {}))]
+        code, out = self.local(head)
+        self.assertEqual(0, code, out)
+        self.assertNotIn("== tools/test_ci.py", out)
+        self.assertIn(f"skipped: tools/test_ci.py: suites passed at {head}, {self.URL}41", out)
+        self.assertRegex(out, r"1 suites run here and 1 skipped as passed in CI, in \d+ s")
+
+    def test_a_running_job_is_waited_for_and_then_taken_as_it_ends(self):
+        head = self.take_two()
+        for ends, exit_code, said in (("success", 0, "skipped: tools/test_ci.py"), ("failure", 1, "failed: suites at")):
+            with self.subTest(ends):
+                going, ended = self.ci(head, (41, None, {})), self.ci(head, (42, ends, {}))
+                self.gh.runs = [going, going, ended]
+                code, out = self.local(head)
+                self.assertEqual(exit_code, code, out)
+                self.assertIn(f"waiting for suites, {self.URL}41", out)
+                self.assertIn(said, out)
+                self.assertNotIn("== tools/test_ci.py", out)
+
+    def test_a_job_not_listed_yet_in_a_run_still_going_is_waited_for(self):
+        head = self.take_two()
+        going = self.ci(head, (41, None, {}))
+        self.gh.jobs[41] = []
+        self.gh.runs = [going, self.ci(head, (42, "success", {}))]
+        code, out = self.local(head)
+        self.assertEqual(0, code, out)
+        self.assertIn("waiting for suites", out)
+
+    def test_a_job_that_never_ends_leaves_its_suites_to_run_here(self):
+        head = self.take_two()
+        self.gh.runs = [self.ci(head, (41, None, {}))]
+        with mock.patch.object(sync_pr, "CI_WAIT", 0):
+            code, out = self.local(head)
+        self.assertEqual(1, code, out)
+        self.assertIn("== tools/test_ci.py: failed in ", out)
+
+    def test_a_tree_changed_during_the_wait_runs_nothing_more(self):
+        head = self.take_two()
+        going, cancelled = self.ci(head, (41, None, {})), self.ci(head, (42, "cancelled", {}))
+        self.gh.runs = [going, going, cancelled]
+        with mock.patch.object(sync_pr.time, "sleep", lambda _: self.write({"tools/planted.py": "pass\n"})):
+            code, out = self.local(head)
+        self.assertEqual(1, code, out)
+        self.assertIn("the tree is not clean, so these did not run: tools/test_ci.py", out)
+        self.assertNotIn("== tools/test_ci.py", out)
+
+    def test_a_red_job_is_the_finding_and_its_suites_are_not_run_again(self):
+        head = self.take_two()
+        self.gh.runs = [self.ci(head, (41, "failure", {}))]
+        code, out = self.local(head)
+        self.assertEqual(1, code, out)
+        self.assertIn(f"failed: suites at {head}, {self.URL}41, which runs tools/test_ci.py", out)
+        self.assertNotIn("== tools/test_ci.py", out)
+
+    def test_whatever_does_not_judge_this_head_leaves_the_suite_to_run_here(self):
+        head = self.take_two()
+        passed = lambda **differs: self.ci(head, (41, "success", differs))
+        cases = {
+            "no run": lambda: [],
+            "another commit's job": lambda: passed(head_sha="c" * 40),
+            "a dispatched run, whose ref is not its head": lambda: passed(event="workflow_dispatch"),
+            "a cancelled job": lambda: self.ci(head, (41, "cancelled", {})),
+            "a newer run cancelled over a green one": lambda: self.ci(head, (41, "success", {}), (42, "cancelled", {})),
+            "one job name in two workflows": lambda: self.ci(head, (41, "success", {}),
+                                                             (42, "success", {"workflow_id": 2})),
+        }
+        for name, runs in cases.items():
+            with self.subTest(name):
+                self.gh.runs = [runs()]
+                code, out = self.local(head)
+                self.assertEqual(1, code, out)
+                self.assertIn("== tools/test_ci.py: failed in ", out)
+                self.assertNotIn("skipped: ", out)
+
+    def test_a_job_of_another_commit_in_the_head_s_run_is_not_its_verdict(self):
+        head = self.take_two()
+        self.gh.runs = [self.ci(head, (41, "success", {}))]
+        self.gh.jobs[41][0]["head_sha"] = "c" * 40
+        code, out = self.local(head)
+        self.assertEqual(1, code, out)
+        self.assertIn("== tools/test_ci.py: failed in ", out)
+
+    def test_a_read_that_fails_leaves_the_suite_to_run_here_and_says_so(self):
+        head = self.take_two()
+        self.gh.fail = "/actions/runs"
+        code, out = self.local(head)
+        self.assertEqual(1, code, out)
+        self.assertIn("were not read, so their suites run here", out)
+        self.assertIn("== tools/test_ci.py: failed in ", out)
+
+    def test_a_list_cut_short_is_not_read_as_whole(self):
+        head = self.take_two()
+        rows = self.ci(head, (41, "success", {}))
+        with mock.patch.object(sync_pr, "read_json", side_effect=lambda argv: {"total_count": 2, "workflow_runs": rows}
+                               if "actions/runs?" in argv[-1] else json.loads(sync_pr.read(argv))):
+            code, out = self.local(head)
+        self.assertEqual(1, code, out)
+        self.assertIn("did not arrive whole", out)
+
+    def test_a_rule_out_of_shape_is_a_refusal_and_runs_nothing(self):
+        for rules in ([], {"ci": []}, {"ci": {"suites": "tools/**"}}, {"alone": "x"}):
+            with self.subTest(rules=rules):
+                with mock.patch.object(sync_pr, "_config", lambda rules=rules: {"local_suites": rules}), \
+                        self.assertRaises(sync_pr.Refusal):
+                    sync_pr.suite_rules()
+
+
+class RunSuitesTests(unittest.TestCase):
+    """How many stand beside one another, by what each saw running."""
+
+    def beside(self, paths, alone=(), overload=lambda: None):
+        """({suite: all that ran while it did}, the most at one moment, what failed, what was printed)"""
+        lock, now, seen, most = threading.Lock(), set(), {}, []
+
+        def suite(path):
+            with lock:
+                now.add(path)
+                most.append(len(now))
+                for each in now:
+                    seen[each] = seen.get(each, set()) | now
+            time.sleep(0.1)
+            with lock:
+                now.remove(path)
+            return int("bad" in path), f"output of {path}", 0.1
+        out = io.StringIO()
+        with mock.patch.object(sync_pr, "_run_suite", suite), mock.patch.object(sync_pr, "_overload", overload), \
+                contextlib.redirect_stdout(out):
+            failed = sync_pr.run_suites(paths, list(alone))
+        self.assertEqual(set(paths), set(seen), "every suite runs")
+        return seen, max(most), failed, out.getvalue()
+
+    def test_four_at_once_and_never_five(self):
+        _, most, failed, out = self.beside([f"t/test_{n}.py" for n in range(11)] + ["t/test_bad.py"])
+        self.assertEqual((4, ["t/test_bad.py"]), (most, failed))
+        self.assertIn("== t/test_0.py: ok in 0.1 s\noutput of t/test_0.py\n", out)
+        self.assertIn("== t/test_bad.py: failed in 0.1 s\noutput of t/test_bad.py\n", out)
+
+    def test_a_suite_named_alone_runs_by_itself(self):
+        seen, most, _, _ = self.beside([f"t/test_{n}.py" for n in range(5)] + ["a/test_x.py", "a/test_y.py"], ["a/**"])
+        self.assertEqual(4, most)
+        for path in ("a/test_x.py", "a/test_y.py"):
+            self.assertEqual({path}, seen[path])
+
+    def test_an_overloaded_machine_runs_one_at_a_time_and_says_why(self):
+        _, most, _, out = self.beside([f"t/test_{n}.py" for n in range(4)], overload=lambda: "it is overloaded")
+        self.assertEqual(1, most)
+        self.assertEqual(1, out.count("it is overloaded: one suite at a time"))
 
 
 class TheScriptPrintsWhatAnAnsiStreamCannot(unittest.TestCase):
