@@ -1065,6 +1065,14 @@ said only that a night ran and nothing in scope was ready (#1076). An issue
 the owner skipped stays printed, since a skip is not recorded, and the
 session leaves it.
 
+**An approval a running night has not launched is said.** `wake` and `status`
+print `approved <repo>#<n>: stands, <why>` for each issue labelled
+`agent-merge-ok` that the night's last `wake` launched nothing for, from the
+`approvals_held` it keeps (`docs/commands/dispatch.md`, *An approved pull
+request*). Such an issue is not `unasked`, named by a question or not: the
+label is the owner's answer. The session does nothing about the line, since
+its night, or the next, launches the group (blueprint-harness#1373).
+
 **A row a running night holds is said while it runs.** A repository is not
 surveyed again until its night ends, so a row that night marks for the owner
 reached no `unasked` line: on 2026-12-10 a night held a chain's root on
