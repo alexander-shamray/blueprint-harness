@@ -1658,8 +1658,8 @@ another app's check, a run that never started, and any red of a workflow the
 pull request edits, whose steps are then the change's to answer for. A test that
 fails because a service crashed under it is a red test here: the steps cannot
 tell the two apart, and a red check rerun on a guess is how a flaky test is
-hidden. That one is the conductor's to read (`docs/commands/conduct.md` in the
-harness's repository) or the stop for a check alone.
+hidden. That one is the stop for a check alone (`docs/commands/dispatch.md`),
+which a conductor over several repositories may read and rerun.
 
 **Two reruns a head, whoever asks.** The count is GitHub's own: each run's
 attempts past its first, those that started within four minutes of each other
