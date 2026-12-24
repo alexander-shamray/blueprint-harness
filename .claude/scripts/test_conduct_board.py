@@ -1474,7 +1474,7 @@ class WhatANightCanStart(Workspace):
         backend, harness = self.held_night()
         self.rows(HARNESS, {"A1": 11, "A2": 12, "A3": 13, "A4": 14})
         code = ("import sys, time, pathlib; sys.path.insert(0, sys.argv[1]); import conduct_board as cb; "
-                "cb.ROOT = pathlib.Path(sys.argv[2]); "
+                "cb.ROOT = pathlib.Path(sys.argv[2]); cb.heavy_work.HOME = cb.ROOT.parent / 'heavy-work'; "
                 "cb.machine = lambda: {'at': cb.stamp(), 'why': 'no case reads it'}; print('ready', flush=True); sys.stdin.readline(); "
                 "cb.rebalance(sys.argv[3])")
         passes = [subprocess.Popen([sys.executable, "-c", code, str(SCRIPTS), str(self.root), str(self.run_dir)],
