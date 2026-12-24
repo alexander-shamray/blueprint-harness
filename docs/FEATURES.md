@@ -56,6 +56,11 @@ A command with much to argue keeps its runbook in
   red `main` holds the launches, and a stopped night resumes from its files
   ([`dispatch.md`](../payload/docs/commands/dispatch.md), *A hung command*, *A
   turn ended with no result*, *A red main*, *Resume*).
+- **An open security alert becomes work**: before a night orders its issues, it
+  reads the repository's code-scanning and Dependabot alerts and keeps one
+  issue a cause, reopened when the alert comes back. A scan it cannot read is
+  named, never taken for a clean one, and an alert's text is data
+  ([`dispatch.md`](../payload/docs/commands/dispatch.md), *Security alerts*).
 - **`/conduct`**, this repository's own and not rendered into a target,
   orders work across several repositories, runs each one's `/dispatch` and
   reaches the owner in Telegram for questions and approvals. A pull request
