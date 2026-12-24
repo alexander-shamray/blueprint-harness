@@ -178,7 +178,8 @@ folded and as a glob, against each word of a pull request's title, before
 any check is read: `MassTransit*` holds `MassTransit` and
 `MassTransit.RabbitMQ` alike. Nothing is written to a held pull request: no
 merge, no rerun, no rebase, green or red; one of managed files alone is never
-held (*A bump of managed files is the harness's*). A config the night cannot read,
+held (*A bump of managed files is the harness's*).
+A config the night cannot read,
 or a hold that is not a list of one-word names, is an unread pass, since
 a night that merged past a hold it could not read would land the bump the
 hold exists for; `harness_sync` and the drift gate refuse the same shapes.
