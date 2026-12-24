@@ -7,18 +7,25 @@ set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/gh-checks-actions.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/gh-checks-rerun.sh"
 
 # Exit 0 is every check settled and none failed, 1 one failed, 8 one pending or none reported, as `gh pr checks`
 # answers; 2 is an argument or an unresolved repository, 3 a read not the JSON expected or jobs short of their count,
 # 4 runs short of theirs. A watch adds 5, a pull request in conflict with its base, whose checks never start, since
 # GitHub builds no merge ref; 6, no check on a mergeable one after a few passes, whose workflows never started; each
 # with no checks; and 7, with them, only stuck checks left that nothing settles, each named on stderr.
-usage() { echo "usage: pr-checks.sh <pr-number> [--watch]" >&2; exit 2; }
+usage() { echo "usage: pr-checks.sh <pr-number> [--watch | --rerun]" >&2; exit 2; }
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
 pr="$1"
 [[ "$pr" =~ ^[0-9]+$ ]] || { echo "pr must be a number" >&2; exit 2; }
 watch=0
-if [ "$#" -eq 2 ]; then [ "$2" = "--watch" ] || usage; watch=1; fi
+# `--rerun` is a watch that reruns a head red for the runner or the network alone, twice at most, and reads on: it adds
+# 9, such a head past its tries, on a stderr line opening `runner:` (docs/commands/ship.md, *Step 6: the runner*).
+rerun=0
+if [ "$#" -eq 2 ]; then
+  case "$2" in --watch) ;; --rerun) rerun=1 ;; *) usage ;; esac
+  watch=1
+fi
 # A watch polls no more often than /ship's own, and gives up rather than hold a session for ever on a head whose
 # workflow never starts; both are the suite's to shorten.
 interval="${PR_CHECKS_INTERVAL_SECONDS:-60}"
@@ -114,6 +121,7 @@ pr_workflows() {
 last="{}"
 quiet=0
 blocked=0
+unjudged=0
 while :; do
   if [ "$watch" -eq 1 ]; then
     state=$(merge_state) || { read_again "$?"; continue; }
@@ -150,6 +158,20 @@ while :; do
   if [ "$code" -eq 8 ] &&
      [ "$(only_stuck "$checks" ".stuck != null and .stuck.as == null and .reads >= $held_reads")" = true ]
   then code=7; fi
+  if [ "$rerun" -eq 1 ] && [ "$code" -eq 1 ]; then
+    code=0
+    rerun_runner "$repo" "$pr" "$oid" "$checks" $((limit - (SECONDS - started))) || code=$?
+    if [ "$code" -eq 3 ]; then
+      # Counted apart: each pass reads the checks first, whose answer starts the watch's own count over.
+      unjudged=$((unjudged + 1))
+      missed=$((unjudged - 1))
+      read_again 3
+      continue
+    fi
+    unjudged=0
+    [ "$code" -eq 0 ] || break
+    code=8
+  fi
   [ "$code" -eq 8 ] || break
   if [ "${checks//$'\r'/}" = "[]" ] && [ "${state%% *}" = MERGEABLE ]; then quiet=$((quiet + 1)); else quiet=0; fi
   if [ "$quiet" -ge "$quiet_passes" ]; then

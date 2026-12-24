@@ -155,7 +155,12 @@ while :; do
     fi
     # A refused read empties the file, so what `asks_rebase` lost is held here and put back after `runner_failed`.
     unread=$(< "$GH_READ_DROPS")
-    if [ "$reruns" -eq 0 ] && jobs=$(runner_failed "$id"); then
+    if jobs=$(runner_failed "$id"); then
+      # Neither run judged the change, so this is no 3: `/ship` hands back on the line, and nobody is asked.
+      if [ "$reruns" -eq 1 ]; then
+        echo "runner: main-red-guard's $jobs ended before a step of its own in both runs on $oid: $url" >&2
+        exit 6
+      fi
       reruns=1
       echo "the runner failed and not the change: $jobs ended before a step of its own, so the guard is started" \
         "once more: $url"

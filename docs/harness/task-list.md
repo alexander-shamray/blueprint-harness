@@ -113,19 +113,31 @@ own call, such as `tasks done --run`, read from its `state.json`.
   above it.
 - **`Depends on`** is `none`, issue references (`#n`, `after n`, `waits
   on n`), another repository's issue as `<owner>/<repo>#n`, ISO dates,
-  or `OWNER` for an owner's decision. An issue labelled `question`
-  carries `OWNER`, in any case GitHub spells the label. The helper
-  rewrites a row's *Labels* cell only when the row changes section or
-  `tasks sync` is given a cell of it, and a conducted night's rebuild
-  and each of its wakes do for a row an answer frees, so the board also
-  reads each issue's live labels: a `question`, `paused` or `tracking`
-  added on GitHub to a row that stays where it is holds the row as one
-  in the cell does (`_blocker` in `dispatch_board.py`). Other free text
-  holds the row: the board cannot judge it, and so does a number no
-  issue in the list holds, such as a typo or a pull request's. Another
-  repository's issue holds the row until `gh-issue-state.sh` reads it
-  closed, so one that cannot be read holds it too, and one written
-  without its owner, `<repo>#n`, is free text.
+  or `OWNER` for an owner's decision, and after a `;` a reason in words,
+  which is kept and never judged: `OWNER; the owner rewrites it by hand`.
+  A part after a `;` that opens on an issue, a date or `OWNER`, or on a wait
+  word and a bare number that is no length of time, `until 1440`, is another
+  wait and no reason, and a reason may not hold the word `OWNER`, which marks
+  the row wherever it stands. A wait on something no issue list holds, a
+  release or a supplier, is a date to look again on with its reason,
+  `2026-01-31; the supplier's release`, never words with no end: on that day
+  step 0.5 of the night, or the session that owns the list, looks and sets the
+  next date or takes it out. An issue labelled `question` carries `OWNER`, in
+  any case GitHub spells the label. The helper rewrites a row's *Labels* cell
+  only when the row changes section or `tasks sync` is given a cell of it, and
+  a conducted night's rebuild and each of its wakes do for a row an answer
+  frees, so the board also reads each issue's live labels: a `question`,
+  `paused` or `tracking` added on GitHub to a row that stays where it is holds
+  the row as one in the cell does (`_blocker` in `dispatch_board.py`).
+  **`agent-skip`**, in the cell or live, makes the row the owner's whatever
+  *Depends on* says: no date, answer or `--berserk` frees it. The `tasks`
+  writes refuse a cell of words alone, or with a date or an issue inside a
+  sentence, and say how to write it (blueprint-harness#1355); one written
+  before that holds its row, since the board cannot judge it, and so does a
+  number no issue in the list holds, such as a typo or a pull request's.
+  Another repository's issue holds the row until `gh-issue-state.sh` reads it
+  closed, so one that cannot be read holds it too, and one written without its
+  owner, `<repo>#n`, is refused.
 - **`Model`** is the session's: `Opus` where an error is a silent miss (a
   test that cannot fail, harness guards, locking, erasure, cross-cutting
   CI), `Sonnet` where a gate, a test or a mutation proof catches it.
@@ -175,7 +187,8 @@ another session changed it in between.
   section and prints what each changed cell was: `--task`, `--wave`,
   `--group`, `--depends`, `--model` and `--conflicts` in *Remaining* and
   *Tracking*, `--task`, `--why` and `--resume` in *Paused*. A cell the
-  section has no column for is refused, *Labels* becomes GitHub's, a `--group`
+  section has no column for is refused, and so is a `--depends` in none of
+  the forms above; *Labels* becomes GitHub's, a `--group`
   ends an unplaced row's wait, and a `question` keeps its `OWNER`. With no
   cell it moves a row by its labels and counts a low findings batch's items.
 - **`tasks reconcile`** reads every issue through `gh-issue-list.sh` and
@@ -202,9 +215,21 @@ another session changed it in between.
   is open, and so is an open one the section names and the row does not: the
   rebuild settles those. An issue that never had the section, or that
   `gh-issue-owned.sh` does not name, is not compared.
+- **`tasks reconcile` names each *Depends on* a session has to settle**: one
+  in none of the forms above, `… is written the old way`, and one with a
+  reason whose date has come, `…'s date to look again on, …, has come`, which
+  no longer holds the row. It changes neither. A night's step 0.5 settles both
+  at its re-cut. An old cell is written in the form the line names, its words
+  kept after the `;`, or the `tasks rewrite` is refused. For a date, the session
+  looks whether what the reason waits for is there, by the issue and what it may
+  read, and takes the date out, leaving `none` where nothing else is waited for;
+  where it is not there or cannot be told, it sets the next date with the
+  reason.
 - **`tasks rewrite`** takes a whole list a session wrote and replaces the
   live one with it, refused unless *In progress* is unchanged and every
-  issue's row is still in its section: a rewrite re-cuts waves, groups and
+  issue's row is still in its section, and unless every *Depends on* in
+  *Remaining* and *Tracking* is in one of the forms above, an old one
+  included: a rewrite re-cuts waves, groups and
   cells, and adds, drops or rewords only owed rows. `/dispatch`'s own
   `rewrite --run` holds the same line.
 - **A sync pull request gets no row.** It has no issue, `/dispatch` reads it

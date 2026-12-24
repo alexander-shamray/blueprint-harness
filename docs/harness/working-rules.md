@@ -67,8 +67,10 @@ reason and its limits.
   reports it conflicting or refuses its rebase landing, when the target's
   merge-time guard asks for it (`main-red-guard.sh`'s exit 5), when `main` took
   the number of an entry this branch adds to a shared document
-  (`docs/commands/dispatch.md`, *Shared documents*), or once the
-  revert or fix for a check that belongs to `main` has landed (*CI*), and
+  (`docs/commands/dispatch.md`, *Shared documents*), once the
+  revert or fix for a check that belongs to `main` has landed (*CI*), or when
+  its group is launched again after the runner failed its head past the
+  reruns (`docs/commands/dispatch.md`, *A session the runner ended*), and
   only a branch this session owns. A sync pull request has one case more: one
   whose checks failed while its head is behind `main` takes one rebase a
   run (`docs/commands/ship.md`, *A sync pull request is reviewed once, for
@@ -89,7 +91,7 @@ reason and its limits.
   the class row.** It declares no class and no touch set and carries no
   `PR:` trailer, so the gates that read them skip it, and a skipped step
   passes a required check. The night merges it, bar one the target
-  holds. The commit gate stands
+  holds or one that changes managed files alone. The commit gate stands
   down only where every commit's author and committer are Dependabot's; it
   judges by the identities a commit records, not by who pushed it. Once it
   judges, every commit in the range must carry the trailer and the form,
@@ -108,9 +110,15 @@ reason and its limits.
   a push to its branch, which can wait tens of minutes for its run, so the
   night asks once per head and reads again on a later pass, and a session
   asks, does other work and reads the head again, rather than polling.
-  One whose dependency the target holds the night only reports: the
-  owner lands it by that route, once they have read what no check reads
-  (`docs/commands/deps.md`, *A held dependency is a person's*).
+  One that changes managed files alone the night closes, naming the
+  blueprint-harness issue that makes the bump (*A bump of managed files is
+  the harness's* there).
+  Any other whose dependency the target holds the night never writes to: it
+  files one `Dependabot held:` issue an entry of the hold, whose executor
+  makes the bumps in one pull request and hands it back unmerged. The owner
+  answers there, or lands Dependabot's own by that route, once they have
+  read what no check reads (`docs/commands/deps.md`, *A held dependency is
+  a person's*).
 - **The class and the touch set** a pull request declares are the change
   contract's that `docs/harness-local.md` *Documents* names; a target
   with none declares none.
@@ -185,7 +193,9 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   `pr-checks.sh <n> --watch`, which also settles a check GitHub left
   unfinished, as one background task (`.harness/agent-rules.md`,
   *Subagents, review rounds and plans*) and report what it settled to,
-  naming the failing check.
+  naming the failing check. `/ship`'s own wait, `--rerun` in place of
+  `--watch`, also reruns what the runner or the network failed, twice a
+  head (`docs/commands/ship.md`, *Step 6: the runner*).
 - **A red check is fixed at once**, in its own commit, before anything
   else resumes — waiting on a review included. Fix the gate to match the
   failure only when the gate is what is wrong, and say which direction was
@@ -215,23 +225,29 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   open only takes a comment on.
 - **A red `main` is tried again by a workflow, never by a night.** While the
   issue of a red push run is open, `main-red-retry.yml` reruns the failed jobs
-  of that workflow's newest push run, on the same commit, 15, 30 and 60
-  minutes after the attempt before ended, writes each try on the issue before
-  it starts, and closes the issue with its `Cause:` line on a try that is
-  green. Where the target's main-red job hears later attempts and closes the
-  issue inside the run, that close comes first and its words are the ones
-  recorded. The retry leaves a green try's close to the owner while a
-  `schedule` or `workflow_dispatch` run of that workflow is red, or a `Red
-  again` comment on the issue names a run no push started. Three tries an
-  issue are all there are, so a red that stays is not hidden: the rerun and
-  the close are then the owner's, as they are for a run no push started and
-  for a green no try made. A session reruns nothing on a
-  night, since a second caller would spend the same tries faster and a grant
-  to rerun is one to hide a red with. The issue is answered meanwhile as
-  above, its fix launched without waiting for a try. A green try is recorded
-  on the issue it closes, not on the flaky tests tracker. A private target has
-  the tries only where `CI_RUNS_ON` names a runner of its own, and there only
-  when GitHub starts the workflow, so they can come hours late.
+  of that workflow's newest push run, on the same commit, 15, 30 and 60 minutes
+  after the attempt before ended, writes each try on the issue before it starts,
+  and closes the issue with its `Cause:` line on a try that is green. Where the
+  target's main-red job hears later attempts and closes the issue inside the
+  run, that close comes first and its words are the ones recorded. The issue of
+  a `schedule` or `workflow_dispatch` run has the same tries, of that event's
+  newest run, only where the steps GitHub records show that the runner or the
+  network alone made it red (`docs/commands/ship.md`, *Step 6: the runner*): a
+  test that failed there is never retried. It waits while another run of the
+  workflow goes, and leaves a dispatched run that a newer commit's run followed.
+  Where each red job is green at the same commit in another run, the retry says
+  so on the issue and labels it `agent-skip`, so no night launches a fix or a
+  revert for it, until a run of another event is red. The retry leaves a green
+  try's close to the owner while a run of another event of that workflow is red,
+  or a `Red again` comment on the issue names one. Three tries an issue are all
+  there are, so a red that stays is not hidden: the rerun and the close are then
+  the owner's, as they are for a green no try made. A session reruns no run of
+  `main` on a night, since a second caller would spend the same tries faster and
+  a grant to rerun is one to hide a red with. The issue is answered meanwhile as
+  above, its fix launched without waiting for a try. A green try is recorded on
+  the issue it closes, not on the flaky tests tracker. A private target has the
+  tries only where `CI_RUNS_ON` names a runner of its own, and there only when
+  GitHub starts the workflow, so they can come hours late.
 - **A red `main` closes on its cause, and a cause that recurs is removed.**
   Each `main is red` filing is a record on the open `Red main tracker`
   issue, where the target's main-red job keeps one. Whoever closes it states

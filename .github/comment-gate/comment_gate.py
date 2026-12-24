@@ -25,7 +25,7 @@ GENERATED = re.compile(r"(?:^|/)Migrations/|\.Designer\.cs$")
 
 # The style guide's *Prose conventions* budget for a line of Markdown prose. The specs under docs/superpowers are never
 # edited to match the code that followed them (CLAUDE.md), so a line added there is a record and not prose.
-PROSE_LIMIT = 80
+PROSE_LIMIT = WIDTH_LIMIT
 PROSE_EXEMPT = ("docs/superpowers/",)
 # A table row, an HTML line, a heading or a reference definition is not wrapped prose. A link's target and a bare
 # address may run long, and the prose around them may not, so each is measured as one character.

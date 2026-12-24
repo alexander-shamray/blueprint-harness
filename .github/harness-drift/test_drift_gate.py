@@ -429,6 +429,8 @@ class DriftGate(unittest.TestCase):
             "shared documents that are not a list": {**CFG, "shared_documents": "docs/adr.md"},
             "a shared document that is a glob": {**CFG, "shared_documents": ["docs/*.md"]},
             "a shared document that is a directory": {**CFG, "shared_documents": ["docs/"]},
+            "runner steps that are not a list": {**CFG, "runner_steps": "Install"},
+            "a runner step that is a star alone": {**CFG, "runner_steps": ["*"]},
             "own words that are not a list": {**CFG, "own_words": "0" * 64},
         }
         for name, body in cases.items():
@@ -439,7 +441,8 @@ class DriftGate(unittest.TestCase):
         with self.subTest("a valid hold list"), tempfile.TemporaryDirectory() as tmp:
             tree = Tree(tmp)
             tree.write_json(".harness/config.json", {**CFG, "deps_hold": ["left-pad", "@types/node"],
-                                                     "own_words": ["0" * 64], "shared_documents": ["docs/adr.md"]})
+                                                     "own_words": ["0" * 64], "shared_documents": ["docs/adr.md"],
+                                                     "runner_steps": ["Run actions/checkout@*"]})
             self.assertEqual([p for p in check(tree.root) if p.startswith(".harness/config.json ")], [])
 
     def test_a_tampered_renderer_is_not_executed_without_a_payload(self) -> None:

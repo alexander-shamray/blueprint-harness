@@ -40,18 +40,18 @@ The night is a run under `artifacts/dispatch/<run>/` whose state says
 `"kind": "deps"`. Every action is an event in that state, saved as it is
 made, so a killed night leaves what it did; a pass that finds what the
 last one found records it once. `report.md` puts each pull request the
-night listed under one of *Merged*, *Repaired*, *Still waiting* and *Needs
-a human*; one that left the list without the night merging it, closed by
-Dependabot or landed by hand, is named in a line above them, being
-neither. The report is what ends the run: a night that finds an earlier run with
-no report resumes it, with the heads it had already asked about. The
-state names the process that holds the run and is saved on every pass,
-and a night that finds that process alive and the state saved within the
-last half hour refuses, exit 1, and resumes nothing. The age is asked for
-because a process number alone can be another program's after a reboot,
-and would hold the run against every later night. Two writers of one
-state lose each other's events, and the second would ask again for every
-rebase the first had asked for.
+night listed under one of *Merged*, *Repaired*, *Handed over*, *Still waiting*
+and *Needs a human*; one that left the list without the night merging it,
+closed by Dependabot or landed by hand, is named in a line above them, being
+neither. The report is what ends the run: a night that finds an earlier run
+with no report resumes it, with the heads it had already asked about. The
+state names the process that holds the run and is saved on every pass, and a
+night that finds that process alive and the state saved within the last half
+hour refuses, exit 1, and resumes nothing. The age is asked for because a
+process number alone can be another program's after a reboot, and would hold
+the run against every later night. Two writers of one state lose each other's
+events, and the second would ask again for every rebase the first had asked
+for.
 
 ## Green is settled green
 
@@ -96,7 +96,7 @@ is not waited for.
 Before any write the night asks `dependabot-own-read.sh` whether the pull
 request is wholly Dependabot's at that head. A foreign one, a fork's head
 or a commit by anyone else, is reported and never written to; one the read
-cannot judge waits for the next pass. The three write helpers ask the same
+cannot judge waits for the next pass. The write helpers ask the same
 question again themselves, so the night's read is what sorts and theirs is
 what guards.
 
@@ -133,6 +133,33 @@ under *Needs a human* and stops counting as waiting: a repository whose
 Dependabot branches start no check would otherwise hold the night, and
 the machine, to the cutoff.
 
+## A bump of managed files is the harness's
+
+A file named in `.harness/manifest.json` is rendered from blueprint-harness's
+`payload/`, and the drift gate refuses any other edit of it. So a bump that
+changes managed files alone can never turn green here: a rerun changes
+nothing, a repair would be refused the same way, and closing it by hand only
+makes room for the next version's (blueprint-harness#1354). It is made in the
+payload and reaches this repository with a sync.
+
+The night therefore reads each head's files once, `pr-dependabot-files.sh`,
+and where all of them are in the manifest it hands the bump over, before any
+other rule, the hold included. `gh-issue-harness.sh` files `Dependabot
+managed: <cause>` in blueprint-harness, or comments on the open issue of that
+title, so targets that raise one bump share an issue; one whose text names a
+private target is filed again without the name. Then
+`gh-pr-dependabot-hand.sh` closes the pull request with a comment naming the
+issue. Dependabot does not raise a version it was closed on again, only a newer
+one. A filing that fails closes nothing, and a close that fails is tried once a
+head and reported under *Needs a human*.
+
+A bump that changes a file of this repository's own as well is sorted as any
+other. Red on the drift gate, it is repaired: the executor makes the bump in
+the repository's own files, and what Dependabot's rebase leaves is managed
+files alone, handed over on the next pass. Files that could not be read leave
+the pull request waiting. A manifest that cannot be read is an unread pass, as
+a hold is.
+
 ## A held dependency is a person's
 
 Settled green stands for a review only where the one question is whether
@@ -150,7 +177,9 @@ reads the list at the start of every pass and matches each name, case
 folded and as a glob, against each word of a pull request's title, before
 any check is read: `MassTransit*` holds `MassTransit` and
 `MassTransit.RabbitMQ` alike. Nothing is written to a held pull request: no
-merge, no rerun, no rebase, green or red. A config the night cannot read,
+merge, no rerun, no rebase, green or red; one of managed files alone is never
+held (*A bump of managed files is the harness's*).
+A config the night cannot read,
 or a hold that is not a list of one-word names, is an unread pass, since
 a night that merged past a hold it could not read would land the bump the
 hold exists for; `harness_sync` and the drift gate refuse the same shapes.
@@ -172,9 +201,12 @@ conductor's list, and the issue gets the executor's words.
 
 An entry with an open issue is one question already, so nothing more is filed
 under it, a newer version included, and its pull requests stand under *Still
-waiting*. A closed one answers for the bumps its title names: one still open
-is reported, and a later version is a new issue. A preparation that failed
-before it asked anything is reported too. Only an issue the
+waiting*, but for one only a closed issue of the entry names. A closed issue
+answers for the bumps it named: a pull request for one of them that is still
+open is reported under *Needs a human*, even while another issue of the entry
+is open. With none open, any bump no closed issue names, a later version or
+another dependency the entry matches, goes to a new one. A preparation that
+failed before it asked anything is reported too. Only an issue the
 repository's owner opened counts. Nothing is prepared on a red `main`, whose
 checks would not turn green.
 
