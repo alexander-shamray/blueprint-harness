@@ -232,8 +232,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    prints `stop file`, `running`, a `transcript <group>` line per running
    group, `free slots`, `watch: running` while one lives, a `weekly`
    line once the stop file reads absent, `unplaced: <k>, #<n> …` while
-   rows wait for the placement below, step 0.5's `freed` lines, and last
-   one of:
+   rows wait for the placement below, step 0.5's `freed` lines,
+   `approval held`, and last one of:
 
    - `launch: <groups>` — launch each, as below, after what a
      `long <g>:` line above it asks, *A long issue* below; a
