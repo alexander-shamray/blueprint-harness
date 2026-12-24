@@ -108,6 +108,9 @@ reason and its limits.
   a push to its branch, which can wait tens of minutes for its run, so the
   night asks once per head and reads again on a later pass, and a session
   asks, does other work and reads the head again, rather than polling.
+  One that changes managed files alone the night closes, naming the
+  blueprint-harness issue that makes the bump (*A bump of managed files is
+  the harness's* there).
   One whose dependency the target holds the night only reports: the
   owner lands it by that route, once they have read what no check reads
   (`docs/commands/deps.md`, *A held dependency is a person's*).
