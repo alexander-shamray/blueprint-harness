@@ -2627,7 +2627,7 @@ def _answers_since(sent, group, body_source):
 def _asks_repair(lines):
     """Whether the newest of the decisions `lines` tells to repair the check, in a sentence that denies nothing. Only
     the answer is read, never the question; what it does not say plainly launches nothing, and the loop says so."""
-    said = re.split(r"[.;!?]", lines[-1].split(" A: ", 1)[1]) if lines else []
+    said = re.split(r"[.;!?](?=\s|$)", lines[-1].split(" A: ", 1)[1]) if lines else []
     return any(REPAIR.search(each) and not NEGATED.search(each) for each in said)
 
 
