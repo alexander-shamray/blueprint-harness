@@ -225,7 +225,7 @@ def _try(me, kind, who):
     if holder and not _held_by(holder, me) and _dead(holder):
         _end(holder)
         holder = None
-    over = overload(machine()) if holder is None else None
+    read = machine() if holder is None else None
     with _locked():
         holder, waiting = _load()
         if holder and _held_by(holder, me):
@@ -236,13 +236,16 @@ def _try(me, kind, who):
             return holder, None
         if holder:
             return None, f"{KINDS[holder['kind']]} is held by {holder['who']} since {holder['since']}"
-        if over:
-            return None, over
-        holder = {"id": uuid.uuid4().hex, "kind": kind, "who": who, "since": stamp(), "pid": me.pid,
-                  "started": me.started, "project": _project() if kind == "stack" else None,
-                  "result": os.environ.get(RESULT_ENV)}
-        _save(holder, waiting)
-        return holder, None
+        if overload(read):
+            return None, overload(read)
+        if read:
+            holder = {"id": uuid.uuid4().hex, "kind": kind, "who": who, "since": stamp(), "pid": me.pid,
+                      "started": me.started, "project": _project() if kind == "stack" else None,
+                      "result": os.environ.get(RESULT_ENV)}
+            _save(holder, waiting)
+            return holder, None
+    # Freed since the first look, so no load was read for it yet.
+    return _try(me, kind, who)
 
 
 def _project():
