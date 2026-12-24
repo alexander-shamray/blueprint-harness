@@ -4610,12 +4610,14 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
     held = {gid: why if not red or gid in fixes else "main is red, and only its fix launches"
             for gid, why in held.items()}
     _note_held_back(directory, held, waited, counts)
-    # An approved pull request waits for a session of its own, so one left waiting is said, and why.
+    # An approval stands while its group is not launched, whatever resumes it: the label, a script or a passed check.
     for group in candidates:
-        if group.id in approved and group.id not in chosen:
-            why = held.get(group.id) or ready_map[group.id][1]
-            standing.update({n: f"PR #{approved[group.id].pr} of {group.id} is not launched: {why}"
-                             for n in _labelled(_own_issues(group), open_set)})
+        for number in _labelled(_own_issues(group), open_set):
+            if group.id in chosen:
+                standing.pop(number, None)
+            elif number not in standing:
+                named = f"PR #{approved[group.id].pr} of {group.id}" if group.id in approved else group.id
+                standing[number] = f"{named} is not launched: {held.get(group.id) or ready_map[group.id][1]}"
     out += _note_standing(directory, standing)
     if chosen:
         if red:
