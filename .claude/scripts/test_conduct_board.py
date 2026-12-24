@@ -281,7 +281,28 @@ class TheRun(Workspace):
         self.assertIn("осталось всего 8 %", said)
         self.assertIn(said, self.main("status", "--run", self.run_name)[1].splitlines())
 
-    def test_status_is_twelve_lines_at_most(self):
+    def test_status_counts_the_tasks_as_the_run_viewer_does(self):
+        from viewer import run_viewer
+        self.start()
+        self.tasks(BACKEND, *(f"| 1 | Z{n} | {n} | T | bug | {cell} | Opus | none |"
+                              for n, cell in ((900, "none"), (901, "#900"), (902, "#900"), (903, "2099-01-01"))))
+        night = self.parent / BACKEND / "artifacts" / "dispatch" / self.run_name
+        self.put(night / "state.json", json.dumps({"groups": {"A1": {"status": "done", "keys": ["#950", "#951"]}}}))
+        self.put(night / "A1.session.json", json.dumps({"ended": cb.stamp()}))
+        found = run_viewer.Runs(self.root, pulls=run_viewer.Unasked).totals(self.run_name)
+        self.assertEqual([1, 0, 3, 2, 2], [found[key] for key in ("ready", "running", "standing", "done", "done_today")])
+        self.assertIn("tasks: 1 ready; 0 in work; 3 standing (2 on tasks, 1 on a date); 2 done, 2 of them today; no list read of example-frontend",
+                      self.main("status", "--run", self.run_name)[1].splitlines())
+
+    def test_a_count_of_the_tasks_that_fails_leaves_the_rest_of_status(self):
+        self.start()
+        self.put(self.run_dir / "children.json", "{}")
+        with mock.patch("viewer.run_viewer.Runs.totals", side_effect=KeyError("x")):
+            lines = self.main("status", "--run", self.run_name)[1].splitlines()
+        self.assertIn("tasks: not counted: KeyError: 'x'", lines)
+        self.assertIn("open questions: none", lines)
+
+    def test_status_is_thirteen_lines_at_most(self):
         self.start()
         self.planned(step("s1"), step("s2", ADMIN), wait("s3", cond="date", until="2099-01-01"), step("s4", FRONTEND))
         self.wake()
@@ -290,7 +311,7 @@ class TheRun(Workspace):
         self.ask()
         self.main("stop", "--run", self.run_name)
         lines = self.main("status", "--run", self.run_name)[1].splitlines()
-        self.assertLessEqual(len(lines), 12)
+        self.assertLessEqual(len(lines), 13)
         for line in ("done: s1", "failed: s2", "open questions: Q1", "live: none"):
             self.assertIn(line, lines)
 
