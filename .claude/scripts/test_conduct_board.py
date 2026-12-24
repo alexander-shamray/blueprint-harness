@@ -4983,6 +4983,13 @@ class TheNews(Workspace):
         self.assertIn(f"red {BACKEND}#4: 3 ready issues", cb.red_due(self.run_dir))
         self.assertIsNone(cb.red_due(self.run_dir))
 
+    def test_what_wake_printed_of_a_red_main_does_not_end_the_listener_after_it(self):
+        self.issue(BACKEND, 4, title="main is red: ci")
+        (self.run_dir / "survey.json").unlink()
+        cb.survey(self.run_dir, told=False)
+        self.assertTrue([said for said in self.wake() if said.startswith("red ")])
+        self.assertIsNone(cb.red_due(self.run_dir))
+
     RED_RUN = {"workflow_id": 5, "event": "push", "run_number": 10}
 
     def github(self, step="Test", conclusion="failure", newest="success", number=11, body=None, more=()):
