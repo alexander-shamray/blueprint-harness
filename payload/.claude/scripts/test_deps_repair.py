@@ -1173,6 +1173,20 @@ class AHeldDependencyIsPreparedOnce(Repairing):
                                        "#40"), facts(self.go(tools))[-1])
         self.assertEqual([], tools.calls)
 
+    def test_a_dispatch_run_s_hand_back_is_the_question_whatever_the_night_s_record_says(self):
+        for state in (dr.YIELDED, "failed"):
+            for ended in ({"status": "handed-back"}, {"status": "returned", "closed_from": "handed-back"}):
+                with self.subTest(state=state, ended=ended):
+                    self.setUp()
+                    self.earlier(state)
+                    directory = dr.run_dir(self.root, dr.new_run(self.root, 2, "en", NOW - timedelta(hours=9)))
+                    run = dr.load_state(directory)
+                    run["groups"]["B1"] = {"issues": [40], **ended}
+                    dr.save_state(directory, run)
+                    tools = self.held(issues=[self.asking()])
+                    self.assertEqual((8, deps.LEAVE, "held by deps_hold: #40 holds its preparation and its question "
+                                                     "to the owner"), facts(self.go(tools))[-1])
+
     def test_a_later_night_asks_nothing_again_while_the_issue_is_open(self):
         # A newer version of a bump the open issue does not name is the same question.
         for title in (self.TITLE, "Dependabot held: MassTransit: bump masstransit from 7 to 8"):

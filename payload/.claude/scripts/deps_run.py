@@ -988,6 +988,9 @@ class Ledger:
             for entry in (state.get("groups") or {}).values():
                 if isinstance(entry, dict):
                     self.tried |= set(runs._entry_issues(entry))
+                    # A /dispatch run's hand-back is the question, whatever a night's own record of the issue says.
+                    if state.get("kind") != "deps" and "handed-back" in (entry.get("status"), entry.get("closed_from")):
+                        self.asked |= set(runs._entry_issues(entry))
             for record in ((state.get("deps") or {}).get("repairs") or {}).values():
                 self._read(record)
 
