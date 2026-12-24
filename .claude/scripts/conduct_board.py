@@ -2663,6 +2663,8 @@ def wake(directory):
     """What to start now, each marked as started. With nothing to start, why, or `end`."""
     # First, so a merge answered now is not asked, and its night is among those that start.
     merges = automerge_again(directory)
+    if not stopped(directory):
+        ask_stood(directory)
     read, held_up = None if stopped(directory) else reading(directory), None
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
@@ -2987,9 +2989,9 @@ def own_script(directory, script, texts=(), publishes=(), paths=()):
 
 
 def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None, script=None, texts=(), publishes=(),
-                 paths=(), told=None):
+                 paths=(), told=None, stood=None):
     """A question's new id, with each of the `blocks` steps held on it. `told` is an approval's text in the run's
-    language, which its prompt carries."""
+    language, which its prompt carries, and `stood` the key of the pull request `ask_stood` asks about."""
     text = _part("question", text)
     if told is not None:
         if kind == "answer":
@@ -3008,6 +3010,8 @@ def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None,
     repo = repo and repo.name
     extra = ({"pr": pr} if pr is not None else own_script(directory, script, texts, publishes, paths) if script
              else handback(directory, repo, number) if kind == "script" else {})
+    if stood:
+        extra["stood"] = stood
     if kind != "answer":
         lang = load(directory, "state.json")["lang"]
         if told is None and lang.split("-")[0].casefold() != "en":
@@ -3034,6 +3038,46 @@ def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None,
         save(directory, "questions.json", questions)
         save(directory, "plan.json", steps)
     return qid
+
+
+def _stood(repo):
+    """What the newest reported /deps night of the checkout kept as `stood`: each Dependabot pull request it and the
+    night before both left to a person for one reason. Read from its state, which a target's own deps_run.py wrote; one
+    whose sync has not brought the key keeps none."""
+    base = repo.path / "artifacts" / "dispatch"
+    for path in sorted(base.iterdir(), key=lambda p: p.name, reverse=True) if base.is_dir() else []:
+        if not RUN_NAME.fullmatch(path.name) or not (path / "report.md").is_file():
+            continue
+        try:
+            state = load_state(path)
+        except Refusal:
+            continue
+        if state.get("kind") == "deps":
+            notes = state.get("deps")
+            kept = notes.get("stood") if isinstance(notes, dict) else None
+            return [each for each in kept if isinstance(each, dict) and _number(each.get("pr")) and each.get("oid")] \
+                if isinstance(kept, list) else []
+    return []
+
+
+def ask_stood(directory):
+    """Make a question of each pull request `_stood` gives in the scope, once a head over every run of this checkout,
+    for the wake that calls this to send."""
+    asked = {question.get("stood") for path in conduct_dir().glob("*/questions.json")
+             for question in load(path.parent, "questions.json").values()}
+    for name, repo in scope(directory).items():
+        for each in _stood(repo):
+            key = f"{name}#{each['pr']}@{each['oid']}"
+            if key in asked:
+                continue
+            opening = f"Dependabot's pull request {name}#{each['pr']} was left to a person two /deps nights running"
+            try:
+                add_question(directory, f"{opening}: {one_line(each.get('title'), 120)}: "
+                                        f"{one_line(each.get('why'), 300)}. What should be done with it?", stood=key)
+            except Refusal:
+                # Its title or its reason is a line no question takes.
+                add_question(directory, f"{opening}, as that night's report says. What should be done with it?",
+                             stood=key)
 
 
 def _decided_in(repo, run):
