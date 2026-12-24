@@ -292,24 +292,84 @@ class OverviewTests(Case):
                                                               run["steps"][0]["cond"], run["questions"][0]["text"]))
         self.assertEqual("Hi", self.runs.log({"conduct": "1", "run": RUN})["entries"][0]["text"])
 
-    def test_an_open_conductor_run_shows_the_minutes_last_read_and_names_no_target(self):
+    def test_an_open_conductor_run_shows_the_minutes_last_read_and_each_targets_runner(self):
         base = self.root / "artifacts" / "conduct"
         self.put(base / "open", RUN)
         self.put(base / RUN / "state.json", {"run": RUN})
         shown = lambda: self.runs.overview(5)["conducts"][0]["minutes"]  # noqa: E731
         self.assertIsNone(shown())
-        read = {"at": "2026-01-01T01:02:03+00:00", "left": 862, "included": 2000, "ends": None, "advice": "overflow",
-                "runners": {"o/secret-shop": {"queued": 3, "running": 1, "wait": 14.2}, "o/secret-till": {"why": "403"}}}
+        read = {"at": "2026-01-01T01:02:03+00:00", "left": 862, "included": 2000, "reserve": 200, "bound": 10,
+                "ends": None, "advice": "overflow", "repos": {"o/secret-shop": {"minutes": 1138}},
+                "runners": {"o/secret-shop": {"queued": 3, "running": 1, "wait": 14.2, "busy": 80, "waited": 2},
+                            "o/secret-till": {"why": "403"}}}
         self.put(base / RUN / "minutes.json", read)
-        self.assertEqual({"at": read["at"], "left": 862, "included": 2000, "ends": None, "advice": "overflow", "why": None,
-                          "unread": 1, "queued": 3, "running": 1, "wait": 14.2}, shown())
+        self.assertEqual({"at": read["at"], "left": 862, "included": 2000, "reserve": 200, "bound": 10, "ends": None,
+                          "advice": "overflow", "why": None, "runners": [
+                              {"name": "secret-shop", "running": 1, "queued": 3, "wait": 14.2, "busy": 80},
+                              {"name": "secret-till", "why": "403"}]}, shown())
         # Unread is said as unread: neither none left nor an empty queue.
         self.put(base / RUN / "minutes.json", {"at": read["at"], "left": None, "advice": "local", "why": "GitHub answered 403"})
-        self.assertEqual((None, "GitHub answered 403", None), tuple(shown()[key] for key in ("left", "why", "wait")))
+        self.assertEqual((None, "GitHub answered 403", []), tuple(shown()[key] for key in ("left", "why", "runners")))
         self.put(base / RUN / "minutes.json", {"runners": 5})
-        self.assertEqual(0, shown()["queued"])
+        self.assertEqual([], shown()["runners"])
         self.put(base / "open", "")
         self.assertIsNone(shown())
+
+    def pooled(self, **state):
+        """A made-up open run of `shop` alone, its one night running one executor of the two it holds."""
+        self.run = self.root / "artifacts" / "conduct" / RUN
+        self.put(self.run.parent / "open", RUN)
+        now = datetime.now().astimezone().isoformat()
+        self.put(self.run / "state.json", {"run": RUN, "pairs": 2, "range": [1, 4], "repos": ["shop"], "mode": "speed", "lang": "ru",
+                                           "started": now, "machine": {"at": now, "use": 85, "queue": 12, "start": 0.31},
+                                           **state})
+        self.put(self.run / "plan.json", [{"id": "s1", "repo": "shop", "kind": "run", "status": "running", "after": [],
+                                           "blocked_by": [], "trigger": "first run", "cond": None}])
+        self.put(self.run / "children.json", {"s1": {"repo": "shop", "run": RUN, "launched": now}})
+        self.put(self.repo / ".harness" / "config.json", {"repo": "o/shop", "task_list": ".todo/shop.md"})
+        self.put(self.repo / ".claude" / "commands" / "dispatch.md", "--conducted")
+        self.put(self.night / "state.json", {"run": RUN, "conducted": True, "pairs": 2, "groups": {
+            "A1": {**self.entry, "status": "running"}}})
+        self.runs.pooled = {}
+        heavy = mock.patch.object(rv.conduct_board.heavy_work, "HOME", self.root / "heavy-work")
+        heavy.start()
+        self.addCleanup(heavy.stop)
+
+    def test_an_open_run_shows_the_executors_as_status_counts_them_and_a_closed_one_does_not(self):
+        self.pooled()
+        board, own = rv.conduct_board, rv.conduct_board.ROOT
+        files = lambda: {path: path.read_bytes() for path in self.root.parent.rglob("*") if path.is_file()  # noqa: E731
+                         and "viewer" not in path.parts}
+        before = files()
+        pool = self.runs.overview(5)["conducts"][0]["pool"]
+        self.assertEqual((1, 2, [1, 4], "speed"), tuple(pool[key] for key in ("working", "limit", "range", "mode")))
+        self.assertEqual({"use": "wait", "queue": "ok", "start": "bad"}, pool["machine"]["marks"])
+        # It writes nothing, and leaves the board's checkout as it was.
+        self.assertEqual((before, own), (files(), board.ROOT))
+        with mock.patch.object(board, "ROOT", self.root):
+            lines = board.status_lines(self.run)
+        self.assertEqual(f"pairs {pool['limit']} of 1-4, free {pool['free']}", lines[1])
+        self.assertEqual([part["why"][0]["text"] for part in pool["idle"]], [lines[2].partition("held by ")[2]])
+        self.put(self.run.parent / "open", "")
+        self.assertIsNone(self.runs.overview(5)["conducts"][0]["pool"])
+
+    def test_a_run_whose_executors_cannot_be_counted_says_so_in_its_own_row_alone(self):
+        self.pooled()
+        self.put(self.run / "children.json", "{")
+        shown = self.runs.overview(5)["conducts"][0]
+        self.assertEqual(["why"], list(shown["pool"]))
+        self.assertIn("children.json", shown["pool"]["why"])
+        self.assertEqual("s1", shown["steps"][0]["id"])
+
+    def test_the_executors_are_counted_once_in_a_while_and_not_at_each_question(self):
+        self.pooled()
+        with mock.patch.object(rv.conduct_board, "pool_facts", return_value={}) as asked:
+            for _ in range(3):
+                self.runs.overview(5)
+            self.assertEqual(1, asked.call_count)
+            with mock.patch.object(rv, "POOL_KEPT", 0):
+                self.runs.overview(5)
+            self.assertEqual(2, asked.call_count)
 
     def test_a_failed_night_is_superseded_by_a_later_launched_one_done_in_its_repository(self):
         base = self.root / "artifacts" / "conduct" / RUN
@@ -1527,7 +1587,7 @@ class Node {
   prepend(...kids) { this.kids.unshift(...kids); }
   replaceChildren(...kids) { this.kids = kids; }
   querySelectorAll() { return this.kids; }
-  setAttribute() {}
+  setAttribute(name, value) { (this.attrs ??= {})[name] = value; }
   addEventListener(name, act, capture) { if (capture) this[`on${name}`] = act; }
   set textContent(text) { this.kids = [text]; }
   get textContent() { return this.kids.map(k => k.textContent ?? k).join(""); }
@@ -1540,7 +1600,7 @@ let fetch = () => { throw new Error("no server"); };
 const localStorage = { getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); },
   removeItem: key => { delete kept[key]; } };
 const style = { setProperty: (name, value) => { style[name] = value; }, removeProperty: name => { delete style[name]; } };
-const document = { createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id),
+const document = { createElement: tag => new Node(tag), createElementNS: (_, tag) => new Node(tag), getElementById: id => held[id] ??= new Node(id),
   createDocumentFragment: () => new Node("part"), querySelectorAll: () => [], querySelector: tag => document.getElementById(tag),
   body: { style }, hasFocus: () => true };
 const location = { hash: "", pathname: "/" }, history = { replaceState: () => {}, pushState: () => {} }, addEventListener = () => {};
@@ -1585,13 +1645,23 @@ runs().then(() => process.stdout.write(JSON.stringify({ net: $("net").textConten
   heads: ["total", "repo"].flatMap(name => all($("runs"), name)).map(box => [all(box, "num").map(n => n.textContent), all(box, "chips").map(row => row.textContent)]),
   steps: $("runs").textContent.match(/Шаги: [^◆○●]*?осталось \d+/g), past: $("past").kids.map(box => box.kids.find(kid => ["h2", "div"].includes(kid.tag)).textContent) })));
 """
-LIMITS_DRIVER = r"""
-const seen = [];
+RESOURCES_DRIVER = r"""
+const seen = [], every = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => every(kid, test))];
+const cls = name => node => node.className?.split(" ").includes(name), texts = (row, name) => every(row, cls(name)).map(e => e.textContent);
 (async () => {
   for (const all of given) {
     fetch = async () => ({ ok: true, json: async () => all });
     await runs();
-    seen.push($("limits").kids.map(part => [part.className, part.textContent, ...part.kids.filter(kid => kid.tag).map(bar => [bar.tag, bar.value, bar.max])]));
+    for (const chip of every($("rows"), cls("chip"))) chip.onclick();
+    seen.push({ strip: $("strip").textContent, journal: $("runs").textContent, rows: Object.fromEntries($("rows").kids.map(row => {
+      const [head, bar, figure, said, more] = row.kids;
+      return [row.dataset.row, { level: head.kids[0].className, name: head.textContent, bar: bar.tag === "progress" ? [bar.value, bar.max] : null,
+        figure: figure.textContent, said: said.textContent, marks: said.kids.filter(kid => kid.tag).map(kid => [kid.className, kid.textContent]),
+        chips: texts(row, "chip"), moves: every(row, cls("parts")).flatMap(ul => ul.kids.map(li => li.textContent)),
+        idle: (more?.kids[0].kids ?? []).filter(kid => kid.className === "dim").map(kid => [kid.textContent, kid.title]),
+        chart: every(row, node => node.tag === "path").map(path => [path.attrs.class, path.attrs.d]), hits: every(row, node => node.tag === "title").map(t => t.textContent) }];
+    })) });
+    for (const chip of every($("rows"), cls("chip"))) chip.onclick();
   }
   process.stdout.write(JSON.stringify(seen));
 })();
@@ -1864,14 +1934,139 @@ class LayoutTests(ScriptCase):
                 self.assertIn(name, shown[here])
                 self.assertNotIn(name, shown[there])
 
-    def test_the_header_shows_each_limit_with_its_colour_and_words_and_a_bar_only_for_a_reading(self):
-        limits = [{"level": "wait", "left": 40, "text": "⚠ неделя: осталось 40 %"},
-                  {"level": "dim", "left": None, "text": "? 5 часов: нет данных"}]
+    def resources(self, *given, limits=()):
+        """What the panel shows for each of `given`, the fields of an open run."""
+        run = {"run": RUN, "open": True, "questions": [], "steps": []}
+        return self.drive(RESOURCES_DRIVER, [{"nights": [], "limits": list(limits), "conducts": [{**run, **each}]}
+                                             for each in given])
+
+    @staticmethod
+    def ago(minutes):
+        return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+
+    def pool(self, **fields):
+        read = {"at": self.ago(1), "use": 40, "queue": 3, "start": 0.06}
+        return {"working": 4, "limit": 5, "range": [4, 8], "free": 0, "kept": False, "mode": "speed", "at": self.ago(0),
+                "moves": [], "idle": [], "day": [{"at": self.ago(0), "limit": 5, "working": 4}], "gap": 25,
+                "machine": {**read, "marks": dict.fromkeys(("use", "queue", "start"), "ok"),
+                            "limits": {"use": None, "queue": 100, "start": 0.3}}, **fields}
+
+    def test_each_limit_is_a_row_with_its_colour_and_a_bar_only_for_a_reading(self):
+        limits = [{"level": "wait", "left": 40.5, "text": "⚠ неделя: осталось 40,5 %, сброс", "name": "неделя", "detail": "сброс"},
+                  {"level": "dim", "left": None, "text": "? 5 часов: нет данных", "name": "5 часов", "detail": "нет данных"}]
+        old = [{"level": "ok", "left": 0, "text": "✓ неделя: осталось 0 %"}]
         none = {"conducts": [], "nights": []}
-        # The last is a server started before the page was changed, which sends none.
-        shown = self.drive(LIMITS_DRIVER, [{**none, "limits": limits}, {**none, "limits": [{**limits[0], "left": 0}]}, none])
-        self.assertEqual([[["wait", "⚠ неделя: осталось 40 %", ["progress", 40, 100]], ["dim", "? 5 часов: нет данных"]],
-                          [["wait", "⚠ неделя: осталось 40 %", ["progress", 0, 100]]], []], shown)
+        # The last two are servers started before the page was changed: one sends no name, one no limits.
+        shown = self.drive(RESOURCES_DRIVER, [{**none, "limits": limits}, {**none, "limits": old}, none])
+        rows = [[(row["level"], row["name"], row["bar"], row["figure"], row["said"]) for row in each["rows"].values()]
+                for each in shown]
+        self.assertEqual([[("wait", "⚠ Неделя Claude", [40.5, 100], "40,5 %", "сброс"),
+                           ("dim", "? 5 часов Claude", None, "—", "нет данных")],
+                          [("ok", "✓ Claude", [0, 100], "0 %", "✓ неделя: осталось 0 %")], []], rows)
+        self.assertEqual("⚠ Claude 40,5 % · ? 5 часов нет данных", shown[0]["strip"])
+
+    def test_the_executors_row_tells_the_working_the_limit_and_a_range_from_a_fixed_limit(self):
+        ranged, fixed, over = self.resources(
+            {"pool": self.pool()}, {"pool": self.pool(range=[5, 5], mode="economy")},
+            {"pool": self.pool(working=6, limit=5, free=-1)})
+        row = ranged["rows"]["agents"]
+        self.assertEqual(("ok", "4 из 5", [4, 5], "предел 4–8, быстрый режим"),
+                         (row["level"], row["figure"], row["bar"], row["said"]))
+        self.assertIn("агенты 4/5", ranged["strip"])
+        self.assertEqual("экономный режим", fixed["rows"]["agents"]["said"])
+        # Lowered under what ran: the bar is full, and the words say what becomes of the one over it.
+        row = over["rows"]["agents"]
+        self.assertEqual(("6 из 5", [5, 5]), (row["figure"], row["bar"]))
+        self.assertIn("1 сверх предела доработают и закончатся", row["said"])
+
+    def test_the_last_move_is_told_with_its_time_and_reason_and_opens_the_days(self):
+        first, last = self.ago(3 * 24 * 60), self.ago(0)
+        clock = datetime.fromisoformat(last).astimezone().strftime("%H:%M")
+        by_owner = {"at": first, "from": 5, "to": "4-8", "by": "the owner in Telegram", "kind": "telegram"}
+        by_run = {"at": last, "from": 6, "to": 5, "by": "the run: the machine is overloaded: 127", "kind": "overload"}
+        run, owner, none = (each["rows"]["agents"] for each in self.resources(
+            *({"pool": self.pool(moves=moves)} for moves in ([by_owner, by_run], [by_owner], []))))
+        self.assertEqual([f"6 → 5 в {clock}: ноутбук перегружен"], run["chips"])
+        self.assertEqual(3, len(run["moves"]))
+        self.assertEqual(run["chips"][0], run["moves"][0])
+        for text in (run["moves"][1], owner["chips"][0]):
+            self.assertRegex(text, r"^предел 5 → 4–8 в \d\d\.\d\d\.\d+, \d\d:\d\d: по вашему слову в Telegram$")
+        # The page changes nothing itself, so it says who does.
+        self.assertIn("conduct_board.py pairs", run["moves"][-1])
+        self.assertEqual(["предел не менялся"], none["chips"])
+
+    def test_every_reason_the_board_gives_an_idle_executor_or_a_move_has_words(self):
+        board = rv.conduct_board
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        words = re.search(r"const SEATS = \{(.*?)\};\n", page, re.S)[1]
+        self.assertEqual(set(board.IDLE_KINDS), set(re.findall(r"(\w+): (?:w|\(\)) =>", words)))
+        moved = re.search(r"const MOVED = \{(.*?)\};", page, re.S)[1]
+        self.assertEqual({*board.MOVED_FOR.values(), *board.ASKED_IN}, set(re.findall(r'(\w+): "', moved)))
+        idle = [{"seats": 1, "night": None, "stood": [], "why": [
+            {"kind": kind, "repo": "shop", "names": ["s2"], "count": 2, "text": f"as status says {kind}"}]}
+            for kind in (*board.IDLE_KINDS, "a kind of tomorrow")]
+        idle[0]["stood"] = [3, 7]
+        [shown] = self.resources({"pool": self.pool(idle=idle)})
+        lines = shown["rows"]["agents"]["idle"]
+        self.assertTrue(lines[0][0].endswith(", уже 7 мин"), lines[0])
+        self.assertEqual("1 без дела: as status says a kind of tomorrow", lines[-1][0])
+        for text, title in lines:
+            self.assertNotIn("undefined", text)
+            self.assertTrue(title.startswith("as status says"), title)
+
+    def test_the_machines_row_marks_each_value_and_one_with_no_reading_has_no_bar(self):
+        read = self.pool()["machine"]
+        near = {**read, "use": 85, "start": 0.31, "marks": {"use": "wait", "queue": "ok", "start": "bad"}}
+        old = {**read, "at": self.ago(45)}
+        shown = [each["rows"]["machine"] for each in self.resources(
+            *({"pool": self.pool(machine=machine)} for machine in (read, near, old, {"at": self.ago(1), "why": "no counter"}, None)))]
+        self.assertEqual(["ok", "bad", "ok", "dim", "dim"], [row["level"] for row in shown])
+        self.assertEqual([["wait", "⚠ процессор 85 % — нет места ещё одному агенту"], ["ok", "✓ ждут процессора: 3"],
+                          ["bad", "✗ процесс стартует за 0,31 с — выше предела 0,3"]], shown[1]["marks"])
+        self.assertNotIn("назад", shown[0]["said"])
+        self.assertTrue(shown[2]["said"].endswith("замер 45 мин назад"), shown[2]["said"])
+        self.assertEqual([("—", None, "замера нет: no counter"), ("—", None, "замера ещё не было")],
+                         [(row["figure"], row["bar"], row["said"]) for row in shown[3:]])
+
+    def test_the_days_chart_is_a_step_line_over_an_area_with_a_break_where_nobody_counted(self):
+        counts = [(120, 6, 6), (110, 6, 5), (50, 5, 5), (40, 5, 4), (30, 5, 4)]
+        day = [{"at": self.ago(at), "limit": limit, "working": working} for at, limit, working in counts]
+        drawn, fresh = self.resources({"pool": self.pool(day=day, at=self.ago(30))}, {"pool": self.pool()})
+        row = drawn["rows"]["agents"]
+        paths = dict(row["chart"])
+        self.assertEqual({"base", "area", "limit"}, set(paths))
+        # The hour between the second count and the third is left out, so the line begins twice.
+        self.assertEqual((2, 3, 3), (paths["limit"].count("M"), paths["area"].count("Z"), len(row["hits"])))
+        self.assertTrue(row["hits"][0].endswith("работали 6, предел 6"), row["hits"])
+        self.assertEqual([], fresh["rows"]["agents"]["chart"])
+
+    def test_minutes_that_are_spent_are_the_plan_and_each_runner_has_a_row(self):
+        read = {"at": "2026-12-24T10:00:00+00:00", "left": 0, "included": 3000, "reserve": 200, "bound": 10, "ends": None,
+                "advice": "stop", "why": None, "runners": [
+                    {"name": "till", "running": 1, "queued": 4, "wait": 14.2, "busy": 60},
+                    {"name": "shed", "running": 0, "queued": 0, "wait": 0, "busy": 0}, {"name": "yard", "why": "403"}]}
+        spent, low, some, unread = self.resources(*({"minutes": {**read, **each}} for each in (
+            {}, {"left": 150}, {"left": 900, "advice": "local", "ends": "2026-12-30"}, {"left": None, "why": "GitHub answered 403"})))
+        row = spent["rows"]["minutes"]
+        self.assertEqual(("dim", "0", [0, 3000]), (row["level"], row["figure"], row["bar"]))
+        self.assertIn("закончились из 3000, новые 1 января", row["said"])
+        self.assertIn("меньше запаса 200", low["rows"]["minutes"]["said"])
+        self.assertEqual("dim", low["rows"]["minutes"]["level"])
+        self.assertIn("из 3000, хватит до 30 декабря, новые 1 января", some["rows"]["minutes"]["said"])
+        self.assertEqual(("dim", None, "—"), tuple(unread["rows"]["minutes"][key] for key in ("level", "bar", "figure")))
+        rows = [spent["rows"][f"runner/{name}"] for name in ("till", "shed", "yard")]
+        self.assertEqual([("wait", "1+4", [60, 100]), ("ok", "0+0", [0, 100]), ("dim", "—", None)],
+                         [(row["level"], row["figure"], row["bar"]) for row in rows])
+        self.assertTrue(rows[0]["said"].startswith("идёт 1, в очереди 4, ждут до 14 мин, занят 60 % последнего часа"), rows[0])
+        # Each stands in the panel and nowhere else.
+        self.assertNotIn("Минуты", spent["journal"])
+
+    def test_a_closed_run_or_one_that_cannot_be_counted_shows_none_of_the_others(self):
+        closed = {"open": False, "pool": None, "minutes": None}
+        shut, faulty = self.resources(closed, {"pool": {"why": "Refusal: broken"}})
+        self.assertEqual({}, shut["rows"])
+        self.assertEqual([("agents", "не прочитано: Refusal: broken")],
+                         [(key, row["said"]) for key, row in faulty["rows"].items()])
 
     def test_a_list_with_nothing_open_says_so_above_the_archive(self):
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shed", False)]})

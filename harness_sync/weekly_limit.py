@@ -1,6 +1,6 @@
 """How much of the subscription's limits is left, as the owner's status line last wrote it down.
 
-The run viewer's header and `conduct_board.py status` both show what `limits` returns. It opens that one file, the
+The run viewer's panel and `conduct_board.py status` both show what `limits` returns. It opens that one file, the
 settings and a history of its own, never a credentials file, and calls no service.
 """
 
@@ -125,16 +125,18 @@ def _age(seconds):
     return f"{days} д {hours % 24} ч" if days else f"{hours} ч {minutes % 60} мин" if hours else f"{minutes} мин"
 
 
-def _shown(level, text, left=None):
-    return {"level": level, "left": left, "text": f"{SIGNS[level]} {text}"}
+def _shown(level, name, said, left=None):
+    """`name` and `detail` are for a row that shows what is left as a number of its own, so the detail leaves that out."""
+    return {"level": level, "left": left, "text": f"{SIGNS[level]} {name}: {', '.join(said)}", "name": name,
+            "detail": ", ".join(said if left is None else said[1:])}
 
 
 def _window(key, at, left, reset, kept, now):
     name = WINDOWS[key][0]
     if reset <= now:
-        return _shown("dim", f"{name}: нет данных: сброс {_clock(reset)} прошёл, а замера после него нет")
+        return _shown("dim", name, [f"нет данных: сброс {_clock(reset)} прошёл, а замера после него нет"])
     level = "bad" if left < LOW else "ok"
-    said = [f"{name}: осталось {'всего ' if level == 'bad' else ''}{f'{left:.4g}'.replace('.', ',')} %",
+    said = [f"осталось {'всего ' if level == 'bad' else ''}{f'{left:.4g}'.replace('.', ',')} %",
             f"сброс {_clock(reset)}"]
     if key == WEEK and left > 0:
         ends, mean = _ends(kept, at, left, reset)
@@ -147,19 +149,19 @@ def _window(key, at, left, reset, kept, now):
             said[-1] += " (по среднему за неделю)"
     if now - at > STALE:
         said.append(f"замер {_age(now - at)} назад")
-    return _shown(level, ", ".join(said), left)
+    return _shown(level, name, said, left)
 
 
 def limits(root, now=None):
-    """What to show, a part per window, the week first: `level`, a colour's class; `text`, its sign and words; and
-    `left`, the percent for a bar, None where there is no reading of it."""
+    """What to show, a part per window, the week first: `level`, a colour's class; `text`, its sign and words; `left`,
+    the percent for a bar, None where there is no reading of it; and the window's `name` with the `detail` beside it."""
     now = time.time() if now is None else now
     try:
         at, windows = _reading(_source(root), now)
     except NoReading as why:
-        return [_shown("dim", f"неделя: нет данных: {why}")]
+        return [_shown("dim", WINDOWS[WEEK][0], [f"нет данных: {why}"])]
     parts = [_window(key, at, *windows[key], _history(root), now) for key in WINDOWS if key in windows]
-    return parts if WEEK in windows else [_shown("dim", "неделя: нет данных: в замере её нет"), *parts]
+    return parts if WEEK in windows else [_shown("dim", WINDOWS[WEEK][0], ["нет данных: в замере её нет"]), *parts]
 
 
 def line(root, now=None):
