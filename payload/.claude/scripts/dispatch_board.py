@@ -733,6 +733,9 @@ def depends_problem(cell):
     if not _is_form(parts[0][0]) and _unread_part(parts[0][0]) is None:
         # An issue in the middle of words, which no part after a `;` could tell from a reason.
         return "words before the issue it names"
+    if any(OWNER.search(part) for part, judged in parts if not judged):
+        # Every reader of the mark takes it from the whole cell, and a lift would cut it out of the reason.
+        return "a reason that holds the mark OWNER"
     found = next((why for part, judged in parts if judged and (why := _unread_part(part))), None)
     if found:
         return found

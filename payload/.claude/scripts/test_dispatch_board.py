@@ -513,6 +513,10 @@ class DependsFormTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(db.depends_problem(text))
 
+    def test_a_reason_that_holds_the_mark_is_refused(self):
+        self.assertEqual("a reason that holds the mark OWNER", db.depends_problem("none; the OWNER signed it off"))
+        self.assertIsNone(db.depends_problem("none; the owner signed it off"))
+
     def test_marks_come_and_go_around_a_reason(self):
         for before, marked in (("none; r", "OWNER; r"), ("#7; r", "OWNER; #7; r"), ("none", "OWNER")):
             back = db._owner_marked(group_of(line(depends=before)).rows[0].cells)[db.DEPENDS]
