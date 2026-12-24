@@ -72,7 +72,7 @@ class Runs:
     def __init__(self):
         self.given = given()
 
-    def overview(self, limit):
+    def overview(self, limit, recent=False):
         runs = self.given["runs"]
         return {**runs, "nights": runs["nights"] + (self.given["old"] if limit > 5 else [])}
 
