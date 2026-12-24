@@ -1159,11 +1159,26 @@ class AHeldDependencyIsPreparedOnce(Repairing):
         self.assertEqual((8, deps.LEAVE, "held by deps_hold: prepared, and #40 asks the owner"),
                          facts(self.go(tools))[-1])
 
+    def earlier(self, state):
+        """An earlier night whose record of the entry's issue ended in `state`."""
+        directory = dr.run_dir(self.root, deps.start_night(self.root, 2, NOW - timedelta(days=1)))
+        night = dr.load_state(directory)
+        night["deps"]["repairs"] = {"held MassTransit": {"issue": 40, "state": state, "held": "MassTransit"}}
+        dr.save_state(directory, night)
+
+    def test_a_preparation_that_failed_is_reported_the_next_night_not_called_a_question(self):
+        self.earlier("failed")
+        tools = self.held(issues=[self.asking()])
+        self.assertEqual((8, "report", "held by deps_hold: its preparation was tried and did not end in a question: "
+                                       "#40"), facts(self.go(tools))[-1])
+        self.assertEqual([], tools.calls)
+
     def test_a_later_night_asks_nothing_again_while_the_issue_is_open(self):
         # A newer version of a bump the open issue does not name is the same question.
         for title in (self.TITLE, "Dependabot held: MassTransit: bump masstransit from 7 to 8"):
             with self.subTest(title=title):
                 self.setUp()
+                self.earlier("asked")
                 tools = self.held(issues=[self.asking(title=title)])
                 self.assertEqual((8, deps.LEAVE, "held by deps_hold: #40 holds its preparation and its question to "
                                                  "the owner"), facts(self.go(tools))[-1])

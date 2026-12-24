@@ -971,10 +971,12 @@ class Ledger:
     """What every run in this checkout recorded of the causes' issues, by issue number.
 
     `given` are those a night filed for a `/dispatch` run, `tried` those any run moved or any night began to repair,
-    and `rebased` the pull requests already asked to rebase onto a fix."""
+    `rebased` the pull requests already asked to rebase onto a fix, and `asked` and `failed` how a night's preparation
+    of a held entry, or a repair, ended."""
 
     def __init__(self, root):
         self.given, self.tried, self.rebased = set(), set(), {}
+        self.asked, self.failed = set(), set()
         base = Path(root) / "artifacts" / "dispatch"
         for path in base.iterdir() if base.is_dir() else []:
             if not path.is_dir() or not runs.RUN_NAME.fullmatch(path.name):
@@ -991,6 +993,8 @@ class Ledger:
 
     def _read(self, record):
         issue, state = record.get("issue"), record.get("state")
+        if state in ("asked", "failed"):
+            (self.asked if state == "asked" else self.failed).add(issue)
         if state == "repaired":
             self.rebased.setdefault(issue, set()).update(record.get("rebased") or [])
         else:
@@ -1167,7 +1171,12 @@ class Repairs:
         if self.closed:
             return tell("report", f"not prepared: {self.closed}")
         if number:
-            standing, detail = self._standing(number, issues, Ledger(self.root))
+            ledger = Ledger(self.root)
+            standing, detail = self._standing(number, issues, ledger)
+            # A run it was given to hands it back to the owner; a night's own preparation may have failed instead.
+            if standing == "tried" and number not in ledger.asked and (
+                    number in ledger.failed or number not in ledger.given):
+                return tell("report", f"its preparation was tried and did not end in a question: #{number}")
             if standing in ("tried", "owner"):
                 return tell(LEAVE, f"#{number} holds its preparation and its question to the owner")
             if standing in ("working", "unread") or standing == "listed" and not opened:

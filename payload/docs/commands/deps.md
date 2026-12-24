@@ -172,7 +172,8 @@ conductor's list, and the issue gets the executor's words.
 An entry with an open issue is one question already, so nothing more is filed
 under it, a newer version included, and its pull requests stand under *Still
 waiting*. A closed one answers for the bumps its title names: one still open
-is reported, and a later version is a new issue. Only an issue the
+is reported, and a later version is a new issue. A preparation that failed
+before it asked anything is reported too. Only an issue the
 repository's owner opened counts. Nothing is prepared on a red `main`, whose
 checks would not turn green.
 
