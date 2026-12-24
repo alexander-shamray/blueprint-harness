@@ -236,31 +236,50 @@ line counts the executors whose process runs and the groups finished over the
 open nights, and what waits for the owner in them, with the unanswered
 questions of an open conductor run.
 
-An open night's heading leads with three numbers of issues: those it finished,
-those that run and those left in the repository, as the graph below judges them.
-A bar shows what is left by its parts, and under it each part is a button with
-its sign and number: waiting for the owner, stopped, ready, answered, waiting
-for another task or for anything else but a date, and waiting for a date. That
-order is by what asks for a hand, and the first two alone are coloured whole.
-The signs and colours are those of the graph below. A button opens its tasks
-under the whole row, each with what it waits for and a link to its issue. The
-paused tasks, the tracked ones and the syncs, which have no issue, are not in
-what is left, and stand in one small line after the parts. Where the task list
-cannot be read, what is left has no number and a line names the list; where the
-last reading from GitHub failed, a line says so. The repositories' headings are
-rows of one grid, their numbers under one another, and cards in a window of 700
-pixels or less, or where the list is too narrow for a row. A finished night or
-conductor run has one line: how many issues it finished, and how it ended, by
-the states of what it did not finish. A night's number is the issues of its
-merged groups, less those its `result.json`, where it left one, names as still
-open.
-The conductor's heading counts the issues of the whole run in the same way:
-those finished or run by every night begun while it was open, the owner's
-included, but not one a run of `/deps` opens, and by an older one a step of it
-went on with and has not been launched again since, an issue of two nights once,
-and what is left, by the same parts, in every repository it holds or such a
-night ran in, one with no open night included. A list that cannot be read is
-named beside the sum of the others. While the run is open its heading also says,
+An open run leads with four numbers of issues, in the order of what can be acted
+on: ready, in work, standing and done, the first the largest. *Ready* is what a
+night could start this minute with a seat free: its row is placed, nothing it
+depends on is open, no text a night has read leaves its paths unknown, no
+running group holds them, and its repository's `main` is not red. *In work* is every row in
+progress, another session's included, but for a merged group's, which is done
+before its rows are closed. *Standing* is all the rest that is open. *Done* is
+the issues of the merged groups, less those a night's `result.json` names as
+still open or the list holds again, with those whose executor ended since the
+local midnight beside it. The tracked issues and the syncs are in none of the
+four and stand in one small line under them.
+
+*Ready* and *standing* are buttons. The first opens its issues; the second a bar
+of shares and a button for each reason, the most first: another task or anything
+else but a date, a date, the owner, an answer the next night takes, files a
+running group holds or no text names, a red `main`, a night to place the row,
+paused, and stopped. Each opens its issues under the whole row, each issue with
+what it waits for and a link. A paused one says in short until which day it is
+put off, what outside the repository it waits for, or that the owner put it off
+with no term, and has its *Resume when* cell whole beneath. The signs and
+colours are those of the graph below, and what waits on the owner or has stopped
+is alone coloured whole.
+
+The whole run, a repository's card and its island on the graph show the same
+numbers, from one function on the server, which
+`conduct_board.py status` prints its `tasks:` line from too; the narrow places
+keep the signs and drop the words. A repository's are counted over the open
+conductor run: every night begun while it was open, the owner's included, but
+not one a run of `/deps` opens, and an older one a step of it went on with and
+has not been launched again since, an issue of two nights once. With no such run
+they are counted over the repository's own open nights. The conductor's are the
+sum over every repository it holds or such a night ran in, one with no open
+night included. `status` asks GitHub nothing, so it does not see that a row
+waits on the pull request of an open sync.
+
+Where the task list cannot be read, only what runs and what is done has a number
+and a line names the list; where the last reading from GitHub failed, a line
+says so. The repositories' headings are rows of one grid, their numbers under
+one another, and cards in a window of 700 pixels or less, or where the list is
+too narrow for a row. A finished run has one line: how many issues it left
+standing, how many it finished, and how it ended, by the states of what it did
+not finish. What a conductor run left is what the survey it ended on calls open,
+and what a night left is what its `result.json` and its unmerged groups name.
+While the run is open its heading also says,
 at the right, how many issues of those repositories were opened and how many
 closed since the local midnight, once one of them has been read today, and its
 tooltip names those that have not. The run's own steps are counted over their
@@ -361,10 +380,11 @@ without losing the turn. *Плоский вид* shows the same layout straight 
 
 ![The first view of a made-up graph of 100 tasks in seven repositories](docs/images/task-graph-after.png)
 
-The colour of a mark is its state and nothing else, and the filters, the counts
+The colour of a mark is its state and nothing else, and the filters, the numbers
 over an island, the card, the legend, which folds, and the journal's buttons
-take it from one table. What waits has one colour and three signs: for an answer
-the next night takes, for a date, and for a task or anything else. In
+take it from one table. What waits has one colour and six signs: for an answer
+the next night takes, for a date, for files, for a green `main`, for a night to
+place it, and for a task or anything else. In
 the first view the tasks in work, failed, ready or waiting on the owner are
 named, as far as a small window has room; the rest are by the pointer, by a
 click, and once the view is near.
@@ -394,8 +414,8 @@ of its group included:
 |---|---|
 | in work | an *In progress* row, or a group a live night runs |
 | error | the newest night that held it ended in a failure or a hand-back, and its row is marked `OWNER` with no answer, below, or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
-| ready | nothing holds it or its group; the card says so where it waits only for a free executor |
-| waits | an answer the next night is to take, below; an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends |
+| ready | nothing holds it or its group, its row is placed, no text a night has read leaves its paths unknown and `main` is not red; the card says so where it waits only for a free executor |
+| waits | an answer the next night is to take, below; an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends; a red `main` whose fix it is not; paths its issue's text does not name, by the texts the newest night read; or a night to give it a wave and a group |
 | waits on the owner | `OWNER` with no such answer, the `question` or `agent-skip` label, an issue the owner did not open, or one not filed yet |
 | paused, tracked | its section of the list; tracked tasks are hidden until asked for |
 
@@ -642,7 +662,7 @@ py -3.12 -m unittest discover -s setup -t setup
 ```
 
 The viewer's `test_page_memory.py` runs the page in a headless Chrome or Edge,
-five at once and in about half a minute, and is skipped where a machine outside
+six at once and in under a minute, and is skipped where a machine outside
 CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
 names.

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import dispatch_board
 from conduct_board import OWNERS_LABEL, _class, _group_class
 from dispatch_board import (DEPENDS, LABELS, NOT_OWNERS, OWNER, TASK_AT, Group, Issue, OpenIssues, Refusal, Tasks, _refs,
-                            _row, _rows, _touch, _without_owner, group_claim)
+                            _row, _rows, _touch, _without_owner, group_claim, unplaced)
 from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH, _without_sent_back
 
 # It comes with a sync; before one the page gives no reason but for a cell the rule cannot read.
@@ -22,19 +22,32 @@ STATES = {"ready": "ready", "owner": "owner", "paused": "paused", "tracking": "t
 # The classes the survey gives an issue with no row: any other was read from a row the list has lost since, so its
 # issue is closed.
 ROWLESS = ("ready", "owner", "paused", "tracking")
-# The parts of what is left: by the state of a task, and of one that waits by its class, any other class being "tasks".
-PARTS = {"ready": "ready", "owner": "owner", "error": "stopped"}
-WAITING = {"dated": "date", "answered": "answered"}
+# The parts of what stands, and `ready`: by the state of a task, and of one that waits by its class, any other class being
+# "tasks".
+PARTS = {"ready": "ready", "owner": "owner", "error": "stopped", "paused": "paused"}
+WAITING = {"dated": "date", "answered": "answered", "files": "files", "main": "main", "unplaced": "unplaced"}
+# What keeps a row that is ready by its list from a night with a seat free, and is in no cell of the row.
+RED_HOLD, UNKNOWN_HOLD = "main is red, and only its fix launches", "its paths are unknown, so it runs beside nothing"
+HELD_FOR = {RED_HOLD: "main", UNKNOWN_HOLD: "files"}
+NOT_PLACED = "ещё не размещена: волну и группу ей выберет ночь"
 RED = re.compile(r"main is red(: .*)?")
 # What the rule says of a cell in none of its forms: the page shows the cell itself.
 UNREAD = re.compile(r"depends on text .*")
-# Why a night starts none of its ready tasks while `main` is red.
-RED_HOLD = "main красный, и запускается только его починка"
 # The rule's reasons that are a row's own *Depends on*, and not its group's or its author's.
 OWN_WAIT = re.compile(r"(?:waits|depends) .*|labelled agent-skip")
 # The rule's one reason that is the row's `OWNER` mark, or its `question` label.
 ON_OWNER, YOURS = "waits on a human", "ждёт вас"
 ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+# A *Resume when* cell: the day it names, and not one a decision was taken on; its label's removal and nothing more; and
+# something outside the repository that is not there yet, by the first of these the cell names.
+RESUME_DAY = re.compile(rf"(?:^|\b(?:before|until|till|after|from|on)\s+){ISO_DATE.pattern}", re.IGNORECASE)
+UNLABELLED = re.compile(r"(?:the owner (?:removes|lifts|takes off) )?(?:the )?`?paused`? label(?: is (?:removed|lifted|taken off))?\.?"
+                        r"|[-—]?|none", re.IGNORECASE)
+OUTSIDE = [(re.compile(pattern, re.IGNORECASE), text) for pattern, text in (
+    (r"\b(?:devices?|phones?|simulator|hardware)\b", "ждёт устройства, которого ещё нет"),
+    (r"\b(?:domains?|DNS)\b", "ждёт домена, которого ещё нет"),
+    (r"\b(?:deployed|deployment|deploys|environment|staging|production)\b", "ждёт развёрнутой среды, которой ещё нет"),
+    (r"\bexists?\b", "ждёт того, чего ещё нет"))]
 # A *Depends on* cell that waits for its own repository's sync in words, as `after the next harness sync`.
 SYNC_WORD = re.compile(r"\b(?:after|until|for|on)\s+(?:(?:the|a|next|new|newest|harness)\s+)*sync\b"
                        r"(?!-|\.\w|\s+(?:of|in|to)\b)", re.IGNORECASE)
@@ -56,9 +69,9 @@ REASONS = [(re.compile(pattern), text) for pattern, text in (
     (r"labelled (.+)", "метка {}"),
     (re.escape(NOT_OWNERS), "заведена не вами"),
     (r"no slot left", "ждёт свободного исполнителя"),
-    (r"main is red, and only its fix launches", RED_HOLD),
+    (RED_HOLD, "main красный, и запускается только его починка"),
     (r"main is green again by .*, and a check had failed: .*", "main снова зелёный; назовите причину и закройте"),
-    (r"its paths are unknown, so it runs beside nothing", "неизвестно, какие файлы она тронет, поэтому идёт только одна"),
+    (UNKNOWN_HOLD, "неизвестно, какие файлы она тронет, поэтому идёт только одна"),
     (r"(\S+) goes next, it yielded its seat", "раньше неё пойдёт {}, уступившая своё место"),
     (r"(\S+) goes next, a rest passed over \d+ times", "раньше неё пойдёт {}, которую уже обходили"),
     (r"a low findings batch of (\d+) open items?, held while other work is ready",
@@ -139,6 +152,19 @@ class Hold:
     by: list = field(default_factory=list)
     # False where it lacks an executor and nothing else.
     waits: bool = True
+    # The part of what stands it puts the row in, as `part` takes it.
+    kind: str = ""
+
+
+@dataclass
+class Work:
+    """What the nights a repository's numbers are counted over did, by issue key: those they `done`, of them those `today`,
+    those `running` now, and those merged whose rows still wait to be closed; `syncing` is how many syncs run."""
+    done: frozenset = frozenset()
+    today: frozenset = frozenset()
+    running: frozenset = frozenset()
+    closing: frozenset = frozenset()
+    syncing: int = 0
 
 
 @dataclass
@@ -177,6 +203,7 @@ class Repo:
     approved: frozenset = frozenset()
     # How many of its issues were opened and closed since midnight, None where that is not read yet.
     today: dict | None = None
+    work: Work = field(default_factory=Work)
 
     def __post_init__(self):
         self.key = (self.slug or self.name).casefold()
@@ -211,12 +238,23 @@ def russian(why, table=REASONS, lead=""):
     return next((text.format(*match.groups()) for match, text in found if match), why and lead + why)
 
 
+def _day(found, today):
+    year, month, day = found.groups()
+    return f"{day}.{month}" + (f".{year}" if int(year) != today.year else "")
+
+
+def paused_for(cell, today):
+    """Why a task is paused, in short and in the page's words, by its *Resume when* cell."""
+    if found := RESUME_DAY.search(cell):
+        return f"отложена до {_day(found, today)}"
+    if UNLABELLED.fullmatch(cell.strip()):
+        return "отложена вами, срока нет"
+    return next((text for pattern, text in OUTSIDE if pattern.search(cell)), "отложена до условия")
+
+
 def waits_for(why, cell, today):
     """What holds a row by its own *Depends on*, in the page's words, and the reason the cell gives, as written."""
-    def day(found):
-        year, month, date = found.groups()
-        return f"{date}.{month}" + (f".{year}" if int(year) != today.year else "")
-    said = ISO_DATE.sub(day, russian(why)) if why.startswith("waits until ") else russian(why)
+    said = ISO_DATE.sub(lambda found: _day(found, today), russian(why)) if why.startswith("waits until ") else russian(why)
     reason = cell.strip() if UNREAD.fullmatch(why) else depends_reason(cell)
     return f"{said}: {reason}" if reason else said
 
@@ -241,6 +279,11 @@ def plural(number, one, few, many):
 
 def strings(value):
     return [each for each in value if isinstance(each, str)] if isinstance(value, list) else []
+
+
+def held_for(why):
+    """The Hold of a group nothing named holds, by the dispatcher's own reason."""
+    return Hold(russian(why), waits=why != "no slot left", kind=HELD_FOR.get(why, ""))
 
 
 def holds(tasks, state, text):
@@ -273,9 +316,10 @@ def holds(tasks, state, text):
             shared |= paths if set(holders) <= set(by) else set()
             names = ", ".join("задача без группы" if each == UNGROUPED else each for each in by)
             count = f": {plural(len(shared), 'общий файл', 'общих файла', 'общих файлов')} или больше" if shared else ""
-            hold = Hold(f"{'держит' if len(by) == 1 else 'держат'} {names}{count}", [k for each in by for k in active[each]])
+            hold = Hold(f"{'держит' if len(by) == 1 else 'держат'} {names}{count}", [k for each in by for k in active[each]],
+                        kind="files")
         elif why and not over:
-            hold = Hold(russian(why), waits=why != "no slot left")
+            hold = held_for(why)
         else:
             continue
         found.update((row.key, hold) for row in rows)
@@ -373,8 +417,8 @@ def _state(section, title, end, kind, depends=""):
 
 
 def part(state, kind=""):
-    """Which part of what is left a task is, for the graph and the journal alike: by its state and, where it waits, by
-    the class it was judged. None for one in work, paused or tracked, which is not in what is left."""
+    """Whether a task is `ready` or which part of what stands it is, for the graph, the journal and `status` alike: by
+    its state and, where it waits, by the class it was judged. None for one in work or tracked."""
     return WAITING.get(kind, "tasks") if state == "waits" else PARTS.get(state)
 
 
@@ -444,14 +488,34 @@ def _sync_node(repo, repos):
                  log=repo.ends[key].log if key in repo.ends else None)
 
 
+def _kept_back(repo, key, title, hold, waiting, red):
+    """The class and the reason of a row its list calls ready and a night with a seat free would not start, or None."""
+    if key in waiting:
+        return "unplaced", NOT_PLACED
+    if hold and hold.waits:
+        return hold.kind, hold.why
+    return ("main", russian(RED_HOLD)) if red and not RED.fullmatch(title) else None
+
+
+def _says_red(repo, number, title):
+    """Whether a task says its repository's `main` is red. A row whose issue the survey found closed stays in the list
+    until a night's reconcile, and says nothing."""
+    return bool(RED.fullmatch(title)) and (number in repo.said or number not in repo.seen)
+
+
 def _nodes(repo, repos, today):
     judged, answers = _judged(repo, repos, today) if repo.tasks else ({}, {})
+    waiting = {row.key for row in unplaced(repo.tasks)} if repo.tasks else set()
+    red = any(_says_red(repo, number, title) for number, title in (
+        *((row.number, row.cells[TASK_AT[row.section]]) for row in repo.rows),
+        *((issue["number"], str(issue.get("title") or "")) for issue in repo.outside)))
     for row in repo.rows:
         end = repo.ends.get(row.key)
         title = row.cells[TASK_AT[row.section]].replace("\\|", "|")
-        kind, why = judged.get(row.key, ("ready", ""))
+        (kind, why), more = judged.get(row.key, ("ready", "")), {}
         if row.section == "Paused":
-            why = "; ".join(cell for cell in (row.cells[3], row.cells[4] and f"вернуть, когда: {row.cells[4]}") if cell)
+            cause, resume = (cell.replace("\\|", "|") for cell in row.cells[3:5])
+            why, more = paused_for(resume, today), {"cause": cause, "resume": resume}
         labels = row.cells[2] if row.section == "Paused" else row.cells[LABELS] if len(row.cells) > LABELS + 1 else (
             end.labels if end else "")
         words = {label.strip().casefold() for label in labels.split(",")}
@@ -466,17 +530,63 @@ def _nodes(repo, repos, today):
             why = waits_for(why, depends.replace("\\|", "|"), today)
         if answer and kind != "answered":
             why = f"{russian(why)}; {answer}"
-        if state == "ready" and (hold := repo.holds.get(row.key)):
-            state, why, held = "waits" if hold.waits else state, hold.why, sorted(_id(repo, key) for key in hold.by)
+        hold = repo.holds.get(row.key)
+        if state == "ready" and hold:
+            why, held = hold.why, sorted(_id(repo, key) for key in hold.by)
+        if state == "ready" and (back := _kept_back(repo, row.key, title, hold, waiting, red)):
+            state, (kind, why) = "waits", back
+        if state == "paused" and not more:
+            why = paused_for("", today)
         yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held, part=part(state, kind),
                     severity=next((each for each in SEVERITIES if each in words), None),
-                    group=row.group if row.group not in ("", "—", "-") else None)
+                    group=row.group if row.group not in ("", "—", "-") else None, **more)
     for issue in repo.outside:
         title, key = str(issue.get("title") or ""), f"#{issue['number']}"
-        state = _state("", title, repo.ends.get(key), issue["class"])
-        yield _node(repo, key, issue["number"], title, state, str(issue.get("why") or ""), outside=True)
+        state, kind, why = _state("", title, repo.ends.get(key), issue["class"]), "", str(issue.get("why") or "")
+        if state == "ready":
+            state, kind, why = "waits", "unplaced", NOT_PLACED
+        if state == "paused":
+            why = paused_for("", today)
+        yield _node(repo, key, issue["number"], title, state, why, part=part(state, kind), outside=True)
     if repo.sync:
         yield _sync_node(repo, repos)
+
+
+def summary(tasks, work, read=True):
+    """The numbers of one repository, for its island, its card, the run and `status`: `ready`, what a night with a seat
+    free could start now; `running`; `standing`, every other open task, by `parts`, the most first; and `done`, with
+    those of it `done_today`. `tracking` is in none of them. `able` and `parts` hold the tasks' ids. With a list that is
+    not `read` the numbers that come from it are None."""
+    if not read:
+        return {"ready": None, "running": len(work.running), "standing": None, "done": len(work.done - work.running),
+                "done_today": len(work.today - work.running), "tracking": None, "able": [], "parts": {}}
+    # A merged group's rows stay in *In progress* until the dispatcher closes it, and it is done by then.
+    still = [node for node in tasks if node["state"] != "work" or f"#{node['number']}" not in work.closing]
+    listed, parts = {f"#{node['number']}" for node in still}, {}
+    for node in still:
+        if node["part"]:
+            parts.setdefault(node["part"], []).append(node["id"])
+    able = parts.pop("ready", [])
+    # An issue that is listed again was left open by its group's merge.
+    done, by_state = work.done - work.running - listed, Counter(node["state"] for node in still)
+    return {"ready": len(able), "running": by_state["work"] + len(work.running - listed),
+            "standing": sum(map(len, parts.values())), "done": len(done), "done_today": len(done & work.today),
+            "tracking": by_state["tracking"], "able": able, "parts": _most_first(parts)}
+
+
+def _most_first(parts):
+    return dict(sorted(parts.items(), key=lambda each: -len(each[1])))
+
+
+def total(summaries):
+    """`summary` of several repositories together; a number is None where none of them has it."""
+    parts = {}
+    for name, ids in (each for one in summaries for each in one["parts"].items()):
+        parts[name] = parts.get(name, []) + ids
+    numbers = {key: [one[key] for one in summaries if one[key] is not None]
+               for key in ("ready", "running", "standing", "done", "done_today", "tracking")}
+    return {**{key: sum(found) if found else None for key, found in numbers.items()},
+            "able": [each for one in summaries for each in one["able"]], "parts": _most_first(parts)}
 
 
 def levels(start, following):
@@ -490,17 +600,16 @@ def levels(start, following):
 
 
 def reds(repo, tasks):
-    """The tasks among `tasks`, the repository's, that say its `main` is red, each with how many ready ones it holds. A
-    row whose issue the survey found closed stays in the list until a night's reconcile, and is none."""
-    red = [node for node in tasks if RED.fullmatch(node["title"])]
-    ready = sum(node not in red and (node["state"] == "ready" or node["why"] == RED_HOLD) for node in tasks)
-    return [{**{key: node[key] for key in ("id", "title", "url")}, "ready": ready} for node in red
-            if node["number"] in repo.said or node["number"] not in repo.seen]
+    """The tasks among `tasks`, the repository's, that say its `main` is red, each with how many it alone keeps from
+    being ready."""
+    ready = sum(node["part"] == "main" for node in tasks)
+    return [{**{key: node[key] for key in ("id", "title", "url")}, "ready": ready} for node in tasks
+            if _says_red(repo, node["number"], node["title"])]
 
 
 def build(repos, today):
-    """{"repos", "nodes"}: a repository's `counts` are of its tasks by state and its `parts` the ids of those left by
-    part, and an open sync is no task, so it is in neither and in `syncs`. A node's `level` is its height, one under the lowest task it waits on, and `ahead` and
+    """{"repos", "nodes"}: a repository's `counts` are of its tasks by state and its `summary` the numbers of them, and an
+    open sync is no task, so it is in neither and in `syncs`. A node's `level` is its height, one under the lowest task it waits on, and `ahead` and
     `behind` are the steps to each task it waits on and to each that waits on it. `held`, the tasks of the groups that
     hold it, is in none of these: that ends with the group, and is no dependency."""
     by_key = {repo.key: repo for repo in repos}
@@ -523,12 +632,11 @@ def build(repos, today):
     shown = []
     for repo in repos:
         own = [node for node in nodes if node["repo"] == repo.name]
-        tasks, parts = [node for node in own if not node.get("sync")], {}
-        for node in tasks:
-            if node["part"]:
-                parts.setdefault(node["part"], []).append(node["id"])
+        tasks = [node for node in own if not node.get("sync")]
         shown.append({"name": repo.name, "error": None if repo.tasks else "список задач не читается",
                       "read": repo.survey.get("read"), "new": sum(node["new"] for node in own),
-                      "counts": Counter(node["state"] for node in tasks), "parts": parts, "syncs": len(own) - len(tasks),
-                      "red": reds(repo, tasks), "today": repo.today, "bumps": repo.bumps, "unread": repo.unread})
+                      "counts": Counter(node["state"] for node in tasks), "syncs": len(own) - len(tasks),
+                      "summary": summary(tasks, repo.work, repo.tasks is not None),
+                      "red": reds(repo, tasks), "today": repo.today, "syncing": repo.work.syncing, "bumps": repo.bumps,
+                      "unread": repo.unread})
     return {"repos": shown, "nodes": nodes}
