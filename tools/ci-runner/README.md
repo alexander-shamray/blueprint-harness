@@ -203,6 +203,10 @@ overflows while its queue is long.
   | `checks overflow` | A job has been queued for a runner for over `overflow_wait_minutes`, 10 unless set, and the reserve is left |
   | `checks local` | Neither, or what is left was not read |
 
+  After an overflow was advised, `checks local` ends on the `overflow off`
+  line once no job waits for that runner. It does not say so as soon as the
+  queue is short, which would have the switch turned back and forth by hand.
+
 - **The switch is the owner's.** The sessions' token writes no variable, so
   `/conduct` hands over the `overflow on` or `overflow off` line. `overflow
   on` reads the minutes again itself and is refused, with nothing set, where
