@@ -3333,6 +3333,33 @@ def freeable(read, answered):
     return {key for key in answered if listed.get(key, {}).get("why") != f"labelled {OWNERS_LABEL}"}
 
 
+# How `status` words the parts of what stands, which the viewer has in Russian; one not here is told by its name.
+STANDS_FOR = {"tasks": "on tasks", "date": "on a date", "owner": "on the owner", "answered": "answered, for the next night",
+              "stopped": "stopped", "paused": "paused", "files": "on files", "main": "on a red main",
+              "unplaced": "not placed"}
+
+
+def tasks_line(directory):
+    """The run's tasks in the four numbers the run viewer leads with, from the viewer's own `Runs.totals`. It asks GitHub
+    nothing, so a row that waits on an open sync's pull request alone is judged here without that."""
+    try:
+        # The viewer imports this module, so it is imported once that is whole.
+        from viewer import run_viewer
+        found = run_viewer.Runs(ROOT, pulls=run_viewer.Unasked).totals(directory.name)
+    except (ImportError, Refusal, OSError, LookupError, TypeError, ValueError, AttributeError) as error:
+        return one_line(f"tasks: not counted: {type(error).__name__}: {error}")
+    if found is None:
+        return "tasks: none, the run names no repository"
+    said = [f"{found[key]} {word}" for key, word in (("ready", "ready"), ("running", "in work"), ("standing", "standing"))
+            if found[key] is not None]
+    if found["parts"]:
+        said[-1] += f" ({', '.join(f'{len(ids)} {STANDS_FOR.get(part, part)}' for part, ids in found['parts'].items())})"
+    said.append(f"{found['done']} done, {found['done_today']} of them today")
+    said += [f"{found['tracking']} tracked beside them"] if found["tracking"] else []
+    said += [f"no list read of {', '.join(found['unread'])}"] if found["unread"] else []
+    return f"tasks: {'; '.join(said)}"
+
+
 def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
@@ -3341,7 +3368,7 @@ def status_lines(directory):
              + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
              + f", {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine")),
-             *heavy_work.lines(), weekly_limit.line(ROOT), *minutes_line(directory)]
+             tasks_line(directory), *heavy_work.lines(), weekly_limit.line(ROOT), *minutes_line(directory)]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     # The report lists every move: a run makes many, and each wake reads this.
