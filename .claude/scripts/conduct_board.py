@@ -721,7 +721,7 @@ def minutes(directory, again=False):
                 advice=actions_minutes.advice(read["left"], bounds, waits))
     # Whether the switch is on is not read, so a target advised to overflow is remembered until one reading says `off`.
     late = _late(read) if read["advice"] == "overflow" else []
-    read["overflowed"] = sorted({*kept.get("overflowed", []), *late} - {*kept.get("off", [])})
+    read["overflowed"] = sorted({*kept.get("overflowed", [])} - {*kept.get("off", [])} | {*late})
     read["off"] = [_short(repo) for repo, queue in read["runners"].items() if read["advice"] == "local"
                    and _short(repo) in read["overflowed"] and queue.get("queued") == 0]
     save(directory, "minutes.json", read)

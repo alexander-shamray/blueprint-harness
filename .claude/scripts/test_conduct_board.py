@@ -1876,6 +1876,10 @@ class TheMinutes(Workspace):
         # Said by one reading, however often that is printed, and not by the next.
         self.assertIn(f"{self.LINE} off secret-shop", after(65))
         self.assertEqual(plain, after(80))
+        # An overflow advised at the very next reading after an `off` is one of its own, and is ended too.
+        for minutes, self.queued, turn in ((100, True, "on"), (120, False, "off"), (140, True, "on"), (160, False, "off")):
+            self.waited = 60 + minutes
+            self.assertIn(f"{self.LINE} {turn} secret-shop", after(minutes))
 
     def test_an_overflow_is_ended_where_the_minutes_no_longer_read(self):
         self.waited = 60
