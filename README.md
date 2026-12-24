@@ -289,9 +289,13 @@ named, as far as a small window has room; the rest are by the pointer, by a
 click, and once the view is near.
 Paused and tracked ones are small and hollow. The ties between two repositories
 are one faint line led between the islands, until the pointer or a click is on a
-task at an end of one. A click on a task lights everything that depends on it,
-paler and numbered by the steps between them, and its card says what it waits
-on, what it holds, and where its issue and, while it runs, its log are.
+task at an end of one. A dotted line leads from each task of a group that has
+another task's files to that task: it is no dependency, so it is in no chain and
+moves no terrace, and it goes once the group ends. A click on a task lights
+everything that depends on it, paler and numbered by the steps between them, and
+its card says what it waits on, what it holds, which tasks have its files, how
+its last night ended where the state does not say it, and where its issue and,
+while it runs, its log are.
 
 Filters leave states, repositories, new tasks or one task's chain. A click with
 Ctrl, Alt, Shift or Cmd leaves that one of its row alone, a button on each row
