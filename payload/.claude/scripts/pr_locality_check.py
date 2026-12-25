@@ -52,6 +52,9 @@ def judge(body_file):
             text = git("show", f"{BASE}:{GATE_DIR}/{name}")
             if not text:
                 raise NotJudged(f"{GATE_DIR}/{name} is empty at origin/main")
+            # As CI refuses it: such a gate would judge without the policy it reads.
+            if name == GATE and b"policy.yml" in text and f"{GATE_DIR}/{POLICY}" not in held:
+                raise NotJudged("the locality gate at origin/main reads policy.yml, which origin/main does not carry")
             Path(holder, name).write_bytes(text)
         payload = json.dumps({"body": body, "files": files, "changedFiles": len(files)})
         run = subprocess.run(
