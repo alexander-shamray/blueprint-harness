@@ -343,17 +343,17 @@ task list's or those of the row a night took.
 The card of a task a night holds and a row of *Ждёт вас* carry the same badge,
 the highest of several issues, each one's own in its tooltip.
 
-The whole run, a repository's card and its island on the graph show the same
-numbers, from one function on the server, which
-`conduct_board.py status` prints its `tasks:` line from too; the narrow places
-keep the signs and drop the words. A repository's are counted over the open
-conductor run: every night begun while it was open, the owner's included, but
-not one a run of `/deps` opens, and an older one a step of it went on with and
-has not been launched again since, an issue of two nights once. With no such run
-they are counted over the repository's own open nights. The conductor's are the
-sum over every repository it holds or such a night ran in, one with no open
-night included. `status` asks GitHub nothing, so it does not see that a row
-waits on the pull request of an open sync, nor an approval only a label tells.
+The whole run and a repository's card show the same numbers, from one function
+on the server, which `conduct_board.py status` prints its `tasks:` line from
+too; the narrow places keep the signs and drop the words. A repository's are
+counted over the open conductor run: every night begun while it was open, the
+owner's included, but not one a run of `/deps` opens, and an older one a step of
+it went on with and has not been launched again since, an issue of two nights
+once. With no such run they are counted over the repository's own open nights.
+The conductor's are the sum over every repository it holds or such a night ran
+in, one with no open night included. `status` asks GitHub nothing, so it does
+not see that a row waits on the pull request of an open sync, nor an approval
+only a label tells.
 
 Where the task list cannot be read, only what runs and what is done has a
 number; there, and where the last reading from GitHub failed, a mark beside the
@@ -476,40 +476,53 @@ repositories as a 3D graph, one island per repository, whose outline holds all
 its tasks. A task stands on a terrace under what its *Depends on* cell names,
 and one that waits on itself through others is marked as an error of the list.
 The first view fits every island into the window, with no island, mark or label
-over another; *Исходный вид* lays the tasks out anew and returns to it. A drag
-moves the scene, the wheel zooms to the pointer, a drag with the right button or
-Shift turns it. When the tasks or the window change, a view that was moved keeps
-its turn, and its distance while the graph fits, and gets the graph back where
-it has gone out of the window; one brought near stays over its island. *Весь
-граф*, or a double click on empty ground, brings all of it into the window
-without losing the turn. *Плоский вид* shows the same layout straight on.
+over another. A drag moves the scene, the wheel zooms to the pointer, a drag
+with the right button or Shift turns it. When the tasks or the window change, a
+view that was moved keeps its turn, and its distance while the graph fits, and
+gets the graph back where it has gone out of the window; one brought near stays
+over its island.
+
+The camera's buttons are icons in the lower right corner of the scene, each with
+its name in a tooltip, and a fitted graph leaves their strip clear. *Весь граф*,
+or a double click on empty ground, brings all of it into the window without
+losing the turn. *Исходный вид* lays the tasks out anew and returns to the first
+view. *Плоский вид* shows the same layout straight on, and is *Объёмный вид*
+while it does. *Ближе* and *Дальше* zoom, and `?` opens a note on how to move the
+graph and what its lines mean.
 
 ![The first view of a made-up graph of 100 tasks in seven repositories](docs/images/task-graph-after.png)
 
-The colour of a mark is its state and nothing else, and the filters, the numbers
-over an island, the card, the legend, which folds, and the journal's buttons
-take it from one table. What waits has one colour and seven signs: for an answer
-the conductor owes, for one the next night takes, for a date, for files, for a green `main`, for a night to
-place it, and for a task or anything else. In
-the first view the tasks in work, failed, ready or waiting on the owner are
-named, as far as a small window has room; the rest are by the pointer, by a
-click, and once the view is near.
-Paused and tracked ones are small and hollow. The ties between two repositories
-are one faint line led between the islands, until the pointer or a click is on a
-task at an end of one. A dotted line leads from each task of a group to a task
-that group holds, over files both need, a conflict the list names, or files of
-the group that are not known: it is no dependency, so it is in no chain and
-moves no terrace, and it goes once the group ends. A click on a task lights
-everything that depends on it, paler and numbered by the steps between them, and
-its card says what it waits on, with the reason its *Depends on* cell gives as
-it is written, what it holds, which group's tasks hold it, how its last night
-ended where the state does not say it, and where its issue and, while it runs,
-its log are.
+The colour of a mark is its state and nothing else. A state's sign, colour, name
+and meaning are in one table, `TASKS` in `viewer/page.html`, which the marks,
+the filters, the islands, the card and the journal all read. An island says
+beside its name how many open tasks it has, and only where its marks are too
+small to hold their signs, how many are ready, in work, standing and tracked in
+place of that. What waits has one colour and seven signs: for an answer the
+conductor owes, for one the next night takes, for a date, for files, for a green
+`main`, for a night to place it, and for a task or anything else. In the first
+view the tasks in work, failed, ready or waiting on the owner are named, as far
+as a small window has room; the rest are by the pointer, by a click, and once
+the view is near. Paused and tracked ones are small and hollow. The ties between
+two repositories are one faint line led between the islands, until the pointer
+or a click is on a task at an end of one. A dotted line leads from each task of
+a group to a task that group holds, over files both need, a conflict the list
+names, or files of the group that are not known: it is no dependency, so it is
+in no chain and moves no terrace, and it goes once the group ends. A click on a
+task lights everything that depends on it, paler and numbered by the steps
+between them, and its card says what it waits on, with the reason its *Depends
+on* cell gives as it is written, what it holds, which group's tasks hold it, how
+its last night ended where the state does not say it, and where its issue and,
+while it runs, its log are.
 
-Filters leave states, repositories, new tasks or one task's chain. A click with
-Ctrl, Alt, Shift or Cmd leaves that one of its row alone, a button on each row
-sets or clears it, and *Исходные фильтры* returns to what the page first opens
-with; beside it the page says how much the filters hide. A filter lays what it
+The filters are two rows of chips, each with its count: the states, the syncs
+and the new tasks in one, the repositories in the other. A pressed chip lets its
+tasks through, but for *Только новые*, which pressed leaves the new alone. A
+click with Ctrl, Alt, Shift or Cmd on a state or a repository leaves it alone of
+all the states or repositories, and the same click again brings the others back.
+What a chip means is a tooltip, under the pointer or the keyboard's focus. The
+card's *Только её цепочка* leaves one task's chain. The page says how many tasks
+the filters hide, and beside that *Сбросить*, there only while the filters are
+not as the page first opens with them, returns to those. A filter lays what it
 leaves out anew, and lets go of a chosen task it hides. At a refresh a task
 keeps its place while it still stands under what it waits on and has room for
 its label. A repository with nothing to draw is named in a line under the scene.
@@ -538,8 +551,8 @@ on the owner says what for: the reason its cell gives, else the open question,
 else why the newest night left it to them.
 
 The newest open harness sync of a repository, the harness's own included, stands
-on its island too, square where the tasks are round, with a box of its own among
-the filters. It is no task, so the counts by state over the island leave it out
+on its island too, square where the tasks are round, with a chip of its own among
+the filters. It is no task, so the island's count of tasks leaves it out
 and it has a number of its own there, `■`. It has no row, so its state comes
 from the newest night that took it: in work; ready, where it waits for an
 executor; waiting, with a line from
