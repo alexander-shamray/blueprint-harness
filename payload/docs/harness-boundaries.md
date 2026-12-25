@@ -4116,9 +4116,10 @@ each class took on Windows, macOS and Linux in the last green push run to
 rather than fetched when a run starts, since every slice cuts the suite on its
 own and all must read the same numbers, and since a leg's proof, below, has to
 move with them. `py -3.12 -m harness_sync suite-seconds --write` there renews
-it whole. Its `suite-seconds.yml` looks each week whether a renewal would make
-a system's longest slice at least 15 per cent cheaper, or an even cut would
-still leave a slice over four minutes, and then files one issue, which
+it whole. Its `suite-seconds.yml` looks each week whether a system's longest
+slice costs at least 1.3 times an even cut's, which is more than one hosted
+machine differs from another, or an even cut would still leave a slice over
+four minutes, and then files one issue, which
 `/dispatch` lands: a pull request the workflow opened with its own token would
 start no required check. A file that cannot be read orders nothing, and says
 so; every class is then dealt by its count of tests.

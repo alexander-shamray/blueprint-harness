@@ -105,6 +105,10 @@ class WhenItAsksForANewCut(unittest.TestCase):
     def test_an_even_cut_inside_the_bound_asks_nothing(self) -> None:
         self.assertEqual([], self.asks({"m.A": 10.0}, {"m.B": 6.0, "m.C": 5.0}))
 
+    def test_a_slower_machine_is_not_a_lopsided_cut(self) -> None:
+        # What an even cut of five came back as on hosted Windows: 999 s of classes on one slice, 838 the even share.
+        self.assertEqual([], self.asks({"m.A": 6.0, "m.B": 6.0}, {"m.C": 5.0, "m.D": 3.0}))
+
     def test_a_cut_a_renewal_would_even_out_asks_for_one(self) -> None:
         found = self.asks({"m.A": 10.0, "m.B": 6.0}, {"m.C": 4.0})
         self.assertEqual(1, len(found), found)

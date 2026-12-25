@@ -19,8 +19,9 @@ CLASS = re.compile(r"\w+(?:\.\w+)+", re.ASCII)
 SLICE = re.compile(r"slice (\d+)/(\d+)")
 # A leg `main` had proved ran nothing and kept no time, so a system's last timed run may be several pushes back.
 RUNS = 40
-# What a renewal has to take off a system's longest slice to be worth a pull request and a sync to every target.
-GAIN = 1.15
+# How many times an even cut's longest slice the longest has to cost before a renewal is worth a pull request and a sync
+# to every target. Slices cut even came back 1.2 times apart from that, since one hosted machine is slower than another.
+GAIN = 1.3
 # The wall a slice's suite stays under, so its job, with the setup around it, leaves the guard inside six minutes.
 WALL = 240
 # `gh-issue-owned.sh` admits this title, so /dispatch may launch the issue: nothing but numbers, a system's name and a
@@ -104,7 +105,7 @@ def loads(root: Path, seconds: dict[str, float], slices: list[list[str]]) -> tup
 
 
 def lopsided(root: Path, timed: dict[str, Timed]) -> list[str]:
-    """A line for each sliced system a renewal would speed up by `GAIN`, and one for each needing another slice."""
+    """A line for each sliced system whose longest slice costs `GAIN` times an even cut's, and one for each needing another slice."""
     found = []
     for system, one in sorted(timed.items()):
         count = len(one.lines)
