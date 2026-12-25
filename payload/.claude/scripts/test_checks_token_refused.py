@@ -135,6 +135,12 @@ class TheChecksOnMain(APrivateRepository):
         self.assertIn(f"the workflow runs of {SHA} are short of the count", r.stderr)
         self.assertEqual("", r.stdout)
 
+    def test_no_workflow_run_beside_green_statuses_exits_as_a_cut_listing(self):
+        self.head(SHA)
+        self.put("STATUS", {"statuses": [{"context": "licence/cla", "state": "success"}]})
+        r = self.helper("pr-main-checks.sh")
+        self.assertEqual((4, ""), (r.returncode, r.stdout), r.stderr)
+
 
 class TheOpenDependabotPullRequests(APrivateRepository):
 

@@ -11,9 +11,9 @@ LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 
 # Exit 0 is every check settled and none failed, 1 one failed, 8 one pending or none reported, as `gh pr checks`
 # answers; 2 is an argument or an unresolved repository, 3 a read not the JSON expected or jobs short of their count,
-# 4 runs short of theirs. A watch adds 5, a pull request in conflict with its base, whose checks never start, since
-# GitHub builds no merge ref; 6, no check on a mergeable one after a few passes, whose workflows never started; each
-# with no checks; and 7, with them, only stuck checks left that nothing settles, each named on stderr.
+# 4 runs short of theirs, or none beside passing statuses. A watch adds 5, a pull request in conflict with its base,
+# which gets no merge ref and so no checks; 6, no check on a mergeable one after a few passes, whose workflows never
+# started; and 7, only stuck checks left that nothing settles, each named on stderr. 5 and 6 print no checks, 7 does.
 usage() { echo "usage: pr-checks.sh <pr-number> [--watch | --rerun | --whose]" >&2; exit 2; }
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
 pr="$1"
