@@ -1,5 +1,5 @@
 {
-  "harness_commit": "1b15899a829718458662aa35faae0c0bb9489c62",
+  "harness_commit": "59ca9a83bb0324bef03564f65197ab88007ce90e",
   "files": {
     ".claude/agents/branch-reviewer.md": "34e95769be8ef8585f15763518ef057fb76904eb7bb812ff603f6fd9d99d7ed5",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -270,14 +270,14 @@
     "docs/commands/branch.md": "b51f121f82d90dcaaec9fff23582b680cdd092b6f14e55cda125505d94b6a941",
     "docs/commands/bug-sweep.md": "c7a06d3b555ad4d3900255728d00a6281c33897c4db5eb612fa59dde7e8cdb5b",
     "docs/commands/deps.md": "9c6276fa4fe1c431675cf1acf21eb96645a3092d28cbd6868a9116ca7bb34530",
-    "docs/commands/dispatch.md": "832b30ebf0b464b58f607ccd43002a72e6b8ad3327e426daa270b174432737ab",
+    "docs/commands/dispatch.md": "34c334ae8171e9a8d414812f3af43edc5574eec8b20da5305287619528c07ce8",
     "docs/commands/security-sweep.md": "031b992dac979cb4a0fcd7d03ceb7bbb6e36d0402b93264f9b796688e68f1e3c",
-    "docs/commands/ship.md": "01b9c41f6a3509079d0beb8d2b1c01d14eca4437faf495c3757f9f5108ef15ec",
+    "docs/commands/ship.md": "fae5b0ab0808a64ef6d42d0f6223a23cb58d87032db17def820b801c045440ef",
     "docs/commands/team.md": "e310c5d54660856957995bf36e5600647680c1311df2fc6b70838278a6aed03f",
-    "docs/harness-boundaries.md": "ab6b1d261d9e23e3263b3f02a909d563fa11ec3795d20953e126fd020c4a767b",
+    "docs/harness-boundaries.md": "7412231746e7fadb706f82c3fc48a2afc19b481a2eec19d70a7c7f5e18f32318",
     "docs/harness/pitfalls.md": "a906c254587fb272654509a8713a7d68ec81b13dd709b6e19abb9956e59eef48",
     "docs/harness/task-list.md": "9798a241cf8ba62268567150366db7a3623c966cb3e2dad7cd31b65133dbaa38",
     "docs/harness/token-rules.md": "dd8552c0b6e61cb245f01f2f107c876f0bed8ccbb9248ed6bb7d35b5ea1efa57",
-    "docs/harness/working-rules.md": "f8df3b1632eb1e5c04f2fcc27c37e6c5b36d7672ee9d9904e58b933c821cecfe"
+    "docs/harness/working-rules.md": "03944929f43b8127257fd1b53fa80879316f09db02dad7de9d4bd04355b98eda"
   }
 }
