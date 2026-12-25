@@ -1584,9 +1584,9 @@ their text is the helper's and not the session's (*The survey*).
 **Without the setting a filing is an approval, `approve-issue`.** The same
 options file one issue at the owner's prompt, which carries its title: with the
 setting off, on a stopped run, or past the day's fifty. The two are two
-subcommands so that the hook decides by the line alone: it asks about
-`approve-issue` always and `file-issue` never, and the helper refuses the
-second where the setting does not cover it. One subcommand would have the hook
+subcommands so that the hook need not read the setting: `approve-issue` never
+runs without the owner's prompt, `file-issue` never meets one, and the helper
+refuses the second where the setting does not cover it. One subcommand would have the hook
 read the setting before the line runs, and a loop past the limit would file on
 the leave its first pass had.
 
