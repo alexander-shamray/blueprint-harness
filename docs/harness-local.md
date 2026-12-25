@@ -28,6 +28,10 @@ None. CI runs every check the repository has: `sync-tool` over
 `shellcheck`, the payload's workflows, `payload-suites` over the
 payload applied to a worktree, and the gates the sync renders.
 
+A limit the payload's comment gate loosens is used by the payload's own text
+only in a later sync than the one that delivers it, once every target holds it,
+which `harness_sync/tests/test_held_limits.py` keeps.
+
 The required checks, which `/ship` step 6's wait holds the list to: `sync-tool`,
 `payload-suites (ubuntu-latest)`, `payload-suites (windows-latest)`,
 `payload-suites (macos-latest)`, `harness-drift`, `closure-gate`, `commit-gate`
