@@ -468,9 +468,11 @@ def dead_body(url: str, reason: str, named: list[str], run_url: str) -> str:
 
 
 def file_dead(dead: dict[str, tuple[str, list[str]]], run_url: str, runner=gh) -> tuple[list[str], str]:
-    """File one issue per dead URL that no open issue is titled for: the titles filed, and an error or ''."""
+    """File one issue per dead URL that no open issue is titled for: the titles filed, and an error or ''.
+
+    Only an issue the owner or the workflow token opened counts, so a stranger's of that title silences nothing."""
     code, out = runner(["issue", "list", "--state", "open", "--label", "documentation", "--limit", str(LIMIT),
-                        "--json", "title"])
+                        "--json", "title,author"])
     if code != 0:
         return [], f"cannot list the open issues: {out.strip()}"
     try:
@@ -479,7 +481,14 @@ def file_dead(dead: dict[str, tuple[str, list[str]]], run_url: str, runner=gh) -
         return [], f"cannot read the open issues: {out.strip()}"
     if len(listed) >= LIMIT:
         return [], f"the open documentation issues reached the limit of {LIMIT} and may be cut"
-    open_titles = {issue["title"] for issue in listed}
+    owner = os.environ.get("GH_REPO", "").split("/")[0]
+    if not owner:
+        code, out = runner(["repo", "view", "--json", "owner", "--jq", ".owner.login"])
+        if code != 0:
+            return [], f"cannot read the repository's owner: {out.strip()}"
+        owner = out.strip()
+    open_titles = {issue["title"] for issue in listed if issue["author"]["login"] == owner
+                   or issue["author"]["login"] == "app/github-actions" and issue["author"]["is_bot"]}
     filed = []
     for url, (reason, named) in dead.items():
         title = DEAD.format(url=url)
