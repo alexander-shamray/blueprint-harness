@@ -149,16 +149,17 @@ def _update(harness: Path, base: str, wanted: dict[str, str], unread: set[str], 
     """Whether the pull request held what the targets have; one that did not is written again, on main's tip."""
     tip, fork, changed, ours = _branch(harness, number)
     copies = {path for path in changed if path.startswith("targets/")}
+    moved = _changed(harness, fork, "HEAD") & copies
     holds = (copies - unread == set(wanted)
              and all(_at(harness, tip, path) == json.loads(text) for path, text in wanted.items())
-             and not _changed(harness, fork, "HEAD") & copies)
+             and not moved)
     if holds and not ours:
         return True
     if holds:
         tip = _ensure_trailer(harness, BRANCH, number)
     elif ours:
-        # A target that did not answer keeps the copy the pull request already had of it.
-        wanted = wanted | {path: _git(harness, "show", f"{tip}:{path}") for path in copies & unread}
+        # A target that did not answer keeps the copy the pull request already had of it, unless main has a newer one.
+        wanted = wanted | {path: _git(harness, "show", f"{tip}:{path}") for path in copies & unread - moved}
         lease, tip = tip, _commit(harness, wanted, ["--trailer", f"PR: #{number}"])
         _push(harness, BRANCH, lease)
     else:
