@@ -5412,7 +5412,10 @@ class ThePrompts(Workspace):
         (self.run_dir / cb.PROMPTS).unlink()
         event = {"tool_name": "Bash", "tool_input": {"command": "curl x"}, "transcript_path": str(self.transcript)}
         self.assertIn('"deny"', cb.permission(json.dumps(event)))
-        self.assertEqual("denied, nobody answered", self.kept()[0]["how"])
+        # The owner may have answered it, so neither an end nor a time is claimed.
+        (record,) = self.kept()
+        self.assertEqual(("not known: its call was not found", None), (record["how"], record["stood"]))
+        self.assertEqual("prompts today 1 (stood 0 min)", cb.prompts_line(self.run_dir))
 
     def test_a_line_says_what_put_the_prompt_up(self):
         self.put(self.root / ".claude" / "settings.json", json.dumps({"permissions": {"ask": [
