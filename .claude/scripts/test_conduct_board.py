@@ -294,6 +294,11 @@ class TheRun(Workspace):
         self.assertIn("tasks: 1 ready; 0 in work; 3 standing (2 on tasks, 1 on a date); 2 done, 2 of them today; no list read of example-frontend",
                       self.main("status", "--run", self.run_name)[1].splitlines())
 
+    def test_status_of_a_closed_run_counts_no_other_runs_tasks(self):
+        self.start()
+        (self.run_dir.parent / "open").unlink()
+        self.assertIn("tasks: not counted, the run is closed", self.main("status", "--run", self.run_name)[1].splitlines())
+
     def test_a_count_of_the_tasks_that_fails_leaves_the_rest_of_status(self):
         self.start()
         self.put(self.run_dir / "children.json", "{}")

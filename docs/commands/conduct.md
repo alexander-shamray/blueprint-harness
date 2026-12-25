@@ -661,7 +661,8 @@ the run viewer leads with (`README.md`, *The run viewer*), so the two count
 alike, but for what `status`, asking GitHub nothing, does not see: that a row
 waits on an open sync's pull request, and an approval only the `agent-merge-ok`
 label tells, whose row stands there as on the owner. A count that fails is said on that line and
-leaves the rest.
+leaves the rest, and a closed run's line says that it is not counted: the lists
+hold what stands now, not what it left.
 
 The owner may change the number, or the range, while the run is open, in the
 terminal or in Telegram, and `start`, which names the open run, never does.
