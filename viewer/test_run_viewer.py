@@ -765,6 +765,10 @@ class TotalTests(ListCase):
             self.pulls["own/shop"] = {"today": {"day": date.today().isoformat(), "came": 0, "gone": gone}}, ""
             with self.subTest(gone):
                 self.assertEqual([(0, 4, 3, others, None)] * 2, self.day("shop"))
+        # An executor that has ended keeps its group's status until the dispatcher reads its result.
+        self.pulls["own/shop"] = {"today": {"day": date.today().isoformat(), "came": 0, "gone": [1, 20, 21, 22, 23, 24]}}, ""
+        self.put(night / "A0.session.json", {"ended": datetime.now(timezone.utc).isoformat()})
+        self.assertEqual([(0, 4, 3, 5, None)] * 2, self.day("shop"))
         # The same number of another repository is another issue.
         self.pulls["own/shed"] = {"today": {"day": date.today().isoformat(), "came": 0, "gone": [3]}}, ""
         self.assertEqual([(0, 4, 3, 6, None), (0, 4, 3, 5, None)], self.day("shop"))
