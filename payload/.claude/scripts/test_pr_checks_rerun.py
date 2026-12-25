@@ -163,6 +163,24 @@ class TheRunnersRedIsRerun(Reruns):
         r = self.rerun([DOWNLOAD, over])
         self.assertEqual(0, r.returncode, r.stderr)
 
+    def test_a_red_status_the_stopped_run_posted_is_rerun_with_it_and_another_runs_is_not(self):
+        # A gates job whose fetch failed posts that gate red on the head, and its rerun posts the gate again.
+        self.green_after_one()
+        red = {"context": "harness-drift", "state": "failure", "target_url": red_run()["html_url"]}
+        r = self.rerun([DOWNLOAD], statuses=[red])
+        self.assertEqual(["run rerun 1 --repo acme/widgets --failed"], self.started(), r.stderr)
+        for url in ({"target_url": red["target_url"] + "2"}, {"target_url": None}, {"target_url": ""}):
+            (self.bin / "reruns").unlink(missing_ok=True)
+            self.calls.write_text("", encoding="utf-8")
+            r = self.rerun([DOWNLOAD], statuses=[{**red, **url}])
+            self.assertEqual((1, []), (r.returncode, self.started()), url)
+            self.assertIn("harness-drift is failure, and no failed job is it", r.stderr)
+
+    def test_a_red_status_beside_its_runs_own_red_step_stays_the_changes(self):
+        red = {"context": "harness-drift", "state": "failure", "target_url": red_run()["html_url"]}
+        r = self.rerun([DOWNLOAD, RED_TEST], statuses=[red])
+        self.assertEqual((1, []), (r.returncode, self.started()), r.stderr)
+
     def test_it_is_written_on_the_flaky_tracker_and_one_that_fails_costs_nothing(self):
         self.green_after_one()
         r = self.rerun([DOWNLOAD], STUB_COMMENT_EXIT="1")
