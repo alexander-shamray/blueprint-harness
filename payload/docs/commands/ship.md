@@ -1278,6 +1278,13 @@ route, an issue a commit closes and the description omits, which no check reads
 before the pull request is open, or a disagreement only GitHub's own parse
 shows.
 
+**`gh-pr-create.sh` asks the target's locality gate too**, where `origin/main`
+carries one, over the body and the branch's changed paths. The `Class` row is
+final once the pull request is open, so a wrong one found by CI could be
+answered only by narrowing the diff or by the owner's own edit: a dispatched
+run declared `A+E` over files only `D` admits (blueprint-backend#2993, #1451).
+Asked before the create, the same refusal is exit 4 and a body to write again.
+
 **A gate that refuses the lines this pull request adds is fixed in place too.**
 `comment-gate` is the common one, and `duplication-gate` is another where the
 rise it names is the branch's. What such a gate names is in the diff this run
