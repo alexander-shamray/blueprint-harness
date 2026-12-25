@@ -5,6 +5,7 @@
 # Why each: the filing step of the sweep runbooks under docs/commands/.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
+. "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
 [ "$#" -eq 4 ] || {
   echo "usage: gh-issue-create.sh <security|bug|test-gap|enhancement> <critical|high|medium|low>" \
@@ -80,7 +81,7 @@ last=$(printf '%s' "$body" | sed -e 's/\r$//' -e '/^[[:space:]]*$/d' | tail -n 1
 # The repository is resolved, never accepted. `gh repo view` reads the checkout
 # this process is standing in, so the answer is a property of the filesystem
 # rather than of anything a finding could have said.
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) ||
+repo=$(gh_once repo view --json nameWithOwner --jq .nameWithOwner) ||
   { echo "cannot resolve this checkout's repository" >&2; exit 3; }
 
 # A public repository takes no text naming a private target: 5, or 3 on a failed
@@ -106,7 +107,7 @@ done
 # `--body-file -` reads bytes, so the body goes back out on stdin unchanged.
 # The title is the one argument the conversion below could ever have touched,
 # and it is excluded for this child.
-url=$(printf '%s' "$body" | MSYS2_ARG_CONV_EXCL='*' gh issue create \
+url=$(printf '%s' "$body" | MSYS2_ARG_CONV_EXCL='*' gh_once issue create \
   --repo "$repo" \
   --title "$title" \
   --label "$kind" \

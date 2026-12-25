@@ -20,6 +20,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
+import gh_limit
+
 SECTIONS = ("In progress", "Remaining", "Tracking", "Paused")
 WAVE_COLUMNS = ("Wave", "Group", "#", "Task", "Labels", "Depends on", "Model", "Parallel with / conflicts")
 HEADERS = {
@@ -2689,6 +2691,15 @@ def _end_tree(process, job):
 
 
 def run_bounded(argv, cwd, timeout, env=None, stdin=None):
+    """`_run_bounded`, whose every call of gh notes what its answers say of GitHub's hourly limit, and exits
+    `gh_limit.CODE` with the limit's own line where that refused it."""
+    if not gh_limit.is_gh(argv):
+        return _run_bounded(argv, cwd, timeout, env, stdin)
+    env = {**(os.environ if env is None else env), "GH_DEBUG": "api"}
+    return gh_limit.answered(*_run_bounded(argv, cwd, timeout, env, stdin))
+
+
+def _run_bounded(argv, cwd, timeout, env, stdin):
     """(code, stdout, stderr) as bytes, or subprocess.TimeoutExpired once `timeout` has passed and the child's tree is
     ended. `subprocess.run`'s own timeout kills the direct child and then, on Windows, waits with no limit for pipes a
     grandchild still holds, so the wait after the kill is bounded here too (docs/harness/pitfalls.md)."""
@@ -2739,8 +2750,9 @@ def _read_github(argv, cwd, ok=(0,), child=None):
 
 
 def _failed(code, out, err, text):
-    """The refusal for a read that failed: GitHubDown where GitHub's side failed it, a plain Refusal otherwise."""
-    return (GitHubDown if code == 124 or GITHUB_DOWN.search(f"{err}\n{out}") else Refusal)(text)
+    """The refusal for a read that failed: GitHubDown where GitHub's side failed it, its hourly limit included, a plain
+    Refusal otherwise."""
+    return (GitHubDown if code in (124, gh_limit.CODE) or GITHUB_DOWN.search(f"{err}\n{out}") else Refusal)(text)
 
 
 def helper(root, script, *args):

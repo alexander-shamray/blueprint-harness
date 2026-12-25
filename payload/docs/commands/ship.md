@@ -1671,6 +1671,11 @@ measurement: an executor holds a seat other work could use. Past it the
 hand-back's `reason` opens `network: `, by which the dispatcher tells it from a
 human's decision (`docs/commands/dispatch.md`, *A session the network ended*).
 
+**A read GitHub's hourly limit refused is an answer, and one that names its
+end.** Trying again within minutes only meets it again, so no try is made and
+no `network:` line printed: the helper exits 75, and the session waits once,
+for the reset (`docs/harness-boundaries.md`, *GitHub's hourly limit*).
+
 ## Step 6: the runner
 
 **A check the runner or the network failed says nothing about the change, so it

@@ -25,7 +25,12 @@ def _board():
     spec = importlib.util.spec_from_file_location("working_rules_dispatch_board", BOARD)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    # It imports its sibling gh_limit, so its directory is on the path while it loads.
+    sys.path.insert(0, str(BOARD.parent))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(BOARD.parent))
     return module
 
 

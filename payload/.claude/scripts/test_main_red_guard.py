@@ -24,6 +24,10 @@ STUB = (
     # The first line of a queue of answers, taken off it, with no process started.
     'take() { local rest; { IFS= read -r line || :; IFS= read -r -d "" rest || :; } < "$STUB_DIR/$1"\n'
     '  printf "%s" "$rest" > "$STUB_DIR/$1"; }\n'
+    # A refusal by GitHub's hourly limit, which resets a second later, as gh logs it.
+    'spent() { printf "%s\\n" "* Request at x" "< HTTP/2.0 403 Forbidden" "< X-Ratelimit-Limit: 5000" '
+    '"< X-Ratelimit-Remaining: 0" "< X-Ratelimit-Reset: $(($(date +%s) + 1))" "< X-Ratelimit-Resource: core" '
+    '"< X-Ratelimit-Used: 5000" "" "* Request took 1s" "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; }\n'
     'case "$1 $2" in\n'
     '  "workflow list") [ -z "${STUB_LIST_FAIL:-}" ] || exit 1\n'
     '    printf "%s\\n" "${STUB_WORKFLOWS-.github/workflows/main-red-guard.yml active}" ;;\n'
@@ -39,12 +43,13 @@ STUB = (
     '{\\"databaseId\\":9,\\"displayTitle\\":\\"main-red-guard (%s)\\"}]\\n" "$nonce"; fi ;;\n'
     '  "run view") case "$*" in *"--json jobs"*)\n'
     '      take drops; [ "${line:-${STUB_JOBS_DROP:-}}" != drop ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
+    '      [ "$line" != limited ] || spent\n'
     '      [ "$line" != refuse ] || { echo "HTTP 403: Forbidden" >&2; exit 1; }\n'
     '      [ -z "${STUB_JOBS_FAIL:-}" ] || exit 1\n'
     '      src=jobs; [ ! -s "$STUB_DIR/later" ] || [ "$(grep -c "^workflow run" "$STUB_DIR/calls")" -lt 2 ] || src=later\n'
     '      for a; do f=$a; done; read -r rows < "$STUB_DIR/$src"; printf "%s" "$rows" | jq -r "$f"; exit ;; esac\n'
     '    take states; line=${line:-${STUB_LAST-completed|success|https://run/9}}\n'
-    '    [ "$line" != fail ] || exit 1; echo "$line" ;;\n'
+    '    [ "$line" != limited ] || spent; [ "$line" != fail ] || exit 1; echo "$line" ;;\n'
     # The second listing answers as the first just did, unless a case sets it apart.
     '  "api repos/{owner}/{repo}/actions/workflows/main-red-guard.yml/runs?per_page=100")\n'
     '    read -r nonce < "$STUB_DIR/nonce"; read -r line < "$STUB_DIR/listed"; line=${STUB_SECOND_LIST:-$line}\n'
@@ -293,6 +298,24 @@ class AReadOrStartThatFailsIsMadeAgain(GuardRun):
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual(len(states), self.reads("run view"))
                 self.assertEqual(1, len(self.dispatched()))
+
+    def limited(self, **more):
+        return self.run_helper("12", OID, GH_LIMIT_DIR=(self.dir / "limit").as_posix(), GH_LIMIT_SPREAD="0", **more)
+
+    def test_a_read_githubs_limit_refused_is_made_again_after_the_reset_and_is_no_miss(self) -> None:
+        result = self.limited(states=("limited",) * 6 + ("completed|success|u",))
+        self.assertEqual((0, 1), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertEqual(6, result.stderr.count("past the limit's reset, and goes on"))
+
+    def test_a_red_whose_reason_the_limit_hid_is_read_again_and_not_called_red(self) -> None:
+        result = self.limited(drops=("limited",), STUB_LAST=RED[0], STUB_LOG=ASKS)
+        self.assertEqual((5, 1), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertNotIn("so it stays red", result.stderr)
+
+    def test_a_reset_past_the_guards_own_limit_ends_with_the_limits_code(self) -> None:
+        result = self.limited(states=("limited",), MAIN_RED_GUARD_LIMIT="-1")
+        self.assertEqual(75, result.returncode, result.stderr)
+        self.assertRegex(result.stderr, "(?m)^limit until ")
 
     def test_a_run_no_read_answers_for_cannot_say(self) -> None:
         result = self.run_helper("12", OID, STUB_LAST="fail")
