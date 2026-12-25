@@ -118,7 +118,9 @@ mark { background: var(--hit); color: inherit; }
 #scene { position: relative; min-width: 0; overflow: hidden; }
 #space { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 #space:active { cursor: grabbing; } #space.turns, #space.turns:active { cursor: ew-resize; } #space:focus-visible { outline-offset: -2px; }
-#views { position: absolute; right: 8px; bottom: 8px; display: grid; gap: 4px; } #views button { width: 32px; height: 32px; padding: 0; font-size: 17px; line-height: 1; cursor: pointer; }
+/* In a low scene the buttons go on in a column beside, and what is between them is the scene's. */
+#views { position: absolute; right: 8px; top: 8px; bottom: 8px; display: grid; grid: repeat(auto-fit, 32px) / auto-flow 32px; place-content: end; gap: 4px; pointer-events: none; }
+#views button { pointer-events: auto; width: 32px; height: 32px; padding: 0; font-size: 17px; line-height: 1; cursor: pointer; }
 #how { position: absolute; right: 48px; bottom: 8px; width: min(420px, 100% - 56px); max-height: calc(100% - 16px); overflow: auto; padding: 8px 12px; background: var(--card);
   border: 1px solid var(--edge); border-radius: 6px; font-size: 12px; } #how p { margin: 0 0 6px; } #how ul { margin: 0; padding-left: 18px; }
 #hint { position: fixed; z-index: 3; pointer-events: none; max-width: min(320px, 100vw - 8px); padding: 4px 8px; background: var(--card); border: 1px solid var(--edge); border-radius: 6px; font-size: 12px; }
@@ -368,18 +370,21 @@ function chip([sign, cls, , name, means], count, loud = false) {
 // A tooltip the pointer and the keyboard alike bring out, which a `title` is not. An `icon` has no name but it.
 let hinted = null;
 const hush = () => { hinted = null; $("hint").hidden = true; };
+function attend() {
+  if (!hinted) return;
+  const box = $("hint"), at = hinted.getBoundingClientRect(), below = at.bottom + 4, room = below + box.offsetHeight <= innerHeight;
+  box.style.left = `${Math.max(4, Math.min(at.left, innerWidth - box.offsetWidth - 4))}px`; box.style.top = `${room ? below : Math.max(4, at.top - box.offsetHeight - 4)}px`;
+}
+addEventListener("scroll", attend, true); addEventListener("resize", attend);
 function hint(e, text, attribute = "aria-description") {
-  const say = () => {
-    const box = $("hint"), at = e.getBoundingClientRect(); hinted = e; box.textContent = text; box.hidden = false;
-    const below = at.bottom + 4, room = below + box.offsetHeight <= innerHeight;
-    box.style.left = `${Math.max(4, Math.min(at.left, innerWidth - box.offsetWidth - 4))}px`; box.style.top = `${room ? below : Math.max(4, at.top - box.offsetHeight - 4)}px`; };
+  const say = () => { hinted = e; $("hint").textContent = text; $("hint").hidden = false; attend(); };
   e.setAttribute(attribute, text); e.onpointerenter = e.onfocus = say; e.onpointerleave = e.onblur = hush;
   if (hinted === e) say();
   return e;
 }
 const icon = (id, sign, name) => { $(id).textContent = sign; hint($(id), name, "aria-label"); };
 
-// The four numbers of a run, a repository, an island and a closed run, in the order of what can be acted on: the sign, its
+// The four numbers of a run, a repository and a closed run, of which a far island has the first three, in the order of what can be acted on: the sign, its
 // colour, and the word after one and after any other number. A server started before the page was changed sends none, and a
 // list it could not read leaves out what it holds. Every place takes them from `summed`, the narrow ones without the words.
 const NUMBERS = { ready: TASKS.ready, running: TASKS.work,
@@ -1257,7 +1262,7 @@ function outline(points) {
 }
 
 // What stands over an island beside its name: [text, colour, whether a click on it lists Dependabot's pull requests]. Its
-// tasks are one number, and a number for each state where they are too far to be read.
+// tasks are one number, and where they are too far to be read they are those ready, in work, standing and tracked.
 const heading = (r, far) => [...r.error ? [[`✗ ${r.error}`, "bad"]] : !far ? [[`задач ${Object.values(r.counts).reduce((sum, n) => sum + n, 0)}`, "dim"]]
   : [...numbered(r.summary).filter(({ name }) => name !== "done").map(({ sign, n, cls }) => [`${sign} ${n}`, cls]),
     ...r.counts.tracking ? [[`${TASKS.tracking[0]} ${r.counts.tracking}`, TASKS.tracking[1]]] : []],
