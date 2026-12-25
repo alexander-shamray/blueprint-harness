@@ -1,12 +1,13 @@
 """A local page that follows /conduct and /dispatch runs by their logs.
 
 Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>], then open the address it prints.
-It only reads, bar what it keeps under artifacts/viewer/: runs, task lists, transcripts and, where asked, GitHub.
+It reads runs, task lists, transcripts and GitHub, and writes artifacts/viewer/ and the owner's answers, to a run's inbox.
 """
 
 import argparse
 import contextlib
 import functools
+import hmac
 import json
 import os
 import re
@@ -68,8 +69,22 @@ INDEX_EVERY, CALM_EVERY = 30, 60
 FINISHED = ("done", "verified")
 
 
+# The most bytes of an answer's request, whose text is bounded in characters by what `question answer` takes, and the most
+# of a longer one that is read off before it is refused, since a connection closed on unread bytes loses the refusal.
+SENT_LIMIT, DRAINED = 8 * 1024, 1024 * 1024
+ANSWER_LIMIT = conduct_board.issue_decisions.PART_LIMIT
+
+
 class NotFound(Exception):
     """What was asked for is not there, in words for the page."""
+
+
+class NotTaken(Exception):
+    """An answer the page sent is not taken: the status of the reply, and why, in words for the page."""
+
+    def __init__(self, status, why):
+        super().__init__(why)
+        self.status = status
 
 
 READ = {}
@@ -475,6 +490,7 @@ class Runs:
         self.filler = filler
         self.pulls, self.reruns = pulls or Pulls(), reruns or Pulls(rerun_end)
         self.nights, self.pooled, self.claims = {}, {}, {}
+        self.answering = threading.Lock()
 
     def repos(self):
         conduct = read_json(self.root / ".harness" / "conduct.json")
@@ -1072,8 +1088,107 @@ class Runs:
             found[qid] = {"kind": asked.get("kind"), "text": asked.get("prompt") or asked.get("text") or "",
                           "repo": stood[1] if stood else asked.get("repo"), "issue": asked.get("issue"),
                           "pr": int(stood[2]) if stood else asked.get("pr"), "since": asked.get("asked") or asked.get("added"),
-                          "command": owed, "steps": blocks[qid]}
+                          "command": owed, "steps": blocks[qid], "until": str(asked.get("until") or ""),
+                          "card": asked.get("card") if isinstance(asked.get("card"), dict) else {}}
         return found
+
+    def _opened(self):
+        """The directory of the open conductor run, or None."""
+        base = self.root / "artifacts" / "conduct"
+        run = read_text(base / "open").strip()
+        return base / run if RUN_NAME.fullmatch(run) and (base / run / "state.json").is_file() else None
+
+    @staticmethod
+    def _inbox(directory):
+        try:
+            return conduct_board.inbox(directory)
+        except (Refusal, OSError, LookupError, TypeError, AttributeError):
+            return {}
+
+    def _answerable(self, yours, questions):
+        """Give each item of what waits for the owner its `reply`, how the page is to take an answer to it, put an item
+        the owner put off among the days to come, and say of the run what the page needs for its cards."""
+        directory, today = self._opened(), date.today().isoformat()
+        inbox, scope = self._inbox(directory) if directory else {}, (self._scope() or ()) if directory else ()
+        for item in [*yours["now"], *yours["dated"]]:
+            asked = questions.get(item["question"], {})
+            if asked.get("until", "") > today:
+                item["day"] = asked["until"]
+            issue = conduct_board.ISSUE.fullmatch(item["id"])
+            closed = ("approve" if asked and asked["kind"] != "answer" or item["command"] else "run" if not directory else
+                      "" if asked else "hand" if item["by_hand"] else "" if issue and issue["repo"] in scope else "scope")
+            to = item["question"] or item["id"]
+            # An answer sent before the issue had its question is that question's.
+            about = f"{asked.get('repo')}#{asked.get('issue')}"
+            sent = next((inbox[key] for key in (to, about) if key in inbox and (key == to or inbox[key]["state"] in (
+                "sent", "refused"))), {})
+            item["reply"] = {"to": to, "issue": about if asked else to, "closed": closed, "card": asked.get("card") or {},
+                             **{name: sent.get(name) or "" for name in ("state", "text", "until", "refused")}}
+        put_off = [item for item in yours["now"] if item["day"]]
+        yours["now"] = [item for item in yours["now"] if not item["day"]]
+        yours["dated"] = sorted([*yours["dated"], *put_off], key=lambda each: (each["day"], -each["holds"], each["id"]))
+        yours["desk"] = directory and {"run": directory.name, "limit": ANSWER_LIMIT, "conductor": self._conducted(directory),
+                                       "given": self._given(directory, inbox)}
+
+    @staticmethod
+    def _conducted(directory):
+        """Whether the session that holds the run is alive, to take an answer."""
+        lock = read_json(directory / "lock.json")
+        return conduct_board.conduct_watch.alive(lock.get("pid"), lock.get("started"))
+
+    @staticmethod
+    def _given(directory, inbox):
+        """{what was asked, a question or its issue: `viewer` or `elsewhere`, by where its newest answer came from}."""
+        found, at = {}, {}
+        for qid, asked in read_json(directory / "questions.json").items():
+            if not isinstance(asked, dict) or not isinstance(asked.get("answered"), str):
+                continue
+            for key in (qid, f"{asked.get('repo')}#{asked.get('issue')}"):
+                if key not in at or launched_after(asked["answered"], at[key]):
+                    found[key], at[key] = "viewer" if asked.get("by") == "viewer" else "elsewhere", asked["answered"]
+        return found | {key: "viewer" for key, each in inbox.items() if each["state"] == "recorded"}
+
+    def answer(self, given):
+        """Put the owner's answer to one thing that waits for them into the run's inbox, where the conductor finds it, or
+        say why it is not taken. Nothing else of the run is written."""
+        if not isinstance(given, dict) or not all(isinstance(given.get(name), str) for name in ("run", "to", "text", "until")):
+            raise NotTaken(400, "ответ не той формы")
+        text = " ".join("".join(c if c.isprintable() else " " for c in given["text"]).split())
+        to, until = given["to"], given["until"]
+        if len(text) > ANSWER_LIMIT:
+            raise NotTaken(400, f"ответ длиннее {ANSWER_LIMIT} знаков")
+        if until:
+            try:
+                ahead = date.fromisoformat(until) > date.today() and date.fromisoformat(until).isoformat() == until
+            except ValueError:
+                ahead = False
+            if not ahead:
+                raise NotTaken(400, "отложить можно только до дня, который ещё не наступил")
+        if not text and not until:
+            raise NotTaken(400, "ответ пуст")
+        with self.answering:
+            directory = self._opened()
+            if directory is None or directory.name != given["run"]:
+                raise NotTaken(409, "этот запуск уже закрыт: обновите страницу")
+            asked = read_json(directory / "questions.json").get(to)
+            if isinstance(asked, dict) and asked.get("answered") is not None:
+                raise NotTaken(409, "на этот вопрос уже ответили")
+            yours = self.graph()["yours"]
+            item = next((each for each in (*yours["now"], *yours["dated"]) if each["reply"]["to"] == to), None)
+            if item is None:
+                raise NotTaken(409, "это больше не ждёт вашего ответа")
+            if item["reply"]["closed"]:
+                raise NotTaken(409, "одобрение даётся только в запросе Claude Code" if item["reply"]["closed"] == "approve"
+                               else "на это здесь не отвечают")
+            if item["reply"]["state"] == "sent":
+                raise NotTaken(409, "ответ на это уже отправлен и ждёт оркестратора")
+            place = directory / conduct_board.INBOX
+            try:
+                place.mkdir(exist_ok=True)
+                conduct_board.save(place, f"{to}.json", {"text": text, "until": until, "at": conduct_board.stamp()})
+            except (Refusal, OSError) as error:
+                raise NotTaken(500, f"ответ не записан: {error}") from None
+        return {"to": to, "state": "sent"}
 
     def _turned(self):
         """{repository: {issue: when it last became the owner's}} by the news of the open conductor run."""
@@ -1177,7 +1292,9 @@ class Runs:
                                          # The last reading may be of the day before.
                                          today if today and today["day"] == date.today().isoformat() else None,
                                          self._now(name, path), turned.get(name, {}), pulls.get("labels", {})))
-        graph, scope = task_graph.build(repos, date.today(), self._questions()), self._scope() or ()
+        asked = self._questions()
+        graph, scope = task_graph.build(repos, date.today(), asked), self._scope() or ()
+        self._answerable(graph["yours"], asked)
         for repo in graph["repos"]:
             repo.update(asked=read_at[repo["name"]], outside=repo["name"] not in scope)
         self._reran(graph, {repo.name: repo for repo in repos})
@@ -1338,6 +1455,9 @@ class Runs:
 
 def handler(runs, port):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    # Another site's page cannot read it. Any process of this user can, so it does not prove who sent an answer:
+    # docs/commands/conduct.md, *An answer from the run viewer*.
+    token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
         server_version, sys_version = "run-viewer", ""
@@ -1350,7 +1470,8 @@ def handler(runs, port):
             for name, value in (("Content-Type", f"{kind}; charset=utf-8"), ("Content-Length", str(len(body))),
                                 ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
                                 ("Referrer-Policy", "no-referrer"), ("Cross-Origin-Resource-Policy", "same-origin"),
-                                ("Content-Security-Policy", f"{policy}; frame-ancestors 'none'; base-uri 'none'")):
+                                ("Content-Security-Policy", f"{policy}; frame-ancestors 'none'; base-uri 'none'; "
+                                                            "form-action 'none'")):
                 self.send_header(name, value)
             self.end_headers()
             self.wfile.write(body)
@@ -1367,7 +1488,8 @@ def handler(runs, port):
             try:
                 if url.path == "/":
                     nonce = secrets.token_urlsafe(16)
-                    page = (HERE / "page.html").read_text(encoding="utf-8").replace("NONCE", nonce)
+                    page = (HERE / "page.html").read_text(encoding="utf-8").replace("NONCE", nonce).replace(
+                        "ANSWER-TOKEN", token)
                     return self._send(200, "text/html", page.encode(), f"default-src 'none'; connect-src 'self'; "
                                       f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'")
                 if url.path == "/api/runs":
@@ -1382,6 +1504,37 @@ def handler(runs, port):
             except NotFound as missing:
                 return self._json(404, {"error": str(missing)})
             except (BrokenPipeError, ConnectionError):
+                return None
+
+        def _sent(self):
+            """The JSON of a request that writes, held to be the page's own before any of it is read as an answer."""
+            length = self.headers.get("Content-Length") or ""
+            size = int(length) if re.fullmatch(r"[0-9]{1,12}", length, re.ASCII) else None
+            self.connection.settimeout(10)
+            body = self.rfile.read(min(size or 0, DRAINED))
+            host, given = self.headers.get("Host"), self.headers.get("X-Viewer-Token") or ""
+            if host not in hosts or self.headers.get("Origin") != f"http://{host}":
+                raise NotTaken(403, "чужой адрес")
+            if self.headers.get_content_type() != "application/json":
+                raise NotTaken(415, "ответ принимается только как JSON")
+            if not hmac.compare_digest(given.encode("utf-8", "replace"), token.encode()):
+                raise NotTaken(403, "страница открыта до перезапуска сервера: обновите её, текст сохранится")
+            if size is None or size > SENT_LIMIT:
+                raise NotTaken(413, "ответ слишком длинный")
+            try:
+                return json.loads(body)
+            except (ValueError, RecursionError):
+                raise NotTaken(400, "ответ не той формы") from None
+
+        def do_POST(self):
+            try:
+                value = self._sent()
+                if self.path != "/api/answer":
+                    return self._json(404, {"error": "нет такой страницы"})
+                return self._json(200, runs.answer(value))
+            except NotTaken as refused:
+                return self._json(refused.status, {"error": str(refused)})
+            except (BrokenPipeError, ConnectionError, TimeoutError):
                 return None
 
     return Handler

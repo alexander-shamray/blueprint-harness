@@ -94,7 +94,8 @@ a set of scripts, hooks, prompts and workflows that other repositories run.
   session is left ([`conduct.md`](commands/conduct.md), *Telegram*;
   [`conduct_watch.py`](../.claude/scripts/conduct_watch.py)).
 - **HTTP on the loopback address** for the run viewer, with a Content Security
-  Policy and a check of the host name asked for
+  Policy and a check of the host name asked for; its one write, the owner's
+  answer, also takes the page's own origin and a token
   ([`run_viewer.py`](../viewer/run_viewer.py)).
 
 ## Data and messaging
