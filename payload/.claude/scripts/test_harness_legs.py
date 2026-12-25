@@ -5,7 +5,6 @@ suites spell off this root rather than to a list written here; a Linux run never
 """
 
 import importlib.util
-import json
 import os
 import re
 import shutil
@@ -15,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from review_helpers import sign_nothing, GIT, temp_root
+from review_helpers import BASH, sign_nothing, GIT, temp_root
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent.parent
@@ -197,32 +196,45 @@ class PullRequestTests(ATarget):
 
 
 class AProvedLegTests(ATarget):
-    """A leg skips on `main`'s record of the same bytes, image and Python, and on nothing short of it."""
+    """A leg skips on `main`'s record of the same bytes, image and Python, and on nothing short of it. The steps that
+    read and keep the record are the sample's own, run as a target's workflow runs them."""
 
     LEG = "windows-latest-slice-1-of-3"
     IMAGE = {"ImageOS": "win25", "ImageVersion": "20261220.1.0"}
-    PUSH = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main", "GITHUB_SERVER_URL": "https://github.com",
-            "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
+    PUSH = {"GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
+    RUN = "https://github.com/o/r/actions/runs/7"
 
     def setUp(self) -> None:
         super().setUp()
-        self.proof = self.root / "temp" / "harness-proof" / "proof.json"
-        self.summary = self.root / "summary.md"
+        self.temp = Path(temp_root(self))
+        self.summary, self.output = self.temp / "summary.md", self.temp / "output"
+
+    def step(self, name: str, **env: str) -> int:
+        done = subprocess.run([BASH, "-e", "-c", _sample_script(name)], capture_output=True, check=False, env={
+            **os.environ, "RUNNER_TEMP": self.temp.as_posix(), "GITHUB_OUTPUT": self.output.as_posix(),
+            "GITHUB_STEP_SUMMARY": self.summary.as_posix(), **env})
+        return done.returncode
+
+    def record(self, key: str) -> None:
+        self.assertEqual(0, self.step("Record that main passed this leg", KEY=key, **self.PUSH))
+
+    def leg_tests(self, key: str, reached: str = "true", **env: str) -> bool:
+        """Whether the leg tests after the step that reads the record: every later step tests unless told `false`."""
+        self.output.unlink(missing_ok=True)
+        self.step("Skip a leg main has proved", KEY=key, REACHED=reached, **env)
+        return not self.output.exists() or self.output.read_text(encoding="utf-8") != "test=false\n"
 
     def key(self, leg: str = LEG, env: dict | None = None) -> str | None:
         return LEGS.target_key(leg, self.root, self.IMAGE if env is None else env)
 
-    def skips(self, key: str) -> bool:
-        return LEGS.skips_as_proved(key, self.proof, {"GITHUB_STEP_SUMMARY": str(self.summary)})
-
     def test_one_changed_byte_of_what_a_leg_reads_runs_that_leg(self) -> None:
         self.write(".claude/hooks/guard.py", "bytes\n")
         self.commit("proved")
-        self.assertTrue(LEGS.record(self.key(), self.proof, self.PUSH))
-        self.assertTrue(self.skips(self.key()))
+        self.record(self.key())
+        self.assertFalse(self.leg_tests(self.key()))
         self.write(".claude/hooks/guard.py", "bytez\n")
         self.commit("one byte")
-        self.assertFalse(self.skips(self.key()))
+        self.assertTrue(self.leg_tests(self.key()))
 
     def test_every_path_the_reach_names_moves_the_key_and_a_product_path_does_not(self) -> None:
         before = self.key()
@@ -263,62 +275,66 @@ class AProvedLegTests(ATarget):
         self.write(".harness/config.json", "not json")
         self.assertIsNone(self.key())
 
-    def test_a_record_missing_unreadable_or_of_another_key_tests(self) -> None:
+    def test_a_record_missing_or_holding_no_run_tests(self) -> None:
         key = self.key()
-        self.assertFalse(self.skips(key))
-        self.proof.parent.mkdir(parents=True)
-        run = "https://github.com/o/r/actions/runs/7"
-        for text in ("", "not json", "[]", "{}", json.dumps({"key": key}), json.dumps({"key": key, "run": "x"}),
-                     json.dumps({"key": key, "run": 7}), json.dumps({"key": key[:-1], "run": run})):
+        self.assertTrue(self.leg_tests(key))
+        self.record(key)
+        proof = self.temp / "harness-proof" / key
+        self.assertEqual(self.RUN + "\n", proof.read_text(encoding="utf-8"))
+        for text in ("", "\n", "x", "https://github.com/o/r/actions/runs/", self.RUN + " x", self.RUN + "\n" + self.RUN):
             with self.subTest(text=text):
-                self.proof.write_text(text, encoding="utf-8")
-                self.assertFalse(self.skips(key))
-        self.proof.write_bytes(b"\xff\xfe")
-        self.assertFalse(self.skips(key))
-        self.proof.write_text(json.dumps({"key": "", "run": run}), encoding="utf-8")
-        self.assertFalse(self.skips(""))
+                proof.write_text(text, encoding="utf-8", newline="\n")
+                self.assertTrue(self.leg_tests(key))
+        proof.write_text(self.RUN, encoding="utf-8")
+        self.assertTrue(self.leg_tests(""))
+        self.assertTrue(self.leg_tests(key[:-1]))
         self.assertFalse(self.summary.exists())
 
     def test_the_summary_names_the_run_and_a_leg_that_cannot_say_so_tests(self) -> None:
         key = self.key()
-        LEGS.record(key, self.proof, self.PUSH)
-        self.assertFalse(LEGS.skips_as_proved(key, self.proof, {}))
-        self.assertTrue(self.skips(key))
-        self.assertIn("https://github.com/o/r/actions/runs/7", self.summary.read_text(encoding="utf-8"))
+        self.record(key)
+        self.assertTrue(self.leg_tests(key, GITHUB_STEP_SUMMARY=(self.temp / "absent" / "summary.md").as_posix()))
+        self.assertFalse(self.leg_tests(key))
+        self.assertIn(self.RUN, self.summary.read_text(encoding="utf-8"))
 
-    def test_only_a_push_to_main_records(self) -> None:
-        for change in ({"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_EVENT_NAME": "workflow_dispatch"},
-                       {"GITHUB_REF": "refs/heads/work"}, {"GITHUB_REF": "refs/pull/7/merge"}, {"GITHUB_RUN_ID": ""}):
-            with self.subTest(change=change):
-                self.assertFalse(LEGS.record(self.key(), self.proof, {**self.PUSH, **change}))
-        self.assertFalse(LEGS.record("", self.proof, self.PUSH))
-        self.assertFalse(self.proof.exists())
+    def test_a_leg_the_pull_request_does_not_reach_still_skips_with_no_proof(self) -> None:
+        self.assertFalse(self.leg_tests("", reached="false"))
+        self.assertTrue(self.leg_tests("", reached=""))
 
-    def test_the_commands_run_as_the_workflow_runs_them(self) -> None:
+    def test_the_helper_prints_the_key_as_the_workflow_asks_for_it(self) -> None:
         for name in SHIPPED_WITH:
             self.write(f".claude/scripts/{name}", (SCRIPTS / name).read_text(encoding="utf-8"))
         self.commit("the helper")
         helper = str(self.root / ".claude" / "scripts" / "harness-legs.py")
-        env = {**os.environ, **self.IMAGE, **self.PUSH, "GITHUB_STEP_SUMMARY": str(self.summary)}
 
         def run(*args: str, **change: str) -> tuple[int, str]:
             done = subprocess.run([sys.executable, helper, *args], cwd=self.root, capture_output=True, text=True,
-                                  encoding="utf-8", env={**env, **change}, check=False)
+                                  encoding="utf-8", check=False,
+                                  env={**os.environ, **self.IMAGE, "GITHUB_EVENT_NAME": "push", **change})
             return done.returncode, done.stdout
 
-        code, out = run("key", self.LEG)
+        code, out = run(self.LEG)
         self.assertEqual(0, code)
-        self.assertRegex(out, rf"\Akey=harness-leg-{self.LEG}-[0-9a-f]{{64}}\n\Z")
-        key, proof = out.strip().removeprefix("key="), str(self.proof)
-        self.assertEqual((0, "test=true\n"), run("decide", key, proof))
-        self.assertEqual((1, ""), run("record", key, proof, GITHUB_EVENT_NAME="pull_request"))
-        self.assertEqual((0, ""), run("record", key, proof))
-        self.assertEqual((0, "test=false\n"), run("decide", key, proof))
-        self.assertEqual((0, "test=true\n"), run("decide", "", proof))
-        self.assertEqual((0, "key=\n"), run("key", self.LEG, ImageVersion=""))
-        for bad in (("key",), ("key", "a,b"), ("decide", key), ("record", key), ("other",)):
+        self.assertRegex(out, rf"\Atest=true\nkey=harness-leg-{self.LEG}-[0-9a-f]{{64}}\n\Z")
+        self.assertEqual((0, "test=true\n"), run())
+        self.assertEqual((0, "test=true\nkey=\n"), run(self.LEG, ImageVersion=""))
+        self.assertEqual((0, "test=true\nkey=\n"), run(self.LEG, GITHUB_EVENT_NAME="pull_request"))
+        for bad in (("a,b",), ("--leg",), ("",), (self.LEG, "x")):
             with self.subTest(bad=bad):
                 self.assertEqual((2, ""), run(*bad))
+
+
+def _samples() -> list[str]:
+    text = (ROOT / "docs" / "harness-boundaries.md").read_text(encoding="utf-8")
+    section = text.split("## The harness legs decision", 1)[1].split("\n## ", 1)[0]
+    return [step for sample in re.findall(r"```yaml\n(.*?)```", section, re.DOTALL)
+            for step in re.split(r"^- ", sample, flags=re.MULTILINE) if step.strip()]
+
+
+def _sample_script(name: str) -> str:
+    """The `run: |` block of the sample's step of that name, as the runner hands it to bash."""
+    step, = [step for step in _samples() if step.startswith(f"name: {name}\n")]
+    return "".join(line[4:] for line in step.split("  run: |\n", 1)[1].splitlines(True) if line.startswith("    "))
 
 
 def _spelt(text: str) -> list[str]:
@@ -344,10 +360,7 @@ class TheSampleStepRunsUnderBashTests(unittest.TestCase):
     pwsh, where the `"$GITHUB_OUTPUT"` redirect has an empty target and the step fails."""
 
     def test_every_step_writing_the_output_names_bash(self):
-        text = (ROOT / "docs" / "harness-boundaries.md").read_text(encoding="utf-8")
-        section = text.split("## The harness legs decision", 1)[1].split("\n## ", 1)[0]
-        samples = re.findall(r"```yaml\n(.*?)```", section, re.DOTALL)
-        steps = [step for sample in samples for step in re.split(r"^- ", sample, flags=re.MULTILINE) if step.strip()]
+        steps = _samples()
         writing = [step for step in steps if "GITHUB_OUTPUT" in step]
         self.assertTrue(writing, "the sample no longer writes the step output, so this case reads nothing")
         for step in writing:

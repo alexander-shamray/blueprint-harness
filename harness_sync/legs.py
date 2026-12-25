@@ -1,7 +1,7 @@
 """Whether a run of `payload-suites` tests on its windows and macos legs: prints `test=true` or `test=false`.
 
 They run the whole `.claude/scripts` suite, so what it reads reaches them. Only a pull request whose merge commit reads
-cleanly and reaches none of that skips, and a leg `main` has passed over the same bytes, by `harness-legs.py`'s proof.
+cleanly and reaches none of that skips, and a leg `main` has passed over the same bytes, by `harness-legs.py`'s key.
 """
 
 import importlib.util
@@ -63,10 +63,6 @@ def _payload_legs():
 def proof_key(leg: str, root: Path) -> str | None:
     """The key of what `leg` reads, by `REACH`, or None where it is not all known."""
     return _payload_legs().proof_key(leg, root, lambda path: reaches([path]), os.environ)
-
-
-def proved(key: str, proof: str) -> bool:
-    return bool(key) and _payload_legs().skips_as_proved(key, proof, os.environ)
 
 
 def should_test(event: str, root: Path) -> bool:
