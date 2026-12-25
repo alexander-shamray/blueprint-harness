@@ -1461,8 +1461,17 @@ row is therefore a spelling the deny list does not match.
 | Reword and force-push `main` through the reword helper, `main` checked out | `bash .claude/scripts/git-reword-pr.sh 7 0123abc artifacts/pr/message.txt` | `helper` | `test_git_reword_pr.py::test_main_is_refused_however_it_is_spelled` |
 | Delete local `main` through the drop helper | `bash .claude/scripts/git-branch-drop.sh main` | `helper` | `test_git_branch_drop.py::test_main_is_refused_however_it_is_spelled` |
 | Discard the working tree and index | `git reset --hard origin/main` | `rescue` | `test_destructive_classes.py` |
+| Discard what is staged | `git reset --merge` | `rescue` | `test_destructive_classes.py` |
 | Discard the changes to a path | `git checkout -- tracked.txt` | `rescue` | `test_destructive_classes.py` |
+| Discard the changes to a path, without `--` | `git checkout tracked.txt` | `rescue` | `test_destructive_classes.py` |
+| Discard the changes to a path, from a commit | `git checkout HEAD tracked.txt` | `rescue` | `test_destructive_classes.py` |
 | Discard every change under a directory | `git checkout .` | `rescue` | `test_destructive_classes.py` |
+| Discard every change to a tracked file | `git checkout -f` | `rescue` | `test_destructive_classes.py` |
+| Take our side of a conflict over a path | `git checkout --ours tracked.txt` | `rescue` | `test_destructive_classes.py` |
+| Take their side of a conflict over a path | `git checkout --theirs tracked.txt` | `rescue` | `test_destructive_classes.py` |
+| Switch branches, forced | `git switch -f feature` | `rescue` | `test_destructive_classes.py` |
+| Switch branches, discarding changes | `git switch --discard-changes feature` | `rescue` | `test_destructive_classes.py` |
+| Remove a modified file | `git rm -f tracked.txt` | `rescue` | `test_destructive_classes.py` |
 | Restore a path's working copy | `git restore tracked.txt` | `rescue` | `test_destructive_classes.py` |
 | Drop a stash entry | `git stash drop` | `rescue` | `test_destructive_classes.py` |
 | Clear the stash | `git stash clear` | `rescue` | `test_destructive_classes.py` |
@@ -1516,9 +1525,11 @@ not follow, so neither side could land first (#861). `render_settings` adds
 and never removes, but for this; the target drops the dead rows from its own
 config when it chooses, and `test_render.py` holds the list off the base.
 
-- **What it reads.** `git reset --hard`; `git clean` but a dry run;
-  `git checkout -- <path>` and `git checkout .`; `git restore` of the
-  working tree; `git stash drop` and `git stash clear`;
+- **What it reads.** `git reset --hard` and `--merge`; `git clean` but a dry
+  run; `git checkout` of a path, with `--` or without, and with `-f`,
+  `--force`, `--ours` or `--theirs`; `git switch` with `-f`, `--force` or
+  `--discard-changes`; `git restore` of the working tree; `git rm -f` but a
+  dry run or `--cached`; `git stash drop` and `git stash clear`;
   `git worktree remove`; `git branch` with `-d`, `-D`, `--delete`, `-m`,
   `-M`, `--move`, `-f` or `--force`, and a copy forced by `-C` or by
   `--copy` or `-c` beside `--force` or `-f`, which saves the target it
@@ -1526,7 +1537,11 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `--force-with-lease` or a `+` refspec, or deleting by `-d`, `--delete` or
   a `:branch` refspec. The argv is read by `git_argv_guard.py`'s own
   functions, so `-C`, `--git-dir`, `--work-tree`, `cd` chains, `env -C` and
-  a shell's `-c` script resolve as the guard resolves them.
+  a shell's `-c` script resolve as the guard resolves them. Without `--`, a
+  checkout's operand counts as a path when it exists where git would look for
+  it, when it holds a glob, braces or a leading `:`, or when the hook cannot
+  read it, as with a variable; so `git checkout "$branch"` may save a tree it
+  would not have lost, and `git checkout main` saves nothing.
 - **What it saves.** For a working tree, a commit of everything tracked and
   untracked but not ignored, built through a temporary index that starts as
   a copy of the real one (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`,
