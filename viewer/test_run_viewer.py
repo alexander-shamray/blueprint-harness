@@ -9,6 +9,7 @@ import threading
 import time
 import types
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -2355,10 +2356,23 @@ class LayoutTests(ScriptCase):
         self.assertEqual([[["b", "a"], 0], [["c", "b", "a"], 0]], shown)
 
 
+class SentTests(unittest.TestCase):
+    def test_threads_that_send_at_once_leave_the_graph_as_it_was(self):
+        own, waits = task_graph._nodes, {f"shop#{n}": [] for n in range(1, 5)}
+        self.addCleanup(setattr, task_graph, "_nodes", own)
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda _: sent(waits), range(400)))
+        self.assertIs(own, task_graph._nodes)
+
+
+# `sent` patches a function of the module, and two patches undone out of turn leave one of them in place for good.
+SENDING = threading.Lock()
+
+
 def sent(waits, names=("shop", "shed"), **more):
     """What the server sends for these tasks, {id: what it waits on}, with `more` fields by id."""
     repos = [rv.task_graph.Repo(name, f"own/{name}", None) for name in names]
-    with mock.patch.object(rv.task_graph, "_nodes", side_effect=lambda repo, *_: [
+    with SENDING, mock.patch.object(rv.task_graph, "_nodes", side_effect=lambda repo, *_: [
             {"id": key, "repo": repo.name, "number": int(key.split("#")[1]), "title": f"title {key}", "state": "ready",
              "part": None, "why": "", "reason": "", "new": False, "url": None, "log": None, "severity": None, "group": None,
              "waits": held, **more.get(key, {})} for key, held in waits.items() if key.split("#")[0] == repo.name]):
