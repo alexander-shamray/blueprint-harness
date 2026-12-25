@@ -190,6 +190,8 @@ class Need:
     # The dispatcher's words of a hand-back the conductor is to answer, and whether nothing says what is to be decided.
     back: str = ""
     unsaid: bool = False
+    # Whether it is work the owner does by hand, and no answer lets a night take it.
+    by_hand: bool = False
 
 
 @dataclass
@@ -548,14 +550,14 @@ def _said_need(repo, row_number, end, state, why, words, depends, today, group):
         return Need("dated", said, day=days[-1].isoformat())
     if said:
         return Need("owner", said, days[-1].isoformat() if days else repo.turned.get(row_number) or since,
-                    shared=(group, said) if group else None)
+                    shared=(group, said) if group else None, by_hand=label == OWNERS_LABEL)
     reason = (left.left or left.reason) if left else ""
     if reason and not CONDUCTORS.fullmatch(reason):
         how = "оставила её вам" if left.left else HANDED_AS.get(left.how, left.how)
         return Need("owner", f"Ночь {how}: {russian(reason, ENDS)}", since, pr=left.pr,
                     command=left.command, shared=None if left.left else left.group)
     if label:
-        return Need("owner", OWNERS_LABELS[label], repo.turned.get(row_number))
+        return Need("owner", OWNERS_LABELS[label], repo.turned.get(row_number), by_hand=label == OWNERS_LABEL)
     if NOT_OWNERS in (why, survey):
         return Need("owner", TAKE_IT, repo.turned.get(row_number))
     if reason:
@@ -855,7 +857,7 @@ def yours(repos, nodes, questions, now):
         return {"id": key, "title": node["title"] if node else "", "what": _question(asked) if asked else need.what,
                 "question": need.question, "since": asked.get("since") or need.since, "day": need.day,
                 "tasks": [{key: one[key] for key in ("id", "severity", "kind")} for one in about],
-                "holds": len(held), "steps": asked.get("steps", 0), "command": asked.get("command") or need.command,
+                "by_hand": need.by_hand, "holds": len(held), "held": sorted(held), "steps": asked.get("steps", 0), "command": asked.get("command") or need.command,
                 "url": node["url"] if node else slug and asked.get("issue") and f"https://github.com/{slug}/issues/{asked['issue']}",
                 "pr": {"number": pr, "url": f"https://github.com/{slug}/pull/{pr}"} if pr and slug else None}
     for node in nodes:
