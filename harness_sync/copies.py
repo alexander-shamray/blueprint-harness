@@ -157,6 +157,8 @@ def _update(harness: Path, base: str, wanted: dict[str, str], unread: set[str], 
     if holds:
         tip = _ensure_trailer(harness, BRANCH, number)
     elif ours:
+        # A target that did not answer keeps the copy the pull request already had of it.
+        wanted = wanted | {path: _git(harness, "show", f"{tip}:{path}") for path in copies & unread}
         lease, tip = tip, _commit(harness, wanted, ["--trailer", f"PR: #{number}"])
         _push(harness, BRANCH, lease)
     else:
