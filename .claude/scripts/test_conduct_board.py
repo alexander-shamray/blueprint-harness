@@ -3285,7 +3285,8 @@ class AnOlderRun(Workspace):
         self.issue(HARNESS, 5)
         self.assertEqual((3, OLD_RUN), self.main("start"))
         lines = self.main("status", "--run", OLD_RUN)[1].splitlines()
-        self.assertEqual(f"run {OLD_RUN}, mode economy, --lang ru, --sleep off, automerge off, autofile off, {BACKEND}, {FRONTEND}", lines[0])
+        self.assertEqual(f"run {OLD_RUN}, mode economy, --lang ru, --sleep off, automerge off, autofile off, "
+                         f"prompts today 0 (stood 0 min), {BACKEND}, {FRONTEND}", lines[0])
         self.assertFalse([line for line in lines if line.startswith("added")])
         self.assertIn("listening: no", lines)
         # It kept no news, and its survey is the read the first one is compared with.
