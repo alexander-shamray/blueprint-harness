@@ -74,7 +74,8 @@ with and why, each line with its owner.
   and Windows across three `--slice` legs; the gates run on
   Linux, and Windows adds the comment gate's suite for its fixture. A pull
   request that reaches nothing the windows and macos legs test skips their
-  test steps and still reports the check; `harness_sync/legs.py` owns what
+  test steps and still reports the check, and so does a push or a guard whose
+  leg `main` has passed over the same bytes; `harness_sync/legs.py` owns what
   reaches them. On a push to `main` whose first attempt does not pass,
   `.github/workflows/main-red-rerun.yml` reruns the failed jobs once and
   comments the failed jobs and steps on the open *Flaky tests tracker*; a run

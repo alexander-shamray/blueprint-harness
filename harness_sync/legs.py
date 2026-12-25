@@ -1,9 +1,11 @@
 """Whether a run of `payload-suites` tests on its windows and macos legs: prints `test=true` or `test=false`.
 
-They run the whole `.claude/scripts` suite, so what it reads reaches them, this root's own files included. Only a
-pull request whose merge commit reads cleanly and reaches none of that skips; a wrong skip loses a run.
+They run the whole `.claude/scripts` suite, so what it reads reaches them. Only a pull request whose merge commit reads
+cleanly and reaches none of that skips, and a leg `main` has passed over the same bytes, by `harness-legs.py`'s proof.
 """
 
+import importlib.util
+import os
 import subprocess
 from collections.abc import Iterable
 from pathlib import Path
@@ -48,6 +50,23 @@ def changed_paths(root: Path) -> list[str] | None:
 
 def reaches(paths: Iterable[str]) -> bool:
     return any(path.startswith(REACH) for path in paths)
+
+
+def _payload_legs():
+    path = Path(__file__).resolve().parent.parent / "payload/.claude/scripts/harness-legs.py"
+    spec = importlib.util.spec_from_file_location("payload_harness_legs", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def proof_key(leg: str, root: Path) -> str | None:
+    """The key of what `leg` reads, by `REACH`, or None where it is not all known."""
+    return _payload_legs().proof_key(leg, root, lambda path: reaches([path]), os.environ)
+
+
+def proved(key: str, proof: str) -> bool:
+    return bool(key) and _payload_legs().skips_as_proved(key, proof, os.environ)
 
 
 def should_test(event: str, root: Path) -> bool:

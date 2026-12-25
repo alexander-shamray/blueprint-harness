@@ -8,7 +8,7 @@ from pathlib import Path
 from harness_sync.apply import ApplyError, apply
 from harness_sync.config import ConfigError
 from harness_sync.guard import GuardError, decide, outputs
-from harness_sync.legs import should_test
+from harness_sync.legs import proof_key, proved, should_test
 from harness_sync.pr import GhCli, SyncError, open_sync_pr
 from harness_sync import action_pins, private, render
 from harness_sync.ruleset import (DATA_PATH, GhApi, RulesetError, load as load_rulesets, run_apply, run_check,
@@ -36,6 +36,10 @@ def _build_parser() -> argparse.ArgumentParser:
     opr.add_argument("--run-url", help="the workflow run that opens the pull request, linked from its body")
     leg = sub.add_parser("legs", help="print whether payload-suites tests on its windows and macos legs")
     leg.add_argument("--event", required=True, help="the workflow event name")
+    leg.add_argument("--key", default="", help="what `leg-key` printed for this leg; empty where nothing is proved")
+    leg.add_argument("--proof", default="", help="the record `main` kept under that key, where one was restored")
+    key = sub.add_parser("leg-key", help="print the key of what one windows or macos leg reads, empty where unknown")
+    key.add_argument("leg", help="the leg's name, its slice included")
     grd = sub.add_parser("guard", help="print the legs and recurring causes main-red-guard runs on this merge ref")
     grd.add_argument("--since", default="", help="the head the guard last passed on: run only what changed after it")
     grd.add_argument("--main", default="", help="main's own commit: refuse a merge ref built before it changed the rule")
@@ -95,7 +99,11 @@ def main(argv: list[str] | None = None) -> int:
         argv = ["--root", str(args.target)] + (["--payload", str(args.payload)] if args.payload else [])
         return _load_gate().main(argv, render_module=render)
     if args.command == "legs":
-        print(f"test={str(should_test(args.event, Path.cwd())).lower()}")
+        test = not proved(args.key, args.proof) and should_test(args.event, Path.cwd())
+        print(f"test={str(test).lower()}")
+        return 0
+    if args.command == "leg-key":
+        print(f"key={proof_key(args.leg, Path.cwd()) or ''}")
         return 0
     if args.command == "guard":
         try:

@@ -107,7 +107,8 @@ jobs:
           python -m harness_sync guard --since "$SINCE" --main "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
 
   # `main`'s own `ci.yml`, the run being dispatched there, so the guard runs what `main`'s push runs: called, it tests
-  # every leg, its event being this one's, and its `main-red` job, which files only on a push, is skipped.
+  # every leg but one `main` has proved over the same bytes, its event being this one's, and its `main-red` job, which
+  # files only on a push, is skipped.
   ci:
     needs: decide
     if: needs.decide.outputs.legs == 'true'
