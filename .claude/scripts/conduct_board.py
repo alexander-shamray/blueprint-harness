@@ -3341,7 +3341,10 @@ STANDS_FOR = {"tasks": "on tasks", "date": "on a date", "owner": "on the owner",
 
 def tasks_line(directory):
     """The run's tasks in the four numbers the run viewer leads with, from the viewer's own `Runs.totals`. It asks GitHub
-    nothing, so it knows neither an open sync's pull request a row waits on nor an approval that a label alone tells."""
+    nothing, so it knows neither an open sync's pull request a row waits on nor an approval that a label alone tells. A
+    closed run has no such numbers: they are counted by the lists as they are now."""
+    if opened() != directory.name:
+        return "tasks: not counted, the run is closed"
     try:
         # The viewer imports this module, so it is imported once that is whole.
         from viewer import run_viewer
