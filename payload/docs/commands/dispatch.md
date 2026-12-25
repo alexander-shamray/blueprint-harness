@@ -623,10 +623,11 @@ goes on where one of three holds:
 
 `wake` prints `red <g>: PR #<p> …` with which it was. The launcher's
 `(answered: …)` clause sends the session to step 6's rebase helper first, which
-takes `main` in, then to a review of what changed and on by `/ship`. It lifts no gate, so a path only the owner approves
-is no bar here as it is to a green one: the session reviews what it lands, as
-any launch does. A decision marked `(holds)`, a head that moved and a worktree
-that is not clean refuse it as they do a green one.
+takes `main` in, then to a review of what changed and on by `/ship`. It lifts no
+gate, so a path only the owner approves is no bar here as it is to a green one:
+the session reviews what it lands, as any launch does. A decision marked
+`(holds)`, a head that moved and a worktree that is not clean refuse it as they
+do a green one.
 
 **An answer that changes nothing is told as a loop, and nobody is asked
 again.** An answered group none of the three sends on is held as `not ready:
@@ -636,10 +637,10 @@ same with any group that comes back for the reason it came back for before,
 with an answer recorded between: the same words but for a commit, a run's
 number or a time, or a check's stop at the head it stopped at then. An answer
 newer than that return frees it, unless it is marked `(holds)`, and a return
-whose newest answer holds is marked for the owner. A hand-back with a script for the owner is
-marked as ever. `wake` keeps each in the state's `loops`, which the conductor's
-`wake` tells once (`/conduct`). A night with no conductor marks a return as
-ever, since nobody would hear of the loop.
+whose newest answer holds is marked for the owner. A hand-back with a script for
+the owner is marked as ever. `wake` keeps each in the state's `loops`, which the
+conductor's `wake` tells once (`/conduct`). A night with no conductor marks a
+return as ever, since nobody would hear of the loop.
 
 ## A stop for a check alone
 
@@ -683,10 +684,10 @@ head among them. The launcher refuses a task text that carries the clause. A
 merge with no round counts as reviewed only where GitHub shows that pull
 request merged at that head.
 
-**One such launch a stop.** A green group stopped again from it waits on the owner: a
-required check missing from the list, which `pr-checks.sh` cannot see, would
-otherwise launch a session at every wake. Nor does an approved launch leave a
-`checks_stop`, the owner's one yes being for that launch.
+**One such launch a stop.** A green group stopped again from it waits on the
+owner: a required check missing from the list, which `pr-checks.sh` cannot see,
+would otherwise launch a session at every wake. Nor does an approved launch
+leave a `checks_stop`, the owner's one yes being for that launch.
 
 ## A group merged in two pull requests
 

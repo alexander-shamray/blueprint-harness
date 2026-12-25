@@ -1378,7 +1378,8 @@ dispatched run whose leading tag holds that number and no other is that
 argument too: `/dispatch` launches a group on a red `main` only when the one
 open issue is all it holds, so its tag is the issue's own number given by the
 code that chose it, and no row beside it lands under the exemption
-(`docs/commands/dispatch.md`, *A red main*). Any other dispatched run hands back.
+(`docs/commands/dispatch.md`, *A red main*). Any other dispatched run hands
+back.
 
 **`MERGEABLE` is GitHub's answer about a merge commit, and the step below asks
 for a rebase**, which replays each commit and can conflict where merging the
