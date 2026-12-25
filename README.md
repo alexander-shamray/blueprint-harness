@@ -445,7 +445,10 @@ owner's status line writes the readings to the file that `usage_file` in
 session writes an old reading there again under the present time, and use only
 grows within a window, so the card goes by the lowest percent left seen of its
 window, not the last one written, and its age counts from when that percent was
-last seen. A window whose reset has passed since then is shown as having no
+last seen. A percent that rises by five points or more in one session is a limit
+reset early: the card goes by the new percent, takes a lower one only from a
+session whose own reading has changed since, and counts the pace from the
+reset, giving no forecast for the first hour. A window whose reset has passed since then is shown as having no
 data, as is a reading that is missing or damaged.
 
 *Проверки GitHub* is the longest wait for a private target's runner against the
@@ -598,8 +601,8 @@ pull requests, that label, the issues changed today and the usage reading, and
 writes under `artifacts/viewer/` alone: `usage-history.json` and `search.db`, the
 index of the search over every journal, below. The first keeps the week's
 reading at most once an hour, for two weeks, for the pace above, and beside
-those the newest reading of each window, the five hours' included, rewritten
-when it changes. `conduct_board.py status` prints the same limits and writes
+those the newest reading of each window, the five hours' included, with what
+each session wrote last, rewritten when it changes. `conduct_board.py status` prints the same limits and writes
 that newest reading too; the hourly ones are the viewer's alone. An answer goes
 through Telegram or the terminal, and so does a stop. A log can hold a secret a
 command printed, so the server listens on this machine alone, refuses a request
