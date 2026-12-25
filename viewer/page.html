@@ -468,8 +468,9 @@ function taskList(key, ids, about) {
   const draw = () => {
     const lone = present.find(name => unfolded.has(only(name))), some = lone ? all.filter(t => gradeOf(t) === lone) : all;
     const seen = unfolded.has(`${key}/more`) ? some : some.slice(0, FIRST), by = new Map();
-    for (const t of seen) { const cause = shared ? "" : why(t) || "причина не названа"; by.set(cause, [...by.get(cause) ?? [], t]); }
-    rows.replaceChildren(...[...by].flatMap(([cause, those]) => [...cause ? [el("li", "cause", cause)] : [], ...those.map(row)]));
+    for (const t of seen) { const cause = shared ? "" : why(t); by.set(cause, [...by.get(cause) ?? [], t]); }
+    // A row with no reason stands under nobody else's.
+    rows.replaceChildren(...[...by].sort(([a], [b]) => !!a - !!b).flatMap(([cause, those]) => [...cause ? [el("li", "cause", cause)] : [], ...those.map(row)]));
     for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.key === only(lone)));
     more.hidden = some.length <= FIRST; more.textContent = seen.length < some.length ? `ещё ${some.length - FIRST}` : `только первые ${FIRST}`; };
   const buttons = present.map(name => { const b = el("button", "plain", `${GRADES[name][name === "unread" || name === "none" ? 1 : 0]} ${all.filter(t => gradeOf(t) === name).length}`);
