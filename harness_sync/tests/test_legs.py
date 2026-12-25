@@ -322,22 +322,24 @@ def _legs() -> list[dict[str, str]]:
     return legs
 
 
-class TheWindowsSlicesTests(unittest.TestCase):
-    """Windows runs the suite in slices, and the slices are only the suite where they are each of one count, once."""
+class TheSlicesTests(unittest.TestCase):
+    """Windows and macOS run the suite in slices, which are only the suite where they are each of one count, once."""
 
-    def test_the_legs_are_the_three_hosts_and_windows_alone_is_sliced(self) -> None:
+    def test_the_legs_are_the_three_hosts_and_ubuntu_alone_is_whole(self) -> None:
         legs = _legs()
-        self.assertEqual(["macos-latest", "ubuntu-latest"], sorted(leg["os"] for leg in legs if "slice" not in leg))
-        self.assertEqual({"windows-latest"}, {leg["os"] for leg in legs if "slice" in leg})
+        self.assertEqual(["ubuntu-latest"], [leg["os"] for leg in legs if "slice" not in leg])
+        self.assertEqual({"macos-latest", "windows-latest"}, {leg["os"] for leg in legs if "slice" in leg})
 
-    def test_the_windows_slices_are_one_to_their_count_each_once(self) -> None:
+    def test_a_systems_slices_are_one_to_their_count_each_once(self) -> None:
         # A slice dropped from the list, or two counts in it, passes every leg over tests no leg ran.
-        sliced = [leg for leg in _legs() if leg["os"] == "windows-latest"]
-        counts = {leg.get("slices") for leg in sliced}
-        self.assertEqual(1, len(counts), counts)
-        count = int(counts.pop())
-        self.assertGreater(count, 1)
-        self.assertEqual(list(range(1, count + 1)), sorted(int(leg["slice"]) for leg in sliced))
+        for system in ("macos-latest", "windows-latest"):
+            with self.subTest(system=system):
+                sliced = [leg for leg in _legs() if leg["os"] == system]
+                counts = {leg.get("slices") for leg in sliced}
+                self.assertEqual(1, len(counts), counts)
+                count = int(counts.pop())
+                self.assertGreater(count, 1)
+                self.assertEqual(list(range(1, count + 1)), sorted(int(leg["slice"]) for leg in sliced))
 
     def test_a_leg_with_no_slice_reports_the_name_a_whole_leg_always_had(self) -> None:
         # The ruleset matches a check by its name, so a leg renamed by its matrix waits forever for the old one;
@@ -347,15 +349,17 @@ class TheWindowsSlicesTests(unittest.TestCase):
         self.assertEqual("payload-suites (${{ matrix.os }}${{ matrix.slice && format(', slice {0} of {1}', "
                          "matrix.slice, matrix.slices) || '' }})", name)
 
-    def test_the_windows_context_is_green_only_on_every_leg_green(self) -> None:
+    def test_a_sliced_systems_context_is_green_only_on_every_leg_green(self) -> None:
         code = "\n".join(_code_lines(CI))
-        job = code.split("\n  payload-windows:\n", 1)[1].split("\n  main-red:", 1)[0]
-        self.assertIn("    name: payload-suites (windows-latest)\n", job)
-        self.assertIn("    needs: payload-suites\n", job)
-        # Skipped by its condition, a job passes a required check, so it runs on a cancelled run too and reads it.
-        self.assertIn("    if: always()\n", job)
-        self.assertIn("RESULT: ${{ needs.payload-suites.result }}", job)
-        self.assertIn('[ "$RESULT" = success ]', job)
+        for system in sorted({leg["os"] for leg in _legs() if "slice" in leg}):
+            with self.subTest(system=system):
+                job = re.split(r"\n  (?=\S)", code.split(f"\n  payload-{system.split('-')[0]}:\n", 1)[1], maxsplit=1)[0]
+                self.assertIn(f"    name: payload-suites ({system})\n", job)
+                self.assertIn("    needs: payload-suites\n", job)
+                # Skipped by its condition, a job passes a required check, so it runs on a cancelled run and reads it.
+                self.assertIn("    if: always()\n", job)
+                self.assertIn("RESULT: ${{ needs.payload-suites.result }}", job)
+                self.assertIn('[ "$RESULT" = success ]', job)
 
     def test_the_comment_gate_fixture_runs_on_one_windows_slice(self) -> None:
         code = "\n".join(_code_lines(CI))

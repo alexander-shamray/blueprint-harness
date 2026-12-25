@@ -7,6 +7,7 @@
 import contextlib
 import getpass
 import importlib
+import json
 import os
 import shutil
 import stat
@@ -99,116 +100,35 @@ _TOGETHER = {
 # What the plan reads: the two tables above and the target's own, whose names `test_harness_shards.py` resolves.
 SERIAL, TOGETHER = pinned(_SERIAL, _TOGETHER, local_pins())
 
-# Seconds a class took in one queued run of the whole suite on one Windows host, timed whole beside seven workers; one
-# split since holds its cases' share. They only order the queue, longest first, and a class dealt late still runs.
-# Refresh the table whole from the class times every run prints, since one half old and half new orders worse than
-# either. That run listed a class at 5 s or at ten tests, and one added since costs `UNMEASURED` a test until the next
-# refresh; SERIAL classes are absent, since `plan()` sets them aside before it reads this.
-WEIGHT = {
-    "test_git_branch_drop.TheHelperKeepsWhatHasNotLanded": 637.6,
-    "test_git_argv_guard.TheGitArgvGuard": 517.0,
-    "test_sweep_slices.ASmallRepository": 412.4,
-    "test_sweep_slices.WhatASweepOfASmallRepositoryLists": 412.4,
-    "test_git_rebase_onto_main.AStoppedReplayGoesOnOnlyAsItStopped": 343.2,
-    "test_git_rebase_onto_main.ALegacyMergeForwardIsNotSilentlyDropped": 305.0,
-    "test_git_rebase_onto_main.AReplayWhosePushFailedIsPublishedLater": 300.8,
-    "test_git_rebase_onto_main.AConflictIsTheCaseRebaseIsHereFor": 266.9,
-    "test_sync_pr.RenderedSettingsTests": 260.2,
-    "test_git_rebase_onto_main.TheHelperPublishesWhatItRebased": 250.6,
-    "test_sync_pr.VerifyTests": 242.2,
-    "test_sync_pr.VerifyAgainstAMovedOrUnreadableSideTests": 242.2,
-    "test_git_worktree_remove.RemoveShape": 227.6,
-    "test_git_rebase_onto_main.ARecordOfAReplayIsReadOrGivenUp": 225.6,
-    "test_gh_issue_create.IssueHelperHasNoFreeParameter": 188.7,
-    "test_git_rebase_onto_main.TheHelperRefusesBeforeItRewrites": 185.4,
-    "test_sync_pr.ReviewDiffTests": 181.3,
-    "test_git_push_force.TheHelperRefusesBeforeItPushes": 178.9,
-    "test_pr_for_branch.OnlyThisCheckoutsPullRequestsSurvive": 168.8,
-    "test_git_rebase_onto_main.TheApplyBackendIsNeverTheOneThatRuns": 166.9,
-    "test_git_pr_trailer_helpers.TrailerHelper": 161.0,
-    "test_git_pr_trailer_helpers.TheTrailerHelpersRebase": 161.0,
-    "test_git_worktree_remove.ARefreshIsWaitedForBeforeTheRemoval": 155.8,
-    "test_git_worktree_fork.ForkShape": 150.3,
-    "test_gh_issue_harness.HarnessIssueHelperHasNoFreeParameter": 149.4,
-    "test_git_worktree_sync.SyncShape": 145.8,
-    "test_git_pr_trailer_helpers.TheTrailerHelperRefuses": 144.9,
-    "test_run_guard.TheLauncherProvesWhatItRemembers": 136.3,
-    "test_run_guard.ARememberedGuardAnswersAsAProbedOne": 134.8,
-    "test_git_pr_trailer_helpers.RevertHelper": 131.4,
-    "test_gh_pr_create.WhatTheCreateSendsAndWhoJudgesIt": 120.2,
-    "test_gh_label_ensure.LabelHelperBehaviour": 118.3,
-    "test_git_argv_guard.AWriteIntoWhatTheTargetDenies": 113.8,
-    "test_ship_landing_method.TheFinishedPredicateSurvivesTheLandingMethod": 108.8,
-    "test_sync_pr.PinnedHeadTests": 103.6,
-    "test_gh_pr_create.PrCreateHelper": 101.8,
-    "test_run_guard.TheHookWiringRunsOnMoreThanOneOperatingSystem": 98.5,
-    "test_cbx.CbxWrapper": 89.9,
-    "test_sweep_slices.TheCheckoutReadsEachFileOnce": 77.5,
-    "test_git_push_force.TheHelperPublishesTheBranchInHand": 73.5,
-    "test_index_search_hint.WhatCountsAsASearch": 72.7,
-    "test_sync_pr.ConfigGlobTests": 70.2,
-    "test_dispatch_sync.SyncLaunch": 64.1,
-    "test_sweep_slices.TheCheckout": 60.8,
-    "test_git_worktree_detach.StaleSweepWorktrees": 60.0,
-    "test_git_worktree_detach.ATrackedLinkIsRefusedBeforeAnythingIsMade": 58.0,
-    "test_ship_landing_method.TheMergeHelperRefusesWhatTheGrantAdmitted": 53.9,
-    "test_index_mcp_root.WhatItNames": 53.0,
-    "test_git_branch_drop.TheHelperDropsWhatLanded": 52.0,
-    "test_sync_pr.LocalSuitesTests": 48.3,
-    "test_sync_pr.LocalPathTests": 45.6,
-    "test_git_trailer_pr.TheHelperRefusesMain": 44.6,
-    "test_dispatch_sync.RunningASync": 44.0,
-    "test_git_worktree_detach.SweepWorktreeShape": 37.7,
-    "test_index_query_hint.TheHint": 37.5,
-    "test_issue_decisions.Cli": 28.7,
-    "test_index_search_hint.WhenItAsks": 27.5,
-    "test_sed_crlf_guard.ARewriteOfATrackedCrlfFileIsRefused": 23.8,
-    "test_index_gate.TheCliIsNotStartedOverAnIndexTheHookRefuses": 23.5,
-    "test_sync_pr.ListTests": 21.1,
-    "test_harness_shards.TheRunnerRefusesRatherThanReportingAPass": 15.4,
-    "test_refresh_index.IgnoredPaths": 15.3,
-    "test_gh_issue_suppresses.WhatSuppressesIsDecidedByCodeNow": 15.1,
-    "test_edit_target_guard.AWorktreeTheSessionHasNotEntered": 14.6,
-    "test_gh_issue_owned.OwnedIssues": 11.7,
-    "test_dispatch_run.MergeCheckTests": 11.0,
-    "test_edit_target_guard.TheHomeDirectoryKeepsWhatRunsAtLogin": 11.0,
-    "test_sync_pr.UnreadableConfigTests": 10.7,
-    "test_refresh_index.TheIndexIsCompactedAfterARefresh": 10.2,
-    "test_destructive_classes.DestructiveClasses": 9.7,
-    "test_index_query_hint.TheWiring": 9.7,
-    "test_edit_target_guard.TheOrdinaryWriteIsNotDisturbed": 8.1,
-    "test_index_search_hint.TheWiring": 8.1,
-    "test_sync_pr.HeadBlobsTests": 7.8,
-    "test_git_rebase_onto_main.TheArgumentGuardsEachHaveTheirOwnCase": 7.4,
-    "test_edit_target_guard.ALinkIsNotTheFileItIsSpelledAs": 7.1,
-    "test_sed_crlf_guard.WhatSedLeavesAloneIsAdmitted": 6.5,
-    "test_dispatch_board.BoardTests": 5.8,
-    "test_index_mcp_root.WhenItRefuses": 5.6,
-    "test_dispatch_run.WakeTests": 4.7,
-    "test_python_hygiene.PythonHygiene": 3.5,
-    "test_refresh_index.TheIndexerAKilledWorkerLeftBehind": 3.3,
-    "test_dispatch_run.LaunchTests": 3.0,
-    "test_refresh_index.OneRefreshAtATime": 2.2,
-    "test_dispatch_run.ResultCommandTests": 2.1,
-    "test_dispatch_run.BerserkTests": 1.3,
-    "test_dispatch_board.WriteTests": 1.2,
-    "test_dispatch_run.ReportTests": 0.9,
-    "test_refresh_index.OnlyAnIndexAtRest": 0.8,
-    "test_refresh_index.SeedingAWorktree": 0.6,
-    "test_dispatch_run.ClassifyTests": 0.4,
-    "test_refresh_index.ChoosingTheCheckout": 0.2,
-    "test_command_runbooks.EachSplitCommandHasBothHalves": 0.1,
-    "test_command_runbooks.ShipStopsAndContinuesWhereTheHelpersSay": 0.0,
-    "test_dispatch_board.BerserkTests": 0.0,
-    "test_dispatch_board.PathTests": 0.0,
-    "test_issue_decisions.Shapes": 0.0,
-    "test_ship_dispatched.TheDispatchedTokenChangesOnlyWhatTheSpecLists": 0.0,
-    "test_ship_sync.TheSyncRow": 0.0,
-}
+# The seconds each class took on each system in `blueprint-harness`'s last green run there, by `sys.platform`. Its own
+# `python -m harness_sync suite-seconds --write` renews the file whole, which is never edited by hand.
+SECONDS = HERE.with_name("suite-seconds.json")
+
+
+def recorded(system=sys.platform, path=SECONDS):
+    """Each class's recorded seconds on `system`; one the file does not name costs `UNMEASURED` a test, and still runs.
+
+    A file that cannot be read orders nothing and loses nothing: every class is then unmeasured, said.
+    """
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))["seconds"]
+        return {name: float(row[system]) for name, row in rows.items() if system in row}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"shard-harness-suite.py: {path.name} gives no times, so every class is dealt by its test count: "
+              f"{error!r}", file=sys.stderr)
+        return {}
+
+
+# They order the queue, longest first, and balance the slices; a class whose time is stale or absent still runs.
+WEIGHT = recorded()
+
+# How many queued seconds one second of a `SERIAL` class stands for in a slice: it runs with every other worker idle,
+# and a hosted Windows runner has four. A constant, since a count read off the host could cut two hosts differently.
+SERIAL_WORKERS = 4
 
 # What an unmeasured class is assumed to cost per test. Deliberately coarse:
-# the classes that decide the makespan are all in WEIGHT, and a wrong guess
-# here costs a later turn in the queue and nothing else.
+# a wrong guess costs a later turn in the queue, or a slice longer than its
+# share, until the file is next renewed, and nothing else.
 UNMEASURED = 1.0
 
 # How often the parent looks at the queue while its workers run, and how long it lets pass with no unit finished
@@ -267,14 +187,15 @@ def owner(test_id):
 def costed(found):
     """Each unit's ids and seconds, keyed by unit: one class, or every class one `TOGETHER` group names.
 
-    A `SERIAL` class is a unit of its own, which `plan()` sets aside before it calls this.
+    A `SERIAL` class is a unit of its own, which `plan()` sets aside before it calls this; `partition()` does not.
     """
     members, cost = {}, {}
     for name in dict.fromkeys(owner(test_id) for test_id in found):
         group = [test_id for test_id in found if owner(test_id) == name]
         unit = name if name in SERIAL else TOGETHER.get(name, name)
         members.setdefault(unit, []).extend(group)
-        cost[unit] = cost.get(unit, 0.0) + WEIGHT.get(name, UNMEASURED * len(group))
+        seconds = WEIGHT.get(name, UNMEASURED * len(group))
+        cost[unit] = cost.get(unit, 0.0) + seconds * (SERIAL_WORKERS if name in SERIAL else 1)
     return members, cost
 
 
@@ -294,7 +215,7 @@ def partition(found, count):
     """`found` cut into `count` slices of whole units, each slice's ids in discovery order.
 
     Longest first, each unit goes to the slice holding the fewest seconds so far, the lower number on a tie. It reads
-    only the set of ids, so every host handed one commit cuts it alike.
+    only the set of ids and this system's recorded seconds, so every host of one system handed one commit cuts it alike.
     """
     members, cost = costed(found)
     loads, chosen = [0.0] * count, [set() for _ in range(count)]
@@ -361,13 +282,28 @@ def loaded():
     return tests
 
 
-def run_listed(wanted):
-    """Run exactly these ids, alone, and refuse the run if discovery lost one.
+def run_classes(tests, ids, times):
+    """Run `ids` one class at a time, each its own suite, and write each class's seconds to `times`; whether all passed.
+    """
+    rows, passed = [], True
+    for cls in dict.fromkeys(owner(test_id) for test_id in ids):
+        began = time.monotonic()
+        result = unittest.TextTestRunner(verbosity=2).run(
+            unittest.TestSuite(tests[i] for i in ids if owner(i) == cls))
+        rows.append(f"{time.monotonic() - began:.1f}\t{cls}\n")
+        passed = passed and result.wasSuccessful()
+    times.write_text("".join(rows), encoding="utf-8")
+    return passed
+
+
+def run_listed(listing):
+    """Run exactly the ids `listing` holds, alone, and refuse the run if discovery lost one.
 
     A worker handed a name nothing discovers, or handed nothing, has been told to run what does not exist, and
     reporting that as a pass is the failure this file exists to avoid. The serial tail runs this way.
     """
     settle_streams()
+    wanted = listing.read_text(encoding="utf-8").split()
     if not wanted:
         print("shard-harness-suite.py: this worker was given no ids to run",
               file=sys.stderr)
@@ -379,10 +315,7 @@ def run_listed(wanted):
               f"{len(outstanding)} of the ids this worker was given: "
               f"{outstanding[:5]}", file=sys.stderr)
         return 2
-    wanted = set(wanted)
-    chosen = [test for test_id, test in tests.items() if test_id in wanted]
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(chosen))
-    return 0 if result.wasSuccessful() else 1
+    return 0 if run_classes(tests, wanted, listing.with_name(f"{listing.name}.times")) else 1
 
 
 def claims(work):
@@ -418,16 +351,8 @@ def run_queue(work):
                   file=sys.stderr)
             status = 2
             continue
-        times = []
-        for cls in dict.fromkeys(owner(test_id) for test_id in ids):
-            began = time.monotonic()
-            result = unittest.TextTestRunner(verbosity=2).run(
-                unittest.TestSuite(tests[i] for i in ids if owner(i) == cls))
-            times.append(f"{time.monotonic() - began:.1f}\t{cls}\n")
-            if not result.wasSuccessful():
-                status = max(status, 1)
-        (work / "done" / f"{name}.times").write_text("".join(times),
-                                                     encoding="utf-8")
+        if not run_classes(tests, ids, work / "done" / f"{name}.times"):
+            status = max(status, 1)
         # Exclusively, like the claim: a unit finished twice is a unit run
         # twice, and that fails this worker loudly rather than passing.
         os.close(os.open(work / "done" / name,
@@ -517,13 +442,12 @@ def report(logs):
 
 
 def slowest(work):
-    """Every class's time, longest first, from every queued unit that finished; `SERIAL` classes are not queued.
+    """Every class's time, longest first, from every queued unit that finished and from the serial tail.
 
-    Printed at the end of every run so `WEIGHT` can be refreshed whole from data
-    rather than from a profile somebody has to remember to take.
+    Printed at the end of every run, and recorded, which is what `suite-seconds.json` is renewed from.
     """
     rows = []
-    for path in (work / "done").glob("*.times"):
+    for path in [*(work / "done").glob("*.times"), *work.glob("*.times")]:
         for line in path.read_text(encoding="utf-8").splitlines():
             seconds, cls = line.split("\t")
             rows.append((float(seconds), cls))
@@ -641,7 +565,7 @@ def host_lock(path=None, poll=5.0, bound=LOCK_WAIT):
 
 def main(argv):
     if len(argv) == 3 and argv[1] == "--ids":
-        return run_listed(Path(argv[2]).read_text(encoding="utf-8").split())
+        return run_listed(Path(argv[2]))
     if len(argv) == 3 and argv[1] == "--queue":
         return run_queue(Path(argv[2]))
     part = slice_of(argv[2]) if len(argv) == 3 and argv[1] == "--slice" else None
@@ -809,7 +733,7 @@ def run_all(units, tail, count, facts=None):
         report(logs)
         shutil.rmtree(str(work), ignore_errors=True)
 
-    print("\nshard-harness-suite.py: every class the queue finished, slowest first, in seconds:")
+    print("\nshard-harness-suite.py: every class that finished, slowest first, in seconds:")
     for seconds, cls in times:
         print(f"  {seconds:7.1f}  {cls}")
     bad = [title for (title, _), code in zip(logs, codes) if code != 0]

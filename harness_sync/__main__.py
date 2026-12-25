@@ -10,7 +10,7 @@ from harness_sync.config import ConfigError
 from harness_sync.guard import GuardError, decide, outputs
 from harness_sync.legs import proof_key, should_test
 from harness_sync.pr import GhCli, SyncError, open_sync_pr
-from harness_sync import action_pins, private, render
+from harness_sync import action_pins, private, render, suite_seconds
 from harness_sync.ruleset import (DATA_PATH, GhApi, RulesetError, load as load_rulesets, run_apply, run_check,
                                   with_private)
 from harness_sync.render import RenderError
@@ -50,6 +50,11 @@ def _build_parser() -> argparse.ArgumentParser:
     pin = sub.add_parser("action-pins", help="list the action pins behind their newest release, reading each action's tags from GitHub",
                          epilog="exit 0: none behind, or the issue was filed; 1: some behind, or a call failed")
     pin.add_argument("--file", metavar="RUN_URL", help="file them as one issue, or rewrite the open one, naming this workflow run")
+    sec = sub.add_parser("suite-seconds", help="compare the harness suite's slices with an even cut of what main's last green runs took",
+                         epilog="exit 0: even, or the file was written or the issue filed; 1: lopsided or too long, or a call failed")
+    how = sec.add_mutually_exclusive_group()
+    how.add_argument("--file", metavar="RUN_URL", help="file it as one issue, or rewrite the open one, naming this workflow run")
+    how.add_argument("--write", action="store_true", help=f"renew {suite_seconds.SECONDS} from those runs instead")
     return parser
 
 
@@ -116,6 +121,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "action-pins":
         return action_pins.run(Path.cwd(), args.file)
+    if args.command == "suite-seconds":
+        return suite_seconds.run(Path.cwd(), args.file, args.write)
     if args.command in ("ruleset-check", "ruleset-apply"):
         return _rulesets(args)
     try:

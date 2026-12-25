@@ -1,0 +1,159 @@
+"""The recorded seconds the harness suite's slices are cut by: written from `main`'s last green runs, and the one issue
+filed when the cut has grown lopsided or too long. Committed, not read at run time: each slice cuts the suite on its
+own, so all must read the same seconds, and a leg's proof (`harness-legs.py`) has to move with them."""
+
+import importlib.util
+import json
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+from harness_sync.action_pins import PinError, file, run_gh
+
+SECONDS = "payload/.claude/scripts/suite-seconds.json"
+RUNNER = "payload/.claude/scripts/shard-harness-suite.py"
+SYSTEMS = ("darwin", "linux", "win32")
+ARTEFACT = "harness-timings-"
+CLASS = re.compile(r"\w+(?:\.\w+)+", re.ASCII)
+SLICE = re.compile(r"slice (\d+)/(\d+)")
+# A leg `main` had proved ran nothing and kept no time, so a system's last timed run may be several pushes back.
+RUNS = 40
+# What a renewal has to take off a system's longest slice to be worth a pull request and a sync to every target.
+GAIN = 1.15
+# The wall a slice's suite stays under, so its job, with the setup around it, leaves the guard inside six minutes.
+WALL = 240
+# `gh-issue-owned.sh` admits this title, so /dispatch may launch the issue: nothing but numbers, a system's name and a
+# commit goes in the body.
+TITLE = "The harness suite's slices are out of balance"
+
+
+class Timed:
+    """One system's whole suite as one run of `main` timed it: the slices' lines, in order, and the commit."""
+
+    def __init__(self, commit: str, lines: list[dict]):
+        self.commit, self.lines = commit, lines
+        self.classes = {name: seconds for line in lines for name, seconds in line["classes"].items()
+                        if CLASS.fullmatch(name)}
+
+
+def whole(lines: list[dict]) -> list[dict] | None:
+    """One system's lines in slice order when they are the whole suite once, each green; None for anything less."""
+    if len(lines) == 1 and lines[0]["mode"] == "whole":
+        return lines if lines[0]["exit"] == 0 else None
+    parts = {}
+    for line in lines:
+        part = SLICE.fullmatch(line["mode"])
+        if part is None or line["exit"] != 0:
+            return None
+        parts[int(part[1])] = (int(part[2]), line)
+    # `len(lines)` too: a slice timed twice in one run is two times for its classes, and neither is chosen here.
+    if not parts or {count for count, _ in parts.values()} != {len(lines)} or len(parts) != len(lines):
+        return None
+    ordered = [parts[index][1] for index in sorted(parts)]
+    return ordered if sum(line["tests"] for line in ordered) == ordered[0]["discovered"] else None
+
+
+def downloaded(run: int, gh=run_gh) -> list[dict]:
+    """Every timing line a run kept, [] where it kept none or GitHub has since dropped them."""
+    kept = json.loads(gh(["api", f"repos/{{owner}}/{{repo}}/actions/runs/{run}/artifacts?per_page=100"]))["artifacts"]
+    if not any(one["name"].startswith(ARTEFACT) and not one["expired"] for one in kept):
+        return []
+    with tempfile.TemporaryDirectory() as temp:
+        gh(["run", "download", str(run), "--pattern", f"{ARTEFACT}*", "--dir", temp])
+        return [json.loads(line) for path in sorted(Path(temp).rglob("*.jsonl"))
+                for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def newest(gh=run_gh, read=downloaded) -> dict[str, Timed]:
+    """Each system's last green push run to `main` that timed its whole suite."""
+    runs = json.loads(gh(["run", "list", "--workflow", "ci.yml", "--branch", "main", "--event", "push", "--status",
+                          "success", "--limit", str(RUNS), "--json", "databaseId,headSha"]))
+    timed = {}
+    for run in runs:
+        lines = read(run["databaseId"], gh)
+        for system in SYSTEMS:
+            ordered = whole([line for line in lines if line["os"] == system]) if system not in timed else None
+            if ordered:
+                timed[system] = Timed(run["headSha"], ordered)
+        if len(timed) == len(SYSTEMS):
+            return timed
+    missing = ", ".join(system for system in SYSTEMS if system not in timed)
+    raise PinError(f"none of main's last {len(runs)} green runs timed the whole suite on {missing}")
+
+
+def text(timed: dict[str, Timed]) -> str:
+    """The file: a class a line, so a renewal's diff reads as one."""
+    names = sorted({name for one in timed.values() for name in one.classes})
+    rows = ",\n".join(f"    {json.dumps(name)}: " + json.dumps(
+        {system: timed[system].classes[name] for system in sorted(timed) if name in timed[system].classes})
+        for name in names)
+    commits = json.dumps({system: timed[system].commit for system in sorted(timed)})
+    return f'{{\n  "commit": {commits},\n  "seconds": {{\n{rows}\n  }}\n}}\n'
+
+
+def loads(root: Path, seconds: dict[str, float], slices: list[list[str]]) -> tuple[list[float], list[float]]:
+    """What each of `slices` costs at `seconds`, and what each would were the runner to cut by them, by its own rule."""
+    spec = importlib.util.spec_from_file_location("shard_harness_suite_costs", root / RUNNER)
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    runner.WEIGHT = seconds
+    recut = runner.partition([f"{name}.x" for name in sorted(seconds)], len(slices))
+    ran = [[f"{name}.x" for name in names] for names in slices]
+    return tuple([sum(runner.costed(ids)[1].values()) for ids in cut] for cut in (ran, recut))
+
+
+def lopsided(root: Path, timed: dict[str, Timed]) -> list[str]:
+    """A line for each sliced system a renewal would speed up by `GAIN`, and one for each needing another slice."""
+    found = []
+    for system, one in sorted(timed.items()):
+        count = len(one.lines)
+        if count == 1:
+            continue
+        ran, recut = loads(root, one.classes, [[name for name in line["classes"] if name in one.classes]
+                                               for line in one.lines])
+        gain, wall = max(ran) / max(recut), max(line["wall"] for line in one.lines)
+        at = f"`{system}`, {count} slices at `{one.commit}`"
+        if gain >= GAIN:
+            found.append(f"{at}: the longest took {wall:.0f} s, and its classes cost {gain:.2f} times what an even "
+                         f"cut's longest would")
+        if wall / gain > WALL:
+            found.append(f"{at}: the longest would take {wall / gain:.0f} s evenly cut, over {WALL}, so "
+                         f"`.github/workflows/ci.yml` needs another slice")
+    return found
+
+
+def body(lines: list[str], run_url: str) -> str:
+    rows = "\n".join(f"- {line}" for line in lines)
+    return f"""The harness suite's slices no longer share it evenly, or no longer fit their bound:
+
+{rows}
+
+Severity: medium.
+
+Run `py -3.12 -m harness_sync suite-seconds --write` and commit `{SECONDS}` as it writes it. For a line that asks for \
+another slice, add it to the matrix in `.github/workflows/ci.yml` too (docs/harness-boundaries.md, *The suite's shard \
+runner*).
+
+Filed by `.github/workflows/suite-seconds.yml`, which rewrites this list each week while the issue is open: {run_url}
+"""
+
+
+def run(root: Path, run_url: str | None, write: bool = False) -> int:
+    """Print what is out of balance; with `write`, renew the file; with a run's URL, file it. 0 when nothing is, or
+    it was written or filed, 1 otherwise."""
+    try:
+        timed = newest()
+        if write:
+            (root / SECONDS).write_text(text(timed), encoding="utf-8", newline="\n")
+            print(f"{SECONDS}: " + ", ".join(f"{system} at {one.commit[:7]}" for system, one in sorted(timed.items())))
+            return 0
+        lines = lopsided(root, timed)
+        print("\n".join(lines) or "every system's slices share the suite evenly, inside their bound")
+        if lines and run_url:
+            print(file(lines, run_url, title=TITLE, wording=body))
+            return 0
+    except (PinError, subprocess.TimeoutExpired) as error:
+        print(f"::error::{error}")
+        return 1
+    return 1 if lines else 0

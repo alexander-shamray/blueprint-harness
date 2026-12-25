@@ -135,19 +135,20 @@ def run_gh(args: list[str], text: str | None = None) -> str:
     return done.stdout
 
 
-def file(lines: list[str], run_url: str, gh=run_gh) -> str:
-    """File the one issue, or rewrite the open one's list; what was done. Another author's issue silences nothing."""
+def file(lines: list[str], run_url: str, gh=run_gh, title: str = TITLE, wording=body) -> str:
+    """File the one issue of `title`, or rewrite the open one's list; what was done. Another author's issue silences
+    nothing."""
     listed = json.loads(gh(["issue", "list", "--state", "open", "--label", "harness", "--limit", str(LIMIT),
                             "--json", "number,title,author"]))
     if len(listed) >= LIMIT:
         raise PinError("the issue list reached its limit and may be cut")
     number = next((issue["number"] for issue in listed
-                   if issue["title"] == TITLE and issue["author"]["login"] == AUTHOR), None)
+                   if issue["title"] == title and issue["author"]["login"] == AUTHOR), None)
     if number:
-        gh(["issue", "edit", str(number), "--body-file", "-"], body(lines, run_url))
+        gh(["issue", "edit", str(number), "--body-file", "-"], wording(lines, run_url))
         return f"rewrote #{number}"
-    return "filed " + gh(["issue", "create", "--title", TITLE, "--label", "bug", "--label", "medium", "--label",
-                          "harness", "--body-file", "-"], body(lines, run_url)).strip()
+    return "filed " + gh(["issue", "create", "--title", title, "--label", "bug", "--label", "medium", "--label",
+                          "harness", "--body-file", "-"], wording(lines, run_url)).strip()
 
 
 def run(root: Path, run_url: str | None) -> int:

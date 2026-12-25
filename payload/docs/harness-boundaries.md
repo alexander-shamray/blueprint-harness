@@ -3913,7 +3913,10 @@ already open. Admitted on 2026-12-24 (#1354): blueprint-harness's
 `Action pins are behind their newest release`, which its `action-pins.yml`
 files with the paths, action names and tags its own workflows hold, a commit,
 a run link and a release tag of `v` and three numbers, the one text read from
-an action's repository. Held:
+an action's repository. Admitted on 2026-12-25 (#1453): blueprint-harness's
+`The harness suite's slices are out of balance`, which its `suite-seconds.yml`
+files with a system's name out of three, numbers, a commit of `main` and a run
+link. Held:
 the NuGet audit, whose body quotes advisory text; the ruleset read-back,
 answered by a ruleset; and the deployed object store and realm checks,
 answered by a deployment.
@@ -4042,9 +4045,11 @@ prompt opens the terminal or console instead, and is not covered.
 
 **Two of its three tables are not about speed.** `SERIAL` holds the classes
 whose subject is elapsed time, `TOGETHER` the ones sharing the `secsweep-*`
-namespace in the temp root and this checkout's own `.git`, and `WEIGHT` only
-orders the queue. A name in any of them that no longer resolves fails a test, so
-a renamed class loses its pinning loudly. A target's `local` test module is
+namespace in the temp root and this checkout's own `.git`, and `WEIGHT`, each
+class's recorded seconds, only orders the queue and balances the slices. A name
+in the first two that no longer resolves fails a test, so a renamed class loses
+its pinning loudly; one in the third is a class not timed yet, which costs a
+second a test and still runs. A target's `local` test module is
 placed on its test count and needs no entry, and a class only it has is pinned
 from its `local_commands.py`, whose `SERIAL_CLASSES` and `TOGETHER_CLASSES`
 the runner adds to these tables: a managed table cannot name it, since a name
@@ -4105,14 +4110,29 @@ hosts), is what pays it; a target whose CI runs less pays less. A selection
 still goes through the plan's check against what it kept, and a module that
 fails to import runs in every selection.
 
+**The seconds are measured, in `suite-seconds.json` beside the runner**: what
+each class took on Windows, macOS and Linux in the last green push run to
+`blueprint-harness`'s `main` that timed the whole suite there. It is committed
+rather than fetched when a run starts, since every slice cuts the suite on its
+own and all must read the same numbers, and since a leg's proof, below, has to
+move with them. `py -3.12 -m harness_sync suite-seconds --write` there renews
+it whole. Its `suite-seconds.yml` looks each week whether a renewal would make
+a system's longest slice at least 15 per cent cheaper, or an even cut would
+still leave a slice over four minutes, and then files one issue, which
+`/dispatch` lands: a pull request the workflow opened with its own token would
+start no required check. A file that cannot be read orders nothing, and says
+so; every class is then dealt by its count of tests.
+
 **`--slice i/N` runs one of N parts of the whole suite, for a CI leg split
 across N hosts.** Process spawn, not any algorithm, is what makes a Windows
 leg slow, and one host's cores cap what its workers can share, so the split is
 across machines. The parts are cut from whole units, a `TOGETHER` group
 included, longest first by `WEIGHT`, each to the part holding the fewest
-seconds so far; the cut reads only the set of discovered ids, so every host
-handed one commit cuts it alike, whatever order its file system lists the
-suites in. A `SERIAL` class still runs alone, after its part's queue. A slice
+seconds so far; the cut reads only the set of discovered ids and its system's
+column of the recorded seconds, so every host of one system handed one commit
+cuts it alike, whatever order its file system lists the suites in. A `SERIAL`
+class still runs alone, after its part's queue, and its seconds count four times
+in the cut, since the other workers idle through them. A slice
 sees only its own part run, so the claim that the parts are the suite is
 checked on every host before anything runs: each test in exactly one part,
 or the run refuses. A part left empty, with N above the suite's unit count,
