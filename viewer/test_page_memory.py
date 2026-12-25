@@ -48,7 +48,7 @@ def given():
     # The executors of the made-up run, with a move for the button that opens the day's.
     pool = {"working": 1, "limit": 2, "range": [1, 4], "free": 1, "kept": False, "mode": "speed", "moves": [
                 {"at": "2026-01-01T10:00:00+00:00", "from": 3, "to": 2, "by": "the run", "kind": "overload"}],
-            "idle": [], "machine": None, "day": [], "gap": 25, "at": "2026-01-01T12:00:00+00:00"}
+            "idle": [], "machine": None, "idled": None, "at": "2026-01-01T12:00:00+00:00"}
     counts = {"ready": 1, "running": 1, "standing": 2, "done": 1, "able": ["shed#1"], "parts": {"tasks": ["shop#2"], "paused": ["shop#3"]}}
     tasks = {"shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
     # What the search over every journal finds of the log above: a command and a line, by their numbers in it.
@@ -173,7 +173,9 @@ async function enter(path) { frame.src = path; await until(() => frame.contentWi
 async function reload() { const old = win.document; win.location.reload(); await until(() => frame.contentDocument !== old && frame.contentDocument.querySelector("#view"), "a reload");
   win = frame.contentWindow; doc = frame.contentDocument; await ready(); }
 const place = () => showing() ? "graph" : $("#lookup").hidden ? "log" : "search";
-const to = async page => { if (place() !== page) { $(page === "search" || page === "log" && !showing() ? "#seeker" : "#view").click(); await ready(); } };
+const slash = box => box.dispatchEvent(new win.KeyboardEvent("keydown", { key: "/", code: "Slash", bubbles: true, cancelable: true }));
+const to = async page => { if (place() !== page) { if (page === "search") slash(doc.body); else $(page === "log" ? "#tolog" : "#tograph").click(); await ready(); } };
+const pressed = () => $$("#view button").map(b => b.getAttribute("aria-pressed"));
 const toGraph = () => to("graph"), toLog = () => to("log"), toSearch = async () => { await to("search"); await until(() => $("#lookrun").options.length > 1, "the choices"); };
 const type = (box, text, name = "input") => { box.value = text; box.dispatchEvent(new win.Event(name, { bubbles: true })); };
 const wheel = (box, deltaY = -100) => box.dispatchEvent(new win.WheelEvent("wheel", { deltaY, clientX: 400, clientY: 300, bubbles: true, cancelable: true }));
@@ -195,12 +197,11 @@ CONTROLS = r"""
 const chooses = (box, value) => ({ set: async () => { await toSearch(); type($("#look"), "line"); type($(box), value, "change"); await until(() => $$("#hits .hit").length, "the hits"); },
   read: () => [$(box).value, $("#hits h2")?.textContent], late: () => $$("#hits .hit").length });
 const KEPT = {
-  "#seeker": { set: toSearch, read: () => [place(), $("#seeker").textContent, $("#view").textContent] },
   "#look": { set: async () => { await toSearch(); type($("#look"), "line 33"); }, read: () => [$("#look").value, $$("#hits mark").map(m => m.textContent)], late: () => $$("#hits mark").length },
   "#lookrepo": chooses("#lookrepo", "shed"), "#lookrun": chooses("#lookrun", `conduct/${RUN}`), "#lookkind": chooses("#lookkind", "error"), "#lookdays": chooses("#lookdays", "30"),
   "#hits .hit": { set: async () => { await toSearch(); type($("#look"), "line"); (await until(() => $$("#hits .hit")[1], "the hits")).click(); await until(() => $(".entry.at"), "the entry"); await pause(60); },
     read: () => [chosen(), part("run"), top("#log"), $("#follow").checked] },
-  "#view": { set: toGraph, read: () => [showing(), $("#view").textContent] },
+  "#view button": { set: toGraph, read: () => [showing(), pressed()] },
   "#runs .task, #past .task": { set: () => run("A2"), read: () => [chosen(), part("run")] },
   "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
   "#data": { set: () => $("#data").click(), read: () => [$("#data").getAttribute("aria-expanded"), $("#sources").offsetHeight > 0] },
@@ -210,8 +211,8 @@ const KEPT = {
   "#runs .chip": { set: () => { $$("#runs button.num")[1].click(); $("#runs .chip + .chip").click(); },
     read: () => [$$("#runs .chip").map(b => b.getAttribute("aria-expanded")), $$("#runs .parts").map(ul => ul.hidden ? "" : ul.textContent)] },
   "#resources > summary": { set: () => $("#resources > summary").click(), read: () => [$("#resources").open, $("#strip").offsetWidth > 0] },
-  "#resources .chip": { set: () => $("#resources .chip").click(),
-    read: () => [$("#resources .chip").getAttribute("aria-expanded"), $("#resources .parts").textContent] },
+  "#resources .cap button": { set: () => $("#resources .cap button").click(),
+    read: () => [$("#resources .cap button").getAttribute("aria-expanded"), $("#resources .rest-of").textContent] },
   "#archive > summary": { set: () => $("#archive > summary").click(), read: () => $("#archive").open },
   "#all": { set: () => $("#all").click(), read: () => [$("#all").checked, $$("#past .task").length], late: () => $$("#past .task").length === 2 },
   "#split": { set: () => key($("#split"), "ArrowRight"), read: () => $("#list").offsetWidth },
@@ -238,7 +239,7 @@ const KEPT = {
 };
 // Each chip of the filters is a control of its own.
 const FILTERS = "#states button, #islands button";
-const PASSED = { "a": "leads out of the page", "#mine": "leads to the journal, which is kept as #view's", "#yours": "takes the focus alone", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
+const PASSED = { "a": "leads out of the page", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
 const CONTROL = "button, input, select, textarea, summary, a, canvas, [tabindex], [contenteditable]";
 const unnamed = () => $$(CONTROL).filter(e => ![...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].some(names => e.matches(names)));
 """
@@ -268,7 +269,7 @@ for (let n = 0; n < 18; n++) cases[`kept: filter ${n}`] = () => keeps({ read: bo
 cases["kept: the scroll of the list"] = () => keeps({ set: () => scroll($("#list"), 300), read: () => top("#list") });
 
 cases["the header's button opens the list from the graph, and says how long it is"] = async () => {
-  await open(); await scroll($("#list"), 300); await toGraph(); same($("#mine").textContent, "Ждёт вас 1", "the number"); $("#mine").click(); await pause(60);
+  await open(); await scroll($("#list"), 300); await toGraph(); same($("#mine").textContent, "ждёт вас 1", "the number"); $("#mine").click(); await pause(60);
   same([showing(), top("#list"), doc.activeElement.id, $$("#yours > .ask").length], [false, 0, "yours", 1], "the list");
   const what = $("#yours .what"); same(what.offsetHeight < 30, true, "one line"); same($("#yours code").textContent, "! bash x.sh", "the command");
 };
@@ -453,6 +454,37 @@ cases["the filters' reset leaves the camera, and the camera's the filters"] = as
   await open(); await moved(); const { yaw, pitch } = win.snap(); $$(FILTERS)[13].click(); $("#reset").click(); await pause(60); same([win.snap().yaw, win.snap().pitch], [yaw, pitch], "the turn");
   $$(FILTERS)[4].click(); const was = boxes(); $("#home").click(); await pause(60); same([boxes(), win.snap()], [was, null], "the filters");
 };
+cases["the header's count of the agents opens the panel at their card"] = async () => {
+  await open(); await toGraph(); $("#resources > summary").click(); same([$("#pool").textContent, $("#resources").open], ["1 из 2 агентов", false], "folded");
+  $("#pool").click(); same([$("#resources").open, doc.activeElement.dataset.key, showing()], [true, "card/agents", true], "opened");
+};
+cases["the search opens from any page by its key and by the words typed, and a field keeps the sign"] = async () => {
+  await open(); same([place(), pressed()], ["log", ["true", "false"]], "the journal"); slash($("#search")); await pause(60); same(place(), "log", "in a field");
+  await toGraph(); same(pressed(), ["false", "true"], "the graph"); doc.body.dispatchEvent(new win.KeyboardEvent("keydown", { key: ".", code: "Slash", bubbles: true, cancelable: true })); await pause(60);
+  same([place(), doc.activeElement.id, pressed()], ["search", "look", ["false", "false"]], "in the other layout");
+  await toLog(); type($("#look"), "  "); same(place(), "log", "no words"); type($("#look"), "line"); same(place(), "search", "words"); await until(() => $$("#hits .hit").length, "the hits");
+  await toLog(); key($("#look"), "Enter"); same(place(), "search", "Enter");
+};
+cases["the cards hold all their parts, of one height and with their figures in line, at any width"] = async () => {
+  const { conducts: [run], ...runs } = given.runs, at = "2026-01-01T12:00:00+00:00", long = "a-repository-of-a-very-long-name-that-goes-on-and-on-and-on", now = new Date().toISOString();
+  const pool = { ...run.pool, idled: { minutes: 190, why: "overload" }, machine: { at, use: 99, queue: 120, start: 0.31, marks: { use: "wait", queue: "bad", start: "bad" },
+    room: { use: 60, queue: 20, start: 0.15 }, limits: { use: null, queue: 100, start: 0.3 } } };
+  const minutes = { at, left: 0, included: 3000, reserve: 200, bound: 10, ends: null, advice: "stop", runners: [{ name: long, running: 1, queued: 4, wait: 14, busy: 60 }, { name: "shed", why: `HTTP 403 ${"x".repeat(90)}` }] };
+  const limits = [{ level: "ok", left: 29.5, text: "", name: "неделя", detail: "хватит до 26.12 15:42 (по среднему за неделю), сброс 28.12 02:00", at: now }];
+  const cards = () => $$(".res"), each = part => cards().map(card => Math.round(box(card)[part]));
+  const outside = () => cards().flatMap(card => { const a = box(card); return [...card.querySelectorAll("*")].filter(e => { const b = box(e);
+    return b.width && (b.left < a.left - 1 || b.right > a.right + 1 || b.top < a.top - 1 || b.bottom > a.bottom + 1); }).map(e => e.outerHTML); });
+  for (const [width, across] of [[2570, 4], [1280, 4], [700, 2], [400, 1]]) {
+    frame.style.width = `${width}px`; await open("/", null, { runs: { ...runs, limits, conducts: [{ ...run, pool, minutes }] } });
+    same([cards().length, outside(), new Set(each("height")).size, new Set(each("top")).size], [4, [], 1, 4 / across], `closed at ${width}`);
+    same([new Set($$(".fig").map(e => Math.round(box(e).top))).size, $$(".fill").every(e => e.offsetHeight >= 6)], [4 / across, true], `the figures and the bars at ${width}`);
+    same([Math.max(...each("right")) <= Math.min(width, 1416), doc.documentElement.scrollWidth <= width], [true, true], `the page at ${width}`);
+    $$(".cap button").forEach(b => b.click()); same([outside(), $$(".rest-of li").length > 8], [[], true], `opened at ${width}`);
+    // The frame the focus draws is of the panel's name, and not of the page.
+    const summary = $("#resources > summary"); same(summary.offsetWidth < 200, true, "the panel's name"); summary.click(); same($("#strip").textContent.split(" · ").length, 4, "the four, folded");
+  }
+  frame.style.width = "";
+};
 cases["a record of another version, or none that reads, opens the page as new"] = async () => {
   await open(); await toGraph(); const fresh = [boxes(), $("#how").hidden, $("#flat").ariaLabel];
   for (const text of ["{", "null", "7", JSON.stringify({ v: 2, page: "graph", off: [], help: true, flat: true })]) {
@@ -579,8 +611,8 @@ RUNNER = r"""
 
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
-PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits|#seeker)/.test(name)', 30), "looks": ('name => /^kept: #(look|hits|seeker)/.test(name)', 7),
-         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search): /.test(name)', 27),
+PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30), "looks": ('name => /^kept: #(look|hits)/.test(name)', 6),
+         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search): /.test(name)', 30),
          "filters": ('name => /^kept: filter .$/.test(name)', 10), "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
 
 

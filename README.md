@@ -250,9 +250,11 @@ newest finished run's conductor, or that run's last task where it had none. A
 newer one takes its place, but not while the reader has scrolled down in it.
 
 **What waits for the owner is one list**, *Ждёт вас*, at the top of the journal.
-Its length stands in the header of both views as a button that opens it, and
-`conduct_board.py status` prints the same list on its `owner:` line. With
-nothing in it both say `От вас ничего не нужно`. An item is one thing to decide,
+Its length stands at the right of the header, over every view, as a link that
+opens it, and is not there with nothing in the list, which then says `От вас
+ничего не нужно`; `conduct_board.py status` prints the same list on its `owner:`
+line. Beside it the header says how many agents of the limit work, a link to
+their card. An item is one thing to decide,
 once, however many places know of it: an open question or approval of the open
 conductor run, an issue with the `question` or `agent-skip` label or not opened
 by the owner, a row marked `OWNER` that says what for, a red `main` that is green
@@ -370,43 +372,53 @@ line goes, and the tasks are free of it, once the issue is closed: the
 conductor's survey says when, and without one the task list, at the night's next
 reconcile.
 
-Between the header and either view stands one panel, *Ресурсы*, with a row for
-each resource: its sign and name, a bar, the number, and a line of detail.
-Folded, it is one strip of the same signs and numbers.
+Between the header and either view stands one panel, *Ресурсы*: a card for each
+resource, in the order of what limits the work, the agents, the laptop, the
+Claude week and the checks on GitHub. A card is its name, one figure in words, a
+bar and one line under it, and its name opens the rest. Every bar is how much of
+a limit is used up, so a fuller one is always nearer to it. Only what is wrong
+has a sign and a colour: amber past its bound, red over a limit. A reading over
+15 minutes old fades its figure and says its age beside the name. Folded, the
+panel is the same names and figures in one line.
 
-![The panel of a made-up run](docs/images/resources-light.png)
+![The header and the panel of a made-up run](docs/images/resources-light.png)
 
-The rows of the subscription's limits say how much is left, the week's
-and then the five hours': the percent with a bar, when the window resets and,
-for the week, whether what is left lasts until then or when it runs out, at the
-last day's pace, or at the week's mean where the readings of that day span less
-than six hours. The page asks no service for it: the owner's status line writes
-the readings to the file that `usage_file` in `.harness/conduct.json` names, by
-default `~/.claude/usage-latest.json`. An idle session writes an old reading
-there again under the present time, and use only grows within a window, so a row
-shows the lowest percent seen of its window, not the last one written. Its age
-counts from when that percent was last seen, and is said once it is over 15
-minutes. A window whose reset has passed since then is shown as having no data,
-as is a reading that is missing or damaged.
-
-The other rows are there while a conductor run is open. The executors' says how
-many work, the limit now, the range it moves in, where it is not fixed, and the
-mode. Under it stand the last move with its time and reason, a button that
-opens the day's moves and says how the owner changes the limit; a line for each
-reason a night holds idle executors, and one for those free in the pool, with
-what they wait for; and a chart of the last day,
-the limit as a line over those at work, broken where the conductor was down and
-nobody counted. The included Actions minutes say what is left and when the next
-ones come: minutes that are spent while the runners do the work are the plan,
-so they are never red. Each private target's runner has a row of its own, with
-the jobs it runs and those queued, the longest wait and how busy it was in the
-last hour. The machine's row gives the last reading: the processor's use, the
+*Агенты* says how many of the limit work and, where one stands idle, what it
+waits for: a line for each reason a night holds idle executors, and one for
+those free in the pool. Where the readings cover the last day, a line says for
+how long at least one stood idle in it and what that was for the longest. The
+name opens the range the limit moves in, the mode, the day's moves of the limit
+with their time and reason, and how the owner changes it. *Ноутбук* gives the
+last reading: how busy the processor is, whether there is room for one more
+executor and, opened, each value with its bounds: the processor's use, the
 threads waiting for it and the time a process takes to start, each amber where
-it leaves no room for one more executor and red over the limit past which the
-run lowers their number, which the processor's use alone has not. The executors
-and the machine are counted by the function `conduct_board.py status` prints
-from, asked again every 15 seconds; what it cannot count is said in that row
-alone. A minutes, runner or machine reading over 15 minutes old says its age.
+it leaves no such room and red over the limit past which the run lowers their
+number, which the processor's use alone has not.
+
+*Неделя Claude* says how much of the week's limit is used, whether what is left
+lasts until the window resets or when it runs out, at the last day's pace, or at
+the week's mean where the readings of that day span less than six hours, and
+when it resets. The five hours' window is under its name, and before the week's
+own line where it is the nearer to its end. The page asks no service for it: the
+owner's status line writes the readings to the file that `usage_file` in
+`.harness/conduct.json` names, by default `~/.claude/usage-latest.json`. An idle
+session writes an old reading there again under the present time, and use only
+grows within a window, so the card goes by the lowest percent left seen of its
+window, not the last one written, and its age counts from when that percent was
+last seen. A window whose reset has passed since then is shown as having no
+data, as is a reading that is missing or damaged.
+
+*Проверки GitHub* is the longest wait for a private target's runner against the
+bound past which it is long, amber with that runner's line once it is over. A
+line for each runner says how many jobs it runs, how many wait and for how long,
+its tooltip how busy it was in the last hour, and one line tells the included
+Actions minutes: how many are used and when the next ones come. Minutes that are
+spent while the runners do the work are the plan, so they are never marked. With
+no runner read, the bar is the minutes used.
+
+All but the week are there while a conductor run is open. The executors and the
+machine are counted by the function `conduct_board.py status` prints from, asked
+again every 15 seconds; what it cannot count is said in that card alone.
 
 Both views open as the reader left them, after a reload and after a switch
 between them: the filters, the searches, the chosen task and run, the camera,
@@ -421,7 +433,7 @@ then is let go of alone, and the header says so. A log that is followed opens at
 its newest entry, and so does one whose session has begun anew. What an entry of
 the log had unfolded is not kept.
 
-*Граф задач* in the header opens the second view: every open task of the same
+*Граф* in the header's switch opens the second view: every open task of the same
 repositories as a 3D graph, one island per repository, whose outline holds all
 its tasks. A task stands on a terrace under what its *Depends on* cell names,
 and one that waits on itself through others is marked as an error of the list.
@@ -584,8 +596,9 @@ over 5000 entries it answers within 100 ms.
 
 ### A search over every journal
 
-*Поиск* in the header opens the third view: one field over the journals of
-every task and run, with filters by repository, run, kind of entry and time,
+The field in the header, or its key `/`, opens the third view: a search over the
+journals of every task and run, with filters by repository, run, kind of entry
+and time,
 the last 7 days at first. It goes by the rules above, over the entries as they
 were written and not as Markdown shows them. What was found stands by its task,
 the newest first, five entries of one task and 200 in all at most, each with its

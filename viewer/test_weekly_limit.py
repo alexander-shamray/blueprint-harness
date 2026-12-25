@@ -70,7 +70,8 @@ class ReadingTests(LimitCase):
         self.reads()
         week = f"✓ неделя: осталось 40 %, сброс {clock(RESET)}, хватит до сброса"
         self.assertEqual([{"level": "ok", "left": 40, "text": week, "name": "неделя",
-                           "detail": f"сброс {clock(RESET)}, хватит до сброса"}], wl.limits(self.root, NOW))
+                           "detail": f"хватит до сброса, сброс {clock(RESET)}",
+                           "at": datetime.fromtimestamp(NOW).astimezone().isoformat()}], wl.limits(self.root, NOW))
         self.reads(five_hour=(62.5, NOW + HOUR))
         self.assertEqual(f"{week} · ✓ 5 часов: осталось 62,5 %, сброс {clock(NOW + HOUR)}", self.line())
         self.reads(left=None, five_hour=(62.5, NOW + HOUR))
@@ -81,6 +82,10 @@ class ReadingTests(LimitCase):
             with self.subTest(age=age):
                 self.reads(at=NOW - age)
                 self.assertEqual("" if said is None else f", замер {said} назад", self.line().partition(")")[2])
+                # The viewer's card says the age by itself, from the time alone.
+                [part] = wl.limits(self.root, NOW)
+                self.assertNotIn("замер", part["detail"])
+                self.assertEqual(NOW - age, datetime.fromisoformat(part["at"]).timestamp())
 
     def test_what_gives_no_reading_says_why_and_never_a_percent(self):
         week = {"percent_left": 40, "resets_at": RESET}
