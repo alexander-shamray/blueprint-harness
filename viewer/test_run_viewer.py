@@ -3253,6 +3253,11 @@ class LayoutTests(ScriptCase):
         self.assertRegex(cards["mine"], r"^mine с \d\d:\d\d$")
         self.assertRegex(cards["barn"], r"^barn s4 · с \d\d\.12, \d\d:\d\d$")
         self.assertRegex(shown["since"][2], r"^Ночь начата \d\d\.12\.2025, \d\d:\d\d$")
+        # One whose state does not say when it began has no time and no tooltip.
+        for started in ({"started": None}, {}):
+            night = {**self.night("shop", True), **started}
+            told = self.drive(ONCE_DRIVER, {"conducts": [{**self.conduct("x", True), **started}], "nights": [night]})
+            self.assertEqual((["shop "], [""]), (told["cards"], told["since"]))
         # Beside the cards no line tells of a running night, and nothing counts the conductor's plan.
         self.assertEqual([], [line for line in shown["lines"] if "ноч" in line])
         self.assertNotRegex(shown["open"], r"Шаги: |выполнено \d")
