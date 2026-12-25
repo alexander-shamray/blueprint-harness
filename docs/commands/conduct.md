@@ -1207,7 +1207,7 @@ and when it was sent. The questions, the plan and GitHub stay the conductor's to
 write. The listener looks into the inbox every five seconds of its waits and
 ends with `answer: <what>`, and `wake` and `status` print `answer <what>: …`
 until it is settled, so one sent while no session ran is found at the next
-start. `report` closes no run over one.
+start. `report` closes no run over one, but for a run the owner stopped.
 
 **The conductor settles it as it does a Telegram message**, in one of three ways:
 
