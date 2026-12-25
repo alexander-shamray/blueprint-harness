@@ -11,12 +11,11 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from review_helpers import BASH, GIT, SCRIPTS, code_lines, setUpModule, temp_root  # noqa: F401
+from review_helpers import BASH, GH_STUB, GIT, SCRIPTS, code_lines, setUpModule, temp_root  # noqa: F401
 from test_pr_checks import SHA, STUB, StubbedChecks, job, page, run
 
 OTHER = "d" * 40
-RERUNS = r"""#!/usr/bin/env bash
-n=$(cat "$STUB_DIR/reruns" 2> /dev/null || echo 0)
+RERUNS = GH_STUB + r"""n=$(cat "$STUB_DIR/reruns" 2> /dev/null || echo 0)
 case "$1 $2" in
   "api repos/"*"/attempts/"*) echo "$*" >> "$STUB_CALLS"; cat "$STUB_DIR/ATTEMPT.${2##*/}"; exit ;;
   "api repos/"*"/pulls/7/files"*) echo "$*" >> "$STUB_CALLS"; cat "$STUB_DIR/FILES"; exit ;;
@@ -45,7 +44,7 @@ case "$1 $2" in
   "pr view") case "$*" in *mergeable*) ;; *) if [ "$n" = 0 ] && [ -e "$STUB_DIR/moves" ]; then
     if [ -e "$STUB_DIR/asked" ]; then echo "$STUB_MOVED"; exit; fi; : > "$STUB_DIR/asked"; fi ;; esac ;;
 esac
-""" + STUB.split("\n", 1)[1]
+""" + STUB.removeprefix(GH_STUB)
 
 NAMED = ["Install the tools", "Run actions/checkout@*", "Post the verdict"]
 
