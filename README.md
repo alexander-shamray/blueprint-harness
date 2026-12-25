@@ -365,10 +365,22 @@ less, or where the list is too narrow for a row. A finished run has one line:
 how many issues it left standing, how many it finished, and how it ended, by
 the states of what it did not finish. What a conductor run left is what the
 survey it ended on calls open, and what a night left is what its `result.json`
-and its unmerged groups name. While the run is open its heading also says, at
-the right, how many issues of those repositories were opened and how many
-closed since the local midnight, once one of them has been read today, and its
-tooltip names those that have not.
+and its unmerged groups name.
+
+What was finished today stands beside what was finished: *553 выполнено,
+сегодня 42 (+8 сторонних)*. The first number of the day is the nights' own, and
+the one in brackets is of the issues closed on GitHub since the local midnight
+that those nights did not finish: closed by hand, as a duplicate or by another
+session. It is counted by the issues' own numbers and not as a difference of two
+totals, so a task finished today whose issue is open, or was closed on another
+day, changes nothing in it. With none the brackets are left out, and a mark
+stands there where a repository's issues have not been read today. While the
+run is open its heading also says, at the right, how many issues came,
+*сегодня заведено 83*, once one repository has been read today. An agent takes a
+whole group, so where the agents are not as many as the tasks in work both are
+told, *4 в работе · 3 агента*; one on a harness sync counts too. The tooltip of
+each number says what it counts, that of what is in work which groups hold
+several tasks, and those of the day's which repositories they lack.
 
 ![The journal of two made-up repositories](docs/images/journal-counts-light.png)
 
