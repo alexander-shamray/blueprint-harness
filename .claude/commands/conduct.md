@@ -102,11 +102,11 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
    question per message**. The owner may answer, *skip* it or say *stop*. On an
    answer, at once:
 
-   1. Write the question in English, one line, to `<dir>/ask.txt`, and in
-      `--lang`, as the run viewer shows it, to `<dir>/prompt.txt`, and run
-      `question add --from <dir>/ask.txt --prompt <dir>/prompt.txt --kind
-      answer --issue <repo>#<n>`, which prints `Q<k>`; name in `--blocks <ids>` the steps that must not
-      start without the answer.
+   1. Write the question, one line, in English to `<dir>/ask.txt` and in
+      `--lang` to `<dir>/prompt.txt`, and run `question add --from
+      <dir>/ask.txt --prompt <dir>/prompt.txt --kind answer --issue
+      <repo>#<n>`, which prints `Q<k>`; name in `--blocks <ids>` the steps that
+      must not start without the answer.
    2. Write the answer in English, one line, to `<dir>/answer.txt` and run
       `question answer Q<k> --from <dir>/answer.txt`, with `--unblock question`
       or `--unblock paused` to lift that label, `--close` if no work is
@@ -116,7 +116,7 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
       repository's next night for it.
 
    After *stop*, `question add` each issue still unasked: step 4 sends them to
-   Telegram. An answer can change the order, so rewrite the plan if it does.
+   Telegram. Rewrite the plan if an answer changes the order.
    (why: docs/commands/conduct.md, *Questions*)
 
 4. **Launch.** `wake` marks what it prints as started, so do every line:
@@ -138,9 +138,8 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
    | `loops <repo>#<n>: …` | Yours: read its checks, as step 5 says |
    | `approved <repo>#<n>: stands, <why>` | Where it waits only on other work, the night's own next step, GitHub or time: nothing. Else mend it or tell Telegram |
    | `ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` | Plan a night for them: `plan rewrite` with a `run` in `<repo>` ahead of `<step>`, its `trigger` the issue whose close freed them, named in their *Depends on*; then `wake` again, in place of a `none:`, `plan:` or `end` beside it. Where they need what the wait brings, nothing |
-   | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing |
-   | `unasked <repo>#<n>: <why>` | A hand-back over the runner, the network, a check or a sync, yours and not the owner's: look into it, mend or rerun what failed, as step 5 says, then `question add` it and `question answer` it yourself, saying what you did; ask the owner only what they alone can decide |
-   | `unsaid <repo>#<n>: …`, in `status` | Yours: `question add` what the owner is to decide, or, where that is nothing, `question add` and `question answer` it yourself, which frees the row |
+   | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing. With `: <why>` it is yours: mend it as step 5 says and answer it yourself |
+   | `unsaid <repo>#<n>: …` | `question add` what the owner is to decide; if nothing, answer it yourself |
    | `end` | Step 6 |
 
    Unless it printed `end`, and where `status` said `listening: no`, start one
@@ -214,10 +213,10 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
      <hand|request>`, `timeout` 600000. It files only while `status` says
      `autofile on`, up to 50 a day; where its refusal names `approve-issue`,
      that, with the same options, files the one at the owner's prompt. Tell
-     Telegram each `filed <repo>#<n> <url>` in one line. (why:
+     Telegram each `filed …` line. (why:
      docs/commands/conduct.md, *Filing an issue*)
    - **An approval** is asked once, by the prompt Claude Code puts before its
-     helper, and the prompt says what an Allow does:
+     helper:
 
      | What waits | The question | Its helper |
      |---|---|---|
@@ -228,30 +227,28 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
      A script of its own, and each text it publishes, is a file under `<dir>`
      or `artifacts/handoff/`; the script reads its texts from those files and
      writes `<script>.receipt` beside itself, in the shape
-     `docs/harness/working-rules.md` *Hand-back scripts* gives. It is
-     put to the owner this way, never as a line for the terminal first.
+     `docs/harness/working-rules.md` *Hand-back scripts* gives. Put it to the
+     owner this way, never first as a line for the terminal.
 
      With `automerge` on, a merge's `question add` answers it where the helper
      passes it: `Q<k> answered yes by automerge: …` asks nothing;
      `Q<k>, asked: …` goes to the owner. Ask a hand-back naming a reserved
      decision or an owner-only resource first as `--kind answer`.
 
-     Each takes `--prompt <dir>/prompt.txt` too: the question in `--lang`, one
-     line. Ask for no `yes` before it: call the
-     helper once `question add` has printed the id, as the turn's last call,
-     after every launch, since the session waits on the prompt. First send a
+     Each takes `--prompt` too. Ask for no `yes` before it: call the helper
+     once `question add` has printed the id, as the turn's last call, after
+     every launch. First send a
      script question's `script` and each of its `texts` through `reply`, in
      `files`, by absolute path, naming each repository in `public` as public:
-     a notice, not a question. Claude Code asks the owner in the terminal and
-     in Telegram; that prompt is theirs alone. An Allow is kept as the answer
+     a notice, not a question. The helper's prompt, in the terminal
+     and in Telegram, is theirs alone. An Allow is kept as the answer
      `yes`; after a Deny, `question answer Q<k>` with `no`. `applied` and
      `already applied` put a night's hand-back within a night's reach: plan a
      `run` whose `trigger` names `Q<k>`; for a script of this session's own,
-     read what it did, from its receipt. `approve-merge` plans its own. Tell
-     the owner of a refusal, the helper's or the prompt's, and never route
-     round it. A script the managed deny core would refuse, or `apply` says
-     `needs the terminal`, is not approved here: say "needs the terminal" with
-     the script's line, and once the owner has run it `apply Q<k>` reads its
+     read what it did, from its receipt. `approve-merge` plans its own. Tell the owner of any
+     refusal, and never route round it. A script the managed deny core would refuse, or `apply` says
+     `needs the terminal`, is not approved here: give the script's
+     line, and once the owner has run it `apply Q<k>` reads its
      receipt. Never run a script, label or merge by any other way. (why:
      docs/commands/conduct.md, *Approvals*)
    - **A Telegram message** is the owner speaking, as in the terminal. One that
