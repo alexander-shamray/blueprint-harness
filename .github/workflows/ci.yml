@@ -177,8 +177,8 @@ jobs:
           python-version: '3.12'
 
       # A leg `main` has passed over the same files, runner image and Python is not run again by a push or the guard
-      # (docs/harness-boundaries.md, *A leg already proved*). A step of the three that fails only leaves the leg to
-      # test, so none fails the job. A pull request's run asks for no proof, and records none.
+      # (docs/harness-boundaries.md, *A leg already proved*). This step or the look-up below failing only leaves
+      # the leg to test. A pull request's run asks for no proof, and records none.
       - name: Hash what this leg reads
         id: key
         if: matrix.os != 'ubuntu-latest' && github.event_name != 'pull_request'
