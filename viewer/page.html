@@ -30,6 +30,7 @@ body { margin: 0; height: 100vh; display: grid;
 header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px;
   border-bottom: 1px solid var(--line); background: var(--card); }
 #red { flex: 1 0 100%; color: var(--bad); font-weight: 600; overflow-wrap: anywhere; } #red a { color: inherit; }
+#sources { flex: 1 0 100%; max-height: 40vh; overflow: auto; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; }
 #runs { container-type: inline-size; } .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; }
 .figures { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 24px; } .num { color: var(--dim); font-size: 12px; }
@@ -52,7 +53,7 @@ button.num { padding: 0; border: 0; background: none; text-align: left; cursor: 
 .chip.own[aria-expanded="true"] { background: var(--own); border-color: var(--own); } .chip.bad[aria-expanded="true"] { background: var(--bad); border-color: var(--bad); }
 /* A repository is a card where there is no room for a row, and otherwise a row of the one grid whose columns all of them share. */
 .repo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.repo > * { grid-column: 1 / -1; min-width: 0; } .repo > .num { grid-column: auto; align-self: baseline; } .repo > h2 { margin: 0; } .fault { display: block; }
+.repo > * { grid-column: 1 / -1; min-width: 0; } .repo > .num { grid-column: auto; align-self: baseline; } .repo > h2 { margin: 0; }
 @media (min-width: 701px) { @container (min-width: 380px) {
   .repos { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, max-content); column-gap: 14px; }
   .repo { grid-column: 1 / -1; grid-template-columns: subgrid; } .repo > h2 { grid-column: 1; } .repo > .num { text-align: right; } .repo > .num :is(b, small) { display: block; } .repo > .num small::before { content: none; }
@@ -75,7 +76,9 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 .task, .hit { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 6px 10px; cursor: pointer; }
 .task[aria-current="true"] { background: var(--pick); border-color: var(--run); }
 .task:disabled { cursor: default; }
-.top { display: flex; gap: 8px; } .top b { flex: 1; overflow-wrap: anywhere; font-weight: 600; }
+.top { display: flex; gap: 8px; } .top b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+/* A long title is whole in its tooltip and in the open task. */
+.task:not([aria-current="true"]) .top b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .dim, small { color: var(--dim); font-size: 12px; } .last { display: block; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; }
 .run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
@@ -138,7 +141,7 @@ mark { background: var(--hit); color: inherit; }
 </head>
 <body>
 <header><div id="red" role="alert" hidden></div><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><button id="seeker" type="button">Поиск</button><button id="mine" type="button" hidden></button>
-  <span id="net" class="bad" role="status"></span><span id="lost" class="wait" role="status"></span></header>
+  <span role="status"><button id="data" type="button" aria-controls="sources" hidden></button></span><span id="lost" class="wait" role="status"></span><ul id="sources" aria-label="Откуда данные" hidden></ul></header>
 <details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"></div></details>
 <nav id="list" aria-label="Запуски и задачи">
   <section id="yours" tabindex="-1"></section>
@@ -157,7 +160,7 @@ mark { background: var(--hit); color: inherit; }
     <input id="search" type="search" placeholder="Поиск в журнале" aria-label="Поиск в журнале">
     <label><input type="checkbox" id="follow" checked> следить за новым</label><span id="count" class="dim"></span><small id="alike" role="status"></small>
   </div>
-  <div id="log" tabindex="0" aria-label="Журнал"><p class="dim">Выберите задачу слева.</p></div>
+  <div id="log" tabindex="0" aria-label="Журнал"><p class="dim">Запуски ещё читаются.</p></div>
 </main>
 <section id="lookup" aria-label="Поиск по всем журналам" hidden>
   <div id="where">
@@ -179,7 +182,6 @@ mark { background: var(--hit); color: inherit; }
     <button id="whole" type="button" hidden>Показать все задачи</button>
     <input id="find" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="finds" autocomplete="off" placeholder="Найти задачу: номер или слово" aria-label="Найти задачу">
     <div id="found" hidden><small id="foundsaid" role="status"></small><ul id="finds" role="listbox" aria-label="Найденные задачи"></ul></div>
-    <small id="told" role="status"></small>
   </div>
   <div id="scene"><canvas id="space" tabindex="0" aria-label="Граф задач: стрелки поворачивают или двигают, плюс и минус приближают, Esc снимает выбор"></canvas>
     <div id="tip" hidden></div><div id="how" hidden></div>
@@ -245,7 +247,7 @@ const FINISHED = ["done", "verified"];
 // another tab's does not move this one. Its fields here are what a page with no record opens with. A change of what one of
 // them means takes the next `v`, and a record of another is dropped.
 const NEW = { v: 1, page: "log", side: 0, resources: true, help: false, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
-  chain: "", task: "", bumped: "", find: "", cam: null, run: "", agent: "", session: "", read: null, kind: "", search: "",
+  chain: "", task: "", bumped: "", find: "", cam: null, run: "", stand: "", agent: "", session: "", read: null, kind: "", search: "",
   follow: true, all: false, archive: false, unfolded: [], list: 0, look: "", lookrepo: "", lookrun: "", lookkind: "", lookdays: "7" };
 const LOOKS = ["look", "lookrepo", "lookrun", "lookkind", "lookdays"];
 function recall() {
@@ -266,8 +268,10 @@ function write() {
   clearTimeout(saving); saving = 0;
   const now = { v: NEW.v, page: place(), side: mem.side, resources: $("resources").open, help: !$("how").hidden, flat: level, off: [...off], gone: [...gone],
     only, synced, chain: chain ?? "", task: picked ?? "", bumped: bumped ?? "", find: $("find").value, cam: snap(),
-    run: chosen?.key ?? "", agent: $("agent").value || "", session, read: readAt ?? spot(), kind: $("kind").value, search: $("search").value,
-    follow: $("follow").checked, all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-50), list: listAt ?? $("list").scrollTop,
+    run: chosen?.key ?? "", stand: chosen ? "" : standing?.key ?? mem.stand, kind: $("kind").value, search: $("search").value,
+    // Until a journal is open, what was kept of one is still to be used.
+    ...reading() ? { agent: $("agent").value || "", session, read: readAt ?? spot(), follow: $("follow").checked } : { agent: mem.agent, session: mem.session, read: mem.read, follow: mem.follow },
+    all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-50), list: listAt ?? $("list").scrollTop,
     ...Object.fromEntries(LOOKS.map(name => [name, $(name).value || mem[name]])) };
   try { localStorage.setItem("viewer", JSON.stringify(now)); for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
 }
@@ -296,6 +300,10 @@ const losses = {};
 const lose = (what, text = "") => { losses[what] = text; $("lost").textContent = Object.values(losses).filter(Boolean).join(" · "); };
 
 const unfolded = new Set(mem.unfolded);
+// The journal on the right is the chosen one's, and with nothing chosen the one that is `standing` in: `standby` says which,
+// by the newest answer about the runs, once `drift` answers in a row have named another.
+let standing = null, latest = null, drift = 0;
+const reading = () => chosen ?? standing;
 let met = 0, listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "", missed = 0;
 // Where the list and the log are to stand once they are there and shown; whether the whole log has come; the kept agent
 // the server has not yet answered for; and whether the run is to be found in the list, and older runs were asked for to.
@@ -312,7 +320,8 @@ function task(key, query, parts, hasLog) {
   const b = el("button", "task");
   b.dataset.key = key; b.disabled = !hasLog; b.setAttribute("aria-current", String(chosen?.key === key));
   const top = el("span", "top");
-  top.append(el("span", parts.cls, parts.icon), el("b", "", parts.title), el("span", "dim", parts.time));
+  const name = el("b", "", parts.title); name.title = parts.title;
+  top.append(el("span", parts.cls, parts.icon), name, el("span", "dim", parts.time));
   if (parts.quiet) top.append(parts.quiet);
   b.append(top, el("span", "dim", parts.info));
   if (parts.last) b.append(el("span", "dim last", parts.last));
@@ -333,13 +342,10 @@ function groupTask(n, g) {
     quiet: quiet(g.activity) }, g.log);
 }
 
-// What is finished, under one line with its number. The list is drawn again and again, so what was opened is kept by key.
-function folded(key, rows) {
+// Rows under one line, what is finished under its number. The list is drawn again and again, so what was opened is kept by key.
+function folded(key, rows, name = `Готово: ${rows.length}`) {
   if (!rows.length) return [];
-  // A failed step folded here is not one of the done, so it is counted apart.
-  const failed = rows.filter(r => r.className === "bad").length;
-  const fold = el("details");
-  const head = el("summary", "dim", `Готово: ${rows.length - failed}${failed ? ` · не вышло: ${failed}` : ""}`);
+  const fold = el("details"), head = el("summary", "dim", name);
   head.dataset.key = key; fold.open = unfolded.has(key);
   fold.ontoggle = () => { unfolded[fold.open ? "add" : "delete"](key); };
   fold.append(head, ...rows);
@@ -425,8 +431,15 @@ function summary(counts, key, about = {}) {
     const cell = figure(one, "button"), box = el(one.name === "ready" ? "ul" : "div", one.name === "ready" ? "dim parts" : "reasons");
     opens(cell, `sum/${key}/${one.name}`, box, fill); boxes.push(box); return cell; });
   const aside = Object.entries(ASIDE).filter(([name]) => counts[name]).map(([name, word]) => `${word} ${counts[name]}`).join(" · ");
-  const faults = [counts.unread && `✗ список задач не читается: ${counts.unread.join(", ")}`, counts.blind && `${UNREAD}: ${counts.blind.join(", ")}`];
-  return { cells, rest: [...boxes, ...aside ? [el("small", "aside", aside)] : [], ...faults.filter(Boolean).map(text => el("small", "bad fault", text))] };
+  return { cells, rest: [...boxes, ...aside ? [el("small", "aside", aside)] : []] };
+}
+// Beside a heading whose numbers lack a source, a mark: the sign in the header says what is wrong with it.
+function lacking(counts) {
+  const lacks = [counts?.unread && `списка задач: ${counts.unread.join(", ")}`, counts?.blind && `pull request'ов: ${counts.blind.join(", ")}`].filter(Boolean);
+  if (!lacks.length) return [];
+  const mark = el("span", "wait lack", " ⚠"); mark.title = `Числа без ${lacks.join("; без ")}`;
+  mark.setAttribute("role", "img"); mark.setAttribute("aria-label", mark.title);
+  return [mark];
 }
 // What stands, as a bar of its shares and a chip for each part, which opens the list of its tasks under all the chips. A part
 // this page does not know yet is told by its name, or the sum would not hold.
@@ -497,6 +510,7 @@ function conductPart(c, about, back = []) {
   const box = el("section", "total"), head = el("div", "head"), h = el("h2", "", "Общий запуск ");
   const rest = c.steps.filter(s => !FINISHED.includes(s.status) && !s.superseded);
   h.append(el("small", "", c.open ? `${day(c.started)} · открыт` : ending(c.started, c.counts, rest.map(s => state(s.status)[2]), "все шаги сделаны")));
+  if (c.open) h.append(...lacking(c.counts));
   head.append(h); box.append(head);
   if (c.open && c.counts) {
     if (c.counts.today) head.append(todayLine(c.counts.today));
@@ -508,26 +522,47 @@ function conductPart(c, about, back = []) {
     quiet: quiet(c.activity, false) }, c.log));
   const late = c.open ? back.filter(b => b.late) : [];
   if (late.length) box.append(el("p", "bad", `⚠ Оркестратор долго не отвечает: ${late.map(b => `${b.repo}#${b.number} (${b.minutes} мин)`).join(", ")}`));
-  if (c.open) {
-    const steps = (...names) => c.steps.filter(s => names.includes(s.status)).length;
-    const running = kind => c.steps.filter(s => s.status === "running" && s.kind === kind).length, asked = running("ask");
-    box.append(el("p", "dim", [`Шаги: выполнено ${steps(...FINISHED)}`, `идут ночи ${running("run")}`, `ожидания ${running("wait")}`,
-      ...asked ? [`вопросы ${asked}`] : [], `осталось ${steps("pending")}`].join(" · ")));
-  }
-  // A failed night or wait a later night has made good waits on nobody, and keeps its own mark where it is folded.
-  const finished = c.open ? c.steps.filter(s => FINISHED.includes(s.status) || s.superseded) : [];
-  const lines = c.steps.filter(s => !finished.includes(s)).map(stepLine), order = ["run", "bad", "wait", "dim"];
-  if (c.open) lines.sort((a, b) => order.indexOf(a.className) - order.indexOf(b.className));
-  box.append(...lines, ...folded(`finished/conduct/${c.run}`, finished.map(stepLine)));
+  // The conductor's own plan, last what is over: a failed night or wait a later night has made good is, under its own mark.
+  const order = ["run", "bad", "wait", "dim"], over = s => FINISHED.includes(s.status) || s.superseded;
+  const lines = c.steps.map(s => [over(s) ? order.length : order.indexOf(stepLine(s).className), stepLine(s)]);
+  if (c.open) lines.sort(([a], [b]) => a - b);
+  box.append(...folded(`steps/${c.run}`, lines.map(([, line]) => line), "Шаги запуска"));
   return box;
 }
+// A night is told once, by its repository's card. `ran` is whether the night is the one this step launched, or went on with.
+const nightly = s => s.kind === "run" && s.status === "running";
+const ran = (s, n) => s.repo === n.repo && (s.night ? s.night === n.run : !s.launched || !n.started || new Date(n.started) >= new Date(s.launched));
+const begun = (step, at) => [step?.id, at && `с ${day(at)}`].filter(Boolean).join(" · ");
+// The card of a night that is launched and has not written its first word.
+function startingPart(s) {
+  const box = el("section", "repo"), h = el("h2", "", `${s.repo} `);
+  h.append(el("small", "", begun(s, s.launched))); box.append(h, el("p", "dim", "ночь начинается, задач ещё нет"));
+  return box;
+}
+// What has not begun, under the cards: the nights in the queue, the waits for a date and the other waits, a line each, with
+// what each is held by in its tooltip.
+function queueLines({ steps, questions }) {
+  const asked = questions.filter(q => q.answer == null).map(q => q.id), waits = s => WAITS[s.cond?.type]?.(s) ?? "неизвестно чего";
+  const why = s => {
+    const on = [...steps.filter(a => s.after?.includes(a.id) && !FINISHED.includes(a.status)).map(a => a.kind === "wait" ? `${waits(a)} (${a.id})` : a.kind === "run" ? `конца ночи ${a.repo} (${a.id})` : `шага ${a.id}`),
+      ...asked.filter(q => s.blocked_by?.includes(q)).map(q => `ответа на ${q}`)], busy = steps.find(a => nightly(a) && a.repo === s.repo);
+    return on.length ? on.join(", ") : busy ? `конца ночи ${s.repo} (${busy.id})` : "своей очереди"; };
+  const line = (head, some, name, told) => { if (!some.length) return [];
+    const p = el("p", "dim", `${head}: `), by = new Map(); for (const s of some) by.set(name(s), [...by.get(name(s)) ?? [], told(s)]);
+    [...by].forEach(([text, all], at) => { const item = el("span", "", text); item.title = all.join("\n"); p.append(at ? ", " : "", item); }); return [p]; };
+  const nights = steps.filter(s => s.kind === "run" && s.status === "pending"), open = steps.filter(s => s.kind === "wait" && ["running", "pending"].includes(s.status));
+  const dated = s => ["date", "limit-reset"].includes(s.cond?.type), wait = s => s.status === "pending" ? `${s.id} ждёт ${why(s)}, затем ${waits(s)}` : `${s.id} ждёт ${waits(s)}${s.cond?.until && !dated(s) ? `, не дольше ${until(s.cond)}` : ""}`;
+  return [...line("в очереди", nights, s => s.repo ?? s.id, s => `${s.id} ждёт ${why(s)}`),
+    ...line(TASKS.date[3], open.filter(dated), s => `${s.repo ?? s.id} ${waits(s)}`, wait), ...line("ждут", open.filter(s => !dated(s)), waits, wait)];
+}
 
-function nightPart(n, about) {
+function nightPart(n, about, step) {
   const box = el("section", n.open ? "repo" : ""), h = el("h2", "", `${n.repo} `);
   // A sync a later one replaced waits on nobody, and goes with what is finished.
   const over = n.groups.filter(g => [...FINISHED, "superseded"].includes(g.status)), finished = n.open ? over : [];
   const rest = n.groups.filter(g => !over.includes(g)).map(g => groupState(g)[2]);
-  h.append(el("small", "", n.open ? `${day(n.started)} · открыт` : ending(n.started, n.counts, rest, n.groups.length ? "всё сделано" : "")));
+  h.append(el("small", "", n.open ? begun(step, n.started) : ending(n.started, n.counts, rest, n.groups.length ? "всё сделано" : "")));
+  if (n.open) h.append(...lacking(n.counts));
   box.append(h);
   if (n.open && n.counts) { const { cells, rest: under } = summary(n.counts, `night/${n.repo}/${n.run}`, about); box.append(...cells, ...under); }
   const live = g => groupState(g)[1] === "run";
@@ -682,6 +717,19 @@ function showResources({ limits = [], conducts }) {
   redraw();
 }
 
+// The one sign of the data, over every view: whether all of it was read, and lately. It opens the list of what the page is
+// read from, what is wrong first. `broken` is what the page itself could not get, by its name.
+const SERVER = "Сервер страницы", GRAPH = "Граф задач", broken = {};
+function showSources() {
+  const all = [...latest?.sources ?? [], ...Object.entries(broken).filter(([, wrong]) => wrong).map(([name, wrong]) => ({ name, wrong }))], bad = all.filter(s => s.wrong), button = $("data");
+  // A server started before the page was changed sends none.
+  button.hidden = !all.length; if (!all.length) { $("sources").hidden = true; return; }
+  button.textContent = bad.length ? `прочитано не всё: ${bad.length}` : "данные свежие"; button.className = bad.length ? "wait" : "dim";
+  opens(button, "sources", $("sources"), () => [...bad, ...all.filter(s => !s.wrong)].map(({ name, at, wrong, note }) => { const li = el("li", wrong ? "" : "dim");
+    li.append(el("span", wrong ? "wait" : "ok", wrong ? "⚠" : "✓"), ` ${name}: ${[wrong || note, at ? `прочитано ${spent(at)} назад` : !wrong && !note && "читается при каждом ответе"].filter(Boolean).join(", ")}`); return li; }));
+}
+const breaks = (name, wrong = "") => { if ((broken[name] ?? "") !== wrong) { broken[name] = wrong; showSources(); } };
+
 // A red `main` stops every launch in its repository, so it is said over both views, first of all.
 function showRed(red = []) {
   $("red").hidden = !red.length;
@@ -696,17 +744,20 @@ const panelled = new Promise(done => { panelDrawn = done; });
 async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
-    $("net").textContent = "";
+    latest = all;
     const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
       drawn = text;
       const conducts = open => all.conducts.filter(c => c.open === open).map(c => conductPart(c, all.tasks, all.yours?.conductor));
-      const nights = open => all.nights.filter(n => n.open === open).map(n => nightPart(n, all.tasks));
-      const now = conducts(true), past = [...conducts(false), ...nights(false)], live = nights(true), repos = el("div", "repos");
+      const run = all.conducts.find(c => c.open), steps = run?.steps.filter(nightly) ?? [];
+      const nights = open => all.nights.filter(n => n.open === open).map(n => nightPart(n, all.tasks, steps.find(s => ran(s, n))));
+      const starting = steps.filter(s => !all.nights.some(n => (n.open || s.launched) && ran(s, n))).map(startingPart);
+      const now = conducts(true), past = [...conducts(false), ...nights(false)], live = [...nights(true), ...starting], repos = el("div", "repos");
       repos.append(...live); if (live.length) now.push(repos);
+      if (run) now.push(...queueLines(run));
       const held = document.activeElement?.dataset?.key, said = hinted?.dataset.key, top = $("list").scrollTop;
       showRed(all.red);
-      showResources(all); showYours(all.yours);
+      showResources(all); showYours(all.yours); showSources();
       $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
       $("past").replaceChildren(...past);
       $("pastcount").textContent = String(past.length);
@@ -728,7 +779,8 @@ async function runs() {
       leave();
       if (!there) lose("run", `Журнал закрыт: ${key} больше нет в списке`);
     }
-  } catch (e) { $("net").textContent = e.told ? e.message : "Сервер не отвечает"; }
+    stand(); breaks(SERVER);
+  } catch (e) { breaks(SERVER, e.told ? e.message : "не отвечает"); }
   panelDrawn();
   setTimeout(runs, 5000);
 }
@@ -1009,16 +1061,19 @@ function light(rows) {
 function agents(list, shown) {
   const pick = $("agent");
   if (listed !== (listed = JSON.stringify(list)))
-    pick.replaceChildren(new Option("сама задача", ""), ...list.map(a => new Option(`агент: ${a.title}`, a.id)));
+    pick.replaceChildren(new Option(whose(), ""), ...list.map(a => new Option(`агент: ${a.title}`, a.id)));
   pick.value = shown;
 }
 
+// Whose journal it is, bar its agents'.
+const whose = () => chosen ? chosen.query.conduct ? "оркестратор" : "сама задача" : standing.name;
 async function log() {
   clearTimeout(timer);
+  if (!reading()) return;
   const mine = ++turn;
   let wait = 2000;
   try {
-    const query = new URLSearchParams({ ...chosen.query, from: cursor, session, agent: $("agent").value });
+    const query = new URLSearchParams({ ...reading().query, from: cursor, session, agent: $("agent").value });
     const got = await ask(`/api/log?${query}`);
     if (mine !== turn) return;
     // Nothing of a log that starts over is being read yet, but for one the page was opened again on.
@@ -1077,16 +1132,44 @@ function leave() {
   buttons().forEach(b => b.setAttribute("aria-current", "false"));
   // An answer still on its way finds another turn and is dropped.
   clearTimeout(timer); turn++; chosen = readAt = null; sought = widened = false; go("replaceState");
-  $("agent").replaceChildren(); $("count").textContent = ""; anew();
-  $("log").replaceChildren(el("p", "dim", "Выберите задачу слева."));
+  empty(); stand();
+}
+function empty() {
+  clearTimeout(timer); turn++; $("agent").replaceChildren(); $("count").textContent = ""; anew();
+  $("log").replaceChildren(el("p", "dim", latest ? "Журналов ещё нет." : "Запуски ещё читаются."));
+}
+// The journal for a reader who has chosen none: the open conductor's, else the newest run's. A run with no conductor, or none
+// whose session is there, has its last task's.
+function standby({ conducts, nights }) {
+  const of = c => nights.filter(n => n.conducted && n.run >= c.run && !conducts.some(o => o.run > c.run && o.run <= n.run)), led = conducts.flatMap(of);
+  const runs = [...conducts.map(c => ({ c, run: c.run, rank: c.open ? 0 : 2, nights: of(c) })), ...nights.filter(n => !led.includes(n)).map(n => ({ run: n.run, rank: n.open ? 1 : 2, nights: [n] }))];
+  for (const { c, run, nights } of runs.sort((a, b) => a.rank - b.rank || (a.run < b.run ? 1 : -1))) {
+    if (c?.log) return { key: `conduct/${run}`, query: { conduct: 1, run }, name: "оркестратор" };
+    const at = ([, g]) => Date.parse(g.launched) || 0, [n, g] = nights.flatMap(n => n.groups.filter(g => g.log).map(g => [n, g])).reduce((a, b) => a && at(a) >= at(b) ? a : b, null) ?? [];
+    if (g) return { key: `${n.repo}/${n.run}/${g.id}`, query: { repo: n.repo, run: n.run, group: g.id }, name: `последняя задача: ${g.title}` };
+  }
+  return null;
+}
+// One answer may have met a file half-written, and what a reader has gone down into is not taken away while it is there.
+function stand() {
+  if (chosen || !latest) return;
+  const next = standby(latest);
+  if (next?.key === standing?.key) { drift = 0; if (!next) empty(); return; }
+  if (standing && (++drift < 2 || !$("follow").checked && [...document.querySelectorAll(".task")].some(b => b.dataset.key === standing.key))) return;
+  standing = next; drift = 0;
+  if (!next) { empty(); return; }
+  const kept = next.key === mem.stand ? mem : {}; mem.stand = ""; unroll(kept);
 }
 function restart(from = "") { [cursor, session, full] = [0, from, false]; $("log").replaceChildren(); $("count").textContent = ""; anew(); log(); }
 // With what is `kept` of a log it is opened again as it was: its agent, and the place in it while the session is the same.
 function choose(next, kept = {}) {
-  chosen = next; missed = 0; listed = ""; sought = widened = false; guest = kept.agent || ""; readAt = kept.follow ? null : kept.read ?? null;
-  $("agent").replaceChildren(new Option("сама задача", ""), ...guest ? [new Option(`агент: ${guest}`, guest)] : []); $("agent").value = guest;
-  lose("run"); go("pushState");
+  chosen = next; standing = null; mem.stand = ""; missed = 0; sought = widened = false; lose("run"); go("pushState");
   document.querySelectorAll(".task").forEach(b => b.setAttribute("aria-current", String(b.dataset.key === next.key)));
+  unroll(kept);
+}
+function unroll(kept) {
+  listed = ""; guest = kept.agent || ""; readAt = kept.follow ? null : kept.read ?? null;
+  $("agent").replaceChildren(new Option(whose(), ""), ...guest ? [new Option(`агент: ${guest}`, guest)] : []); $("agent").value = guest;
   restart(kept.session);
 }
 // The log of a run known by its key alone. Its line may be under a closed fold, or among the older runs, and is brought out.
@@ -1129,7 +1212,10 @@ split.onkeydown = e => {
 split.onfocus = split.onkeyup = () => split.setAttribute("aria-valuenow", Math.round(100 * $("list").offsetWidth / innerWidth));
 
 // The graph of tasks.
-const UNREAD = "✗ PR не читаются";
+// What an island lacks, as a mark at it: why is told by the sign of the data. A repository outside the run is dim there.
+const UNREAD = ["⚠ список не прочитан", "⚠ PR не прочитаны"], lack = r => r.outside ? "dim" : "wait";
+// What an island is red for: its `main`, or a harness sync that failed there.
+const faulty = r => !!r.red?.length || [...tasks.values()].some(t => t.repo === r.name && t.sync && t.state === "error");
 // The states named in the first view, and those drawn hollow and small.
 const LOUD = ["work", "error", "owner", "ready"], PALE = ["paused", "tracking"];
 // An island is a table of cells of UNIT by ROW: a named task takes WIDE cells, so that its label has room. Each level of a
@@ -1264,10 +1350,10 @@ function outline(points) {
 
 // What stands over an island beside its name: [text, colour, whether a click on it lists Dependabot's pull requests]. Its
 // tasks are one number, and where they are too far to be read they are those ready, in work, standing and tracked.
-const heading = (r, far) => [...r.error ? [[`✗ ${r.error}`, "bad"]] : !far ? [[`задач ${Object.values(r.counts).reduce((sum, n) => sum + n, 0)}`, "dim"]]
+const heading = (r, far) => [...r.error ? [[UNREAD[0], lack(r)]] : !far ? [[`задач ${Object.values(r.counts).reduce((sum, n) => sum + n, 0)}`, "dim"]]
   : [...numbered(r.summary).filter(({ name }) => name !== "done").map(({ sign, n, cls }) => [`${sign} ${n}`, cls]),
     ...r.counts.tracking ? [[`${TASKS.tracking[0]} ${r.counts.tracking}`, TASKS.tracking[1]]] : []],
-  ...r.syncs ? [[`${SYNC[0]} ${r.syncs}`, SYNC[1]]] : [], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD, "bad"]] : []];
+  ...r.syncs ? [[`${SYNC[0]} ${r.syncs}`, SYNC[1]]] : [], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD[1], lack(r)]] : []];
 // A mark smaller than SIGNED has no sign in it, and an island whose waiting tasks have none is too far to be read.
 const SIGNED = 5, afar = s => RADIUS.tasks * s < SIGNED;
 // These texts in a line or two no wider than the room, each with its place, or nothing where they have no room.
@@ -1489,7 +1575,7 @@ function draw() {
   const seen = [...plan.isles].map(([name, i]) => ({ name, i, r: isles.find(r => r.name === name), ring: outline(corners(name)) })).filter(o => o.ring);
   for (const { i, r, ring } of seen) {
     line(ring); g.closePath(); g.globalAlpha = 0.7; g.fillStyle = ink("card"); g.fill(); g.globalAlpha = 1;
-    g.lineWidth = 1; g.strokeStyle = ink(r.error || r.unread ? "bad" : "line"); g.stroke();
+    g.lineWidth = 1; g.strokeStyle = ink(faulty(r) ? "bad" : "line"); g.stroke();
     for (const b of i.bands.values()) {
       if (!b.deep) continue;
       const v = i.v + CROWN + b.from * ROW, step = [solid(i.x, v - 4, b.deep), solid(i.x + i.w, v - 4, b.deep)].map(flat);
@@ -1553,7 +1639,7 @@ function draw() {
       at = own && free(own) ? own : over[0] >= 0 && over[1] >= 0 && over[2] <= size[0] && free(over) ? over : texts.length ? null : own ?? over; if (at) break;
     }
     labels.push({ name, box: at }); g.lineWidth = 3; g.strokeStyle = ink("card");
-    g.font = `600 ${big}px ${FONT}`; g.fillStyle = ink("text"); g.strokeText(title, at[0], at[1] + big); g.fillText(title, at[0], at[1] + big);
+    g.font = `600 ${big}px ${FONT}`; g.fillStyle = ink(r.error && r.outside ? "dim" : "text"); g.strokeText(title, at[0], at[1] + big); g.fillText(title, at[0], at[1] + big);
     g.font = `600 ${small}px ${FONT}`;
     for (const { each: [text, color, lists], x, row, wide } of told) { const left = at[0] + x, y = at[1] + high + row * leading;
       if (lists) badges.push({ name, box: [left - 3, y - 2, left + wide + 3, y + leading + 2] });
@@ -1679,10 +1765,9 @@ $("reset").onclick = () => { off.clear(); off.add("tracking"); gone.clear(); onl
 
 // A repository with nothing to draw takes a line under the scene and no island.
 function bare() {
-  const rows = isles.filter(r => !gone.has(r.name) && !plan.isles.has(r.name)).map(r => r.error ? el("span", "bad", `✗ ${r.name}: ${r.error}`)
+  const rows = isles.filter(r => !gone.has(r.name) && !plan.isles.has(r.name)).map(r => r.error ? el("span", lack(r), `${r.name}: ${UNREAD[0]}`)
     : el("span", "dim", `${r.name}: ${Object.keys(r.counts).length || r.syncs ? "все задачи скрыты фильтрами" : "открытых задач нет"}`));
   for (const r of isles) if (!gone.has(r.name)) {
-    if (r.unread) rows.push(el("span", "bad", `✗ ${r.name}: pull request'ы не читаются: ${r.unread}`));
     if (r.bumps?.length && !plan.isles.has(r.name)) { const b = el("button", "", `${r.name}: ${BUMPS[0]} ${r.bumps.length}`); b.type = "button"; b.onclick = () => list(r.name); rows.push(b); }
   }
   $("foot").replaceChildren(...rows); $("foot").hidden = !rows.length;
@@ -1758,13 +1843,6 @@ $("find").onkeydown = e => {
 $("found").onmousedown = e => e.preventDefault();
 $("sift").onscroll = () => { if (!$("found").hidden) beneath(); };
 
-function survey() {
-  const read = isles.filter(r => r.read), blind = isles.filter(r => !r.read && !r.error).map(r => r.name);
-  const oldest = read.map(r => r.read).sort((a, b) => new Date(a) - new Date(b))[0];
-  return !read.length ? "Задачи, которых нет в списках, не показаны: у открытого запуска /conduct нет обзора"
-    : `Задачи вне списков — по обзору, ему ${spent(oldest)}` + (blind.length ? `; без обзора: ${blind.join(", ")}` : "");
-}
-
 async function graph() {
   clearTimeout(asking);
   if (!showing()) return;
@@ -1772,8 +1850,8 @@ async function graph() {
     const all = await ask("/api/graph"), text = JSON.stringify(all);
     await panelled;
     if (text !== graphed) { graphed = text; take(all); }
-    $("told").textContent = survey();
-  } catch (e) { $("told").textContent = e.told ? e.message : "Сервер не отвечает"; }
+    breaks(GRAPH);
+  } catch (e) { breaks(GRAPH, e.told ? e.message : "не отвечает"); }
   clearTimeout(asking); asking = setTimeout(graph, 5000);
 }
 
