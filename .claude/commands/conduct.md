@@ -102,9 +102,10 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
    question per message**. The owner may answer, *skip* it or say *stop*. On an
    answer, at once:
 
-   1. Write the question in English, one line, to `<dir>/ask.txt` and run
-      `question add --from <dir>/ask.txt --kind answer --issue <repo>#<n>`,
-      which prints `Q<k>`; name in `--blocks <ids>` the steps that must not
+   1. Write the question in English, one line, to `<dir>/ask.txt`, and in
+      `--lang`, as the run viewer shows it, to `<dir>/prompt.txt`, and run
+      `question add --from <dir>/ask.txt --prompt <dir>/prompt.txt --kind
+      answer --issue <repo>#<n>`, which prints `Q<k>`; name in `--blocks <ids>` the steps that must not
       start without the answer.
    2. Write the answer in English, one line, to `<dir>/answer.txt` and run
       `question answer Q<k> --from <dir>/answer.txt`, with `--unblock question`
@@ -138,6 +139,8 @@ and answers are kept in English; say them to the owner in the run's `--lang`.
    | `approved <repo>#<n>: stands, <why>` | Where it waits only on other work, the night's own next step, GitHub or time: nothing. Else mend it or tell Telegram |
    | `ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` | Plan a night for them: `plan rewrite` with a `run` in `<repo>` ahead of `<step>`, its `trigger` the issue whose close freed them, named in their *Depends on*; then `wake` again, in place of a `none:`, `plan:` or `end` beside it. Where they need what the wait brings, nothing |
    | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing |
+   | `unasked <repo>#<n>: <why>` | A hand-back over the runner, the network, a check or a sync, yours and not the owner's: look into it, mend or rerun what failed, as step 5 says, then `question add` it and `question answer` it yourself, saying what you did; ask the owner only what they alone can decide |
+   | `unsaid <repo>#<n>: …`, in `status` | Yours: `question add` what the owner is to decide, or, where that is nothing, `question add` and `question answer` it yourself, which frees the row |
    | `end` | Step 6 |
 
    Unless it printed `end`, and where `status` said `listening: no`, start one
