@@ -245,11 +245,11 @@ class ARerun(Checks):
         def told():
             code, out = self.main("status", "--run", self.run_name)[:2]
             self.assertEqual(0, code, out)
-            return [line for line in out.splitlines() if line.startswith("unasked ")]
+            return [line for line in out.splitlines() if line.startswith(("unasked ", "rerun "))]
         self.assertEqual([f"unasked {BACKEND}#8: checks: ci; late, 50 min with no answer"], told())
         self.assertEqual(0, self.rerun()[0])
         self.runs[0]["status"] = "in_progress"
-        self.assertEqual([f"unasked {BACKEND}#8: checks: ci; its checks run again, try 1 of 2: nothing to do until they end"],
+        self.assertEqual([f"rerun {BACKEND}#8: checks: ci; its checks run again, try 1 of 2: nothing to do until they end"],
                          told())
         for minutes, late in ((5, ""), (31, "; late, 31 min with no answer")):
             self.runs[0].update(status="completed", updated_at=ago(minutes))

@@ -3350,7 +3350,8 @@ def owner_lines(directory, steps, entries, theirs=()):
     """`approved <repo>#<n>: stands, <why>` for each approval a running night has not launched, `held <repo>#<n>: <why>`
     for each rest one held, then `unasked <repo>#<n>` for every other row waiting on the owner that no question names,
     read from the survey and the running nights' task lists, and for each of `theirs`, the hand-backs the viewer finds
-    waiting on this session, with why, whatever question was asked before it."""
+    waiting on this session, with why, whatever question was asked before it. One whose checks run again has its answer
+    while they do, so it is `rerun <repo>#<n>`, and nothing is to be asked, answered or woken for."""
     marked = marked_now(directory, steps)
     named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()}
     held = {key: why for key, why in held_rests(directory, steps, entries, marked).items() if key not in named}
@@ -3360,11 +3361,13 @@ def owner_lines(directory, steps, entries, theirs=()):
             + (f"; its checks run again, try {each['rerun']['try']} of {each['rerun']['of']}: nothing to do until they end"
                if each.get("rerun") else f"; late, {each['minutes']} min with no answer" if each["late"] else "")
             for each in theirs if each["repo"] in scope(directory)}
+    going = {f"{each['repo']}#{each['number']}" for each in theirs if each.get("rerun")}
     return ([f"approved {name}#{number}: stands, {approved[name, number]}" for name, number in sorted(
                 approved, key=lambda key: (_rank(key[0]), key))]
             + [f"held {name}#{number}: {held[name, number]}" for name, number in sorted(
                 held, key=lambda key: (_rank(key[0]), key))]
-            + [f"unasked {key}{back.get(key, '')}" for key in dict.fromkeys([*unasked(directory, marked), *back])
+            + [f"{'rerun' if key in going else 'unasked'} {key}{back.get(key, '')}"
+               for key in dict.fromkeys([*unasked(directory, marked), *back])
                if key not in shown])
 
 
