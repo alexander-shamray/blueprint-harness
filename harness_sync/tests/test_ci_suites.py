@@ -10,8 +10,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "payload/.claude/scripts"
-# `.harness/config.json` takes this as its `local_suites` once the rendered drift gate knows the key.
-SYNC_TOOL = {"sync-tool": ["harness_sync/tests/test_*.py", "measure/test_*.py", "viewer/test_*.py"]}
 
 
 class TheSyncToolJob(unittest.TestCase):
@@ -24,8 +22,7 @@ class TheSyncToolJob(unittest.TestCase):
         finally:
             sys.path.remove(str(SCRIPTS))
         config = json.loads((ROOT / ".harness/config.json").read_text(encoding="utf-8"))
-        claims = config.get("local_suites", {}).get("ci", SYNC_TOOL)
-        self.assertEqual(judge.of_checkout(ROOT, claims), [])
+        self.assertEqual(judge.of_checkout(ROOT, config["local_suites"]["ci"]), [])
         self.assertTrue(judge.of_checkout(ROOT, {"sync-tool": [".claude/scripts/test_*.py"]}))
 
 

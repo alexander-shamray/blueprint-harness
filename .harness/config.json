@@ -14,6 +14,11 @@
     "Post each gate's verdict on the head",
     "Every slice passed"
   ],
+  "local_suites": {
+    "ci": {
+      "sync-tool": ["harness_sync/tests/test_*.py", "measure/test_*.py", "viewer/test_*.py"]
+    }
+  },
   "settings": {
     "env": {},
     "allow": [],
