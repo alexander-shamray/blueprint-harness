@@ -542,7 +542,7 @@ cases["the search opens from any page by its key and by the words typed, and a f
 };
 cases["the cards hold all their parts, of one height and with their figures in line, at any width"] = async () => {
   const { conducts: [run], ...runs } = given.runs, at = "2026-01-01T12:00:00+00:00", long = "a-repository-of-a-very-long-name-that-goes-on-and-on-and-on", now = new Date().toISOString();
-  const pool = { ...run.pool, idled: { minutes: 190, why: "overload" }, machine: { at, use: 99, queue: 120, start: 0.31, marks: { use: "wait", queue: "bad", start: "bad" },
+  const pool = { ...run.pool, idled: { minutes: 190, why: "overload" }, machine: { at, again: true, use: 99, queue: 120, start: 0.31, marks: { use: "wait", queue: "bad", start: "bad" },
     room: { use: 60, queue: 20, start: 0.15 }, limits: { use: null, queue: 100, start: 0.3 } } };
   const minutes = { at, left: 0, included: 3000, reserve: 200, bound: 10, ends: null, advice: "stop", runners: [{ name: long, running: 1, queued: 4, wait: 14, busy: 60 }, { name: "shed", why: `HTTP 403 ${"x".repeat(90)}` }] };
   const limits = [{ level: "ok", left: 29.5, text: "", name: "неделя", detail: "хватит до 26.12 15:42 (по среднему за неделю), сброс 28.12 02:00", at: now }];

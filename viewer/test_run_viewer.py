@@ -383,6 +383,21 @@ class OverviewTests(Case):
         self.put(self.run.parent / "open", "")
         self.assertIsNone(self.runs.overview(5)["conducts"][0]["pool"])
 
+    def test_a_reading_past_a_limit_is_told_from_the_second_in_a_row(self):
+        self.pooled(machine=None)
+        well, slow, queued = {"use": 44, "queue": 12, "start": 0.06}, {"use": 44, "queue": 12, "start": 1.62}, {"use": 44, "queue": 112, "start": 0.06}
+        for minute, (read, again) in enumerate((
+                (slow, False), (well, False), (queued, False), (slow, True), (queued, True), ({"why": "no counter"}, False), (slow, False), (well, False))):
+            with self.subTest(minute=minute):
+                read = {"at": f"2026-01-01T12:{minute:02}:00+00:00", **read}
+                # A second pass by the same reading is no second reading.
+                for _ in range(2):
+                    rv.conduct_board.keep_reading(self.run, read)
+                    self.runs.pooled = {}
+                    machine = self.runs.overview(5)["conducts"][0]["pool"]["machine"]
+                    self.assertEqual(again, machine.get("again", False))
+                    read = json.loads((self.run / "state.json").read_text(encoding="utf-8"))["machine"]
+
     def test_a_run_whose_executors_cannot_be_counted_says_so_in_its_own_row_alone(self):
         self.pooled()
         self.put(self.run / "children.json", "{")
@@ -2501,10 +2516,10 @@ const names = () => every($("rows"), node => node.dataset?.key?.startsWith("card
     await runs();
     const shut = $("rows").kids.map(card => card.kids[4]?.kids.length ?? 0);
     for (const name of names()) name.onclick();
-    seen.push({ strip: $("strip").textContent, journal: $("runs").textContent, shut, pool: $("pool").hidden ? null : $("pool").textContent, cards: Object.fromEntries($("rows").kids.map(card => {
+    seen.push({ strip: $("strip").textContent, hints: $("strip").kids.map(brief => brief.title ?? "").filter(Boolean), journal: $("runs").textContent, shut, pool: $("pool").hidden ? null : $("pool").textContent, cards: Object.fromEntries($("rows").kids.map(card => {
       const [cap, figure, bar, line, rest] = card.kids, [title, age] = cap.kids, sign = title.kids[1];
       return [card.dataset.row, { name: title.kids[0].textContent, sign: sign ? [sign.className, sign.textContent] : null, age: age.textContent, old: card.className.includes("old"),
-        figure: figure.textContent, bar: bar.kids.length ? [bar.className, bar.kids[0].style.width] : null, line: line.textContent, level: line.className,
+        figure: figure.textContent, bar: bar.kids.length ? [bar.className, bar.kids[0].style.width] : null, line: line.textContent, level: line.className, hint: figure.title ?? "",
         rest: (rest?.kids ?? []).map(li => li.textContent), marks: (rest?.kids ?? []).map(li => li.kids[0].className ?? ""), titles: [line, ...rest?.kids ?? []].map(e => e.kids[0]?.title ?? "") }];
     })) });
     for (const name of names()) name.onclick();
@@ -2948,20 +2963,52 @@ class LayoutTests(ScriptCase):
     def test_the_machine_says_one_sentence_for_its_three_values_and_opens_each_with_its_bounds(self):
         read = self.pool()["machine"]
         near = {**read, "use": 85, "marks": {"use": "wait", "queue": "ok", "start": "ok"}}
-        over = {**near, "start": 0.31, "marks": {"use": "wait", "queue": "ok", "start": "bad"}}
+        over = {**near, "start": 0.31, "marks": {"use": "wait", "queue": "ok", "start": "bad"}, "again": True}
         unbounded = {key: value for key, value in read.items() if key != "room"}
         cards = [each["cards"]["machine"] for each in self.resources(
             *({"pool": self.pool(machine=machine)} for machine in (read, near, over, unbounded, {"at": self.ago(45), "why": "no counter"}, None)))]
-        self.assertEqual([(None, "fill run", "есть место ещё одному агенту"), (["sign wait", "⚠"], "fill wait", "ещё одному агенту места нет"),
-                          (["sign bad", "✗"], "fill bad", "перегружен, ещё одному агенту места нет")],
+        self.assertEqual([(None, "fill run", "есть место ещё одному агенту"), (["sign wait", "⚠"], "fill wait", "ещё одному агенту места нет, это не сбой"),
+                          (["sign bad", "✗"], "fill bad", "новые агенты не запускаются, а те, что работают, продолжают")],
                          [(card["sign"], card["bar"][0], card["line"]) for card in cards[:3]])
-        self.assertEqual("загружен на 85 %", cards[2]["figure"])
+        self.assertEqual(["загружен на 40 %", "загружен на 85 %", "тормозит: программы запускаются за 0,31 с"], [card["figure"] for card in cards[:3]])
         self.assertEqual((["процессор занят на 85\u00a0%, место есть до 60\u00a0%", "ждут процессора: 3, место есть до 20, предел 100",
                            "процесс стартует за 0,31\u00a0с, место есть до 0,15\u00a0с, предел 0,30\u00a0с"], ["wait", "", "bad"]), (cards[2]["rest"], cards[2]["marks"]))
         # A server started before the page was changed sends the limits alone.
         self.assertEqual("ждут процессора: 3, предел 100", cards[3]["rest"][1])
         self.assertEqual([("нет данных", None, "замера нет: no counter", "данные 45 минут назад"), ("нет данных", None, "замера ещё не было", "")],
                          [(card["figure"], card["bar"], card["line"], card["age"]) for card in cards[4:]])
+
+    def test_the_laptop_tells_the_value_furthest_past_its_limit_and_what_follows_from_it(self):
+        calm = self.pool()["machine"]
+        room, limits = calm["room"], {key: most or 1000 for key, most in calm["limits"].items()}
+        stops, spare = "новые агенты не запускаются, а те, что работают, продолжают", "ещё одному агенту места нет, это не сбой"
+        cases = (({}, "загружен на 40 %", "40%", "есть место ещё одному агенту", None),
+                 # What leaves no room for one more is no fault, in words too.
+                 ({"use": 85}, "загружен на 85 %", "85%", spare, spare), ({"queue": 42}, "42 потока ждут процессора", "42%", spare, spare),
+                 ({"start": 0.24}, "программы запускаются за 0,24 с", "80%", spare, spare),
+                 ({"use": 85, "queue": 45}, "45 потоков ждут процессора", "45%", spare, f"{spare}; ещё загружен на 85 %"),
+                 ({"queue": 112}, "112 потоков ждут процессора", "100%", stops, stops), ({"start": 1.62}, "программы запускаются за 1,6 с", "100%", stops, stops),
+                 # The processor is past its room by more than the queue is past its limit, and it is the limit that counts.
+                 ({"use": 100, "queue": 101}, "101 поток ждёт процессора", "100%", stops, stops),
+                 ({"use": 44, "queue": 112, "start": 1.62}, "программы запускаются за 1,6 с", "100%", stops, f"{stops}; ещё 112 потоков ждут процессора"),
+                 ({"queue": 250, "start": 0.31}, "250 потоков ждут процессора", "100%", stops, f"{stops}; ещё программы запускаются за 0,31 с"))
+        for values, figure, width, line, hint in cases:
+            read = {**calm, **values}
+            read["marks"] = {key: "bad" if read[key] > limits[key] else "ok" if read[key] < room[key] else "wait" for key in room}
+            over = "bad" in read["marks"].values()
+            for again in (False, True) if over else (False,):
+                with self.subTest(values=values, again=again):
+                    [shown] = self.resources({"pool": self.pool(machine={**read, "again": True} if again else read)})
+                    card, level = shown["cards"]["machine"], "bad" if again else "wait" if hint else "run"
+                    once = "пока один такой замер, " if over and not again else ""
+                    said = f"тормозит: {figure}" if again else figure
+                    self.assertEqual((said, [f"fill {level}", width], once + line), tuple(card[key] for key in ("figure", "bar", "line")))
+                    self.assertEqual({"run": None, "wait": ["sign wait", "⚠"], "bad": ["sign bad", "✗"]}[level], card["sign"])
+                    self.assertEqual((once + hint if hint else "", [once + hint] if hint else []), (card["hint"], shown["hints"]))
+                    name = "Ноутбук" if again or figure.startswith("загружен") else "Ноутбук:"
+                    self.assertTrue(shown["strip"].endswith(f"{name} {said}"), shown["strip"])
+                    # Opened, no value is red before the card is.
+                    self.assertEqual(again, "bad" in card["marks"])
 
     def test_the_checks_tell_the_longest_wait_a_line_a_runner_and_one_of_the_minutes(self):
         till, shed, yard = ({"name": "till", "running": 1, "queued": 4, "wait": 4.2, "busy": 60},

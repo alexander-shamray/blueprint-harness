@@ -464,11 +464,16 @@ those free in the pool. Where the readings cover the last day, a line says for
 how long at least one stood idle in it and what that was for the longest. The
 name opens the range the limit moves in, the mode, the day's moves of the limit
 with their time and reason, and how the owner changes it. *Ноутбук* gives the
-last reading: how busy the processor is, whether there is room for one more
-executor and, opened, each value with its bounds: the processor's use, the
-threads waiting for it and the time a process takes to start, each amber where
-it leaves no such room and red over the limit past which the run lowers their
-number, which the processor's use alone has not.
+last reading: how busy the processor is while all is well, and otherwise the
+value furthest past its bound: its use, the threads that wait for it or the time
+a program takes to start. The bar is of the value told against its own limit,
+and the line under it says what follows: amber, that there is no room for one
+more executor, which is no fault, or red, that no new ones start while those at
+work go on. Red comes with the second reading in a row over a limit, and one
+alone is amber and says so. The tooltip of the figure, in the folded line too,
+says the same with any other value in that state. Opened, the card has each
+value with its bounds; the processor's use has no limit that lowers the
+executors' number, so it is never red.
 
 *Неделя Claude* says how much of the week's limit is used, whether what is left
 lasts until the window resets or when it runs out, at the last day's pace, or at

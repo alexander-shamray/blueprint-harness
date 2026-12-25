@@ -794,16 +794,17 @@ function aged(at) {
   const m = at ? Math.round((Date.now() - new Date(at)) / 6e4) : 0;
   return m > STALE ? `данные ${m < 60 ? `${m} ${plural(m, "минуту", "минуты", "минут")}` : m < 1440 ? lasting(m) : `${Math.floor(m / 1440)} д`} назад` : "";
 }
-function resource({ key, name, level = "", figure = "нет данных", used = null, of = 100, at = null, said = [] }) {
+function resource({ key, name, level = "", figure = "нет данных", used = null, of = 100, at = null, said = [], hint = "", colon = false }) {
   const age = aged(at), card = el("section", age ? "res old" : "res"), cap = el("div", "cap"), title = el("span"), [line, ...rest] = said.filter(Boolean);
   const head = rest.length ? el("button", "plain") : el("span"), sign = () => { const mark = el("span", `sign ${level}`, SIGNS[level]); mark.ariaHidden = "true"; return mark; };
   // One with no reading keeps the bar's place empty, since an empty bar would read as nothing used.
   const bar = el("div", `fill ${used == null ? "unread" : level || "run"}`), words = el("div", level || "dim"), more = el("ul", "dim rest-of");
   card.dataset.row = key; head.append(el("b", "", name)); title.append(head, ...SIGNS[level] ? [sign()] : []); cap.append(title, el("small", "", age));
   if (used != null) { const part = el("span"); part.style.width = `${number(used < of ? 100 * used / of : used ? 100 : 0).replace(",", ".")}%`; bar.append(part); }
-  words.append(line ?? ""); card.append(cap, el("div", "fig", figure), bar, words);
+  const fig = el("div", "fig", figure); words.append(line ?? ""); card.append(cap, fig, bar, words);
   if (rest.length) { opens(head, `card/${key}`, more, () => rest.map(part => { const li = el("li"); li.append(part); return li; })); card.append(more); }
-  const brief = el("span", age ? `${level} old` : level); brief.append(...SIGNS[level] ? [sign()] : [], `${name} `, el("span", "shown", comma(figure, age)));
+  const brief = el("span", age ? `${level} old` : level); brief.append(...SIGNS[level] ? [sign()] : [], `${name}${colon ? ":" : ""} `, el("span", "shown", comma(figure, age)));
+  if (hint) fig.title = brief.title = hint;
   return { card, brief };
 }
 
@@ -896,16 +897,25 @@ function checksCard(m) {
     said: [late && runnerLine(longest), minutes, ...runners.filter(r => !late || r !== longest).map(runnerLine), ADVICE[m.advice]] });
 }
 
-// Each value of the reading with its bounds: past the first there is no room for one more executor, and past the second the run
-// lowers their number.
-const VALUES = { use: ["процессор занят на", v => `${number(v)}\u00a0%`], queue: ["ждут процессора:", number], start: ["процесс стартует за", v => `${v.toFixed(2).replace(".", ",")}\u00a0с`] };
+// Each value of the reading with its bounds, and as the figure tells it: past the first bound there is no room for one more
+// executor, and past the second the run lowers their number.
+const VALUES = { use: ["процессор занят на", v => `${number(v)}\u00a0%`, v => `загружен на ${number(v)} %`],
+  queue: ["ждут процессора:", number, v => `${number(v)} ${plural(v, "поток ждёт", "потока ждут", "потоков ждут")} процессора`],
+  start: ["процесс стартует за", v => `${v.toFixed(2).replace(".", ",")}\u00a0с`, v => `программы запускаются за ${v.toFixed(v < 1 ? 2 : 1).replace(".", ",")} с`] };
+// The figure, the bar and the colour are of one value: of those in the worst state, the one furthest past the bound of that state.
+// Red waits for the second reading in a row over a limit, `again`, and one alone has the sign of `wait`.
 function machineCard(read) {
   if (!read || read.why) return resource({ key: "machine", name: "Ноутбук", at: read?.at, said: [read ? `замера нет: ${read.why}` : "замера ещё не было"] });
-  const marks = Object.values(read.marks), level = ["bad", "wait"].find(each => marks.includes(each)) ?? "";
-  return resource({ key: "machine", name: "Ноутбук", level, figure: `загружен на ${read.use} %`, used: read.use, at: read.at,
-    said: [{ bad: "перегружен, ещё одному агенту места нет", wait: "ещё одному агенту места нет" }[level] ?? "есть место ещё одному агенту",
-      ...Object.entries(VALUES).map(([name, [say, unit]]) => el("span", SIGNS[read.marks[name]] ? read.marks[name] : "", comma(`${say} ${unit(read[name])}`,
-        read.room && `место есть до ${unit(read.room[name])}`, read.limits[name] != null && `предел ${unit(read.limits[name])}`)))] });
+  const names = Object.keys(VALUES), worst = ["bad", "wait"].find(mark => names.some(name => read.marks[name] === mark)), shown = mark => mark === "bad" && !read.again ? "wait" : mark;
+  const past = name => read[name] / ((worst === "bad" ? read.limits : read.room)?.[name] ?? 100), tell = name => VALUES[name][2](read[name]);
+  const [told, ...others] = worst ? names.filter(name => read.marks[name] === worst).sort((a, b) => past(b) - past(a)) : ["use"], level = shown(worst) ?? "";
+  const follows = worst === "bad" ? comma(level === "wait" && "пока один такой замер", "новые агенты не запускаются, а те, что работают, продолжают")
+    : worst ? "ещё одному агенту места нет, это не сбой" : "есть место ещё одному агенту";
+  return resource({ key: "machine", name: "Ноутбук", level, figure: `${level === "bad" ? "тормозит: " : ""}${tell(told)}`, used: read[told], of: read.limits[told] ?? 100, at: read.at,
+    // The processor's share and `тормозит` are said of the laptop, and the threads and the programs of themselves.
+    colon: level !== "bad" && told !== "use", hint: worst && [follows, ...others.map(name => `ещё ${tell(name)}`)].join("; "),
+    said: [follows, ...names.map(name => { const [say, unit] = VALUES[name], mark = shown(read.marks[name]); return el("span", SIGNS[mark] ? mark : "", comma(`${say} ${unit(read[name])}`,
+      read.room && `место есть до ${unit(read.room[name])}`, read.limits[name] != null && `предел ${unit(read.limits[name])}`)); })] });
 }
 
 function showResources({ limits = [], conducts }) {
