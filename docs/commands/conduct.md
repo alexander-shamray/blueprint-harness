@@ -1372,7 +1372,9 @@ how it ended. Secrets are masked before the cut, by the shapes they usually
 have, so a secret of no known shape is kept as written; the file is under the
 gitignored `artifacts/`. The event does not say what put the prompt up, so the
 line's cause is worked out: an approval, the settings' `ask` rule that matches,
-else auto mode's check or the lack of a rule. How it ended is read from the
+else auto mode's check or the lack of a rule. Only a rule on a command or on a
+whole tool is matched, so one on a path or a domain is logged as one of the
+last two. How it ended is read from the
 call's result in the session's transcript, by the next prompt or `status`; one
 whose call was not found there, or whose session ended first, says that its end
 is not known. An
