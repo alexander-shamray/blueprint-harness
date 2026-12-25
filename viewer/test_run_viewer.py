@@ -2012,7 +2012,7 @@ let fetch = () => { throw new Error("no server"); };
 const localStorage = { getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); },
   removeItem: key => { delete kept[key]; } };
 const style = { setProperty: (name, value) => { style[name] = value; }, removeProperty: name => { delete style[name]; } };
-const document = { createElement: tag => new Node(tag), createElementNS: (_, tag) => new Node(tag), getElementById: id => held[id] ??= new Node(id),
+const document = { createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id),
   createDocumentFragment: () => new Node("part"), querySelectorAll: () => [], querySelector: tag => document.getElementById(tag),
   body: { style }, hasFocus: () => true };
 const location = { hash: "", pathname: "/" }, history = { replaceState: () => {}, pushState: () => {} }, addEventListener = () => {};
@@ -2119,7 +2119,7 @@ fetch = async () => ({ ok: true, json: async () => given });
   const box = $("yours"), items = all(box, node => node.className === "ask"), fold = all(box, node => node.tag === "details")[0];
   for (const copy of all(box, node => node.dataset?.key?.startsWith("copy/"))) await copy.onclick();
   $("graph").hidden = false; $("list").scrollTop = 40; const was = showing(); if (!$("mine").hidden) $("mine").onclick();
-  process.stdout.write(JSON.stringify({ button: $("mine").textContent, colour: $("mine").className, hidden: !!$("mine").hidden, section: box.textContent,
+  process.stdout.write(JSON.stringify({ button: $("mine").textContent, hidden: !!$("mine").hidden, section: box.textContent,
     listed: box.kids.filter(kid => kid.className === "ask").length, fold: fold?.kids[0].textContent ?? null, open: !!fold?.open, items: items.map(text),
     copied, pressed: [was, showing(), $("list").scrollTop], runs: $("runs").textContent, net: broken[SERVER] ?? "" }));
 })();
@@ -2133,21 +2133,20 @@ runs().then(() => process.stdout.write(JSON.stringify({ net: broken[SERVER] ?? "
 """
 RESOURCES_DRIVER = r"""
 const seen = [], every = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => every(kid, test))];
-const cls = name => node => node.className?.split(" ").includes(name), texts = (row, name) => every(row, cls(name)).map(e => e.textContent);
+const names = () => every($("rows"), node => node.dataset?.key?.startsWith("card/"));
 (async () => {
   for (const all of given) {
     fetch = async () => ({ ok: true, json: async () => all });
     await runs();
-    for (const chip of every($("rows"), cls("chip"))) chip.onclick();
-    seen.push({ strip: $("strip").textContent, journal: $("runs").textContent, rows: Object.fromEntries($("rows").kids.map(row => {
-      const [head, bar, figure, said, more] = row.kids;
-      return [row.dataset.row, { level: head.kids[0].className, name: head.textContent, bar: bar.tag === "progress" ? [bar.value, bar.max] : null,
-        figure: figure.textContent, said: said.textContent, marks: said.kids.filter(kid => kid.tag).map(kid => [kid.className, kid.textContent]),
-        chips: texts(row, "chip"), moves: every(row, cls("parts")).flatMap(ul => ul.kids.map(li => li.textContent)),
-        idle: (more?.kids[0].kids ?? []).filter(kid => kid.className === "dim").map(kid => [kid.textContent, kid.title]),
-        chart: every(row, node => node.tag === "path").map(path => [path.attrs.class, path.attrs.d]), hits: every(row, node => node.tag === "title").map(t => t.textContent) }];
+    const shut = $("rows").kids.map(card => card.kids[4]?.kids.length ?? 0);
+    for (const name of names()) name.onclick();
+    seen.push({ strip: $("strip").textContent, journal: $("runs").textContent, shut, pool: $("pool").hidden ? null : $("pool").textContent, cards: Object.fromEntries($("rows").kids.map(card => {
+      const [cap, figure, bar, line, rest] = card.kids, [title, age] = cap.kids, sign = title.kids[1];
+      return [card.dataset.row, { name: title.kids[0].textContent, sign: sign ? [sign.className, sign.textContent] : null, age: age.textContent, old: card.className.includes("old"),
+        figure: figure.textContent, bar: bar.kids.length ? [bar.className, bar.kids[0].style.width] : null, line: line.textContent, level: line.className,
+        rest: (rest?.kids ?? []).map(li => li.textContent), marks: (rest?.kids ?? []).map(li => li.kids[0].className ?? ""), titles: [line, ...rest?.kids ?? []].map(e => e.kids[0]?.title ?? "") }];
     })) });
-    for (const chip of every($("rows"), cls("chip"))) chip.onclick();
+    for (const name of names()) name.onclick();
   }
   process.stdout.write(JSON.stringify(seen));
 })();
@@ -2455,53 +2454,97 @@ class LayoutTests(ScriptCase):
     def pool(self, **fields):
         read = {"at": self.ago(1), "use": 40, "queue": 3, "start": 0.06}
         return {"working": 4, "limit": 5, "range": [4, 8], "free": 0, "kept": False, "mode": "speed", "at": self.ago(0),
-                "moves": [], "idle": [], "day": [{"at": self.ago(0), "limit": 5, "working": 4}], "gap": 25,
+                "moves": [], "idle": [], "idled": None,
                 "machine": {**read, "marks": dict.fromkeys(("use", "queue", "start"), "ok"),
-                            "limits": {"use": None, "queue": 100, "start": 0.3}}, **fields}
+                            "room": {"use": 60, "queue": 20, "start": 0.15}, "limits": {"use": None, "queue": 100, "start": 0.3}}, **fields}
 
-    def test_each_limit_is_a_row_with_its_colour_and_a_bar_only_for_a_reading(self):
-        limits = [{"level": "wait", "left": 40.5, "text": "⚠ неделя: осталось 40,5 %, сброс", "name": "неделя", "detail": "сброс"},
-                  {"level": "dim", "left": None, "text": "? 5 часов: нет данных", "name": "5 часов", "detail": "нет данных"}]
-        old = [{"level": "ok", "left": 0, "text": "✓ неделя: осталось 0 %"}]
+    def week(self, left=30, level="ok", **fields):
+        return {"level": level, "left": left, "text": "as status says", "name": "неделя", "detail": "хватит до сброса, сброс 28.12 02:00", "at": self.ago(1), **fields}
+
+    MINUTES = {"at": "2026-12-24T10:00:00+00:00", "left": 0, "included": 3000, "reserve": 200, "bound": 10, "ends": None, "advice": "stop", "why": None}
+
+    def test_the_week_says_what_is_used_until_when_it_lasts_and_a_nearer_limit_before_it(self):
+        five = {"level": "ok", "left": 62.5, "name": "5 часов", "detail": "сброс 13:00", "at": self.ago(1)}
         none = {"conducts": [], "nights": []}
         # The last two are servers started before the page was changed: one sends no name, one no limits.
-        shown = self.drive(RESOURCES_DRIVER, [{**none, "limits": limits}, {**none, "limits": old}, none])
-        rows = [[(row["level"], row["name"], row["bar"], row["figure"], row["said"]) for row in each["rows"].values()]
-                for each in shown]
-        self.assertEqual([[("wait", "⚠ Неделя Claude", [40.5, 100], "40,5 %", "сброс"),
-                           ("dim", "? 5 часов Claude", None, "—", "нет данных")],
-                          [("ok", "✓ Claude", [0, 100], "0 %", "✓ неделя: осталось 0 %")], []], rows)
-        self.assertEqual("⚠ Claude 40,5 % · ? 5 часов нет данных", shown[0]["strip"])
+        quiet, near, unread, old, no = self.drive(RESOURCES_DRIVER, [{**none, **each} for each in (
+            {"limits": [self.week(29.5), five]}, {"limits": [self.week(), {**five, "left": 5, "level": "bad"}]},
+            {"limits": [self.week(None, "dim", detail="нет данных: файла нет")]}, {"limits": [{"level": "ok", "left": 0, "text": "✓ неделя: осталось 0 %"}]}, {})])
+        card = quiet["cards"]["limit"]
+        self.assertEqual(("Неделя Claude", None, "использовано 70,5 %", ["fill run", "70.5%"], "хватит до сброса, сброс 28.12 02:00",
+                          ["5 часов: использовано 37,5 %, сброс 13:00"]), tuple(card[key] for key in ("name", "sign", "figure", "bar", "line", "rest")))
+        self.assertEqual("Неделя Claude использовано 70,5 %", quiet["strip"])
+        card = near["cards"]["limit"]
+        self.assertEqual((["sign bad", "✗"], "bad", "5 часов: использовано 95 %, сброс 13:00"), tuple(card[key] for key in ("sign", "level", "line")))
+        card = unread["cards"]["limit"]
+        self.assertEqual(("нет данных", None, None, "файла нет"), tuple(card[key] for key in ("figure", "bar", "sign", "line")))
+        self.assertEqual(["fill run", "100%"], old["cards"]["limit"]["bar"])
+        self.assertEqual({}, no["cards"])
 
-    def test_the_executors_row_tells_the_working_the_limit_and_a_range_from_a_fixed_limit(self):
-        ranged, fixed, over = self.resources(
-            {"pool": self.pool()}, {"pool": self.pool(range=[5, 5], mode="economy")},
-            {"pool": self.pool(working=6, limit=5, free=-1)})
-        row = ranged["rows"]["agents"]
-        self.assertEqual(("ok", "4 из 5", [4, 5], "предел 4–8, быстрый режим"),
-                         (row["level"], row["figure"], row["bar"], row["said"]))
-        self.assertIn("агенты 4/5", ranged["strip"])
-        self.assertEqual("экономный режим", fixed["rows"]["agents"]["said"])
+    def test_the_cards_stand_in_the_order_of_what_limits_the_work_and_folded_they_say_the_same(self):
+        given = {"pool": self.pool(), "minutes": {**self.MINUTES, "at": self.ago(1), "runners": [
+            {"name": "till", "running": 1, "queued": 4, "wait": 4.2, "busy": 60}]}}
+        [shown] = self.resources(given, limits=[self.week()])
+        self.assertEqual(["agents", "machine", "limit", "checks"], list(shown["cards"]))
+        self.assertEqual("Агенты 4 из 5 работают · Ноутбук загружен на 40 % · Неделя Claude использовано 70 % · Проверки GitHub ждут до 4 мин", shown["strip"])
+        self.assertEqual("4 из 5 агентов", shown["pool"])
+        # Each is one line until its name is pressed, says nothing twice, and has no sign while all is well.
+        self.assertEqual([0, 0, 0, 0], shown["shut"])
+        for card in shown["cards"].values():
+            said = [card["name"], card["figure"], card["line"], *card["rest"]]
+            self.assertEqual((None, False, ""), (card["sign"], card["old"], card["age"]))
+            self.assertEqual(sorted(set(said)), sorted(said))
+            for text in said:
+                self.assertNotRegex(text, r"\d ?\+ ?\d|undefined|\[object|NaN")
+
+    def test_every_bar_fills_towards_its_limit(self):
+        def widths(working, use, left, wait):
+            marks = dict.fromkeys(("use", "queue", "start"), "ok")
+            given = {"pool": self.pool(working=working, machine={**self.pool()["machine"], "use": use, "marks": marks}),
+                     "minutes": {**self.MINUTES, "runners": [{"name": "till", "running": 1, "queued": 1, "wait": wait, "busy": 1}]}}
+            [shown] = self.resources(given, limits=[self.week(left)])
+            return [float(card["bar"][1].rstrip("%")) for card in shown["cards"].values()]
+        self.assertEqual([[20, 10, 5, 10], [60, 55, 50, 50], [100, 100, 100, 100]], [widths(1, 10, 95, 1), widths(3, 55, 50, 5), widths(5, 100, 0, 10)])
+        # With no runner the minutes are what is used up.
+        for left, width in ((3000, "0%"), (750, "75%"), (0, "100%")):
+            [shown] = self.resources({"minutes": {**self.MINUTES, "left": left, "runners": []}})
+            self.assertEqual((f"использовано {3000 - left} из 3000 минут", width), (shown["cards"]["checks"]["figure"], shown["cards"]["checks"]["bar"][1]))
+
+    def test_an_old_reading_says_its_age_in_the_cards_first_line_and_fades_its_figure(self):
+        machine = {**self.pool()["machine"], "at": self.ago(17)}
+        fresh, old = self.resources({"pool": self.pool()}, {"pool": self.pool(machine=machine), "minutes": {**self.MINUTES, "at": self.ago(21), "runners": []}},
+                                    limits=[self.week(at=self.ago(200))])
+        self.assertEqual({"agents": ("", False), "machine": ("данные 17 минут назад", True), "limit": ("данные 3 ч 20 мин назад", True), "checks": ("данные 21 минуту назад", True)},
+                         {key: (card["age"], card["old"]) for key, card in old["cards"].items()})
+        self.assertEqual(("", False), tuple(fresh["cards"]["machine"][key] for key in ("age", "old")))
+
+    def test_the_agents_say_why_one_stands_idle_and_open_the_range_the_mode_and_the_day(self):
+        idle = [{"seats": 1, "night": None, "stood": [7], "why": [{"kind": "overload", "repo": None, "names": [], "count": None, "text": "x"}]}]
+        full, stands, fixed, over = (each["cards"]["agents"] for each in self.resources(
+            {"pool": self.pool(idled={"minutes": 190, "why": "overload"})}, {"pool": self.pool(idle=idle, idled={"minutes": 0, "why": None})},
+            {"pool": self.pool(range=[5, 5], mode="economy", idled={"minutes": 40, "why": None})}, {"pool": self.pool(working=6, limit=5, free=-1)}))
+        self.assertEqual(("4 из 5 работают", ["fill run", "80%"], "за сутки простаивали 3 ч 10 мин, дольше всего ждали: ноутбук перегружен"),
+                         tuple(full[key] for key in ("figure", "bar", "line")))
+        self.assertEqual("предел меняется сам, от 4 до 8, быстрый режим", full["rest"][0])
+        self.assertEqual("1 без дела: ноутбук перегружен, новое не начинается, уже 7 мин", stands["line"])
+        self.assertNotIn("за сутки", "".join([stands["line"], *stands["rest"]]))
+        self.assertEqual(("за сутки простаивали 40 мин", "предел постоянный, экономный режим"), (fixed["line"], fixed["rest"][0]))
         # Lowered under what ran: the bar is full, and the words say what becomes of the one over it.
-        row = over["rows"]["agents"]
-        self.assertEqual(("6 из 5", [5, 5]), (row["figure"], row["bar"]))
-        self.assertIn("1 сверх предела доработают и закончатся", row["said"])
+        self.assertEqual(("6 из 5 работают", ["fill wait", "100%"], ["sign wait", "⚠"], "1 сверх предела доработает и закончится"),
+                         tuple(over[key] for key in ("figure", "bar", "sign", "line")))
 
-    def test_the_last_move_is_told_with_its_time_and_reason_and_opens_the_days(self):
+    def test_the_moves_of_the_limit_are_told_newest_first_with_their_time_and_reason(self):
         first, last = self.ago(3 * 24 * 60), self.ago(0)
         clock = datetime.fromisoformat(last).astimezone().strftime("%H:%M")
         by_owner = {"at": first, "from": 5, "to": "4-8", "by": "the owner in Telegram", "kind": "telegram"}
         by_run = {"at": last, "from": 6, "to": 5, "by": "the run: the machine is overloaded: 127", "kind": "overload"}
-        run, owner, none = (each["rows"]["agents"] for each in self.resources(
-            *({"pool": self.pool(moves=moves)} for moves in ([by_owner, by_run], [by_owner], []))))
-        self.assertEqual([f"6 → 5 в {clock}: ноутбук перегружен"], run["chips"])
-        self.assertEqual(3, len(run["moves"]))
-        self.assertEqual(run["chips"][0], run["moves"][0])
-        for text in (run["moves"][1], owner["chips"][0]):
-            self.assertRegex(text, r"^предел 5 → 4–8 в \d\d\.\d\d\.\d+, \d\d:\d\d: по вашему слову в Telegram$")
+        both, none = (each["cards"]["agents"] for each in self.resources(*({"pool": self.pool(moves=moves)} for moves in ([by_owner, by_run], []))))
+        self.assertEqual(f"предел 6 → 5 в {clock}: ноутбук перегружен", both["rest"][0])
+        self.assertRegex(both["rest"][1], r"^предел 5 → 4–8 в \d\d\.\d\d\.\d+, \d\d:\d\d: по вашему слову в Telegram$")
+        self.assertIn(by_run["by"], both["titles"])
         # The page changes nothing itself, so it says who does.
-        self.assertIn("conduct_board.py pairs", run["moves"][-1])
-        self.assertEqual(["предел не менялся"], none["chips"])
+        self.assertIn("conduct_board.py pairs", both["rest"][-1])
+        self.assertEqual("предел не менялся", none["rest"][0])
 
     def test_every_reason_the_board_gives_an_idle_executor_or_a_move_has_words(self):
         board = rv.conduct_board
@@ -2510,71 +2553,68 @@ class LayoutTests(ScriptCase):
         self.assertEqual(set(board.IDLE_KINDS), set(re.findall(r"(\w+): (?:w|\(\)) =>", words)))
         moved = re.search(r"const MOVED = \{(.*?)\};", page, re.S)[1]
         self.assertEqual({*board.MOVED_FOR.values(), *board.ASKED_IN}, set(re.findall(r'(\w+): "', moved)))
+        idled = re.search(r"const IDLED = \{(.*?)\};", page, re.S)[1]
+        self.assertEqual(set(board.IDLE_KINDS), set(re.findall(r'(\w+): "', idled)))
         idle = [{"seats": 1, "night": None, "stood": [], "why": [
             {"kind": kind, "repo": "shop", "names": ["s2"], "count": 2, "text": f"as status says {kind}"}]}
             for kind in (*board.IDLE_KINDS, "a kind of tomorrow")]
         idle[0]["stood"] = [3, 7]
         [shown] = self.resources({"pool": self.pool(idle=idle)})
-        lines = shown["rows"]["agents"]["idle"]
+        card = shown["cards"]["agents"]
+        lines = [each for each in zip([card["line"], *card["rest"]], card["titles"]) if "без дела" in each[0]]
+        self.assertEqual(len(idle), len(lines))
         self.assertTrue(lines[0][0].endswith(", уже 7 мин"), lines[0])
         self.assertEqual("1 без дела: as status says a kind of tomorrow", lines[-1][0])
         for text, title in lines:
             self.assertNotIn("undefined", text)
             self.assertTrue(title.startswith("as status says"), title)
 
-    def test_the_machines_row_marks_each_value_and_one_with_no_reading_has_no_bar(self):
+    def test_the_machine_says_one_sentence_for_its_three_values_and_opens_each_with_its_bounds(self):
         read = self.pool()["machine"]
-        near = {**read, "use": 85, "start": 0.31, "marks": {"use": "wait", "queue": "ok", "start": "bad"}}
-        old = {**read, "at": self.ago(45)}
-        shown = [each["rows"]["machine"] for each in self.resources(
-            *({"pool": self.pool(machine=machine)} for machine in (read, near, old, {"at": self.ago(45), "why": "no counter"}, None)))]
-        self.assertEqual(["ok", "bad", "ok", "dim", "dim"], [row["level"] for row in shown])
-        self.assertEqual([["wait", "⚠ процессор 85 % — нет места ещё одному агенту"], ["ok", "✓ ждут процессора: 3"],
-                          ["bad", "✗ процесс стартует за 0,31 с — выше предела 0,3"]], shown[1]["marks"])
-        self.assertNotIn("назад", shown[0]["said"])
-        self.assertTrue(shown[2]["said"].endswith("замер 45 мин назад"), shown[2]["said"])
-        self.assertEqual([("—", None, "замера нет: no counter, замер 45 мин назад"), ("—", None, "замера ещё не было")],
-                         [(row["figure"], row["bar"], row["said"]) for row in shown[3:]])
+        near = {**read, "use": 85, "marks": {"use": "wait", "queue": "ok", "start": "ok"}}
+        over = {**near, "start": 0.31, "marks": {"use": "wait", "queue": "ok", "start": "bad"}}
+        unbounded = {key: value for key, value in read.items() if key != "room"}
+        cards = [each["cards"]["machine"] for each in self.resources(
+            *({"pool": self.pool(machine=machine)} for machine in (read, near, over, unbounded, {"at": self.ago(45), "why": "no counter"}, None)))]
+        self.assertEqual([(None, "fill run", "есть место ещё одному агенту"), (["sign wait", "⚠"], "fill wait", "ещё одному агенту места нет"),
+                          (["sign bad", "✗"], "fill bad", "перегружен, ещё одному агенту места нет")],
+                         [(card["sign"], card["bar"][0], card["line"]) for card in cards[:3]])
+        self.assertEqual("загружен на 85 %", cards[2]["figure"])
+        self.assertEqual((["процессор занят на 85\u00a0%, место есть до 60\u00a0%", "ждут процессора: 3, место есть до 20, предел 100",
+                           "процесс стартует за 0,31\u00a0с, место есть до 0,15\u00a0с, предел 0,30\u00a0с"], ["wait", "", "bad"]), (cards[2]["rest"], cards[2]["marks"]))
+        # A server started before the page was changed sends the limits alone.
+        self.assertEqual("ждут процессора: 3, предел 100", cards[3]["rest"][1])
+        self.assertEqual([("нет данных", None, "замера нет: no counter", "данные 45 минут назад"), ("нет данных", None, "замера ещё не было", "")],
+                         [(card["figure"], card["bar"], card["line"], card["age"]) for card in cards[4:]])
 
-    def test_the_days_chart_is_a_step_line_over_an_area_with_a_break_where_nobody_counted(self):
-        counts = [(120, 6, 6), (110, 6, 5), (50, 5, 5), (40, 5, 4), (30, 5, 4)]
-        day = [{"at": self.ago(at), "limit": limit, "working": working} for at, limit, working in counts]
-        drawn, fresh = self.resources({"pool": self.pool(day=day, at=self.ago(30))}, {"pool": self.pool()})
-        row = drawn["rows"]["agents"]
-        paths = dict(row["chart"])
-        self.assertEqual({"base", "area", "limit"}, set(paths))
-        # The hour between the second count and the third is left out, so the line begins twice.
-        self.assertEqual((2, 3, 3), (paths["limit"].count("M"), paths["area"].count("Z"), len(row["hits"])))
-        self.assertTrue(row["hits"][0].endswith("работали 6, предел 6"), row["hits"])
-        self.assertEqual([], fresh["rows"]["agents"]["chart"])
-
-    def test_minutes_that_are_spent_are_the_plan_and_each_runner_has_a_row(self):
-        read = {"at": "2026-12-24T10:00:00+00:00", "left": 0, "included": 3000, "reserve": 200, "bound": 10, "ends": None,
-                "advice": "stop", "why": None, "runners": [
-                    {"name": "till", "running": 1, "queued": 4, "wait": 14.2, "busy": 60},
-                    {"name": "shed", "running": 0, "queued": 0, "wait": 0, "busy": 0}, {"name": "yard", "why": "403"}]}
-        spent, low, some, unread = self.resources(*({"minutes": {**read, **each}} for each in (
-            {}, {"left": 150}, {"left": 900, "advice": "local", "ends": "2026-12-30"}, {"left": None, "why": "GitHub answered 403"})))
-        row = spent["rows"]["minutes"]
-        self.assertEqual(("dim", "0", [0, 3000]), (row["level"], row["figure"], row["bar"]))
-        self.assertIn("закончились из 3000, новые 1 января", row["said"])
-        self.assertIn("меньше запаса 200", low["rows"]["minutes"]["said"])
-        self.assertEqual("dim", low["rows"]["minutes"]["level"])
-        self.assertIn("из 3000, хватит до 30 декабря, новые 1 января", some["rows"]["minutes"]["said"])
-        self.assertEqual(("dim", None, "—"), tuple(unread["rows"]["minutes"][key] for key in ("level", "bar", "figure")))
-        rows = [spent["rows"][f"runner/{name}"] for name in ("till", "shed", "yard")]
-        self.assertEqual([("wait", "1+4", [60, 100]), ("ok", "0+0", [0, 100]), ("dim", "—", None)],
-                         [(row["level"], row["figure"], row["bar"]) for row in rows])
-        self.assertTrue(rows[0]["said"].startswith("идёт 1, в очереди 4, ждут до 14 мин, занят 60 % последнего часа"), rows[0])
-        # Each stands in the panel and nowhere else.
-        self.assertNotIn("Минуты", spent["journal"])
+    def test_the_checks_tell_the_longest_wait_a_line_a_runner_and_one_of_the_minutes(self):
+        till, shed, yard = ({"name": "till", "running": 1, "queued": 4, "wait": 4.2, "busy": 60},
+                            {"name": "shed", "running": 0, "queued": 0, "wait": 0, "busy": 0}, {"name": "yard", "why": "403"})
+        read = {**self.MINUTES, "runners": [shed, till, yard]}
+        calm, late, unknown, empty, some, low, unread = (each["cards"]["checks"] for each in self.resources(*({"minutes": {**read, **each}} for each in (
+            {}, {"runners": [shed, {**till, "wait": 14.2}], "advice": "overflow"}, {"runners": [{**till, "wait": None}]}, {"runners": [shed]},
+            {"left": 900, "advice": "local", "ends": "2026-12-30"}, {"left": 150}, {"left": None, "why": "GitHub answered 403", "runners": []}))))
+        self.assertEqual(("ждут до 4 мин", ["fill run", "42%"], None, "минуты закончились, новые 1 января"), tuple(calm[key] for key in ("figure", "bar", "sign", "line")))
+        self.assertEqual(["shed: проверок нет", "till: идёт 1, ждут 4, до 4 мин", "yard: очередь не прочитана: 403", "проверки только на своём раннере"], calm["rest"])
+        self.assertEqual(("ждут до 14 мин", ["fill wait", "100%"], ["sign wait", "⚠"], "till: идёт 1, ждут 4, до 14 мин"), tuple(late[key] for key in ("figure", "bar", "sign", "line")))
+        self.assertEqual(["минуты закончились, новые 1 января", "shed: проверок нет", "очередь длинная, часть проверок можно отдать GitHub"], late["rest"])
+        self.assertEqual([("ждут 4 проверки", None), ("очереди нет", ["fill run", "0%"])], [(card["figure"], card["bar"]) for card in (unknown, empty)])
+        self.assertEqual("использовано 2100 из 3000 минут, хватит до 30 декабря, новые 1 января", some["line"])
+        self.assertIn("осталось меньше запаса в 200", low["line"])
+        self.assertEqual(("нет данных", None, "минуты неизвестны: GitHub answered 403"), tuple(unread[key] for key in ("figure", "bar", "line")))
 
     def test_a_closed_run_or_one_that_cannot_be_counted_shows_none_of_the_others(self):
         closed = {"open": False, "pool": None, "minutes": None}
         shut, faulty = self.resources(closed, {"pool": {"why": "Refusal: broken", "machine": self.pool()["machine"]}})
-        self.assertEqual({}, shut["rows"])
-        self.assertEqual({"agents": ("—", "не прочитано: Refusal: broken"), "machine": ("40 %", mock.ANY)},
-                         {key: (row["figure"], row["said"]) for key, row in faulty["rows"].items()})
+        self.assertEqual({}, shut["cards"])
+        self.assertEqual({"agents": ("нет данных", "не прочитано: Refusal: broken"), "machine": ("загружен на 40 %", "есть место ещё одному агенту")},
+                         {key: (card["figure"], card["line"]) for key, card in faulty["cards"].items()})
+        self.assertEqual([None, None], [shut["pool"], faulty["pool"]])
+
+    def test_the_page_draws_no_chart_of_the_day(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        for name in ("dayChart", "createElementNS", "CHART_W", "keyline", "<progress", '"progress"'):
+            self.assertNotIn(name, page)
 
     def test_a_red_main_stands_over_both_views_with_its_count_and_goes_with_it(self):
         none = {"conducts": [], "nights": []}
@@ -2836,11 +2876,14 @@ class LayoutTests(ScriptCase):
     def test_the_headers_number_is_the_length_of_the_list_and_nothing_waiting_is_said_so(self):
         shown = self.yours(self.item("shop#4"), self.item("Q7", question="Q7", title="", url=None), dated=[self.item("shop#5", day="2027-02-01")])
         # The dated one is folded apart, and a question stands in the list alone.
-        self.assertEqual(("Ждёт вас 2", "own", 2, "К дате: 1", False),
-                         tuple(shown[key] for key in ("button", "colour", "listed", "fold", "open")))
+        self.assertEqual(("ждут вас 2", False, 2, "К дате: 1", False),
+                         tuple(shown[key] for key in ("button", "hidden", "listed", "fold", "open")))
+        # The number stands in the header, and the list right under it does not say it again.
+        self.assertTrue(shown["section"].startswith("Ждёт васdecide"), shown["section"])
         self.assertNotIn("asked of the owner", shown["runs"])
         shown = self.yours()
-        self.assertEqual(("От вас ничего не нужно", "От вас ничего не нужно", 0, None), tuple(shown[key] for key in ("button", "section", "listed", "fold")))
+        self.assertEqual((True, "От вас ничего не нужно", 0, None), tuple(shown[key] for key in ("hidden", "section", "listed", "fold")))
+        self.assertEqual("ждёт вас 1", self.yours(self.item("shop#4"))["button"])
 
     def test_an_item_says_what_since_when_what_it_holds_and_the_command_owed(self):
         shown = self.yours(self.item("shop#4", since="2026-12-20", holds=7, question="Q2", command="! bash /x/a_b.sh",
