@@ -7,6 +7,8 @@ the run already open. Why it is shaped so is docs/commands/conduct.md's.
 import argparse
 import contextlib
 import csv
+import fnmatch
+import io
 import json
 import os
 import re
@@ -131,6 +133,8 @@ ANSWERED = ("apply", "approve-merge")
 # Every subcommand the hook asks about and no frontmatter grants: those, `approve-issue`, which files the issue
 # `file-issue` may not, and the settings under which the helper answers a merge question or files an issue unasked.
 APPROVALS = (*ANSWERED, "approve-issue", "automerge", "autofile")
+# What /conduct's PreToolUse and PermissionRequest hooks run.
+HOOKS = ("prompt", "permission")
 # The most issues the autofile setting files in a day, over every run of this checkout: a loop cannot fill a tracker.
 FILINGS_A_DAY = 50
 # How many seconds a filing whose end is not known holds its text back: longer than one can take, and than GitHub
@@ -3437,7 +3441,7 @@ def status_lines(directory):
     lines = [f"run {state['run']}, mode {mode_of(directory)}, --lang {state['lang']}, --sleep {_on(state.get('sleep'))}, "
              f"automerge {_on(state.get('automerge'))}, autofile {_on(state.get('autofile'))}"
              + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
-             + f", {', '.join(state['repos'])}", pairs_line(directory),
+             + f", {prompts_line(directory)}, {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine")),
              tasks_line(found, uncounted), *(yours_lines(yours) if yours else []), *heavy_work.lines(),
              weekly_limit.line(ROOT), *minutes_line(directory)]
@@ -3862,9 +3866,11 @@ class Unread(ValueError):
 
 @dataclass
 class Word:
-    """A word with its quotes gone. `open` where bash expands some of it, so `text` is not what the program gets."""
+    """A word with its quotes gone. `open` where bash expands some of it, so `text` is not what the program gets, and
+    `shown` is then the first part it expands, as the line spells it."""
     text: str
     open: bool = False
+    shown: str = ""
 
 
 @dataclass
@@ -4001,9 +4007,9 @@ class Shell:
         run.fed.append(body)
 
     def _word(self):
-        parts, opened, globs = [], False, False
+        parts, opened, globs, shown, first = [], False, False, "", self.at
         while self.at < len(self.text):
-            char = self.text[self.at]
+            char, start = self.text[self.at], self.at
             if self.text.startswith(("<(", ">("), self.at):
                 self.at += 2
                 self.commands(nested=True)
@@ -4032,18 +4038,19 @@ class Shell:
                 word = Word(plain[0])
                 globs |= any(each in plain[0] for each in "*?[{")
             parts.append(word.text)
-            opened |= word.open
+            if word.open:
+                opened, shown = True, shown or word.shown or self.text[start:self.at]
         text = "".join(parts)
-        return Word(text, opened or globs and text not in BRACKETS)
+        return Word(text, opened or globs and text not in BRACKETS, shown or self.text[first:self.at])
 
     def _expanded(self, close):
         """What stands to the quote `close`, or to the end where there is none, as bash reads a double-quoted text."""
-        parts, opened = [], False
+        parts, opened, shown = [], False, ""
         while self.at < len(self.text):
-            char = self.text[self.at]
+            char, start = self.text[self.at], self.at
             if char == close:
                 self.at += 1
-                return Word("".join(parts), opened)
+                return Word("".join(parts), opened, shown)
             if char == "\\":
                 pair = self.text[self.at:self.at + 2]
                 self.at += 2
@@ -4052,14 +4059,15 @@ class Shell:
             elif char in "$`":
                 word = self._expansion(quoted=True)
                 parts.append(word.text)
-                opened |= word.open
+                if word.open:
+                    opened, shown = True, shown or self.text[start:self.at]
             else:
                 plain = re.compile(r'[^\\$`"]+' if close else r"[^\\$`]+").match(self.text, self.at)
                 parts.append(plain[0])
                 self.at = plain.end()
         if close:
             raise Unread("a quote with no end")
-        return Word("".join(parts), opened)
+        return Word("".join(parts), opened, shown)
 
     def _expansion(self, quoted):
         """The word the `$` or the backtick here leaves, what it runs read into `runs`."""
@@ -4133,11 +4141,21 @@ def _named(word):
     return name if not word.open or re.fullmatch(r"[\w.-]+", name) else ""
 
 
+def _shown(word):
+    """`word`, or the part of it bash expands, as a refusal names it."""
+    text = word.open and word.shown or word.text
+    return f"`{one_line(_masked(text), 80)}`" if text else "what is fed to it"
+
+
 def _subcommand_approves(words):
-    """Whether the helper, run with `words`, may be an approval: any but a subcommand of its own, spelled out, that is
-    none of APPROVALS."""
-    known = {*_parser()._subparsers._group_actions[0].choices, "-h", "--help"} - {*APPROVALS}
-    return not words or words[0].open or words[0].text not in known
+    """Why the helper, run with `words`, may be an approval: any but a subcommand of its own, spelled out, that is none
+    of APPROVALS. As in each `_…_approves` below, "" is that it runs none, and any other text says what may."""
+    known = {*_parser()._subparsers._group_actions[0].choices, "-h", "--help"}
+    if not words:
+        return "the helper with no subcommand"
+    if words[0].open or words[0].text not in known:
+        return f"the helper's subcommand, {_shown(words[0])}"
+    return f"the approval {_shown(words[0])}, which is no plain call alone in its line" if words[0].text in APPROVALS else ""
 
 
 def _mentions(name, text):
@@ -4193,18 +4211,22 @@ def _hidden(run, every):
 
 
 def _words_approve(words, fed=(), alone=True, carriers=frozenset()):
-    """Whether a program this reader does not know may run an approval from `words` and what it is `fed`: they name the
+    """Why a program this reader does not know may run an approval from `words` and what it is `fed`: they name the
     helper and an approval, or an expansion may hold what they do not name. Not `alone`, an expansion needs one of the
     two named. A `$` bash leaves in a word is data, unless the words name one of the two or a program that hands them
     to a shell, or that word one of `carriers`, the files and variables of the line that may hold a call."""
     script, approval = (any(_says(pattern, word.text) for word in (*words, *fed)) for pattern in (MENTION, APPROVAL))
-    opened = any(word.open for word in (*words, *fed))
-    if alone and not opened:
+    hides = [word for word in (*words, *fed) if word.open]
+    if alone and not hides:
         live = script or approval or any(_named(word) in HAND_ON for word in words)
         carried = re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, carriers)) or '(?!)'})(?!\w)", re.IGNORECASE)
-        opened = any(EXPANDS.search(word.text) for word in fed) or any(
-            EXPANDS.search(word.text) and (live or carried.search(word.text)) for word in words)
-    return (script or opened) and (approval or opened) and (script or approval or alone)
+        hides = [word for word in fed if EXPANDS.search(word.text)] + [
+            word for word in words if EXPANDS.search(word.text) and (live or carried.search(word.text))]
+    if not ((script or hides) and (approval or hides) and (script or approval or alone)):
+        return ""
+    if hides:
+        return f"{_shown(hides[0])}, which may hold a call of the helper"
+    return f"the helper and an approval, handed to {_shown(words[0]) if words else 'another program'}"
 
 
 def _file_approves(path, words, written):
@@ -4212,8 +4234,9 @@ def _file_approves(path, words, written):
     if name == "conduct_board.py":
         return _subcommand_approves(words)
     # A file the command writes itself holds what the command says, and one under these what it is fed.
-    return (not name or name in written or path.text.startswith(("/dev/", "/proc/"))
-            or _words_approve(words, alone=False))
+    if not name or name in written or path.text.startswith(("/dev/", "/proc/")):
+        return f"the script {_shown(path)}, whose text this line writes, feeds or hides"
+    return _words_approve(words, alone=False)
 
 
 def _python_approves(words, fed, written):
@@ -4226,9 +4249,9 @@ def _python_approves(words, fed, written):
         if not word.text.startswith("-"):
             return _file_approves(word, words[at:], written)
         if word.open:
-            return True
+            return f"Python's option {_shown(word)}"
         if word.text in ("-h", "--help", "-V", "--version", "-0", "-0p", "--list"):
-            return False
+            return ""
         option = re.match(r"-[A-Za-z]*?([cmWX])(.*)", word.text, re.DOTALL)
         if word.text.startswith(("--", "-V:")) or not option:
             at += word.text == "--check-hash-based-pycs"
@@ -4238,8 +4261,17 @@ def _python_approves(words, fed, written):
         if option[1] == "m" and not value.open and value.text.split(".")[-1].casefold() == "conduct_board":
             return _subcommand_approves(words[at:])
         if option[1] in "cm":
-            return value.open or _words_approve([value, *words[at:]], alone=False)
-    return not fed or any(each.open for each in fed) or _words_approve(words[at:], fed, alone=False)
+            if value.open:
+                return f"{_shown(value)} in the text Python runs"
+            return _words_approve([value, *words[at:]], alone=False)
+    return _fed(fed, "Python") or _words_approve(words[at:], fed, alone=False)
+
+
+def _fed(fed, program):
+    """Why what `program` runs from its stdin is not known, or ""."""
+    if not fed:
+        return f"what {program} reads on its stdin"
+    return next((f"{_shown(each)} in what {program} is fed" for each in fed if each.open), "")
 
 
 def _shell_approves(words, fed, written, hidden):
@@ -4248,53 +4280,59 @@ def _shell_approves(words, fed, written, hidden):
         word = words[at]
         at += 1
         if word.open or word.text in ("--rcfile", "--init-file"):
-            return True
+            return f"the shell's option {_shown(word)}"
         if word.text in ("-", "--"):
             break
         if not word.text.startswith("--"):
             script, reads = script or "c" in word.text, reads or "s" in word.text
             at += sum(letter in "oO" for letter in word.text)
     if script:
-        return at >= len(words) or words[at].open or _approves(words[at].text, written, hidden)
+        if at >= len(words) or words[at].open:
+            return f"{_shown(words[at]) if at < len(words) else 'nothing'} as the text a shell runs"
+        return _approves(words[at].text, written, hidden)
     if at < len(words) and not reads:
         return _file_approves(words[at], words[at + 1:], written)
-    return not fed or any(each.open or _approves(each.text, written, hidden) for each in fed)
+    return _fed(fed, "a shell") or next(filter(None, (_approves(each.text, written, hidden) for each in fed)), "")
 
 
 def _run_approves(words, fed, written, hidden):
     words = list(words)
     # A variable that holds a whole approval is there to be run, by a name this reader need not know.
-    if any(ASSIGNMENT.match(word.text) and _says(MENTION, word.text) and _says(APPROVAL, word.text) for word in words):
-        return True
+    for word in words:
+        if ASSIGNMENT.match(word.text) and _says(MENTION, word.text) and _says(APPROVAL, word.text):
+            return f"the variable `{word.text.partition('=')[0]}`, which holds an approval"
     while words and (ASSIGNMENT.match(words[0].text) or not words[0].open and words[0].text in RESERVED):
         words.pop(0)
     if words and words[0].text == "function":
         return _run_approves(words[2:], fed, written, hidden)
     if not words:
-        return False
+        return ""
     first, rest = words[0], words[1:]
     name = _named(first)
     if name in UNREADABLE:
-        return True
+        return f"what `{name}` runs"
     if name in SHELLS:
         return _shell_approves(rest, fed, written, hidden)
     if PYTHON.fullmatch(name):
         return _python_approves(rest, fed, written)
     if name in QUIET or name == "git" and rest and rest[0].text in GIT_READS:
-        return False
+        return ""
     if name == "find" and not any(word.open or word.text.startswith(("-exec", "-ok")) for word in rest):
-        return False
+        return ""
     if name == "awk" and not any(re.search(r"system|\|", word.text) for word in rest):
-        return False
+        return ""
     if name in ("source", "."):
-        return bool(rest) and _file_approves(rest[0], rest[1:], written)
+        return _file_approves(rest[0], rest[1:], written) if rest else ""
     if name == "conduct_board.py":
         return _subcommand_approves(rest)
-    return any(_named(word) in written for word in words) or _words_approve(words, fed, carriers=written | hidden)
+    wrote = next((word for word in words if _named(word) in written), None)
+    if wrote:
+        return f"the file {_shown(wrote)}, which this line writes"
+    return _words_approve(words, fed, carriers=written | hidden)
 
 
 def _approves(command, written=frozenset(), hidden=frozenset()):
-    """Whether the bash line `command` may run an approval. `written` are the files a command around it wrote, where
+    """Why the bash line `command` may run an approval, or "". `written` are the files a command around it wrote, where
     that command names one, and `hidden` the variables it set that may hold one."""
     shell, read = Shell(command), Shell(command, _once(command))
     shell.commands()
@@ -4311,73 +4349,317 @@ def _approves(command, written=frozenset(), hidden=frozenset()):
     # Where an approval is named, a variable may hold the file it was written to.
     every = bool(written) or named
     hidden = hidden.union(*(_hidden(run, every) for run in shell.runs))
-    return any(_run_approves(run.words, run.fed, written, hidden) for run in shell.runs)
+    return next(filter(None, (_run_approves(run.words, run.fed, written, hidden) for run in shell.runs)), "")
 
 
 def approves(command, tool):
-    """Whether a command of the session's may run an approval. Only bash's is read. In another shell's none is when no
-    approval is named anywhere and each mention of the helper has a subcommand after it."""
+    """Why a command of the session's may run an approval, in the words that name the part, or "" where it runs none.
+    Only bash's is read. In another shell's none is when no approval is named anywhere and each mention of the helper
+    has a subcommand after it."""
     if not _says(MENTION, command):
-        return False
+        return ""
     if tool == "Bash":
         return _approves(command)
+    if named := APPROVAL.search(command) or APPROVAL.search(QUOTING.sub("", command)):
+        return f"`{named[0]}`, an approval's name in a line of another shell than bash"
     flat = QUOTING.sub("", command)
-    return _says(APPROVAL, command) or any(
+    return next(filter(None, (
         _subcommand_approves([Word(word) for word in re.split(r"\s+", flat[name.end():].removeprefix(".py"))[1:2]])
-        for name in MENTION.finditer(flat))
+        for name in MENTION.finditer(flat))), "")
 
 
 # Approvals
 
-UNSAID = "What it approves could not be read from the run's records: allow it only if you know what it does"
+# The helper's call as an approval's line has to spell it, and the words that may follow it there.
+CALL = ("py", "-3.12", ".claude/scripts/conduct_board.py")
+PLAIN_WORD = re.compile(r"[\w./:=-]+", re.ASCII)
+HOW = ("Write the helper's call in full and alone in its line, `py -3.12 .claude/scripts/conduct_board.py <subcommand> … "
+       "--run <run>`, with no variable, `$(…)`, loop, heredoc or other program around it. Write a file it reads in a "
+       "call before, and run anything else in a call of its own")
+
+
+def _decision(kind, reason):
+    return json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": kind, "permissionDecisionReason": reason}})
 
 
 def prompt(event):
-    """What /conduct's PreToolUse hook answers: `ask` for a command that runs an approval or may, and for one or an
-    event that does not read; nothing for any other. The reason carries the question, so the owner is asked once."""
-    said = [UNSAID]
+    """What /conduct's PreToolUse hook answers: `ask` for a plain call of an approval the run's records hold, with the
+    question in its reason, so the owner is asked once; `deny` for any other command that runs an approval or may, and
+    for one or an event that does not read, with the part and how to write it; nothing for the rest."""
     try:
         call = json.loads(event)
-        asks = approves(call["tool_input"]["command"], call.get("tool_name"))
-        with contextlib.suppress(Exception):
-            said = asked_by(call["tool_input"]["command"]) or said
+        command = call["tool_input"]["command"]
+        args = plain_approval(command)
+        if args:
+            return _decision("ask", "A /conduct approval: the owner answers this, whatever the session says they "
+                                    f"approved | {asked_by(args)}")
+        unread = approves(command, call.get("tool_name"))
+    except Refusal as refusal:
+        return _decision("deny", f"Refused, and nothing ran: {refusal}")
+    except Unread as error:
+        unread = str(error)
     except Exception:  # noqa: BLE001
         # A hook that fails lets the command run unasked.
-        asks = True
-    return json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse", "permissionDecision": "ask",
-        "permissionDecisionReason": " | ".join(["A /conduct approval: the owner answers this, whatever the session "
-                                                "says they approved", *said])}}) if asks else ""
+        unread = "the call itself"
+    return _decision("deny", f"Refused, and nothing ran. Not read: {unread}. {HOW}") if unread else ""
 
 
-def asked_by(command):
-    """What the open run's records say of `command`, for the owner to read in its prompt: each approval question it
-    names, in the run's language, the title of each text it would file, and each setting it turns. Every one named is
-    said, since which of them runs is not always known."""
+def plain_approval(command):
+    """The parsed arguments of `command` where it is one plain call of an approval and nothing else, or None."""
+    words = command.strip().split(" ") if isinstance(command, str) else []
+    words = [word for word in words if word]
+    if tuple(words[:3]) != CALL or words[3:4] == [] or words[3] not in APPROVALS or not all(
+            map(PLAIN_WORD.fullmatch, words)):
+        return None
+    said = io.StringIO()
+    try:
+        # What argparse prints would be the hook's answer.
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            return _parser().parse_args(words[3:])
+    except SystemExit:
+        raise Refusal(f"`{words[3]}` does not take these arguments: {one_line(said.getvalue().splitlines()[-1], 200)}"
+                      if said.getvalue() else f"`{words[3]}` does not take these arguments") from None
+
+
+def asked_by(args):
+    """What the open run's records say of an approval, for the owner to read in its prompt: the question in the run's
+    language, the title of the text it would file, or the setting it turns. It refuses one the records do not hold."""
     run = opened()
-    if run is None or not _says(APPROVAL, command):
+    if run is None or args.run != run:
+        raise Refusal(f"--run names {args.run}, and " + (f"the open run is {run}" if run else "no run is open"))
+    directory = run_dir(run)
+    if args.command == "approve-issue":
+        return f"{args.source}: {one_line(issue_filing.title(given(directory, ROOT / args.source)), 200)}"
+    if args.command not in ANSWERED:
+        return f"{args.command} {args.switch}"
+    kind, qid = {"apply": "script", "approve-merge": "merge"}[args.command], args.question
+    asked = load(directory, "questions.json").get(qid)
+    if asked is None or asked["kind"] != kind:
+        raise Refusal(f"{qid} is no {kind} question of the open run; `question add --kind {kind}` puts one there")
+    about = [f"{asked['repo']}#{asked['issue']}"] if asked["issue"] else []
+    about += [f"PR #{asked['pr']}"] if kind == "merge" else [asked["script"]]
+    about += [f"publishes in public {', '.join(asked['public'])}"] if asked.get("public") else []
+    return f"{qid}: {asked.get('prompt') or asked['text']} ({', '.join(about)})"
+
+
+# Prompts
+
+PROMPTS = "prompts.jsonl"
+# The seconds a prompt that is no approval waits for the owner. The hook's own `timeout` in the frontmatter is longer.
+PROMPT_LIMIT = 600
+PROMPT_POLL = 5
+UNANSWERED = "Nobody answered this prompt"
+# How much of the transcript's end is searched for the call a prompt is about.
+TAIL = 4_000_000
+VALUE = r"(?:\"[^\"]*\"?|'[^']*'?|[^\s'\";&|]+)"
+SECRET_NAME = re.compile(r"token|secret|passw(?:or)?d|passphrase|api[_-]?key|credential", re.IGNORECASE)
+# Each name is taken whole, once: a slow match would outlast the hook, and a hook that ends so lets the line run.
+NAMED_VALUE = re.compile(rf"(?<![\w-])([\w-]++)(['\"]?\s*+[=:]\s*+|(?<=\w)\s++(?!-))({VALUE})")
+SECRETS = tuple((re.compile(pattern, re.IGNORECASE | re.DOTALL), kept) for pattern, kept in (
+    (r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*-----|\Z)", "***"),
+    (r"\b((?:bearer|basic)\s+)[^\s'\"]+", r"\1***"),
+    (r"(://[^\s/:@]*:)[^\s/@]+@", r"\1***@"),
+    (r"\b(?:gh[pousr]_|github_pat_|sk-|xox[a-z]-|AKIA|eyJ)[\w.-]{8,}|\b\d{8,10}:[\w-]{30,}", "***")))
+
+
+def _masked(text):
+    text = text[:20_000]
+    for pattern, kept in SECRETS:
+        text = pattern.sub(kept, text)
+    parts, at = [], 0
+    while found := NAMED_VALUE.search(text, at):
+        name, between, value = found.groups()
+        # `TOKEN=…` and `"token": …` name a value whatever stands before them, and `--token …` only as an option.
+        secret = SECRET_NAME.search(name) and (between.strip() or name.startswith("-")) and not re.fullmatch(
+            r"bearer|basic", value, re.IGNORECASE)
+        parts += [text[at:found.start(3)], "***" if secret else ""]
+        at = found.end() if secret else found.start(3)
+    return "".join(parts) + text[at:]
+
+
+def permission(event):
+    """What /conduct's PermissionRequest hook answers beside a prompt already on the screen: nothing for an approval,
+    which waits for the owner without a limit, and for any other a deny once PROMPT_LIMIT has passed. The owner's own
+    answer comes first whenever it is given: Claude Code drops what this says after it. It never allows."""
+    try:
+        call = json.loads(event)
+        call = call if isinstance(call, dict) else {}
+    except ValueError:
+        call = {}
+    given_input = call.get("tool_input")
+    given_input = given_input if isinstance(given_input, dict) else {}
+    command, approval = given_input.get("command"), False
+    with contextlib.suppress(Exception):
+        # By its form alone: `prompt` has refused one the records do not hold, and none may end by itself.
+        approval = plain_approval(command) is not None
+    record = None
+    # No record is worth more than the limit, so a prompt that cannot be kept still ends.
+    with contextlib.suppress(Exception):
+        record = _keep_prompt(call, given_input, approval)
+    if approval:
+        return ""
+    ends = time.monotonic() + PROMPT_LIMIT
+    while (left := ends - time.monotonic()) > 0:
+        time.sleep(min(PROMPT_POLL, left))
+        with contextlib.suppress(Exception):
+            if record and _outcome(record):
+                settle_prompts(run_dir(opened()))
+                return ""
+    if record and record["id"] is None:
+        # Its call was not found, so nothing in the transcript will say how it ended.
+        with contextlib.suppress(Exception):
+            _end_prompt(run_dir(opened()), record, stamp(), "denied, nobody answered")
+    what = _what(call, given_input)
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {
+        "behavior": "deny", "message":
+            f"{UNANSWERED} within {PROMPT_LIMIT // 60} minutes, so it was denied: {what}. Go on with other work, or, "
+            "where the same work has a form that needs no approval, write it so. Where a rule or a deny refuses it, "
+            "leave it and tell the owner: this is no leave to reach the same end another way."}}}, ensure_ascii=False)
+
+
+def _what(call, given_input):
+    """The tool and the first 200 characters of what it was to do, with secrets masked before the cut."""
+    text = next((given_input[key] for key in ("command", "file_path", "url") if isinstance(given_input.get(key), str)),
+                json.dumps(given_input, ensure_ascii=False))
+    return f"{call.get('tool_name') or 'a tool'} `{one_line(_masked(text), 200)}`"
+
+
+def prompts(directory):
+    try:
+        text = _read_shared(Path(directory) / PROMPTS)
+    except FileNotFoundError:
         return []
-    directory, flat, lines = run_dir(run), QUOTING.sub("", command), []
-    questions = load(directory, "questions.json")
-    for qid in dict.fromkeys(re.findall(rf"\b{QUESTION_ID.pattern}\b", flat)):
-        asked = questions.get(qid)
-        if asked is None or asked["kind"] == "answer":
-            continue
-        about = [f"{asked['repo']}#{asked['issue']}"] if asked["issue"] else []
-        about += [f"PR #{asked['pr']}"] if asked["kind"] == "merge" else [asked["script"]]
-        about += [f"publishes in public {', '.join(asked['public'])}"] if asked.get("public") else []
-        lines.append(f"{qid}: {asked.get('prompt') or asked['text']} ({', '.join(about)})")
-    # A question named beside the approval, in a comment say, must not stand in for the one it runs.
-    for ran in re.findall(rf"\b(?:{'|'.join(ANSWERED)})\b(?:\s+(\S+))?", flat):
-        if questions.get(ran, {}).get("kind") not in ("merge", "script") and UNSAID not in lines:
-            lines.append(UNSAID)
-    if re.search(r"\bapprove[-_]issue\b", flat, re.IGNORECASE):
-        for path in dict.fromkeys(re.findall(r"--from[=\s]+(\S+)", flat)):
-            lines.append(f"{path}: {one_line(issue_filing.title(given(directory, ROOT / path)), 200)}")
-    for setting, to in re.findall(r"\b(automerge|autofile)\b(?:\s+(on|off)\b)?", flat):
-        # The switch may stand after an option, where this does not look for it.
-        lines.append(f"{setting} {to}" if to else UNSAID)
-    return list(dict.fromkeys(lines))
+    try:
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+    except ValueError as error:
+        raise Refusal(f"could not read {Path(directory) / PROMPTS}: {error}") from None
+
+
+def _save_prompts(directory, records):
+    _write(Path(directory) / PROMPTS, "".join(json.dumps(each, ensure_ascii=False) + "\n" for each in records))
+
+
+def _keep_prompt(call, given_input, approval):
+    """Add the prompt to the open run's PROMPTS and return its record."""
+    directory, transcript = run_dir(opened()), call.get("transcript_path")
+    lock, (used, size) = load(directory, "lock.json"), _call_id(transcript, call.get("tool_name"), given_input)
+    tool, _, text = _what(call, given_input).partition(" `")
+    record = {"at": stamp(), "tool": tool, "command": text[:-1], "cause": _cause(call, given_input, approval),
+              "stood": None, "ended": None, "how": None, "id": used, "transcript": transcript, "from": size,
+              "pid": lock.get("pid"), "started": lock.get("started")}
+    with state_lock(directory):
+        _save_prompts(directory, [*settle_prompts(directory), record])
+    return record
+
+
+def _cause(call, given_input, approval):
+    """What put the prompt up, worked out from the call, since the event does not say."""
+    tool, command = call.get("tool_name"), given_input.get("command")
+    if approval:
+        return "an approval"
+    if tool in ("AskUserQuestion", "ExitPlanMode"):
+        return "a question of the session's own"
+    for path in (ROOT / ".claude" / "settings.json", ROOT / ".claude" / "settings.local.json",
+                 Path.home() / ".claude" / "settings.json"):
+        rules = []
+        with contextlib.suppress(OSError, ValueError, LookupError, TypeError):
+            rules = [rule for rule in json.loads(_read(path))["permissions"]["ask"] if isinstance(rule, str)]
+        for rule in rules:
+            named = re.fullmatch(r"([\w*]+)(?:\((.*)\))?", rule, re.DOTALL)
+            if named and named[1] == tool and (named[2] is None or isinstance(command, str) and fnmatch.fnmatchcase(
+                    command, re.sub(r":\*$", "*", named[2]).replace("[", "[[]"))):
+                return f"the ask rule {rule}"
+    mode = call.get("permission_mode")
+    return "auto mode's check" if mode == "auto" else f"no rule allows it, in the mode {mode}"
+
+
+def _call_id(transcript, tool, given_input):
+    """(the id of the newest call of `tool` with this input, or None, and the transcript's size)."""
+    try:
+        with open(transcript, "rb") as held:
+            size = held.seek(0, os.SEEK_END)
+            held.seek(max(0, size - TAIL))
+            lines = held.read(size).splitlines()
+    except (OSError, TypeError):
+        return None, 0
+    for line in reversed(lines):
+        for block in _blocks(line, b'"tool_use"'):
+            if block.get("type") == "tool_use" and (block.get("name"), block.get("input")) == (tool, given_input):
+                return block.get("id"), size
+    return None, size
+
+
+def _blocks(line, holds):
+    """The content blocks of a transcript's line that has the bytes `holds`."""
+    if holds not in line:
+        return []
+    try:
+        content = json.loads(line)["message"]["content"]
+    except (ValueError, LookupError, TypeError):
+        return []
+    return [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+
+
+def _outcome(record):
+    """(when, how) the prompt of `record` ended, by its call's result in the transcript, or None while there is none.
+    One the owner allowed has its result once the call has run, so its time holds the call's own."""
+    if not record["id"]:
+        return None
+    try:
+        with open(record["transcript"], "rb") as held:
+            held.seek(record["from"])
+            lines = held.read().splitlines()
+    except (OSError, TypeError):
+        return None
+    for line in lines:
+        for block in _blocks(line, b'"tool_result"'):
+            if block.get("type") != "tool_result" or block.get("tool_use_id") != record["id"]:
+                continue
+            entry, said = json.loads(line), json.dumps(block.get("content"), ensure_ascii=False)
+            how = ("denied, nobody answered" if block.get("is_error") and UNANSWERED in said[:200]
+                   else "denied by the owner" if entry.get("toolDenialKind") == "user-rejected"
+                   else "denied" if entry.get("toolDenialKind") else "allowed")
+            return entry.get("timestamp"), how
+    return None
+
+
+def _ended(record, at, how):
+    opened_at, ended_at = moment(record["at"]), moment(at)
+    stood = round(max(0.0, (ended_at - opened_at).total_seconds())) if opened_at and ended_at else None
+    return {**record, "stood": stood, "ended": ended_at and ended_at.isoformat(timespec="milliseconds"), "how": how}
+
+
+def _end_prompt(directory, record, at, how):
+    with state_lock(directory):
+        _save_prompts(directory, [_ended(each, at, how) if each == record else each for each in prompts(directory)])
+
+
+def settle_prompts(directory):
+    """Every prompt of the run, those whose end is known by now written down with it."""
+    with state_lock(directory):
+        kept = prompts(directory)
+        settled = []
+        for record in kept:
+            if record["how"] is None:
+                if found := _outcome(record):
+                    record = _ended(record, *found)
+                elif not conduct_watch.alive(record["pid"], record["started"]):
+                    record = _ended(record, None, "not known: its session ended")
+            settled.append(record)
+        if settled != kept:
+            _save_prompts(directory, settled)
+        return settled
+
+
+def prompts_line(directory):
+    """How many prompts came up today, and how many minutes they stood, one still up counted to now."""
+    today, at = now().date(), stamp()
+    records = [each for each in settle_prompts(directory) if moment(each["at"]).date() == today]
+    stood = sum((each if each["how"] else _ended(each, at, None))["stood"] or 0 for each in records)
+    unanswered = sum(each["how"] == "denied, nobody answered" for each in records)
+    return f"prompts today {len(records)} (stood {round(stood / 60)} min" + (
+        f", {unanswered} ended unanswered)" if unanswered else ")")
 
 
 def _approved(directory, qid, kind):
@@ -5086,7 +5368,8 @@ def _parser():
             s.add_argument(option, required=True)
         # The other routes' last lines say a sweep verified the finding, which no conductor can claim.
         s.add_argument("--route", choices=("hand", "request"), required=True)
-    sub.add_parser("prompt")
+    for name in HOOKS:
+        sub.add_parser(name)
     for name in ANSWERED:
         s = sub.add_parser(name)
         s.add_argument("question")
@@ -5128,8 +5411,9 @@ def _parser():
 
 def main(argv=None):
     args = _parser().parse_args(argv)
-    if args.command == "prompt":
-        print(prompt(sys.stdin.buffer.read().decode("utf-8", errors="replace")))
+    if args.command in HOOKS:
+        event = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+        print(prompt(event) if args.command == "prompt" else permission(event))
         return 0
     # No child gets it, a hand-back script's own included: it would outrank the subscription login in any claude started.
     os.environ.pop("ANTHROPIC_API_KEY", None)
