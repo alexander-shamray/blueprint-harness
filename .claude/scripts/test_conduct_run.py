@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 import unittest
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -812,6 +812,37 @@ class AListener(Runs):
         self.tasks(BACKEND, task_row(3, "OWNER"))
         cb.owe(self.run_dir)
         self.assertEqual([f"{BACKEND}#3"], [record["issue"] for record in cb.untold(self.run_dir)])
+
+    def test_an_issue_paused_until_a_day_to_come_is_told_with_the_next_news_and_wakes_nobody(self):
+        self.bodies[BACKEND, 7] = "**Resume when.** Not before 2099-12-30."
+        self.bodies[BACKEND, 8] = "**Resume when.** Not before 2099-13-30."
+        self.issue(BACKEND, 7, "paused")
+        cb.survey(self.run_dir, told=False)
+        self.assertEqual(([f"{BACKEND}#7"], []), tuple([each["issue"] for each in found(self.run_dir)] for found in (cb.untold, cb.waking)))
+        self.meanwhile = lambda: len(self.slept) == 2 and self.issue(BACKEND, 8, "paused")
+        self.assertEqual((0, "news"), self.listen())
+        self.assertGreater(len(self.slept), 1)
+        self.assertEqual((0, f"new {BACKEND}#7 paused (until 2099-12-30: nothing to ask before) Title\nnew {BACKEND}#8 paused Title"),
+                         self.main("news", "--run", self.run_name))
+
+    def test_an_issue_whose_day_comes_during_the_run_wakes_the_session_once(self):
+        today, tomorrow = date.today(), date.today() + timedelta(days=1)
+        for number, day in ((6, tomorrow), (7, tomorrow), (8, today)):
+            self.bodies[BACKEND, number] = f"**Resume when.** Not before {day}."
+            self.issue(BACKEND, number, "paused")
+        self.issue(BACKEND, 9, "paused")
+        self.tasks(BACKEND, task_row(1), paused=[f"| 9 | Fix it | paused | cold | {tomorrow} |"])
+        cb.survey(self.run_dir)
+        self.ask("Which one?", "--issue", f"{BACKEND}#6")
+        cb.owe(self.run_dir)
+        self.assertEqual([], cb.untold(self.run_dir))
+        with mock.patch.object(cb, "date", mock.Mock(wraps=date, today=lambda: tomorrow)):
+            self.assertEqual((0, "news"), self.listen())
+            self.assertEqual((0, f"due {BACKEND}#7 paused (its day, {tomorrow}, has come: lift it where its own text says to, else ask) Title\n"
+                              f"due {BACKEND}#9 paused (its day, {tomorrow}, has come: ask) Title"),
+                             self.main("news", "--run", self.run_name))
+            cb.owe(self.run_dir)
+            self.assertEqual([], cb.untold(self.run_dir))
 
     def test_a_closed_issues_row_left_marked_is_no_news(self):
         self.issue(BACKEND, 4, is_open=False)

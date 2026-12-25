@@ -113,7 +113,7 @@ lands the harness sync that changes it, and the next survey sees it.
 | `ready` | A night there could take it, an unplaced issue or one with no row included, since that night's first step places it |
 | `owner` | It waits on a human, it is labelled `agent-skip`, or the repository owner did not open it |
 | `paused`, `tracking` | Its label |
-| `dated` | It waits for a day |
+| `dated` | It waits for a day, or it is `paused` until one to come |
 | `blocked` | Another issue, the rest of its group, another session's work in progress, or a cell the board cannot judge |
 | `no-harness` | Its repository is not conducted (*Shape*) |
 
@@ -121,6 +121,19 @@ A title is printed only for an issue the repository owner opened: a stranger's
 is text the session would read as the owner's. `--repos` reads the named
 repositories again and keeps the rest, so one night's end is not a reading of
 all six. `--dry-run` keeps nothing, and is the one form that needs no run.
+
+**A pause may name its day.** The survey reads the day from the *Resume when*
+cell of the issue's row and from what its own text says under *Resume when*, a
+label at the start of a line, in bold or a heading: the first `YYYY-MM-DD`
+behind `before`, `until`, `till`, `after` or `from`, else the first, and the
+later one where both name one. The text counts only where the repository owner
+opened the issue: a stranger's puts off no question. While it is to come the owner has said when, so
+the issue prints as `dated`, is no question of the interview and no `unasked`
+line, and `status` counts it `on a date`; `survey.json` keeps it as `paused`
+with its `day`. A text is read once and again when GitHub changed it. A pause
+with no day, or with one that does not read, is asked about like any other. On
+2026-12-25 fourteen issues filed with their day each woke the conductor for a
+question with no choice in it (#1508).
 
 **A lifted label moves its row at once.** A row under *Paused* or *Tracking*
 whose issue has lost the label that put it there, so that its labels now put
@@ -935,6 +948,14 @@ answer while the night runs, which waited for the owner's word on 2026-12-11
 (#1128). The last the listener finds first in the night's files, without GitHub
 (*Waking*). An issue opened and closed between two reads wakes nobody either.
 
+An issue paused until a day to come does not end the listener by itself: `news`
+prints it, with the day, beside the next thing that does. On its day the
+listener ends once with `due <repo>#<n> paused (its day, <day>, has come: …)`,
+unless a question of the run names it. Where the line says that it may be lifted,
+which only the text of an issue the owner opened can bring, the session reads
+that text: where it says to lift the pause then, it records so by `question add`
+and `question answer --unblock paused`, and otherwise asks the owner.
+
 A `ready` issue in a repository with no night ahead is a night planned for
 it, under *No idle relaunch*: GitHub changed it after the last night there
 ended, or there was none. A restarted session reads `news` before it starts
@@ -1141,10 +1162,10 @@ owner, who asked which of them were theirs (#1416).
 
 **An issue waiting on the owner that no question names is said.** `wake`
 and `status` print `unasked <repo>#<n>` for each issue the last survey classes
-`owner` or `paused`, the set the interview asks about, that no question of the
-run names, answered or not; `wake` prints them before a `none:`, `plan:` or
-`end` line, and none on a stopped run. Without
-them the rule that such an issue becomes a question rested on the session
+`owner` or `paused`, but for one paused until a day to come (*The survey*), the
+set the interview asks about, that no question of the run names, answered or
+not; `wake` prints them before a `none:`, `plan:` or `end` line, and none on a
+stopped run. Without them the rule that such an issue becomes a question rested on the session
 finding it in a survey's listing: a run of 2026-12-10 held eight executors,
 used two, and left four `owner` issues with no question, one a high bug whose
 fix was named and whose prerequisite had merged, while `wake` and `status`

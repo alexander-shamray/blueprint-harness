@@ -100,6 +100,8 @@ class Workspace(unittest.TestCase):
         self.parent = Path(held.name).resolve()
         self.root = self.parent / HARNESS
         self.table, self.issues, self.owned, self.updated, self.synced = {10: 1000.0}, {}, {}, {}, []
+        # {(repository, issue): its text}, and the reads made of them; one not here does not read.
+        self.bodies, self.text_reads = {}, []
         for name in REPOS:
             (self.parent / name / ".git").mkdir(parents=True)
             if name != "example-frontend":
@@ -119,6 +121,7 @@ class Workspace(unittest.TestCase):
                       mock.patch.object(cb, "open_issues", self.open_issues),
                       mock.patch.object(cb, "_held_issues", held_issues),
                       mock.patch.object(cb, "sync_row", self.sync_row),
+                      mock.patch.object(cb, "issue_body", self.issue_body),
                       mock.patch.object(cb, "_alerts", lambda repo, action: self.alerts(repo, action)),
                       mock.patch.object(cb, "PROJECTS", self.parent / "projects"),
                       mock.patch.dict(os.environ, {"CLAUDE_PID": "10", "CLAUDE_CODE_SESSION_ID": "session-1"})):
@@ -152,6 +155,12 @@ class Workspace(unittest.TestCase):
             moved, _ = db.settle(repo.tasks.read_text(encoding="utf-8"), issue, owned=self.owners(repo.path))
             if moved is not None:
                 self.put(repo.tasks, moved)
+
+    def issue_body(self, path, number):
+        self.text_reads.append((path.name, number))
+        if (path.name, number) not in self.bodies:
+            raise cb.Refusal("no such text")
+        return f"Title\n{self.bodies[path.name, number]}"
 
     def alerts(self, repo, action):
         """What `_alerts` says of a repository: nothing, for the cases that are not about it."""
@@ -295,6 +304,15 @@ class TheRun(Workspace):
         self.assertIn("tasks: 1 ready; 0 in work; 3 standing (2 on tasks, 1 on a date); 2 done, 2 of them today; no list read of example-frontend",
                       self.main("status", "--run", self.run_name)[1].splitlines())
 
+    def test_status_counts_an_issue_paused_until_a_day_to_come_on_a_date(self):
+        self.start()
+        self.tasks(BACKEND, paused=[f"| {n} | Fix it | paused | cold | the paused label is removed |" for n in (1, 2, 3)])
+        for number, day in ((1, "2099-12-30"), (2, "2026-01-01"), (3, "2099-13-30")):
+            self.issue(BACKEND, number, "paused")
+            self.bodies[BACKEND, number] = f"**Resume when.** Not before {day}."
+        cb.survey(self.run_dir)
+        self.assertIn("standing (2 paused, 1 on a date)", self.main("status", "--run", self.run_name)[1])
+
     def test_status_of_a_closed_run_counts_no_other_runs_tasks(self):
         self.start()
         (self.run_dir.parent / "open").unlink()
@@ -430,6 +448,50 @@ class TheSurvey(Workspace):
         self.assertLessEqual(len(next(line for line in lines if line.startswith(ADMIN)).split(" ", 2)[2]), 60)
         self.assertEqual({BACKEND, ADMIN}, {name for name, found in cb.load(self.run_dir, "survey.json").items()
                                             if found["issues"]})
+
+    def test_the_day_a_pause_names_is_read_from_its_row_and_its_text(self):
+        for text, day in (("**Resume when.** Not before 2099-12-30.", "2099-12-30"),
+                          ("Why.\r\n\r\n## Resume when\r\n\r\nOn 2099-12-30, or so.\r\n\r\n## Where\r\n2100-01-01", "2099-12-30"),
+                          ("Resume when: decided on 2026-11-03,\nnot before 2099-12-30 (the pilot ends 2100-01-01)", "2099-12-30"),
+                          ("**Paused.** Cold. **Resume when.** #12 closes, or from 2099-12-30", "2099-12-30"),
+                          ("**Resume when.** Not before 2026-01-01.", "2026-01-01"),
+                          ("**Resume when.** Not before 2099-02-30, or 2099-12-30.", ""), ("**Resume when.** Next spring.", ""),
+                          ("Not before 2099-12-30.", ""), ("## Resume when\n\n## Where\n\n2099-12-30", ""),
+                          ("**Resume when.** It is warm.\n\nFiled 2099-12-30.", ""), ("", "")):
+            self.bodies[BACKEND, 1] = text
+            with self.subTest(text):
+                self.assertEqual(day, cb._text_day(cb.repository(BACKEND), 1))
+        self.start()
+        for number in (1, 2, 3, 4):
+            self.issue(BACKEND, number, "paused")
+        self.bodies.update({(BACKEND, 1): "**Resume when.** Not before 2099-12-30.", (BACKEND, 2): "", (BACKEND, 3): ""})
+        self.tasks(BACKEND, paused=[f"| {n} | Fix it | paused | cold | {cell} |" for n, cell in (
+            (1, "the paused label is removed"), (2, "Not before 2099-01-02"), (3, "Not before 2026-01-02"), (4, "2099-01-04"))])
+        self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in enumerate(("dated", "dated", "paused", "dated"), 1)],
+                         [line for line in self.survey() if line.endswith(" Title")])
+
+    def test_the_text_of_an_issue_the_owner_did_not_open_names_no_day(self):
+        self.start()
+        for number in (1, 2):
+            self.issue(BACKEND, number, "paused", owned=False)
+            self.bodies[BACKEND, number] = "**Resume when.** Not before 2099-12-30."
+        self.tasks(BACKEND, paused=["| 2 | Fix it | paused | cold | Not before 2099-01-02 |"])
+        lines = self.survey()
+        self.assertEqual(["paused", "dated"], [line.split()[1] for line in lines if line.startswith((f"{BACKEND}#1 ", f"{BACKEND}#2 "))])
+        self.assertEqual([], self.text_reads)
+
+    def test_a_paused_issues_text_is_read_again_only_where_it_changed_or_did_not_read(self):
+        self.start()
+        for number in (1, 2):
+            self.issue(BACKEND, number, "paused")
+        self.bodies[BACKEND, 1] = ""
+        self.survey()
+        self.text_reads.clear()
+        self.survey()
+        self.assertEqual([(BACKEND, 2)], self.text_reads)
+        self.issue(BACKEND, 1, "paused", updated="2026-12-02T00:00:00Z")
+        self.bodies[BACKEND, 1] = "**Resume when.** 2099-12-30"
+        self.assertIn(f"{BACKEND}#1 dated Title", self.survey())
 
     def test_an_issue_labelled_agent_skip_is_the_owners_whatever_its_row_says(self):
         self.start()
@@ -3420,6 +3482,15 @@ class TheQuestions(Workspace):
         self.planned(step("s1"))
         for day, said in (("2099-01-01", []), ("2026-01-01", [f"unasked {BACKEND}#8"])):
             self.tasks(BACKEND, task_row(8, f"OWNER, {day}; the rewrite"))
+            with self.subTest(day):
+                self.assertEqual(said, self.unasked())
+
+    def test_an_issue_paused_until_a_day_is_unasked_only_once_the_day_comes(self):
+        self.planned(step("s1"))
+        for day, said in (("2099-01-01", []), ("2026-01-01", [f"unasked {BACKEND}#8"]), (date.today().isoformat(), [f"unasked {BACKEND}#8"]),
+                          ("", [f"unasked {BACKEND}#8"]), (None, [f"unasked {BACKEND}#8"])):
+            cb.save(self.run_dir, "survey.json", {BACKEND: {"held": None, "read": cb.stamp(), "updated": {}, "issues": [
+                {"number": 8, "class": "paused", "title": "Title", "why": "", **({} if day is None else {"day": day})}]}})
             with self.subTest(day):
                 self.assertEqual(said, self.unasked())
 

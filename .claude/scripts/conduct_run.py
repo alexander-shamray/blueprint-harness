@@ -20,7 +20,7 @@ import conduct_watch
 from conduct_board import (CONDITIONS, ISSUE, add_question, additions, due_again, free_change, green_since, hang_lines,
                            held_here, later, listed_at, load, moment, new_step, night_run, night_text, open_night,
                            opened, owe, place_new, plan, reached, read_repo, rebalance, red_due, red_unsettled,
-                           repository, run_dir, save, scope, stamp, stands, stopped, survey, unsettled, untold)
+                           repository, run_dir, save, scope, stamp, stands, stopped, survey, unsettled, waking)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _hold_of, _remove_temp, executor_temp,
@@ -429,7 +429,7 @@ def _heard(directory):
 def _glance(directory):
     """What this machine's files alone say the session is to be woken for, or None."""
     owe(directory)
-    if untold(directory):
+    if waking(directory):
         return "news"
     startable = rebalance(directory)
     return f"start: {', '.join(startable)}" if startable else None
@@ -474,7 +474,7 @@ def listen(directory):
             if heard := _heard(directory):
                 return heard
         # First, so a session that was down finds what was filed meanwhile, and nothing kept is lost with it.
-        if untold(directory):
+        if waking(directory):
             return "news"
         failed, startable, freed = None, [], None
         try:
@@ -510,11 +510,11 @@ def listen(directory):
         if startable:
             return f"start: {', '.join(startable)}"
         # News first: the session reads `status`, and so the free reason, on every wake.
-        if freed and not untold(directory):
+        if freed and not waking(directory):
             return freed
         if misses >= MISSES:
             return f"ended listen: could not read: {one_line(failed, 200)}"
-        woke = None if untold(directory) else _pause(directory)
+        woke = None if waking(directory) else _pause(directory)
         if woke:
             return woke
 

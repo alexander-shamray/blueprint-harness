@@ -121,6 +121,8 @@ HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
 SWITCH = "py -3.12 tools/ci-runner/ci-runner.py"
 # The classes a night does not take, so a new issue in one waits on the owner however long a night runs beside it.
 ASKED = ("owner", "paused")
+# How many issues' texts a survey reads side by side.
+TEXTS = 6
 # Which repository's night is started first where not all can be, by how its name ends.
 ORDER = ("-harness", "-backend")
 # What no step of a plan can move: the owner, a date, or a repository the harness does not reach yet.
@@ -1083,6 +1085,57 @@ def _lifted_cells(repo, candidates, loops=None):
     return restored(found)
 
 
+# What a text says under *Resume when*, a label of its own line, in bold or a heading, to the end of its paragraph.
+RESUME_WHEN = re.compile(r"(?:^[^\w\n]*|\*\*)resume when\b[^\w#]*+(?!#+\s)(.+?)(?=\n[ \t]*\n|\Z)",
+                         re.IGNORECASE | re.MULTILINE | re.DOTALL)
+# The day it waits for, where it names others beside it, as the one it was decided on.
+WAITED_FOR = re.compile(rf"\b(?:before|until|till|after|from)\s+({DATE.pattern})", re.IGNORECASE)
+# The *Resume when* cell of a row under *Paused*.
+RESUME = dispatch_board.HEADERS["Paused"].index("Resume when")
+
+
+def resume_day(text):
+    """The day, as ISO text, a pause's *Resume when* names: the first behind a word of waiting, else the first. "" where
+    there is none or it is no day."""
+    found = WAITED_FOR.search(text)
+    day = found[1] if found else next(iter(DATE.findall(text)), "")
+    with contextlib.suppress(ValueError):
+        return date.fromisoformat(day).isoformat()
+    return ""
+
+
+def _text_day(repo, number):
+    """`resume_day` of an issue's own text, or None where it could not be read, so the next survey reads it again."""
+    try:
+        body = issue_body(repo.path, number).partition("\n")[2].replace("\r", "")
+    except (Refusal, OSError):
+        return None
+    found = RESUME_WHEN.search(body)
+    return resume_day(found[1]) if found else ""
+
+
+def _keep_days(repos, read, before):
+    """Keep with each paused issue of `read` the later `day` its row and its text name to take it up. A text GitHub
+    has not changed since the survey `before` is not read again: that is a call an issue."""
+    kept = by_key(before)
+
+    def keep(repo, issue):
+        number = str(issue["number"])
+        at, was = (found.get(repo.name, {}).get("updated", {}).get(number) for found in (read, before))
+        known = kept.get(f"{repo.name}#{number}", {}).get("text_day") if at and at == was else None
+        issue["text_day"] = _text_day(repo, issue["number"]) if known is None else known
+        issue["day"] = max(issue["day"], issue["text_day"] or "")
+    paused = [(repo, issue) for repo in repos if not read[repo.name]["held"] for issue in read[repo.name]["issues"]
+              if issue["class"] == "paused" and "text_day" not in issue]
+    with ThreadPoolExecutor(TEXTS) as pool:
+        list(pool.map(lambda each: keep(*each), paused))
+
+
+def put_to_a_day(issue):
+    """Whether a survey's issue is paused until a day to come: the owner has said when, so nothing is to be asked."""
+    return issue["class"] == "paused" and (issue.get("day") or "") > date.today().isoformat()
+
+
 def read_repo(repo, today):
     """A repository's open issues with their classes, when GitHub last changed each one it holds, and since when that
     has been read."""
@@ -1101,6 +1154,7 @@ def read_repo(repo, today):
         raise Refusal(f"{repo.name}'s task list could not be read: {error}") from None
     # A row in Tracking or Paused counts by its issue's label: one that has lost it is moved by `survey`, at once.
     rows = {row.number: row for row in tasks.remaining + tasks.in_progress}
+    resume = {row.number: resume_day(row.cells[RESUME]) for row in tasks.paused}
     current = {number: issue for number, issue in sorted(listed.items()) if issue.open}
     lifted = [row.number for row in tasks.paused + tasks.tracking
               if row.number in current and where(current[row.number]) == "Remaining"]
@@ -1124,6 +1178,11 @@ def read_repo(repo, today):
         if kind == "ready" and number in rows:
             kind, why = _group_class(rows[number], tasks.remaining, judged)
         found = {"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)}
+        if kind == "paused":
+            found["day"] = resume.get(number, "")
+            if number not in owned:
+                # A stranger's text puts off no question to the owner; the row is the owner's.
+                found["text_day"] = ""
         green = green_since(repo, number) if red_unsettled(found) else ""
         if green is None:
             found["unread"] = True
@@ -1233,7 +1292,8 @@ def survey_lines(name, found):
     if not found["issues"]:
         return [f"{name} no-harness {found['held']}"] if found["held"] else []
     # Only a run's survey moves a lifted row, so a dry run's names none.
-    return [f"{name}#{issue['number']} {issue['class']} {issue['title']}" for issue in found["issues"]] + [
+    return [f"{name}#{issue['number']} {'dated' if put_to_a_day(issue) else issue['class']} {issue['title']}"
+            for issue in found["issues"]] + [
         f"{name}#{number} unmoved: {why}" for number, why in found.get("unmoved", {}).items()] + [
         f"{name}#{number} hint: {why}; where it settles this wait, record that as an answer here" for number, why in found.get("hints", {}).items()]
 
@@ -1263,6 +1323,7 @@ def survey(directory=None, names=None, told=True):
         names = _in_scope(directory, names)
     repos = repositories(names)
     read = read_each(repos, read_repo)
+    _keep_days(repos, read, load(directory, "survey.json") if directory is not None else {})
     if directory is not None:
         # Outside the lock: each is a child that reads GitHub, and the listener's next poll retries what did not move.
         _move_lifted(repos, read)
@@ -1357,7 +1418,7 @@ def _record_news(directory, before, read, told):
     listener found is held for the session, but one in a repository whose night is running, which that night takes,
     and an issue opened and closed already: a new issue there that waits on the owner is not one a night takes, nor
     is a row the night moved to the owner, but one `owe` told of already; and a red `main`, filed or reopened, holds
-    all that night could launch."""
+    all that night could launch. One paused until a day to come is told with the next news (`waking`)."""
     records, at = load(directory, "news.json", list), stamp()
     owed = _owed(directory)
     owned = owed["rows"].union(*owed["handed"].values())
@@ -1375,7 +1436,8 @@ def _record_news(directory, before, read, told):
             seen = issue["class"] == "owner" and f"{name}#{issue['number']}" in owned
             quiet = told or seen or (kind, issue["class"]) == ("new", "closed") or (during and not asks)
             records.append({"issue": f"{name}#{issue['number']}", "kind": kind, "class": issue["class"], "was": was,
-                            "title": issue["title"], "at": at, "during": during, "told": at if quiet else None})
+                            "title": issue["title"], "at": at, "during": during, "told": at if quiet else None,
+                            **({"until": issue["day"]} if put_to_a_day(issue) else {})})
     save(directory, "news.json", records)
     # What these lines told of a row waiting on the owner, `owe` tells no second time.
     told_now = {f"{name}#{issue['number']}" for name, found in read.items() for issue in found["issues"]
@@ -1548,10 +1610,11 @@ def _handed(path):
 
 
 def owe(directory):
-    """Make news of each hand-back a running night's state holds and each row a task list of the scope marks `OWNER`
-    that the session has not been told of, once for each, from this machine's files alone: a read GitHub does not
-    answer holds back neither. `owed.json` keeps which were told, a row until its mark goes; a row its hand-back
-    announced is no second news. A file that does not read is left for the next pass, with what it told kept."""
+    """Make news of each hand-back a running night's state holds, each row a task list of the scope marks `OWNER` that
+    the session has not been told of, and each paused issue whose day has come, once for each, from this machine's files
+    alone: a read GitHub does not answer holds back none. `owed.json` keeps which of the first two were told, a row
+    until its mark goes; a row its hand-back announced is no second news. A file that does not read is left for the next
+    pass, with what it told kept."""
     with state_lock(directory):
         kept, read, records = _owed(directory), load(directory, "survey.json"), []
         rows, was_marked, handed = kept["rows"], kept["marked"], dict(kept["handed"])
@@ -1607,6 +1670,7 @@ def owe(directory):
             unmarked = {key for key in rows - was_marked if key in listed and listed[key]["class"] == "owner"}
             others = {key for key in rows | was_marked if key.rsplit("#", 1)[0] != name}
             rows, was_marked = (rows & others) | marked.keys() | unmarked, (was_marked & others) | marked.keys()
+        records += _days_come(directory, read, repos)
         # The news first: a stop between the two writes tells a thing twice, never not at all.
         if records:
             save(directory, "news.json", load(directory, "news.json", list) + records)
@@ -1617,8 +1681,30 @@ def untold(directory):
     return [record for record in load(directory, "news.json", list) if record["told"] is None]
 
 
+def waking(directory):
+    """The news that ends the listener by itself: all but an issue paused until a day, on which `_days_come` tells of it."""
+    return [record for record in untold(directory) if not record.get("until")]
+
+
+def _days_come(directory, read, repos):
+    """A record of news for each paused issue whose day came during the run, which no question names and no news has told
+    of since that day: once, since that record is one."""
+    today, began = date.today().isoformat(), date.fromisoformat(directory.name[:8]).isoformat()
+    asked = {f"{each['repo']}#{each['issue']}" for each in load(directory, "questions.json").values()}
+    told = {}
+    for record in load(directory, "news.json", list):
+        told[record["issue"]] = max(told.get(record["issue"], ""), record["at"][:10], record.get("day", ""))
+    return [{"issue": key, "kind": "due", "class": "paused", "was": None, "title": issue["title"], "at": stamp(),
+             "during": None, "told": None, "day": issue["day"], "lifts": bool(issue.get("text_day"))} for key, issue in by_key(read).items()
+            if issue["class"] == "paused" and began < (issue.get("day") or "") <= today and key not in asked
+            and told.get(key, "") < issue["day"] and (name := key.rsplit("#", 1)[0]) in repos and not repos[name].held]
+
+
 def news_line(record):
     notes = "; ".join(filter(None, (record["was"] and f"was {record['was']}",
+                                    record["kind"] == "due" and f"its day, {record['day']}, has come: "
+                                    + ("lift it where its own text says to, else ask" if record["lifts"] else "ask"),
+                                    record.get("until") and f"until {record['until']}: nothing to ask before",
                                     record["during"] and f"{record['during']} runs there")))
     return " ".join(filter(None, (record["kind"], record["issue"], record["class"], notes and f"({notes})",
                                   record["title"])))
@@ -3207,7 +3293,7 @@ def _idle(directory, steps, questions):
     lines = [f"plan: no step moves {one_line(', '.join(left))}"] if left else []
     lines += look_lines(directory)
     # Those reads print nothing, so what they found that waits on the owner would otherwise end the run unasked.
-    asked = [record["issue"] for record in untold(directory) if record["class"] in ASKED]
+    asked = [record["issue"] for record in waking(directory) if record["class"] in ASKED]
     if asked:
         lines.append(f"news: {one_line(', '.join(asked))} waits on the owner")
     return lines if any(line.startswith(("plan: ", "add ", "news: ")) for line in lines) else [*lines, "end"]
@@ -3252,11 +3338,13 @@ def freed_rows(directory, steps, name):
 
 def unasked(directory, marked=()):
     """`<repo>#<n>` of each issue the last survey shows waiting on the owner, or `marked` (repository, number) pairs
-    name, that no question of the run names: the rule that such an issue becomes a question otherwise rests on the
-    session finding it in a survey's listing, and one missed leaves executors idle with nothing saying why."""
+    name, that no question of the run names, but for one paused until a day to come: the rule that such an issue becomes
+    a question otherwise rests on the session finding it in a survey's listing, and one missed leaves executors idle
+    with nothing saying why."""
     named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()}
     read = load(directory, "survey.json")
-    found = {(name, issue["number"]) for name in read for issue in read[name]["issues"] if issue["class"] in ASKED}
+    found = {(name, issue["number"]) for name in read for issue in read[name]["issues"]
+             if issue["class"] in ASKED and not put_to_a_day(issue)}
     found = (found | set(marked)) - named
     found -= _on_a_day(directory, {name for name, _ in found})
     return [f"{name}#{number}" for name, number in sorted(found, key=lambda key: (_rank(key[0]), key))]
@@ -3549,6 +3637,21 @@ STANDS_FOR = {"tasks": "on tasks", "date": "on a date", "owner": "on the owner",
               "unplaced": "not placed", "conductor": "on the conductor"}
 
 
+def _by_day(found, read):
+    """The run's numbers with each issue paused until a day to come among those `on a date`, where the viewer, which
+    reads no issue's text, has it among the paused."""
+    if found is None:
+        return None
+    listed, parts = by_key(read), found["parts"]
+    dated = [key for key in parts.get("paused", ()) if key in listed and put_to_a_day(listed[key])]
+    if not dated:
+        return found
+    parts = {**parts, "paused": [key for key in parts["paused"] if key not in dated],
+             "date": [*parts.get("date", ()), *dated]}
+    parts = sorted(((part, ids) for part, ids in parts.items() if ids), key=lambda each: -len(each[1]))
+    return {**found, "parts": dict(parts)}
+
+
 def viewed(directory):
     """(the run's numbers, the list of what waits for the owner, why neither could be counted) from the run viewer's own
     functions. They ask GitHub nothing here but whether a rerun of a hand-back's checks has ended, so they know neither an
@@ -3561,7 +3664,7 @@ def viewed(directory):
         from viewer import run_viewer
         runs = run_viewer.Runs(ROOT, pulls=run_viewer.Unasked, reruns=run_viewer.AtOnce)
         lists = runs._lists()
-        return runs.totals(directory.name, lambda: lists), lists[2], ""
+        return _by_day(runs.totals(directory.name, lambda: lists), load(directory, "survey.json")), lists[2], ""
     except (ImportError, Refusal, OSError, LookupError, TypeError, ValueError, AttributeError) as error:
         return None, None, one_line(f"not counted: {type(error).__name__}: {error}")
 
