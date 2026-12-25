@@ -3125,8 +3125,9 @@ def wake(directory):
             due = _due(steps)
             early = {q for s in steps if s["kind"] == "ask" and s["status"] == "pending" and s not in due
                      for q in s["blocked_by"]}
-            for qid in _by_number(waiting - early):
-                if questions[qid]["asked"] is None:
+            # One the owner put off was asked before, whatever its `ask` step waits for.
+            for qid in _by_number({q for q in waiting if q not in early or questions[q].get("until")}):
+                if questions[qid]["asked"] is None and not put_off(questions[qid]):
                     questions[qid]["asked"] = stamp()
                     lines.append(f"ask {qid}")
             for step in (s for s in due if s["kind"] == "wait" and not waiting & set(s["blocked_by"])):
@@ -3167,7 +3168,7 @@ def wake(directory):
             # What it says here of a row is no news to the session again.
             owed, said = _owed(directory), {line.split(" ")[1].rstrip(":") for line in ask}
             _keep_owed(directory, {**owed, "rows": owed["rows"] | said})
-    lines = [*merges, *red, *idle, *lines, *loops, *ask, *ready, *tail]
+    lines = [*merges, *sent_lines(directory), *red, *idle, *lines, *loops, *ask, *ready, *tail]
     _journal(directory, lines)
     return [advice_line(spent), *lines] if spent else lines
 
@@ -3185,7 +3186,7 @@ def _idle(directory, steps, questions):
     if stopped(directory):
         return ["end"]
     # A question whose `ask` is behind a failed step was sent to nobody, so nobody is waited on for it.
-    asked = [qid for qid in _by_number(_open(questions)) if questions[qid]["asked"]]
+    asked = [qid for qid in _by_number(_open(questions)) if questions[qid]["asked"] or put_off(questions[qid])]
     by_id = {step["id"]: step for step in steps}
     stuck = [sid for sid in _ids(steps, "pending")
              if not asked or any(by_id[each]["status"] == "failed" for each in ancestors(sid, by_id))]
@@ -3389,6 +3390,160 @@ def freeable(read, answered):
     return {key for key in answered if listed.get(key, {}).get("why") != f"labelled {OWNERS_LABEL}"}
 
 
+# Answers the owner gave in the run viewer
+
+# Where the viewer's server puts each, in a file named by what it answers: `Q<k>`, or `<repo>#<n>` for an issue that waits
+# with no question yet. docs/commands/conduct.md, *An answer from the run viewer*, says what it does and does not prove.
+INBOX = "inbox"
+QUESTION_ID = re.compile(r"Q[1-9][0-9]*", re.ASCII)
+CHOICES = 6
+TOLD = {"ru": "{what}: ответ со страницы запусков, а не из этого чата{until}: {text}",
+        "en": "{what}: an answer given in the run viewer, not in this chat{until}: {text}"}
+TOLD_UNTIL = {"ru": ", отложить до {until}", "en": ", put off until {until}"}
+
+
+def inbox(directory):
+    """{what it answers: an answer as the run viewer sent it, with its `state`: `sent`, `refused`, `recorded`, or
+    `elsewhere` where another answer came first}. A file out of shape is no answer."""
+    questions, found = load(directory, "questions.json"), {}
+    for path in sorted((Path(directory) / INBOX).glob("*.json")):
+        key = path.stem
+        try:
+            sent = load(path.parent, path.name)
+        except Refusal:
+            continue
+        if not (QUESTION_ID.fullmatch(key) or ISSUE.fullmatch(key)) or not all(
+                isinstance(sent.get(name), str) for name in ("text", "until", "at")):
+            continue
+        # A question is answered once, and an issue may wait again after an answer.
+        about = [questions[key]] if key in questions else [
+            asked for asked in questions.values() if f"{asked['repo']}#{asked['issue']}" == key]
+        given = [asked for asked in about if asked["answered"] and (key in questions or later(asked["answered"], sent["at"]))]
+        off = any(later(each["at"], sent["at"]) for asked in about for each in asked.get("put_off", ()))
+        state = ("recorded" if off or any(asked.get("by") == "viewer" for asked in given) else
+                 "elsewhere" if given else "refused" if sent.get("refused") else "sent")
+        found[key] = {"text": sent["text"], "until": sent["until"], "at": sent["at"], "state": state,
+                      "refused": sent["refused"] if isinstance(sent.get("refused"), str) else ""}
+    return found
+
+
+def unsettled(directory):
+    """What the owner answered in the run viewer and the session has yet to settle, the oldest first."""
+    sent = {key: each["at"] for key, each in inbox(directory).items() if each["state"] == "sent"}
+    return sorted(sent, key=lambda key: (sent[key], key))
+
+
+def sent_lines(directory):
+    """`answer <what>: …` for each of `unsettled`, with how the session settles it."""
+    where, found, lines = (Path(directory) / INBOX).relative_to(ROOT).as_posix(), inbox(directory), []
+    questions = load(directory, "questions.json")
+    for key in unsettled(directory):
+        qid = key if key in questions else next(
+            (q for q in reversed(_by_number(_open(questions))) if f"{questions[q]['repo']}#{questions[q]['issue']}" == key), None)
+        by = f"question postpone {qid or 'Q<k>'}" if found[key]["until"] else \
+            f"question answer {qid or 'Q<k>'} --from <its meaning in English> --by viewer"
+        lines.append(f"answer {key}: sent from the run viewer, in {where}/{key}.json: {'' if qid else 'question add it, then '}{by}; "
+                     f"unclear or refused twice, question refuse {key} --from <why, in the run's language>")
+    return lines
+
+
+def sent_for(directory, qid):
+    """(what it answers, the answer) the run viewer sent for a question or, before there was one, for its issue; None
+    where none is unsettled."""
+    asked, found = load(directory, "questions.json")[qid], inbox(directory)
+    return next(((key, found[key]) for key in (qid, f"{asked['repo']}#{asked['issue']}")
+                 if found.get(key, {}).get("state") == "sent"), None)
+
+
+def _of_viewer(directory, qid, asked):
+    """The answer `sent_for` gives a question that takes one, or a refusal."""
+    if asked["kind"] != "answer":
+        raise Refusal(f"{qid} is a {asked['kind']} question, and no approval is taken from the run viewer")
+    found = sent_for(directory, qid)
+    if found is None:
+        raise Refusal(f"no answer to {qid} from the run viewer waits")
+    return found[1]
+
+
+def _tell_sent(directory, qid, asked, sent):
+    """Tell the owner in Telegram what was answered in their name on the page: any process of this user can send one, so
+    none is recorded that the chat does not show. The question keeps which answer was told, whole, so that a retry tells
+    it no second time and nothing in the inbox can say that it was."""
+    told = [sent["text"], sent["until"], sent["at"]]
+    if asked.get("told") == told:
+        return
+    lang = load(directory, "state.json")["lang"].split("-")[0].casefold()
+    lang = lang if lang in TOLD else "en"
+    what = f"{qid}, {asked['repo']}#{asked['issue']}" if asked["issue"] else qid
+    until = TOLD_UNTIL[lang].format(until=sent["until"]) if sent["until"] else ""
+    try:
+        conduct_watch.send_telegram(TOLD[lang].format(what=what, until=until, text=sent["text"] or "-"))
+    except conduct_watch.NotSent as error:
+        raise Refusal(f"the answer to {qid} from the run viewer is not recorded, since Telegram was not told of it: "
+                      f"{error}") from None
+    with state_lock(directory):
+        questions = load(directory, "questions.json")
+        questions[qid]["told"] = told
+        save(directory, "questions.json", questions)
+
+
+def refuse_sent(directory, key, why):
+    """Give the owner's answer back to its card, with why it was not recorded."""
+    why = _part("answer", why)
+    if inbox(directory).get(key, {}).get("state") != "sent":
+        raise Refusal(f"no answer to {one_line(key, 80)} from the run viewer waits")
+    place = Path(directory) / INBOX
+    save(place, f"{key}.json", {**load(place, f"{key}.json"), "refused": why})
+
+
+def put_off(asked, today=None):
+    """Whether a question with no answer waits for a day the owner put it off to."""
+    return asked["answered"] is None and (asked.get("until") or "") > (today or now().date()).isoformat()
+
+
+def due_again(directory):
+    """The questions put off to a day that has come and not asked since."""
+    questions = load(directory, "questions.json")
+    return [qid for qid in _by_number(_open(questions))
+            if questions[qid].get("until") and questions[qid]["asked"] is None and not put_off(questions[qid])]
+
+
+def postpone(directory, qid):
+    """Keep a question open and unasked until the day the owner gave for it in the run viewer, and return the day."""
+    asked = load(directory, "questions.json").get(qid)
+    if asked is None:
+        raise Refusal(f"{qid} is no question of this run")
+    if asked["answered"] is not None:
+        raise Refusal(f"{qid} was answered before")
+    sent = _of_viewer(directory, qid, asked)
+    if not sent["until"]:
+        raise Refusal(f"the answer to {qid} from the run viewer names no day; record it by question answer")
+    _tell_sent(directory, qid, asked, sent)
+    with state_lock(directory):
+        questions = load(directory, "questions.json")
+        questions[qid].update(until=sent["until"], asked=None)
+        questions[qid].setdefault("put_off", []).append({"at": stamp(), "until": sent["until"], "text": sent["text"]})
+        save(directory, "questions.json", questions)
+    return sent["until"]
+
+
+def card(text):
+    """{"why", "choices"} of a question as the run viewer shows them, from the JSON the session wrote."""
+    try:
+        given = json.loads(text)
+    except ValueError:
+        raise Refusal("--card is not JSON") from None
+    choices = given.get("choices", []) if isinstance(given, dict) else None
+    if not isinstance(choices, list) or len(choices) > CHOICES or not all(isinstance(each, dict) for each in choices):
+        raise Refusal(f"--card takes an object of why and choices, at most {CHOICES}, each an answer and then")
+    said = [given.get("why", ""), *(each.get(name, "") for each in choices for name in ("answer", "then"))]
+    if not all(isinstance(each, str) for each in said):
+        raise Refusal("--card holds something that is no text")
+    return {"why": _part("answer", given["why"]) if given.get("why") else "",
+            "choices": [{"answer": _part("answer", each.get("answer", "")),
+                         "then": _part("answer", each["then"]) if each.get("then") else ""} for each in choices]}
+
+
 # How `status` words the parts of what stands, which the viewer has in Russian; one not here is told by its name.
 STANDS_FOR = {"tasks": "on tasks", "date": "on a date", "owner": "on the owner", "answered": "answered, for the next night",
               "stopped": "stopped", "paused": "paused", "files": "on files", "main": "on a red main",
@@ -3465,6 +3620,7 @@ def status_lines(directory):
         lines.append(f"added: {'; '.join(added_lines(directory))}")
     lines += [f"{name}: {', '.join(_ids(steps, name))}" for name in STATUSES if _ids(steps, name)]
     lines.append(f"open questions: {', '.join(waiting) or 'none'}")
+    lines += sent_lines(directory)
     lines += owner_lines(directory, steps, entries, yours["conductor"] if yours else ())
     lines += [f"spent {name}: {spent_line(nights)}" for name, nights in _spent(directory, steps).items()]
     lines += weight_lines(directory)
@@ -3569,9 +3725,10 @@ def own_script(directory, script, texts=(), publishes=(), paths=()):
 
 
 def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None, script=None, texts=(), publishes=(),
-                 paths=(), told=None, stood=None):
+                 paths=(), told=None, stood=None, shown=None):
     """A question's new id, with each of the `blocks` steps held on it. `told` is its text in the run's language, which the
-    run viewer shows and an approval's prompt carries, and `stood` the key of the pull request `ask_stood` asks about."""
+    run viewer shows and an approval's prompt carries, `stood` the key of the pull request `ask_stood` asks about, and
+    `shown` the `card` the run viewer gives it."""
     text = _part("question", text)
     if told is not None:
         told = _part("question", told)
@@ -3590,6 +3747,10 @@ def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None,
              else handback(directory, repo, number) if kind == "script" else {})
     if stood:
         extra["stood"] = stood
+    if shown is not None:
+        if kind != "answer":
+            raise Refusal("--card is an answer question's: an approval is given at its prompt alone")
+        extra["card"] = card(shown)
     if kind != "answer":
         lang = load(directory, "state.json")["lang"]
         if told is None and lang.split("-")[0].casefold() != "en":
@@ -3726,7 +3887,8 @@ def _record(directory, qid, asked, text, unblock, close, holds):
 
 def answer(directory, qid, text, unblock=None, close=False, by=None, holds=False):
     """Keep the owner's answer, on its issue first where it has one, and name the steps it lets go. `by` names what
-    gave it where no `question answer` did: the automerge setting, or the owner's Allow at an approval's prompt."""
+    gave it where the terminal or Telegram did not: the automerge setting, the owner's Allow at an approval's prompt, or
+    the run viewer, whose answer is told in Telegram before anything is recorded."""
     asked = load(directory, "questions.json").get(qid)
     if asked is None:
         raise Refusal(f"{qid} is no question of this run")
@@ -3742,6 +3904,11 @@ def answer(directory, qid, text, unblock=None, close=False, by=None, holds=False
         raise Refusal(f"{qid} is about no issue an answer can change")
     if holds and (unblock or close):
         raise Refusal("--holds keeps the issue waiting on the owner, so it takes no --unblock and no --close")
+    if by == "viewer":
+        sent = _of_viewer(directory, qid, asked)
+        if sent["until"]:
+            raise Refusal(f"the owner put {qid} off until {sent['until']}; record it by question postpone")
+        _tell_sent(directory, qid, asked, sent)
     if recorded:
         _record(directory, qid, asked, text, unblock, close, holds)
     with state_lock(directory):
@@ -5200,9 +5367,11 @@ def report(directory):
     lines += ["", "## Questions", ""]
     for qid, asked in questions.items():
         about = f" on {asked['repo']}#{asked['issue']}" if asked["issue"] else ""
-        by = {"automerge": ", by the run's automerge setting", "prompt": ", at the prompt"}.get(asked.get("by"), "")
+        by = {"automerge": ", by the run's automerge setting", "prompt": ", at the prompt",
+              "viewer": ", in the run viewer"}.get(asked.get("by"), "")
+        off = f"Not answered, put off by the owner until {asked['until']}." if put_off(asked) else "Not answered."
         lines.append(f"- {qid}{about}: {asked['text']} " + (f"Answer: {asked['answer']}{by}" if asked["answered"]
-                                                             else "Not answered."))
+                                                             else off))
     if not questions:
         lines.append("- none")
     scripts = [script_line(qid, asked) for qid, asked in questions.items() if asked["kind"] == "script"]
@@ -5249,7 +5418,7 @@ def report(directory):
               if own else "- tokens: no transcript of a session that held the run was found"]
     path = Path(directory) / "report.md"
     _write(path, "\n".join(lines) + "\n")
-    if not _ids(steps, "running") and (stopped(directory) or not waiting):
+    if not _ids(steps, "running") and (stopped(directory) or not waiting and not unsettled(directory)):
         with state_lock(conduct_dir()):
             if opened() == state["run"]:
                 (conduct_dir() / "open").unlink()
@@ -5394,6 +5563,7 @@ def _parser():
     s.add_argument("--pr", type=int)
     s.add_argument("--script")
     s.add_argument("--prompt")
+    s.add_argument("--card")
     for name in ("--texts", "--publishes", "--paths"):
         s.add_argument(name, default="")
     t = actions.add_parser("answer")
@@ -5401,7 +5571,13 @@ def _parser():
     t.add_argument("--unblock", choices=issue_decisions.LABELS)
     t.add_argument("--close", action="store_true")
     t.add_argument("--holds", action="store_true")
-    for each in (s, t):
+    t.add_argument("--by", choices=("viewer",))
+    r = actions.add_parser("refuse")
+    r.add_argument("question")
+    p = actions.add_parser("postpone")
+    p.add_argument("question")
+    p.add_argument("--run", required=True)
+    for each in (s, t, r):
         each.add_argument("--run", required=True)
         each.add_argument("--from", dest="source", required=True)
     return parser
@@ -5463,13 +5639,22 @@ def main(argv=None):
         elif args.command == "question" and args.action == "add":
             qid = add_question(directory, given(directory, args.source), args.kind, _list(args.blocks), args.issue,
                                args.pr, args.script, _list(args.texts), _list(args.publishes), _list(args.paths),
-                               None if args.prompt is None else given(directory, args.prompt))
+                               None if args.prompt is None else given(directory, args.prompt),
+                               shown=None if args.card is None else given(directory, args.card))
             on = args.kind == "merge" and load(directory, "state.json").get("automerge")
             print(automerge(directory, qid) if on else qid)
+        elif args.command == "question" and args.action == "refuse":
+            refuse_sent(directory, args.question, given(directory, args.source))
+            print(f"given back {args.question}")
+        elif args.command == "question" and args.action == "postpone":
+            print(f"{args.question} is put off until {postpone(directory, args.question)}")
         elif args.command == "question":
+            aside = args.question in load(directory, "questions.json") and sent_for(directory, args.question)
             freed = answer(directory, args.question, given(directory, args.source), args.unblock, args.close,
-                           holds=args.holds)
+                           by=args.by, holds=args.holds)
             print(f"released {', '.join(freed) or 'none'}")
+            if aside and not args.by:
+                print(f"left aside: the run viewer's answer to {aside[0]}, since this one was not given --by viewer")
             unmoved = untaken(directory, args.question, args.unblock)
             if unmoved:
                 print(unmoved)

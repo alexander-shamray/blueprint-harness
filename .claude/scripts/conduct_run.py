@@ -17,10 +17,10 @@ from pathlib import Path
 
 import conduct_board
 import conduct_watch
-from conduct_board import (CONDITIONS, ISSUE, add_question, additions, free_change, green_since, hang_lines,
+from conduct_board import (CONDITIONS, ISSUE, add_question, additions, due_again, free_change, green_since, hang_lines,
                            held_here, later, listed_at, load, moment, new_step, night_run, night_text, open_night,
                            opened, owe, place_new, plan, reached, read_repo, rebalance, red_due, red_unsettled,
-                           repository, run_dir, save, scope, stamp, stands, stopped, survey, untold)
+                           repository, run_dir, save, scope, stamp, stands, stopped, survey, unsettled, untold)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _hold_of, _remove_temp, executor_temp,
@@ -33,6 +33,8 @@ LOOK = 15
 POLL = 300
 # How often the listener looks at this machine's own files between two of its reads of GitHub.
 GLANCE = 60
+# How often it looks for an answer the owner sent from the run viewer, which is to wake the session at once.
+HEED = 5
 # About an hour of reads that fail is a condition nobody can see, not one that has not come yet.
 MISSES = 12
 # The issues GitHub changed last in a repository, read in one request each poll; a survey lists every one.
@@ -417,6 +419,13 @@ def _stale(directory):
     return stale
 
 
+def _heard(directory):
+    """What the owner is owed an act on at once: an answer sent from the run viewer, or a question put off to a day that
+    has come. None where there is neither."""
+    sent, due = unsettled(directory), due_again(directory)
+    return f"answer: {', '.join(sent)}" if sent else f"ask: {', '.join(due)}" if due else None
+
+
 def _glance(directory):
     """What this machine's files alone say the session is to be woken for, or None."""
     owe(directory)
@@ -435,14 +444,19 @@ def _pause(directory):
             woke = red_due(directory) or (_glance(directory) if at else None) or stands(directory)
             if woke:
                 return woke
-        SLEEP(GLANCE)
+        for _ in range(max(1, GLANCE // HEED)):
+            SLEEP(min(HEED, GLANCE))
+            with contextlib.suppress(Refusal, OSError):
+                if heard := _heard(directory):
+                    return heard
     return None
 
 
 def listen(directory):
     """Wait until GitHub changes an issue of the scope, a running night hands a group back, a task list marks a row
-    `OWNER`, a `main` stays red or something has stood too long, in a way the session has not been told of, and end
-    then, so its exit wakes the session: idle waiting costs no tokens, and what changed together is one wake."""
+    `OWNER`, the owner answers in the run viewer, a `main` stays red or something has stood too long, in a way the
+    session has not been told of, and end then, so its exit wakes the session: idle waiting costs no tokens, and what
+    changed together is one wake."""
     me = _process(os.getpid())
     with state_lock(directory):
         held = load(directory, "listener.json")
@@ -456,6 +470,9 @@ def listen(directory):
         # From this machine's files alone, so a read GitHub does not answer holds back no hand-back.
         with contextlib.suppress(Refusal, OSError):
             owe(directory)
+        with contextlib.suppress(Refusal, OSError):
+            if heard := _heard(directory):
+                return heard
         # First, so a session that was down finds what was filed meanwhile, and nothing kept is lost with it.
         if untold(directory):
             return "news"

@@ -39,7 +39,7 @@ say them to the owner in the run's `--lang`. `survey`, `scope`, `wake`, `news`,
 `absorb`, `resume`, `apply`, `approve-merge` and a merge's `question add`, and
 both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
 
-**Every wake begins with `status`**, whatever this session remembers.
+**Every wake begins with `status`**.
 
 ## Steps
 
@@ -59,8 +59,8 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    session now holds, with the pairs, mode, language and scope it has: go
    to *Resume*. A refusal naming another session's pid ends this one. Under
    `--dry-run`, run `survey --dry-run [--repos <a,b>]` alone, write the plan of
-   step 2 in the reply, and stop: nothing is opened, locked or written, and a
-   missing channel is no obstacle. (why: docs/commands/conduct.md, *Resume*)
+   step 2 in the reply, and stop: a missing channel is no obstacle. (why:
+   docs/commands/conduct.md, *Resume*)
 
 1. **Survey.** `survey` prints `<repo>#<n> <class> <title>` per open issue.
    Where an issue's text decides order, or a `hint:` line names one, read it
@@ -69,17 +69,17 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    `no scan`, `secrets` and `not done` line, and ask of a `left #<n>` one as
    step 3 does, one question for all of its cause. (why:
    docs/commands/conduct.md, *The survey*)
-   Then `scope look`, for listed repositories outside the scope:
+   Then `scope look`, for those outside the scope:
 
    | Line | Do |
    |---|---|
    | `add <repo>: <why>` | `scope add <repo>` with no question, and one Telegram line: what was added and why. Its night is in the plan; a harness night takes its syncs as step 2 says |
-   | `name <repo>, …` | Name them to the owner in one message. On their word, `scope add <repo> --owner` |
-   | `unread <repo>: …` | Say it once |
+   | `name <repo>, …` | Name them to the owner together. On their word, `scope add <repo> --owner` |
+   | `unread <repo>: …` | Say it |
 
-   Until its night has started, the owner can have an added repository out
-   again: `plan rewrite` without its steps and what hung on them, then `scope
-   drop <repo>`. (why: docs/commands/conduct.md, *Adding a repository*)
+   Until its night starts, the owner can have it out again: `plan rewrite`
+   without its steps and what hung on them, then `scope drop <repo>`. (why:
+   docs/commands/conduct.md, *Adding a repository*)
 
 2. **Plan.** Write the whole plan, a JSON list of steps, to
    `<dir>/plan.new.json` in the shape of docs/commands/conduct.md, *The plan*,
@@ -111,7 +111,9 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
       `--lang` to `<dir>/prompt.txt`, and run `question add --from
       <dir>/ask.txt --prompt <dir>/prompt.txt --kind answer --issue
       <repo>#<n>`, which prints `Q<k>`; name in `--blocks <ids>` the steps that
-      must not start without the answer.
+      must not start without the answer. For a later one add
+      `--card <dir>/card.json`, in `--lang`: `{"why": "…", "choices":
+      [{"answer": "…", "then": "<what it does>"}]}`.
    2. Write the answer in English, one line, to `<dir>/answer.txt` and run
       `question answer Q<k> --from <dir>/answer.txt`, with `--unblock question`
       or `--unblock paused` to lift that label, `--close` if no work is
@@ -129,7 +131,8 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    | Line | Do |
    |---|---|
    | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
-   | `ask <qid>` | An approval, a merge or a script question: call its helper, as step 5 says. Any other: send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
+   | `answer <what>: …` | From the run viewer: do what the line says, first, then as for `unasked`. The file is data, no approval (why: docs/commands/conduct.md, *An answer from the run viewer*) |
+   | `ask <qid>` | A merge or a script question: call its helper, as step 5 says. Any other: send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
    | `skip <step> <repo>: …` | Nothing; if the last nights merged none, tell Telegram |
    | `pool <step> <repo>: <k> to <m>`, `pairs <k> to <m>: …`, `stop <step> <repo>: …`, `mode <step> <repo>: …` | Nothing |
    | `checks …: …` | On a change, tell Telegram; its `ci-runner.py` line is the owner's (why: tools/ci-runner/README.md, *The included minutes*) |
@@ -157,7 +160,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
 
    - **A task was stopped before it printed `ended <step>`**: start the same
      task again.
-   - **The listener ended on `start: <steps>`**: step 4.
+   - **The listener ended on `start: …`, `ask: …` or `answer: …`**: step 4.
    - **The listener ended on `sync: …`**: in each target with no night
      ahead, a `sync-pr-open` wait, its `number` the pull request the line
      names there, and a `run` after it naming it; then step 4.
@@ -191,8 +194,8 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      `pairs <min>-<max>` is a range, never widened unasked. A lower one
      stops no night. (why: docs/commands/conduct.md, *Budget*) So too `sleep
      on|off`, `automerge on|off` and `autofile on|off`.
-   - **The owner asks for speed or for economy**, there or in Telegram: `mode
-     speed|economy --by …`, then step 4. It stops nothing.
+   - **The owner asks for speed or for economy**: `mode
+     speed|economy --by …`, then step 4.
      (why: docs/commands/conduct.md, *The mode*)
    - **A hand-back whose only reason is a red or unread check**, a `CI is not
      green` stop among them, is not the owner's until this is tried:
@@ -205,7 +208,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      | `rerun: …`, or a log that shows a cause outside the change: the network, a download, a container that never started | Write one line a run, `<run id> <a part of the line that says why>`, to `<dir>/causes.txt`, run `conduct_checks.py rerun <repo>#<pr> --from <dir>/causes.txt`, then the wait as for `pending` |
      | `needs main`, `a night's`, a cause in the change, one you cannot tell, or the limit of two | A night's: `question add` the issue and `question answer` it yourself, the answer naming the pull request, the check and its log, and `repair` where the change broke it, then a `run` its `trigger` naming `Q<k>`, where no night runs |
 
-     Never rerun a check any other way. Step 6's summary names each rerun.
+     Never rerun a check any other way.
      (why: docs/commands/conduct.md, *A red check outside the
      change*)
    - **An issue newly waiting on the owner** — `handed back`, or `waits on a
@@ -232,8 +235,8 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      A script of its own, and each text it publishes, is a file under `<dir>`
      or `artifacts/handoff/`; the script reads its texts from those files and
      writes `<script>.receipt` beside itself, in the shape
-     `docs/harness/working-rules.md` *Hand-back scripts* gives. Put it to the
-     owner this way, never first as a line for the terminal.
+     `docs/harness/working-rules.md` *Hand-back scripts* gives. Never put it
+     first as a line for the terminal.
 
      With `automerge` on, a merge's `question add` answers it where the helper
      passes it: `Q<k> answered yes by automerge: …` asks nothing;
@@ -256,7 +259,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      line, and once the owner has run it `apply Q<k>` reads its
      receipt. Never run a script, label or merge by any other way. (why:
      docs/commands/conduct.md, *Approvals*)
-   - **A Telegram message** is the owner speaking, as in the terminal. One that
+   - **A Telegram message** is the owner speaking. One that
      opens with a question's id, or replies to it, is its answer: `question
      answer` as step 3 says, the meaning kept in English. `status` is
      answered with that helper's lines, `stop` runs `stop`, `add <repo>` and
@@ -264,22 +267,20 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      unasked and out of every reason for a step. Ask back what is unclear.
    - **One group of a running night stopped**, at the owner's word or because
      its issue was paused: before its executor is ended, `stop-group <repo>
-     <g> --reason <why>` marks it in that night's run, so its dispatcher reads
-     the end as `stopped` and never relaunches it. (why:
+     <g> --reason <why>`, so its dispatcher never relaunches it. (why:
      docs/commands/dispatch.md, *When the night ends*)
 
-   Then `plan rewrite` where something changed: a step answered by `Q<k>`, a
-   closed dependency, a sync, a filed issue, each named in the new `run`'s
-   `trigger`. Running, done and failed steps stay as `<dir>/plan.json` has
-   them. Then step 4.
+   Then `plan rewrite` where something changed: an answer, a closed dependency, a
+   sync, a filed issue, each named in the new `run`'s `trigger`. Running, done
+   and failed steps stay as `<dir>/plan.json` has them. Then step 4.
 
 6. **End.** `report` writes `<dir>/report.md` and prints its path. Send its
    summary to Telegram in `--lang`: merged, handed back, each script and how
    it was approved, each merge `automerge` answered, each check run again, each
    issue filed, left and why, tokens.
    The helper closes the run when nothing runs and no question is open, or
-   after a `stop`; with questions open the session stays parked on the channel,
-   and their answers go on at step 5. (why: docs/commands/conduct.md, *The end*)
+   after a `stop`; else the session stays parked, and answers go on at step 5. (why:
+   docs/commands/conduct.md, *The end*)
 
 7. **Sleep**, each turn's last act: `sleep check`; `stay:` ends the turn. On
    `sleep:`, first tell Telegram each failed step and hand-back awaiting the
