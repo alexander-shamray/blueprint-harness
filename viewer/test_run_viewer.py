@@ -1876,11 +1876,15 @@ class PageTests(unittest.TestCase):
     def test_every_state_of_a_task_has_a_mark_and_a_word_of_its_own(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
         table = re.search(r"const TASKS = \{(.*?)\};", page, re.S)[1]
-        found = re.findall(r'(\w+): \["(.)", "(\w+)", "([^"]+)", "[^"]+"\]', table)
+        found = re.findall(r'(\w+): \["(.)", "(\w+)", "([^"]+)", "([^"]+)", "[^"]+"\]', table)
         waits = {*rv.task_graph.WAITING.values(), "tasks"}
         self.assertEqual({*rv.task_graph.STATES.values(), "work", "error"} - {"waits"} | waits, {each[0] for each in found})
-        for at in (1, 3):
+        for at in (1, 3, 4):
             self.assertEqual(len(found), len({each[at] for each in found}))
+        # The page has these names here and nowhere else.
+        rest = page.replace(table, "").lower()
+        self.assertEqual([], [name for each in found for name in each[3:] if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", rest)])
+        self.assertRegex("она готова.", r"(?<!\w)готова(?!\w)")
         # What waits is told apart by its sign, and has one colour among the others' own.
         self.assertEqual(1, len({each[2] for each in found if each[0] in waits}))
         self.assertEqual(len(found) - len(waits) + 1, len({each[2] for each in found}))
@@ -1941,6 +1945,7 @@ class Node {
   replaceChildren(...kids) { this.kids = kids; }
   querySelectorAll() { return this.kids; }
   get childNodes() { return this.kids.map(kid => typeof kid === "string" ? { nodeType: 3, data: kid } : kid); }
+  get lastChild() { return this.kids.at(-1); }
   get tagName() { return this.tag.toUpperCase(); }
   setAttribute(name, value) { (this.attrs ??= {})[name] = value; }
   addEventListener(name, act, capture) { if (capture) this[`on${name}`] = act; }
@@ -2004,7 +2009,7 @@ fetch = async () => ({ ok: true, json: async () => given });
     today: all(run, cls("today")).map(t => [t.textContent, t.title]), faults: all(run, cls("fault")).map(f => f.textContent), first: look() });
   press("Ждут задач"); seen.pressed = look(); drawn = ""; await runs(); seen.again = look(); press("Ждут задач"); seen.shut = look();
   if (own($("runs")).some(([text]) => text.includes("На паузе"))) { press("На паузе"); seen.paused = look().at(-1); press("На паузе"); }
-  seen.table = Object.fromEntries(Object.entries(PARTS).map(([part, [state]]) => [part, state]));
+  seen.table = { ...Object.fromEntries(Object.keys(TASKS).map(state => [state, state])), ...PARTS };
   process.stdout.write(JSON.stringify(seen));
 })();
 """
@@ -2210,22 +2215,24 @@ process.stdout.write(JSON.stringify(given.sizes.map(([wide, high]) => {
 })));
 """
 COLOUR_DRIVER = CANVAS + r"""
-take(given); off.clear(); sieve(); look(1580, 880);
+take(given); off.clear(); sieve(); look(1580, 880); const near = inked.map(([text]) => text).filter(text => /^(задач|[▸●⊘☑◎]) \d/.test(text)), first = [...inked];
+zoom(2.2); look(1580, 880); const far = [...inked];
 const find = (node, cls) => [...node.className === cls ? [node.textContent.trim()] : [], ...(node.kids || []).flatMap(kid => kid.kids ? find(kid, cls) : [])];
-process.stdout.write(JSON.stringify(Object.entries(TASKS).map(([state, [sign, cls, word]]) => { pick([...tasks.values()].find(t => t.state === state).id);
-  return { state, sign, word, colour: `var(--${cls})`, filter: find($("states"), cls), legend: find($("signs"), cls), card: find($("card"), cls),
-    counts: inked.filter(([text]) => text && text.startsWith(`${sign} `) && !text.includes("#")).map(([, colour]) => colour),
-    marks: inked.flatMap(([text], i) => text === sign ? [inked[i - 1][1] === "var(--bg)" ? inked[i][1] : inked[i - 1][1]] : []) }; })));
+process.stdout.write(JSON.stringify([near, Object.entries(TASKS).map(([state, [sign, cls, word, , means]], n) => { pick([...tasks.values()].find(t => t.state === state).id);
+  const b = $("states").kids[n];
+  return { state, sign, word, colour: `var(--${cls})`, chip: [b.textContent, b.kids[0].className === cls, b.attrs["aria-description"].startsWith(means)],
+    named: [titled(TASKS[state])[3], [...tasks.values()].filter(t => t.state === state).length], card: find($("card"), cls), counts: far.filter(([text]) => text && text.startsWith(`${sign} `) && !text.includes("#")).map(([, colour]) => colour),
+    marks: first.flatMap(([text], i) => text === sign ? [first[i - 1][1] === "var(--bg)" ? first[i][1] : first[i - 1][1]] : []) }; })]));
 """
 FILTER_DRIVER = CANVAS + r"""
 take(given); look(1580, 880);
-const seen = {}, note = name => { seen[name] = [[...off].sort(), [...gone].sort(), only, chain, picked]; }, dial = (row, text) => $(row).kids.find(kid => kid.textContent.trim().endsWith(text));
-const click = (label, more = {}) => { const box = label.kids[0]; label.onclick({ target: label, ...more }); box.checked = !box.checked; box.onchange(); };
-note("first"); click(dial("states", "ждёт задач"), { ctrlKey: true }); note("alone"); click(dial("states", "ждёт задач"), { shiftKey: true }); note("again");
-dial("states", "ни одного").onclick(); note("none"); dial("states", "все").onclick(); note("all");
-click(dial("islands", "shed")); note("one"); dial("islands", "все").onclick(); dial("islands", "ни одного").onclick(); note("bare");
-$("reset").onclick(); note("reset");
-pick("shop#1"); note("chosen"); click(dial("states", "можно брать")); note("hidden"); look(1580, 880); seen.faint = strength(undefined) < 1 && labels.some(l => l.id);
+const seen = {}, note = name => { seen[name] = [[...off].sort(), [...gone].sort(), only, chain, picked]; }, dial = (row, text) => $(row).kids.find(kid => kid.textContent.includes(text));
+const click = (row, text, more = {}) => dial(row, text).onclick(more), told = () => [$("reset").hidden, $("hid").textContent];
+note("first"); seen.untouched = told(); click("states", "Ждут задач", { ctrlKey: true }); note("alone"); seen.sifted = told(); click("states", "Ждут задач", { shiftKey: true }); note("again");
+seen.pressed = $("states").kids.map(kid => kid.attrs["aria-pressed"]); click("states", "Готовы"); seen.let = dial("states", "Готовы").attrs["aria-pressed"];
+click("islands", "shed"); note("one"); click("islands", "shop"); note("bare");
+$("reset").onclick(); note("reset"); seen.returned = told();
+pick("shop#1"); note("chosen"); click("states", "Готовы"); note("hidden"); look(1580, 880); seen.faint = strength(undefined) < 1 && labels.some(l => l.id);
 pick("shop#1"); note("sought"); chain = "shop#1"; sieve(); pick("shed#1"); note("beyond");
 process.stdout.write(JSON.stringify(seen));
 """
@@ -2243,10 +2250,10 @@ process.stdout.write(JSON.stringify(seen));
 KEPT_DRIVER = CANVAS + r"""
 // A wheel turned before the tasks have come does not spoil the first view of them.
 take({ repos: [], nodes: [] }); look(1580, 880); space.onwheel({ preventDefault() {}, deltaY: 100, clientX: 5, clientY: 5 });
-take(given); look(1580, 880); if (!cam.still) throw new Error("the first view is not fitted"); const first = [level, cam.pitch > 0, $("legend").open];
-$("flat").onclick(); $("legend").open = false; $("legend").ontoggle(); look(1580, 880);
+take(given); look(1580, 880); if (!cam.still) throw new Error("the first view is not fitted"); const first = [level, cam.pitch > 0, $("how").hidden];
+$("flat").onclick(); $("help").onclick(); look(1580, 880);
 const yaw = cam.yaw; turn3(1, 0);
-process.stdout.write(JSON.stringify([first, [level, cam.pitch, cam.yaw === yaw], (write(), kept.viewer), [kept.flat, kept.legend], $("bare").textContent, [...plan.isles.keys()]]));
+process.stdout.write(JSON.stringify([first, [level, cam.pitch, cam.yaw === yaw], (write(), kept.viewer), kept.flat, $("foot").textContent, [...plan.isles.keys()]]));
 """
 HOLD_DRIVER = CANVAS + r"""
 const seen = {}; let dash = [], start = null, curves = [];
@@ -2259,19 +2266,19 @@ for (const [name, all] of Object.entries(given)) {
   seen[name] = { lines, lit, bands, cards: Object.fromEntries([...tasks.keys()].map(id => { pick(id); return [id, $("card").textContent]; })) };
 }
 const find = node => node.tag === "button" && node.textContent.startsWith("#1 ") ? node : (node.kids || []).map(find).find(Boolean);
-take(given.held); pick("shop#2"); find($("card")).onclick(); seen.chose = picked; seen.signs = $("signs").textContent;
+take(given.held); pick("shop#2"); find($("card")).onclick(); seen.chose = picked; seen.signs = $("how").textContent;
 process.stdout.write(JSON.stringify(seen));
 """
 SYNC_DRIVER = CANVAS + r"""
 let squares = 0; pen.rect = () => { squares++; };
 const seen = {}, at = (x, y) => { space.setPointerCapture = () => {}; space.onpointerdown({ button: 0, clientX: x, clientY: y, pointerId: 1 }); space.onpointerup({ clientX: x, clientY: y }); };
-const dial = text => $("states").kids.find(kid => kid.textContent.trim().endsWith(text)), names = () => [...tasks.values()].filter(listedNow).map(t => t.id);
+const dial = text => $("states").kids.find(kid => kid.textContent.includes(text)), names = () => [...tasks.values()].filter(listedNow).map(t => t.id);
 take(given); look(1580, 880);
-seen.squares = squares; seen.text = inked.map(([text]) => text).filter(Boolean); seen.signs = $("signs").textContent; seen.bare = $("bare").textContent;
+seen.squares = squares; seen.text = inked.map(([text]) => text).filter(Boolean); seen.signs = $("how").textContent; seen.bare = $("foot").textContent;
 const box = badges[0].box; at((box[0] + box[2]) / 2, (box[1] + box[3]) / 2); seen.list = $("card").textContent; seen.links = $("card").toString();
 pick("shop#90"); seen.card = $("card").textContent;
-const label = dial("синхронизации"), check = label.kids[0]; seen.first = [check.checked, names()];
-label.onclick({ target: label }); check.checked = false; check.onchange(); seen.hidden = [names(), picked];
+const press = dial("Синхронизации"); seen.first = [press.textContent, press.attrs["aria-pressed"], press.attrs["aria-description"], names()];
+press.onclick({}); seen.hidden = [names(), picked];
 pick("shop#90"); seen.sought = names(); synced = false; $("reset").onclick(); seen.reset = names();
 process.stdout.write(JSON.stringify(seen));
 """
@@ -2553,7 +2560,7 @@ class LayoutTests(ScriptCase):
             {"id": "sync-1", "title": "S1", "status": "unmerged", "waits": "blueprint-harness#958"},
             {"id": "sync-2", "title": "S2", "status": "conductor", "waits": None}]}
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})
-        self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958◆S2ждёт оркестратора", shown["open"])
+        self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958◆S2ответ нужен оркестратору", shown["open"])
 
     def test_a_heading_leads_with_what_can_start_then_what_runs_stands_and_is_done(self):
         steps = [{"id": f"s{i}", "status": status, "kind": kind} for i, (status, kind) in enumerate(
@@ -2616,7 +2623,8 @@ class LayoutTests(ScriptCase):
         self.assertEqual([["⛓ Ждут задач 1", "chip", "wait"], ["? Ждут вас 1", "chip own", "own"], ["✗ Остановлены 1", "chip bad", "bad"]], chips)
         # Each part has the row of the graph's table for the state its tasks have there.
         state = {task_graph.part(state): state for state in ("owner", "error", "paused")}
-        self.assertEqual({**state, **{part: part for part in (*task_graph.WAITING.values(), task_graph.part("waits"))}}, shown["table"])
+        for part, own in {**state, **{part: part for part in (*task_graph.WAITING.values(), task_graph.part("waits"))}}.items():
+            self.assertEqual(own, shown["table"][part])
 
     def test_nothing_left_shows_no_bar_and_no_chips(self):
         given = {"conducts": [{**self.conduct("x", True), "counts": {"ready": 0, "running": 0, "standing": 0, "done": 5, "able": [], "parts": {}}}], "nights": []}
@@ -2854,7 +2862,8 @@ class GraphPageTests(ScriptCase):
             for left, top, right, bottom in held:
                 for x, y in ((left, top), (right, top), (left, bottom), (right, bottom)):
                     self.assertTrue(self.within(shape, x, y), (name, x, y))
-            self.assertTrue(all(0 <= x <= size[0] and 0 <= y <= size[1] for x, y in shape), name)
+            # The strip at the right is the camera's buttons'.
+            self.assertTrue(all(0 <= x <= size[0] - 40 and 0 <= y <= size[1] for x, y in shape), name)
             for other in shapes.keys() - {name}:
                 self.assertTrue(self.parted(shape, shapes[other]), (name, other))
         spread = [max(at[n] for shape in shapes.values() for at in shape) - min(at[n] for shape in shapes.values() for at in shape) for n in (0, 1)]
@@ -2893,27 +2902,31 @@ class GraphPageTests(ScriptCase):
         self.assertEqual([True] * 4, [fitted for _, fitted in seen.values()])
 
     def test_a_state_has_one_colour_and_one_sign_everywhere(self):
-        states = self.drive(COLOUR_DRIVER, crowd())
+        near, states = self.drive(COLOUR_DRIVER, crowd())
+        # Where the tasks can be read an island says how many it has, and nothing by state.
+        self.assertEqual(sorted(f"задач {sum(int(each.split(':')[1]) for each in held.split())}" for held in CROWD.values()), sorted(near))
         for shown in states:
             with self.subTest(shown["state"]):
                 told, colour = f"{shown['sign']} {shown['word']}", shown["colour"]
-                # The kinds of waiting share a colour, so each has its sign and word among theirs.
-                alike = [f"{each['sign']} {each['word']}" for each in states if each["colour"] == colour]
-                self.assertEqual([alike, alike], [shown["filter"], shown["legend"]])
+                name, count = shown["named"]
+                self.assertEqual([f"{shown['sign']} {name} {count}", True, True], shown["chip"])
                 self.assertIn(told, shown["card"])
                 self.assertEqual({colour}, set(shown["marks"]))
-                # An island says what can start, what is in work and what is tracked by the signs of the marks.
+                # A far island says what can start, what is in work and what is tracked by the signs of the marks.
                 self.assertEqual({colour} if shown["state"] in ("ready", "work", "tracking") else set(), set(shown["counts"]))
 
-    def test_the_filters_are_set_all_at_once_alone_and_back(self):
+    def test_the_filters_are_set_one_by_one_alone_and_back(self):
         graph = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": []}, **{"shop#2": {"state": "waits"}})
         seen = self.drive(FILTER_DRIVER, graph)
         waits = {*rv.task_graph.WAITING.values(), "tasks"}
         states = sorted({*rv.task_graph.STATES.values(), "work", "error"} - {"waits"} | waits)
         opened = [["tracking"], [], False, None, None]
         rest = [state for state in states if state != "tasks"]
-        self.assertEqual([opened, [rest, *opened[1:]], [[], *opened[1:]], [states, *opened[1:]], [[], *opened[1:]]],
-                         [seen[name] for name in ("first", "alone", "again", "none", "all")])
+        self.assertEqual([opened, [rest, *opened[1:]], [[], *opened[1:]]], [seen[name] for name in ("first", "alone", "again")])
+        self.assertEqual([*["true"] * 14, "false"], seen["pressed"])
+        self.assertEqual("false", seen["let"])
+        # The way back is there only while there is something to go back from, and says how much is hidden.
+        self.assertEqual([[True, ""], [False, "скрыто 2 из 3"], [True, ""]], [seen[name] for name in ("untouched", "sifted", "returned")])
         self.assertEqual([["shed"], ["shed", "shop"], opened], [seen["one"][1], seen["bare"][1], seen["reset"]])
 
     def test_a_filter_that_hides_the_chosen_task_lets_it_go(self):
@@ -2924,13 +2937,13 @@ class GraphPageTests(ScriptCase):
         self.assertEqual([[["tracking"], [], False, None, "shop#1"], [["tracking"], [], False, None, "shed#1"]],
                          [seen["sought"], seen["beyond"]])
 
-    def test_the_flat_view_and_the_folded_legend_are_kept_and_an_empty_island_is_a_line(self):
+    def test_the_flat_view_and_the_open_help_are_kept_and_an_empty_island_is_a_line(self):
         graph = self.graph({"shop#1": []})
         first, flat, kept, old, bare, islands = self.drive(KEPT_DRIVER, graph)
         kept = json.loads(kept)
-        self.assertEqual([[False, True, True], [True, 0, True], True, False], [first, flat, kept["flat"], kept["legend"]])
-        # The keys of their own these had before there was one record go into it.
-        self.assertEqual([None, None], old)
+        self.assertEqual([[False, True, True], [True, 0, True], True, True], [first, flat, kept["flat"], kept["help"]])
+        # The key of its own this had before there was one record goes into it.
+        self.assertIsNone(old)
         self.assertEqual(["shed: открытых задач нет", ["shop"]], [bare, islands])
         self.assertTrue(self.drive(KEPT_DRIVER, {**graph, "flat": True})[0][0])
 
@@ -2961,7 +2974,8 @@ class GraphPageTests(ScriptCase):
 
     def test_what_a_drag_does_stays_in_sight_while_a_task_is_chosen(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
-        self.assertLess(page.index('<footer id="foot">'), page.index('<span id="how"'))
+        self.assertLess(page.index('<div id="scene">'), page.index('<div id="how"'))
+        self.assertLess(page.index('<div id="how"'), page.index('<aside id="card"'))
         self.assertEqual(["двигает", "вращает"], re.findall("двигает|вращает", self.drive(HOW_DRIVER, {})[0]))
         self.assertEqual(["двигает"], re.findall("двигает|вращает", self.drive(HOW_DRIVER, {"flat": True})[0]))
 
@@ -2992,7 +3006,7 @@ class GraphPageTests(ScriptCase):
         self.assertIn("Держитshed#1 title shed#1", cards["shop#2"])
         self.assertIn("Ждётshop#2 title shop#2", cards["shed#1"])
         self.assertIn("Новая", cards["shed#1"])
-        self.assertIn("✗ ошибкаCI is red", cards["shop#2"])
+        self.assertIn("✗ остановленаCI is red", cards["shop#2"])
         self.assertIn("Зависят от неё: 2 — уровень 1: 1, уровень 2: 1", cards["shop#1"])
         self.assertIn("ждёт саму себя", cards["shop#4"])
         everything = {"shop#1", "shop#2", "shop#4", "shed#1"}
@@ -3040,14 +3054,14 @@ class GraphPageTests(ScriptCase):
         self.assertIn("⇡ 2", seen["text"])
         self.assertIn("✗ PR не читаются", seen["text"])
         self.assertIn("shed: pull request'ы не читаются: HTTP 502", seen["bare"])
-        for said in ("■ синхронизация harness", "⇡ обновления от Dependabot"):
-            self.assertIn(said, seen["signs"])
+        self.assertIn("⇡ — число над островом", seen["signs"])
         self.assertIn("#30 bump 30 ● в работе задача #7#31 bump 31", seen["list"])
         self.assertIn("<a https://github.com/own/shop/pull/31>", seen["links"])
         self.assertIn("Приносит коммит harness abc1234", seen["card"])
         self.assertIn("Pull request на GitHub", seen["card"])
         every = ["shop#7", "shop#90", "shed#1"]
-        self.assertEqual([True, every], seen["first"])
+        self.assertEqual(["■ Синхронизации 1", "true", every], [*seen["first"][:2], seen["first"][3]])
+        self.assertIn("приносит новый harness", seen["first"][2])
         self.assertEqual([["shop#7", "shed#1"], None], seen["hidden"])
         self.assertEqual([every, every], [seen["sought"], seen["reset"]])
 
@@ -3069,7 +3083,7 @@ class GraphPageTests(ScriptCase):
     def test_how_the_last_night_ended_is_a_line_of_the_card_and_not_its_state(self):
         told = "Последняя ночь: часть сделана: сервер; осталось: страница"
         cards = self.drive(CARD_DRIVER, self.graph({"shop#1": [], "shop#2": []}, **{"shop#1": {"last": told}}))["cards"]
-        self.assertIn("▸ можно брать", cards["shop#1"])
+        self.assertIn("▸ готова", cards["shop#1"])
         self.assertIn(told, cards["shop#1"])
         self.assertNotIn("Последняя ночь", cards["shop#2"])
 
