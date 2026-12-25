@@ -284,16 +284,6 @@ class AStuckCheckIsSettledByItsConclusion(RecordedChecks):
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual(6, self.passes())
 
-    def test_a_failing_conclusion_is_a_failed_check(self):
-        # Whatever its run says: nothing a run answers makes a failed job a pass.
-        for conclusion in ("failure", "cancelled", "timed_out"):
-            for run_more in ({}, {"status": "in_progress", "conclusion": None}):
-                for args in ((), ("--watch",)):
-                    with self.subTest(conclusion=conclusion, run=run_more, args=args):
-                        r = self.recorded(*args, run_more=run_more, job_more={"conclusion": conclusion})
-                        self.assertEqual(1, r.returncode, r.stderr)
-                        self.assertIn(("changes", conclusion), self.rows(r))
-
     def test_a_passing_conclusion_in_a_run_still_going_waits_for_the_run(self):
         # Its next jobs are not listed yet, so the run's own state is what says the head is done.
         going = {"status": "in_progress", "conclusion": None}
@@ -315,6 +305,20 @@ class AStuckCheckIsSettledByItsConclusion(RecordedChecks):
                               2: [job("slow", job_id=9, status="in_progress", conclusion=None)]})
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual(6, self.passes())
+
+
+class AStuckCheckThatFailedIsAFailedCheck(RecordedChecks):
+    """A failing conclusion stands, whatever its run says."""
+
+    def test_a_failing_conclusion_is_a_failed_check(self):
+        # Whatever its run says: nothing a run answers makes a failed job a pass.
+        for conclusion in ("failure", "cancelled", "timed_out"):
+            for run_more in ({}, {"status": "in_progress", "conclusion": None}):
+                for args in ((), ("--watch",)):
+                    with self.subTest(conclusion=conclusion, run=run_more, args=args):
+                        r = self.recorded(*args, run_more=run_more, job_more={"conclusion": conclusion})
+                        self.assertEqual(1, r.returncode, r.stderr)
+                        self.assertIn(("changes", conclusion), self.rows(r))
 
 
 class AStuckCheckNothingSettlesEndsTheWatch(RecordedChecks):

@@ -84,9 +84,61 @@ class GhShim:
         )
 
 
-class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
-    """A command reads a pull request through a helper whose field set is fixed."""
+class LocalityRun(GhShim, unittest.TestCase):
+    """pr-locality.sh behind a `gh` shim, over a class map of the case's own."""
 
+    def _run_locality_with_gh(self, script, scripts=None):
+        # Over CLASSES unless a case names its own map: run over a target's map, a refusal case would pass on the
+        # map's own refusal in a target that has none, since both exit 3 with nothing printed.
+        scripts = scripts or self.default_scripts
+        return self._run_helper_with_gh("pr-locality.sh", "187", script, scripts=scripts)
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # The helper only reads its repository, so every case over CLASSES shares one.
+        cls.default_scripts = cls._map_repository(cls.enterClassContext(tempfile.TemporaryDirectory()), CLASSES)
+
+    def _scripts_with_map(self, text, policy=None, ignore=None):
+        return self._map_repository(self.enterContext(tempfile.TemporaryDirectory()), text, policy, ignore)
+
+    @staticmethod
+    def _map_repository(directory, text, policy=None, ignore=None):
+        # A copy of the helper in a repository of its own, whose class map is `text`, or absent when that is None,
+        # whose locality policy is `policy` and whose .gitignore is `ignore`, each absent when None. A repository,
+        # since the helper asks its git which changed paths the tree ignores.
+        d = Path(directory)
+        subprocess.run(["git", "init", "-q", str(d)], check=True, capture_output=True)
+        scripts = d / ".claude" / "scripts"
+        scripts.mkdir(parents=True)
+        for helper in ("pr-locality.sh", "gh-read-bound.sh"):
+            shutil.copy2(SCRIPTS / helper, scripts / helper)
+        if text is not None:
+            (d / ".github" / "locality-gate").mkdir(parents=True)
+            (d / ".github" / "locality-gate" / "classes.yml").write_text(text, encoding="utf-8")
+        if policy is not None:
+            (d / ".github" / "locality-gate" / "policy.yml").write_text(policy, encoding="utf-8")
+        if ignore is not None:
+            (d / ".gitignore").write_text(ignore, encoding="utf-8")
+        return scripts
+
+    @staticmethod
+    def _gh_printing(body, files="docs/x.md\n", changed=None):
+        # Quoted heredocs, since a double-quoted printf would command-substitute a body's backticks, which is the stub
+        # doing what the helper refuses. The files endpoint gets one JSON-encoded name per line, the shape the helper's
+        # `--jq` produces, newline in a name and all; `changedFiles` gets that count unless a case names another, and
+        # anything else gets the body.
+        names = [name for name in files.split("\n") if name]
+        encoded = "".join(json.dumps(name) + "\n" for name in names)
+        return (
+            f'case "$*" in *changedFiles*) echo {len(names) if changed is None else changed} ;;\n'
+            '*"/files"*) cat <<\'FILES\'\n' + encoded + "FILES\n"
+            ";; *) cat <<'STUB'\n" + body + "STUB\n;; esac\n"
+        )
+
+
+class NoCommandReadsAPullRequestFeedUnfiltered(LocalityRun):
+    """A command reads a pull request through a helper whose field set is fixed."""
 
     # Every `gh` subcommand a command may be granted. An allow-list, because a
     # deny-list passes every spelling nobody thought of: `gh pr list`,
@@ -172,6 +224,7 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
 
     # The payload's commands that hold each helper's grant; a target's own commands that do are held to it there.
     BRANCH_LOOKUP_COMMANDS = ("pr.md", "ship.md")
+
     LOCALITY_COMMANDS = ("ship.md",)
 
     def test_the_branch_lookup_goes_through_the_fixed_helper(self):
@@ -253,41 +306,6 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
                 )
                 self.assertEqual(out.returncode, 2, out.stderr)
 
-    def _run_locality_with_gh(self, script, scripts=None):
-        # Over CLASSES unless a case names its own map: run over a target's map, a refusal case would pass on the
-        # map's own refusal in a target that has none, since both exit 3 with nothing printed.
-        scripts = scripts or self.default_scripts
-        return self._run_helper_with_gh("pr-locality.sh", "187", script, scripts=scripts)
-
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        # The helper only reads its repository, so every case over CLASSES shares one.
-        cls.default_scripts = cls._map_repository(cls.enterClassContext(tempfile.TemporaryDirectory()), CLASSES)
-
-    def _scripts_with_map(self, text, policy=None, ignore=None):
-        return self._map_repository(self.enterContext(tempfile.TemporaryDirectory()), text, policy, ignore)
-
-    @staticmethod
-    def _map_repository(directory, text, policy=None, ignore=None):
-        # A copy of the helper in a repository of its own, whose class map is `text`, or absent when that is None,
-        # whose locality policy is `policy` and whose .gitignore is `ignore`, each absent when None. A repository,
-        # since the helper asks its git which changed paths the tree ignores.
-        d = Path(directory)
-        subprocess.run(["git", "init", "-q", str(d)], check=True, capture_output=True)
-        scripts = d / ".claude" / "scripts"
-        scripts.mkdir(parents=True)
-        for helper in ("pr-locality.sh", "gh-read-bound.sh"):
-            shutil.copy2(SCRIPTS / helper, scripts / helper)
-        if text is not None:
-            (d / ".github" / "locality-gate").mkdir(parents=True)
-            (d / ".github" / "locality-gate" / "classes.yml").write_text(text, encoding="utf-8")
-        if policy is not None:
-            (d / ".github" / "locality-gate" / "policy.yml").write_text(policy, encoding="utf-8")
-        if ignore is not None:
-            (d / ".gitignore").write_text(ignore, encoding="utf-8")
-        return scripts
-
     def test_a_comment_ending_in_a_backslash_swallows_no_call(self):
         # The pin above reads code lines; a backslash ending a comment continues
         # nothing to bash, so the call after it must still be one of them.
@@ -353,19 +371,9 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
             with self.subTest(line=line):
                 self.assertNotRegex(line, BARE_GH)
 
-    @staticmethod
-    def _gh_printing(body, files="docs/x.md\n", changed=None):
-        # Quoted heredocs, since a double-quoted printf would command-substitute a body's backticks, which is the stub
-        # doing what the helper refuses. The files endpoint gets one JSON-encoded name per line, the shape the helper's
-        # `--jq` produces, newline in a name and all; `changedFiles` gets that count unless a case names another, and
-        # anything else gets the body.
-        names = [name for name in files.split("\n") if name]
-        encoded = "".join(json.dumps(name) + "\n" for name in names)
-        return (
-            f'case "$*" in *changedFiles*) echo {len(names) if changed is None else changed} ;;\n'
-            '*"/files"*) cat <<\'FILES\'\n' + encoded + "FILES\n"
-            ";; *) cat <<'STUB'\n" + body + "STUB\n;; esac\n"
-        )
+
+class TheLocalityVerdictIsPerChangedPath(LocalityRun):
+    """The changed paths, the class map's policy and the tree's ignores, each path judged on its own."""
 
     def test_the_files_endpoint_disagreeing_with_changed_files_is_refused(self):
         # The endpoint stops short of a very large pull request, so a short list read as complete prints verdicts for
@@ -411,7 +419,6 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         self.assertEqual("", r.stdout)
         self.assertEqual("the pull request has no changed files, which is an empty subject rather than a pass\n",
                          r.stderr)
-
 
     def test_a_failing_gh_is_not_an_empty_body(self):
         # `gh … | grep … || true` masks the whole pipeline, so an
@@ -586,6 +593,10 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         r = self._run_locality_with_gh(self._gh_running_jq(body, api), scripts=scripts)
         self.assertEqual((0, ["class D", "inside docs/local/a.md"]), (r.returncode, r.stdout.splitlines()), r.stderr)
 
+
+class TheLocalityRowsAreOnePlainTable(LocalityRun):
+    """One Class row and one Touch set row, read where a reader of the description sees them."""
+
     def test_a_crlf_body_is_read_as_its_rows(self):
         # A body saved on Windows or through the web form ends its lines in CR;
         # the CI gate reads it, so the review round's verdict has to as well.
@@ -752,6 +763,10 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
                 r = self._run_locality_with_gh(self._gh_printing(body))
                 self.assertEqual(0, r.returncode, r.stderr)
                 self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
+
+
+class ARowGitHubWouldNotShowIsRefused(LocalityRun):
+    """A comment, an HTML block or a reference definition takes in the rows after it."""
 
     def test_a_row_after_an_html_comment_left_open_is_refused(self):
         # GitHub hides the comment, and whether a later `-->` closes it turns on context a line reader cannot tell,
@@ -1064,6 +1079,10 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         r = self._run_locality_with_gh(printing((table + "\n```\n" + example + "```\n").replace("\n", "\r\n")))
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual(["class D", "inside docs/x.md"], r.stdout.splitlines())
+
+
+class TheLocalityGrammarOfClassesAndGlobs(LocalityRun):
+    """What a class, a token and a class map item may spell, and what each matches."""
 
     def test_one_row_without_the_other_is_refused(self):
         # A class alone gives /ship's review no set, and a set alone gives it
