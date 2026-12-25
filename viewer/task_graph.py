@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 import dispatch_board
-from conduct_board import OWNERS_LABEL, _class, _group_class, owners_days, owners_words
+from conduct_board import GREEN_AGAIN, LOOPS, OWNERS_LABEL, _class, _group_class, owners_days, owners_words
 from dispatch_board import (DEPENDS, LABELS, NOT_OWNERS, OWNER, TASK_AT, Group, Issue, OpenIssues, Refusal, Tasks, _refs,
                             _row, _rows, _touch, _without_owner, group_claim, unplaced)
 from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH, _without_sent_back
@@ -331,7 +331,7 @@ def strings(value):
 
 def held_for(why):
     """The Hold of a group nothing named holds, by the dispatcher's own reason."""
-    return Hold(russian(why), waits=why != "no slot left", kind=HELD_FOR.get(why, ""))
+    return Hold(russian(why), waits=why != "no slot left", kind="conductor" if why.startswith(LOOPS) else HELD_FOR.get(why, ""))
 
 
 def holds(tasks, state, text):
@@ -501,6 +501,8 @@ def _need(repo, row_number, end, state, why, words, depends, today):
         return Need("conductor", f"вы ответили «нет» ({asked.refused}), и дальше решает он", since)
     if asked.answered and state == "error":
         return Need("answered", f"ответ получен ({asked.answered}), возьмёт следующая ночь")
+    if str(survey).startswith(GREEN_AGAIN):
+        return Need("owner", russian(survey), repo.turned.get(row_number))
     days, said = owners_days(depends), owners_words(depends)
     if left and said == owners_words(left.depends):
         said = ""

@@ -772,7 +772,9 @@ class Runs:
                        "why": "; ".join(filter(None, (node["why"], node["reason"]))),
                        **{name: node[name] for name in ("resume", "since", "late") if node.get(name)}}
                  for key, node in lists()[1].items() if node["part"]}
-        red = [each for repo in lists()[0].values() for each in repo["red"]]
+        # With nothing open, nothing waits on a red `main`.
+        red = [each for repo in lists()[0].values() for each in repo["red"]] if any(
+            run["open"] for run in (*conducts, *nights)) else []
         weekly_limit.record(self.root)
         return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True), "tasks": tasks,
                 "yours": lists()[2], "red": red, "limits": weekly_limit.limits(self.root)}
