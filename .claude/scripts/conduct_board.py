@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
+from functools import lru_cache
 from pathlib import Path
 
 sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
@@ -261,11 +262,23 @@ class Repo:
     held: str | None = None
 
 
+@lru_cache(maxsize=256)
+def _as_of(path, mark):
+    return _read(path)
+
+
+def _settled(path):
+    """The text of a file that seldom changes, opened again only once it has: one wake asks for each repository's
+    config hundreds of times. A read that fails is not kept."""
+    stat = os.stat(path)
+    return _as_of(path, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+
+
 def repository(name):
     """One checkout beside this one, with the slug and task list its own config names."""
     path = ROOT.parent / name
     try:
-        config = json.loads(_read(path / ".harness" / "config.json"))
+        config = json.loads(_settled(path / ".harness" / "config.json"))
         slug, tasks = config["repo"], config["task_list"]
         if not (isinstance(slug, str) and isinstance(tasks, str) and slug and tasks):
             raise ValueError("repo and task_list must be text")
@@ -274,7 +287,7 @@ def repository(name):
     except (OSError, ValueError, LookupError, TypeError) as error:
         return Repo(name, path, held=f"its .harness/config.json does not read: {one_line(error, 80)}")
     try:
-        conducted = "--conducted" in _read(path / ".claude" / "commands" / "dispatch.md")
+        conducted = "--conducted" in _settled(path / ".claude" / "commands" / "dispatch.md")
     except OSError:
         conducted = False
     # An older /dispatch would hold its interview in a session nobody reads.
@@ -287,7 +300,7 @@ def repositories(names=None):
     `private` says only that the private targets in the owner's list, beside the checkouts, come after them."""
     path = ROOT / ".harness" / "conduct.json"
     try:
-        conduct = json.loads(_read(path))
+        conduct = json.loads(_settled(path))
         listed = conduct["repos"]
     except (OSError, ValueError, LookupError, TypeError) as error:
         raise Refusal(f"could not read the repositories from {path}: {error}") from None
@@ -2585,9 +2598,9 @@ def ready_now(directory, name, read=None):
     found = read.get(name)
     if not found or found.get("held"):
         return set()
-    repo = scope(directory).get(name) or repository(name)
-    listed = by_key(read)
-    slugs = {other.slug: other.name for other in scope(directory).values() if other.slug}
+    repos, listed = scope(directory), by_key(read)
+    repo = repos.get(name) or repository(name)
+    slugs = {other.slug: other.name for other in repos.values() if other.slug}
 
     def cleared(issue):
         others = blockers(f"{name}#{issue['number']}", issue, slugs)

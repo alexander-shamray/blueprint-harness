@@ -675,6 +675,22 @@ class TheSurvey(Workspace):
         shipped.pop("actions")
         self.assertEqual({"private": True, "repos": [*REPOS[:4], "guidance-assistant"]}, shipped)
 
+    def test_a_config_is_opened_again_only_once_it_changed(self):
+        cb.repositories()
+        with mock.patch.object(cb, "_read", side_effect=AssertionError("opened again")):
+            self.assertEqual(f"o/{BACKEND}", cb.repository(BACKEND).slug)
+            self.assertEqual(REPOS, [repo.name for repo in cb.repositories()])
+        path = self.parent / BACKEND / ".harness" / "config.json"
+        self.put(path, json.dumps({"repo": "o/renamed", "task_list": ".todo/x.md"}))
+        self.assertEqual("o/renamed", cb.repository(BACKEND).slug)
+        path.unlink()
+        self.assertEqual("no .harness/config.json", cb.repository(BACKEND).held)
+
+    def test_a_config_that_could_not_be_opened_is_tried_again(self):
+        with mock.patch.object(cb, "_read", side_effect=PermissionError(13, "held")):
+            self.assertIn("does not read", cb.repository(BACKEND).held)
+        self.assertIsNone(cb.repository(BACKEND).held)
+
     def test_the_private_targets_come_from_the_owners_list_beside_the_checkouts(self):
         self.put(self.root / ".harness" / "conduct.json", json.dumps({"private": True, "repos": REPOS}))
         with self.assertRaisesRegex(cb.Refusal, "cannot read the private targets"):
