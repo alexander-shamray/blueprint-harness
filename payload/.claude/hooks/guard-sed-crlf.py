@@ -729,9 +729,10 @@ def tracked(path, git):
         return False
     try:
         result = subprocess.run(
-            # `--literal-pathspecs`, or an untracked `x[ab].txt` would match a tracked `xa.txt`.
-            [git, "--literal-pathspecs", "-c", "core.fsmonitor=false", "-C", directory,
-             "ls-files", "--error-unmatch", "--", name],
+            # `literal`, or an untracked `x[ab].txt` would match a tracked `xa.txt`; `icase`, since NTFS opens the file
+            # whatever case is typed, and the index may keep another than the disk does.
+            [git, "--no-literal-pathspecs", "-c", "core.fsmonitor=false", "-C", directory,
+             "ls-files", "--error-unmatch", "--", f":(icase,literal){name}"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"}, timeout=GIT_TIMEOUT,
         )

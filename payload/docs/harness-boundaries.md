@@ -3716,7 +3716,8 @@ clusters, `-i<suffix>`, `--in-place=`, unique prefixes of long names, and
 the first operand as the script when no `-e` or `-f` names one. It refuses
 when an operand, its brace lists and sequences expanded and its globs
 matched as bash would, is a regular file whose first 4 MiB hold a CRLF and
-which `git ls-files --error-unmatch` finds in its checkout's index. The
+which `git ls-files --error-unmatch` finds in its checkout's index, in
+whatever letter case it was typed, since NTFS opens it in any (#1471). The
 refusal names the forms that keep the endings: the
 Edit tool, a Python script that opens the file with `newline=""`, or
 `sed --binary -i`, which is admitted. **It judges on Windows alone**: GNU
@@ -3793,6 +3794,9 @@ quotes are gone before the list is read, so `{"a,b",c}.txt` is read as
 `a.txt`, `b.txt` and `c.txt`, never the `a,b.txt` bash passes. An operand
 whose braces make more than 201 words is judged on its first 201, and the
 command, as any command, is admitted once it names more than 200 files.
+Git folds the case of ASCII letters in the file's own name alone, so a name
+typed in another case of any other letter is admitted, and so is a file
+under a directory whose case on disk is not the index's.
 
 ## Headless dispatched sessions
 
