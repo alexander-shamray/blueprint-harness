@@ -18,7 +18,8 @@ from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH, _without_sent_back
 # It comes with a sync; before one the page gives no reason but for a cell the rule cannot read.
 depends_reason = getattr(dispatch_board, "depends_reason", lambda _cell: "")
 SEVERITIES = ("critical", "high", "medium", "low")
-KINDS = ("security", "bug", "test-gap", "enhancement")
+# The last is an area too, so another kind goes before it.
+KINDS = ("security", "bug", "test-gap", "enhancement", "documentation")
 STATES = {"ready": "ready", "owner": "owner", "paused": "paused", "tracking": "tracking", "blocked": "waits",
           "dated": "waits", "answered": "waits"}
 # The classes the survey gives an issue with no row: any other was read from a row the list has lost since, so its
