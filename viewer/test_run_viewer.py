@@ -1573,6 +1573,8 @@ class GraphTests(Case):
         self.asked((5, None, 0))
         self.assertIn("shop#5", [item["id"] for item in self.yours()["now"]])
         self.assertEqual("ждёт того же решения, что и #5", self.card("shop#4")[1])
+        self.asked((8, None, 0))
+        self.assertEqual(["shop#8"], [item["id"] for item in self.yours()["now"] if item["id"] in ("shop#7", "shop#8")])
 
     def test_what_holds_most_is_first_and_then_the_oldest(self):
         self.tasks(self.row(1, "OWNER; a", group="B1"), self.row(2, "OWNER, 2026-01-05; b", group="B2"), self.row(3, "OWNER, 2026-01-04; c", group="B3"),

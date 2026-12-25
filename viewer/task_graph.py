@@ -484,13 +484,21 @@ def _yours(repo, number, end, state, why):
     return f"{why}: {ended(end.left or end.reason)}", not end.left
 
 
-def _need(repo, row_number, end, state, why, words, depends, today):
-    """What the owner or the conductor is to say of a task that waits for a person, or None where it waits for none. The
+def _need(repo, row_number, end, state, why, words, depends, today, group=None):
+    """What the owner or the conductor is to say of a task that waits for a person, or None where it waits for none: what
+    an open question asks, which stands for the decision the task would wait for without it."""
+    need = _said_need(repo, row_number, end, state, why, words, depends, today, group)
+    if asked := repo.asked.get(row_number, Asked()).open:
+        return Need("owner", question=asked[0],
+                    shared=need and need.shared or (end.group if end and end.failed else None))
+    return need
+
+
+def _said_need(repo, row_number, end, state, why, words, depends, today, group):
+    """`_need` of a task, whatever question is open about it. The
     mark `OWNER` says who holds a row and not what for, so only its cell, a question, a hand-back or a label that asks by
     itself makes the task the owner's."""
     asked, survey = repo.asked.get(row_number, Asked()), repo.said.get(row_number, {}).get("why")
-    if asked.open:
-        return Need("owner", question=asked.open[0], shared=end.group if end and end.failed else None)
     if state not in ("owner", "error"):
         return None
     left = end if end and (end.failed or end.left) else None
@@ -512,7 +520,8 @@ def _need(repo, row_number, end, state, why, words, depends, today):
     if days and days[-1] > today:
         return Need("dated", said, day=days[-1].isoformat())
     if said:
-        return Need("owner", said, days[-1].isoformat() if days else repo.turned.get(row_number) or since)
+        return Need("owner", said, days[-1].isoformat() if days else repo.turned.get(row_number) or since,
+                    shared=(group, said) if group else None)
     reason = (left.left or left.reason) if left else ""
     if reason and not CONDUCTORS.fullmatch(reason):
         how = "оставила её вам" if left.left else HANDED_AS.get(left.how, left.how)
@@ -664,9 +673,8 @@ def _nodes(repo, repos, today):
         state, held = _state(row.section, title, end, kind, depends), []
         if why == "grouped with a row not filed yet":
             state = "waits"
-        need = _need(repo, row.number, end, state, why, words, depends, today)
-        if need and need.who == "owner" and need.what and need.what == owners_words(depends) and row.group not in ("", "—", "-"):
-            need.shared = row.group, need.what
+        group = row.group if row.group not in ("", "—", "-") else None
+        need = _need(repo, row.number, end, state, why, words, depends, today, group)
         if repo.sync and state != "ready" and SYNC_WORD.search(depends):
             waits = sorted({*waits, _id(repo, f"#{repo.sync.number}")})
         if row.section == "Remaining" and OWN_WAIT.fullmatch(why):
@@ -690,7 +698,7 @@ def _nodes(repo, repos, today):
         yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held, need=need,
                     part=_of_owner(need, part(state, kind)),
                     severity=next((each for each in SEVERITIES if each in words), None),
-                    group=row.group if row.group not in ("", "—", "-") else None, **more)
+                    group=group, **more)
     for issue in repo.outside:
         title, key = str(issue.get("title") or ""), f"#{issue['number']}"
         state, kind, why = _state("", title, repo.ends.get(key), issue["class"]), "", str(issue.get("why") or "")
