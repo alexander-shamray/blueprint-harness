@@ -2209,6 +2209,7 @@ def add_repo(directory, name, owner=False):
                           or f"the run has no reason for {name}: nothing of it waits on a ready issue there, and none "
                              "of its nights filed one; the owner can add it")
         read = found[name]
+    _keep_days([repo], {name: read}, load(directory, "survey.json"))
     with state_lock(directory):
         _refuse_addition(directory, repo, owner)
         state, steps = load(directory, "state.json"), plan(directory)
