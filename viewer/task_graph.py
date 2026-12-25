@@ -855,7 +855,7 @@ def yours(repos, nodes, questions, now):
         pr, slug = asked.get("pr") or need.pr, slugs.get(repo)
         about = [one for one in group if not one.get("sync")] if group else [
             {"id": f"{repo}#{asked['issue']}", **graded(labels.get(repo, {}).get(asked["issue"]))}] if asked.get("issue") else []
-        return {"id": key, "title": node["title"] if node else "", "what": _question(asked) if asked else need.what,
+        return {"id": key, "repo": repo or "", "title": node["title"] if node else "", "what": _question(asked) if asked else need.what,
                 "question": need.question, "since": asked.get("since") or need.since, "day": need.day,
                 "tasks": [{key: one[key] for key in ("id", "severity", "kind")} for one in about],
                 "by_hand": need.by_hand, "holds": len(held), "held": sorted(held), "steps": asked.get("steps", 0), "command": asked.get("command") or need.command,
