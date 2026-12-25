@@ -2310,6 +2310,11 @@ COMMAND_PREFIX_WORDS = frozenset({"!", "{", "do", "elif", "else", "if", "then",
                                   "until", "while"})
 
 
+# Those words before a command, as text. Stepped over for a heredoc on the helper's own run, never after a pipe, where
+# `| { bash <helper>; bash; }` leaves the rest of the bytes to the second shell.
+RESERVED_PREFIX = re.compile(r"\s*(?:(?:!|\{|do|elif|else|if|then|until|while)\s+)*")
+
+
 def leading_command(run):
     """The command word of `run`, past any assignment or reserved word.
 
@@ -2499,7 +2504,8 @@ def _helper_reads_stdin_as_data(command, start):
 
     A shell handed a file reads stdin as data. Only this literal shape, after what `helper_prefix_inert` admits: an
     assignment, a wrapper or another `cd` before it runs the text or moves the path."""
-    return ISSUE_HELPER_RUN.match(command, start) is not None and helper_prefix_inert(command[:start])
+    return (ISSUE_HELPER_RUN.match(command, RESERVED_PREFIX.match(command, start).end()) is not None
+            and helper_prefix_inert(command[:start]))
 
 
 # The builtins and reserved words that can change what `bash` or an issue helper's path resolves to in a later run: they
