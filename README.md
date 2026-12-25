@@ -311,10 +311,12 @@ Every such list has one form: a row for each issue, with its severity as a badge
 of a word and a colour that no state has, a sign for its kind, its number, which
 alone is a link, and its title on one line. The title is whole in a tooltip, under
 the pointer or the keyboard's focus, and a click opens the row. The gravest are
-first, and within one severity the order is the task list's. The head counts each
+first, and within one severity the order is the task list's, or the number's for
+what the list no longer holds. The head counts each
 severity, and a press on one leaves it alone. The repository's name is on a row
-only in a list over several, a reason all rows share stands once in the head, and
-others head the rows they are of. Ten rows are shown, and the rest by a button. An
+only in a list over several, a reason all rows share stands once in the head.
+Where reasons differ the rows stand under them, the reason of the gravest row first,
+and by severity within each; rows with none come before. Ten rows are shown, and the rest by a button. An
 issue with no severity label has a dash, and one whose labels were not read says
 so. The labels are GitHub's as last read, and where that reading lacks the issue, the
 task list's or those of the row a night took.

@@ -447,7 +447,8 @@ function marksOf(tasks) {
   if (sort) says(kind, sort[1]);
   return [badge, kind];
 }
-// Every list of tasks: a row each, the gravest first and then in the order given. What all have in common, their repository
+// Every list of tasks: a row each, the gravest first and then in the order given; where reasons differ, under each reason,
+// the reason of the gravest first. What all have in common, their repository
 // and their reason, is on no row. What was filtered and opened is kept by key, as a fold is.
 const FIRST = 10;
 function taskList(key, ids, about) {
