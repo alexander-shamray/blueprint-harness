@@ -1654,6 +1654,16 @@ class GraphTests(Case):
         self.tasks(self.row(4, "none; shares the parser", labels="bug, question"))
         self.assertEqual([task_graph.OWNERS_LABELS["question"]], [item["what"] for item in self.yours()["now"]])
 
+    def test_what_no_answer_gives_to_a_night_is_told_from_what_an_answer_does(self):
+        self.tasks(self.row(1, "OWNER", labels="bug, agent-skip", group="B1"), self.row(2, "OWNER; rewrite it", labels="bug, agent-skip", group="B2"),
+                   self.row(3, "OWNER; choose it", group="B3"), self.row(4, "OWNER", labels="bug, question", group="B4"), self.row(5, "#1", group="B5"))
+        found = {item["id"]: item for item in self.yours()["now"]}
+        self.assertEqual({"shop#1": True, "shop#2": True, "shop#3": False, "shop#4": False}, {key: item["by_hand"] for key, item in found.items()})
+        self.assertEqual({"shop#1": ["shop#5"], "shop#2": [], "shop#3": [], "shop#4": []}, {key: item["held"] for key, item in found.items()})
+        # Asked about, it waits for the answer.
+        self.asked((1, None, 0))
+        self.assertFalse(next(item for item in self.yours()["now"] if item["id"] == "shop#1")["by_hand"])
+
     def test_an_answer_does_not_take_a_labelled_hand_back_off_the_list(self):
         self.held("#4", status="returned", closed_from="handed-back", reason="checks: web")
         self.asked((4, "yes", 1))
@@ -2190,17 +2200,23 @@ process.stdout.write(JSON.stringify(given.map(tasks => marksOf(tasks).map(e => [
 """
 YOURS_DRIVER = r"""
 $("yours").focus = () => {};
-const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))], text = node => node.toString().replace(/<\/?(div|button|small|code)>/g, "");
-const copied = [];
+const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))], text = node => node.toString().replace(/<\/?(div|button|small|code|span|li|b)>/g, "");
+const copied = [], { presses = [], ...answer } = given;
 Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async said => { copied.push(said); } } }, configurable: true });
-fetch = async () => ({ ok: true, json: async () => given });
+fetch = async () => ({ ok: true, json: async () => answer });
 (async () => {
   await runs();
-  const box = $("yours"), items = all(box, node => node.className === "ask"), fold = all(box, node => node.tag === "details")[0];
+  const box = $("yours"), shown = (node, test) => node.hidden ? [] : [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => shown(kid, test))];
+  const look = () => ({ line: shown(box, node => node.tag === "h2")[0]?.textContent ?? null, asked: shown(box, node => node.className === "asked").flatMap(part => shown(part, node => node.className === "job")).map(text),
+    rows: shown(box, node => ["job", "cause"].includes(node.className)).map(text), tally: shown(box, node => node.className === "tally").map(node => node.textContent), links: shown(box, node => node.href).map(a => a.href) });
+  const states = [look()];
+  // A press on a row or the line, or a new answer in place of the one before.
+  for (const press of presses) {
+    if (typeof press === "string") shown(box, node => node.tag === "button" && node.textContent.startsWith(press))[0].onclick(); else { answer.yours = press; await runs(); }
+    states.push(look()); }
   for (const copy of all(box, node => node.dataset?.key?.startsWith("copy/"))) await copy.onclick();
   $("graph").hidden = false; $("list").scrollTop = 40; const was = showing(); if (!$("mine").hidden) $("mine").onclick();
-  process.stdout.write(JSON.stringify({ button: $("mine").textContent, hidden: !!$("mine").hidden, section: box.textContent,
-    listed: box.kids.filter(kid => kid.className === "ask").length, fold: fold?.kids[0].textContent ?? null, open: !!fold?.open, items: items.map(text),
+  process.stdout.write(JSON.stringify({ button: $("mine").textContent, hidden: !!$("mine").hidden, gone: !!box.hidden, states, after: look(),
     copied, pressed: [was, showing(), $("list").scrollTop], runs: $("runs").textContent, net: broken[SERVER] ?? "" }));
 })();
 """
@@ -2918,7 +2934,7 @@ class LayoutTests(ScriptCase):
         night = self.night("shop", True)
         night["groups"] = [{**night["groups"][0], "status": "running", "alive": True, "tasks": tasks}]
         self.assertIn("●high⛨shop task", self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})["open"])
-        self.assertIn("high⛨shop#4 Title", re.sub(r"</?\w+>| (?=[⛨<s])", "", self.yours(self.item("shop#4", tasks=tasks))["items"][0]).replace("<a https://example.test/4>", ""))
+        self.assertEqual("high⛨shop <a https://example.test/4>#4</a>Title", self.yours(self.item("shop#4", tasks=tasks), presses=["Ждёт вас"])["states"][1]["rows"][1])
 
     def test_nothing_left_shows_no_bar_and_no_chips(self):
         given = {"conducts": [{**self.conduct("x", True), "counts": {"ready": 0, "running": 0, "standing": 0, "done": 5, "able": [], "parts": {}}}], "nights": []}
@@ -3023,47 +3039,105 @@ class LayoutTests(ScriptCase):
         self.assertEqual(["shop task"], self.drive(ONCE_DRIVER, {"conducts": [], "nights": [self.night("shop", True)]})["titles"])
 
     def item(self, key, **fields):
-        return {"id": key, "title": "Title", "what": f"decide {key}", "question": "", "since": None, "day": "", "holds": 0, "steps": 0,
-                "command": "", "url": f"https://example.test/{key.partition('#')[2]}", "pr": None, **fields}
+        return {"id": key, "title": "Title", "what": f"decide {key}", "question": "", "since": None, "day": "", "holds": len(fields.get("held", [])), "held": [],
+                "by_hand": False, "steps": 0, "tasks": [{"id": key, "severity": "high", "kind": ""}], "command": "",
+                "url": f"https://example.test/{key.partition('#')[2]}", "pr": None, **fields}
 
-    def yours(self, *now, dated=(), conductor=()):
-        given = {"conducts": [{**self.conduct("x", True), "questions": [{"id": "Q7", "text": "asked of the owner", "answer": None}]}], "nights": [],
+    def listed(self, *now, dated=()):
+        return {"now": now, "dated": dated, "conductor": [], "unsaid": []}
+
+    def yours(self, *now, dated=(), conductor=(), presses=(), tasks=None):
+        given = {"conducts": [{**self.conduct("x", True), "questions": [{"id": "Q7", "text": "asked of the owner", "answer": None}]}], "nights": [], "presses": presses, "tasks": tasks or {},
                  "yours": {"now": now, "dated": dated, "conductor": conductor, "unsaid": []}}
         return self.drive(YOURS_DRIVER, given)
 
-    def test_the_headers_number_is_the_length_of_the_list_and_nothing_waiting_is_said_so(self):
-        shown = self.yours(self.item("shop#4"), self.item("Q7", question="Q7", title="", url=None), dated=[self.item("shop#5", day="2027-02-01")])
-        # The dated one is folded apart, and a question stands in the list alone.
-        self.assertEqual(("ждут вас 2", False, 2, "К дате: 1", False),
-                         tuple(shown[key] for key in ("button", "hidden", "listed", "fold", "open")))
-        # The number stands in the header, and the list right under it does not say it again.
-        self.assertTrue(shown["section"].startswith("Ждёт васdecide"), shown["section"])
+    def of(self, key, severity, **fields):
+        return self.item(key, tasks=[{"id": key, "severity": severity, "kind": ""}], **fields)
+
+    def test_what_waits_is_one_line_with_its_counts_until_it_is_opened(self):
+        shown = self.yours(self.of("shop#4", "high", held=["shop#8", "shop#9"]), self.of("shop#5", "medium", by_hand=True, held=["shop#9"]),
+                           self.of("shed#6", "high", by_hand=True), dated=[self.of("shop#7", "low", day="2027-02-01")], presses=["Ждёт вас", "Ждёт вас"])
+        self.assertEqual(("ждут вас 3", False, False), tuple(shown[key] for key in ("button", "hidden", "gone")))
+        folded, opened, again = shown["states"]
+        # What two of them hold is one task.
+        self.assertEqual("Ждёт вас: 3 · high 2 · medium 1 · держат 2 задачи · новых 3", folded["line"])
+        self.assertEqual(([], []), (folded["rows"], folded["links"]))
+        self.assertEqual(("Ждёт вас: 3", ["high 2·medium 1·low 1"]), (opened["line"], opened["tally"]))
+        self.assertEqual("Ждёт вас: 3 · high 2 · medium 1 · держат 2 задачи", again["line"])
+        self.assertEqual([], again["rows"])
+
+    def test_the_rows_stand_under_a_reason_said_once_what_asks_for_an_answer_first(self):
+        by_hand = {"by_hand": True, "what": task_graph.OWNERS_LABELS[task_graph.OWNERS_LABEL]}
+        # The gravest first in a reason, and of those as grave the one that holds another.
+        shown = self.yours(self.of("shop#1", "critical", **by_hand), self.of("shop#2", "low", **by_hand), self.of("shop#3", "low", held=["shop#9"], **by_hand),
+                           self.of("shed#4", "low"), dated=[self.of("shop#5", "critical", day="2027-02-01")], presses=["Ждёт вас", "low"])
+        rows = [re.sub(r"<[^>]*>", "", row) for row in shown["states"][1]["rows"]]
+        self.assertEqual(["Нужен ваш ответ: 1", "lowshed #4Title", "Сделать самому: 3", "criticalshop #1Title", "lowshop #3Title", "lowshop #2Title",
+                          "К дате: 1", "criticalshop #5Title01.02.2027"], rows)
+        self.assertEqual([f"https://example.test/{n}" for n in (4, 1, 3, 2, 5)], shown["states"][1]["links"])
+        # One severity alone has its own counts.
+        self.assertEqual(["Нужен ваш ответ: 1", "Сделать самому: 2"], [row for row in shown["states"][2]["rows"] if ": " in row])
+        # Of one repository and one reason it says both still, since nothing round the list does.
+        alone = self.yours(self.of("shop#1", "high", **by_hand), presses=["Ждёт вас"])["states"][1]["rows"]
+        self.assertEqual(["Сделать самому: 1", "highshop <a https://example.test/1>#1</a>Title"], alone)
+
+    def test_a_long_list_is_cut_from_its_end_and_not_by_severity(self):
+        shown = self.yours(self.of("shop#40", "low"), *[self.of(f"shop#{n}", "high", by_hand=True) for n in range(1, 12)], presses=["Ждёт вас"])
+        rows = shown["states"][1]["rows"]
+        self.assertEqual(("Нужен ваш ответ: 1", "Сделать самому: 11", 12), (rows[0], rows[2], len(rows)))
+
+    def test_a_question_asked_now_stands_beside_the_folded_line_until_it_is_answered(self):
+        approval = self.item("Q7", question="Q7", title="", url=None, what="Одобрить слияние", tasks=[])
+        asked = self.item("shop#4", question="Q2", what="Which one")
+        answered = self.listed(self.item("shop#5"))
+        shown = self.yours(approval, asked, self.item("shop#5"), presses=["Ждёт вас", "Ждёт вас", answered])
+        folded, opened, again, after = shown["states"]
+        # What is about no issue has no severity, is in no count of one and goes first.
+        beside = ["Q7Одобрить слияние", "highshop <a https://example.test/4>#4</a>Which one"]
+        self.assertEqual("Ждёт вас: 3 · high 2 · новых 3", folded["line"])
+        self.assertEqual((beside, beside, []), (folded["asked"], folded["rows"], folded["tally"]))
+        # Opened, they are in the list, and nowhere twice.
+        self.assertEqual(([], ["Нужен ваш ответ: 3", *beside]), (opened["asked"], opened["rows"][:3]))
+        self.assertEqual((beside, []), (again["asked"], after["asked"]))
         self.assertNotIn("asked of the owner", shown["runs"])
+
+    def test_what_came_since_the_list_was_open_is_marked_and_what_comes_while_it_is_open_is_seen(self):
+        four, five, six = (self.item(f"shop#{n}") for n in (4, 5, 6))
+        again = {**four, "question": "Q9"}
+        shown = self.yours(four, presses=["Ждёт вас", self.listed(four, five), "Ждёт вас", self.listed(four, five, six), self.listed(again, five, six)])
+        self.assertEqual(["новых 1", None, None, None, "новых 1", "новых 2"],
+                         [(re.search(r"новых \d+", state["line"]) or [None])[0] for state in shown["states"]])
+
+    def test_with_nothing_waiting_the_block_is_not_shown_and_a_day_to_come_alone_says_so(self):
         shown = self.yours()
-        self.assertEqual((True, "От вас ничего не нужно", 0, None), tuple(shown[key] for key in ("hidden", "section", "listed", "fold")))
+        self.assertEqual((True, True, None), (shown["hidden"], shown["gone"], shown["states"][0]["line"]))
+        dated = self.yours(dated=[self.item("shop#5", day="2027-02-01")], presses=["К дате"])
+        self.assertEqual((True, False, "К дате: 1"), (dated["hidden"], dated["gone"], dated["states"][0]["line"]))
+        self.assertEqual("К дате: 1", dated["states"][1]["rows"][0])
         self.assertEqual("ждёт вас 1", self.yours(self.item("shop#4"))["button"])
 
-    def test_an_item_says_what_since_when_what_it_holds_and_the_command_owed(self):
-        shown = self.yours(self.item("shop#4", since="2026-12-20", holds=7, question="Q2", command="! bash /x/a_b.sh",
+    def test_an_opened_row_says_what_is_asked_since_when_what_it_holds_and_the_command_owed(self):
+        shown = self.yours(self.item("shop#4", since="2026-01-20", held=["shed#1", "shop#9"], question="Q2", what="Which one", command="! bash /x/a_b.sh",
                                      pr={"number": 9, "url": "https://example.test/pull/9"}),
-                           self.item("shop#5", what="<b>decide", holds=21, steps=2), self.item("shop#6", holds=12))
-        first, second, third = shown["items"]
-        self.assertEqual("decide shop#4<a https://example.test/4>shop#4 Title</a> · <a https://example.test/pull/9>PR #9</a> · Q2 · с 20.12.2026 · "
-                         "держит 7 задач! bash /x/a_b.shСкопировано", first)
-        self.assertEqual("<b>decide<a https://example.test/5>shop#5 Title</a> · держит 21 задачу · держит 2 шага запуска", second)
-        self.assertTrue(third.endswith("держит 12 задач"), third)
+                           self.item("shop#5", what="<i>decide", steps=2), tasks={"shop#9": {"title": "Nine", "url": "https://example.test/9"}},
+                           presses=["Ждёт вас", "Which one", "Title"])
+        asked, plain = shown["after"]["rows"][1:]
+        self.assertRegex(asked, r"^highshop <a https://example\.test/4>#4</a>Which one\d+ днTitleважность high · <a https://example\.test/pull/9>PR #9</a> · Q2 · с 20\.01\.2026 · "
+                                r"держит 2 задачи: shed#1, <a https://example\.test/9>shop#9</a>! bash /x/a_b\.sh")
+        self.assertEqual("highshop <a https://example.test/5>#5</a>Title<i>decideважность high · держит 2 шага запуска", plain)
         self.assertEqual(["! bash /x/a_b.sh"], shown["copied"])
 
     def test_the_headers_button_opens_the_list_from_the_graph(self):
         shown = self.yours(self.item("shop#4"))
         self.assertEqual([True, False, 0], shown["pressed"])
+        self.assertEqual((0, 2), tuple(len(state["rows"]) for state in (shown["states"][0], shown["after"])))
 
     def test_what_the_conductor_has_let_stand_too_long_is_told_by_its_run_and_not_in_the_list(self):
         back = {"repo": "shop", "number": 8, "why": "runner: x", "minutes": 45, "late": True}
         shown = self.yours(conductor=[back, {**back, "number": 9, "minutes": 3, "late": False}])
         self.assertIn("Оркестратор долго не отвечает: shop#8 (45 мин)", shown["runs"])
         self.assertNotIn("shop#9", shown["runs"])
-        self.assertEqual(0, shown["listed"])
+        self.assertTrue(shown["gone"])
 
     def test_a_server_not_yet_restarted_gives_no_number_of_what_waits(self):
         self.assertTrue(self.drive(YOURS_DRIVER, {"conducts": [], "nights": []})["hidden"])
