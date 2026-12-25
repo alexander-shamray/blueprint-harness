@@ -3357,7 +3357,8 @@ def owner_lines(directory, steps, entries, theirs=()):
     approved = standing_approvals(directory, steps, entries)
     shown = {f"{name}#{number}" for name, number in (*held, *approved)}
     back = {f"{each['repo']}#{each['number']}": f": {one_line(each['why'], 160)}"
-            + (f"; late, {each['minutes']} min with no answer" if each["late"] else "")
+            + (f"; its checks run again, try {each['rerun']['try']} of {each['rerun']['of']}: nothing to do until they end"
+               if each.get("rerun") else f"; late, {each['minutes']} min with no answer" if each["late"] else "")
             for each in theirs if each["repo"] in scope(directory)}
     return ([f"approved {name}#{number}: stands, {approved[name, number]}" for name, number in sorted(
                 approved, key=lambda key: (_rank(key[0]), key))]
@@ -3393,14 +3394,15 @@ STANDS_FOR = {"tasks": "on tasks", "date": "on a date", "owner": "on the owner",
 
 def viewed(directory):
     """(the run's numbers, the list of what waits for the owner, why neither could be counted) from the run viewer's own
-    functions. They ask GitHub nothing here, so they know neither an open sync's pull request a row waits on nor an
-    approval that a label alone tells. A closed run has no such numbers: they are counted by the lists as they are now."""
+    functions. They ask GitHub nothing here but whether a rerun of a hand-back's checks has ended, so they know neither an
+    open sync's pull request a row waits on nor an approval that a label alone tells. A closed run has no such numbers:
+    they are counted by the lists as they are now."""
     try:
         if opened() != directory.name:
             return None, None, "not counted, the run is closed"
         # The viewer imports this module, so it is imported once that is whole.
         from viewer import run_viewer
-        runs = run_viewer.Runs(ROOT, pulls=run_viewer.Unasked)
+        runs = run_viewer.Runs(ROOT, pulls=run_viewer.Unasked, reruns=run_viewer.AtOnce)
         lists = runs._lists()
         return runs.totals(directory.name, lambda: lists), lists[2], ""
     except (ImportError, Refusal, OSError, LookupError, TypeError, ValueError, AttributeError) as error:
@@ -5133,6 +5135,8 @@ def filing_line(record):
 
 # What conduct_checks.py ran again, a record a try.
 RERUNS = "reruns.json"
+# How often it runs the failed jobs of one head again, whoever asked for it.
+TRIES = 2
 
 
 def rerun_line(record):
