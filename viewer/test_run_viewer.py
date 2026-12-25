@@ -1624,6 +1624,13 @@ class GraphTests(Case):
             self.put(records, {tree: {**record, **other}})
             with self.subTest(other):
                 self.assertEqual("", self.yours()["now"][0]["command"])
+        # Nor is one offered cut short of an argument that is no number.
+        helper = "! bash .claude/scripts/x.sh"
+        for reason, owed in ((f"{helper} fix/a start", ""), (f"{helper} 12 --flag 'text'", ""), (f"`{helper} 12 a`", ""),
+                             (f"{helper} 12", f"{helper} 12"), (f"run {helper} 12. Then go on", f"{helper} 12")):
+            self.put(self.night / "A1.json", {"reason": reason})
+            with self.subTest(reason):
+                self.assertEqual(owed, self.yours()["now"][0]["command"])
         self.put(self.night / "A1.json", {"reason": "nothing to run!"})
         self.put(self.repo / "artifacts" / "dispatch" / "handbacks.json", {})
         self.assertEqual("", self.yours()["now"][0]["command"])

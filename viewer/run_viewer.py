@@ -104,8 +104,10 @@ def awaited(reason, repo, pr):
 
 
 # A command a hand-back's reason owes the owner. A reason is an executor's free text, so none but a helper of the
-# repository's own, with numbers and commits for arguments, is offered from it to be copied.
-COMMAND = re.compile(r"!\s*(bash \.claude/scripts/[\w-]+\.sh(?: (?:[0-9a-f]{40}|\d+)\b)*)(?![\w./-])", re.ASCII)
+# repository's own, with numbers and commits for arguments, is offered from it to be copied; one that goes on with
+# anything else is not offered cut short, so it ends at a closing mark, a sentence's end or the text's.
+COMMAND = re.compile(r"!\s*(bash \.claude/scripts/[\w-]+\.sh(?: (?:[0-9a-f]{40}|\d+)\b)*)"
+                     r"(?=[`'\")](?![\w`'\"])|[.,;]?\s*(?:$|\n)|[.,;]\s)", re.ASCII)
 
 
 def command(script, digest):
