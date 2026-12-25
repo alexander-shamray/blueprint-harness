@@ -2642,7 +2642,7 @@ class TheGitArgvGuard(unittest.TestCase):
                   f"cat <<'EOF' | {helper}{NEWLINE}`x` from $(id), the parent's{NEWLINE}EOF")
         before = ("gh issue list --limit 3; ", "git worktree prune; ", f"sed -n 1,9p docs/a.md{NEWLINE}",
                   "bash .claude/scripts/gh-pr-body.sh 7 artifacts/pr/body.md && ", "py -3.12 tools/x.py | tail -2; ",
-                  f"set -o pipefail{NEWLINE}", "set -euo pipefail; ", "set -e -u; ",
+                  f"set -o pipefail{NEWLINE}", "set -euo pipefail; ", "set -e -u; ", "ls & wait; ",
                   f"cd {spot} && ls | wc -l; ", "[ -f a.md ] && ", "[[ -f a.md ]] && ",
                   f"if grep -q x a.md; then{NEWLINE}ls{NEWLINE}fi{NEWLINE}", "ls || { echo no; exit 1; }; ",
                   "gh pr diff 7 | grep -c '()'; ", "cat a.md | grep '()' | wc -l; ",
@@ -2667,7 +2667,8 @@ class TheGitArgvGuard(unittest.TestCase):
         for prefix in (f"cd {elsewhere}; ", f"cd {spot}; cd docs; ", f"if cd {elsewhere}; then ls; fi; ",
                        "PATH=/tmp/x:$PATH; ", "ls; export BASH_ENV=/tmp/x; ", "ls; source x.sh; ", "ls; . x.sh; ",
                        "alias bash=sh; ", "hash -p /tmp/x bash; ", "command cd /tmp; ", "eval ls; ", "$RUN x; ",
-                       "printf -v PATH /tmp/x; ", "read PATH < a; ", "bash() { cat; }; ", "bash ( ) { cat; }; ",
+                       "printf -v PATH /tmp/x; ",
+                       "wait -np PATH; ", "read PATH < a; ", "bash() { cat; }; ", "bash ( ) { cat; }; ",
                        f"bash(){NEWLINE}{{ cat; }}{NEWLINE}", "bash() (cat); ", "ls; bash() if ls; then ls; fi; ",
                        "function bash { cat; }; ", "ls; for PATH in /tmp/x; do ls; done; ",
                        "for x do export PATH=/tmp/x; done; ", "set -a; ", "set -ek; ", "set -o allexport; ", "set; ",
