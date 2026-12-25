@@ -62,8 +62,8 @@ with and why, each line with its owner.
   the root is rendered from it (see *The rendered root*).
 - `targets/` — a copy of each other public target's `.harness/config.json`,
   which `harness_sync/tests/test_ruleset.py` and `test_target_configs.py` read
-  as the targets' configs, and which *The sync workflow* holds to the original
-  but for `own_words`, which a copy leaves out.
+  as the targets' configs, and which *The sync workflow* keeps level with the
+  original but for `own_words`, which a copy leaves out.
 - `.harness/config.json` — this repository's own sync config.
 - `IMPORT.md` — the backend commit the payload was taken from, and which file
   went to the payload and which stayed in backend, with the reason for each.
@@ -1028,8 +1028,9 @@ repository gets the repository's secrets and runs that branch's workflow
 files. So a branch that edits `ci.yml` or `sync.yml` could use a repository
 secret, or print it. An environment secret reaches only a job that names the
 environment. `harness-sync` deploys from `main` alone, so only workflow code
-already on `main` gets the token. Two jobs name it: `sync`, and the `watch` job
-of `runner-watch.yml`, which only reads each private target's jobs with it.
+already on `main` gets the token. Three jobs name it: `sync`, `copies`, which
+opens the pull request for the copies under `targets/`, and the `watch` job of
+`runner-watch.yml`, which only reads each private target's jobs with it.
 
 Inside the `sync` job the token is not kept after the checkout that uses it.
 Both checkouts set `persist-credentials: false`, so `target/.git/config` holds
@@ -1039,7 +1040,7 @@ its own environment, for the target's `ls-remote`, fetch and pushes, and masks
 the header's base64 form.
 
 **A red run is an issue.** A target whose leg failed stays behind the payload,
-or its copy under `targets/` is stale, and the run is the only other record of
+or its copy stays stale, and the run is the only other record of
 it. So the `sync-issue` job opens one issue
 under a title of its own, or comments on the one already open, with the
 workflow's own token and no environment, since it writes only this repository's
@@ -1071,17 +1072,43 @@ filing for a leg past its limit rests on the stub in `test_sync_issue_job.py`.
 The first red `Sync` run from a job past its limit shows whether an issue was
 filed.
 
-**A stale copy under `targets/` is red too.** A target's config changes in a
-pull request there, which touches nothing here, so each leg ends by comparing
-the target's `.harness/config.json`, less `own_words`, with the copy, as JSON.
-A difference fails the leg after its sync is open, and a rerun alone does not
-clear it. The session that takes the issue copies the target's file over
-`targets/<name>.config.json`, without `own_words`, in a pull request here,
-whose suites then judge the config the target really has (#894) and refuse a
-copy holding that list: anyone who guesses a word confirms it by its digest. A
-private target's copy is the `config` of its entry in the owner's list, which
-the owner changes and stores again (*The private targets*); it may keep
-`own_words`, and the comparison passes over it.
+**A stale copy under `targets/` is refreshed by the run.** A target's config
+changes in a pull request there, which touches nothing here. So the `copies`
+job, one for every public target, compares each one's `.harness/config.json`
+on `main`, less `own_words`, with its copy, as JSON, and
+`harness_sync/copies.py` opens one pull request here, from
+`chore/target-config-copies`, holding every stale copy as the target has it.
+A later run leaves it alone while it holds what the targets have, writes it
+again on `main`'s tip when they move, and closes it once `main` holds every
+copy. It never writes over a commit somebody else put on that branch. The suites
+judge it as they judge a copy made by hand (#894), and refuse one holding
+`own_words`: anyone who guesses a word confirms it by its digest.
+
+While that pull request is open the job is green and names it in the run's
+summary. Red is left for what a person has to see: a config that cannot be read
+or copied, one that names a private target, which is published nowhere, and a
+pull request that is red or over a day old. Nothing merges it by itself: a
+session lands it as any other, and the issue a red run files sends one there.
+
+The job commits `targets/<name>.config.json` paths alone. It uses
+`HARNESS_SYNC_TOKEN`, which already opens this repository's own sync, because a
+pull request opened with `GITHUB_TOKEN` starts none of the suites that judge
+it; no permission was added. That token can write workflow files, for the
+syncs, so what keeps the job from one is its code, not the token.
+
+- **Rejected: no copy, the suites reading each config at a named commit.** A
+  commit named in a file goes stale as a copy does and needs the same pull
+  request to move it; one read as the run starts turns a pull request here red
+  for a merge in a target. Either way every run of the suites, a clone's
+  included, would need the network, which the copy was made to avoid (#1499).
+- **Rejected: each leg refreshing its own copy.** Two targets that moved at
+  once would race for the one pull request.
+
+A private target's copy is the `config` of its entry in the owner's list, which
+no workflow may write. So its leg ends by comparing the two after its sync is
+open, and a difference is red, naming only its place in the list; the issue asks
+for the hand-back script that changes the list (*The private targets*). The list
+may keep `own_words`, and the comparison passes over it.
 
 A target is **current** when applying the payload writes and deletes no
 managed path: only the manifest's commit would move, so no pull request is
