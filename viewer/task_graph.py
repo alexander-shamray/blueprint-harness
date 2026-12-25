@@ -537,6 +537,7 @@ def _said_need(repo, row_number, end, state, why, words, depends, today, group):
     if asked.refused:
         return Need("conductor", f"вы ответили «нет» ({asked.refused}), и дальше решает он", since)
     label = next((name for name in OWNERS_LABELS if name in words or f"labelled {name}" in (why, survey)), None)
+    by_hand = OWNERS_LABEL in words or f"labelled {OWNERS_LABEL}" in (why, survey)
     # No answer frees a labelled one, so no night takes it.
     if asked.answered and state == "error" and not label:
         return Need("answered", f"ответ получен ({asked.answered}), возьмёт следующая ночь")
@@ -550,14 +551,14 @@ def _said_need(repo, row_number, end, state, why, words, depends, today, group):
         return Need("dated", said, day=days[-1].isoformat())
     if said:
         return Need("owner", said, days[-1].isoformat() if days else repo.turned.get(row_number) or since,
-                    shared=(group, said) if group else None, by_hand=label == OWNERS_LABEL)
+                    shared=(group, said) if group else None, by_hand=by_hand)
     reason = (left.left or left.reason) if left else ""
     if reason and not CONDUCTORS.fullmatch(reason):
         how = "оставила её вам" if left.left else HANDED_AS.get(left.how, left.how)
         return Need("owner", f"Ночь {how}: {russian(reason, ENDS)}", since, pr=left.pr,
-                    command=left.command, shared=None if left.left else left.group)
+                    command=left.command, shared=None if left.left else left.group, by_hand=by_hand)
     if label:
-        return Need("owner", OWNERS_LABELS[label], repo.turned.get(row_number), by_hand=label == OWNERS_LABEL)
+        return Need("owner", OWNERS_LABELS[label], repo.turned.get(row_number), by_hand=by_hand)
     if NOT_OWNERS in (why, survey):
         return Need("owner", TAKE_IT, repo.turned.get(row_number))
     if reason:

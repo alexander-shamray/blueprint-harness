@@ -1660,7 +1660,14 @@ class GraphTests(Case):
         found = {item["id"]: item for item in self.yours()["now"]}
         self.assertEqual({"shop#1": True, "shop#2": True, "shop#3": False, "shop#4": False}, {key: item["by_hand"] for key, item in found.items()})
         self.assertEqual({"shop#1": ["shop#5"], "shop#2": [], "shop#3": [], "shop#4": []}, {key: item["held"] for key, item in found.items()})
+        # Nor does one free what a night handed back, or what asks a question too.
+        for labels, handed in (("bug, agent-skip", True), ("bug, question, agent-skip", False), ("bug", True)):
+            self.tasks(self.row(4, "OWNER", labels=labels))
+            self.held(*["#4"] if handed else [], status="returned", closed_from="handed-back", reason="no key")
+            with self.subTest(labels):
+                self.assertEqual(["agent-skip" in labels], [item["by_hand"] for item in self.yours()["now"]])
         # Asked about, it waits for the answer.
+        self.tasks(self.row(1, "OWNER", labels="bug, agent-skip"))
         self.asked((1, None, 0))
         self.assertFalse(next(item for item in self.yours()["now"] if item["id"] == "shop#1")["by_hand"])
 
