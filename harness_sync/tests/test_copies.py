@@ -222,6 +222,7 @@ class ASecondRunWhileItIsOpen(CopiesCase):
         self.move("desk", local=["b.py"])
         self.gh.live["o/shop"] = "HTTP 502"
         self.assertEqual(1, len(self.refresh().problems))
+        self.assertEqual([DESK, SHOP], self.changed())
         self.move("desk")
         self.assertEqual(1, len(self.refresh().problems))
         self.assertEqual(0, self.gh.did("close"))
