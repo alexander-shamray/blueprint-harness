@@ -18,6 +18,7 @@ REACH = (
     ".claude/scripts/conduct_run.py",
     ".claude/scripts/conduct_watch.py",
     ".claude/scripts/local_commands.py",
+    ".claude/scripts/test_conduct_approvals.py",
     ".claude/scripts/test_conduct_board.py",
     ".claude/scripts/test_conduct_checks.py",
     ".claude/scripts/test_conduct_run.py",
