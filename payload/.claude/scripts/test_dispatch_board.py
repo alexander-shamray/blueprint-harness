@@ -1060,6 +1060,44 @@ class PathTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(names, db.code_names(text))
 
+    def test_brackets_that_do_not_pair_stay_and_those_that_do_are_cut_whole(self):
+        for span, cut in (("f(a(b)c, (d))", "f()"), ("f((a)", "f(()"), ("a)(b)", "a)()"), ("(a)(b c)", "()()"),
+                          ("f(", "f("), ("", "")):
+            with self.subTest(span=span):
+                self.assertEqual(cut, db._bare_calls(span))
+
+    def test_no_body_github_takes_stalls_a_claim(self):
+        # Processor time, since a loaded runner stretches the wall clock.
+        self.in_checkout()
+        size, segments = 65536, db.SEGMENT_CAP
+        bodies = {"nested brackets": f"`{'(' * (size // 2 - 1)}{')' * (size // 2 - 1)}`",
+                  "open brackets": f"`{'(' * (size - 2)}`",
+                  "a file at each segment": "/".join(f"a{n}.md" for n in range(size))[:size - 8] + "/last.md",
+                  "a path that opens ./": f"`{'./' * (size // 2 - 4)}a.md`",
+                  "paths beside a directory": "`android/` " + " ".join(f"`docs/{n}.md`" for n in range(4400)),
+                  "a text of breaks": db.TEXT_BREAK * (size // len(db.TEXT_BREAK))}
+        for shape, body in bodies.items():
+            with self.subTest(shape=shape):
+                self.assertLessEqual(len(body), size)
+                started = time.process_time()
+                claim = db.group_claim(group_of(line()), {1700: body})
+                self.assertLess(time.process_time() - started, 10)
+                self.assertIn("x/y.cs", claim.paths)
+                self.assertLessEqual(len(claim.paths), 4402)
+        # Past the cap a path claims whole, which still meets a claim on any one of its files.
+        path = "/".join(f"a{n}.md" for n in range(segments * 2))
+        paths = db.extract_paths(path)
+        self.assertEqual(2 * segments + 1, len(paths))
+        self.assertTrue(self.over(self.claim(paths), self.claim({f"a{segments * 2 - 1}.md"})))
+        self.assertEqual({"early_name"}, db.code_names(f"`early_name {'x ' * db.SPAN_CAP}late_name`"))
+        self.assertIn("late.md", db.extract_paths(f"`early {'x ' * db.SPAN_CAP}late.md`"))
+
+    def test_a_directory_is_read_once_however_many_paths_stand_beside_it(self):
+        self.in_checkout()
+        with mock.patch.object(db, "_directories", wraps=db._directories) as read:
+            db.issue_paths("Think hard", "`android/` " + " ".join(f"`docs/{n}.md`" for n in range(50)))
+        self.assertEqual(2, read.call_count, "the checkout's root and `android`")
+
     def test_speed_keeps_off_another_sessions_files_and_shares_a_dispatched_groups(self):
         group = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1", task="Do `src/run.py`"))))[0]
         for state, waits in (("in progress", True), ("dispatched 2026-12-23", False)):
@@ -3404,6 +3442,16 @@ class OnlyTheOwnersIssuesRun(unittest.TestCase):
                          owned=frozenset())
         self.assertIn(f"not ready: {db.NOT_OWNERS}: #1700", lines[0])
         self.assertNotIn("released", lines[0])
+
+    def test_the_board_reads_no_claim_of_a_strangers_group(self):
+        text = tasks_of(line(number=1700), line(number=1701, gid="Z2"))
+        with mock.patch.object(db, "group_claim", wraps=db.group_claim) as read:
+            lines = db.board(text, TODAY, {1700: "docs/a.md", 1701: "docs/a.md"}, set(), owned=frozenset({1701}),
+                             resumed={"Z1": ("approved Z1: PR #5", ".claude/worktrees/a")})
+        self.assertEqual(["Z2"], [call.args[0].id for call in read.call_args_list])
+        self.assertEqual(f"Z1 | wave 1 | not ready: {db.NOT_OWNERS}: #1700 | no claim read", lines[0])
+        self.assertIn("Z2 | wave 1 | ready | free | 2 paths", lines)
+        self.assertIn(f"approval held .claude/worktrees/a: Z1 is not ready: {db.NOT_OWNERS}: #1700", lines)
 
     def test_a_listing_that_is_not_numbers_is_refused(self):
         for printed in ("nothing", "{}", '["ada"]', "[1, true]", "[0]"):

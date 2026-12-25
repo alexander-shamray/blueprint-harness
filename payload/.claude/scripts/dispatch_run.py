@@ -4937,7 +4937,9 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
         ready_map[gid] = False, WHOLE_LANDED
         out.append(f"parts landed #{number}: {_issues_text(parts)}")
     lifted = released(candidates, ready_map, open_set, today, before)
-    claims = {g.id: group_claim(g, bodies, kept_claims.get(g.id, frozenset()), g.id in kept_claims) for g in candidates}
+    # None is made of a stranger's group, which never launches.
+    claims = {g.id: group_claim(g, bodies, kept_claims.get(g.id, frozenset()), g.id in kept_claims)
+              for g in candidates if not strangers(g, owned)}
     # A moved group's In progress row has lost its conflicts cell, so the claim its Remaining rows made is kept.
     running, held_claims, narrow, wide = running_claims(root, directory, tasks, bodies, branch_source)
     claims.update(held_claims)

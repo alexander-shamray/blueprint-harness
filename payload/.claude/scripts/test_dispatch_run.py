@@ -4932,6 +4932,14 @@ class StrangersIssues(InRoot):
         shutil.rmtree("artifacts")
         self.assertEqual("launch: Z1", self.wake(owned=frozenset({1700}))[-1])
 
+    def test_wake_reads_no_claim_of_them(self):
+        with mock.patch.object(dr, "group_claim", wraps=db.group_claim) as read:
+            self.wake()
+            self.assertEqual([], read.call_args_list)
+            shutil.rmtree("artifacts")
+            self.wake(owned=frozenset({1700}))
+            self.assertEqual(["Z1"], [call.args[0].id for call in read.call_args_list])
+
     def test_wake_under_berserk_launches_none_of_them(self):
         self.assertEqual("end: drained", self.wake("--berserk")[-1])
         shutil.rmtree("artifacts")
