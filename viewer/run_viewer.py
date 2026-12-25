@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 
 import conduct_board  # noqa: E402
+import gh_limit  # noqa: E402
 import sync_pr  # noqa: E402
 from conduct_board import MERGE_OK, RERUNS, TRIES, later as launched_after  # noqa: E402
 from dispatch_board import DEPENDS, Group, OpenIssues, Refusal, _blocker, _rows, group_claim, parse_tasks  # noqa: E402
@@ -52,6 +53,8 @@ START_SLACK = 5
 # Seconds between two readings of a repository's pull requests, and how many are read at once: the limit on GitHub's
 # side is one for the page and for every executor.
 PULLS_EVERY, PULLS_AT_ONCE = 120, 3
+# How many times as long once most of that limit is used; past `gh_limit.HELD` percent the page asks nothing.
+PULLS_SLOWER = 4
 # For how many seconds the end of one rerun workflow run is waited on.
 RERUN_TIMEOUT = 20
 # The most open issues of one repository a reading takes, a hundred to a request.
@@ -297,6 +300,26 @@ def rerun_end(_root, _path, asked):
     return {"ended": max(ends).isoformat()}
 
 
+def unasked():
+    """Why GitHub is not asked now, "" where it is: what is left of its hourly limit is a merge's."""
+    window = gh_limit.worst()
+    return "" if window is None or window.share < gh_limit.HELD else (
+        f"GitHub не спрашивают до {gh_limit.clock(window.reset)}: его часовой лимит использован на {window.share} %")
+
+
+def api_limit():
+    """GitHub's hourly limit as one of `weekly_limit.limits`, which the page shows beside them; none with no reading."""
+    window = gh_limit.worst()
+    if window is None:
+        return []
+    level = "bad" if window.share >= gh_limit.HELD else "wait" if window.share >= gh_limit.SLOW else "ok"
+    most = ", ".join(f"{who} {count}" for who, count in gh_limit.askers()[:3])
+    detail = f"сброс в {gh_limit.clock(window.reset)}" + (f", больше всех спрашивали: {most}" if most else "")
+    return [{"level": level, "name": "GitHub за час", "left": max(0, 100 - window.share), "detail": detail,
+             "text": f"{weekly_limit.SIGNS[level]} GitHub за час: использовано {window.share} %, {detail}",
+             "at": datetime.fromtimestamp(window.at, timezone.utc).isoformat()}]
+
+
 class Pulls:
     """The repositories' open pull requests, read behind the page's back, so that no answer waits for GitHub. Another
     `read` is asked of what it takes in the slug's place."""
@@ -318,12 +341,15 @@ class Pulls:
         found, why = None, "чтение прервалось"
         try:
             with self.slots:
-                found, why = {**self.read(root, path, slug), "at": datetime.now(timezone.utc).isoformat()}, ""
+                why = unasked()
+                if not why:
+                    found = {**self.read(root, path, slug), "at": datetime.now(timezone.utc).isoformat()}
         except sync_pr.Refusal as error:
-            why = str(error)
+            why = unasked() or str(error)
         finally:
+            every = PULLS_EVERY * (PULLS_SLOWER if gh_limit.pace() > 1 else 1)
             with self.lock:
-                entry.update(due=time.monotonic() + PULLS_EVERY, why=why, **{"found": found} if found else {})
+                entry.update(due=time.monotonic() + every, why=why, **{"found": found} if found else {})
 
 
 # A conductor's steps
@@ -843,6 +869,8 @@ class Runs:
             own, conduct_board.ROOT = conduct_board.ROOT, self.root
             try:
                 facts = conduct_board.pool_facts(directory)
+                for why in (why for part in facts["idle"] for why in part["why"] if why["kind"] == conduct_board.LIMITED):
+                    why["text"] = unasked() or why["text"]
             except (Refusal, OSError, LookupError, TypeError, ValueError, AttributeError) as error:
                 facts = {"why": f"{type(error).__name__}: {cut(str(error))}", "machine": self._machine(directory)}
             finally:
@@ -915,7 +943,7 @@ class Runs:
         weekly_limit.record(self.root)
         limits = weekly_limit.limits(self.root)
         return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True), "tasks": tasks,
-                "yours": lists()[2], "red": red, "limits": limits,
+                "yours": lists()[2], "red": red, "limits": [*limits, *api_limit()],
                 "sources": self._sources(lists()[0].values(), next((run for run in conducts if run["open"]), None), limits)}
 
     def _scope(self):

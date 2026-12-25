@@ -57,6 +57,7 @@ class Case(unittest.TestCase):
         usage = mock.patch.object(rv.weekly_limit, "FILE", str(base / "usage.json"))
         usage.start()
         self.addCleanup(usage.stop)
+        self.enterContext(mock.patch.dict(os.environ, {"GH_LIMIT_DIR": str(base / "gh-limit")}))
         self.night = self.repo / "artifacts" / "dispatch" / RUN
         self.entry = {"status": "done", "issues": [7], "worktree": ".claude/worktrees/a", "session_id": SESSION,
                       "rows": ["| 1 | A1 | 7 | A title | bug | none | Opus | none |"], "pr": None,
