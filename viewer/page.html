@@ -532,7 +532,7 @@ function opens(button, key, box, fill) {
 // The head of a run or a repository's card, one for both: the name, `since`, [its words, its tooltip], and, while it is open,
 // the numbers with what is in none of them. Under it stand the tasks each number opens.
 // The day is told only where it is another; the tooltip has it whole.
-const from = at => at && `с ${new Date(at).toLocaleString("ru", { ...today(at) ? {} : { day: "2-digit", month: "2-digit" }, hour: "2-digit", minute: "2-digit" })}`;
+const startedAt = at => at && `с ${new Date(at).toLocaleString("ru", { ...today(at) ? {} : { day: "2-digit", month: "2-digit" }, hour: "2-digit", minute: "2-digit" })}`;
 function headOf(name, [words, tip], counts, key, about) {
   const head = el("div", "head"), h = el("h2", "", `${name} `), small = el("small", "", words); small.title = tip ?? ""; h.append(small); head.append(h);
   if (!counts) return [head];
@@ -637,7 +637,7 @@ function showYours(yours, tasks = {}) {
 function conductPart(c, about, back = []) {
   const box = el("section", "total");
   const rest = c.steps.filter(s => !FINISHED.includes(s.status) && !s.superseded);
-  const since = c.open ? [[from(c.started), "открыт"].filter(Boolean).join(" · "), c.started && `Начат ${day(c.started)}`] : [ending(c.started, c.counts, rest.map(s => state(s.status)[2]), "все шаги сделаны")];
+  const since = c.open ? [[startedAt(c.started), "открыт"].filter(Boolean).join(" · "), c.started && `Начат ${day(c.started)}`] : [ending(c.started, c.counts, rest.map(s => state(s.status)[2]), "все шаги сделаны")];
   box.append(...headOf("Общий запуск", since, c.open && c.counts, `conduct/${c.run}`, about));
   box.append(task(`conduct/${c.run}`, { conduct: 1, run: c.run }, { icon: "◆", cls: c.open ? "run" : "dim",
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет",
@@ -655,7 +655,7 @@ function conductPart(c, about, back = []) {
 // A night is told once, by its repository's card. `ran` is whether the night is the one this step launched, or went on with.
 const nightly = s => s.kind === "run" && s.status === "running";
 const ran = (s, n) => s.repo === n.repo && (s.night ? s.night === n.run : !s.launched || !n.started || new Date(n.started) >= new Date(s.launched));
-const begun = (step, at) => [[step?.id, from(at)].filter(Boolean).join(" · "), at && `Ночь начата ${day(at)}`];
+const begun = (step, at) => [[step?.id, startedAt(at)].filter(Boolean).join(" · "), at && `Ночь начата ${day(at)}`];
 // The card of a night that is launched and has not written its first word.
 function startingPart(s) {
   const box = el("section", "repo");
