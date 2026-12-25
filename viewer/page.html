@@ -102,7 +102,10 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 #graph { grid-column: 1 / -1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
 #sift { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 12px;
   border-bottom: 1px solid var(--line); min-width: 0; max-height: 40vh; overflow: auto; }
-#sift > span { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; } #sift span button { padding: 0 8px; }
+#sift > span { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; } #sift > #states { flex: 1 0 100%; }
+/* A chip of a filter is as the journal's while it lets its tasks through; let go, it recedes. The new alone are asked for. */
+.chip[aria-pressed="false"]:not(.sole) { border-style: dashed; color: var(--dim); text-decoration: line-through; } .chip[aria-pressed="false"]:not(.sole) span { color: inherit; }
+.chip.sole[aria-pressed="true"] { background: var(--dim); border-color: var(--dim); color: var(--bg); } .chip.sole[aria-pressed="true"] span { color: inherit; }
 #sift input { max-width: 100%; }
 mark { background: var(--hit); color: inherit; }
 ::highlight(found) { background-color: var(--hit); }
@@ -111,12 +114,14 @@ mark { background: var(--hit); color: inherit; }
 #found small { display: block; padding: 2px 8px; } #found small:empty { display: none; } #finds { margin: 0; padding: 0; list-style: none; }
 #finds li { padding: 4px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; } #finds li:is(:hover, [aria-selected="true"]) { background: var(--pick); }
 #foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 6px 12px; border-top: 1px solid var(--line);
-  max-height: 30vh; overflow: auto; font-size: 12px; } #legend summary { cursor: pointer; }
-#signs { display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 4px 0 0; padding: 0; list-style: none; }
-#bare { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+  max-height: 30vh; overflow: auto; font-size: 12px; }
 #scene { position: relative; min-width: 0; overflow: hidden; }
 #space { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 #space:active { cursor: grabbing; } #space.turns, #space.turns:active { cursor: ew-resize; } #space:focus-visible { outline-offset: -2px; }
+#views { position: absolute; right: 8px; bottom: 8px; display: grid; gap: 4px; } #views button { width: 32px; height: 32px; padding: 0; font-size: 17px; line-height: 1; cursor: pointer; }
+#how { position: absolute; right: 48px; bottom: 8px; width: min(420px, 100% - 56px); max-height: calc(100% - 16px); overflow: auto; padding: 8px 12px; background: var(--card);
+  border: 1px solid var(--edge); border-radius: 6px; font-size: 12px; } #how p { margin: 0 0 6px; } #how ul { margin: 0; padding-left: 18px; }
+#hint { position: fixed; z-index: 3; pointer-events: none; max-width: min(320px, 100vw - 8px); padding: 4px 8px; background: var(--card); border: 1px solid var(--edge); border-radius: 6px; font-size: 12px; }
 #tip { position: absolute; pointer-events: none; max-width: 320px; padding: 4px 8px; background: var(--card);
   border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
 #card { width: 340px; overflow: auto; padding: 12px 16px; border-left: 1px solid var(--line); overflow-wrap: anywhere; }
@@ -133,7 +138,7 @@ mark { background: var(--hit); color: inherit; }
   <span id="net" class="bad" role="status"></span><span id="lost" class="wait" role="status"></span></header>
 <details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"></div></details>
 <nav id="list" aria-label="Запуски и задачи">
-  <section id="yours" tabindex="-1" aria-label="Ждёт вас"></section>
+  <section id="yours" tabindex="-1"></section>
   <div id="runs"></div>
   <details id="archive"><summary>Архив <small id="pastcount"></small></summary>
     <label><input type="checkbox" id="all"> и более старые запуски</label><div id="past"></div></details>
@@ -166,17 +171,21 @@ mark { background: var(--hit); color: inherit; }
 </section>
 <section id="graph" aria-label="Граф задач" hidden>
   <div id="sift">
-    <span id="states" role="group" aria-label="Состояния"></span><span id="islands" role="group" aria-label="Репозитории"></span>
+    <span id="states" role="group" aria-label="Состояния"></span>
+    <span id="islands" role="group" aria-label="Репозитории"></span><span><button id="reset" type="button" hidden>Сбросить</button><small id="hid"></small></span>
+    <button id="whole" type="button" hidden>Показать все задачи</button>
     <input id="find" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="finds" autocomplete="off" placeholder="Найти задачу: номер или слово" aria-label="Найти задачу">
     <div id="found" hidden><small id="foundsaid" role="status"></small><ul id="finds" role="listbox" aria-label="Найденные задачи"></ul></div>
-    <button id="reset" type="button">Исходные фильтры</button><small id="hid"></small><button id="home" type="button">Исходный вид</button><button id="centre" type="button" title="Показать весь граф, не меняя поворота">Весь граф</button><button id="flat" type="button"></button><button id="whole" type="button" hidden>Показать все задачи</button>
     <small id="told" role="status"></small>
   </div>
   <div id="scene"><canvas id="space" tabindex="0" aria-label="Граф задач: стрелки поворачивают или двигают, плюс и минус приближают, Esc снимает выбор"></canvas>
-    <div id="tip" hidden></div></div>
+    <div id="tip" hidden></div><div id="how" hidden></div>
+    <div id="views" role="group" aria-label="Камера"><button id="centre" type="button"></button><button id="home" type="button"></button><button id="flat" type="button"></button>
+      <button id="near" type="button"></button><button id="far" type="button"></button><button id="help" type="button" aria-controls="how"></button></div></div>
   <aside id="card" aria-label="Выбранная задача" aria-live="polite"></aside>
-  <footer id="foot"><details id="legend"><summary>Обозначения</summary><ul id="signs"></ul></details><span id="how" class="dim"></span><span id="bare" aria-label="Репозитории, которым нечего показать"></span></footer>
+  <footer id="foot" aria-label="Репозитории, которым нечего показать" hidden></footer>
 </section>
+<div id="hint" role="tooltip" hidden></div>
 <script nonce="NONCE">
 "use strict";
 const $ = id => document.getElementById(id);
@@ -184,11 +193,25 @@ const $ = id => document.getElementById(id);
 // can hold any markup.
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls;
   if (text != null) e.textContent = text; return e; };
+// The one table of a task's states: a sign, a colour, its name after one and after any other number, and what it means. The
+// journal's numbers and chips, the graph's filters, marks and islands, and the card read it, so none of them can name or show
+// a state otherwise, and no name of one is written anywhere else. What asks for a hand comes right after what is in work.
+const TASKS = { work: ["●", "run", "в работе", "в работе", "Её ведёт ночь"], owner: ["?", "own", "ждёт вас", "ждут вас", "Нужно ваше решение"],
+  error: ["✗", "bad", "остановлена", "остановлены", "Ночь не справилась или main красный"],
+  conductor: ["◆", "wait", "ответ нужен оркестратору", "ответ нужен оркестратору", "Её вернули из-за раннера, сети, проверки или синхронизации, или не сказано, что вам решать"], ready: ["▸", "ok", "готова", "готовы", "Её ничто не держит"],
+  answered: ["✓", "wait", "ответ получен", "ответ получен", "Вы ответили, и её возьмёт следующая ночь, если ответ её не откладывает"],
+  tasks: ["⛓", "wait", "ждёт задач", "ждут задач", "Её держит другая задача, группа или иное условие, кроме даты"],
+  date: ["◷", "wait", "ждёт даты", "ждут даты", "Её черёд придёт в названный день"],
+  files: ["▤", "wait", "ждёт файлов", "ждут файлов", "Её файлы держит идущая группа, или неизвестно, какие она тронет"],
+  main: ["⚑", "wait", "ждёт зелёного main", "ждут зелёного main", "main красный, и запускается только его починка"],
+  unplaced: ["◌", "wait", "не размещена", "не размещены", "Волну и группу ей выберет ночь"],
+  paused: ["‖", "rest", "на паузе", "на паузе", "Отложена до дня, до условия или вами без срока"],
+  tracking: ["◎", "track", "отслеживается", "отслеживаются", "Сама в работу не берётся"] };
 const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "готово"], verified: ["✓", "ok", "слито"],
   "merged-claimed": ["●", "run", "проверяется слияние"], closed: ["✓", "dim", "закрыто"],
   returned: ["↩", "wait", "вернулась в очередь"], relaunch: ["●", "run", "перезапуск"],
   window: ["⏳", "wait", "ждёт лимита"], week: ["⏳", "wait", "ждёт недельного лимита"],
-  account: ["⏳", "wait", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано на решение"], conductor: ["◆", "wait", "ждёт оркестратора"], unmerged: ["⏳", "wait", "не слито, ждёт исправления"],
+  account: ["⏳", "wait", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано на решение"], conductor: TASKS.conductor, unmerged: ["⏳", "wait", "не слито, ждёт исправления"],
   yielded: ["⏳", "wait", "ждёт"],
   stopped: ["✗", "bad", "остановлено"], "crash-hand-back": ["✗", "bad", "упало"], "crashed-before-launch": ["✗", "bad", "не запустилось"],
   pending: ["○", "dim", "в очереди"], failed: ["✗", "bad", "не вышло"],
@@ -218,7 +241,7 @@ const FINISHED = ["done", "verified"];
 // Where the reader was: one record, written once a change has settled and read as the page opens and never after, so that
 // another tab's does not move this one. Its fields here are what a page with no record opens with. A change of what one of
 // them means takes the next `v`, and a record of another is dropped.
-const NEW = { v: 1, page: "log", side: 0, resources: true, legend: true, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
+const NEW = { v: 1, page: "log", side: 0, resources: true, help: false, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
   chain: "", task: "", bumped: "", find: "", cam: null, run: "", agent: "", session: "", read: null, kind: "", search: "",
   follow: true, all: false, archive: false, unfolded: [], list: 0, look: "", lookrepo: "", lookrun: "", lookkind: "", lookdays: "7" };
 const LOOKS = ["look", "lookrepo", "lookrun", "lookkind", "lookdays"];
@@ -230,7 +253,7 @@ function recall() {
     if (kept?.v === NEW.v) for (const key in NEW) if (kind(kept[key]) === kind(NEW[key])) found[key] = kept[key];
     // What was kept before there was a record.
     if (text === null) Object.assign(found, { side: Number(localStorage.getItem("side")) || 0,
-      flat: localStorage.getItem("flat") === "1", legend: localStorage.getItem("legend") !== "closed" });
+      flat: localStorage.getItem("flat") === "1" });
   } catch {}
   return found;
 }
@@ -238,7 +261,7 @@ const mem = recall();
 let saving = 0;
 function write() {
   clearTimeout(saving); saving = 0;
-  const now = { v: NEW.v, page: place(), side: mem.side, resources: $("resources").open, legend: $("legend").open, flat: level, off: [...off], gone: [...gone],
+  const now = { v: NEW.v, page: place(), side: mem.side, resources: $("resources").open, help: !$("how").hidden, flat: level, off: [...off], gone: [...gone],
     only, synced, chain: chain ?? "", task: picked ?? "", bumped: bumped ?? "", find: $("find").value, cam: snap(),
     run: chosen?.key ?? "", agent: $("agent").value || "", session, read: readAt ?? spot(), kind: $("kind").value, search: $("search").value,
     follow: $("follow").checked, all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-50), list: listAt ?? $("list").scrollTop,
@@ -328,10 +351,38 @@ function stepLine(s) {
   return el("div", "wait", `⏳ ${s.id} ждёт ${what}${limit}`);
 }
 
+// The server has one state for all that waits, and the part of what stands says for what.
+const HELD = ["conductor", "answered", "tasks", "date", "files", "main", "unplaced"], stateOf = t => t.state !== "waits" ? t.state : HELD.includes(t.part) ? t.part : "tasks";
+const FRESH = ["•", "text", "новая", "только новые", "Точка у знака: ни одна ночь её ещё не брала"];
+// A harness sync is square, in the colour and with the sign of its state, and Dependabot's pull requests are a number.
+const SYNC = ["■", "text", "синхронизация", "синхронизации", "Квадратный знак: открытый pull request, который приносит новый harness; цвет и знак — его состояние"];
+const BUMPS = ["⇡", "dim", "обновления от Dependabot", "число над островом: открытые pull request'ы Dependabot; щелчок по нему откроет их список"];
+// A row of the table with its name as it opens a line.
+const capital = text => text[0].toUpperCase() + text.slice(1), titled = ([sign, cls, one, many, means]) => [sign, cls, one, capital(many), means];
+// A chip of either page: a sign, a name and how many. What it means is its tooltip.
+function chip([sign, cls, , name, means], count, loud = false) {
+  const b = el("button", loud ? `chip ${cls}` : "chip"), mark = el("span", cls, sign);
+  b.type = "button"; mark.ariaHidden = "true"; b.append(...sign ? [mark, " "] : [], `${name} `, el("b", "", String(count)));
+  return means ? hint(b, means) : b;
+}
+// A tooltip the pointer and the keyboard alike bring out, which a `title` is not. An `icon` has no name but it.
+let hinted = null;
+const hush = () => { hinted = null; $("hint").hidden = true; };
+function hint(e, text, attribute = "aria-description") {
+  const say = () => {
+    const box = $("hint"), at = e.getBoundingClientRect(); hinted = e; box.textContent = text; box.hidden = false;
+    const below = at.bottom + 4, room = below + box.offsetHeight <= innerHeight;
+    box.style.left = `${Math.max(4, Math.min(at.left, innerWidth - box.offsetWidth - 4))}px`; box.style.top = `${room ? below : Math.max(4, at.top - box.offsetHeight - 4)}px`; };
+  e.setAttribute(attribute, text); e.onpointerenter = e.onfocus = say; e.onpointerleave = e.onblur = hush;
+  if (hinted === e) say();
+  return e;
+}
+const icon = (id, sign, name) => { $(id).textContent = sign; hint($(id), name, "aria-label"); };
+
 // The four numbers of a run, a repository, an island and a closed run, in the order of what can be acted on: the sign, its
 // colour, and the word after one and after any other number. A server started before the page was changed sends none, and a
 // list it could not read leaves out what it holds. Every place takes them from `summed`, the narrow ones without the words.
-const NUMBERS = { ready: ["▸", "ok", "готова", "готовы"], running: ["●", "run", "в работе", "в работе"],
+const NUMBERS = { ready: TASKS.ready, running: TASKS.work,
   standing: ["⊘", "wait", "стоит", "стоят"], done: ["☑", "dim", "выполнено", "выполнено"] };
 const summed = counts => Object.entries(NUMBERS).map(([name, [sign, cls, one, many]]) => { const n = counts?.[name];
   return { name, sign, cls, n, word: n % 10 === 1 && n % 100 !== 11 ? one : many, today: name === "done" ? counts?.done_today : 0 }; });
@@ -342,17 +393,12 @@ const figure = ({ name, sign, cls, n, word, today }, tag = "span") => { const ce
   mark.ariaHidden = "true"; cell.append(el("b", "", String(n)), " ", mark, ` ${word}`);
   if (today) cell.append(el("small", "", ` сегодня ${today}`));
   return cell; };
-// The parts of what stands: the state of the graph that gives each its sign and colour, its word, and what is in it. The
-// server gives them the most first. LOUDEST alone are coloured whole.
-const PARTS = { owner: ["owner", "Ждут вас", "Нужно ваше решение"], stopped: ["error", "Остановлены", "Ночь не справилась или main красный"],
-  conductor: ["conductor", "Ответ нужен оркестратору", "Их вернули из-за раннера, сети или проверки, или не сказано, что вам решать"],
-  answered: ["answered", "Ответ получен", "Вы ответили: их возьмёт следующая ночь, если ответ их не откладывает"],
-  tasks: ["tasks", "Ждут задач", "Их держит другая задача, её группа или иное условие, кроме даты"], date: ["date", "Ждут даты", "Их черёд придёт в названный день"],
-  files: ["files", "Ждут файлов", "Их файлы держит идущая группа, или неизвестно, какие они тронут"], main: ["main", "Ждут зелёного main", "main красный, и запускается только его починка"],
-  unplaced: ["unplaced", "Не размещены", "Волну и группу им выберет ночь"], paused: ["paused", "На паузе", "Отложены до дня, до условия или вами без срока"] };
+// The state each part of what stands is of, where the two are not called alike. The server gives the parts the most first.
+// LOUDEST alone are coloured whole.
+const PARTS = { stopped: "error" }, partOf = name => { const row = TASKS[PARTS[name] ?? name]; return row ? titled(row) : ["…", "dim", name, name, ""]; };
 const LOUDEST = ["owner", "stopped"];
 // What is told beside the numbers and is in none of them: a sync has no issue, and a tracked issue is not taken into work.
-const ASIDE = { tracking: "отслеживаются", syncing: "синхронизаций идёт", syncs: "открытых синхронизаций" };
+const ASIDE = { tracking: TASKS.tracking[3], syncing: "синхронизаций идёт", syncs: "открытых синхронизаций" };
 // The tasks of these ids, each with its reason and, where it is paused, what its list says it is to be taken up on.
 const taskItems = (ids, about) => ids.map(id => { const t = about[id] || {}, text = `${id} ${t.title ?? ""}`, li = el("li");
   li.append(t.url ? leads(text, t.url) : text, t.why ? ` — ${t.why}` : "", ...lateFor(t)); if (t.resume) li.append(el("div", "dim", resumes(t))); return li; });
@@ -382,11 +428,10 @@ function shares(parts, key, about) {
   const bar = el("div", "shares"), row = el("div", "chips"), lists = [];
   bar.ariaHidden = "true";
   for (const name of Object.keys(parts).filter(name => parts[name].length)) {
-    const [is, word, means] = PARTS[name] || ["", name, ""], [sign, cls] = TASKS[is] || ["…", "dim"], own = `part/${key}/${name}`, n = parts[name].length;
-    const piece = el("span", cls), b = el("button", LOUDEST.includes(name) ? `chip ${cls}` : "chip"), mark = el("span", cls, sign), ul = el("ul", "dim parts");
-    piece.dataset.part = name; piece.style.flexGrow = n; piece.title = `${word}: ${n}`; mark.ariaHidden = "true";
-    b.append(mark, ` ${word} `, el("b", "", String(n)));
-    b.title = means; opens(b, own, ul, () => taskItems(parts[name], about));
+    const named = partOf(name), own = `part/${key}/${name}`, n = parts[name].length;
+    const piece = el("span", named[1]), b = chip(named, n, LOUDEST.includes(name)), ul = el("ul", "dim parts");
+    piece.dataset.part = name; piece.style.flexGrow = n; piece.title = `${named[3]}: ${n}`;
+    opens(b, own, ul, () => taskItems(parts[name], about));
     bar.append(piece); row.append(b); lists.push(ul);
   }
   return [bar, row, ...lists];
@@ -426,12 +471,13 @@ function askItem(item) {
   return box;
 }
 const NOTHING = "От вас ничего не нужно";
+$("yours").ariaLabel = capital(TASKS.owner[2]);
 function showYours(yours) {
   const button = $("mine"), n = yours?.now.length;
   // A server started before the page was changed sends no list, and its number is not known.
   button.hidden = $("yours").hidden = !yours;
   if (!yours) return;
-  button.textContent = n ? `Ждёт вас ${n}` : NOTHING; button.className = n ? "own" : "dim";
+  button.textContent = n ? `${$("yours").ariaLabel} ${n}` : NOTHING; button.className = n ? "own" : "dim";
   const rows = [el("h2", n ? "own" : "dim", button.textContent), ...yours.now.map(askItem)];
   if (yours.dated.length) {
     const fold = el("details"), head = el("summary", "dim", `К дате: ${yours.dated.length}`), key = "yours/dated";
@@ -652,7 +698,7 @@ async function runs() {
       const nights = open => all.nights.filter(n => n.open === open).map(n => nightPart(n, all.tasks));
       const now = conducts(true), past = [...conducts(false), ...nights(false)], live = nights(true), repos = el("div", "repos");
       repos.append(...live); if (live.length) now.push(repos);
-      const held = document.activeElement?.dataset?.key, top = $("list").scrollTop;
+      const held = document.activeElement?.dataset?.key, said = hinted?.dataset.key, top = $("list").scrollTop;
       showRed(all.red);
       showResources(all); showYours(all.yours);
       $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
@@ -660,6 +706,8 @@ async function runs() {
       $("pastcount").textContent = String(past.length);
       $("list").scrollTop = top;
       if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+      // A tooltip outlives neither its chip, which goes without a word, nor its being put away, which the focus given back undoes.
+      if (said !== held || hinted?.isConnected === false) hush();
     }
     if (sought && chosen) {
       if (reveal()) sought = widened = false;
@@ -1074,23 +1122,7 @@ split.onkeydown = e => {
 // A separator that takes the focus has to say where it stands.
 split.onfocus = split.onkeyup = () => split.setAttribute("aria-valuenow", Math.round(100 * $("list").offsetWidth / innerWidth));
 
-// The graph of tasks. A sign, a colour, a word and its meaning for each state: the one table that the filters, the marks,
-// the counts over an island, the card, the legend and the journal's chips read, so none of them can show a state otherwise.
-// What asks for a hand comes right after what is in work.
-const TASKS = { work: ["●", "run", "в работе", "её ведёт ночь"], owner: ["?", "own", "ждёт вас", "нужно ваше решение"],
-  error: ["✗", "bad", "ошибка", "ночь не справилась или main красный"],
-  conductor: ["◆", "wait", "ждёт оркестратора", "её вернули из-за раннера, сети, проверки или синхронизации, или не сказано, что вам решать"], ready: ["▸", "ok", "можно брать", "её ничто не держит"],
-  answered: ["✓", "wait", "ответ получен", "вы ответили, и её возьмёт следующая ночь, если ответ её не откладывает"],
-  tasks: ["⛓", "wait", "ждёт задач", "её держит другая задача, группа или иное условие, кроме даты"], date: ["◷", "wait", "ждёт даты", "её черёд придёт в названный день"],
-  files: ["▤", "wait", "ждёт файлов", "её файлы держит идущая группа, или неизвестно, какие она тронет"], main: ["⚑", "wait", "ждёт зелёного main", "main красный, и запускается только его починка"],
-  unplaced: ["◌", "wait", "не размещена", "волну и группу ей выберет ночь"],
-  paused: ["‖", "rest", "на паузе", "отложена до дня, до условия или вами без срока"], tracking: ["◎", "track", "отслеживается", "сама в работу не берётся"] };
-// The server has one state for all that waits, and the part of what stands says for what.
-const HELD = ["conductor", "answered", "tasks", "date", "files", "main", "unplaced"], stateOf = t => t.state !== "waits" ? t.state : HELD.includes(t.part) ? t.part : "tasks";
-const FRESH = ["•", "text", "новая", "точка у знака: ни одна ночь её ещё не брала"];
-// A harness sync is square, in the colour and with the sign of its state, and Dependabot's pull requests are a number.
-const SYNC = ["■", "text", "синхронизация harness", "квадратный знак: открытый pull request, который приносит новый harness; цвет и знак — его состояние"];
-const BUMPS = ["⇡", "dim", "обновления от Dependabot", "число над островом: открытые pull request'ы Dependabot; щелчок по нему откроет их список"];
+// The graph of tasks.
 const UNREAD = "✗ PR не читаются";
 // The states named in the first view, and those drawn hollow and small.
 const LOUD = ["work", "error", "owner", "ready"], PALE = ["paused", "tracking"];
@@ -1224,10 +1256,21 @@ function outline(points) {
   return [...half(at), ...half(at.toReversed())];
 }
 
-// What stands over an island beside its name: [text, colour, whether a click on it lists Dependabot's pull requests].
-const heading = r => [...r.error ? [[`✗ ${r.error}`, "bad"]] : [...numbered(r.summary).map(({ sign, n, cls }) => [`${sign} ${n}`, cls]),
-  ...r.counts.tracking ? [[`${TASKS.tracking[0]} ${r.counts.tracking}`, TASKS.tracking[1]]] : [],
-  ...r.new ? [[`${FRESH[0]} ${r.new}`, FRESH[1]]] : []], ...r.syncs ? [[`${SYNC[0]} ${r.syncs}`, SYNC[1]]] : [], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD, "bad"]] : []];
+// What stands over an island beside its name: [text, colour, whether a click on it lists Dependabot's pull requests]. Its
+// tasks are one number, and a number for each state where they are too far to be read.
+const heading = (r, far) => [...r.error ? [[`✗ ${r.error}`, "bad"]] : !far ? [[`задач ${Object.values(r.counts).reduce((sum, n) => sum + n, 0)}`, "dim"]]
+  : [...numbered(r.summary).filter(({ name }) => name !== "done").map(({ sign, n, cls }) => [`${sign} ${n}`, cls]),
+    ...r.counts.tracking ? [[`${TASKS.tracking[0]} ${r.counts.tracking}`, TASKS.tracking[1]]] : []],
+  ...r.syncs ? [[`${SYNC[0]} ${r.syncs}`, SYNC[1]]] : [], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD, "bad"]] : []];
+// A mark smaller than SIGNED has no sign in it, and an island whose waiting tasks have none is too far to be read.
+const SIGNED = 5, afar = s => RADIUS.tasks * s < SIGNED;
+// These texts in a line or two no wider than the room, each with its place, or nothing where they have no room.
+function flow(g, texts, room, apart) {
+  let x = 0, row = 0;
+  const all = texts.map(each => { const wide = g.measureText(each[0]).width; if (x && x + wide > room) { x = 0; row++; }
+    const at = { each, x, row, wide }; x += wide + apart; return at; });
+  return row > 1 || all.some(at => at.wide > room) ? null : all;
+}
 
 // Seats and shelves for what the filters leave. Laid out anew, every table takes the shape that suits the window; otherwise
 // each keeps its own, and the islands move only when one has grown. Answers whether they moved.
@@ -1238,7 +1281,7 @@ function lay(anew) {
   const shapes = new Map();
   for (const r of isles) {
     const own = list.filter(t => t.repo === r.name), held = rooms.get(r.name);
-    const told = heading(r).reduce((sum, [text]) => sum + Math.max(36, text.length * 9), 0), least = Math.max(WIDE, Math.ceil(Math.max(r.name.length * 9, told) / UNIT));
+    const told = heading(r, true).reduce((sum, [text]) => sum + Math.max(56, text.length * 9), 0), least = Math.max(WIDE, Math.ceil(Math.max(r.name.length * 9, told) / UNIT));
     // A list the server met half-written has no tasks in this answer and has them in the next, so theirs is kept, but for
     // a sync that has no place yet.
     if (r.error && held && own.every(t => held.at.has(t.id))) { shapes.set(r.name, [measure({ ...held, cols: Math.max(held.cols, least) })]); continue; }
@@ -1248,7 +1291,7 @@ function lay(anew) {
   }
   const sizes = all => JSON.stringify([...all].map(([name, s]) => [name, s.cols, [...s.rows]]).sort());
   const same = !anew && [...shapes.values()].every(all => all.length === 1) && sizes(plan.isles) === sizes([...shapes].map(([name, all]) => [name, all[0]]));
-  if (!same) { const [w, h] = size[0] && size[1] ? size : [1600, 900]; plan = pack(shapes, w - 48, h - 32); }
+  if (!same) { const [w, h] = size[0] && size[1] ? size : [1600, 900]; plan = pack(shapes, w - CORNER - 48, h - 32); }
   for (const name of [...rooms.keys()]) if (!shapes.has(name)) rooms.delete(name);
   for (const [name, all] of shapes) { const { cols, rows, at } = same ? all[0] : plan.isles.get(name); rooms.set(name, { cols, rows, at }); }
   bare();
@@ -1258,6 +1301,8 @@ function lay(anew) {
 // How the graph stands in the window: how many windows wide or high it is, whichever is more, and how much of it is seen.
 // One that reaches behind the camera has no size, and none of it counts as seen.
 const MOST = 0.75, NEAR = 1.25;
+// How wide a strip at the right the camera's buttons take, which a fitted graph leaves to them.
+const CORNER = 36;
 function stands() {
   const at = [...plan.isles.keys()].flatMap(corners).map(flat);
   if (!at.length || at.includes(null)) return { big: Infinity, seen: 0 };
@@ -1290,8 +1335,8 @@ function frameAll(least = 0) {
     const at = all.map(flat);
     if (at.includes(null)) { cam.dist *= 1.5; return; }
     const [xs, ys] = [at.map(p => p.x), at.map(p => p.y)], [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    shift(cam, (l + r - size[0]) / 2 * cam.dist / lens(), (size[1] - t - b) / 2 * cam.dist / lens());
-    cam.dist = Math.max(nearest, cam.dist * Math.max((r - l) / Math.max(100, size[0] - 32), (b - t) / Math.max(100, size[1] - 24)));
+    shift(cam, (l + r - size[0] + CORNER) / 2 * cam.dist / lens(), (size[1] - t - b) / 2 * cam.dist / lens());
+    cam.dist = Math.max(nearest, cam.dist * Math.max((r - l) / Math.max(100, size[0] - CORNER - 32), (b - t) / Math.max(100, size[1] - 24)));
   };
   cam.dist = 8 * Math.max(plan.w, plan.h, 400);
   for (let i = 0; i < 30; i++) step(lens() / 2.4);
@@ -1474,7 +1519,7 @@ function draw() {
     g.globalAlpha = 1; g.fillStyle = ink("bg"); body(r); g.fill();
     g.globalAlpha = root ? strength(step) : 1; g.fillStyle = g.strokeStyle = ink(color);
     if (pale) { g.lineWidth = 1.25; g.stroke(); } else g.fill();
-    if (r >= 5) { g.font = `700 ${Math.round(r * 1.25)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle";
+    if (r >= SIGNED) { g.font = `700 ${Math.round(r * 1.25)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle";
       g.fillStyle = ink(pale ? color : "bg"); g.fillText(mark, p.x, p.y + 1); }
     // What is new wears a dot, and what depends on the chosen task its steps from it; neither touches the state's colour.
     if (t.new) { g.fillStyle = ink("bg"); disc(p.x + r * 0.8, p.y - r * 0.8, Math.max(2.5, r * 0.36) + 1.5); g.fill();
@@ -1490,19 +1535,23 @@ function draw() {
   const free = ([l, t, r, b]) => [...taken, ...labels].every(({ box }) => box[0] >= r || box[2] <= l || box[1] >= b || box[3] <= t);
   for (const { name, i, r, ring } of seen) {
     const s = flat(solid(i.x, i.v))?.s ?? cam.first, big = Math.min(26, Math.max(11, 14.5 * s)), small = Math.min(22, Math.max(10, 12 * s)), room = i.w * s - 2 * PAD * s;
-    const counts = heading(r);
-    // The counts are left out where the island is too small for them in the window.
-    g.font = `600 ${small}px ${FONT}`; const apart = small * 0.7, widths = counts.map(([text]) => g.measureText(text).width);
-    const told = CROWN * s >= big * 1.2 + small * 1.5 + 6 && widths.reduce((sum, w) => sum + w + apart, -apart) <= room ? counts : [], spans = widths.slice(0, told.length);
+    g.font = `600 ${big}px ${FONT}`; const title = cut(g, name, room) || name, wide = g.measureText(title).width, high = big * 1.2, leading = small * 1.3;
     const top = ring.reduce((a, b) => a.y < b.y ? a : b), rest = flat(solid(i.x + PAD, i.v + 6));
-    g.font = `600 ${big}px ${FONT}`; const title = cut(g, name, room) || name, wide = g.measureText(title).width;
-    const high = big * 1.2, deep = told.length ? small * 1.3 : 0, whole = Math.max(wide, spans.reduce((sum, w) => sum + w + apart, -apart)), frame = (x, y) => [x, y, x + whole, y + high + deep];
-    // The heading stands on its island, and above it where the view has been turned so that marks are in its place.
-    const place = [rest && frame(rest.x, rest.y), frame(top.x - whole / 2, top.y - high - deep - 3)].filter(Boolean), at = place.find(free) ?? place[0];
+    // The heading stands on its island, and above it, in the window, where marks are in its place. What has room in neither is left out.
+    let told = [], at = null;
+    g.font = `600 ${small}px ${FONT}`;
+    for (const texts of [heading(r, afar(s)), heading(r), []]) {
+      told = flow(g, texts, room, small * 0.7); if (!told) continue;
+      const whole = Math.max(wide, ...told.map(({ x, wide }) => x + wide)), deep = told.length ? (told.at(-1).row + 1) * leading : 0, frame = (x, y) => [x, y, x + whole, y + high + deep];
+      const own = rest && frame(rest.x, rest.y), over = frame(top.x - whole / 2, top.y - high - deep - 3);
+      at = own && free(own) ? own : over[0] >= 0 && over[1] >= 0 && over[2] <= size[0] && free(over) ? over : texts.length ? null : own ?? over; if (at) break;
+    }
     labels.push({ name, box: at }); g.lineWidth = 3; g.strokeStyle = ink("card");
     g.font = `600 ${big}px ${FONT}`; g.fillStyle = ink("text"); g.strokeText(title, at[0], at[1] + big); g.fillText(title, at[0], at[1] + big);
-    g.font = `600 ${small}px ${FONT}`; let x = at[0];
-    told.forEach(([text, color, lists], n) => { if (lists) badges.push({ name, box: [x - 3, at[1] + high - 2, x + spans[n] + 3, at[1] + high + deep + 2] }); g.fillStyle = ink(color); g.strokeText(text, x, at[1] + high + small); g.fillText(text, x, at[1] + high + small); x += spans[n] + apart; });
+    g.font = `600 ${small}px ${FONT}`;
+    for (const { each: [text, color, lists], x, row, wide } of told) { const left = at[0] + x, y = at[1] + high + row * leading;
+      if (lists) badges.push({ name, box: [left - 3, y - 2, left + wide + 3, y + leading + 2] });
+      g.fillStyle = ink(color); g.strokeText(text, left, y + small); g.fillText(text, left, y + small); }
   }
   const close = lens() / cam.dist > 1.5 * cam.first, order = Object.keys(TASKS), first = p => p.t.id === picked ? -2 : p.t.id === over ? -1 : depth(p.t.id) ?? 99;
   const named = shown.filter(p => first(p) < 99 || !root && (LOUD.includes(p.t.state) || close));
@@ -1605,22 +1654,21 @@ function sieve() {
 const dials = [];
 function boxes() {
   dials.length = 0;
-  let alone = false;
   // A click with Ctrl, Alt, Shift or Cmd leaves this one of its row alone, and the same click again brings the row back.
-  const box = (checked, act, cls, text, title) => { const l = el("label"), i = el("input"); i.type = "checkbox"; l.title = title;
-    dials.push(() => { i.checked = checked(); }); i.checked = checked();
-    l.onclick = e => { const held = e.ctrlKey || e.altKey || e.shiftKey || e.metaKey; alone = held || alone && e.target === i; };
-    i.onchange = () => { act(i.checked, alone); alone = false; sieve(); }; l.append(i, el("span", cls, ` ${text}`)); return l; };
+  const dial = (row, count, on, act) => { const b = chip(row, count()), number = b.lastChild;
+    b.onclick = e => { act(!on(), e.ctrlKey || e.altKey || e.shiftKey || e.metaKey); sieve(); };
+    const say = () => { b.setAttribute("aria-pressed", String(on())); number.textContent = String(count()); }; dials.push(say); say(); return b; };
   const flip = (set, keys, key) => (on, lone) => {
     if (!lone) { set[on ? "delete" : "add"](key); return; }
     const was = keys.every(each => set.has(each) === (each !== key)); set.clear(); if (!was) keys.filter(each => each !== key).forEach(each => set.add(each)); };
-  const every = (set, keys, what) => { const b = el("button"), some = () => keys.some(key => set.has(key)), say = () => { b.textContent = some() ? "все" : "ни одного"; b.title = `${some() ? "Показать" : "Скрыть"} все ${what}`; };
-    b.type = "button"; b.onclick = () => { if (some()) set.clear(); else keys.forEach(key => set.add(key)); sieve(); }; dials.push(say); say(); return b; };
-  const states = Object.keys(TASKS), names = isles.map(r => r.name), hint = "Щелчок с Ctrl или Shift оставит только это";
-  $("states").replaceChildren(...states.map(key => box(() => !off.has(key), flip(off, states, key), TASKS[key][1], `${TASKS[key][0]} ${TASKS[key][2]}`, `${TASKS[key][3]}. ${hint}`)),
-    every(off, states, "состояния"), box(() => synced, on => { synced = on; }, SYNC[1], `${SYNC[0]} синхронизации`, SYNC[3]), box(() => only, on => { only = on; }, FRESH[1], `${FRESH[0]} только новые`, FRESH[3]));
-  $("islands").replaceChildren(...names.map(name => box(() => !gone.has(name), flip(gone, names, name), "", name, hint)), every(gone, names, "репозитории"));
+  const states = Object.keys(TASKS), names = isles.map(r => r.name), alone = "Щелчок с Ctrl или Shift оставит только это", many = test => () => [...tasks.values()].filter(test).length;
+  const fresh = dial(titled(FRESH), many(t => t.new), () => only, on => { only = on; }); fresh.className += " sole";
+  $("states").replaceChildren(...states.map(key => dial([...titled(TASKS[key]).slice(0, 4), `${TASKS[key][4]}. ${alone}`], many(t => !t.sync && t.state === key), () => !off.has(key), flip(off, states, key))),
+    dial(titled(SYNC), many(t => t.sync), () => synced, on => { synced = on; }), fresh);
+  $("islands").replaceChildren(...names.map(name => dial(["", "", name, name, alone], many(t => !t.sync && t.repo === name), () => !gone.has(name), flip(gone, names, name))));
 }
+// The filters as the page first opens with them.
+const unsifted = () => [...off].join() === "tracking" && !isles.some(r => gone.has(r.name)) && !only && synced && !chain;
 $("reset").onclick = () => { off.clear(); off.add("tracking"); gone.clear(); only = false; synced = true; chain = null; sieve(); card(); };
 
 // A repository with nothing to draw takes a line under the scene and no island.
@@ -1631,16 +1679,10 @@ function bare() {
     if (r.unread) rows.push(el("span", "bad", `✗ ${r.name}: pull request'ы не читаются: ${r.unread}`));
     if (r.bumps?.length && !plan.isles.has(r.name)) { const b = el("button", "", `${r.name}: ${BUMPS[0]} ${r.bumps.length}`); b.type = "button"; b.onclick = () => list(r.name); rows.push(b); }
   }
-  $("bare").replaceChildren(...rows);
-  const out = [...tasks.values()].filter(t => !listedNow(t)).length, shut = isles.filter(r => gone.has(r.name)).length;
-  const parts = [out && `задач ${out} из ${tasks.size}`, shut && `репозиториев ${shut} из ${isles.length}`].filter(Boolean);
-  $("hid").textContent = parts.length ? `Скрыто: ${parts.join(", ")}` : "";
+  $("foot").replaceChildren(...rows); $("foot").hidden = !rows.length;
+  const out = [...tasks.values()].filter(t => !listedNow(t)).length;
+  $("hid").textContent = out ? `скрыто ${out} из ${tasks.size}` : ""; $("reset").hidden = unsifted();
 }
-$("signs").replaceChildren(...[...Object.values(TASKS), FRESH, SYNC, BUMPS].map(([sign, cls, word, means]) => { const li = el("li"); li.append(el("b", cls, `${sign} ${word}`), ` — ${means}`); return li; }),
-  el("li", "", "→ — от задачи к той, что её ждёт; пунктир — между репозиториями"),
-  el("li", "", "···▸ — от задачи идущей группы к той, которая начнётся не раньше, чем эта группа закончит"));
-$("legend").open = mem.legend;
-$("legend").ontoggle = redraw;
 $("resources").open = mem.resources;
 $("resources").ontoggle = redraw;
 
@@ -1654,7 +1696,7 @@ function take(all) {
   if (!kept(picked)) picked = null;
   if (!kept(chain)) chain = null;
   for (const t of all.nodes) owners.set(t.id, t.repo);
-  if (names !== isles.map(r => r.name).join()) boxes();
+  if (names !== isles.map(r => r.name).join()) boxes(); else dials.forEach(sync => sync());
   const said = lexicon(); targets = all.nodes.map(({ id, title }) => findable(`${id} ${title}`, said, { id, title }));
   if (finder.owes() || !$("found").hidden) finder.soon(0);
   const t = tasks.get(picked);
@@ -1821,8 +1863,14 @@ for (const name of ["lookrun", "lookkind", "lookdays"]) $(name).onchange = () =>
 $("home").onclick = () => { cam = camAt = null; redraw(); };
 $("centre").onclick = centre;
 // The flat view is the same layout seen straight on, with nothing nearer or farther, so it does not turn.
-const lie = () => { $("flat").textContent = level ? "Объёмный вид" : "Плоский вид";
-  $("how").textContent = `Левая кнопка двигает граф, ${level ? "" : "правая или Shift вращает, "}колесо приближает, двойной щелчок по пустому месту показывает весь граф.`; };
+const lie = () => { if (level) icon("flat", "◈", "Объёмный вид"); else icon("flat", "▱", "Плоский вид");
+  const ways = el("ul"); ways.append(...[`${BUMPS[0]} — ${BUMPS[3]}`, "→ — от задачи к той, что её ждёт; пунктир — между репозиториями",
+    "···▸ — от задачи идущей группы к той, которая начнётся не раньше, чем эта группа закончит"].map(text => el("li", "", text)));
+  $("how").replaceChildren(el("p", "", `Левая кнопка двигает граф, ${level ? "" : "правая или Shift вращает, "}колесо приближает, двойной щелчок по пустому месту показывает весь граф.`), ways); };
+icon("centre", "⛶", "Весь граф, без смены поворота"); icon("home", "⌂", "Исходный вид"); icon("near", "+", "Ближе"); icon("far", "−", "Дальше"); icon("help", "?", "Как двигать граф и что значат линии");
+const explain = on => { $("how").hidden = !on; $("help").setAttribute("aria-expanded", String(on)); };
+$("help").onclick = () => explain($("how").hidden); explain(mem.help);
+for (const [id, by] of [["near", 0.8], ["far", 1.25]]) $(id).onclick = () => { if (cam) zoom(by); };
 $("flat").onclick = () => { level = !level; camAt = null; if (cam) fit(); lie(); card(); redraw(); };
 lie();
 $("whole").onclick = () => { chain = null; sieve(); card(); };
@@ -1864,7 +1912,7 @@ space.onkeydown = e => {
   if (!cam || !by && !near) return;
   e.preventDefault(); if (by) { if (level) { shift(cam, -400 * by[0] / cam.first, 400 * by[1] / -cam.first); placed(); } else turn3(...by); redraw(); } else zoom(near);
 };
-addEventListener("keydown", e => { if (e.key === "Escape" && showing() && (picked || bumped)) pick(null); });
+addEventListener("keydown", e => { if (e.key !== "Escape") return; if (hinted) hush(); else if (showing() && (picked || bumped)) pick(null); });
 for (const name of ["keydown", "keyup"]) addEventListener(name, e => { if (e.key === "Shift" && !drag) grip(!level && e.shiftKey); });
 addEventListener("resize", () => { redraw(); if (!$("found").hidden) beneath(); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { inks = null; redraw(); });
