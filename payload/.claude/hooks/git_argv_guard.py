@@ -2527,10 +2527,30 @@ ABSOLUTE_WORD = re.compile(r"^(?:/|[A-Za-z]:[\\/])")
 LITERAL_COMMAND = re.compile(r"[\w./:\\~+-]+|\[\[?|\}")
 
 
+# What may follow a function's `()`, beside a `(`: a compound command's first word.
+FUNCTION_BODY_WORDS = frozenset({"{", "[[", "case", "for", "if", "select", "until", "while"})
+
+
 def defines_function(tokens):
-    """Whether `tokens` hold the `()` that names a function, in one token or two."""
-    return any("()" in token or token.endswith("(") and after.startswith(")")
-               for token, after in zip(tokens, [*tokens[1:], ""]) if is_boundary(token))
+    """Whether `tokens` hold a function's definition: one name, `()` and a compound command.
+
+    A quoted `'()'` is the same token, and is an argument where more than a name precedes it or no body follows."""
+    names = 0
+    for index, token in enumerate(tokens):
+        if not is_boundary(token):
+            names += token not in COMMAND_PREFIX_WORDS
+            continue
+        if names == 1:
+            end = index
+            while end < len(tokens) and is_boundary(tokens[end]):
+                end += 1
+            joined = "".join(tokens[index:end]).replace(";", "")
+            # `is_boundary` counts some of the words that open a body, `{` among them, as separators.
+            opened = tokens[index + 1:end + 1]
+            if joined.startswith("()") and ("(" in joined[2:] or FUNCTION_BODY_WORDS.intersection(opened)):
+                return True
+        names = 0
+    return False
 
 
 def runs_inert(runs, text):

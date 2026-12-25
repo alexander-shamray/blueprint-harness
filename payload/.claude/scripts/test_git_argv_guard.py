@@ -2645,6 +2645,7 @@ class TheGitArgvGuard(unittest.TestCase):
                   f"set -o pipefail{NEWLINE}", "set -euo pipefail; ", "set -e -u; ",
                   f"cd {spot} && ls | wc -l; ", "[ -f a.md ] && ", "[[ -f a.md ]] && ",
                   f"if grep -q x a.md; then{NEWLINE}ls{NEWLINE}fi{NEWLINE}", "ls || { echo no; exit 1; }; ",
+                  "gh pr diff 7 | grep -c '()'; ", "cat a.md | grep '()' | wc -l; ",
                   f"for r in a b; do{NEWLINE}sleep 1{NEWLINE}done{NEWLINE}", f"printf '%s\\n' {text} | {helper}; ")
         for prefix in before:
             for body in bodies:
@@ -2667,6 +2668,7 @@ class TheGitArgvGuard(unittest.TestCase):
                        "PATH=/tmp/x:$PATH; ", "ls; export BASH_ENV=/tmp/x; ", "ls; source x.sh; ", "ls; . x.sh; ",
                        "alias bash=sh; ", "hash -p /tmp/x bash; ", "command cd /tmp; ", "eval ls; ", "$RUN x; ",
                        "printf -v PATH /tmp/x; ", "read PATH < a; ", "bash() { cat; }; ", "bash ( ) { cat; }; ",
+                       f"bash(){NEWLINE}{{ cat; }}{NEWLINE}", "bash() (cat); ", "ls; bash() if ls; then ls; fi; ",
                        "function bash { cat; }; ", "ls; for PATH in /tmp/x; do ls; done; ",
                        "for x do export PATH=/tmp/x; done; ", "set -a; ", "set -ek; ", "set -o allexport; ", "set; ",
                        "jobs -x cd /tmp; "):
