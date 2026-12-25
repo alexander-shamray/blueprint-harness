@@ -533,8 +533,8 @@ function opens(button, key, box, fill) {
 // the numbers with what is in none of them. Under it stand the tasks each number opens.
 // The day is told only where it is another; the tooltip has it whole.
 const from = at => at && `с ${new Date(at).toLocaleString("ru", { ...today(at) ? {} : { day: "2-digit", month: "2-digit" }, hour: "2-digit", minute: "2-digit" })}`;
-function headOf(name, [words, tip = ""], counts, key, about) {
-  const head = el("div", "head"), h = el("h2", "", `${name} `), small = el("small", "", words); small.title = tip; h.append(small); head.append(h);
+function headOf(name, [words, tip], counts, key, about) {
+  const head = el("div", "head"), h = el("h2", "", `${name} `), small = el("small", "", words); small.title = tip ?? ""; h.append(small); head.append(h);
   if (!counts) return [head];
   const { cells, aside, boxes } = summary(counts, key, about), row = el("div", "figures"); h.append(...lacking(counts)); row.append(...cells);
   if (aside) { const line = el("small", "aside", aside); line.title = aside; head.append(line); }
