@@ -737,9 +737,14 @@ def reading(directory):
 
 def keep_reading(directory, read):
     """Keep the reading a pass goes by, with a line in the journal where it crosses a limit, and return `overload`'s
-    word on it. Under the run's lock."""
+    word on it. One past a limit after another that was is kept with `again`, by which the run viewer tells an overload
+    from one bad reading. Under the run's lock."""
     state, over = load(directory, "state.json"), overload(read)
-    if bool(over) != bool(overload(state.get("machine"))):
+    before = state.get("machine")
+    # A pass may go by the reading the last one kept, which does not come before itself.
+    if over and overload(before) and before.get("at") != read.get("at"):
+        read = {**read, "again": True}
+    if bool(over) != bool(overload(before)):
         _journal(directory, [over or (machine_line(read) if "why" in read else
                                       "the machine is within its limits again")])
     save(directory, "state.json", {**state, "machine": read})
