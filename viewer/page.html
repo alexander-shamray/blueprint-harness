@@ -23,7 +23,7 @@ body { margin: 0; height: 100vh; display: grid;
 #rows:has([aria-expanded="true"]) { grid-auto-rows: auto; } #rows > :only-child { max-width: 345px; }
 .res { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px; border-radius: 8px; background: var(--bg); font-size: 13px; overflow-wrap: anywhere; }
 .cap { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; white-space: nowrap; } .cap b { font-weight: 600; } .cap small { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .sign { display: inline-block; width: 1.4em; text-align: center; }
-.fig { font-size: 20px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; } .old .fig { color: var(--dim); }
+.fig { font-size: 20px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; } .old :is(.fig, .shown) { color: var(--dim); }
 .fill { height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); } .fill span { display: block; height: 100%; background: currentColor; } .fill.unread { background: none; } .res .dim { font-size: inherit; }
 .rest-of { margin: 0; padding: 0; list-style: none; } .rest-of li { margin-top: 4px; }
 .plain { padding: 0; border: 0; background: none; text-align: left; } .cap .plain::after { content: " ▾"; color: var(--dim); } .cap .plain[aria-expanded="true"]::after { content: " ▴"; }
@@ -584,7 +584,7 @@ function nightPart(n, about, step) {
 
 // A card for each resource, in the order of what limits the work, in one panel over every view; folded, their figures stand in
 // one line. A bar is how much of a limit is used up, so a fuller one is always nearer to it, and only what is wrong has a
-// sign and a colour: amber for what is past its bound, red for a limit passed. The first of `said` is the card's one line, and
+// sign and a colour: amber for what is past its bound, red for a limit passed or all but used up. The first of `said` is the card's one line, and
 // the name opens the rest.
 const SIGNS = { wait: "⚠", bad: "✗" }, STALE = 15;
 const comma = (...said) => said.filter(Boolean).join(", ");
@@ -602,7 +602,7 @@ function resource({ key, name, level = "", figure = "нет данных", used 
   if (used != null) { const part = el("span"); part.style.width = `${number(used < of ? 100 * used / of : used ? 100 : 0).replace(",", ".")}%`; bar.append(part); }
   words.append(line ?? ""); card.append(cap, el("div", "fig", figure), bar, words);
   if (rest.length) { opens(head, `card/${key}`, more, () => rest.map(part => { const li = el("li"); li.append(part); return li; })); card.append(more); }
-  const brief = el("span", level); brief.append(...SIGNS[level] ? [sign()] : [], `${name} ${figure}`);
+  const brief = el("span", age ? `${level} old` : level); brief.append(...SIGNS[level] ? [sign()] : [], `${name} `, el("span", "shown", comma(figure, age)));
   return { card, brief };
 }
 

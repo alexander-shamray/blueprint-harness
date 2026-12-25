@@ -2520,6 +2520,9 @@ class LayoutTests(ScriptCase):
         self.assertEqual({"agents": ("", False), "machine": ("данные 17 минут назад", True), "limit": ("данные 3 ч 20 мин назад", True), "checks": ("данные 21 минуту назад", True)},
                          {key: (card["age"], card["old"]) for key, card in old["cards"].items()})
         self.assertEqual(("", False), tuple(fresh["cards"]["machine"][key] for key in ("age", "old")))
+        # Folded, it is told from a fresh one too.
+        self.assertIn("Ноутбук загружен на 40 %, данные 17 минут назад · ", old["strip"])
+        self.assertIn("Ноутбук загружен на 40 % · ", fresh["strip"])
 
     def test_each_window_of_the_claude_limit_says_its_own_age(self):
         def said(week, five):
