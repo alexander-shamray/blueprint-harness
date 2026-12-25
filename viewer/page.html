@@ -1768,6 +1768,7 @@ function bare() {
   const rows = isles.filter(r => !gone.has(r.name) && !plan.isles.has(r.name)).map(r => r.error ? el("span", lack(r), `${r.name}: ${UNREAD[0]}`)
     : el("span", "dim", `${r.name}: ${Object.keys(r.counts).length || r.syncs ? "все задачи скрыты фильтрами" : "открытых задач нет"}`));
   for (const r of isles) if (!gone.has(r.name)) {
+    if (r.unread && !plan.isles.has(r.name)) rows.push(el("span", lack(r), `${r.name}: ${UNREAD[1]}`));
     if (r.bumps?.length && !plan.isles.has(r.name)) { const b = el("button", "", `${r.name}: ${BUMPS[0]} ${r.bumps.length}`); b.type = "button"; b.onclick = () => list(r.name); rows.push(b); }
   }
   $("foot").replaceChildren(...rows); $("foot").hidden = !rows.length;

@@ -3131,6 +3131,8 @@ class GraphPageTests(ScriptCase):
         # The key of its own this had before there was one record goes into it.
         self.assertIsNone(old)
         self.assertEqual(["shed: открытых задач нет", ["shop"]], [bare, islands])
+        graph["repos"][1]["unread"] = "HTTP 502"
+        self.assertEqual("shed: открытых задач нетshed: ⚠ PR не прочитаны", self.drive(KEPT_DRIVER, graph)[4])
         self.assertTrue(self.drive(KEPT_DRIVER, {**graph, "flat": True})[0][0])
 
     def test_the_camera_turns_moves_and_zooms_to_the_pointer(self):
