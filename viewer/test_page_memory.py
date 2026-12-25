@@ -61,7 +61,8 @@ def given():
     search = {"groups": [{"repo": "shop", "run": RUN, "group": "A1", "title": "task 1", "more": True, "hits": hits}],
               "similar": False, "cut": False, "full": False, "state": {"until": 1767225600000, "left": 0, "floor": 0},
               "runs": [{"repo": "shop", "run": RUN}, {"repo": "shed", "run": ARCHIVED}, {"repo": "conduct", "run": RUN}]}
-    item = {"title": "Title", "question": "", "since": None, "day": "", "holds": 1, "steps": 0, "command": "", "url": None, "pr": None}
+    item = {"title": "Title", "question": "", "since": None, "day": "", "holds": 1, "steps": 0, "command": "", "url": None, "pr": None,
+            "held": ["shop#2"], "by_hand": False, "tasks": [{"id": "shop#3", "severity": "high", "kind": "bug"}]}
     yours = {"now": [{**item, "id": "shop#3", "what": "Which operator is it to be", "command": "! bash x.sh"}],
              "dated": [{**item, "id": "shop#4", "what": "Rewrite the history", "day": "2099-01-01"}], "conductor": [], "unsaid": []}
     sources = [{"name": "shop: список задач", "at": None, "wrong": "", "note": ""},
@@ -211,14 +212,15 @@ const KEPT = {
   "#runs .task, #past .task": { set: () => run("A2"), read: () => [chosen(), part("run")] },
   "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
   "#data": { set: () => $("#data").click(), read: () => [$("#data").getAttribute("aria-expanded"), $("#sources").offsetHeight > 0] },
-  "#yours .what": { set: () => $("#yours .what").click(), read: () => $("#yours .what").getAttribute("aria-expanded") },
-  "#yours summary": { set: () => $("#yours summary").click(), read: () => $("#yours details").open },
+  "#yours h2 button": { set: () => $("#yours h2 button").click(), read: () => [$("#yours h2 button").getAttribute("aria-expanded"), $("#yours h2").textContent, $$("#yours .job").length] },
+  "#yours .job .name": { set: () => { $("#yours h2 button").click(); $("#yours .job .name").click(); }, read: () => $$("#yours .job").map(li => li.textContent) },
+  "#yours .tally button": { set: () => { $("#yours h2 button").click(); $("#yours .tally button").click(); }, read: () => $$("#yours .tally button").map(b => b.getAttribute("aria-pressed")) },
   "#runs button.num": { set: () => $("#runs button.num").click(), read: () => $$("#runs button.num").map(b => [b.getAttribute("aria-expanded"), b.textContent]) },
   "#runs .chip": { set: () => { $$("#runs button.num")[1].click(); $("#runs .chip + .chip").click(); },
     read: () => [$$("#runs .chip").map(b => b.getAttribute("aria-expanded")), $$("#runs .parts").map(ul => ul.hidden ? "" : ul.textContent)] },
   "#runs .tally button": { set: async () => { await ready12(); $$("#runs .tally button")[1].click(); }, read: () => [$$("#runs .tally button").map(b => b.getAttribute("aria-pressed")), $$("#runs .job").length] },
   "#runs .job .name": { set: async () => { await ready12(); $("#runs .job .name").click(); }, read: () => $$("#runs .job").map(li => [li.querySelector(".name").getAttribute("aria-expanded"), li.textContent]) },
-  "#runs .tasks > .dim": { set: async () => { await ready12(); $("#runs .tasks > button").click(); }, read: () => [$$("#runs .job").length, $("#runs .tasks > button")?.textContent] },
+  "#runs .tasks > .dim, #yours .tasks > .dim": { set: async () => { await ready12(); $("#runs .tasks > button").click(); }, read: () => [$$("#runs .job").length, $("#runs .tasks > button")?.textContent] },
   "#resources > summary": { set: () => $("#resources > summary").click(), read: () => [$("#resources").open, $("#strip").offsetWidth > 0] },
   "#resources .cap button": { set: () => $("#resources .cap button").click(),
     read: () => [$("#resources .cap button").getAttribute("aria-expanded"), $("#resources .rest-of").textContent] },
@@ -277,15 +279,30 @@ for (let n = 0; n < 18; n++) cases[`kept: filter ${n}`] = () => keeps({ read: bo
   set: async () => { await toGraph(); same($$(FILTERS).length, 18, "the chips"); $$(FILTERS)[n].click(); } });
 cases["kept: the scroll of the list"] = () => keeps({ set: () => scroll($("#list"), 300), read: () => top("#list") });
 
-cases["the header's button opens the list from the graph, and says how long it is"] = async () => {
+cases["owner: the header's button opens the list from the graph, and says how long it is"] = async () => {
   await open(); await scroll($("#list"), 300); await toGraph(); same($("#mine").textContent, "ждёт вас 1", "the number"); $("#mine").click(); await pause(60);
-  same([showing(), top("#list"), doc.activeElement.id, $$("#yours > .ask").length], [false, 0, "yours", 1], "the list");
-  const what = $("#yours .what"); same(what.offsetHeight < 30, true, "one line"); same($("#yours code").textContent, "! bash x.sh", "the command");
+  same([showing(), top("#list"), doc.activeElement.id, $$("#yours .job").length], [false, 0, "yours", 2], "the list");
+  const what = $("#yours .job .name"); same(what.offsetHeight < 30, true, "one line"); what.click(); same($("#yours code").textContent, "! bash x.sh", "the command");
+};
+cases["owner: what waits is one line, and a question asked now stands beside it, at every width"] = async () => {
+  const { yours: { now: [item], dated }, ...runs } = given.runs, asked = { ...item, id: "Q7", question: "Q7", title: "", tasks: [], what: "Approve the merge ".repeat(20).trim() };
+  for (const [side, narrow] of [[620, false], [320, true]]) {
+    await open("/", { side }, { runs: { ...runs, yours: { now: [asked, item], dated, conductor: [], unsaid: [] } } });
+    const line = () => $("#yours h2 button"), at = e => e.getBoundingClientRect(), wide = () => $("#list").scrollWidth <= $("#list").clientWidth, seen = () => $$("#yours .job").map(li => li.querySelector(".name").textContent);
+    same([seen().length, $("#yours .asked .name").textContent, wide()], [1, asked.what, true], `folded at ${side}`);
+    if (!narrow) same(line().offsetHeight < 30, true, "one line");
+    line().focus(); line().click(); same([seen().length, $("#yours .asked").hidden, wide()], [3, true, true], `opened at ${side}`);
+    const ages = $$("#yours .age").filter(e => e.textContent); same(ages.length, 1, "the day"); same(Math.abs(at(ages[0]).top - at(ages[0].closest("li").querySelector(".grade")).top) < 8, true, `beside the number at ${side}`);
+    await pause(3 * POLL); same([line().getAttribute("aria-expanded"), seen().length, doc.activeElement === line()], ["true", 3, true], "after new answers");
+  }
+};
+cases["owner: the list has no frame before the first answer"] = async () => {
+  const page = await (await fetch("/")).text(); same(new DOMParser().parseFromString(page, "text/html").getElementById("yours").hidden, true, "the block");
 };
 cases["every control is kept or named as not kept"] = async () => {
   await open(); await run(); const seen = new Set(), look = () => { same(unnamed().map(e => e.outerHTML), [], "controls named nowhere");
     for (const names of [...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)]) if ($(names)) seen.add(names); };
-  $("#runs button.num").click(); $$("#runs button.num")[1].click(); look(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); look(); await toGraph(); look(); pick("shop#1"); look(); button("#card", "Только").click(); await pause(60); look(); $("#foot button").click(); look();
+  $("#runs button.num").click(); $$("#runs button.num")[1].click(); $("#yours h2 button").click(); $("#yours .job .name").click(); look(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); look(); await toGraph(); look(); pick("shop#1"); look(); button("#card", "Только").click(); await pause(60); look(); $("#foot button").click(); look();
   same([...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].filter(names => !seen.has(names)), [], "names of no control");
   $("#sift").append(doc.createElement("button")); same(unnamed().length, 1, "a control added");
 };
@@ -634,7 +651,8 @@ RUNNER = r"""
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
 PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30), "looks": ('name => /^kept: #(look|hits)/.test(name)', 6),
-         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search): /.test(name)', 30),
+         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search|owner): /.test(name)', 30),
+         "owner": ('name => name.startsWith("owner: ")', 3),
          "filters": ('name => /^kept: filter .$/.test(name)', 10), "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
 
 
@@ -701,6 +719,9 @@ class MemoryTests(unittest.TestCase):
 
     def test_the_two_searches_at_work(self):
         self.hold("search")
+
+    def test_what_waits_for_the_owner_is_a_line_that_opens(self):
+        self.hold("owner")
 
     def test_the_rules_the_memory_goes_by(self):
         self.hold("rules")

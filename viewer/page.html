@@ -70,16 +70,18 @@ button.num { padding: 0; border: 0; background: none; text-align: left; cursor: 
 .tally { display: flex; flex-wrap: wrap; gap: 0 5px; color: var(--dim); font-size: 12px; } .tally button { color: inherit; } .tally button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; }
 .jobs { display: grid; grid-template-columns: repeat(3, max-content) minmax(0, 1fr); gap: 3px 8px; margin: 4px 0; padding: 0; list-style: none; }
 .jobs > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; } .jobs > .cause { display: block; margin-top: 4px; color: var(--dim); font-size: 12px; }
-.job > .more { grid-column: 4; } .job > .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .job > .name[aria-expanded="true"] { white-space: normal; }
+.job > .more { grid-column: 4 / -1; } .job > .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .job > .name[aria-expanded="true"] { white-space: normal; }
 @container (max-width: 420px) { .jobs { grid-template-columns: repeat(2, max-content) minmax(0, 1fr); } .job > :is(.name, .more) { grid-column: 1 / -1; } }
 /* Filled for what matters most and an outline for the rest; its word says which. */
 .grade { flex: none; align-self: start; padding: 0 6px; border: 1px solid; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 1.4; text-align: center; white-space: nowrap; color: var(--dim); }
 .grade.critical { background: var(--critical); border-color: var(--critical); color: var(--bg); } .grade.high { background: var(--high); border-color: var(--high); color: var(--bg); }
-.grade.medium { color: var(--medium); } .grade.low { color: var(--low); } .kind { flex: none; width: 1.2em; color: var(--dim); text-align: center; } :is(.top, .ask) .kind:empty { display: none; }
-/* What waits for the owner stands over the runs: a decision is one line until it is opened. */
-#mine { font-weight: 600; } #yours:focus { outline: none; }
-.ask { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--own); border-radius: 6px; background: var(--card); overflow-wrap: anywhere; } .ask a { color: var(--run); }
-.what { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .what[aria-expanded="true"] { white-space: normal; }
+.grade.medium { color: var(--medium); } .grade.low { color: var(--low); } .kind { flex: none; width: 1.2em; color: var(--dim); text-align: center; } .top .kind:empty { display: none; }
+/* What waits for the owner is one line over the runs until it is opened, and what is asked now stands under it. */
+#mine { font-weight: 600; } #yours { margin-top: 12px; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--own); border-radius: 6px; background: var(--card); } #yours:focus { outline: none; }
+#yours h2 { margin: 0; } #yours h2 button { width: 100%; } #yours h2 button::after { content: " ▾"; } #yours h2 button[aria-expanded="true"]::after { content: " ▴"; } #yours .tasks { margin: 4px 0 0; } #yours .asked .name { color: var(--own); font-weight: 600; }
+/* A last column says how long a row has waited; where it is narrow it stays beside the number. */
+.jobs.timed { grid-template-columns: repeat(3, max-content) minmax(0, 1fr) max-content; } .age { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@container (max-width: 420px) { .jobs.timed { grid-template-columns: repeat(2, max-content) minmax(0, 1fr) max-content; } .job > .age { grid-area: 1 / 4; } }
 .owed { display: flex; gap: 8px; align-items: center; margin-top: 4px; } .owed code { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font: 12px ui-monospace, Consolas, monospace; user-select: all; }
 nav { overflow: auto; padding: 0 12px 16px; }
 #split { border-left: 1px solid var(--line); cursor: col-resize; touch-action: none; user-select: none; }
@@ -165,7 +167,7 @@ mark { background: var(--hit); color: inherit; }
   <ul id="sources" aria-label="Откуда данные" hidden></ul></header>
 <details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"></div></details>
 <nav id="list" aria-label="Запуски и задачи">
-  <section id="yours" tabindex="-1"></section>
+  <section id="yours" tabindex="-1" hidden></section>
   <div id="runs"></div>
   <details id="archive"><summary>Архив <small id="pastcount"></small></summary>
     <label><input type="checkbox" id="all"> и более старые запуски</label><div id="past"></div></details>
@@ -268,7 +270,7 @@ const FINISHED = ["done", "verified"];
 // them means takes the next `v`, and a record of another is dropped.
 const NEW = { v: 1, page: "log", side: 0, resources: true, help: false, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
   chain: "", task: "", bumped: "", find: "", cam: null, run: "", stand: "", agent: "", session: "", read: null, kind: "", search: "",
-  follow: true, all: false, archive: false, unfolded: [], list: 0, look: "", lookrepo: "", lookrun: "", lookkind: "", lookdays: "7" };
+  follow: true, all: false, archive: false, unfolded: [], seen: [], list: 0, look: "", lookrepo: "", lookrun: "", lookkind: "", lookdays: "7" };
 const LOOKS = ["look", "lookrepo", "lookrun", "lookkind", "lookdays"];
 function recall() {
   const found = { ...NEW }, kind = value => Array.isArray(value) ? "array" : typeof value;
@@ -291,7 +293,7 @@ function write() {
     run: chosen?.key ?? "", stand: chosen ? "" : standing?.key ?? mem.stand, kind: $("kind").value, search: $("search").value,
     // Until a journal is open, what was kept of one is still to be used.
     ...reading() ? { agent: $("agent").value || "", session, read: readAt ?? spot(), follow: $("follow").checked } : { agent: mem.agent, session: mem.session, read: mem.read, follow: mem.follow },
-    all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-200), list: listAt ?? $("list").scrollTop,
+    all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-200), seen: seenYours, list: listAt ?? $("list").scrollTop,
     ...Object.fromEntries(LOOKS.map(name => [name, $(name).value || mem[name]])) };
   try { localStorage.setItem("viewer", JSON.stringify(now)); for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
 }
@@ -320,6 +322,8 @@ const losses = {};
 const lose = (what, text = "") => { losses[what] = text; $("lost").textContent = Object.values(losses).filter(Boolean).join(" · "); };
 
 const unfolded = new Set(mem.unfolded);
+// What waited for the owner when they last had the list of it open.
+let seenYours = mem.seen;
 // The journal on the right is the chosen one's, and with nothing chosen the one that is `standing` in: `standby` says which,
 // by the newest answer about the runs, once `drift` answers in a row have named another.
 let standing = null, latest = null, drift = 0;
@@ -435,9 +439,10 @@ const ASIDE = { tracking: TASKS.tracking[3], syncing: "синхронизаци�
 // whose labels were not read, which is also what a server started before the page was changed leaves it with.
 const GRADES = { critical: ["critical", "важность critical"], high: ["high", "важность high"], medium: ["medium", "важность medium"], low: ["low", "важность low"],
   none: ["—", "без метки важности"], unread: ["н/д", "метки не прочитаны"] };
-const gradeOf = t => t.severity === "" ? "none" : t.severity in GRADES ? t.severity : "unread", graver = (a, b) => Object.keys(GRADES).indexOf(gradeOf(a)) - Object.keys(GRADES).indexOf(gradeOf(b));
+// What is about no issue has no severity to read: it is in no count, and goes before them all.
+const gradeOf = t => t.apart ? "" : t.severity === "" ? "none" : t.severity in GRADES ? t.severity : "unread", graver = (a, b) => Object.keys(GRADES).indexOf(gradeOf(a)) - Object.keys(GRADES).indexOf(gradeOf(b));
 const SORTS = { security: ["⛨", "безопасность"], bug: ["✱", "ошибка"], "test-gap": ["∅", "пробел в тестах"], enhancement: ["+", "улучшение"], documentation: ["¶", "документация"] };
-const graded = t => [GRADES[gradeOf(t)][1], SORTS[t.kind]?.[1]].filter(Boolean).join(", ");
+const graded = t => [GRADES[gradeOf(t)]?.[1], SORTS[t.kind]?.[1]].filter(Boolean).join(", ");
 // The badge and the sign of the kind of these tasks, by the gravest of them; of several, the tooltip names each one's own.
 function marksOf(tasks) {
   if (!tasks?.length) return [];
@@ -449,18 +454,21 @@ function marksOf(tasks) {
 }
 // Every list of tasks: a row each, the gravest first and then in the order given; where reasons differ, under each reason,
 // the reason of the gravest first. What all have in common, their repository
-// and their reason, is on no row. What was filtered and opened is kept by key, as a fold is.
+// and their reason, is on no row. What was filtered and opened is kept by key, as a fold is. A list with an `order` of
+// reasons is of no one repository's place: its reasons stand in that order, each with its count, and a row always says its
+// repository, how long it has waited and, opened, what its `fill` gives. One that is `bare` is its rows alone.
 const FIRST = 10;
-function taskList(key, ids, about) {
-  const parted = id => { const at = id.search(/[# ]/); return [id.slice(0, at), id.slice(at).trim()]; };
-  const all = ids.map(id => ({ id, ...about[id] })).sort(graver), several = new Set(all.map(t => parted(t.id)[0])).size > 1;
-  const why = t => t.why ?? "", shared = all.every(t => why(t) === why(all[0])), present = Object.keys(GRADES).filter(name => all.some(t => gradeOf(t) === name));
-  const box = el("div", "tasks"), tally = el("div", "tally"), rows = el("ul", "jobs"), more = el("button", "plain dim"), only = name => `${key}/only/${name}`;
+function taskList(key, ids, about, { order, bare } = {}) {
+  const parted = id => { const at = id.search(/[# ]/); return at < 0 ? ["", id] : [id.slice(0, at), id.slice(at).trim()]; }, placed = t => order ? order.indexOf(t.why) : 0;
+  const all = ids.map(id => ({ id, ...about[id] })).sort((a, b) => placed(a) - placed(b) || graver(a, b)), several = new Set(all.map(t => parted(t.id)[0])).size > 1;
+  const why = t => t.why ?? "", shared = !order && all.every(t => why(t) === why(all[0])), present = Object.keys(GRADES).filter(name => all.some(t => gradeOf(t) === name));
+  const box = el("div", "tasks"), tally = el("div", "tally"), rows = el("ul", order ? "jobs timed" : "jobs"), more = el("button", "plain dim"), only = name => `${key}/only/${name}`;
   const row = t => {
-    const li = el("li", "job"), [repo, number] = parted(t.id), where = el("span"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
-    if (several) where.append(el("small", "", repo), " ");
-    where.append(t.url ? leads(number, t.url) : number.startsWith("#") ? number : "без номера");
-    const rest = el("small", "more"); opens(name, own, rest, () => [[graded(t), t.resume && resumes(t)].filter(Boolean).join(" · ")]); li.append(...marksOf([t]), where, name);
+    const li = el("li", "job"), [repo, number] = parted(t.ref ?? t.id), where = el("span"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
+    if (repo && (several || order)) where.append(el("small", "", repo), " ");
+    where.append(t.url ? leads(number, t.url) : !repo || number.startsWith("#") ? number : "без номера");
+    const rest = el(t.fill ? "div" : "small", "more"); opens(name, own, rest, t.fill ?? (() => [[graded(t), t.resume && resumes(t)].filter(Boolean).join(" · ")])); li.append(...t.apart ? [el("span"), el("span")] : marksOf(t.tasks ?? [t]), where, name);
+    if (order) { const age = el("span", "age", t.age); age.title = t.from ?? ""; li.append(age); }
     // Opened, the title is whole where it stands.
     hint(name, t.title || t.id); const say = name.onfocus, act = name.onclick;
     name.onfocus = name.onpointerenter = () => { if (!open()) say(); }; name.onclick = () => { act(); if (open()) hush(); };
@@ -468,10 +476,10 @@ function taskList(key, ids, about) {
     li.append(rest); return li; };
   const draw = () => {
     const lone = present.find(name => unfolded.has(only(name))), some = lone ? all.filter(t => gradeOf(t) === lone) : all;
-    const seen = unfolded.has(`${key}/more`) ? some : some.slice(0, FIRST), by = new Map();
+    const seen = bare || unfolded.has(`${key}/more`) ? some : some.slice(0, FIRST), by = new Map();
     for (const t of seen) { const cause = shared ? "" : why(t); by.set(cause, [...by.get(cause) ?? [], t]); }
     // A row with no reason stands under nobody else's.
-    rows.replaceChildren(...[...by].sort(([a], [b]) => !!a - !!b).flatMap(([cause, those]) => [...cause ? [el("li", "cause", cause)] : [], ...those.map(row)]));
+    rows.replaceChildren(...[...by].sort(([a], [b]) => !!a - !!b).flatMap(([cause, those]) => [...cause && !bare ? [el("li", "cause", order ? `${cause}: ${some.filter(t => why(t) === cause).length}` : cause)] : [], ...those.map(row)]));
     for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.key === only(lone)));
     more.hidden = some.length <= FIRST; more.textContent = seen.length < some.length ? `ещё ${some.length - FIRST}` : `только первые ${FIRST}`; };
   const buttons = present.map(name => { const b = el("button", "plain", `${GRADES[name][name === "unread" || name === "none" ? 1 : 0]} ${all.filter(t => gradeOf(t) === name).length}`);
@@ -479,6 +487,7 @@ function taskList(key, ids, about) {
     b.onclick = () => { const on = unfolded.has(only(name)); present.forEach(each => unfolded.delete(only(each))); if (!on) unfolded.add(only(name)); draw(); }; return b; });
   more.type = "button"; more.dataset.key = `${key}/more`; more.onclick = () => { unfolded[unfolded.has(`${key}/more`) ? "delete" : "add"](`${key}/more`); draw(); };
   tally.append(...buttons.flatMap((b, at) => at ? ["·", b] : [b])); draw();
+  if (bare) { box.append(rows); return box; }
   box.append(tally, ...shared && all.length && why(all[0]) ? [el("div", "dim", why(all[0]))] : [], rows, more);
   return box;
 }
@@ -536,42 +545,58 @@ function ending(started, counts, words, whole) {
   return [day(started), ...numbered(counts).map(({ n, word }) => `${n} ${word}`), [...left].map(([word, n]) => `${word} ${n}`).join(", ") || whole].filter(Boolean).join(" · ");
 }
 
-// What waits for the owner, as the server has judged and ordered it: a line for each thing to decide, what it is about, since
-// when, what it holds, the way to it and the command owed. The page only shows it: the answer goes by Telegram or the terminal.
-const since = at => /^\d{4}-\d\d-\d\d$/.test(at) ? new Date(`${at}T00:00`).toLocaleDateString("ru") : day(at);
+// What waits for the owner, as the server has judged it: one line until it is opened, and then rows under what each asks of
+// them. The page only shows it: the answer goes by Telegram or the terminal.
+const dayOnly = at => /^\d{4}-\d\d-\d\d$/.test(at), since = at => dayOnly(at) ? new Date(`${at}T00:00`).toLocaleDateString("ru") : day(at);
 const plural = (n, one, few, many) => n % 10 === 1 && n % 100 !== 11 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many;
-function askItem(item) {
-  const box = el("div", "ask"), what = el("button", "what", item.what), key = `ask/${item.id}`, about = el("small");
-  const show = () => what.setAttribute("aria-expanded", String(unfolded.has(key)));
-  what.type = "button"; what.dataset.key = key; what.title = item.what; what.onclick = () => { unfolded[unfolded.has(key) ? "delete" : "add"](key); show(); }; show();
-  const name = [item.id === item.question ? "" : item.id, item.title].filter(Boolean).join(" ");
-  const parts = [name && (item.url ? leads(name, item.url) : name), item.pr && leads(`PR #${item.pr.number}`, item.pr.url), item.question,
-    item.day ? since(item.day) : item.since && `с ${since(item.since)}`, item.holds && `держит ${item.holds} ${plural(item.holds, "задачу", "задачи", "задач")}`,
-    item.steps && `держит ${item.steps} ${plural(item.steps, "шаг", "шага", "шагов")} запуска`].filter(Boolean);
-  about.append(...marksOf(item.tasks).flatMap(mark => [mark, " "]), ...parts.flatMap((part, at) => at ? [" · ", part] : [part])); box.append(what, about);
+const waited = at => { const m = Math.max(0, Math.round((Date.now() - new Date(dayOnly(at) ? `${at}T00:00` : at)) / 6e4)); return m < 2880 ? lasting(m) : `${Math.floor(m / 1440)} дн`; };
+const ASKS = { answer: "Нужен ваш ответ", hand: "Сделать самому", day: "К дате" };
+// What an opened row says under its title.
+function askedOf(item, tasks) {
+  const name = item.question || !item.title ? item.title : item.what, held = item.held ?? [], about = el("small");
+  const holds = held.length ? [`держит ${held.length} ${plural(held.length, "задачу", "задачи", "задач")}: `, ...held.flatMap((id, at) => {
+    const t = tasks[id], one = t?.url ? leads(id, t.url) : el("span", "", id); if (t?.title) one.title = t.title; return [at ? ", " : "", one]; })] : [];
+  const parts = [[(item.tasks ?? []).length === 1 && graded(item.tasks[0])], [item.pr && leads(`PR #${item.pr.number}`, item.pr.url)], [item.question], [item.day ? `ждёт до ${since(item.day)}` : item.since && `с ${since(item.since)}`],
+    holds, [item.steps && `держит ${item.steps} ${plural(item.steps, "шаг", "шага", "шагов")} запуска`]].filter(([first]) => first);
+  about.append(...parts.flatMap((part, at) => at ? [" · ", ...part] : part));
+  const lines = [...name ? [el("div", "", name)] : [], about];
   if (item.command) {
     const row = el("div", "owed"), code = el("code", "", item.command), copy = el("button", "", "Скопировать");
     copy.type = "button"; copy.dataset.key = `copy/${item.id}`;
     copy.onclick = async () => { try { await navigator.clipboard.writeText(item.command); copy.textContent = "Скопировано"; } catch { getSelection().selectAllChildren(code); copy.textContent = "Выделено"; } };
-    row.append(code, copy); box.append(row);
+    row.append(code, copy); lines.push(row);
   }
-  return box;
+  return lines;
 }
-const NOTHING = "От вас ничего не нужно";
+// An item as `taskList` takes one. A question is called by what it asks, and any other by its task's title.
+function askRow(item, tasks) {
+  const [top] = [...item.tasks ?? []].sort(graver);
+  return { title: item.question || !item.title ? item.what : item.title, url: item.url, ref: item.id === item.question ? top?.id : item.id, tasks: item.tasks, severity: top?.severity, apart: !top,
+    why: ASKS[item.day ? "day" : item.by_hand ? "hand" : "answer"], age: item.day ? since(item.day) : item.since ? waited(item.since) : "",
+    from: item.day ? "До этого дня вас не ждут" : item.since && `Ждёт с ${since(item.since)}`, fill: () => askedOf(item, tasks) };
+}
 $("yours").ariaLabel = capital(TASKS.owner[2]);
-function showYours(yours) {
-  const button = $("mine"), n = yours?.now.length;
+function showYours(yours, tasks = {}) {
+  const button = $("mine"), now = yours?.now ?? [], dated = yours?.dated ?? [], n = now.length;
   // A server started before the page was changed sends no list, and its number is not known.
-  button.hidden = !n; $("yours").hidden = !yours;
-  if (!yours) return;
+  button.hidden = !n; $("yours").hidden = !n && !dated.length;
+  if ($("yours").hidden) { $("yours").replaceChildren(); return; }
   button.textContent = `${plural(n, "ждёт", "ждут", "ждут")} вас ${n}`;
-  const rows = [el("h2", n ? "own" : "dim", n ? $("yours").ariaLabel : NOTHING), ...yours.now.map(askItem)];
-  if (yours.dated.length) {
-    const fold = el("details"), head = el("summary", "dim", `К дате: ${yours.dated.length}`), key = "yours/dated";
-    head.dataset.key = key; fold.open = unfolded.has(key); fold.ontoggle = () => { unfolded[fold.open ? "add" : "delete"](key); };
-    fold.append(head, ...yours.dated.map(askItem)); rows.push(fold);
-  }
-  $("yours").replaceChildren(...rows);
+  const items = [...now, ...dated].sort((a, b) => !!b.holds - !!a.holds), about = Object.fromEntries(items.map(item => [item.id, askRow(item, tasks)])), order = Object.values(ASKS);
+  const asked = now.filter(item => item.question).map(item => item.id), mark = item => `${item.id} ${item.question}`;
+  const held = new Set(now.flatMap(item => item.held ?? [])).size, count = Object.keys(GRADES).map(name => [name, now.filter(item => gradeOf(about[item.id]) === name).length]).filter(([, some]) => some);
+  const head = el("h2"), line = el("button", "plain own"), list = el("div"), beside = el("div", "asked"), key = "yours";
+  const draw = () => {
+    const open = unfolded.has(key), fresh = now.filter(item => !seenYours.includes(mark(item))).length;
+    // With the list open all of it is seen, and its own head has the counts.
+    if (open) seenYours = now.map(mark);
+    const more = open ? [] : [count.map(([name, some]) => `${GRADES[name][name === "unread" || name === "none" ? 1 : 0]} ${some}`).join(" · "), held && `${plural(n, "держит", "держат", "держат")} ${held} ${plural(held, "задачу", "задачи", "задач")}`].filter(Boolean);
+    line.replaceChildren(n ? `${$("yours").ariaLabel}: ${n}` : `${ASKS.day}: ${dated.length}`, ...more.map(text => el("small", "", ` · ${text}`)), ...!open && fresh ? [" · ", el("b", "", `новых ${fresh}`)] : []);
+    beside.hidden = open || !asked.length; beside.replaceChildren(...beside.hidden ? [] : [taskList(key, asked, about, { order, bare: true })]);
+  };
+  opens(line, key, list, () => [taskList(key, items.map(item => item.id), about, { order })]);
+  const turn = line.onclick; line.onclick = () => { turn(); draw(); }; draw();
+  head.append(line); $("yours").replaceChildren(head, beside, list);
 }
 
 function conductPart(c, about, back = []) {
@@ -816,7 +841,7 @@ async function runs() {
       if (run) now.push(...queueLines(run));
       const held = document.activeElement?.dataset?.key, said = hinted?.dataset.key, top = $("list").scrollTop;
       showRed(all.red);
-      showResources(all); showYours(all.yours); showSources();
+      showResources(all); showYours(all.yours, all.tasks); showSources();
       $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
       $("past").replaceChildren(...past);
       $("pastcount").textContent = String(past.length);
@@ -1927,7 +1952,7 @@ function turnTo(to) {
 }
 for (const [name, page] of [["tolog", "log"], ["tograph", "graph"]]) $(name).onclick = () => { if (place() !== page) turnTo(page); };
 $("pool").onclick = () => { $("resources").open = true; const head = document.querySelector('[data-key="card/agents"]'); head?.scrollIntoView({ block: "nearest" }); head?.focus({ preventScroll: true }); };
-$("mine").onclick = () => { turnTo("log"); listAt = null; $("list").scrollTop = 0; $("yours").focus({ preventScroll: true }); };
+$("mine").onclick = () => { turnTo("log"); unfolded.add("yours"); showYours(latest.yours, latest.tasks); listAt = null; $("list").scrollTop = 0; $("yours").focus({ preventScroll: true }); };
 
 // The search over every journal. The server finds, by the rules the searches here go by, and gives of each entry the piece
 // that holds every word; the page says and marks by them what was found.

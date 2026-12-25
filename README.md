@@ -257,33 +257,47 @@ newer one takes its place, but not while the reader has scrolled down in it.
 
 **What waits for the owner is one list**, *Ждёт вас*, at the top of the journal.
 Its length stands at the right of the header, over every view, as a link that
-opens it, and is not there with nothing in the list, which then says `От вас
-ничего не нужно`; `conduct_board.py status` prints the same list on its `owner:`
-line. Beside it the header says how many agents of the limit work, a link to
-their card. An item is one thing to decide,
-once, however many places know of it: an open question or approval of the open
-conductor run, an issue with the `question` or `agent-skip` label or not opened
-by the owner, a row marked `OWNER` that says what for, a red `main` that is green
-again with its cause untold, or a group a night handed back, whose issues are
-one item. It says in one line, whole at a click, what is
-to be decided, since when where that is known, how many tasks it holds, the way
-to the issue and the pull request, and, where a command is owed, that command
-with a button that copies it. First is what holds the most, then the oldest. The
-page answers nothing and approves nothing. A command is there only as a helper of
-the repository's own with its numbers, or as a script that is still, by its
-digest, the one handed back or asked about.
+opens it; `conduct_board.py status` prints the same list on its `owner:` line.
+Beside it the header says how many agents of the limit work, a link to their
+card. An item is one thing to decide, once, however many places know of it: an
+open question or approval of the open conductor run, an issue with the
+`question` or `agent-skip` label or not opened by the owner, a row marked
+`OWNER` that says what for, a red `main` that is green again with its cause
+untold, or a group a night handed back, whose issues are one item. The page
+answers nothing and approves nothing.
+
+The list is folded to one line until it is opened, and stays as it was left: how
+many wait, how many of each severity, how many tasks they hold, one that several
+hold counted once, and how many are new since it was last open. What an open
+question of the run asks stands right under the line meanwhile, in the list's
+own colour, until it is answered. With nothing in it the list is not shown, and
+with only days to come it is one line of those.
+
+Opened, it is rows as every list of tasks below, but in an order of its own and
+with the repository always on a row: under *Нужен ваш ответ* what an answer
+frees, under *Сделать самому* what is labelled `agent-skip` and no night takes
+whatever is said, and under *К дате* what waits for a day, each with its count.
+Within one the gravest is first, and of those as grave one that holds others; a
+question about no issue has no severity and goes before them. A row ends with
+how long it has waited, where that is known, or with its day. It is called by
+its task's title, and a question by what it asks. A click gives it whole, with
+what is to be decided, the pull request, the tasks it holds, each a link, and,
+where a command is owed, that command with a button that copies it. A command is
+there only as a helper of the repository's own with its numbers, or as a script
+that is still, by its digest, the one handed back or asked about.
 
 The mark `OWNER` alone puts no issue there, since it says who holds a row and
 not what for: that is said by the words of its *Depends on* cell, a question or
 the reason of its hand-back. A row whose cell names a day to come beside the
-mark, `OWNER, 2026-12-26; …`, is folded under *К дате* until that day, and then
-is in the list. What waits for the conductor is in neither, whatever its row
-says: a hand-back over the runner, the network, a check or a sync, a group
-stopped mid-run, a rest a night held at its part limit, a merge or a script the
-owner refused, and a mark that says nothing, which `status` names as `unsaid`.
-It stands as *Ответ нужен оркестратору*, and a hand-back that has had no answer
-for 30 minutes is shown there as late, and in the run's own part of the journal.
-Such a sync has the state on the graph alone, being no issue.
+mark, `OWNER, 2026-12-26; …`, stands under *К дате* and is not counted until
+that day, and then is among the rest. What waits for the conductor is in
+neither, whatever its row says: a hand-back over the runner, the network, a
+check or a sync, a group stopped mid-run, a rest a night held at its part limit,
+a merge or a script the owner refused, and a mark that says nothing, which
+`status` names as `unsaid`. It stands as *Ответ нужен оркестратору*, and a
+hand-back that has had no answer for 30 minutes is shown there as late, and in
+the run's own part of the journal. Such a sync has the state on the graph alone,
+being no issue.
 
 An open run leads with four numbers of issues, in the order of what can be acted
 on: ready, in work, standing and done, the first the largest. *Ready* is what a
@@ -326,7 +340,7 @@ and by severity within each; rows with none come before. Ten rows are shown, and
 issue with no severity label has a dash, and one whose labels were not read says
 so. The labels are GitHub's as last read, and where that reading lacks the issue, the
 task list's or those of the row a night took.
-The card of a task a night holds and an item of *Ждёт вас* carry the same badge,
+The card of a task a night holds and a row of *Ждёт вас* carry the same badge,
 the highest of several issues, each one's own in its tooltip.
 
 The whole run, a repository's card and its island on the graph show the same
