@@ -503,7 +503,8 @@ def _need(repo, row_number, end, state, why, words, depends, today):
         return Need("answered", f"ответ получен ({asked.answered}), возьмёт следующая ночь")
     if str(survey).startswith(GREEN_AGAIN):
         return Need("owner", russian(survey), repo.turned.get(row_number))
-    days, said = owners_days(depends), owners_words(depends)
+    # Beside no mark the words say why the row waits, and not what is to be decided.
+    days, said = owners_days(depends), owners_words(depends) if OWNER.search(depends) else ""
     if left and said == owners_words(left.depends):
         said = ""
     if days and days[-1] > today:
