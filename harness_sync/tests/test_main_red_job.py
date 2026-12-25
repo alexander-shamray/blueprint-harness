@@ -306,13 +306,18 @@ class OnlyTheOwnersOrTheBotsIssueIsTheOpenOne(Stubbed):
         self.assertIn("::warning::no open Flaky tests tracker issue", out)
 
     def test_every_listing_a_workflow_or_its_script_reads_carries_the_author(self) -> None:
+        # Shell and Python alike, a call continued over lines included.
         # Read from the directories, so a filer added later is held too; a title is all a listing without it can match.
         read = [path for top in (ROOT / ".github" / "workflows", ROOT / "payload" / ".github")
                 for path in sorted(top.rglob("*")) if path.suffix in {".yml", ".yaml", ".sh"}]
         listings = [(path.name, fields) for path in read
-                    for fields in re.findall(r"gh issue list [^\n]*?--json ([\w,]+)", _code(path))]
-        self.assertLessEqual({"ci.yml", "main-red-rerun.yml", "sync.yml", "rulesets.yml", "record.sh", "retry.sh"},
-                             {name for name, _ in listings})
+                    for fields in re.findall(r"gh issue list [^\n]*?--json ([\w,]+)", _code(path).replace("\\\n", " "))]
+        scripts = [path for top in (ROOT / "payload" / ".github", ROOT / "harness_sync", ROOT / "tools")
+                   for path in sorted(top.rglob("*.py")) if not path.name.startswith("test_")]
+        listings += [(path.name, fields) for path in scripts
+                     for fields in re.findall(r'"issue", "list",.*?"--json",\s*"([\w,]+)"', _code(path), re.DOTALL)]
+        self.assertLessEqual({"ci.yml", "main-red-rerun.yml", "sync.yml", "rulesets.yml", "record.sh", "retry.sh",
+                              "setup_docs.py", "action_pins.py", "runner_watch.py"}, {name for name, _ in listings})
         self.assertEqual([], [row for row in listings if "author" not in row[1].split(",")])
 
 
