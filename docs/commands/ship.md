@@ -1278,6 +1278,13 @@ route, an issue a commit closes and the description omits, which no check reads
 before the pull request is open, or a disagreement only GitHub's own parse
 shows.
 
+**`gh-pr-create.sh` asks the target's locality gate too**, where `origin/main`
+carries one, over the body and the branch's changed paths. The `Class` row is
+final once the pull request is open, so a wrong one found by CI could be
+answered only by narrowing the diff or by the owner's own edit: a dispatched
+run declared `A+E` over files only `D` admits (blueprint-backend#2993, #1451).
+Asked before the create, the same refusal is exit 4 and a body to write again.
+
 **A gate that refuses the lines this pull request adds is fixed in place too.**
 `comment-gate` is the common one, and `duplication-gate` is another where the
 rise it names is the branch's. What such a gate names is in the diff this run
@@ -1685,7 +1692,9 @@ no steps and is the runner's.
 whatever else is rerun, and a rerun would only delay the answer. So a red test
 beside a cancelled download is an exit 1 at once, as are a red status or
 another app's check, a run that never started, and any red of a workflow the
-pull request edits, whose steps are then the change's to answer for. A test that
+pull request edits, whose steps are then the change's to answer for. The one red
+status that is not is a status the runner's own red run posted, as `gates.yml`
+does for a gate whose fetch failed: its rerun posts it again. A test that
 fails because a service crashed under it is a red test here: the steps cannot
 tell the two apart, and a red check rerun on a guess is how a flaky test is
 hidden. That one is the stop for a check alone (`docs/commands/dispatch.md`),

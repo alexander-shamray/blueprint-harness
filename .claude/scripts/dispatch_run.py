@@ -377,9 +377,9 @@ def _decisions(text):
     return entries(text)
 
 
-# What a move keeps of the return before it: why, the decisions its issues held then, the head a check stopped it at
-# and the loop it was in already.
-CAME_BACK = ("reason", "decided", "checks_stop", "loops")
+# What a move keeps of the return before it: why, when it was launched, the decisions its issues held then, the head a
+# check stopped it at and the loop it was in already.
+CAME_BACK = ("reason", "launched", "decided", "checks_stop", "loops")
 
 
 def _new_decisions(known, texts):
@@ -397,6 +397,16 @@ def _new_decisions(known, texts):
             else:
                 found.append(line)
     return sorted(found, key=lambda line: line[2:12])
+
+
+def _decisions_since(record, texts):
+    """The decisions `texts`, {issue: its decisions}, hold since the return `record` keeps. One kept with no `decided`
+    cannot say which it had, so there each dated on or after the day it was launched counts."""
+    known, launched = record.get("decided"), record.get("launched")
+    if known is None and isinstance(launched, str) and _parse_stamp(launched):
+        # A decision is dated by the local day, which the stamp's own text holds and its UTC reading may not.
+        known = {str(n): [line for line in held if line[2:12] < launched[:10]] for n, held in texts.items()}
+    return _new_decisions(known, texts)
 
 
 def _holding(texts):
@@ -433,7 +443,7 @@ def looped(root, run, gid, reason):
     if before is None or not _same_reason(before, reason, entry.get("checks_stop")):
         return None
     texts = {int(n): d for n, d in _decided(directory, entry).items()}
-    answers = _new_decisions(before.get("decided"), texts)
+    answers = _decisions_since(before, texts)
     # One that holds the row keeps it the owner's, and marked.
     if not answers or _holding(texts) is not None:
         return None
@@ -471,7 +481,7 @@ def loop_holds(root, candidates, resumed, body_source):
         if not isinstance(loop, dict) or not _count(loop.get("times")) or not isinstance(loop.get("why"), str):
             continue
         texts = {n: _decisions(body_source(n)) for n in sorted(own)}
-        if not _new_decisions(last.get("decided"), texts) or _holding(texts) is not None:
+        if not _decisions_since(last, texts) or _holding(texts) is not None:
             found[group.id] = loops_text(loop["times"], one_line(loop["why"], 200))
     return found
 
@@ -2628,7 +2638,7 @@ class StillRed(Refusal):
 
 def _answers_since(sent, group, body_source):
     """The decisions recorded on the group's issues since its stop `sent`."""
-    return _new_decisions(sent.get("decided"), {n: _decisions(body_source(n)) for n in sorted(_own_issues(group))})
+    return _decisions_since(sent, {n: _decisions(body_source(n)) for n in sorted(_own_issues(group))})
 
 
 def _asks_repair(lines):

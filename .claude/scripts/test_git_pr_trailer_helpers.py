@@ -141,12 +141,14 @@ class Fixture(unittest.TestCase):
         return self.git("log", "--format=%s|%(trailers:key=PR,valueonly,separator=,)", rev).splitlines()
 
 
-class TrailerHelper(Fixture):
+class TwoCommitBranch(Fixture):
     def two_commit_branch(self):
         self.branch()
         self.commit("one", "feat(x): one")
         self.commit("two", "docs: two")
 
+
+class TrailerHelper(TwoCommitBranch):
     def test_every_commit_gains_the_trailer_beside_the_others_and_is_published(self):
         self.two_commit_branch()
         out = self.run_helper(TRAILER)
@@ -254,6 +256,10 @@ class TrailerHelper(Fixture):
         self.assertIn("not 'PR: #7'", out.stderr)
         self.assertEqual(tip, self.git("rev-parse", "HEAD"))
 
+
+class TheTrailerHelperRefuses(TwoCommitBranch):
+    """A pull request, a tree or a remote the rewrite must not start from."""
+
     def test_a_pull_request_for_another_branch_refuses(self):
         self.two_commit_branch()
         out = self.run_helper(TRAILER, row="OPEN\tfeat/other\tmain\tfalse")
@@ -315,6 +321,10 @@ class TrailerHelper(Fixture):
         for bad in ("", "x7", "7 8", "-1"):
             with self.subTest(pr=bad):
                 self.assertEqual(2, self.run_helper(TRAILER, pr=bad).returncode)
+
+
+class TheTrailerHelpersRebase(TwoCommitBranch):
+    """The rewrite itself: its lock, its hooks and the flags it spells."""
 
     def failing_rebase(self, fails, message="", stuck=""):
         """The environment that fails the helper's first `fails` rebases and counts them all: a real `index.lock`

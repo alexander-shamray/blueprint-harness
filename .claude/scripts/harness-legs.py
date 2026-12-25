@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Whether a target's off-Linux harness legs test: prints `test=true` or `test=false` for `$GITHUB_OUTPUT`.
 
-`docs/harness-boundaries.md`, *The harness legs decision*: only a clean merge reaching nothing the reach names skips.
+`docs/harness-boundaries.md`, *The harness legs decision*: a clean merge reaching none of it skips, or a proved leg.
 """
 
+import hashlib
 import json
 import os
+import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
-
-from sync_pr import folded
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ".harness/manifest.json"
@@ -23,6 +24,8 @@ FILES = ("docs/harness-local.md",)
 # At any depth: a nested ignore file is what `test_root_ignore_covers_nested.py` reads, and an attributes file sets
 # the line endings a Windows checkout gets.
 NAMES = (".gitignore", ".gitattributes")
+
+LEG = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
 def _git(root, *args):
@@ -62,6 +65,8 @@ def reach(root):
 
 def reaches(path, managed, local):
     """Whether the reach names `path`, case folded as `apply` folds a local path, since a wrong skip loses a run."""
+    # Here, not above: `harness_sync/legs.py` loads this file by path for the proof alone, with nothing beside it.
+    from sync_pr import folded
     lower = path.lower()
     return (lower.startswith(TREES) or lower in FILES or lower.rsplit("/", 1)[-1] in NAMES
             or lower in managed or folded(local, path))
@@ -77,12 +82,35 @@ def should_test(event, root):
     return read is None or any(reaches(path, *read) for path in paths)
 
 
+def proof_key(leg, root, reached, env):
+    """The cache key of what `leg` reads: each path of HEAD that `reached` takes, with its mode and content, on this
+    runner's image and Python. None where any of it is unknown, and the leg then tests."""
+    image = [env.get("ImageOS"), env.get("ImageVersion")]
+    listed = _git(root, "ls-tree", "-r", "-z", "--full-tree", "HEAD")
+    if not all(image) or not listed:
+        return None
+    entries = [entry for entry in listed.split("\0") if entry and reached(entry.split("\t", 1)[1])]
+    if not entries:
+        return None
+    read = "\0".join([leg, *image, platform.machine(), platform.python_version(), *entries])
+    return f"harness-leg-{leg}-{hashlib.sha256(read.encode('utf-8', 'surrogateescape')).hexdigest()}"
+
+
+def target_key(leg, root, env):
+    read = reach(root)
+    return None if read is None else proof_key(leg, root, lambda path: reaches(path, *read), env)
+
+
 def main(argv):
-    if len(argv) != 1:
-        print("usage: harness-legs.py        (it takes no arguments: GITHUB_EVENT_NAME says which event it decides)",
-              file=sys.stderr)
+    if len(argv) > 2 or len(argv) == 2 and not LEG.fullmatch(argv[1]):
+        print("usage: harness-legs.py [<leg>]        (GITHUB_EVENT_NAME says which event it decides; <leg> adds the key "
+              "of what that leg reads)", file=sys.stderr)
         return 2
-    print(f"test={'true' if should_test(os.environ.get('GITHUB_EVENT_NAME'), ROOT) else 'false'}")
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    print(f"test={'true' if should_test(event, ROOT) else 'false'}")
+    if len(argv) == 2:
+        # A pull request's run neither skips on a proof nor keeps one.
+        print(f"key={event != 'pull_request' and target_key(argv[1], ROOT, os.environ) or ''}")
     return 0
 
 

@@ -629,6 +629,12 @@ the session reviews what it lands, as any launch does. A decision marked
 `(holds)`, a head that moved and a worktree that is not clean refuse it as they
 do a green one.
 
+A stop kept before its record held the decisions its issues had then cannot say
+which answer is newer. There, and nowhere else, a decision dated on or after the
+day the stopped session was launched counts as new, and one of an earlier day
+does not; the count a loop is told with goes by the same rule. Such a stop
+otherwise saw no answer at all and never went on (blueprint-harness#1450).
+
 **An answer that changes nothing is told as a loop, and nobody is asked
 again.** An answered group none of the three sends on is held as `not ready:
 loops: answered <n> times, still <why>`, its row unmarked, until a newer answer

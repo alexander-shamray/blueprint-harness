@@ -100,11 +100,13 @@ red_of() {
     all+="$one"$'\n'
   done < <(printf '%s\n' "$runs" | jq "$ACTIONS_KNOWN"'.[]
              | select(.kept and (.state | passing | not)) | .id' | tr -d '\r')
-  # A red check no such job answers for is a status or another app's, which nothing here reruns.
+  # A red status answers with the red run it links, whose rerun posts it again: a gates job the runner stopped posts its
+  # gates red. Any other red check no such job answers for is another app's, which nothing here reruns.
   why=$(printf '%s' "$all" | jq -rs --argjson checks "$checks" "$ACTIONS_KNOWN"'. as $runs
     | [.[].jobs[].name] as $answered
     | ([$runs[] | .why | strings] + [$checks[] | select(.state | . != "pending" and (passing | not))
-        | select(.name as $name | any($answered[]; . == $name) | not) | "\(.name) is \(.state), and no failed job is it"])
+        | select(.name as $name | any($answered[]; . == $name) | not)
+        | select((.url // "") as $url | $url != "" and any($runs[]; .url == $url) | not) | "\(.name) is \(.state), and no failed job is it"])
     | first // empty' | tr -d '\r')
   [ -z "$why" ] || { echo "the red is the change's to answer: $why" >&2; return 1; }
   printf '%s' "$all" | jq -cs 'map(select(.state != "pending"))'

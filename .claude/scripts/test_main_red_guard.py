@@ -13,16 +13,17 @@ import unittest
 from pathlib import Path
 
 from dispatch_board import run_bounded
-from review_helpers import BASH, SCRIPTS, setUpModule  # noqa: F401
+from review_helpers import BASH, GH_STUB, SCRIPTS, setUpModule  # noqa: F401
 
 HELPER = SCRIPTS / "main-red-guard.sh"
 OID = "a" * 40
 SINCE = "b" * 40
 STUB = (
-    "#!/usr/bin/env bash\n"
+    GH_STUB +
     'echo "$*" >> "$STUB_DIR/calls"\n'
-    'take() { line=$(head -n 1 "$STUB_DIR/$1"); tail -n +2 "$STUB_DIR/$1" > "$STUB_DIR/rest"\n'
-    '  mv "$STUB_DIR/rest" "$STUB_DIR/$1"; }\n'
+    # The first line of a queue of answers, taken off it, with no process started.
+    'take() { local rest; { IFS= read -r line || :; IFS= read -r -d "" rest || :; } < "$STUB_DIR/$1"\n'
+    '  printf "%s" "$rest" > "$STUB_DIR/$1"; }\n'
     'case "$1 $2" in\n'
     '  "workflow list") [ -z "${STUB_LIST_FAIL:-}" ] || exit 1\n'
     '    printf "%s\\n" "${STUB_WORKFLOWS-.github/workflows/main-red-guard.yml active}" ;;\n'
@@ -31,7 +32,7 @@ STUB = (
     '  "workflow run") [ -z "${STUB_RUN_FAIL:-}" ] || exit 1\n'
     '    for a; do case "$a" in nonce=*) printf "%s" "${a#nonce=}" > "$STUB_DIR/nonce" ;; esac; done\n'
     '    take starts; [ "$line" != lost ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; } ;;\n'
-    '  "run list") nonce=$(cat "$STUB_DIR/nonce"); take lists; line=${line:-${STUB_LAST_LIST-found}}\n'
+    '  "run list") read -r nonce < "$STUB_DIR/nonce"; take lists; line=${line:-${STUB_LAST_LIST-found}}\n'
     '    [ "$line" != fail ] || exit 1\n'
     '    if [ "$line" = none ]; then echo "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"}]"\n'
     '    else printf "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"},'
@@ -46,7 +47,7 @@ STUB = (
     '    [ "$line" != fail ] || exit 1; echo "$line" ;;\n'
     '  "api repos/{owner}/{repo}/actions/jobs/21/logs") [ -z "${STUB_LOG_FAIL:-}" ] || exit 1\n'
     '    [ -z "${STUB_LOG_DROP:-}" ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
-    '    if [ -f "$STUB_DIR/log" ]; then cat "$STUB_DIR/log"; else printf "%s\\n" "$STUB_LOG"; fi ;;\n'
+    '    if [ -f "$STUB_DIR/log" ]; then command cat "$STUB_DIR/log"; else printf "%s\\n" "$STUB_LOG"; fi ;;\n'
     "  *) exit 9 ;;\n"
     "esac\n"
 )
@@ -67,7 +68,9 @@ def jobs(*named: tuple[str, str], steps: tuple[tuple[str, str], ...] = (("Set up
                                 for n, (name, conclusion) in enumerate(named)]})
 
 
-class MainRedGuard(unittest.TestCase):
+class GuardRun(unittest.TestCase):
+    """The helper behind the stub, and what it asked of `gh`."""
+
     def setUp(self) -> None:
         self.dir = Path(tempfile.mkdtemp(prefix="ghstub-"))
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
@@ -101,6 +104,8 @@ class MainRedGuard(unittest.TestCase):
     def reads(self, command: str) -> int:
         return sum(call.startswith(command) for call in self.calls())
 
+
+class MainRedGuard(GuardRun):
     def test_a_green_run_exits_0_and_was_started_on_the_default_branch_for_the_reviewed_head(self) -> None:
         # A branch forked before the guard landed holds no workflow to start, and one behind runs an older CI.
         result = self.run_helper("12", OID)
@@ -194,6 +199,10 @@ class MainRedGuard(unittest.TestCase):
     def test_a_cancelled_run_is_no_green(self) -> None:
         self.assertEqual(3, self.run_helper("12", OID, states=("completed|cancelled|u",)).returncode)
 
+
+class ARunnerThatFailedIsStartedOnceMore(GuardRun):
+    """A red the runner made and not the change is one more run, and never a third."""
+
     CANCELLED = ("completed|cancelled|https://run/9",)
 
     def test_a_run_whose_runner_failed_before_a_step_of_its_own_is_started_once_more(self) -> None:
@@ -240,6 +249,10 @@ class MainRedGuard(unittest.TestCase):
                           "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "t", "conclusion": "failure"}]}]}
         result = self.run_helper("12", OID, states=RED, STUB_JOBS=json.dumps(held))
         self.assertEqual((3, 1), (result.returncode, len(self.dispatched())), result.stderr)
+
+
+class AReadOrStartThatFailsIsMadeAgain(GuardRun):
+    """A lost answer is asked for again inside a bound, and what no read answers cannot say."""
 
     def test_a_start_whose_answer_was_lost_is_looked_for_before_it_is_made_again(self) -> None:
         result = self.run_helper("12", OID, starts=("lost",))

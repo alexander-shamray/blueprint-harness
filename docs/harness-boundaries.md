@@ -34,7 +34,7 @@ its first line.
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
 | Headless dispatched sessions | Unattended `claude -p` executors, what holds them, why no grant was added, and the night's residuals: a refusal read in the morning, and the weekly stop. |
 | The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, its `--selective` run, its `--slice` parts and the time each run records. |
-| The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, and why only a cleanly read merge commit may skip. |
+| The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, why only a cleanly read merge commit may skip, and the one exception, a leg `main` has already proved. |
 | Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, the drift gate that holds them, and the gates' accepted accident-only scope. |
 
 ## Purpose and provenance of this file
@@ -2565,6 +2565,16 @@ grant on a helper lets its holder choose that helper's own arguments, which here
 are the severity, the area and, on every entry but the mutation one, the kind,
 all in closed sets.
 
+**A conductor's own hooks refuse an approval they cannot read, and end a
+prompt that is none.** They stand in `/conduct`'s frontmatter, so they hold in
+its session alone. `PreToolUse` puts to the owner only a plain call of an
+approval, and denies every other line that runs one or may. `PermissionRequest`
+denies a prompt that is no approval once ten minutes have passed with no answer,
+and leaves an approval's up. Neither ever allows, and neither changes a rule,
+a setting or a mode, so what they add to the denies is only refusals. A deny
+for want of an answer is no leave to reach the same end another way, and its
+text says so.
+
 **A conductor's `autofile` setting lets it file here with no prompt, and grants
 nothing else.** Its `file-issue`, and `approve-issue`, which asks, run this
 checkout's `gh-issue-create.sh`, so the closed sets, the trailer and the
@@ -3903,7 +3913,10 @@ already open. Admitted on 2026-12-24 (#1354): blueprint-harness's
 `Action pins are behind their newest release`, which its `action-pins.yml`
 files with the paths, action names and tags its own workflows hold, a commit,
 a run link and a release tag of `v` and three numbers, the one text read from
-an action's repository. Held:
+an action's repository. Admitted on 2026-12-25 (#1453): blueprint-harness's
+`The harness suite's slices are out of balance`, which its `suite-seconds.yml`
+files with a system's name out of three, numbers, a commit of `main` and a run
+link. Held:
 the NuGet audit, whose body quotes advisory text; the ruleset read-back,
 answered by a ruleset; and the deployed object store and realm checks,
 answered by a deployment.
@@ -4032,9 +4045,11 @@ prompt opens the terminal or console instead, and is not covered.
 
 **Two of its three tables are not about speed.** `SERIAL` holds the classes
 whose subject is elapsed time, `TOGETHER` the ones sharing the `secsweep-*`
-namespace in the temp root and this checkout's own `.git`, and `WEIGHT` only
-orders the queue. A name in any of them that no longer resolves fails a test, so
-a renamed class loses its pinning loudly. A target's `local` test module is
+namespace in the temp root and this checkout's own `.git`, and `WEIGHT`, each
+class's recorded seconds, only orders the queue and balances the slices. A name
+in the first two that no longer resolves fails a test, so a renamed class loses
+its pinning loudly. A stale name in the third is ignored, and a class it does
+not name costs a second a test and still runs. A target's `local` test module is
 placed on its test count and needs no entry, and a class only it has is pinned
 from its `local_commands.py`, whose `SERIAL_CLASSES` and `TOGETHER_CLASSES`
 the runner adds to these tables: a managed table cannot name it, since a name
@@ -4095,14 +4110,30 @@ hosts), is what pays it; a target whose CI runs less pays less. A selection
 still goes through the plan's check against what it kept, and a module that
 fails to import runs in every selection.
 
+**The seconds are measured, in `suite-seconds.json` beside the runner**: what
+each class took on Windows, macOS and Linux in the last green push run to
+`blueprint-harness`'s `main` that timed the whole suite there. It is committed
+rather than fetched when a run starts, since every slice cuts the suite on its
+own and all must read the same numbers, and since a leg's proof, below, has to
+move with them. `py -3.12 -m harness_sync suite-seconds --write` there renews
+it whole. Its `suite-seconds.yml` looks each week whether a system's longest
+slice costs at least 1.3 times an even cut's, which is more than one hosted
+machine differs from another, or an even cut would still leave a slice over
+four minutes, and then files one issue, which
+`/dispatch` lands: a pull request the workflow opened with its own token would
+start no required check. A file that cannot be read orders nothing, and says
+so; every class is then dealt by its count of tests.
+
 **`--slice i/N` runs one of N parts of the whole suite, for a CI leg split
 across N hosts.** Process spawn, not any algorithm, is what makes a Windows
 leg slow, and one host's cores cap what its workers can share, so the split is
 across machines. The parts are cut from whole units, a `TOGETHER` group
 included, longest first by `WEIGHT`, each to the part holding the fewest
-seconds so far; the cut reads only the set of discovered ids, so every host
-handed one commit cuts it alike, whatever order its file system lists the
-suites in. A `SERIAL` class still runs alone, after its part's queue. A slice
+seconds so far; the cut reads only the set of discovered ids and its system's
+column of the recorded seconds, so every host of one system handed one commit
+cuts it alike, whatever order its file system lists the suites in. A `SERIAL`
+class still runs alone, after its part's queue, and its seconds count four times
+in the cut, since the other workers idle through them. A slice
 sees only its own part run, so the claim that the parts are the suite is
 checked on every host before anything runs: each test in exactly one part,
 or the run refuses. A part left empty, with N above the suite's unit count,
@@ -4130,7 +4161,7 @@ classes; a check script records itself with `harness_timings.py record
 
 **`python .claude/scripts/harness-legs.py` prints `test=true` or
 `test=false`**, for a target's workflow to append to `$GITHUB_OUTPUT` and gate
-the test steps of its Windows and macOS legs on. It takes no arguments: it
+the test steps of its Windows and macOS legs on. With no arguments it
 reads `GITHUB_EVENT_NAME` from the run, and the merge commit's two parents
 from the checkout, so the checkout takes `fetch-depth: 2`.
 By default the Linux leg runs every pull request whatever it prints. A product
@@ -4141,7 +4172,8 @@ decision accepts, and by default Linux still judges them on every pull request.
 A target whose Actions minutes are billed may instead gate its Linux leg on the
 same output, both steps below losing their `runner.os` condition, provided an
 event the script never skips, a push to `main` or a schedule, still runs the
-whole suite on Linux. The whole-tree cases are then judged by that run, after
+whole suite on Linux: such a leg takes no key, so no proof skips that run. The
+whole-tree cases are then judged by that run, after
 the merge rather than on the pull request: a product change that fails one is
 seen by the next push to `main` or the next scheduled run.
 
@@ -4156,12 +4188,94 @@ seen by the next push to `main` or the next scheduled run.
   run: python -m unittest discover -s .claude/scripts
 ```
 
-**Only a pull request whose merge commit reads cleanly and reaches nothing the
-reach names may skip.** A push, any other event, a `HEAD` that is not a merge,
+**Without a proof, only a pull request whose merge commit reads cleanly and
+reaches nothing the reach names may skip**; a leg already proved, below, is the
+one exception. A push, any other event, a `HEAD` that is not a merge,
 an empty diff, a git read that fails, and a manifest or config that does not
 read as its shape all print `test=true`: a wrong skip loses a run, and a
 wrong test costs minutes. Moves are read as both sides, so a file moved out of
 a reached tree still reaches.
+
+**A leg already proved** is not run again by a push or by the merge-time
+guard. `harness-legs.py <leg>` prints `key=` beside `test=`, a hash of what the
+leg reads: the mode and content of every path in `HEAD` the reach names, the
+leg's name with its slice, the runner's image and the Python version. A push to
+`main` whose leg passed keeps its run's address under that key in the Actions
+cache, and a leg whose key is there skips, the job's summary naming that run. A
+path nobody could read and a runner that names no image give an empty key; that,
+a record that is missing or holds no run, and a step of the proof that failed
+all leave the leg to test.
+
+```yaml
+- name: Decide whether this leg tests
+  id: reach
+  if: runner.os != 'Linux'
+  shell: bash
+  env:
+    LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
+  run: python .claude/scripts/harness-legs.py "$LEG" >> "$GITHUB_OUTPUT"
+- name: Look for main's proof of this leg
+  if: steps.reach.outputs.key != ''
+  continue-on-error: true
+  uses: actions/cache/restore@<pin>
+  with:
+    path: ${{ runner.temp }}/harness-proof
+    key: ${{ steps.reach.outputs.key }}
+- name: Skip a leg main has proved
+  id: leg
+  if: runner.os != 'Linux'
+  continue-on-error: true
+  shell: bash
+  env:
+    KEY: ${{ steps.reach.outputs.key }}
+    REACHED: ${{ steps.reach.outputs.test }}
+  run: |
+    if [ -n "$KEY" ] && run=$(cat "$RUNNER_TEMP/harness-proof/$KEY") &&
+      [[ "$run" =~ ^https://[^[:space:]]+/actions/runs/[0-9]+$ ]]; then
+      echo "Not run on this leg: $run passed it on main over the same files, runner image and Python." \
+        >> "$GITHUB_STEP_SUMMARY"
+      REACHED=false
+    fi
+    echo "test=$REACHED" >> "$GITHUB_OUTPUT"
+# The leg's own steps, each gated on `steps.leg.outputs.test != 'false'`, and then, last:
+- name: Record that main passed this leg
+  id: record
+  if: >-
+    github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+    steps.reach.outputs.key != '' && steps.leg.outputs.test != 'false'
+  continue-on-error: true
+  shell: bash
+  env:
+    KEY: ${{ steps.reach.outputs.key }}
+  run: |
+    mkdir -p "$RUNNER_TEMP/harness-proof"
+    echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/harness-proof/$KEY"
+- name: Keep the record
+  if: steps.record.outcome == 'success'
+  continue-on-error: true
+  uses: actions/cache/save@<pin>
+  with:
+    path: ${{ runner.temp }}/harness-proof
+    key: ${{ steps.reach.outputs.key }}
+```
+
+- **A pull request's own run never records.** It is given no key, only a push
+  to `main` keeps a record, and GitHub keeps a cache a pull request saves out
+  of `main`'s scope. A guard dispatched on `main` runs a pull request's code in
+  that scope, so its workflow sets `cache-mode: read`.
+- **The proof's steps run nothing from the checkout**, only the shell written
+  in the workflow: CodeQL's `actions/cache-poisoning/poisonable-step` names
+  each step running a pull request's code on `main`, and these add none.
+- **The guard runs `main`'s workflow on the merge**, so a merge built before
+  the target held this script refuses the leg's name and fails the leg until
+  the branch is rebased.
+- **The cost is the one a pull request's skip has.** The cases that read
+  every tracked path run off Linux on a product change only when the key next
+  moves, which a new runner image does within weeks; Linux judges them on
+  every push.
+- **A record lives as the cache does.** One evicted is a leg run once more,
+  which records it again, and `cache-cleanup.yml` deletes one a later key
+  replaced.
 
 **The reach is read from the target, never listed for it.** It is `.claude/`
 and `.harness/` whole, `docs/harness-local.md`, a `.gitignore` or
@@ -4187,7 +4301,8 @@ path handed to a subprocess as a string is not seen, and a target lists each
 such file outside the trees above under `local` by hand
 (blueprint-harness#418).
 `blueprint-harness` decides its own legs with
-`harness_sync/legs.py`, whose reach is the payload rather than a rendered tree.
+`harness_sync/legs.py`, whose reach is the payload rather than a rendered tree,
+and which takes the proof from this script.
 
 ## Managed files
 
