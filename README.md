@@ -465,8 +465,10 @@ how long at least one stood idle in it and what that was for the longest. The
 name opens the range the limit moves in, the mode, the day's moves of the limit
 with their time and reason, and how the owner changes it. *Ноутбук* gives the
 last reading: how busy the processor is while all is well, and otherwise the
-value furthest past its bound: its use, the threads that wait for it or the time
-a program takes to start. The bar is of the value told against its own limit,
+value that is past its bound: its use, the threads that wait for it or the time
+a program takes to start. One over its limit comes before one that only leaves
+no room for a further executor, and of two alike the one further past is told.
+The bar is of the value told against its own limit,
 and the line under it says what follows: amber, that there is no room for one
 more executor, which is no fault, or red, that no new ones start while those at
 work go on. Red comes with the second reading in a row over a limit, and one
