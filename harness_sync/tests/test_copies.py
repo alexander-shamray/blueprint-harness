@@ -228,6 +228,14 @@ class ASecondRunWhileItIsOpen(CopiesCase):
         self.assertEqual(0, self.gh.did("close"))
         self.assertNotEqual(before, self.tip())
 
+    def test_an_unread_copy_main_took_another_way_is_mains(self) -> None:
+        self.put(SHOP, config("o/shop", local=["other.py"]))
+        self.land("chore: another copy")
+        self.move("desk", local=["b.py"])
+        self.gh.live["o/shop"] = "HTTP 502"
+        self.refresh()
+        self.assertEqual([DESK], self.changed())
+
     def test_a_forks_branch_of_the_name_is_not_it(self) -> None:
         self.gh.prs[0]["isCrossRepository"] = True
         self.refresh()
