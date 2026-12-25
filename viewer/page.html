@@ -784,8 +784,8 @@ function nightPart(n, about, step) {
 }
 
 // A card for each resource, in the order of what limits the work, in one panel over every view; folded, their figures stand in
-// one line. A bar is how much of a limit is used up, so a fuller one is always nearer to it, and only what is wrong has a
-// sign and a colour: amber for what is past its bound, red for a limit passed or all but used up. The first of `said` is the card's one line, and
+// one line. A bar is how much of a limit is used up, so a fuller one is always nearer to it, and only what is past a
+// bound has a sign and a colour: amber, which need be no fault, and red for a limit passed or all but used up. The first of `said` is the card's one line, and
 // the name opens the rest.
 const SIGNS = { wait: "⚠", bad: "✗" }, STALE = 15;
 const comma = (...said) => said.filter(Boolean).join(", ");
