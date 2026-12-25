@@ -1273,7 +1273,7 @@ class GraphTests(Case):
                          self.runs.overview(5)["conducts"][0]["counts"])
 
     def test_a_severity_is_of_the_labels_and_an_issue_without_one_is_told_from_one_nobody_has_read(self):
-        self.tasks(("In progress", "| A9 | 1 | T | b | s |"), self.row(2, labels="harness, low, Critical, test-gap"), self.row(3, labels="bug"),
+        self.tasks(("In progress", "| A9 | 1 | T | b | s |"), self.row(2, labels="harness, low, Critical, test-gap"), self.row(3, labels="documentation, bug"),
                    self.row(4, labels="low"), ("Paused", "| 6 | T | security, high | cold | warm |"))
         self.survey((9, "ready", ""))
 
@@ -1283,8 +1283,8 @@ class GraphTests(Case):
                   "shop#6": ("high", "security"), "shop#9": (None, None)}
         self.assertEqual(listed, seen())
         # What GitHub says now is newer than the list, and says it of what the list has no labels of.
-        self.pulls["own/shop"] = {"labels": {1: ["medium", "enhancement"], 4: ["high"], 9: []}}, ""
-        self.assertEqual({**listed, "shop#1": ("medium", "enhancement"), "shop#4": ("high", ""), "shop#9": ("", "")}, seen())
+        self.pulls["own/shop"] = {"labels": {1: ["medium", "enhancement"], 4: ["high", "documentation"], 9: []}}, ""
+        self.assertEqual({**listed, "shop#1": ("medium", "enhancement"), "shop#4": ("high", "documentation"), "shop#9": ("", "")}, seen())
 
     def test_a_card_and_an_item_of_the_owners_give_the_severity_of_each_task(self):
         self.tasks(self.row(7, "OWNER; which form", labels="bug, low"), self.row(8, "OWNER; which form", labels="security, high"))
@@ -2901,6 +2901,10 @@ class LayoutTests(ScriptCase):
 
     def test_a_card_carries_the_highest_severity_of_its_tasks_and_names_each_ones_own(self):
         tasks = [{"id": "#7", "severity": "low", "kind": "enhancement"}, {"id": "#8", "severity": "high", "kind": "security"}, {"id": "#9", "severity": None, "kind": None}]
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        for table, known in (("GRADES", task_graph.SEVERITIES), ("SORTS", task_graph.KINDS)):
+            names = re.findall(r'"?([\w-]+)"?: \[', re.search(rf"const {table} = \{{(.*?)\}};", page, re.S)[1])
+            self.assertEqual([*known], names[:len(known)])
         one, several, unread, none, old = self.drive(MARKS_DRIVER, [tasks[:1], tasks, tasks[2:], [], None])
         self.assertEqual([["grade low", "low", *["важность low"] * 2], ["kind", "+", *["улучшение"] * 2]], one)
         each = "#7: важность low, улучшение\n#8: важность high, безопасность\n#9: метки не прочитаны"
