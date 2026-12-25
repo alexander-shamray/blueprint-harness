@@ -4,6 +4,24 @@
   "shared_documents": [
     "docs/FEATURES.md"
   ],
+  "runner_steps": [
+    "Run actions/checkout@*",
+    "Run actions/setup-python@*",
+    "Run actions/setup-dotnet@*",
+    "Run actions/setup-node@*",
+    "Run actions/upload-artifact@*",
+    "Run github/codeql-action/init@*",
+    "Post Run *",
+    "Install actionlint",
+    "Run choco install jq --no-progress -y",
+    "Run brew install jq",
+    "Mark every gate pending on the head",
+    "Post each gate's verdict on the head",
+    "Mark both verdicts pending on the head",
+    "Post each leg's verdict on the head",
+    "Every shard passed",
+    "Every harness leg passed"
+  ],
   "settings": {
     "env": {},
     "allow": [
