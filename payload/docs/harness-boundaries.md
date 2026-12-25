@@ -4140,7 +4140,7 @@ classes; a check script records itself with `harness_timings.py record
 
 **`python .claude/scripts/harness-legs.py` prints `test=true` or
 `test=false`**, for a target's workflow to append to `$GITHUB_OUTPUT` and gate
-the test steps of its Windows and macOS legs on. It takes no arguments: it
+the test steps of its Windows and macOS legs on. With no arguments it
 reads `GITHUB_EVENT_NAME` from the run, and the merge commit's two parents
 from the checkout, so the checkout takes `fetch-depth: 2`.
 By default the Linux leg runs every pull request whatever it prints. A product
@@ -4173,6 +4173,76 @@ read as its shape all print `test=true`: a wrong skip loses a run, and a
 wrong test costs minutes. Moves are read as both sides, so a file moved out of
 a reached tree still reaches.
 
+**A leg already proved** is not run again by a push or by the merge-time
+guard. `harness-legs.py key <leg>` hashes what the leg reads: the mode and
+content of every path in `HEAD` the reach names, the leg's name with its
+slice, the runner's image and the Python version. A push to `main` whose leg
+passed keeps a record under that key in the Actions cache, and `decide`
+prints `test=false` for a leg whose record is there, naming the run that
+proved it in the job's summary. A path nobody could read, a runner that names
+no image, a record that is missing, unreadable or of another key, and a step
+that failed all test: only an exact key skips.
+
+```yaml
+- name: Hash what this leg reads
+  id: key
+  if: runner.os != 'Linux' && github.event_name != 'pull_request'
+  continue-on-error: true
+  shell: bash
+  env:
+    LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
+  run: python .claude/scripts/harness-legs.py key "$LEG" >> "$GITHUB_OUTPUT"
+- name: Look for main's proof of this leg
+  if: steps.key.outputs.key != ''
+  continue-on-error: true
+  uses: actions/cache/restore@<pin>
+  with:
+    path: ${{ runner.temp }}/harness-proof
+    key: ${{ steps.key.outputs.key }}
+- name: Decide whether this leg tests
+  id: reach
+  if: runner.os != 'Linux'
+  shell: bash
+  env:
+    KEY: ${{ steps.key.outputs.key }}
+  run: >-
+    python .claude/scripts/harness-legs.py decide "$KEY"
+    "$RUNNER_TEMP/harness-proof/proof.json" >> "$GITHUB_OUTPUT"
+# The leg's own steps, each gated on `steps.reach.outputs.test != 'false'`, and then, last:
+- name: Record that main passed this leg
+  id: record
+  if: >-
+    github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+    steps.key.outputs.key != '' && steps.reach.outputs.test != 'false'
+  continue-on-error: true
+  shell: bash
+  env:
+    KEY: ${{ steps.key.outputs.key }}
+  run: python .claude/scripts/harness-legs.py record "$KEY" "$RUNNER_TEMP/harness-proof/proof.json"
+- name: Keep the record
+  if: steps.record.outcome == 'success'
+  continue-on-error: true
+  uses: actions/cache/save@<pin>
+  with:
+    path: ${{ runner.temp }}/harness-proof
+    key: ${{ steps.key.outputs.key }}
+```
+
+- **A pull request's own run never records**: `record` refuses any event but
+  a push to `main`, and GitHub keeps a cache a pull request saves out of
+  `main`'s scope. A guard dispatched on `main` runs a pull request's code in
+  that scope, so its workflow sets `cache-mode: read`.
+- **The guard runs `main`'s workflow on the merge**, so a merge built before
+  `main` took these steps holds a script without them: the key step fails, and
+  the decision step fails the leg until the branch is rebased.
+- **The cost is the one a pull request's skip has.** The cases that read
+  every tracked path run off Linux on a product change only when the key next
+  moves, which a new runner image does within weeks; Linux judges them on
+  every push.
+- **A record lives as the cache does.** One evicted is a leg run once more,
+  which records it again, and `cache-cleanup.yml` deletes one a later key
+  replaced.
+
 **The reach is read from the target, never listed for it.** It is `.claude/`
 and `.harness/` whole, `docs/harness-local.md`, a `.gitignore` or
 `.gitattributes` at any depth, every path `.harness/manifest.json` lists, every
@@ -4197,7 +4267,8 @@ path handed to a subprocess as a string is not seen, and a target lists each
 such file outside the trees above under `local` by hand
 (blueprint-harness#418).
 `blueprint-harness` decides its own legs with
-`harness_sync/legs.py`, whose reach is the payload rather than a rendered tree.
+`harness_sync/legs.py`, whose reach is the payload rather than a rendered tree,
+and which takes the proof from this script.
 
 ## Managed files
 
