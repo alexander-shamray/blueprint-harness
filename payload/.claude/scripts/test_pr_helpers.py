@@ -19,6 +19,7 @@ from review_helpers import (
     SCRIPTS,
     COMMANDS,
     BASH,
+    GH_STUB,
     setUpModule,
 )
 
@@ -68,7 +69,7 @@ class GhShim:
         # gh-read-bound.sh looks for, so one that is not there takes the watchdog a host without `timeout` runs.
         d = self.enterContext(tempfile.TemporaryDirectory())
         gh = Path(d) / "gh"
-        gh.write_text("#!/usr/bin/env bash\n" + script, encoding="utf-8")
+        gh.write_text(GH_STUB + script, encoding="utf-8", newline="\n")
         gh.chmod(0o755)
         env = dict(os.environ)
         env["PATH"] = d + os.pathsep + env["PATH"]
@@ -255,14 +256,24 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
     def _run_locality_with_gh(self, script, scripts=None):
         # Over CLASSES unless a case names its own map: run over a target's map, a refusal case would pass on the
         # map's own refusal in a target that has none, since both exit 3 with nothing printed.
-        scripts = scripts or self._scripts_with_map(CLASSES)
+        scripts = scripts or self.default_scripts
         return self._run_helper_with_gh("pr-locality.sh", "187", script, scripts=scripts)
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # The helper only reads its repository, so every case over CLASSES shares one.
+        cls.default_scripts = cls._map_repository(cls.enterClassContext(tempfile.TemporaryDirectory()), CLASSES)
+
     def _scripts_with_map(self, text, policy=None, ignore=None):
+        return self._map_repository(self.enterContext(tempfile.TemporaryDirectory()), text, policy, ignore)
+
+    @staticmethod
+    def _map_repository(directory, text, policy=None, ignore=None):
         # A copy of the helper in a repository of its own, whose class map is `text`, or absent when that is None,
         # whose locality policy is `policy` and whose .gitignore is `ignore`, each absent when None. A repository,
         # since the helper asks its git which changed paths the tree ignores.
-        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        d = Path(directory)
         subprocess.run(["git", "init", "-q", str(d)], check=True, capture_output=True)
         scripts = d / ".claude" / "scripts"
         scripts.mkdir(parents=True)
@@ -1255,10 +1266,10 @@ class NoCommandReadsAPullRequestFeedUnfiltered(GhShim, unittest.TestCase):
         d = Path(self.enterContext(tempfile.TemporaryDirectory()))
         log = d / "spawns.log"
         log.write_text("", encoding="utf-8")
-        (d / "gh").write_text("#!/usr/bin/env bash\n" + self._gh_printing(body, files), encoding="utf-8")
+        (d / "gh").write_text(GH_STUB + self._gh_printing(body, files), encoding="utf-8", newline="\n")
         (d / "gh").chmod(0o755)
         (d / "counting.sh").write_text(shims, encoding="utf-8", newline="\n")
-        scripts = self._scripts_with_map(CLASSES)
+        scripts = self.default_scripts
         env = dict(os.environ)
         env["PATH"] = str(d) + os.pathsep + env["PATH"]
         env["BASH_ENV"] = (d / "counting.sh").as_posix()

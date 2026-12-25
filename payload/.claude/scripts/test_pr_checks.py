@@ -10,7 +10,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, code_lines, setUpModule, temp_root  # noqa: F401
+from review_helpers import BASH, GH_STUB, SCRIPTS, code_lines, setUpModule, temp_root  # noqa: F401
 
 HELPER = SCRIPTS / "pr-checks.sh"
 SHA = "c" * 40
@@ -19,8 +19,7 @@ REFUSAL = "Resource not accessible by personal access token"
 # The runs listing is counted, so a watch can be answered differently on its second pass: `RUNS.<pass>.json` where
 # it exists, `RUNS.json` otherwise, and a run's jobs likewise. `FAIL.<read>` holds how many of that read's next calls
 # the network drops, so a read can fail and then answer.
-STUB = """#!/usr/bin/env bash
-echo "$*" >> "$STUB_CALLS"
+STUB = GH_STUB + """echo "$*" >> "$STUB_CALLS"
 dropped() {
   [ -e "$STUB_DIR/FAIL.$1" ] || return 0
   local left; read -r left < "$STUB_DIR/FAIL.$1"
