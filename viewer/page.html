@@ -862,6 +862,17 @@ const IDLED = { path: "слияний на критическом пути", wak
   held: "всё готовое держали идущие ночи" };
 const idledLine = day => day?.minutes > 0 && comma(`за сутки простаивали ${lasting(day.minutes)}`, IDLED[day.why] && `дольше всего ждали: ${IDLED[day.why]}`);
 
+// Why a repository of the priority holds no more executors, by the kinds of `PRIORITY_KINDS`.
+const FIRSTS = { stopped: "запуск остановлен", ending: "его ночь заканчивается, готовое ждёт следующей", overload: "ноутбук перегружен, новое не начинается",
+  raise: "добавят при следующем перераспределении", starting: "ночь начнётся при следующем пробуждении", busy: "остальные агенты заняты, первый освободившийся достанется ему",
+  waits: "его ночь ждёт другого шага или вашего ответа", unplanned: "ночь не запланирована", share: "ночь считается по выданному ей", ceiling: "больше одной ночи не дают",
+  beside: "больше готового, что можно начать рядом, там нет", nothing: "готовых задач там нет" };
+function firstLine({ repo, holds, could, why }) {
+  const line = el("span", "", comma(`приоритет у ${repo}: держит ${holds} из ${could} возможных`, FIRSTS[why.kind] ?? why.text));
+  line.title = why.text;
+  return line;
+}
+
 function agentsCard(pool) {
   if (pool.why) return resource({ key: "agents", name: "Агенты", said: [`не прочитано: ${pool.why}`] });
   const [low, high] = pool.range, over = pool.working - pool.limit;
@@ -869,7 +880,7 @@ function agentsCard(pool) {
   // Lowered under what ran: nothing is broken, and it passes as they end.
   return resource({ key: "agents", name: "Агенты", level: over > 0 ? "wait" : "", figure: `${pool.working} из ${pool.limit} ${plural(pool.working, "работает", "работают", "работают")}`,
     used: pool.working, of: pool.limit, said: [over > 0 && `${over} сверх предела ${plural(over, "доработает и закончится", "доработают и закончатся", "доработают и закончатся")}`,
-      ...pool.idle.map(idleLine), pool.kept && "держится нижний край: нет замера ноутбука", idledLine(pool.idled),
+      ...pool.idle.map(idleLine), ...(pool.priority ?? []).map(firstLine), pool.kept && "держится нижний край: нет замера ноутбука", idledLine(pool.idled),
       comma(low < high ? `предел меняется сам, от ${low} до ${high}` : "предел постоянный", MODES[pool.mode] ?? pool.mode), ...moves.length ? moves : ["предел не менялся"],
       "Изменить: напишите оркестратору в Telegram или в терминале новый предел, например «пар 4-8». Он выполнит conduct_board.py pairs 4-8 --by telegram"] });
 }

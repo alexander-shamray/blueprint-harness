@@ -2925,6 +2925,19 @@ class LayoutTests(ScriptCase):
         self.assertEqual(("6 из 5 работают", ["fill wait", "100%"], ["sign wait", "⚠"], "1 сверх предела доработает и закончится"),
                          tuple(over[key] for key in ("figure", "bar", "sign", "line")))
 
+    def test_a_repository_with_priority_says_what_it_holds_beside_the_limit_and_why_no_more(self):
+        kinds = (*rv.conduct_board.PRIORITY_KINDS, "a kind of tomorrow")
+        first = [{"repo": "shop", "holds": 1, "could": 4, "why": {"kind": kind, "text": f"as status says {kind}"}} for kind in kinds]
+        said, none = (each["cards"]["agents"] for each in self.resources({"pool": self.pool(priority=first)}, {"pool": self.pool()}))
+        lines = [each for each in [said["line"], *said["rest"]] if "приоритет" in each]
+        self.assertEqual(len(kinds), len(lines))
+        self.assertTrue(all(line.startswith("приоритет у shop: держит 1 из 4 возможных, ") for line in lines))
+        # A kind the page has no words for is said as `status` says it.
+        self.assertEqual(["приоритет у shop: держит 1 из 4 возможных, as status says a kind of tomorrow"], [line for line in lines if "as status" in line])
+        self.assertIn("as status says busy", said["titles"])
+        # A run without one, or a server started before there was any.
+        self.assertNotIn("приоритет", "".join([none["line"], *none["rest"]]))
+
     def test_the_moves_of_the_limit_are_told_newest_first_with_their_time_and_reason(self):
         first, last = self.ago(3 * 24 * 60), self.ago(0)
         clock = datetime.fromisoformat(last).astimezone().strftime("%H:%M")

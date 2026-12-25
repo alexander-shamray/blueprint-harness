@@ -375,7 +375,8 @@ night at a time.
 the free executors over the nights ready now, rounded down, at least one and at
 most four, which is `/dispatch`'s own ceiling, and no more than it could run at
 once (*What a night can start*), where a survey read its repository; given
-first to the repository whose ready rows weigh most (*The weight*), then by the
+first to a priority's repository (*A priority*), then to the one whose ready
+rows weigh most (*The weight*), then by the
 owner's order, the harness, then the backends, then the frontends, and by the
 plan's within it. One that does not fit waits. A conducted night left
 open keeps the number it opened with, whatever `--pairs` the call names, so it
@@ -392,7 +393,8 @@ stays reserved for work that is not there:
 
 - A running night keeps what it runs and what it could start beside it
   (*What a night can start*), at most four, and never less than one, since a
-  night with none ends at its next wake. The rest goes back to the pool at
+  night with none ends at its next wake, but where a priority waits (*A
+  priority*). The rest goes back to the pool at
   once. Ready is read from the last survey, without the issues its task list
   now holds *In progress*, which a night moves without GitHub knowing. A night
   whose run has placed or moved no group yet keeps what it was launched with:
@@ -419,11 +421,11 @@ it moved; the listener does it between wakes (*Waking*). A number lowered
 between a night's `wake` and its moves is never passed: `tasks move` refuses a
 group past it, before its rows leave *Remaining*, so none is marked for the
 owner, and a group once moved is counted, so no later move lowers the night
-below it but an overload's or heavy work's (*The machine's load*), which its
-`launch` does not ask about. A raised number ends the night's `watch`, which a
-conducted night keeps running beside its executors, and its next wake launches
-what it allows (`docs/commands/dispatch.md`, *The conducted token*). Both reach
-a repository with the harness sync that carries them. A night the owner
+below it but an overload's or heavy work's (*The machine's load*) or one for a
+priority, which its `launch` does not ask about. A raised number ends the
+night's `watch`, which a conducted night keeps running beside its executors, and
+its next wake launches what it allows (`docs/commands/dispatch.md`, *The
+conducted token*). Both reach a repository with the harness sync that carries them. A night the owner
 started, without `--conducted`, is counted by the share it was given and
 never moved.
 
@@ -677,9 +679,9 @@ began, and a stopped run's idle executors, which the owner chose, are not
 counted past its last count.
 
 `pool_facts` gives the run viewer what these lines of `status` say, by the same
-functions: `pairs_facts`, `idle_seats` and the last reading. A reason an
-executor is idle has a kind, one of `IDLE_KINDS`, which the page words in
-Russian; a test of each side holds the two to one set.
+functions: `pairs_facts`, `idle_seats`, `priority_facts` and the last reading.
+A reason an executor is idle has a kind, one of `IDLE_KINDS`, which the page
+words in Russian; a test of each side holds the two to one set.
 
 **The tasks are said in four numbers.** `status` prints `tasks: <n> ready; <n> in
 work; <n> standing (<n> <reason>, …); <n> done`, from `Runs.totals`, the function
@@ -689,6 +691,44 @@ waits on an open sync's pull request, and an approval only the `agent-merge-ok`
 label tells, whose row stands there as on the owner. A count that fails is said on that line and
 leaves the rest, and a closed run's line says that it is not counted: the lists
 hold what stands now, not what it left.
+
+**A priority.** On 2026-12-25 the owner said the harness came first, and the
+run could not be told: the weights gave its night one executor of five all day,
+with about twenty issues ready there (#1509). So `priority <repo> [<repo> …]
+--by terminal|telegram` gives repositories of the scope the first call on the
+executors, in place of those that had it, `priority none` takes it away, and
+`start --priority <a,b>` begins a run with it. `state.json` keeps each change:
+when, from what to what, and where the owner asked; `status` and the report list
+them.
+
+- A priority's running night is raised before any night starts and before any
+  other is raised, whatever the weights, up to what it can start and to four.
+  Its waiting night starts before any other, on all it could start; one left
+  open starts on what is free, though it opened with more, and its own number
+  is lowered to that. The weights order several of them, and all the rest.
+- What the others hold and do not run goes to it at once, the lightest night's
+  first, but not from a night whose board has not run.
+- While it could use still more, every other night's number stands that far
+  under what the night runs, so an executor that ends there goes to the
+  priority and not to that night's next group. A number of none is the night's
+  stop file, since a dispatcher reads no number under one: what it runs goes to
+  its end, and the night then ends. The file says that the conductor wrote it,
+  and the next pass that finds the priority served takes it away while an
+  executor still runs there; one the owner wrote, or touched since, stands. A
+  night that waits on a limit, or runs a sync, keeps one, since neither would be
+  launched again under a stop file.
+- It is no barrier: an executor it cannot use goes on in the same pass, and
+  nothing that runs is stopped for it. An overload, or GitHub's hourly limit,
+  starts nothing, the priority's nights included, and heavy work's seats come out of its number
+  last.
+- In `economy` its night for one group of lows starts too (*The mode*).
+
+Every other night gives way and not only the lightest, because which executor
+ends next is not known. Where two end between two passes and one was wanted, the
+second goes on at the next pass; if it was its night's last, that night has
+ended, and its repository waits for its next one. `status` prints `priority
+<repo>: holds <k> of <n> it could use, <why>`, and the run viewer says it beside
+the limit, by `priority_facts`.
 
 The owner may change the number, or the range, while the run is open, in the
 terminal or in Telegram, and `start`, which names the open run, never does.
@@ -1714,7 +1754,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | File | What it holds |
 |---|---|
 | `lock.json` | The pid and start time of the session holding the run |
-| `state.json` | Pairs, their range, the mode and each change of any, `--sleep` and each change of it, language, scope and what was added to it, the sessions that held it |
+| `state.json` | Pairs, their range, the priority, the mode and each change of any, `--sleep` and each change of it, language, scope and what was added to it, the sessions that held it |
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
 | `outside.json` | The issues outside the scope the owner was told of |
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
