@@ -622,10 +622,10 @@ From the main checkout:
 py -3.12 viewer/run_viewer.py
 ```
 
-Then open `http://127.0.0.1:5310`. It only reads the run directories, the task
+Then open `http://127.0.0.1:5310`. It reads the run directories, the task
 lists, the conductor's own state, the sessions' transcripts, the open
 pull requests, that label, the issues changed today and the usage reading, and
-writes under `artifacts/viewer/` alone: `usage-history.json` and `search.db`, the
+keeps its own files under `artifacts/viewer/`: `usage-history.json` and `search.db`, the
 index of the search over every journal, below. The first keeps the week's
 reading at most once an hour, for two weeks, for the pace above, and beside
 those the newest reading of each window, the five hours' included, with what
