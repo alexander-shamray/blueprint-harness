@@ -1291,7 +1291,7 @@ class GraphTests(Case):
         rows = [self.row(7, labels="bug, low")[1], self.row(8, labels="bug")[1]]
         self.held("#7", "#8", issues=[7, 8, 9], rows=rows, status="handed-back", reason="Decide")
         shown = self.runs.overview(5)
-        # The list has #8's newer labels, and nothing has those of #9.
+        # The list has the second's newer labels, and nothing has those of the third.
         self.assertEqual([("#7", "low", "bug"), ("#8", "high", "security"), ("#9", None, None)],
                          [tuple(task[key] for key in ("id", "severity", "kind")) for task in shown["nights"][0]["groups"][0]["tasks"]])
         told = {task["id"]: task["severity"] for item in shown["yours"]["now"] for task in item["tasks"]}
@@ -2849,7 +2849,7 @@ class LayoutTests(ScriptCase):
             self.assertEqual(own, shown["table"][part])
 
     def jobs(self, *lists, **tasks):
-        """What `taskList` shows of each {"ids", "presses"}, for tasks given as t3={...}, which is shop#3."""
+        """What `taskList` shows of each {"ids", "presses"}, for tasks given as t3={...}, by the number."""
         return self.drive(JOBS_DRIVER, {"lists": lists, "tasks": {
             f"shop#{key[1:]}": {"title": f"T{key[1:]}", "url": f"https://example.test/{key[1:]}", "kind": "bug", **about} for key, about in tasks.items()}})
 
