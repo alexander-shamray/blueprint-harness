@@ -50,7 +50,7 @@ judge 4 run_python pr_locality_check.py "$checkout/$body"
 # runs in: with MSYS path conversion off, which a title beginning with `/`
 # needs, an absolute Git Bash path would not reach a native `gh`.
 cd "$checkout"
-MSYS2_ARG_CONV_EXCL='*' gh pr create --repo "$repo" --base main --head "$branch" \
+MSYS2_ARG_CONV_EXCL='*' gh_once pr create --repo "$repo" --base main --head "$branch" \
   --title "$title" --body-file "$body"
 
 # Removed once published, and only then: a failed create keeps both for the

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import dispatch_board as board
 import dispatch_run as runs
+import gh_limit
 from dispatch_board import Refusal
 
 # The read helpers print a check as one of eleven words: these ten and `pending`.
@@ -222,7 +223,9 @@ def preflight(run_command) -> list[str]:
             problems.append(f"`{' '.join(argv)}`: {error}")
             continue
         if code:
-            problems.append(f"`{' '.join(argv)}` exited {code}: {meaning}")
+            # `gh auth status` calls the token invalid for the limit's 403 too.
+            limited = code == gh_limit.CODE and gh_limit.held()
+            problems.append(f"`{' '.join(argv)}` exited {code}: {limited or meaning}")
     return problems
 
 
@@ -825,7 +828,9 @@ def one_pass(state: dict, tools, repair, dry: bool, halted=None, saved=None, sle
         run.rest(run.merges(run.listed()), repair)
         run.deps["unread"] = 0
     except Unread as error:
-        run.deps["unread"] = run.deps.get("unread", 0) + 1
+        unread = run.deps.get("unread", 0) + 1
+        # GitHub's hourly limit is waited out, however many passes it refuses.
+        run.deps["unread"] = min(unread, UNREAD_PASSES - 1) if gh_limit.met() else unread
         run.record(None, "unread", "report", str(error))
     return run.changed
 
@@ -880,7 +885,7 @@ def night_loop(root, run: str, tools, repair, cutoff: datetime, clock, sleep) ->
 
 def _wait(repair, sleep, saved):
     """The wait between two passes, cut short by an executor's exit: its pull requests are read at once."""
-    left = PASS_SECONDS
+    left = PASS_SECONDS * gh_limit.pace()
     while left > 0:
         step = min(CHILD_SECONDS, left) if repair.busy() else left
         sleep(step)

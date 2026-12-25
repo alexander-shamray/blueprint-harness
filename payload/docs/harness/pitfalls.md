@@ -213,6 +213,12 @@ when a step behaves unexpectedly.
   `curl --max-time 20 https://github.com` and `https://api.github.com`;
   a failed push is a stop, with the commits safe on the local branch,
   never a cost to record.
+- **`gh auth status` calls a good token invalid while the hourly limit is
+  spent.** GitHub answers it 403 `API rate limit exceeded`, and `gh` words any
+  403 as `The token in keyring is invalid`. Signing in anew mends nothing and may
+  leave a wider token. Safe: `py -3.12 .claude/scripts/gh_limit.py status` says
+  until when; wait for that (`docs/harness-boundaries.md`, *GitHub's hourly
+  limit*). `gh api rate_limit` is no witness: it said 77 used beside 5000.
 - **`TaskStop` leaves grandchildren.** On Windows Git Bash it stops the
   outer shell, not the scripts that shell started, so a stopped series
   starts its next run beside the restarted one. Safe: after `TaskStop`

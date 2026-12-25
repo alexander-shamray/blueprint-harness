@@ -5,6 +5,7 @@
 # lookup failed, which is never tracking, since one suppressed candidate ends the sweep: treat it as not tracking.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
+. "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
 [ "$#" -eq 1 ] ||
   { echo "usage: gh-issue-suppresses.sh <issue-number>" >&2; exit 2; }
@@ -15,7 +16,7 @@ issue="$1"
 [[ "$issue" =~ ^[1-9][0-9]*$ ]] ||
   { echo "issue must be a positive number: $issue" >&2; exit 2; }
 
-owner=$(gh repo view --json owner --jq .owner.login) ||
+owner=$(gh_once repo view --json owner --jq .owner.login) ||
   { echo "could not resolve the repository owner from this checkout" >&2; exit 3; }
 [ -n "$owner" ] ||
   { echo "the repository owner resolved to an empty login" >&2; exit 3; }
@@ -23,7 +24,7 @@ owner=$(gh repo view --json owner --jq .owner.login) ||
 # One fixed field set. A caller that could choose fields could ask for the body
 # and route untrusted text back through a helper whose job is to keep a decision
 # out of the model's hands.
-read=$(gh issue view "$issue" --json author,state --jq '[.author.login // "", .state // ""] | @tsv') ||
+read=$(gh_once issue view "$issue" --json author,state --jq '[.author.login // "", .state // ""] | @tsv') ||
   { echo "could not read issue #$issue" >&2; exit 3; }
 read=${read//$'\r'/}
 author=${read%%$'\t'*}

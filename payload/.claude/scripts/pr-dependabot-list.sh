@@ -35,7 +35,7 @@ SETTLE_UNTIL="${PR_DEPENDABOT_SETTLE_SECONDS:-450}"
 CONTEXTS=100
 refusal=$(mktemp)
 by_head=$(mktemp)
-trap 'rm -f "$refusal" "$by_head"' EXIT
+trap 'ended=$?; rm -f "$refusal" "$by_head"; limit_ends "$ended"' EXIT
 rc=0
 from_jobs=""
 rows=$(listing "$FIELDS,statusCheckRollup" 2> "$refusal") || rc=$?

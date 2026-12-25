@@ -19,7 +19,7 @@ own_open_pr "$pr"
 this_repository
 
 live=$(mktemp)
-trap 'rm -f -- "$live"' EXIT
+trap 'ended=$?; rm -f -- "$live"; limit_ends "$ended"' EXIT
 gh_read pr view "$pr" --repo "$repo" --json body --jq '.body // ""' > "$live" ||
   { echo "cannot read the description of pull request #$pr" >&2; exit 3; }
 judge 4 run_python pr_body_rows.py "$live" "$checkout/$body"

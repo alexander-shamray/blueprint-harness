@@ -8,4 +8,4 @@ dependabot_bind gh-pr-dependabot-rebase.sh "$@" || exit "$?"
 pr="$1"
 repo="$DEPENDABOT_REPO"
 
-gh pr comment "$pr" --repo "$repo" --body '@dependabot rebase'
+gh_once pr comment "$pr" --repo "$repo" --body '@dependabot rebase'

@@ -25,7 +25,7 @@ LIMIT=${MAIN_RED_GUARD_LIMIT:-5400}
 # once there; this file holds each read the network dropped since one last answered.
 MISSES=5
 GH_READ_DROPS=$(mktemp)
-trap 'rm -f -- "$GH_READ_DROPS"' EXIT
+trap 'ended=$?; rm -f -- "$GH_READ_DROPS"; limit_ends "$ended"' EXIT
 
 # `cannot_say <what>`: exits 2, naming the network where it is what ended the reads.
 cannot_say() {
@@ -60,8 +60,9 @@ ref=$(gh_read repo view --json defaultBranchRef --jq .defaultBranchRef.name | tr
   cannot_say "cannot read the default branch"
 [ -n "$ref" ] || { echo "the default branch resolved to an empty name" >&2; exit 2; }
 
-# A red whose reason the network dropped is no red either, and `cannot_say` ends on it.
-stays_red() { [ -s "$GH_READ_DROPS" ] || echo "$1, so it stays red" >&2; }
+# A red whose reason the network dropped is no red either, and `cannot_say` ends on it; one whose reason GitHub's limit
+# held back is read again.
+stays_red() { [ -s "$GH_READ_DROPS" ] || [ -e "$LIMIT_MARK" ] || echo "$1, so it stays red" >&2; }
 
 # `asks_rebase <run>`: prints the error by which a red run's `decide` job refused a merge GitHub built on an older
 # `main`, and fails for any other red. Every job that tests the change needs `decide`, so nothing but it and the
@@ -91,12 +92,21 @@ runner_failed() {
       then map(.name) | join(", ") else empty end' | tr -d '\r' | grep .
 }
 
-# `missed <what>`: counts a loop's failed read, and answers 2 at the MISSES-th in a row.
+# `limit_waited`: whether GitHub's limit refused a read and its reset was slept to; one past LIMIT ends here.
+limit_waited() {
+  local slept=0
+  limit_slept $((LIMIT - (SECONDS - start))) || slept=$?
+  [ "$slept" -ne 2 ] || cannot_say "GitHub's limit resets past the $LIMIT s the guard is waited for"
+  return "$slept"
+}
+
+# `missed <what>`: counts a loop's failed read, and answers 2 at the MISSES-th in a row. One the limit refused is none.
 missed() {
+  ! limit_waited || return 0
   misses=$((misses + 1))
   [ "$misses" -lt "$MISSES" ] || cannot_say "$1, $MISSES reads in a row"
 }
-answered() { misses=0; : > "$GH_READ_DROPS"; }
+answered() { misses=0; limit_clear; : > "$GH_READ_DROPS"; }
 
 # `list_runs <way>`: the workflow's newest runs, `dispatched` by the event filter or `all` by the workflow's own
 # endpoint without it, since GitHub's filtered listing can go minutes without a run its start already made. Each row's
@@ -121,7 +131,7 @@ find_run() {
   while [ -z "$id" ]; do
     [ "$pass" -lt "$FIND" ] || { [ "$1" -eq 0 ] && [ $((SECONDS - start)) -lt "$LIMIT" ]; } || return 1
     pass=$((pass + 1))
-    sleep "$INTERVAL"
+    sleep "$(limit_pace "$INTERVAL")"
     read=0
     for way in dispatched all; do
       runs=$(list_runs "$way") || continue
@@ -189,6 +199,7 @@ while :; do
       misses=0 status=unread url="run $id"
       continue
     fi
+    ! limit_waited || continue
     [ -z "$unread" ] || printf '%s\n' "$unread" >> "$GH_READ_DROPS"
     # Unread, it could be a red, a runner's failure or a rebase owed, so it is called none of them.
     [ ! -s "$GH_READ_DROPS" ] || cannot_say "main-red-guard is ${conclusion:-unknown} on $oid and why cannot be read: $url"
@@ -196,5 +207,5 @@ while :; do
     exit 3
   fi
   [ $((SECONDS - start)) -lt "$LIMIT" ] || cannot_say "main-red-guard still $status after $LIMIT s: $url"
-  sleep "$INTERVAL"
+  sleep "$(limit_pace "$INTERVAL")"
 done

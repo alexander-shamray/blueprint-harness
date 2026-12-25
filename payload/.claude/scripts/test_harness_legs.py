@@ -20,7 +20,7 @@ SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent.parent
 HELPER = SCRIPTS / "harness-legs.py"
 # What the helper imports, which a fixture target needs beside it to run it as a workflow does.
-SHIPPED_WITH = ("harness-legs.py", "sync_pr.py", "dispatch_board.py")
+SHIPPED_WITH = ("harness-legs.py", "sync_pr.py", "dispatch_board.py", "gh_limit.py")
 IDENTITY = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 MANIFEST = '{"harness_commit": "0", "files": {"docs/harness/working-rules.md": "0", ".github/x-gate/gate.py": "0"}}\n'
 CONFIG = '{"local": ["docs/commands/review-branch.md", ".github/x-gate/test_*_target.py"]}\n'
