@@ -15,8 +15,8 @@ pr=$1 oid=$2 since=${3:-}
 [ -z "$since" ] || [[ "$since" =~ ^[0-9a-f]{40}$ ]] || usage
 
 WORKFLOW=main-red-guard.yml
-# Seconds between reads, the passes the run is looked for, and how long it may run: a guard calling a whole CI takes
-# that CI's length, so the bound sits under the two hours `/ship`'s background wait allows.
+# Seconds between reads, the passes a run is looked for at least, and how long finding it and its verdict may take: a
+# guard calling a whole CI takes that CI's length, so it sits under the two hours `/ship`'s background wait allows.
 INTERVAL=${MAIN_RED_GUARD_INTERVAL:-30}
 FIND=${MAIN_RED_GUARD_FIND:-10}
 LIMIT=${MAIN_RED_GUARD_LIMIT:-5400}
@@ -98,21 +98,40 @@ missed() {
 }
 answered() { misses=0; : > "$GH_READ_DROPS"; }
 
-# `find_run`: sets `id` to the run named for the nonce, or fails once FIND reads named none.
+# `list_runs <way>`: the workflow's newest runs, `dispatched` by the event filter or `all` by the workflow's own
+# endpoint without it, since GitHub's filtered listing can go minutes without a run its start already made. Each row's
+# event is still held to a dispatch: a pull request's run takes its title from its author, who can copy a nonce.
+list_runs() {
+  if [ "$1" = dispatched ]; then
+    GH_READ_PAUSES="" gh_read run list --workflow "$WORKFLOW" --event workflow_dispatch --limit 50 \
+      --json databaseId,displayTitle
+  else
+    GH_READ_PAUSES="" gh_read api "repos/{owner}/{repo}/actions/workflows/$WORKFLOW/runs?per_page=100" \
+      --jq '[.workflow_runs[] | select(.event == "workflow_dispatch")
+            | {databaseId: .id, displayTitle: .display_title}]'
+  fi
+}
+
+# `find_run <lost>`: sets `id` to the run named for the nonce, or fails once FIND passes named none and, where the
+# start was answered and so made a run, LIMIT is over too. A pass is missed only where neither listing answered.
 find_run() {
-  local pass=0 runs
-  id=""
+  local way runs read
+  id="" pass=0
   answered
   while [ -z "$id" ]; do
-    [ "$pass" -lt "$FIND" ] || return 1
+    [ "$pass" -lt "$FIND" ] || { [ "$1" -eq 0 ] && [ $((SECONDS - start)) -lt "$LIMIT" ]; } || return 1
     pass=$((pass + 1))
     sleep "$INTERVAL"
-    runs=$(GH_READ_PAUSES="" gh_read run list --workflow "$WORKFLOW" --event workflow_dispatch --limit 50 \
-             --json databaseId,displayTitle) || { missed "cannot list the runs of $WORKFLOW"; continue; }
-    answered
-    id=$(printf '%s\n' "$runs" |
-           jq -r --arg tail "($nonce)" 'map(select(.displayTitle | endswith($tail))) | .[0].databaseId // empty' |
-           tr -d '\r') || { echo "cannot read the runs of $WORKFLOW" >&2; exit 2; }
+    read=0
+    for way in dispatched all; do
+      runs=$(list_runs "$way") || continue
+      read=1
+      id=$(printf '%s\n' "$runs" |
+             jq -r --arg tail "($nonce)" 'map(select(.displayTitle | endswith($tail))) | .[0].databaseId // empty' |
+             tr -d '\r') || { echo "cannot read the runs of $WORKFLOW" >&2; exit 2; }
+      [ -z "$id" ] || break
+    done
+    if [ "$read" -eq 1 ]; then answered; else missed "cannot list the runs of $WORKFLOW"; fi
   done
 }
 
@@ -128,15 +147,16 @@ start_run() {
     lost=0
     gh_write "${args[@]}" > /dev/null || lost=1
     [ "$lost" -eq "$NETWORK_DROPPED" ] || { echo "could not start $WORKFLOW on $ref" >&2; exit 2; }
-    ! find_run || return 0
+    ! find_run "$lost" || return 0
     [ "$lost" -eq 1 ] || break
   done
   [ "$lost" -eq 0 ] || echo "$WORKFLOW's start" >> "$GH_READ_DROPS"
-  cannot_say "no run of $WORKFLOW named for $nonce after $FIND reads"
+  cannot_say "no run of $WORKFLOW named for $nonce after $pass passes"
 }
 
+start=$SECONDS
 start_run
-reruns=0 misses=0 start=$SECONDS status=unread url="run $id"
+reruns=0 misses=0 status=unread url="run $id"
 while :; do
   if line=$(GH_READ_PAUSES="" gh_read run view "$id" --json status,conclusion,url \
               --jq '.status + "|" + .conclusion + "|" + .url' | tr -d '\r'); then
