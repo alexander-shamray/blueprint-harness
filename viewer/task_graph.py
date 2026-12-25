@@ -508,9 +508,10 @@ def _says_red(repo, number, title):
 def _nodes(repo, repos, today):
     judged, answers = _judged(repo, repos, today) if repo.tasks else ({}, {})
     waiting = {row.key for row in unplaced(repo.tasks)} if repo.tasks else set()
-    red = any(_says_red(repo, number, title) for number, title in (
+    said_red = [_says_red(repo, number, title) for number, title in (
         *((row.number, row.cells[TASK_AT[row.section]]) for row in repo.rows),
-        *((issue["number"], str(issue.get("title") or "")) for issue in repo.outside)))
+        *((issue["number"], str(issue.get("title") or "")) for issue in repo.outside)) if RED.fullmatch(title)]
+    red = any(said_red)
     for row in repo.rows:
         end = repo.ends.get(row.key)
         title = row.cells[TASK_AT[row.section]].replace("\\|", "|")
@@ -533,6 +534,9 @@ def _nodes(repo, repos, today):
         if answer and kind != "answered":
             why = f"{russian(why)}; {answer}"
         hold = repo.holds.get(row.key)
+        # The night's last wake held it for a red issue that is closed since. One no list names yet may be newer than both.
+        if hold and hold.kind == "main" and said_red and not red:
+            hold = None
         if state == "ready" and hold:
             why, held = hold.why, sorted(_id(repo, key) for key in hold.by)
         if state == "ready" and (back := _kept_back(repo, row.key, title, hold, waiting, red)):
