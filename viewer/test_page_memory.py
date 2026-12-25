@@ -445,7 +445,8 @@ cases["the numbers stand under one another whatever the names and what cannot be
     const [name, number] = [$(".repo h2"), $(".repo .num")].map(box); same(number.top < name.bottom, row, `a row at ${width}`);
     const fits = what => same($("#list").scrollWidth <= $("#list").clientWidth, true, `the list's width at ${width}${what}`); fits("");
     // Another system's letters are wider than these.
-    if (width > 1000) { doc.body.style.letterSpacing = "1.5px"; fits(" in wide letters"); same($(".repo h2").getBoundingClientRect().right <= $(".repo .num").getBoundingClientRect().left || !row, true, "the name beside the numbers"); } }
+    if (width > 1000) { doc.body.style.letterSpacing = "1.5px"; fits(" in wide letters");
+      const long = $$(".repo h2")[1]; if (row) same([long.scrollWidth > long.clientWidth, win.getComputedStyle(long).overflowX], [true, "hidden"], "a name too long for its place, cut before the numbers"); } }
   frame.style.width = "";
 };
 cases["a chip says its state, opens its list under them all, and is found again after a refresh"] = async () => {
