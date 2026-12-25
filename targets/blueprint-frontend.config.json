@@ -46,6 +46,7 @@
     "Install jq on Windows",
     "Install jq on macOS",
     "Start the platform",
+    "Wait for the platform",
     "Wait for the gateway",
     "Run docker compose -f deploy/compose/docker-compose.yml logs *",
     "Mark every gate pending on the head",
