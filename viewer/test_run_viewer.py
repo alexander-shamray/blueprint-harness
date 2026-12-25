@@ -3108,6 +3108,11 @@ class LayoutTests(ScriptCase):
         self.assertEqual((beside, []), (again["asked"], after["asked"]))
         self.assertNotIn("asked of the owner", shown["runs"])
 
+    def test_a_question_of_its_own_is_numbered_by_the_issue_it_is_about_and_not_by_the_gravest(self):
+        tasks = [{"id": "shop#4", "severity": "low", "kind": ""}, {"id": "shop#5", "severity": "high", "kind": ""}]
+        row, = self.yours(self.item("Q7", question="Q7", what="Which", tasks=tasks, url="https://example.test/4"))["states"][0]["asked"]
+        self.assertEqual("highshop <a https://example.test/4>#4</a>Which", row)
+
     def test_a_severity_left_alone_in_the_open_list_hides_no_question_of_the_folded_one(self):
         asked = [self.of("shop#4", "high", question="Q1", what="One"), self.of("shop#5", "low", question="Q2", what="Two")]
         opened, alone, folded = self.yours(*asked, presses=["Ждёт вас", "low", "Ждёт вас"])["states"][1:]

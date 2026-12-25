@@ -571,7 +571,7 @@ function askedOf(item, tasks) {
 // An item as `taskList` takes one. A question is called by what it asks, and any other by its task's title.
 function askRow(item, tasks) {
   const [top] = [...item.tasks ?? []].sort(graver);
-  return { title: item.question || !item.title ? item.what : item.title, url: item.url, ref: item.id === item.question ? top?.id : item.id, tasks: item.tasks, severity: top?.severity, apart: !top,
+  return { title: item.question || !item.title ? item.what : item.title, url: item.url, ref: item.id === item.question ? item.tasks?.[0]?.id : item.id, tasks: item.tasks, severity: top?.severity, apart: !top,
     why: ASKS[item.day ? "day" : item.by_hand ? "hand" : "answer"], age: item.day ? since(item.day) : item.since ? waited(item.since) : "",
     from: item.day ? "До этого дня вас не ждут" : item.since && `Ждёт с ${since(item.since)}`, fill: () => askedOf(item, tasks) };
 }
