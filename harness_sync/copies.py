@@ -117,7 +117,8 @@ def _commit(harness: Path, wanted: dict[str, str], trailer: list[str]) -> str:
 
 
 def _create(harness: Path, base: str, wanted: dict[str, str], gh: GhRunner, run_url: str | None) -> int:
-    # With no pull request open, a branch of this name is a landed one's or a dead run's.
+    # With no pull request open, a branch of this name is a landed one's or a dead run's, and GitHub keeps
+    # what a closed pull request held.
     expected = _remote_tip(harness, BRANCH)
     tip = _commit(harness, wanted, [])
     _push(harness, BRANCH, expected)
@@ -131,20 +132,26 @@ def _create(harness: Path, base: str, wanted: dict[str, str], gh: GhRunner, run_
     return int(number)
 
 
-def _update(harness: Path, base: str, wanted: dict[str, str], unread: set[str], gh: GhRunner, number: int) -> bool:
-    """Whether the pull request held what the targets have; one that did not is written again, on main's tip."""
+def _branch(harness: Path, number: int) -> tuple[str, str, set[str], bool]:
+    """The open pull request's tip, where it left main, what it changes, and whether this module alone wrote it."""
     tip = _remote_tip(harness, BRANCH)
     if tip is None:
         raise SyncError(f"#{number} is open for {BRANCH} but origin has no such branch")
     _git(harness, "fetch", "-q", "origin", f"+refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}")
     fork = _git(harness, "merge-base", "HEAD", tip).strip()
     changed = _changed(harness, fork, tip)
+    authors = set(_git(harness, "log", "--format=%ae", f"{fork}..{tip}").split())
+    # Somebody may repair it by a commit of their own, as a suite that pins what the config held; that is never lost.
+    return tip, fork, changed, all(path.startswith("targets/") for path in changed) and authors <= {BOT_EMAIL}
+
+
+def _update(harness: Path, base: str, wanted: dict[str, str], unread: set[str], gh: GhRunner, number: int) -> bool:
+    """Whether the pull request held what the targets have; one that did not is written again, on main's tip."""
+    tip, fork, changed, ours = _branch(harness, number)
     copies = {path for path in changed if path.startswith("targets/")}
     holds = (copies - unread == set(wanted)
              and all(_at(harness, tip, path) == json.loads(text) for path, text in wanted.items())
              and not _changed(harness, fork, "HEAD") & copies)
-    # Somebody may repair it by a commit of their own, as a suite that pins what the config held; that is never lost.
-    ours = copies == changed and set(_git(harness, "log", "--format=%ae", f"{fork}..{tip}").split()) <= {BOT_EMAIL}
     if holds and not ours:
         return True
     if holds:
@@ -215,6 +222,9 @@ def refresh(harness: Path, own: str, gh: GhRunner, api: GhRunner, private_names:
             out.lines.append(f"#{pr['number']} holds the copies of {', '.join(stale)} as the targets have them")
             out.problems += _waiting(gh, pr, now, held)
         elif pr is not None and not out.problems:
+            if not _branch(harness, pr["number"])[3]:
+                raise SyncError(f"#{pr['number']} has no copy left to refresh, but carries work this run did not write: "
+                                "land it or close it by hand")
             _close(gh, [pr["number"]], "Every copy under `targets/` on main is what its target has; nothing is left here.")
             out.lines.append(f"closed #{pr['number']}: every copy is what its target has")
         elif not out.problems:

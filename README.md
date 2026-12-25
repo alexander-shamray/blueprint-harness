@@ -1080,8 +1080,8 @@ on `main`, less `own_words`, with its copy, as JSON, and
 `chore/target-config-copies`, holding every stale copy as the target has it.
 A later run leaves it alone while it holds what the targets have, writes it
 again on `main`'s tip when they move, and closes it once `main` holds every
-copy. It never writes over a commit somebody else put on that branch. The suites
-judge it as they judge a copy made by hand (#894), and refuse one holding
+copy. While it is open, a commit somebody else put on its branch is neither
+written over nor deleted. The suites judge it as they judge a copy made by hand (#894), and refuse one holding
 `own_words`: anyone who guesses a word confirms it by its digest.
 
 While that pull request is open the job is green and names it in the run's
