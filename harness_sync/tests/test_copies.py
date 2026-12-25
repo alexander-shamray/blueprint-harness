@@ -211,6 +211,12 @@ class ASecondRunWhileItIsOpen(CopiesCase):
         self.move("shop")
         self.assertIn("closed #42", self.refresh().lines[0])
 
+    def test_one_with_somebodys_repair_is_not_closed_with_its_branch(self) -> None:
+        repair = self.commit_by_hand("harness_sync.json")
+        self.move("shop")
+        self.assertIn("by hand", self.refresh().problems[0])
+        self.assertEqual((0, repair), (self.gh.did("close"), self.tip()))
+
     def test_a_config_that_could_not_be_read_costs_it_no_copy(self) -> None:
         before = self.tip()
         self.move("desk", local=["b.py"])
