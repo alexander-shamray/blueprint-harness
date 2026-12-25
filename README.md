@@ -295,17 +295,31 @@ still open or the list holds again, with those whose executor ended since the
 local midnight beside it. The tracked issues and the syncs are in none of the
 four and stand in one small line under them.
 
-*Ready* and *standing* are buttons. The first opens its issues; the second a bar
+Each number is a button that opens the issues it counts, and *standing* opens a bar
 of shares and a button for each reason, the most first: another task or anything
 else but a date, a date, the owner, an answer the conductor owes, an answer the
 next night takes, files a running group holds or no text names, a red `main`, a
 night to place the row, paused, and stopped. The owner's are the issues of the
 list above, but for one asked about while it is in work or tracked. Each opens
-its issues under the whole row, each issue with what it waits for and a link. A
+its issues under the whole row. A
 paused one says in short until which day it is put off, what outside the
 repository it waits for, or that the owner put it off with no term, and has its
-*Resume when* cell whole beneath. The signs and colours are those of the graph
+*Resume when* cell whole in its opened row. The signs and colours are those of the graph
 below, and what waits on the owner or has stopped is alone coloured whole.
+
+Every such list has one form: a row for each issue, with its severity as a badge
+of a word and a colour that no state has, a sign for its kind, its number, which
+alone is a link, and its title on one line. The title is whole in a tooltip, under
+the pointer or the keyboard's focus, and a click opens the row. The gravest are
+first, and within one severity the order is the task list's. The head counts each
+severity, and a press on one leaves it alone. The repository's name is on a row
+only in a list over several, a reason all rows share stands once in the head, and
+others head the rows they are of. Ten rows are shown, and the rest by a button. An
+issue with no severity label has a dash, and one whose labels were not read says
+so. The labels are GitHub's as last read, and where that reading lacks the issue, the
+task list's or those of the row a night took.
+The card of a task a night holds and an item of *Ждёт вас* carry the same badge,
+the highest of several issues, each one's own in its tooltip.
 
 The whole run, a repository's card and its island on the graph show the same
 numbers, from one function on the server, which
@@ -525,8 +539,8 @@ survey the open conductor run keeps, whose age the header's sign gives; with no
 such survey these are not shown, as the sign says too. Between two surveys an
 issue closed on GitHub, or a label changed there other than `agent-merge-ok`,
 moves no task, since the page asks GitHub only for the open pull requests, the
-open issues labelled `agent-merge-ok` and, for the day's two numbers alone, the
-issues changed since the local midnight: every two minutes for each repository,
+labels of the open issues, for that one, the severity and the kind, and, for the
+day's two numbers alone, the issues changed since the local midnight: every two minutes for each repository,
 by `gh` and in the background, while the page is open. Where that fails a mark
 on the island says so, and what the last reading gave stays. A list that cannot
 be read is marked under the scene, or on its island where the page has drawn it
