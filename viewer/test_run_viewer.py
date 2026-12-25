@@ -2054,6 +2054,18 @@ SIGN_DRIVER = r"""
   process.stdout.write(JSON.stringify(seen));
 })();
 """
+LEFT_DRIVER = r"""
+(async () => {
+  const seen = [], note = () => seen.push([place(), $("data").textContent, $("sources").kids.map(li => li.textContent)]); let fail = null;
+  $("list").scrollTop = 0; unfolded.add("sources");
+  fetch = path => path === "/api/graph" ? new Promise((_, no) => { fail = () => no(new Error("silent")); }) : Promise.resolve({ ok: true, json: async () => given });
+  await runs(); note(); const pause = () => new Promise(done => setImmediate(done));
+  turnTo("graph"); fail(); await pause(); note(); turnTo("log"); note();
+  // An answer that was on its way as the graph was left says nothing of it either.
+  turnTo("graph"); turnTo("log"); fail(); await pause(); note();
+  process.stdout.write(JSON.stringify(seen));
+})();
+"""
 STAND_DRIVER = r"""
 globalThis.Option = class extends Node { constructor(text) { super("option"); this.kids = [text]; } };
 $("kind").value = $("search").value = "";
@@ -2780,6 +2792,11 @@ class LayoutTests(ScriptCase):
         self.assertIn("⚠ Сервер страницы: не отвечает", [text for _, text in dead[3]])
         # One started before the page was changed names no source.
         self.assertTrue(old[0])
+
+    def test_a_graph_that_was_not_read_is_in_the_sign_only_while_it_is_shown(self):
+        shown = self.drive(LEFT_DRIVER, {"conducts": [], "nights": [], "sources": [self.SOURCES[0]]})
+        fresh = ["log", "данные свежие", ["✓ shop: список задач: читается при каждом ответе"]]
+        self.assertEqual([fresh, ["graph", "прочитано не всё: 1", ["⚠ Граф задач: не отвечает", *fresh[2]]], fresh, fresh], shown)
 
     def test_with_nothing_chosen_the_conductors_journal_stands_open(self):
         def night(repo, run, is_open, *groups, conducted=True):
