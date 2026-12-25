@@ -1,14 +1,18 @@
 """The skip on `payload-suites`' windows and macos legs: real merge commits, and the workflow as it is written."""
 
+import io
 import json
 import os
 import re
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
-from harness_sync.legs import REACH, changed_paths, reaches, should_test
+from harness_sync.__main__ import main
+from harness_sync.legs import REACH, changed_paths, proof_key, reaches, should_test
 
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
@@ -130,6 +134,86 @@ class PullRequestTests(unittest.TestCase):
         self.assertEqual(changed_paths(self.root), [])
         self.assertTrue(should_test("pull_request", self.root))
 
+    def test_one_changed_byte_of_what_a_leg_reads_runs_it_past_the_record(self) -> None:
+        proof, summary = self.root / "proof.json", self.root / "summary.md"
+        env = {"ImageOS": "win25", "ImageVersion": "1", "GITHUB_STEP_SUMMARY": str(summary)}
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(self.root)
+
+        def says(*args: str) -> str:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(0, main(list(args)))
+            return out.getvalue()
+
+        def decision() -> str:
+            key = says("leg-key", "macos-latest").strip().removeprefix("key=")
+            return says("legs", "--event", "push", "--key", key, "--proof", str(proof))
+
+        with mock.patch.dict(os.environ, env):
+            run = "https://github.com/o/r/actions/runs/7"
+            proof.write_text(json.dumps({"key": proof_key("macos-latest", self.root), "run": run}), encoding="utf-8")
+            self.assertEqual("test=false\n", decision())
+            self.assertIn(run, summary.read_text(encoding="utf-8"))
+            self.write("README.md", "docs\n")
+            self.commit("nothing a leg reads")
+            self.assertEqual("test=false\n", decision())
+            self.write("payload/.claude/hooks/guard.py", "bass\n")
+            self.commit("one byte")
+            self.assertEqual("test=true\n", decision())
+            with mock.patch.dict(os.environ, {"ImageVersion": ""}):
+                self.assertEqual("key=\n", says("leg-key", "macos-latest"))
+                self.assertEqual("test=true\n", decision())
+
+
+class TheProofStepsTests(unittest.TestCase):
+    """The workflow around the proof: who asks for one, who records one, and that no failure of either skips a leg."""
+
+    def setUp(self) -> None:
+        code = "\n".join(_code_lines(CI)).split("\n  payload-suites:\n", 1)[1].split("\n  payload-windows:", 1)[0]
+        self.steps = re.split(r"(?m)^      - ", code)[1:]
+
+    def named(self, name: str) -> tuple[int, str]:
+        found = [(n, step) for n, step in enumerate(self.steps) if step.startswith(f"name: {name}\n")]
+        self.assertEqual(1, len(found), name)
+        return found[0]
+
+    def test_the_proof_is_read_before_the_decision_and_never_by_a_pull_request(self) -> None:
+        (key_at, key), (look_at, look), (decide_at, decide) = map(self.named, (
+            "Hash what this leg reads", "Look for main's proof of this leg", "Decide whether this leg tests"))
+        self.assertLess(key_at, look_at)
+        self.assertLess(look_at, decide_at)
+        self.assertIn("if: matrix.os != 'ubuntu-latest' && github.event_name != 'pull_request'\n", key)
+        self.assertIn("if: steps.key.outputs.key != ''\n", look)
+        # A prefix would restore another key's record, which only an exact key may stand for.
+        self.assertNotIn("restore-keys", look)
+        self.assertIn('--key "$KEY"', decide)
+
+    def test_only_a_push_to_main_that_tested_records_and_as_the_last_step(self) -> None:
+        (record_at, record), (keep_at, keep) = map(self.named, ("Record that main passed this leg", "Keep the record"))
+        self.assertEqual([len(self.steps) - 2, len(self.steps) - 1], [record_at, keep_at])
+        condition = " ".join(record.split("if: >-\n", 1)[1].split("continue-on-error", 1)[0].split())
+        self.assertEqual("github.event_name == 'push' && github.ref == 'refs/heads/main' && "
+                         "steps.key.outputs.key != '' && steps.reach.outputs.test != 'false'", condition)
+        self.assertIn("if: steps.record.outcome == 'success'\n", keep)
+
+    def test_a_failed_proof_step_never_fails_the_leg(self) -> None:
+        for name in ("Hash what this leg reads", "Look for main's proof of this leg",
+                     "Record that main passed this leg", "Keep the record"):
+            with self.subTest(step=name):
+                self.assertIn("continue-on-error: true\n", self.named(name)[1])
+
+    def test_the_record_is_kept_and_looked_for_at_one_path_and_key(self) -> None:
+        # The cache's own version is a hash of the path as written, so another spelling restores nothing.
+        taken = [re.search(r"        with:\n((?:          .+\n?)+)", self.named(name)[1]).group(1).split()
+                 for name in ("Look for main's proof of this leg", "Keep the record")]
+        self.assertEqual(taken[0], taken[1])
+
+    def test_each_leg_hashes_its_own_name(self) -> None:
+        self.assertIn("LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, "
+                      "matrix.slices) || '' }}\n", self.named("Hash what this leg reads")[1])
+
 
 class WhatTheFilterLooksAtTests(unittest.TestCase):
     def test_every_entry_names_a_path_this_tree_has(self) -> None:
@@ -193,7 +277,7 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
         # step the pattern stops reading, or a new kind of step, fails here rather than passing unread.
         self.assertEqual(len(gated),
                          len(re.findall(r'-p "test_|Set-MpPreference|"TEMP=', "\n".join(_code_lines(CI)))))
-        self.assertEqual(len(conditions), len(gated) + 1, "only the decision itself is ungated")
+        self.assertEqual(len(conditions), len(gated) + 2, "only the decision itself and the key it takes are ungated")
 
     def test_every_leg_runs_the_suite_through_the_shard_runner(self) -> None:
         # The windows and macos legs once ran it serially, which made them the slowest job in the workflow.
@@ -217,7 +301,9 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
     def test_the_decision_runs_with_the_parent_it_reads(self) -> None:
         code = "\n".join(_code_lines(CI))
         self.assertIn("id: reach", code)
-        self.assertIn('python -m harness_sync legs --event "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"', code)
+        step = " ".join(code.split("id: reach", 1)[1].split("- name:", 1)[0].split())
+        self.assertIn('python -m harness_sync legs --event "$GITHUB_EVENT_NAME" --key "$KEY" --proof '
+                      '"$RUNNER_TEMP/harness-proof/proof.json" >> "$GITHUB_OUTPUT"', step)
         self.assertIn("fetch-depth: 2", code.split("  payload-suites:", 1)[1])
 
 

@@ -6,7 +6,8 @@ on:
   push:
     branches: [main]
   # `main-red-guard.yml`, dispatched on `main`, calls this file on a pull request's merge ref at merge time, so the
-  # guard runs `main`'s own copy. The event is then the caller's, so every leg tests and `main-red` is skipped.
+  # guard runs `main`'s own copy. The event is then the caller's, so every leg tests but one `main` has proved, and
+  # `main-red` is skipped.
   workflow_call:
     inputs:
       ref:
@@ -175,13 +176,36 @@ jobs:
         with:
           python-version: '3.12'
 
+      # A leg `main` has passed over the same files, runner image and Python is not run again by a push or the guard
+      # (docs/harness-boundaries.md, *A leg already proved*). A step of the three that fails only leaves the leg to
+      # test, so none fails the job. A pull request's run asks for no proof, and records none.
+      - name: Hash what this leg reads
+        id: key
+        if: matrix.os != 'ubuntu-latest' && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
+        run: python -m harness_sync leg-key "$LEG" >> "$GITHUB_OUTPUT"
+
+      - name: Look for main's proof of this leg
+        if: steps.key.outputs.key != ''
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/harness-proof
+          key: ${{ steps.key.outputs.key }}
+
       # `harness_sync/legs.py` owns the rule and what reaches these legs. They
       # still apply the payload on every run, so a pull request that reaches
       # nothing they test reports the required check with its test steps skipped.
       - name: Decide whether this leg tests
         id: reach
         if: matrix.os != 'ubuntu-latest'
-        run: python -m harness_sync legs --event "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
+        env:
+          KEY: ${{ steps.key.outputs.key }}
+        run: >-
+          python -m harness_sync legs --event "$GITHUB_EVENT_NAME" --key "$KEY"
+          --proof "$RUNNER_TEMP/harness-proof/proof.json" >> "$GITHUB_OUTPUT"
 
       # Defender's real-time scan reads every file the fixtures write, and the hosted runner is thrown away after the
       # job, so the scan guards nothing the job keeps. Before the payload is applied, so the rendered tree is not
@@ -287,6 +311,27 @@ jobs:
         if: matrix.os == 'windows-latest' && matrix.slice == 1 && steps.reach.outputs.test != 'false'
         working-directory: ${{ runner.temp }}/rendered
         run: python -m unittest discover -s .github/comment-gate -p "test_comment_gate.py" -v
+
+      # Last, so it is reached only with every step of the leg green, and only by a push to `main`, whose cache scope
+      # no pull request writes. A failure costs a later run its skip, never this one.
+      - name: Record that main passed this leg
+        id: record
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.key.outputs.key != '' && steps.reach.outputs.test != 'false'
+        continue-on-error: true
+        env:
+          KEY: ${{ steps.key.outputs.key }}
+        run: >-
+          python payload/.claude/scripts/harness-legs.py record "$KEY" "$RUNNER_TEMP/harness-proof/proof.json"
+
+      - name: Keep the record
+        if: steps.record.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/harness-proof
+          key: ${{ steps.key.outputs.key }}
 
   # The `main` ruleset requires `payload-suites (windows-latest)`, which no slice reports, so this job does: green only
   # when `payload-suites` passed. `needs` reads that matrix as one result, so a red Ubuntu or macOS leg turns this red
