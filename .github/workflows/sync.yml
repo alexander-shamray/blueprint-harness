@@ -173,33 +173,78 @@ jobs:
           python -E -s -m harness_sync open-pr --payload payload --harness . --target target \
             --commit "$commit" --repo "$TARGET" --run-url "$RUN_URL"
 
-      # The suites here read the copy as the target's config, and a change to the
-      # config in the target touches nothing here. Last, so the sync is already
-      # open; the difference is not printed, since this log is public. The copy
-      # leaves out `own_words`, whose digests a guessed word confirms. A private
-      # target's copy is the `config` of its entry in PRIVATE_TARGETS.
-      - name: Hold the harness's copy to the target's config
+      # The suites here read a private target's `config` in PRIVATE_TARGETS as its
+      # config, and a change to it in the target touches nothing here. No workflow
+      # may write that list, so a difference is red; the `copies` job refreshes a
+      # public target's. Last, so the sync is already open; the difference is not
+      # printed, since this log is public. The list may leave out `own_words`.
+      - name: Hold a private target's copy to its config
         if: steps.token.outputs.present == 'true'
         timeout-minutes: 1
         env:
-          TARGET: ${{ steps.target.outputs.repo }}
           LABEL: ${{ matrix.target.label }}
           INDEX: ${{ matrix.target.index }}
           PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
         run: |
           set -euo pipefail
           live=target/.harness/config.json
-          copy="targets/${TARGET##*/}.config.json"
-          if [ "$TARGET" = "$GITHUB_REPOSITORY" ] || [ ! -f "$live" ]; then exit 0; fi
+          if [ -z "$INDEX" ] || [ ! -f "$live" ]; then exit 0; fi
           want=$(jq -cS 'del(.own_words)' "$live" 2> /dev/null) || { echo "::error::$LABEL's .harness/config.json is not JSON"; exit 1; }
-          if [ -n "$INDEX" ]; then
-            have=$(jq -cS --argjson i "$INDEX" '.[$i].config | del(.own_words)' <<<"$PRIVATE_TARGETS" 2> /dev/null) || have=""
-            fix="PRIVATE_TARGETS holds another config for $LABEL than its .harness/config.json: the owner stores it again (README, The private targets)"
-          else
-            have=$(jq -cS . "$copy" 2> /dev/null) || have=""
-            fix="$copy is not $LABEL's .harness/config.json less own_words: copy it here so in a pull request"
+          have=$(jq -cS --argjson i "$INDEX" '.[$i].config | del(.own_words)' <<<"$PRIVATE_TARGETS" 2> /dev/null) || have=""
+          [ "$have" = "$want" ] || {
+            echo "::error::PRIVATE_TARGETS holds a stale config for $LABEL: write the hand-back script that changes the owner's list and stores it again (README, The private targets)"
+            exit 1
+          }
+
+  # One job for every public target, so two that changed at once share a pull
+  # request and no two legs race to open it. Beside `sync`, not after it: a
+  # stale copy costs no target its sync, nor a failed sync the copies.
+  copies:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The token `sync` opens pull requests here with, for the reason it does: one
+    # opened with GITHUB_TOKEN would not start the suites that judge the copies.
+    environment: harness-sync
+    # Queued, not cancelled, so a run is not cut between a push and its trailer.
+    concurrency:
+      group: harness-sync-copies
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        timeout-minutes: 2
+        with:
+          python-version: '3.12'
+
+      # It commits `targets/<name>.config.json` paths alone and merges nothing
+      # (README, The sync workflow). `-E -s`, not `-I`, as open-pr above.
+      - name: Refresh the public targets' copies
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ secrets.HARNESS_SYNC_TOKEN }}
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::HARNESS_SYNC_TOKEN is not set; the copies under targets/ are not compared"
+            exit 0
           fi
-          [ "$have" = "$want" ] || { echo "::error::$fix"; exit 1; }
+          python -E -s -m harness_sync private-mask
+          # As open-pr's step hands it to git, and masked by hand for the same reason.
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          python -E -s -m harness_sync refresh-copies --harness . --repo "$GITHUB_REPOSITORY" --run-url "$RUN_URL" |
+            tee -a "$GITHUB_STEP_SUMMARY"
 
   # Apart from sync-issue, whose group keeps one waiting job, so that a run read
   # as having nothing red cannot take a waiting one's place. At a job's limit
@@ -207,7 +252,7 @@ jobs:
   # `always()`, is false for a run cancelled whole. A cancelled job that ran no
   # steps is red unless its check run says a newer run superseded it (README).
   sync-red:
-    needs: [targets, sync]
+    needs: [targets, sync, copies]
     if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -263,8 +308,8 @@ jobs:
             echo "::notice::every cancelled job here ran no steps and was superseded by a newer run"
           fi
 
-  # A target that failed stays behind the payload, or its copy here stale, with
-  # nothing else saying so, and the title is not `main is red`'s, which stops
+  # A target that failed stays behind the payload, or its copy stale, with nothing
+  # else saying so, and the title is not `main is red`'s, which stops
   # every landing (README, The sync workflow). Only a sync-red that read red files: one that did not finish read
   # nothing, so an issue from it could be for a run with nothing red, and its own
   # failure is what makes that run red.
@@ -309,10 +354,16 @@ jobs:
               '' \
               'A target whose job failed may have no finished sync pull request for this' \
               'payload; a rerun of the failed jobs or the next scheduled run settles it' \
-              '(README.md, *The sync workflow*). One whose last step failed has its sync, and' \
-              'its copy under `targets/`, or in `PRIVATE_TARGETS`, is stale. This stops no' \
-              'landing. Close this issue' \
-              'once a `Sync` run is green.' \
+              '(README.md, *The sync workflow*).' \
+              '' \
+              'A private target whose last step failed has its sync, and its `config` in' \
+              '`PRIVATE_TARGETS` is stale: write the hand-back script that changes the list' \
+              'the owner keeps and stores the secret (README.md, *The private targets*), and' \
+              'name the target nowhere public. A red `copies` job says what keeps a copy' \
+              'under `targets/` stale; where it names a pull request, repair that one and' \
+              'land it.' \
+              '' \
+              'This stops no landing. Close this issue once a `Sync` run is green.' \
               '' \
               'Filed by the sync-issue job in sync.yml, not by hand or by a sweep.' |
               gh issue create --title "$title" --label bug --label code --label medium --body-file -
