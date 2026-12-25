@@ -3395,7 +3395,6 @@ def freeable(read, answered):
 # Where the viewer's server puts each, in a file named by what it answers: `Q<k>`, or `<repo>#<n>` for an issue that waits
 # with no question yet. docs/commands/conduct.md, *An answer from the run viewer*, says what it does and does not prove.
 INBOX = "inbox"
-QUESTION_ID = re.compile(r"Q[1-9][0-9]*", re.ASCII)
 CHOICES = 6
 TOLD = {"ru": "{what}: ответ со страницы запусков, а не из этого чата{until}: {text}",
         "en": "{what}: an answer given in the run viewer, not in this chat{until}: {text}"}
