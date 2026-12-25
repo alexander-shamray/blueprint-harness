@@ -70,8 +70,8 @@ with and why, each line with its owner.
 - `.github/workflows/ci.yml` — the `sync-tool` job; and `payload-suites`,
   which applies the payload to a worktree of the commit and runs the
   payload's suites there. Both are required on `main` (*Changes*). Every host
-  runs the whole `.claude/scripts` suite, Ubuntu and macOS in one leg each
-  and Windows across three `--slice` legs; the gates run on
+  runs the whole `.claude/scripts` suite, Ubuntu in one leg, macOS across two
+  `--slice` legs and Windows across five; the gates run on
   Linux, and Windows adds the comment gate's suite for its fixture. A pull
   request that reaches nothing the windows and macos legs test skips their
   test steps and still reports the check, and so does a push or a guard whose
@@ -139,6 +139,10 @@ with and why, each line with its owner.
 - `.github/workflows/action-pins.yml` — the weekly comparison of each action
   pin here and under `payload/` with its newest release, filing one issue for
   those behind (`docs/harness-local.md`, *Residuals*).
+- `.github/workflows/suite-seconds.yml` — the weekly look at how evenly the
+  suite's slices share it, filing one issue when the seconds they are cut by
+  need renewing or a system another slice (`docs/harness-boundaries.md`, *The
+  suite's shard runner*).
 - `.github/workflows/runner-watch.yml` — the hourly look for a private
   target's runner that takes no job (`tools/ci-runner/README.md`, *When it
   goes offline*).
@@ -174,6 +178,7 @@ its sessions run under the harness it develops.
   `.github/workflows/ci.yml`, `.github/workflows/codeql.yml`,
   `.github/workflows/main-red-rerun.yml`, `.github/workflows/rulesets.yml`,
   `.github/workflows/runner-watch.yml`, `.github/workflows/action-pins.yml`,
+  `.github/workflows/suite-seconds.yml`,
   `.github/workflows/sync.yml`, `.github/workflows/main-red-guard.yml` with
   `.github/main-red-guard/causes.json`, `setup/`, `tools/`, `rulesets/`,
   `targets.json`, `.github/duplication-gate/baseline.json`, `.gitattributes`
@@ -825,12 +830,14 @@ interactive shell survives it, and the clone is removed either way.
 
 The job's legs run that suite through
 `.claude/scripts/shard-harness-suite.py` instead, which a local run can too;
-its `--selective` runs only the classes the branch reaches. Ubuntu and macOS
-run it whole; Windows runs it as three legs, each `--slice <i>/3` of it, and
-the `payload-windows` job reports the required `payload-suites
-(windows-latest)` over them. Each leg uploads the times its run recorded as
-the `harness-timings-<os>` artefact, a Windows slice's suffixed
-`-slice-<i>-of-3`, which `harness_timings.py report` reads
+its `--selective` runs only the classes the branch reaches. Ubuntu runs it
+whole; macOS runs it as two legs, each `--slice <i>/2` of it, and Windows as
+five, and the `payload-macos` and `payload-windows` jobs report the required
+`payload-suites (macos-latest)` and `payload-suites (windows-latest)` over
+them. Each leg uploads the times its run recorded as the
+`harness-timings-<os>` artefact, a slice's suffixed `-slice-<i>-of-<n>`, which
+`harness_timings.py report` reads and `py -3.12 -m harness_sync suite-seconds
+--write` renews `suite-seconds.json`, the seconds the slices are cut by, from
 (`docs/harness-boundaries.md`, *The suite's shard runner*).
 
 The Ubuntu leg runs the viewer suite in that tree too, as the line under
@@ -1088,8 +1095,9 @@ goes with the next sync.
 `main` takes changes only through pull requests: deletion, force pushes and
 direct pushes are refused, and nobody bypasses it. Eight checks must pass:
 `sync-tool` and `payload-suites` on its three hosts (`ubuntu-latest`,
-`windows-latest`, `macos-latest`) from `ci.yml`, the Windows one reported
-over its slices by `payload-windows`, and `commit-gate`,
+`windows-latest`, `macos-latest`) from `ci.yml`, the Windows and macOS ones
+reported over their slices by `payload-windows` and `payload-macos`, and
+`commit-gate`,
 `closure-gate` and `harness-drift` from the workflows the root renders, and
 `rulesets` from `rulesets.yml`.
 
