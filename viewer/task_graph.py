@@ -915,6 +915,7 @@ def build(repos, today, questions=None):
                       "read": repo.survey.get("read"), "new": sum(node["new"] for node in own),
                       "counts": Counter(node["state"] for node in tasks), "syncs": len(own) - len(tasks),
                       "summary": summary(repo.name, tasks, repo.work, repo.tasks is not None), "told": _told(repo),
+                      "labelled": {f"{repo.name}#{number}": graded(labels) for number, labels in repo.labels.items()},
                       "red": reds(repo, tasks), "today": repo.today, "syncing": repo.work.syncing, "bumps": repo.bumps,
                       "unread": repo.unread})
     return {"repos": shown, "nodes": nodes, "yours": waiting}
