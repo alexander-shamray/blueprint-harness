@@ -92,7 +92,7 @@ with and why, each line with its owner.
   (`docs/harness/working-rules.md`, *CI*; its cases are in
   `harness_sync/tests/test_main_red_retry.py`). Each filer, the sync and
   ruleset ones below too, takes for the one already open only an issue the
-  owner or the workflow token opened, as every reader does. Each filing, and
+  owner or the workflow token opened, as `main-red-open.sh` does. Each filing, and
   not a comment on one already open, is then a comment on the open
   *Red main tracker*, labelled `tracking`, which the payload's recorder
   `payload/.github/main-red/record.sh` files when none is open (both
