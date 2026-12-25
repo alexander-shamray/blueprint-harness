@@ -71,7 +71,7 @@ with and why, each line with its owner.
   which applies the payload to a worktree of the commit and runs the
   payload's suites there. Both are required on `main` (*Changes*). Every host
   runs the whole `.claude/scripts` suite, Ubuntu in one leg, macOS across two
-  `--slice` legs and Windows across five; the gates run on
+  `--slice` legs and Windows across six; the gates run on
   Linux, and Windows adds the comment gate's suite for its fixture. A pull
   request that reaches nothing the windows and macos legs test skips their
   test steps and still reports the check, and so does a push or a guard whose
@@ -832,7 +832,7 @@ The job's legs run that suite through
 `.claude/scripts/shard-harness-suite.py` instead, which a local run can too;
 its `--selective` runs only the classes the branch reaches. Ubuntu runs it
 whole; macOS runs it as two legs, each `--slice <i>/2` of it, and Windows as
-five, and the `payload-macos` and `payload-windows` jobs report the required
+six, and the `payload-macos` and `payload-windows` jobs report the required
 `payload-suites (macos-latest)` and `payload-suites (windows-latest)` over
 them. Each leg uploads the times its run recorded as the
 `harness-timings-<os>` artefact, a slice's suffixed `-slice-<i>-of-<n>`, which
