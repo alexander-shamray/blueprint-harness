@@ -17,10 +17,12 @@ from pathlib import Path
 
 import conduct_board
 import conduct_watch
+import gh_limit
 from conduct_board import (CONDITIONS, ISSUE, add_question, additions, due_again, free_change, green_since, hang_lines,
-                           held_here, later, listed_at, load, moment, new_step, night_run, night_text, open_night,
-                           opened, owe, place_new, plan, reached, read_repo, rebalance, red_due, red_unsettled,
-                           repository, run_dir, save, scope, stamp, stands, stopped, survey, unsettled, waking)
+                           held_here, later, limit_due, listed_at, load, moment, new_step, night_run, night_text,
+                           open_night, opened, owe, place_new, plan, reached, read_repo, rebalance, red_due,
+                           red_unsettled, repository, run_dir, save, scope, stamp, stands, stopped, survey, unsettled,
+                           waking)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _hold_of, _remove_temp, executor_temp,
@@ -41,6 +43,8 @@ MISSES = 12
 PROBE = 30
 # How long the listener waits once it sees a change, so that issues filed together are one wake.
 SETTLE = 120
+# The conditions GitHub alone can tell.
+FROM_GITHUB = ("pr-merged", "sync-pr-open", "issue-closed", "checks-green")
 SLEEP = time.sleep
 SPAWN = subprocess.Popen
 # A process group and a console of its own, so the child goes on when its waiter or the session ends.
@@ -243,11 +247,12 @@ def _wait(directory, step):
         outcome, seen = None, {}
         if stopped(directory):
             outcome = "the run is stopped"
-        else:
+        elif cond["type"] not in FROM_GITHUB or not gh_limit.held():
             try:
                 outcome, misses = condition(repo, cond), 0
             except Refusal as error:
-                misses += 1
+                # A read GitHub's hourly limit refused is made again once it has reset, however long that takes.
+                misses += not gh_limit.met()
                 outcome = f"could not be read: {one_line(error, 200)}" if misses >= MISSES else None
             # A sync opened after a night launched is a change that night may not have seen, though it was open
             # before anyone waited for it (_brought). A date that does not read leaves the wait judged as before.
@@ -261,7 +266,7 @@ def _wait(directory, step):
             return
         # What tells a condition that came from one that had held all along.
         _note(directory, sid, unmet=stamp())
-        SLEEP(POLL)
+        SLEEP(POLL * gh_limit.pace())
 
 
 # The sync workflow
@@ -436,9 +441,10 @@ def _glance(directory):
 
 
 def _pause(directory):
-    """Wait `POLL` seconds, looking each `GLANCE` of them, and return what ends the listener meanwhile, or None. A look
-    that fails is made again a glance later; the pass after the wait is what counts a failure."""
-    for at in range(POLL // GLANCE):
+    """Wait `POLL` seconds, twice that once most of GitHub's limit is used, looking each `GLANCE` of them, and return
+    what ends the listener meanwhile, or None. A look that fails is made again a glance later; the pass after the wait
+    is what counts a failure."""
+    for at in range(POLL // GLANCE * gh_limit.pace()):
         with contextlib.suppress(Refusal, OSError):
             # The pass has just looked at all but what stands and what is still red.
             woke = red_due(directory) or (_glance(directory) if at else None) or stands(directory)
@@ -476,9 +482,15 @@ def listen(directory):
         # First, so a session that was down finds what was filed meanwhile, and nothing kept is lost with it.
         if waking(directory):
             return "news"
+        # What is left of a limit nearly spent is a merge's, so this pass reads this machine alone.
+        limited = gh_limit.held()
+        woke = limit_due(directory) or (None if limited or not load(directory, "state.json").get("limit_held") else
+                                        "start: GitHub's hourly limit holds nothing back any more")
+        if woke:
+            return woke
         failed, startable, freed = None, [], None
         try:
-            stale = _stale(directory)
+            stale = [] if limited else _stale(directory)
             if stale:
                 SLEEP(SETTLE)
                 survey(directory, stale, told=False)
@@ -487,14 +499,15 @@ def listen(directory):
         # A sync dispatched wakes the session at once, to plan the targets' waits for it; a night that could start
         # meanwhile is the next `wake`'s, which the session runs then.
         try:
-            dispatched = sync_due(directory)
+            dispatched = None if limited else sync_due(directory)
         except (Refusal, OSError) as error:
             failed, dispatched = error, None
         if dispatched:
             return dispatched
         # After the survey, which is what finds an issue filed beside a night; the night then has its row to end on.
         try:
-            place_new(directory)
+            if not limited:
+                place_new(directory)
         except (Refusal, OSError) as error:
             failed = error
         # Apart from GitHub's read, since it reads only this machine: an executor a night freed is seen here, and
@@ -505,7 +518,8 @@ def listen(directory):
             freed = None if startable else free_change(directory)
         except (Refusal, OSError) as error:
             failed = error
-        misses = misses + 1 if failed else 0
+        # A limit met in this pass is no failed read: the next one says so and waits.
+        misses = misses + 1 if failed and not gh_limit.met() else 0
         # Before the limit, so a night that can start is never dropped with the pass that ends the listener.
         if startable:
             return f"start: {', '.join(startable)}"

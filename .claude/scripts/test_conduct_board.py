@@ -124,7 +124,8 @@ class Workspace(unittest.TestCase):
                       mock.patch.object(cb, "issue_body", self.issue_body),
                       mock.patch.object(cb, "_alerts", lambda repo, action: self.alerts(repo, action)),
                       mock.patch.object(cb, "PROJECTS", self.parent / "projects"),
-                      mock.patch.dict(os.environ, {"CLAUDE_PID": "10", "CLAUDE_CODE_SESSION_ID": "session-1"})):
+                      mock.patch.dict(os.environ, {"CLAUDE_PID": "10", "CLAUDE_CODE_SESSION_ID": "session-1",
+                                                   "GH_LIMIT_DIR": str(self.parent / "gh-limit")})):
             patch.start()
             self.addCleanup(patch.stop)
 

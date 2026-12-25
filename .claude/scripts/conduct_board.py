@@ -29,6 +29,7 @@ import conduct_watch
 import deps_run
 import dispatch_board
 import dispatch_run
+import gh_limit
 import heavy_work
 import issue_decisions
 import issue_filing
@@ -97,6 +98,8 @@ DAY_HOURS, DAY_EVERY, DAY_GAP = 24, 10, 25
 IDLE_KINDS = ("path", "wake", "unboarded", "empty", "unused",
               "stopped", "overload", "starting", "owner", "nothing", "ending", "ceiling", "share", "raise", "overlaps",
               "spent", "unplanned", "asked", "economy", "after", "held")
+# The same while GitHub's hourly limit is nearly spent. No kind of the page's, which shows its words as they are.
+LIMITED = "limit"
 # For how many minutes, in most of the readings since the last move, the machine must have room before the run takes a
 # further executor, by its mode, and be overloaded before it gives one up.
 CLIMB, FALL = {"speed": 5, "economy": 10}, 4
@@ -597,7 +600,7 @@ def _standing(directory, steps, entries, questions):
     idle = shared(directory) - sum(night.live for night in held)
     if over:
         found["load"] = None, STOOD, over
-    elif idle > 0 and takers(directory, steps, entries, candidates(directory, steps, entries, questions)):
+    elif idle > 0 and not gh_limit.held() and takers(directory, steps, entries, candidates(directory, steps, entries, questions)):
         found["idle"] = None, STOOD, idle_line(directory, steps, entries, questions)
     for night in (night for night in held if night.path):
         repo = scope(directory).get(night.repo) or repository(night.repo)
@@ -2838,7 +2841,7 @@ def rebalance(directory):
     with state_lock(directory):
         if stopped(directory):
             return []
-        over = keep_reading(directory, read)
+        over = keep_reading(directory, read) or gh_limit.held()
         steps, questions, entries = plan(directory), load(directory, "questions.json"), load(directory, "children.json")
         lines = tell_mode(directory, steps, entries) + end_empty(directory, steps, entries)
         # Before `settle_asks`, whose ended steps are the next `wake`'s to write.
@@ -3005,8 +3008,8 @@ def free_change(directory):
     found with some free, counts aside, else None. A night that frees an executor wakes nobody, so a free reason that
     changes is the listener's to report: one the session could act on otherwise waited until the owner asked."""
     with state_lock(directory):
-        # An overload passes by itself, and `rebalance` names the nights that can start once it has.
-        if stopped(directory) or overload(load(directory, "state.json").get("machine")):
+        # An overload and GitHub's limit pass by themselves, and `rebalance` names the nights that can start once it has.
+        if stopped(directory) or overload(load(directory, "state.json").get("machine")) or gh_limit.held():
             return None
         steps, questions, entries = plan(directory), load(directory, "questions.json"), load(directory, "children.json")
         held = holding(directory, steps, entries)
@@ -3066,6 +3069,8 @@ def _free_reasons(directory, steps, entries, questions, held, ready, starts, ove
     over = overload(load(directory, "state.json").get("machine"))
     if over:
         return [_why("overload", over)]
+    if limited := gh_limit.held():
+        return [_why(LIMITED, limited)]
     starting = [step["id"] for step in candidates(directory, steps, entries, questions)]
     if starting:
         return [_why("starting", f"{', '.join(starting)} may start at the next wake", names=starting)]
@@ -3134,8 +3139,8 @@ def count_idle(directory, steps, entries):
     state, held = load(directory, "state.json"), holding(directory, steps, entries)
     save(directory, "seats.json", seats(directory, held))
     idle, usable, *_ = idle_counts(directory, held)
-    # An overloaded machine has no room for them, whatever is ready.
-    usable = 0 if overload(state.get("machine")) else usable
+    # An overloaded machine has no room for them, whatever is ready, and none starts on a spent limit of GitHub's.
+    usable = 0 if overload(state.get("machine")) or gh_limit.held() else usable
     most = max(idle_seats(directory, steps, entries, load(directory, "questions.json")), key=lambda each: each["seats"],
                default=None)
     keep_day(directory, shared(directory), sum(night.live for night in held), most and most["why"][0]["kind"])
@@ -3197,21 +3202,51 @@ def skip_idle(directory, steps, entries, questions):
                 spent_line(spent[step["repo"]]) if barred(step, spent, entries, questions) else "nothing its trigger names changed"))
 
 
+def limit_untold():
+    """`limit: …`, what the owner is told of GitHub's hourly limit while it is spent: why, until when, and that nothing
+    is asked of them; else None."""
+    reset = gh_limit.met()
+    if reset is None:
+        return None
+    most = ", ".join(f"{who} {count}" for who, count in gh_limit.askers()[:3])
+    return (f"limit: tell the owner, once: GitHub's hourly API limit is spent until {gh_limit.clock(reset)}"
+            + (f", asked most by {most}" if most else "") + "; the run goes on by itself then, and no new sign-in is needed")
+
+
+def limit_due(directory):
+    """`limit_untold`'s line where no wake has said it yet in the window that is spent."""
+    return None if load(directory, "state.json").get("limit_told", 0) > time.time() else limit_untold()
+
+
+def note_limit(directory, held):
+    """`limit_due`'s line, told from now on, and whether the limit `held` this pass back, for the listener to wake the
+    session once it holds no more."""
+    with state_lock(directory):
+        line, state = limit_due(directory), load(directory, "state.json")
+        kept = {**state, "limit_held": bool(held), **({"limit_told": gh_limit.met()} if line else {})}
+        if line or kept["limit_held"] != state.get("limit_held", False):
+            save(directory, "state.json", kept)
+    return [line] if line else []
+
+
 def wake(directory):
     """What to start now, each marked as started. With nothing to start, why, or `end`."""
-    # First, so a merge answered now is not asked, and its night is among those that start.
-    merges = automerge_again(directory)
+    limited = None if stopped(directory) else gh_limit.held()
+    told = [] if stopped(directory) else note_limit(directory, limited)
+    # First, so a merge answered now is not asked, and its night is among those that start. A merge's reads are the only
+    # ones made on what is left of GitHub's limit.
+    merges = [] if gh_limit.met() else automerge_again(directory)
     if not stopped(directory):
         ask_stood(directory)
     read, held_up = None if stopped(directory) else reading(directory), None
-    spent = None if stopped(directory) else minutes(directory)
+    spent = None if stopped(directory) or limited else minutes(directory)
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         entries, waiting = load(directory, "children.json"), set(_open(questions))
         settle_asks(steps, entries, waiting)
         lines, idle = [], []
         if read and not stopped(directory):
-            over = keep_reading(directory, read)
+            over = keep_reading(directory, read) or limited
             lines = tell_mode(directory, steps, entries) + end_empty(directory, steps, entries)
             idle = skip_idle(directory, steps, entries, questions)
             due = _due(steps)
@@ -3248,7 +3283,9 @@ def wake(directory):
                 save(directory, name, value)
     # A ceiling moved or a night ended is no start: what runs is said beside it.
     started = [line for line in lines if not line.startswith(("pool ", "stop ", "mode ", "pairs "))]
-    tail = [] if started else [held_up] if held_up else _idle(directory, steps, questions)
+    # `_idle` reads GitHub where nothing runs, and what it would find to end or to plan can wait for the limit.
+    waits = held_up or (limited and not _ids(steps, "running") and f"none: {limited}")
+    tail = [] if started else [waits] if waits else _idle(directory, steps, questions)
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
     yours = None if stopped(directory) else viewed(directory)[1]
     ask = [] if stopped(directory) else owner_lines(directory, steps, entries, yours["conductor"] if yours else ())
@@ -3260,7 +3297,7 @@ def wake(directory):
             # What it says here of a row is no news to the session again.
             owed, said = _owed(directory), {line.split(" ")[1].rstrip(":") for line in ask}
             _keep_owed(directory, {**owed, "rows": owed["rows"] | said})
-    lines = [*merges, *sent_lines(directory), *red, *idle, *lines, *loops, *ask, *ready, *tail]
+    lines = [*told, *merges, *sent_lines(directory), *red, *idle, *lines, *loops, *ask, *ready, *tail]
     _journal(directory, lines)
     return [advice_line(spent), *lines] if spent else lines
 
@@ -3712,7 +3749,7 @@ def status_lines(directory):
              + f", {prompts_line(directory)}, {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine")),
              tasks_line(found, uncounted), *(yours_lines(yours) if yours else []), *heavy_work.lines(),
-             weekly_limit.line(ROOT), *minutes_line(directory)]
+             weekly_limit.line(ROOT), gh_limit.line(), *minutes_line(directory)]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     # The report lists every move: a run makes many, and each wake reads this.

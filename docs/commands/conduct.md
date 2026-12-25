@@ -547,6 +547,18 @@ where a read fails, `status` says `machine: no reading, so no limit holds a
 start: <why>`, and the pool goes on by the run's number alone, which in a range
 is its lower end.
 
+**GitHub's hourly limit holds the nights back as an overload does** (#1503).
+From 95 % of it (`payload/docs/harness-boundaries.md`, *GitHub's hourly limit*)
+`wake` starts no night until the reset, prints `none: <steps> could start, but
+<why>`, never `end`, and surveys nothing, and running nights replace nothing
+that ends, for what is left is a merge's. The listener then reads this machine
+alone and wakes the session once the limit holds nothing back; from 80 % it
+pauses twice as long. A refused read is no miss of its own or of a wait's. Where
+the limit is spent, the next `wake` prints one `limit: …` line for the owner: who
+asked most, until when, and that no new sign-in is needed, which on 2026-12-25
+nobody said, and the owner signed in anew. `state.json`'s `limit_told` keeps it to once
+a window. `status` always has the reading and the first three that asked.
+
 **Heavy work is seats too.** An executor's whole Compose stack or load run
 takes one lock for the machine (`payload/docs/commands/ship.md`, *Step 2: a
 whole stack*), which counts as two seats beside the executor's own while it is
