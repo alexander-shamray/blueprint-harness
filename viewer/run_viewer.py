@@ -604,7 +604,8 @@ class Runs:
                     today |= keys if ended_today(read_json(directory / f"{gid}.session.json").get("ended")) else set()
                 else:
                     left |= keys
-                if self._ended(entry) == "merged-claimed":
+                # Its issue closes with the merge, before the dispatcher has read how the session ended.
+                if self._ended(entry) in (*ACTIVE, "merged-claimed"):
                     claimed |= keys
                 if self._working(directory, gid, entry):
                     running |= keys
@@ -620,7 +621,7 @@ class Runs:
                 still = {f"#{i['issue']}" for held in named for i in held if isinstance(i, dict) and type(i.get("issue")) is int}
                 done, claimed, left = done - still, claimed - still, left | still
         return task_graph.Work(*map(frozenset, (done, done & today, running, closing)), syncing, told,
-                               frozenset(done | claimed | running), crews), left - done
+                               frozenset(done | claimed), crews), left - done
 
     def _began(self, run, until, name, path, state, children):
         """The nights of a repository that a conductor run counts, the oldest first: every one begun from its start to
