@@ -1120,8 +1120,9 @@ one `question add --prompt` gave in the run's language, else the English one.
 
 A row marked `OWNER` that says nothing of what is to be decided is not in it,
 and `status` names it, `unsaid <repo>#<n>`: a session that marks a row owes the
-owner the words, so the conductor writes them after a `;` in its *Depends on*,
-by `tasks place`, or asks the question, or takes the mark off. A row marked with
+owner the words, so the conductor gives them by `question add`, or, where there
+is nothing to decide, answers that question itself, which takes the mark off at
+the next night. It writes no task list for it (*Shape*). A row marked with
 a day to come, `OWNER, 2026-12-26; <what>`, is one the owner has agreed a day
 for, so it is not `unasked` until that day. No night starts it before that day
 or after.
