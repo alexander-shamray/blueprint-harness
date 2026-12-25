@@ -389,10 +389,11 @@ case "$mode" in
 
     # Every `rebase.*` key that changes the replay is spelled over, three of
     # them defensively (docs/harness-boundaries.md, *Grant inventory and push
-    # helpers*); `--merge` keeps the apply backend out.
+    # helpers*); `--merge` keeps the apply backend out. `--reapply-cherry-picks`
+    # keeps a commit whose twin `main` has reverted; one it holds still empties.
     before=$(git rev-parse HEAD)
     git rebase --merge --no-rebase-merges --no-update-refs --no-autosquash \
-      --no-fork-point --no-autostash "refs/remotes/origin/main" || stopped
+      --no-fork-point --no-autostash --reapply-cherry-picks "refs/remotes/origin/main" || stopped
     remember_replay "$(git rev-parse HEAD)" "$before"
     publish
     ;;

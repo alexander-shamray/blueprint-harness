@@ -2149,7 +2149,11 @@ directory for the run, as in `git-trailer-pr.sh`), spells over every
 `rebase.autoSquash` to interactive mode, takes no fork point when an upstream
 is named and the start refuses a dirty tree; `--merge` keeps the apply backend
 out, which leaves a commit it never applied looking like one a resolution
-emptied), takes one branch name that has to equal the one checked out, refuses
+emptied), replays with `--reapply-cherry-picks` a commit whose patch `main`
+has already taken, since git otherwise skips it even where `main` has reverted
+it since (one `main` still holds is emptied and dropped, and one whose lines
+`main` has changed since may stop on a conflict), takes one branch name that
+has to equal the one checked out, refuses
 `main` by name before it reads the checkout at all, refuses a remote holding
 commits this checkout lacks, leases the push against the commit the same run
 read, and refuses (exit 7) an `origin` with more than one push URL or more
