@@ -1851,13 +1851,15 @@ async function graph() {
     await panelled;
     if (text !== graphed) { graphed = text; take(all); }
     breaks(GRAPH);
-  } catch (e) { breaks(GRAPH, e.told ? e.message : "не отвечает"); }
+  } catch (e) { if (showing()) breaks(GRAPH, e.told ? e.message : "не отвечает"); }
   clearTimeout(asking); asking = setTimeout(graph, 5000);
 }
 
 function turnTo(to) {
   if (to !== "log" && place() === "log") { listAt ??= $("list").scrollTop; readAt ??= spot(); }
   $("graph").hidden = to !== "graph"; $("lookup").hidden = to !== "search";
+  // Nothing reads the graph while it is not shown, so nothing would take back that it was not read.
+  if (to !== "graph") breaks(GRAPH);
   for (const part of [$("list"), split, document.querySelector("main")]) part.hidden = to !== "log";
   $("view").textContent = to === "graph" ? "Журналы запусков" : "Граф задач"; $("seeker").textContent = to === "search" ? "Журналы запусков" : "Поиск";
   go("pushState");
