@@ -123,6 +123,23 @@ def command(script, digest):
     return f"! {runner} {shlex.quote(script.as_posix())}" if same else ""
 
 
+# After how many seconds a reading is called old: by the page for a resource, GitHub's here, and the conductor's survey, which
+# it makes as its nights go on and not by the clock.
+OLD, SURVEY_OLD = 15 * 60, 60 * 60
+
+
+def source(name, at=None, wrong="", old=None, note=""):
+    """One of what the page is read from, as its sign lists them: `at`, when it was read, None for what is read anew for each
+    answer; `wrong`, why it is not read or that it is `old` seconds old, "" where all is well; and a `note` that is no fault."""
+    try:
+        age = time.time() - datetime.fromisoformat(at).timestamp()
+    except (TypeError, ValueError):
+        at, age = None, None
+    if old and not wrong:
+        wrong = "ещё не прочитано" if age is None else "давно не читалось" if age > old else ""
+    return {"name": name, "at": at, "wrong": wrong, "note": note}
+
+
 # How a night's record says that a group gave its seat up over a claim: the rendered dispatch_run.py this file imports
 # is a sync behind the payload's, so its `YIELDED` cannot be.
 YIELDED = "yielded"
@@ -223,7 +240,7 @@ class Pulls:
         self.read, self.kept, self.lock, self.slots = read, {}, threading.Lock(), threading.Semaphore(PULLS_AT_ONCE)
 
     def of(self, root, path, slug):
-        """(what the last reading that worked gave, {} before the first; why the last one did not work, or "")."""
+        """(what the last reading that worked gave and when, `at`, {} before the first; why the last one did not work, or "")."""
         with self.lock:
             entry = self.kept.setdefault(slug, {"due": 0, "found": {}, "why": ""})
             if time.monotonic() >= entry["due"]:
@@ -236,7 +253,7 @@ class Pulls:
         found, why = None, "чтение прервалось"
         try:
             with self.slots:
-                found, why = self.read(root, path, slug), ""
+                found, why = {**self.read(root, path, slug), "at": datetime.now(timezone.utc).isoformat()}, ""
         except sync_pr.Refusal as error:
             why = str(error)
         finally:
@@ -371,13 +388,17 @@ class Progress:
             entry["pr"] = record.get("prNumber")
         message = record.get("message") if isinstance(record, dict) else None
         content = message.get("content") if isinstance(message, dict) else None
+        does = {}
         for block in content if isinstance(content, list) else []:
             if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("input"), dict):
-                entry["rounds"] += block["input"].get("subagent_type") == "branch-reviewer"
+                given = block["input"]
+                entry["rounds"] += given.get("subagent_type") == "branch-reviewer"
+                if "command" in given and isinstance(given.get("description"), str):
+                    does[block.get("id")] = given["description"].strip()
         for shown in entries(record):
             if shown["kind"] in ("say", "tool"):
-                entry["last"] = (shown["title"] or shown["text"]).splitlines()[0][:200] if (
-                    shown["title"] or shown["text"]) else shown.get("tool", "")
+                said = shown["kind"] == "tool" and does.get(shown["id"]) or shown["title"] or shown["text"]
+                entry["last"] = said.splitlines()[0][:200] if said else shown.get("tool", "")
 
 
 # Runs
@@ -733,14 +754,21 @@ class Runs:
         if ended:
             until = min(until, datetime.fromtimestamp(ended).strftime("%Y%m%d-%H%M%S"))
         log = self._conductor(run)
-        superseded = superseded_steps(steps, read_json(directory / "children.json"))
+        children = read_json(directory / "children.json")
+        superseded = superseded_steps(steps, children)
+
+        def step(s):
+            child = children.get(str(s.get("id")))
+            child = child if isinstance(child, dict) else {}
+            return {**{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond", "after", "blocked_by")},
+                    "night": child.get("run"), "launched": child.get("launched"),
+                    "superseded": str(s.get("id")) in superseded}
         return {"run": run, "started": state.get("started"), "open": is_open,
                 "activity": last_write(log) if is_open and log else None,
                 "counts": self.totals(run, lists) if is_open else self._closed(run, until) if scoped(state) else None,
                 "minutes": self._minutes(directory) if is_open else None,
                 "pool": self._pool(directory) if is_open else None,
-                "steps": [{**{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond")},
-                           "superseded": str(s.get("id")) in superseded} for s in steps],
+                "steps": [step(s) for s in steps],
                 "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
                               for q, v in questions.items() if isinstance(v, dict)],
                 "log": log is not None}
@@ -778,8 +806,47 @@ class Runs:
         red = [each for repo in lists()[0].values() for each in repo["red"]] if any(
             run["open"] for run in (*conducts, *nights)) else []
         weekly_limit.record(self.root)
+        limits = weekly_limit.limits(self.root)
         return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True), "tasks": tasks,
-                "yours": lists()[2], "red": red, "limits": weekly_limit.limits(self.root)}
+                "yours": lists()[2], "red": red, "limits": limits,
+                "sources": self._sources(lists()[0].values(), next((run for run in conducts if run["open"]), None), limits)}
+
+    def _scope(self):
+        """The repositories the open conductor run holds, None with no open run."""
+        base = self.root / "artifacts" / "conduct"
+        run = read_text(base / "open").strip()
+        return scoped(read_json(base / run / "state.json")) if RUN_NAME.fullmatch(run) else None
+
+    def _sources(self, repos, run, limits):
+        """Every `source` of the page: each repository's list, pull requests and place in the conductor's survey, then the
+        resources."""
+        found, scope = [], self._scope()
+        for repo in repos:
+            name = repo["name"]
+            found += [source(f"{name}: список задач", wrong="не читается" if repo["error"] else ""),
+                      source(f"{name}: GitHub", repo["asked"], repo["unread"], OLD)]
+            if scope is not None and name in scope:
+                found.append(source(f"{name}: обзор оркестратора", repo["read"], old=SURVEY_OLD))
+            else:
+                found.append(source(f"{name}: обзор оркестратора", repo["read"], note="" if repo["read"] else
+                                    "вне открытого запуска: задачи, которых нет в списке, не показаны"))
+        found += [source(name, wrong="репозитория нет в списке") for name in sorted((scope or set()) - self.repos().keys())]
+        try:
+            read = {weekly_limit.WINDOWS[key][0]: datetime.fromtimestamp(each["at"], timezone.utc).isoformat()
+                    for key, each in weekly_limit._newest(self.root, time.time())[0].items()}
+        except weekly_limit.NoReading:
+            read = {}
+        found += [source(f"Claude: {each['name']}", read.get(each["name"]), each["detail"] if each["left"] is None else "",
+                         weekly_limit.STALE) for each in limits]
+        minutes, pool = (run or {}).get("minutes"), (run or {}).get("pool")
+        if minutes:
+            found.append(source("Минуты GitHub", minutes["at"], "" if minutes["left"] is not None else
+                                str(minutes["why"] or "остаток неизвестен"), OLD))
+            found += [source(f"Раннер {each['name']}", minutes["at"], str(each.get("why") or ""), OLD) for each in minutes["runners"]]
+        if pool:
+            found += [source("Агенты", wrong=str(pool.get("why") or "")),
+                      source("Ноутбук", (pool.get("machine") or {}).get("at"), str((pool.get("machine") or {}).get("why") or ""), OLD)]
+        return found
 
     def _held(self, path):
         """({issue key: (night's directory, group, record)} of the newest night that held each issue in a group, a sync
@@ -1010,13 +1077,14 @@ class Runs:
             return self._graph()
 
     def _graph(self):
-        survey, questions, turned, repos = self._survey(), self._asked(), self._turned(), []
+        survey, questions, turned, repos, read_at = self._survey(), self._asked(), self._turned(), [], {}
         for name, path in self.repos().items():
             config, read = read_json(path / ".harness" / "config.json"), survey.get(name, {})
             held, repairs = self._held(path)
             slug, file = config.get("repo"), path.parent / str(config.get("task_list"))
             slug = slug if isinstance(slug, str) and SLUG.fullmatch(slug) else None
             pulls, unread = self.pulls.of(self.root, path, slug) if slug else ({}, "")
+            read_at[name] = pulls.get("at")
             today = pulls.get("today")
             sync = self._sync(path, self._left_sync(path, held) if self.pulls is Unasked else pulls.get("sync"), held)
             tasks, said = self._tasks(path), {f"#{issue['number']}": issue["number"] for issue in read.get("issues", ())}
@@ -1045,7 +1113,10 @@ class Runs:
                                          # The last reading may be of the day before.
                                          today if today and today["day"] == date.today().isoformat() else None,
                                          self._now(name, path), turned.get(name, {})))
-        return task_graph.build(repos, date.today(), self._questions())
+        graph, scope = task_graph.build(repos, date.today(), self._questions()), self._scope() or ()
+        for repo in graph["repos"]:
+            repo.update(asked=read_at[repo["name"]], outside=repo["name"] not in scope)
+        return graph
 
     def _conductor(self, run):
         sessions = read_json(self.root / "artifacts" / "conduct" / run / "state.json").get("sessions")

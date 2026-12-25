@@ -107,6 +107,16 @@ class OverviewTests(Case):
             handle.write(json.dumps(called("Agent", subagent_type="branch-reviewer")) + "\n" + json.dumps(said("Now")))
         self.assertEqual(2, self.group()["rounds"])
 
+    def test_a_command_is_told_by_what_it_does_and_only_then_by_its_text(self):
+        self.put(self.night / "A1.pid", f"{os.getpid()}\n")
+        self.state(status="running", session_id=None)
+        path, _ = self.working()
+        for given, last in (({"command": "py -3.12 x.py", "description": "Run the suite"}, "Run the suite"), ({"command": "ls -la"}, "ls -la"),
+                            ({"command": "ls", "description": " "}, "ls"), ({"file_path": "a.py", "description": "not a command"}, "a.py")):
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(called("Bash", **given)) + "\n")
+            self.assertEqual(last, self.group()["last"])
+
     def test_a_relaunched_group_shows_its_new_session(self):
         self.put(self.night / "A1.pid", f"{os.getpid()}\n")
         began = {self.working(said("dead"))[0]: 0.0}
@@ -299,6 +309,16 @@ class OverviewTests(Case):
         self.assertEqual((True, True, "S1", cond, "Which?"), (run["open"], run["log"], run["steps"][0]["id"],
                                                               run["steps"][0]["cond"], run["questions"][0]["text"]))
         self.assertEqual("Hi", self.runs.log({"conduct": "1", "run": RUN})["entries"][0]["text"])
+
+    def test_a_step_says_which_night_it_is_and_what_it_waits_for(self):
+        base = self.root / "artifacts" / "conduct"
+        self.put(base / "open", RUN)
+        self.put(base / RUN / "plan.json", [{"id": "S1", "repo": "shop", "kind": "run", "status": "running", "after": [], "blocked_by": []},
+                                            {"id": "S2", "repo": "shop", "kind": "run", "status": "pending", "after": ["S1"], "blocked_by": ["Q1"]}])
+        self.put(base / RUN / "children.json", {"S1": {"repo": "shop", "run": RUN, "launched": "2026-01-01T01:01:01+00:00"}})
+        steps = self.runs.overview(5)["conducts"][0]["steps"]
+        self.assertEqual([(RUN, "2026-01-01T01:01:01+00:00", [], []), (None, None, ["S1"], ["Q1"])],
+                         [tuple(step[key] for key in ("night", "launched", "after", "blocked_by")) for step in steps])
 
     def test_an_open_conductor_run_shows_the_minutes_last_read_and_each_targets_runner(self):
         base = self.root / "artifacts" / "conduct"
@@ -1373,6 +1393,34 @@ class GraphTests(Case):
         self.assertEqual([("shop", "gh pr list failed: HTTP 502"), ("shed", "")], [(r["name"], r["unread"]) for r in graph["repos"]])
         self.assertEqual(["shop#90"], [node["id"] for node in graph["nodes"]])
 
+    def test_every_source_of_the_page_is_listed_with_its_age_and_what_is_wrong(self):
+        ago = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+        listed = lambda: {each["name"]: each for each in self.runs.overview(5)["sources"]}
+        # With no conductor run open the survey is not owed, and its absence is a note.
+        self.synced()
+        self.synced(repo="shed")
+        self.pulls["own/shop"][0]["at"], self.pulls["own/shed"][0]["at"] = ago(1), ago(40)
+        shown = listed()
+        self.assertEqual(["", "", "давно не читалось"], [shown[name]["wrong"] for name in ("shop: список задач", "shop: GitHub", "shed: GitHub")])
+        self.assertEqual(["", True], [shown["shop: обзор оркестратора"]["wrong"], "не показаны" in shown["shop: обзор оркестратора"]["note"]])
+        base = self.root / "artifacts" / "conduct"
+        self.put(base / "open", RUN)
+        self.put(base / RUN / "state.json", {"run": RUN, "repos": ["shop", "absent"]})
+        self.put(base / RUN / "minutes.json", {"at": ago(20), "left": None, "why": "HTTP 403", "runners": {"own/shop": {"why": "no answer"}}})
+        self.put(self.tasks(repo="shed"), "# not a list")
+        self.pulls["own/shop"] = self.pulls["own/shop"][0], "HTTP 502"
+        shown = listed()
+        self.assertEqual({"shop: GitHub": "HTTP 502", "shop: обзор оркестратора": "ещё не прочитано", "shed: список задач": "не читается", "shed: GitHub": "давно не читалось",
+                          "absent": "репозитория нет в списке", "Минуты GitHub": "HTTP 403", "Раннер shop": "no answer"},
+                         {name: each["wrong"] for name, each in shown.items() if each["wrong"] and name.split(":")[0] in ("shop", "shed", "absent", "Минуты GitHub", "Раннер shop")})
+        self.assertIsNotNone(shown["shop: GitHub"]["at"])
+        self.assertTrue(shown["Агенты"]["wrong"])
+        self.assertTrue([name for name, each in shown.items() if name.startswith("Claude: ") and each["wrong"]])
+        self.assertEqual([("shop", False), ("shed", True)], [(repo["name"], repo["outside"]) for repo in self.runs.graph()["repos"]])
+        for minutes, wrong in ((30, ""), (70, "давно не читалось")):
+            self.survey((9, "ready", ""), read=ago(minutes))
+            self.assertEqual(wrong, listed()["shop: обзор оркестратора"]["wrong"])
+
     def asked(self, *questions, repo="shop"):
         """The open conductor run's questions, each (issue, answer or None, the hour it was answered) and more fields."""
         base = self.root / "artifacts" / "conduct"
@@ -1798,7 +1846,9 @@ class PullsTests(unittest.TestCase):
             for thread in threading.enumerate():
                 if thread.name.endswith("(_ask)"):
                     thread.join(10)
-            return pulls.of("harness", "shop", "own/shop")
+            found, why = pulls.of("harness", "shop", "own/shop")
+            self.assertLess(abs(time.time() - datetime.fromisoformat(found["at"]).timestamp()), 60)
+            return {key: value for key, value in found.items() if key != "at"}, why
         with mock.patch.object(rv.time, "monotonic", lambda: clock[0]):
             # Asked again before GitHub has answered, it starts no second reading.
             self.assertEqual([({}, "")] * 2, [pulls.of("harness", "shop", "own/shop") for _ in range(2)])
