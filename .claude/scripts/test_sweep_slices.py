@@ -156,11 +156,7 @@ def small_repository(top):
     git(str(repo), 'commit -q -m "the small tree"')
 
 
-class ASmallRepository(unittest.TestCase):
-    """A small repository of its own, so a commit and a ref never touch this one;
-    its sweeps under a temp root beside it, so a run stopped before its cleanups
-    leaves one directory behind, not a worktree git can no longer reach."""
-
+class ARepositoryOfItsOwn(unittest.TestCase):
     def setUp(self):
         # `temp_root`, not rmtree with ignore_errors: git's objects are read-only, which Windows refuses to delete,
         # and the flag hides each one that stays. The repository is built once a module and copied a test.
@@ -194,10 +190,11 @@ class ASmallRepository(unittest.TestCase):
         git(self.repo, f'commit -q -m "add {relative}"')
         return git(self.repo, "rev-parse HEAD")
 
-    def mark(self, kind, sha):
-        return run_bash(
-            'cd "$R" && bash "$MARK" "$KIND" "$SHA"', R=self.repo, MARK=str(MARK), KIND=kind, SHA=sha
-        )
+
+class ASmallRepository(ARepositoryOfItsOwn):
+    """A small repository of its own, so a commit and a ref never touch this one;
+    its sweeps under a temp root beside it, so a run stopped before its cleanups
+    leaves one directory behind, not a worktree git can no longer reach."""
 
     def test_a_top_level_directory_no_row_owns_refuses_the_run(self):
         self.commit("newtree/x.txt", "x\n")
@@ -311,6 +308,15 @@ class ASmallRepository(unittest.TestCase):
         self.assertIn("tools/also.sh", listed(slices))
         self.assertEqual(0, head["counts"]["binary"])
         self.assertNotIn("binary", head)
+
+
+class WhatASweepOfASmallRepositoryLists(ARepositoryOfItsOwn):
+    """The lists the plan points at, what a mark narrows, and the clone a sweep reads."""
+
+    def mark(self, kind, sha):
+        return run_bash(
+            'cd "$R" && bash "$MARK" "$KIND" "$SHA"', R=self.repo, MARK=str(MARK), KIND=kind, SHA=sha
+        )
 
     def test_a_binary_file_is_named_in_a_list_the_plan_points_at(self):
         # A NUL byte still makes a file binary, and a script can hold one, so
