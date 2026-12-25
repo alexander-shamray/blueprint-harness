@@ -1315,6 +1315,12 @@ class GraphTests(Case):
             self.assertEqual({"title": f"T{number}", "severity": "high", "kind": "bug", "why": "",
                               "url": f"https://github.com/own/shop/issues/{number}"}, tasks[f"shop#{number}"])
         self.assertNotIn("shop#11", tasks)
+        # What GitHub says now is newer than the night's row, of a task in no list too.
+        self.pulls["own/shop"] = {"labels": {2: ["low", "security"]}}, ""
+        shown = self.runs.overview(5)
+        self.assertEqual(("low", "security"), tuple(shown["tasks"]["shop#2"][key] for key in ("severity", "kind")))
+        self.state(status="running", keys=["#2"], issues=[2], rows=[rows[2]])
+        self.assertEqual([{"id": "#2", "severity": "low", "kind": "security"}], self.runs.overview(5)["nights"][0]["groups"][0]["tasks"])
 
     def test_a_paused_task_says_in_short_what_it_waits_for(self):
         for cell, said in (("Not before 2027-01-21 (owner, 2026-11-03); then a deployed store exists", "отложена до 21.01.2027"),
