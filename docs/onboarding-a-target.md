@@ -154,7 +154,8 @@ The jobs of step 7 are the target's own too.
   `shard-harness-suite.py`, the Linux one on every pull request and the
   Windows and macOS ones where `harness-legs.py` says the pull request
   reaches them (`docs/harness-boundaries.md`, *The suite's shard runner* and
-  *The harness legs decision*).
+  *The harness legs decision*, whose sample also skips a leg `main` has
+  already proved).
 - **Three gates of every target's that `gates.yml` does not run**: the
   workflow lint, the issue-form gate and the plan-size gate. Each one's
   `README.md` under `.github/` says the target's CI runs it. One job named
