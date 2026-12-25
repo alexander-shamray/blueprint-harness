@@ -450,9 +450,9 @@ Between the header and either view stands one panel, *Ресурсы*: a card fo
 resource, in the order of what limits the work, the agents, the laptop, the
 Claude week and the checks on GitHub. A card is its name, one figure in words, a
 bar and one line under it, and its name opens the rest. Every bar is how much of
-a limit is used up, so a fuller one is always nearer to it. Only what is wrong
-has a sign and a colour: amber past its bound, red over a limit, or with under
-10 % of Claude's left. A reading over 15 minutes old fades its figure and says
+a limit is used up, so a fuller one is always nearer to it. Only what is past a
+bound has a sign and a colour: amber, which need be no fault, or red over a
+limit, or with under 10 % of Claude's left. A reading over 15 minutes old fades its figure and says
 its age beside the name. Folded, the panel is the same names and figures, with
 their ages, in one line.
 
