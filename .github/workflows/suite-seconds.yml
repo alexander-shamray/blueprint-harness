@@ -1,0 +1,41 @@
+name: Suite seconds
+
+# Compares the slices `main`'s last green runs cut the harness suite into with an even cut of the seconds they took, and
+# files one issue when they are lopsided or too long, which `/dispatch` lands by renewing `suite-seconds.json`
+# (`docs/harness-boundaries.md`, *The suite's shard runner*).
+on:
+  schedule:
+    - cron: '7 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  seconds:
+    # A dispatch from another branch would judge main's runs by that branch's rule.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One at a time, so two runs never both see no open issue.
+    concurrency:
+      group: suite-seconds
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: File the slices that are out of balance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python -m harness_sync suite-seconds --file "$RUN_URL"
