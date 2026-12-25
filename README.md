@@ -398,8 +398,9 @@ number, which the processor's use alone has not.
 *Неделя Claude* says how much of the week's limit is used, whether what is left
 lasts until the window resets or when it runs out, at the last day's pace, or at
 the week's mean where the readings of that day span less than six hours, and
-when it resets. The five hours' window is under its name, and before the week's
-own line where it is the nearer to its end. The page asks no service for it: the
+when it resets. The five hours' window is a line under its name, and takes
+the card, name and all, while its state is the worse of the two; each says its
+own age. The page asks no service for it: the
 owner's status line writes the readings to the file that `usage_file` in
 `.harness/conduct.json` names, by default `~/.claude/usage-latest.json`. An idle
 session writes an old reading there again under the present time, and use only

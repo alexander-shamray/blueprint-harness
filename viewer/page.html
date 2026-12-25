@@ -606,15 +606,16 @@ function resource({ key, name, level = "", figure = "нет данных", used 
   return { card, brief };
 }
 
-// The week is the card's own, and the shorter window comes before it only where it is the nearer to its end.
-function limitCard([week, ...others]) {
+// The card is the week's, or the shorter window's while that one's state is the worse; the rest are lines under it, each with
+// its own reading's age.
+const WINDOWS = { "неделя": "Неделя Claude", "5 часов": "5 часов Claude" };
+function limitCard(limits) {
   const grave = ({ level }) => ["wait", "bad"].indexOf(level), plain = text => (text ?? "").replace(/^нет данных: /, "");
-  const say = l => `${l.name}: ${l.left == null ? "нет данных, " : `использовано ${number(100 - l.left)} %, `}${plain(l.detail)}`;
-  const [worst] = [...others].sort((a, b) => grave(b) - grave(a)), first = worst && grave(worst) > grave(week) ? worst : null;
+  const own = [...limits].sort((a, b) => grave(b) - grave(a))[0], used = l => `использовано ${number(100 - l.left)} %`;
+  const say = l => comma(`${l.name}: ${l.left == null ? "нет данных" : used(l)}`, plain(l.detail), aged(l.at) !== aged(own.at) && aged(l.at));
   // A server started before the page was changed sends the words alone.
-  return resource({ key: "limit", name: "Неделя Claude", level: SIGNS[(first ?? week).level] ? (first ?? week).level : "", at: week.at,
-    ...week.left == null ? {} : { figure: `использовано ${number(100 - week.left)} %`, used: 100 - week.left },
-    said: [first && say(first), plain(week.detail ?? week.text), ...others.filter(l => l !== first).map(say)] });
+  return resource({ key: "limit", name: WINDOWS[own.name] ?? own.name ?? "Неделя Claude", level: SIGNS[own.level] ? own.level : "", at: own.at,
+    ...own.left == null ? {} : { figure: used(own), used: 100 - own.left }, said: [plain(own.detail ?? own.text), ...limits.filter(l => l !== own).map(say)] });
 }
 
 const MODES = { speed: "быстрый режим", economy: "экономный режим" };
