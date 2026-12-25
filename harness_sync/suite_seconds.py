@@ -105,7 +105,8 @@ def loads(root: Path, seconds: dict[str, float], slices: list[list[str]]) -> tup
 
 
 def lopsided(root: Path, timed: dict[str, Timed]) -> list[str]:
-    """A line for each sliced system whose longest slice costs `GAIN` times an even cut's, and one for each needing another slice."""
+    """A line for each sliced system whose longest slice costs `GAIN` times an even cut's, and one for each
+    needing another slice."""
     found = []
     for system, one in sorted(timed.items()):
         count = len(one.lines)
