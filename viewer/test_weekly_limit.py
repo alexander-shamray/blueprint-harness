@@ -242,6 +242,18 @@ class EarlyResetTests(LimitCase):
     def test_a_rise_of_a_session_that_was_behind_is_a_reset_too(self):
         self.assertEqual([41, 38, 60], self.told(("a", 41), ("b", 38), ("a", 60)))
 
+    def test_a_session_opened_after_the_reset_shows_it_once_its_percent_changes(self):
+        self.assertEqual([3, 3, 3, 99, 99, 98], self.told(("a", 3), ("d", 100), ("a", 3), ("d", 99), ("a", 3), ("d", 98)))
+
+    def test_a_small_rise_well_above_the_kept_percent_is_a_reset(self):
+        self.assertEqual([70, 3, 3, 72], self.told(("b", 70), ("a", 3), ("b", 70), ("b", 72)))
+
+    def test_a_percent_that_may_have_changed_before_the_kept_one_was_seen_is_no_reset(self):
+        self.assertEqual([60, 40, 40, 39], self.told(("b", 60), ("a", 40), ("b", 55), ("b", 39)))
+
+    def test_a_second_reset_shows_through_a_session_first_seen_after_the_first(self):
+        self.assertEqual([3, 72, 50, 50, 100], self.told(("a", 3), ("a", 72), ("a", 50), ("c", 3), ("c", 100)))
+
     def test_another_sessions_higher_percent_is_an_old_one(self):
         self.assertEqual([38, 38, 38, 38], self.told(("a", 38), ("b", 41), ("a", 38), ("b", 41)))
 
@@ -290,7 +302,8 @@ class EarlyResetTests(LimitCase):
 
     def test_a_history_whose_sessions_are_damaged_starts_again(self):
         newest = {"since": NOW, "at": NOW, "left": 3, "resets_at": RESET, "window": "seven_day"}
-        for damaged in ({"sessions": 5}, {"sessions": {"a": 3}}, {"sessions": {"a": ["x", True]}}, {"from": NOW},
+        for damaged in ({"sessions": 5}, {"sessions": {"a": 3}}, {"sessions": {"a": ["x", NOW, True]}},
+                        {"sessions": {"a": [3, None, True]}}, {"from": NOW},
                         {"from": {"at": NOW}}):
             with self.subTest(damaged=damaged):
                 self.put(self.root / wl.HISTORY, json.dumps([{**newest, **damaged}]))
