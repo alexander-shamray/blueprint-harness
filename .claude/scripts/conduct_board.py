@@ -465,8 +465,8 @@ def _within_day(at):
 
 
 def keep_day(directory, limit, working, why=None):
-    """Add the number of executors, those at work now and `why` most of the idle ones are to `day.json`, one record for
-    equal ones in a row until `DAY_EVERY` minutes have passed."""
+    """Add the number of executors that may work, those that do and `why` most of the idle ones are to `day.json`, one
+    record for equal ones in a row until `DAY_EVERY` minutes have passed. Heavy work's seats are not idle: `shared`."""
     kept, at = [each for each in load(directory, "day.json", list) if _within_day(each["at"])], stamp()
     if (not kept or (kept[-1]["limit"], kept[-1]["working"], kept[-1].get("why")) != (limit, working, why)
             or (moment(at) - moment(kept[-1]["at"])).total_seconds() >= DAY_EVERY * 60):
@@ -493,7 +493,7 @@ def pool_facts(directory):
     `day_idled` up to now. It writes nothing."""
     state, steps, entries = load(directory, "state.json"), plan(directory), load(directory, "children.json")
     facts, moves = pairs_facts(directory, steps, entries), pairs_moves(state)
-    now_at = {"at": stamp(), "limit": facts["limit"], "working": facts["working"]}
+    now_at = {"at": stamp(), "limit": shared(directory), "working": facts["working"]}
     return {**facts, "mode": mode_of(directory), "at": now_at["at"],
             "moves": [each for each in moves[:-1] if _within_day(each["at"])] + moves[-1:],
             "idle": idle_seats(directory, steps, entries, load(directory, "questions.json")),
@@ -3042,7 +3042,7 @@ def count_idle(directory, steps, entries):
     usable = 0 if overload(state.get("machine")) else usable
     most = max(idle_seats(directory, steps, entries, load(directory, "questions.json")), key=lambda each: each["seats"],
                default=None)
-    keep_day(directory, state["pairs"], sum(night.live for night in held), most and most["why"][0]["kind"])
+    keep_day(directory, shared(directory), sum(night.live for night in held), most and most["why"][0]["kind"])
     at = stamp()
     hours, ready_hours, used_hours = idle_hours(state.get("idle"), at)
     save(directory, "state.json", {**state, "idle": {
