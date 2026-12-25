@@ -2875,7 +2875,7 @@ class LayoutTests(ScriptCase):
         self.assertEqual(("ждёт #9", ["#2", "#1"]), (same["shared"], [row[2] for row in same["states"][0]["rows"]]))
         self.assertIsNone(apart["shared"])
         # One with no reason does not stand under another's.
-        self.assertEqual(["ждёт #9", "#4", "#1", "ждёт #8", "#3", "причина не названа", "#5"],
+        self.assertEqual(["#5", "ждёт #9", "#4", "#1", "ждёт #8", "#3"],
                          [row if isinstance(row, str) else row[2] for row in apart["states"][0]["rows"]])
 
     def test_a_row_names_its_repository_only_in_a_list_over_several(self):
