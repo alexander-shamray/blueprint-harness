@@ -14,6 +14,15 @@ ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 HELPER = ROOT / "payload" / ".claude" / "scripts" / "main-red-open.sh"
 OWNED = ROOT / "payload" / ".claude" / "scripts" / "gh-issue-owned.sh"
+# The author `gh` lists for an issue a workflow filed, and those no filer may take an issue from.
+BOT = {"login": "app/github-actions", "is_bot": True}
+STRANGERS = ({"login": "mallory", "is_bot": False}, {"login": "app/github-actions", "is_bot": False},
+             {"login": "app/other", "is_bot": True})
+
+
+def strangers_issues(title: str) -> list[dict[str, object]]:
+    """An open issue of that title by each author no reader counts."""
+    return [{"number": 70 + n, "title": title, "author": author} for n, author in enumerate(STRANGERS)]
 
 
 def _jobs(workflow: Path = CI) -> dict[str, str]:
@@ -178,7 +187,8 @@ class Stubbed(unittest.TestCase):
             env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"], "STUB_LOG": log.as_posix(),
                    "GITHUB_OUTPUT": output.as_posix(), "STUB_RERUN": str(rerun_exit),
                    "STUB_TRACKER": json.dumps(tracker or []), "STUB_BUGS": json.dumps(bugs or []),
-                   "RUN_ID": "41", "RUN_URL": "https://run/41", "HEAD_SHA": "abc123", "CONCLUSION": "failure", **env}
+                   "GH_REPO": "o/r", "RUN_ID": "41", "RUN_URL": "https://run/41", "HEAD_SHA": "abc123",
+                   "CONCLUSION": "failure", **env}
             done = subprocess.run([bash, "-c", _script(_jobs(workflow)[job])], capture_output=True, text=True,
                                   encoding="utf-8", env=env, stdin=subprocess.DEVNULL)
             return (done.returncode, log.read_text(encoding="utf-8"), output.read_text(encoding="utf-8"),
@@ -197,7 +207,7 @@ class TheRerunStep(Stubbed):
         return self.run_job("rerun", {"STUB_JOBS": self.JOBS}, rerun_exit, tracker)
 
     def test_a_rerun_files_nothing_and_writes_each_failed_job_and_step_on_the_tracker(self) -> None:
-        code, log, output, out = self.run_step(0, [{"number": 156, "title": "Flaky tests tracker"}])
+        code, log, output, out = self.run_step(0, [{"number": 156, "title": "Flaky tests tracker", "author": BOT}])
         self.assertEqual(0, code, out)
         self.assertIn("gh run rerun 41 --failed", log)
         self.assertIn("started=true", output.splitlines())
@@ -218,7 +228,7 @@ class TheRerunStep(Stubbed):
         self.assertIn("::warning::", out)
 
     def test_a_refused_rerun_says_it_did_not_start_and_hands_file_the_failed_jobs(self) -> None:
-        code, log, output, out = self.run_step(1, [{"number": 156, "title": "Flaky tests tracker"}])
+        code, log, output, out = self.run_step(1, [{"number": 156, "title": "Flaky tests tracker", "author": BOT}])
         self.assertEqual(0, code, out)
         self.assertNotIn("started=true", output)
         self.assertIn("- `payload-suites (macos-latest)` (failure): `Run the suites`", output)
@@ -236,7 +246,8 @@ class TheFileStep(Stubbed):
         self.assertIn("issue=99", output.splitlines(), "the record step reads the number the filing wrote")
 
     def test_it_comments_on_an_open_main_is_red_rather_than_filing_a_second(self) -> None:
-        code, log, output, out = self.run_job("file", {"FAILED": ""}, bugs=[{"number": 7, "title": "main is red: ci"}])
+        code, log, output, out = self.run_job("file", {"FAILED": ""},
+                                              bugs=[{"number": 7, "title": "main is red: ci", "author": BOT}])
         self.assertEqual(0, code, out)
         self.assertIn("gh issue comment 7 --body Red again at abc123", log)
         self.assertNotIn("issue create", log)
@@ -254,12 +265,55 @@ class TheMainRedStep(Stubbed):
 
     def test_a_comment_on_an_open_issue_writes_no_number(self) -> None:
         env = {"GITHUB_SHA": "abc123", "GITHUB_RUN_ATTEMPT": "2"}
-        code, log, output, out = self.run_job("main-red", env, bugs=[{"number": 7, "title": "main is red: ci"}],
-                                              workflow=CI)
+        code, log, output, out = self.run_job("main-red", env, workflow=CI,
+                                              bugs=[{"number": 7, "title": "main is red: ci", "author": BOT}])
         self.assertEqual(0, code, out)
         self.assertIn("gh issue comment 7 --body Red again at abc123", log)
         self.assertNotIn("issue=", output)
         self.assertIn("commented=7", output.splitlines())
+
+
+class OnlyTheOwnersOrTheBotsIssueIsTheOpenOne(Stubbed):
+    """A filer that took a stranger's issue for the open one would comment there, and no reader would see `main` red."""
+
+    ENV = {"GITHUB_SHA": "abc123", "GITHUB_RUN_ATTEMPT": "2", "FAILED": ""}
+
+    def test_a_strangers_main_is_red_takes_no_comment_and_one_is_filed(self) -> None:
+        for job, workflow in (("main-red", CI), ("file", RERUN)):
+            with self.subTest(job=job):
+                code, log, output, out = self.run_job(job, self.ENV, bugs=strangers_issues("main is red: ci"),
+                                                      workflow=workflow)
+                self.assertEqual(0, code, out)
+                self.assertIn("gh issue create --title main is red: ci", log)
+                self.assertNotIn("issue comment", log)
+                self.assertIn("issue=99", output.splitlines())
+
+    def test_the_owners_is_found_behind_a_strangers(self) -> None:
+        owners = {"number": 7, "title": "main is red: ci", "author": {"login": "o", "is_bot": False}}
+        for job, workflow in (("main-red", CI), ("file", RERUN)):
+            with self.subTest(job=job):
+                code, log, _, out = self.run_job(job, self.ENV, bugs=[*strangers_issues("main is red: ci"), owners],
+                                                 workflow=workflow)
+                self.assertEqual(0, code, out)
+                self.assertIn("gh issue comment 7 --body Red again at abc123", log)
+                self.assertNotIn("issue create", log)
+
+    def test_a_strangers_flaky_tracker_is_no_tracker(self) -> None:
+        code, log, _, out = self.run_job("rerun", {"STUB_JOBS": TheRerunStep.JOBS},
+                                         tracker=strangers_issues("Flaky tests tracker"))
+        self.assertEqual(0, code, out)
+        self.assertNotIn("issue comment", log)
+        self.assertIn("::warning::no open Flaky tests tracker issue", out)
+
+    def test_every_listing_a_workflow_or_its_script_reads_carries_the_author(self) -> None:
+        # Read from the directories, so a filer added later is held too; a title is all a listing without it can match.
+        read = [path for top in (ROOT / ".github" / "workflows", ROOT / "payload" / ".github")
+                for path in sorted(top.rglob("*")) if path.suffix in {".yml", ".yaml", ".sh"}]
+        listings = [(path.name, fields) for path in read
+                    for fields in re.findall(r"gh issue list [^\n]*?--json ([\w,]+)", _code(path))]
+        self.assertLessEqual({"ci.yml", "main-red-rerun.yml", "sync.yml", "rulesets.yml", "record.sh", "retry.sh"},
+                             {name for name, _ in listings})
+        self.assertEqual([], [row for row in listings if "author" not in row[1].split(",")])
 
 
 RECORDER = ROOT / "payload" / ".github" / "main-red" / "record.sh"
@@ -392,7 +446,7 @@ class TheRecorder(unittest.TestCase):
             return done.returncode, log.read_text(encoding="utf-8"), done.stdout + done.stderr
 
     def test_it_comments_the_run_the_pull_request_and_each_failed_job_with_its_first_failure_line(self) -> None:
-        code, log, out = self.record([{"number": 1150, "title": "Red main tracker"}], "1104")
+        code, log, out = self.record([{"number": 1150, "title": "Red main tracker", "author": BOT}], "1104")
         self.assertEqual(0, code, out)
         self.assertNotIn("issue create", log)
         self.assertIn("gh issue comment 1150 --body-file -", log)
@@ -408,7 +462,7 @@ class TheRecorder(unittest.TestCase):
         self.assertIn("Cause: the line #1104 closes on, its pull request's `| Cause |` row or its closing comment's "
                       "`Cause:`.\n", log)
 
-    TRACKER = [{"number": 1150, "title": "Red main tracker"}]
+    TRACKER = [{"number": 1150, "title": "Red main tracker", "author": BOT}]
 
     def test_a_red_run_of_another_event_is_recorded_and_filed_as_that_event(self) -> None:
         # A target's job may file on a scheduled or dispatched red run too, which is no push run.
@@ -471,7 +525,7 @@ class TheRecorder(unittest.TestCase):
                 self.assertIn("gh issue comment 1150 --body-file -", log)
 
     def test_no_open_tracker_files_one_labelled_tracking_and_records_on_it(self) -> None:
-        code, log, out = self.record([{"number": 156, "title": "Flaky tests tracker"}], "1104")
+        code, log, out = self.record([{"number": 156, "title": "Flaky tests tracker", "author": BOT}], "1104")
         self.assertEqual(0, code, out)
         self.assertIn("gh issue create --title Red main tracker --label tracking --label agent-skip --body-file -",
                       log)
@@ -485,7 +539,7 @@ class TheRecorder(unittest.TestCase):
         self.assertNotIn("issue comment", log)
 
     def test_unread_pull_requests_and_a_direct_push_are_written_not_dropped(self) -> None:
-        tracker = [{"number": 1150, "title": "Red main tracker"}]
+        tracker = [{"number": 1150, "title": "Red main tracker", "author": BOT}]
         code, log, out = self.record(tracker, "1104", pulls="fail")
         self.assertEqual(0, code, out)
         self.assertIn("- Pull request: could not be read", log)
@@ -591,12 +645,29 @@ class TheRecorder(unittest.TestCase):
                       log)
 
     def test_an_open_issue_for_the_test_is_commented_on_rather_than_filed_again(self) -> None:
-        tracker = [*self.TRACKER, {"number": 1170, "title": f"A red main's cause recurs: {self.KEY}"}]
+        tracker = [*self.TRACKER, {"number": 1170, "title": f"A red main's cause recurs: {self.KEY}", "author": BOT}]
         code, log, out = self.record(tracker, "1104", comments=[self.earlier(1090, 3)])
         self.assertEqual(0, code, out)
         self.assertNotIn("issue create", log)
         self.assertIn("gh issue comment 1170 --body Recurred on #1104, at abc123: https://run/41 (", log)
         self.assertIn(": commented on #1170\n", log)
+
+    def test_a_strangers_issue_for_the_test_takes_no_comment_and_one_is_filed(self) -> None:
+        rows = [*strangers_issues(f"A red main's cause recurs: {self.KEY}"), *self.TRACKER]
+        code, log, out = self.record(rows, "1104", comments=[self.earlier(1090, 3)])
+        self.assertEqual(0, code, out)
+        self.assertIn(f"gh issue create --title A red main's cause recurs: {self.KEY}", log)
+        self.assertEqual(["1150"], re.findall(r"gh issue comment (\d+)", log))
+
+    def test_a_strangers_tracker_is_passed_by_for_the_owners_or_a_new_one(self) -> None:
+        strangers = strangers_issues("Red main tracker")
+        owners = {"number": 1150, "title": "Red main tracker", "author": {"login": "o", "is_bot": False}}
+        for rows, tracker, filed in (([*strangers, owners], "1150", False), (strangers, "1200", True)):
+            with self.subTest(tracker=tracker):
+                code, log, out = self.record(rows, "1104")
+                self.assertEqual(0, code, out)
+                self.assertEqual(filed, "gh issue create --title Red main tracker" in log)
+                self.assertEqual([tracker], re.findall(r"gh issue comment (\d+)", log))
 
     def test_no_failed_test_or_unread_records_count_nothing_and_still_record(self) -> None:
         logs = {"2": "2026-12-10T21:00:00.0000000Z ##[error]Process completed with exit code 1.\n"}
