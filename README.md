@@ -269,9 +269,9 @@ running group holds them, and its repository's `main` is not red. A row of unkno
 paths stands even where nothing runs: a night starts one, but alone, and holds
 everything else for it. *In work* is every row in
 progress, another session's included, but for a merged group's, which is done
-before its rows are closed, and one whose night ended in a failure or a
-hand-back, which stands for whoever is to settle it: on the owner, on the
-conductor, or as stopped. *Standing* is all the rest that is open. *Done* is
+before its rows are closed, and one the graph calls an error, which stands by
+what it waits for: the owner, the conductor, the next night once answered, or as
+stopped. *Standing* is all the rest that is open. *Done* is
 the issues of the merged groups, less those a night's `result.json` names as
 still open or the list holds again, with those whose executor ended since the
 local midnight beside it. The tracked issues and the syncs are in none of the
