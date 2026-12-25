@@ -85,7 +85,11 @@ delete the line. Three things guard against that, each a different part:
   alone proves nothing) and is the base manifest's commit or a descendant of
   it, so a pull request cannot roll a target back to a weaker real release.
   `--payload` makes the gate compare the manifest with it. A failed fetch
-  fails the check. A pull request cannot change that repository.
+  fails the check. A pull request cannot change that repository. The fetch
+  and those refusals are two steps: *Fetch the harness payload* is red only
+  for a download that failed, so a target may name it under `runner_steps`,
+  and *The manifest names a commit of the harness's main* holds every
+  refusal, so its red is the change's and no target names it there.
 - **The repository ruleset and review** are the backstop for what is left.
   `pull_request` runs the head's copy of `gates.yml`, so a pull
   request can edit the workflow itself, and the ruleset requiring this check

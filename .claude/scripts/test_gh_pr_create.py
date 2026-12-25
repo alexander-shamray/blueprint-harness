@@ -27,6 +27,23 @@ TITLE = "artifacts/pr/title.txt"
 BODY = "artifacts/pr/body.md"
 
 
+# A target's gate, as CI calls it: the payload on stdin, the map by option, 1 for a refusal and 2 for a body it cannot
+# read. It admits a body naming the map's class, and prints what it was handed.
+GATE = textwrap.dedent("""\
+    import json, pathlib, sys
+    payload = json.load(sys.stdin)
+    assert payload["changedFiles"] == len(payload["files"])
+    admitted = pathlib.Path(sys.argv[sys.argv.index("--map") + 1]).read_text().strip()
+    print("judged " + " ".join(sorted(f["status"] + ":" + f["filename"] for f in payload["files"])), file=sys.stderr)
+    if "| Class |" not in payload["body"]:
+        print("no Class row", file=sys.stderr)
+        sys.exit(2)
+    if f"| Class | {admitted} |" not in payload["body"]:
+        print("outside the class", file=sys.stderr)
+        sys.exit(1)
+    """)
+
+
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
                           encoding="utf-8")
@@ -47,6 +64,9 @@ class PrCreateHelper(unittest.TestCase):
         # `/root.md` is ignored too, so its refusal is the prefix's and not the ignore read's.
         (self.repo / ".gitignore").write_text("artifacts/\n/root.md\n", encoding="utf-8")
         (self.repo / "artifacts" / "pr").mkdir(parents=True)
+        # `origin/main` is an empty commit the branch starts from: a base with no locality gate.
+        self.commit("base")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         self.write(TITLE, "fix(harness): read `guard.py`\n")
         self.write(BODY, "The body.\n")
         self.stub_gh(create_exit=0)
@@ -56,6 +76,22 @@ class PrCreateHelper(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
+
+    def commit(self, message, *paths):
+        if paths:
+            git(self.repo, "add", "--", *paths)
+        git(self.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", message)
+
+    def base_gate(self, **files):
+        """Commit a locality gate to `origin/main`, then the branch's own `deploy/x.yml` after it."""
+        for name, text in {"locality_gate.py": GATE, "classes.yml": "D\n", **files}.items():
+            if text is not None:
+                self.write(f".github/locality-gate/{name}", text)
+        self.write("old.txt", "old\n")
+        self.commit("gate", ".github", "old.txt")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write("deploy/x.yml", "a: b\n")
+        self.commit("work", "deploy")
 
     def stub_gh(self, create_exit):
         record = self.dir.as_posix()
@@ -234,6 +270,84 @@ class PrCreateHelper(unittest.TestCase):
         self.write(BODY, "| Closes | #5 |\n\nCloses #5\nRefs #6\n")
         out = self.run_helper(TITLE, BODY, issues="5 6")
         self.assertEqual(0, out.returncode, out.stderr)
+
+    def assert_kept_unpublished(self, out, exit_code, words):
+        self.assertEqual(exit_code, out.returncode, out.stderr)
+        self.assertIn(words, out.stderr)
+        self.assertEqual(["repo view"], self.gh_calls(), "a refused body was published")
+        self.assertTrue((self.repo / BODY).is_file(), "the body is kept for the retry")
+
+    def test_a_body_whose_class_the_targets_locality_gate_refuses_opens_nothing(self):
+        # A run declared A+E over files only D admits, and the row is final once the pull request is open.
+        self.base_gate()
+        for body, words in (("| Class | A+E |\n", "outside the class"), ("The body.\n", "no Class row")):
+            with self.subTest(body=body):
+                self.write(BODY, body)
+                self.calls.unlink(missing_ok=True)
+                out = self.run_helper(TITLE, BODY)
+                self.assert_kept_unpublished(out, 4, words)
+                self.assertIn("rows can still be changed", out.stderr)
+        self.write(BODY, "| Class | D |\n")
+        self.calls.unlink()
+        out = self.run_helper(TITLE, BODY)
+        self.assertEqual(0, out.returncode, out.stderr)
+        self.assertEqual(["repo view", "pr create"], self.gh_calls())
+
+    def test_the_gate_is_handed_the_branchs_own_paths_wherever_it_is_called_from(self):
+        self.base_gate()
+        git(self.repo, "mv", "old.txt", "new.txt")
+        self.commit("move")
+        fork = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        # `main` moves on after the fork, and what it changed is not the branch's.
+        git(self.repo, "checkout", "-q", "-b", "later", "refs/remotes/origin/main")
+        self.write("mains.txt", "x\n")
+        self.commit("main moves", "mains.txt")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "checkout", "-q", "feat/x")
+        self.assertEqual(fork, git(self.repo, "rev-parse", "HEAD").stdout.strip())
+        git(self.repo, "config", "diff.relative", "true")
+        self.write(BODY, "| Class | D |\n")
+        out = self.run_helper("../" + TITLE, "../" + BODY, cwd=self.repo / "deploy")
+        self.assertEqual(0, out.returncode, out.stderr)
+        self.assertIn("judged modified:deploy/x.yml modified:new.txt removed:old.txt", out.stderr)
+
+    def test_a_branch_that_edits_the_gate_or_its_map_is_judged_by_the_bases(self):
+        self.base_gate()
+        self.write(".github/locality-gate/classes.yml", "A\n")
+        self.write(".github/locality-gate/locality_gate.py", "")
+        self.commit("widen", ".github")
+        self.write(BODY, "| Class | A |\n")
+        self.assert_kept_unpublished(self.run_helper(TITLE, BODY), 4, "outside the class")
+
+    def test_the_policy_is_read_beside_the_map_where_the_base_has_one(self):
+        gate = "import pathlib, sys\n" \
+               "print(pathlib.Path(sys.argv[sys.argv.index('--map') + 1]).with_name('policy.yml').read_text())\n"
+        self.base_gate(**{"locality_gate.py": gate, "policy.yml": "the owner's\n"})
+        out = self.run_helper(TITLE, BODY)
+        self.assertEqual(0, out.returncode, out.stderr)
+        self.assertIn("the owner's", out.stderr)
+
+    def test_a_class_map_with_no_gate_judges_nothing(self):
+        # blueprint-frontend keeps the map for pr-locality.sh, and CI there runs no gate.
+        self.base_gate(**{"locality_gate.py": None})
+        out = self.run_helper(TITLE, BODY)
+        self.assertEqual(0, out.returncode, out.stderr)
+
+    def test_a_locality_gate_that_cannot_judge_opens_nothing_and_asks_for_no_new_body(self):
+        for name, files in (("map missing", {"classes.yml": None}), ("map empty", {"classes.yml": ""}),
+                            ("gate died", {"locality_gate.py": "import os\nos._exit(7)\n"}),
+                            ("policy missing", {"locality_gate.py": "# reads policy.yml\n"}),
+                            ("gate raised", {"locality_gate.py": "raise KeyError('E')\n"})):
+            with self.subTest(name):
+                git(self.repo, "rm", "-rfq", "--ignore-unmatch", ".github", "old.txt", "deploy")
+                self.base_gate(**files)
+                self.calls.unlink(missing_ok=True)
+                self.assert_kept_unpublished(self.run_helper(TITLE, BODY), 3, "the locality gate judged nothing")
+
+    def test_a_checkout_with_no_main_from_origin_opens_nothing(self):
+        # Whether the target has a gate cannot be read, which is no answer that it has none.
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/main")
+        self.assert_kept_unpublished(self.run_helper(TITLE, BODY), 3, "the locality gate judged nothing")
 
     def test_a_gate_that_cannot_start_opens_nothing(self):
         # The helpers copied out of the tree have no gate beside them, which has judged nothing and is no pass.
