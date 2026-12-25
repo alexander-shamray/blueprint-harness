@@ -42,6 +42,8 @@ esac
 this_repository
 # GitHub's own parse needs the open pull request; until then the gate reads the closing lines itself.
 judge 4 closure_gate --repository "$repo" --body "$checkout/$body"
+# The class is final once the pull request is open, so the target's locality gate, where it has one, judges it here.
+judge 4 run_python pr_locality_check.py "$checkout/$body"
 
 # The title is passed as a value, never spliced, so a leading `-` is a title
 # and not a flag. The body goes as a path relative to the checkout, which `gh`
