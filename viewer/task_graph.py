@@ -606,8 +606,8 @@ def levels(start, following):
 
 
 def reds(repo, tasks):
-    """The tasks among `tasks`, the repository's, that say its `main` is red, each with how many it alone keeps from
-    being ready."""
+    """The tasks among `tasks`, the repository's, that say its `main` is red, each with how many are held for it.
+    A row the open night held for it may overlap a running group too: the night records the red alone."""
     ready = sum(node["part"] == "main" for node in tasks)
     return [{**{key: node[key] for key in ("id", "title", "url")}, "ready": ready} for node in tasks
             if _says_red(repo, node["number"], node["title"])]
