@@ -7004,6 +7004,57 @@ class AnsweredRedTests(StoppedByACheck):
                 found = dr.loop_holds(".", [group], {}, lambda n: f"## Owner decisions\n\n{said[n]}\n")
             self.assertEqual(stands, "B1" in found)
 
+    def undecided(self, launched="2026-11-02T01:00:00+05:00"):
+        """The stop as a run from before `decided` was kept beside it left it."""
+        state = dr.load_state(state_dir())
+        del state["groups"]["B1"]["decided"]
+        state["groups"]["B1"]["launched"] = launched
+        dr.save_state(state_dir(), state)
+
+    def test_a_stop_with_no_decided_goes_on_by_an_answer_of_its_launch_day_or_later(self):
+        self.stopped()
+        self.undecided()
+        self.whose = 1, self.CHANGES
+        for day in (2, 3):
+            self.answers(self.MEND, day=day)
+            self.assertEqual("launch: B1", self.woke()[-1], day)
+        self.answers(self.MEND, day=1)
+        self.assertNotIn("B1", self.woke()[-1], "an answer of an earlier day")
+        self.answers(self.MEND, self.GO, day=1)
+        self.assertNotIn("B1", self.woke()[-1])
+        self.assertTrue(self.loops()["1712"].startswith("loops: answered once, "), self.loops())
+        self.answers(self.MEND)
+        self.body = self.body.replace(": Q:", " (holds): Q:")
+        self.assertNotIn("B1", self.woke()[-1], "one that holds")
+
+    def test_a_refused_launch_keeps_the_day_of_a_stop_with_no_decided(self):
+        self.stopped()
+        self.undecided()
+        self.whose = 1, self.CHANGES
+        self.answers(self.GO)
+        self.begin("B1", expected="no answer says to repair it")
+        self.tasks("back", "B1")
+        self.assertIsNone(group_state(RUN, "B1")["sent_back"]["decided"])
+        self.answers(self.GO, self.MEND)
+        self.assertEqual("launch: B1", self.woke()[-1])
+
+    def test_a_loop_after_a_stop_with_no_decided_counts_by_the_same_days(self):
+        self.stopped()
+        self.undecided()
+        self.answers(self.MEND, self.MEND, day=1)
+        self.woke()
+        self.begin("B1", run=NEXT)
+        self.stops(run=NEXT)
+        self.assertEqual({"times": 1, "why": self.WHY}, group_state(NEXT, "B1")["loops"])
+
+    def test_a_record_with_decided_is_read_by_it_and_never_by_its_day(self):
+        line_ = "- 2026-11-05: Q: Go on? A: Go on."
+        launched = "2026-11-02T01:00:00+05:00"
+        for decided, new in (({"5": [line_]}, []), ({"5": []}, [line_]), ({}, []), (None, [line_])):
+            self.assertEqual(new, dr._decisions_since({"decided": decided, "launched": launched}, {5: [line_]}), decided)
+        for unread in (None, "soon", 5):
+            self.assertEqual([], dr._decisions_since({"launched": unread}, {5: [line_]}), unread)
+
     def test_two_reasons_are_one_but_for_a_commit_a_run_and_a_time(self):
         before = {"reason": f"checks: lint cancelled in run 51539677041 at {OID}", "checks_stop": None}
         self.assertTrue(dr._same_reason(before, f"checks: Lint cancelled in run 51539703059 at {OID[::-1]}", None))
