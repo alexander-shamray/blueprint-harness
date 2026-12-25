@@ -1201,6 +1201,12 @@ class GraphTests(Case):
         self.put(self.night / "bodies" / "2.txt", "T\n\nChange `src/b.py`.")
         self.assertEqual(3, self.runs.graph()["repos"][0]["summary"]["ready"])
 
+    def test_a_night_under_a_red_main_hides_no_row_whose_text_names_no_path(self):
+        self.tasks(self.row(1, title="main is red: ci", group="B1"), self.row(2, group="B2"), self.row(3, group="B3"))
+        self.put(self.night / "bodies" / "2.txt", "T\n\nMake it better.")
+        self.put(self.night / "state.json", {"run": RUN, "groups": {}, "held_back": dict.fromkeys(("B2", "B3"), task_graph.RED_HOLD)})
+        parts = self.runs.graph()["repos"][0]["summary"]["parts"]
+        self.assertEqual((["shop#2"], ["shop#3"]), (parts["files"], parts["main"]))
     def test_a_row_no_session_has_placed_stands(self):
         self.tasks(self.row(2, dispatch_board.UNPLACED, group="U2"), self.row(3, group="B2"))
         counts = self.runs.graph()["repos"][0]["summary"]

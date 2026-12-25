@@ -316,9 +316,11 @@ list's edge is dragged to set its width.
 
 While a run is open, a repository whose `main` is red is named first of all, at
 the top of the page over either view, with its issue and the number of tasks
-that it alone keeps from being ready, since only its repair starts there. The
-line goes once the issue is closed: the conductor's survey says when, and
-without one the task list, at the night's next reconcile.
+held for it, since only its repair starts there. One of them may share files
+with a running group too: a night under a red `main` records the red alone. The
+line goes, and the tasks are free of it, once the issue is closed: the
+conductor's survey says when, and without one the task list, at the night's next
+reconcile.
 
 Between the header and either view stands one panel, *Ресурсы*, with a row for
 each resource: its sign and name, a bar, the number, and a line of detail.

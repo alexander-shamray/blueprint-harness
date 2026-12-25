@@ -809,7 +809,8 @@ class Runs:
             found = task_graph.holds(tasks, state, lambda number: read_text(night / "bodies" / f"{number}.txt"))
         bodies = next((base / run / "bodies" for run in self._names(base) if (base / run / "bodies").is_dir()), None)
         for key, hold in self._pathless(path, tasks, bodies).items() if bodies else ():
-            if key not in found or not found[key].waits:
+            # Under a red `main` a night records that alone for every row, one it could not start for its paths included.
+            if key not in found or not found[key].waits or found[key].kind == "main":
                 found[key] = hold
         return found
 
