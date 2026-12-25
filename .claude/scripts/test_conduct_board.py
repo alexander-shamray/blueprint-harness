@@ -1642,6 +1642,271 @@ class WhatANightCanStart(Workspace):
         self.assertEqual((2, 3), (self.ceiling(backend), self.ceiling(harness)))
 
 
+class ThePriority(Workspace):
+    """The owner gives a repository the first call on the executors: served first, no barrier, and nothing stopped."""
+
+    ceiling, idle_line = ThePool.ceiling, lambda self: TheIdle.idle_line(self)
+    night, rows = WhatANightCanStart.night, WhatANightCanStart.rows
+    READY = {"A1": 11, "A2": 12, "A3": 13, "A4": 14}
+
+    def prefer(self, *repos, by="telegram"):
+        return self.main("priority", *repos, "--by", by, "--run", self.run_name)
+
+    def said(self):
+        return [line for line in self.main("status", "--run", self.run_name)[1].splitlines()
+                if line.startswith("priority")]
+
+    def facts(self):
+        steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
+        return [(each["holds"], each["could"], each["why"]["kind"]) for each in cb.priority_facts(
+            self.run_dir, steps, entries, cb.load(self.run_dir, "questions.json"))]
+
+    def singles(self, pairs, *others):
+        """`pairs` executors, the harness's night with one of them and four ready groups beside it, and a night in each
+        of `others`, {repository: its running groups}, with work of its own ready."""
+        self.start(pairs=pairs)
+        self.planned(step("s1", HARNESS), *(step(f"s{at}", repo) for at, (repo, _) in enumerate(others, 2)))
+        self.wake()
+        self.rows(HARNESS, self.READY)
+        paths = [self.night("s1", HARNESS, 1, running=("X1",))]
+        for at, (repo, running) in enumerate(others, 2):
+            self.rows(repo, {"B1": 21, "B2": 22})
+            paths.append(self.night(f"s{at}", repo, max(1, len(running)), running=running, landed=("L1",)))
+        return paths
+
+    def stop(self, path):
+        return (path.parent / "STOP").exists()
+
+    def test_the_owner_sets_it_changes_it_and_takes_it_away(self):
+        self.start(pairs=2)
+        self.assertEqual([], self.said())
+        self.assertIn(f"priority {HARNESS}: holds 0 of 0 it could use", self.prefer(HARNESS)[1])
+        self.prefer(HARNESS)
+        self.prefer(BACKEND, HARNESS, BACKEND, by="terminal")
+        self.assertEqual([BACKEND, HARNESS], cb.priority(self.run_dir))
+        self.assertEqual((0, "priority none"), self.prefer("none"))
+        changed = cb.load(self.run_dir, "state.json")["priority_changed"]
+        self.assertEqual([("none", HARNESS, "the owner in Telegram"),
+                          (HARNESS, f"{BACKEND}, {HARNESS}", "the owner in the terminal"),
+                          (f"{BACKEND}, {HARNESS}", "none", "the owner in Telegram")],
+                         [(each["from"], each["to"], each["by"]) for each in changed])
+        lines = [f"{each['from']} to {each['to']} at {each['at']} by {each['by']}" for each in changed]
+        self.assertEqual([f"priority changed: {'; '.join(lines)}"], self.said())
+        report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8").splitlines()
+        self.assertEqual([f"- priority changed {line}" for line in lines], [l for l in report if "priority" in l])
+
+    def test_it_takes_repositories_of_the_run_from_the_session_that_holds_it(self):
+        self.start(pairs=2)
+        self.assertEqual((2, "refused: elsewhere is not in this run's scope"), self.prefer("elsewhere"))
+        self.assertEqual((2, "refused: priority none takes no repository beside it"), self.prefer("none", HARNESS))
+        self.table[20] = 2000.0
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "20"}):
+            self.assertIn("does not hold the run", self.prefer(HARNESS)[1])
+        self.assertNotIn("priority", cb.load(self.run_dir, "state.json"))
+
+    def test_a_new_run_may_start_with_it(self):
+        with self.assertRaisesRegex(cb.Refusal, "--priority elsewhere is not in this run's scope"):
+            cb.start("2", "ru", [HARNESS, BACKEND], first=["elsewhere"])
+        self.assertIsNone(cb.opened())
+        code, name = self.main("start", "--pairs", "2", "--repos", f"{HARNESS},{BACKEND}", "--priority", BACKEND)
+        self.assertEqual(0, code)
+        self.run_dir = cb.run_dir(name)
+        self.assertEqual([BACKEND], cb.priority(self.run_dir))
+        self.assertEqual([("none", BACKEND, "the owner at the start")], [
+            (each["from"], each["to"], each["by"]) for each in cb.load(self.run_dir, "state.json")["priority_changed"]])
+
+    def test_a_lighter_waiting_night_starts_before_a_heavier_one_and_the_surplus_goes_on_at_once(self):
+        self.start(pairs=5)
+        self.issue(FRONTEND, 5)
+        self.tasks(FRONTEND, task_row(5))
+        self.rows(BACKEND, {"A1": 1, "A2": 2, "A3": 3})
+        for number, repo in ((7, HARNESS), (8, ADMIN)):
+            self.issue(repo, number)
+            self.tasks(repo, task_row(number, f"o/{BACKEND}#1"))
+        self.main("survey", "--run", self.run_name)
+        self.planned(step("s1"), step("s2", FRONTEND))
+        self.prefer(FRONTEND)
+        # The frontend can use one, and the four it cannot are the backend's in the same pass.
+        self.assertEqual([f"launch s2 {FRONTEND} --pairs 1", f"launch s1 {BACKEND} --pairs 3"], self.wake())
+
+    def test_a_waiting_night_is_given_all_it_could_start_before_another_is_given_one(self):
+        self.start(pairs=4)
+        self.rows(HARNESS, self.READY)
+        self.rows(BACKEND, {"A1": 1})
+        self.planned(step("s1"), step("s2", HARNESS))
+        self.prefer(HARNESS)
+        self.assertEqual([f"launch s2 {HARNESS} --pairs 4"], self.wake())
+        self.assertEqual("pending", self.steps()["s1"]["status"])
+
+    def test_a_running_night_is_raised_before_any_starts_or_is_raised(self):
+        harness, backend = self.singles(5, (BACKEND, ("Y1",)))
+        self.rows(FRONTEND, {"C1": 31})
+        self.planned(*self.steps().values(), step("s3", FRONTEND))
+        self.prefer(HARNESS)
+        self.assertEqual([f"pool s1 {HARNESS}: 1 to 4", "none: s1, s2 running"], self.wake())
+        self.assertEqual((4, 1), (self.ceiling(harness), self.ceiling(backend)))
+        self.assertEqual([(4, 4, "ceiling")], self.facts())
+
+    def test_a_waiting_night_starts_before_a_heavier_running_one_is_raised(self):
+        self.start(pairs=2)
+        self.planned(step("s1"))
+        self.wake()
+        self.rows(BACKEND, {"B1": 21, "B2": 22})
+        self.issue(ADMIN, 8)
+        self.tasks(ADMIN, task_row(8, f"o/{BACKEND}#21"))
+        self.rows(FRONTEND, {"C1": 31})
+        self.night("s1", BACKEND, 1, running=("Y1",))
+        self.planned(*self.steps().values(), step("s2", FRONTEND))
+        self.prefer(FRONTEND)
+        self.assertEqual([f"launch s2 {FRONTEND} --pairs 1"], self.wake())
+
+    def test_what_another_night_holds_and_does_not_run_goes_to_it(self):
+        harness, _ = self.singles(4, (BACKEND, ("Y1",)))
+        backend = self.night("s2", BACKEND, 3, running=("Y1",))
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual((1, 3), (self.ceiling(harness), self.ceiling(backend)))
+        self.prefer(HARNESS)
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual((3, 1), (self.ceiling(harness), self.ceiling(backend)))
+
+    def test_an_executor_that_ends_elsewhere_goes_to_it_and_not_to_that_nights_next_group(self):
+        harness, backend = self.singles(4, (BACKEND, ("Y1", "Y2", "Y3")))
+        self.prefer(HARNESS)
+        self.assertEqual([(1, 4, "busy")], self.facts())
+        self.assertIn(f"priority {HARNESS}: holds 1 of 4 it could use, every other executor is at work, and the next "
+                      "that ends goes to it", self.said())
+        cb.rebalance(self.run_dir)
+        # All three run on, and none of them is to be replaced while the harness could use three more.
+        self.assertEqual((1, 3, True), (self.ceiling(backend), cb._live(json.loads(backend.read_text(encoding="utf-8"))),
+                                        self.stop(backend)))
+        self.night("s2", BACKEND, 1, running=("Y2", "Y3"), landed=("Y1",),
+                   lent=json.loads(backend.read_text(encoding="utf-8"))["lent"])
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual((2, True), (self.ceiling(harness), self.stop(backend)))
+        # Its ready work is gone, so the backend goes on with what it runs and is no longer to end.
+        self.night("s1", HARNESS, 2, running=("X1", "X2"))
+        self.tasks(HARNESS)
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual((2, False), (self.ceiling(backend), self.stop(backend)))
+        self.assertIn(f"pool s2 {BACKEND}: 0 to 2", (self.run_dir / "journal.md").read_text(encoding="utf-8"))
+
+    def test_a_night_with_one_executor_gives_that_one_too(self):
+        harness, backend, frontend = self.singles(3, (BACKEND, ("Y1",)), (FRONTEND, ("Z1",)))
+        self.prefer(HARNESS)
+        self.assertEqual([f"pool s2 {BACKEND}: 1 to 0", f"pool s3 {FRONTEND}: 1 to 0", "none: s1, s2, s3 running"],
+                         self.wake())
+        self.assertEqual(["none: s1, s2, s3 running"], self.wake())
+        self.night("s2", BACKEND, 1, landed=("Y1",))
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual((2, True, True), (self.ceiling(harness), self.stop(backend), self.stop(frontend)))
+        # Without the priority the one that still runs goes on, and the one that ran out ends.
+        self.prefer("none")
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual((True, False), (self.stop(backend), self.stop(frontend)))
+
+    def test_a_night_between_two_groups_gives_its_executor_at_once_and_only_as_many_as_are_wanted_do(self):
+        harness, backend, frontend = self.singles(3, (BACKEND, ()), (FRONTEND, ()))
+        self.rows(HARNESS, {})
+        self.tasks(HARNESS, task_row(11, group="A1"))
+        self.main("survey", "--run", self.run_name)
+        self.prefer(HARNESS)
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual((2, False, True), (self.ceiling(harness), self.stop(backend), self.stop(frontend)))
+
+    def test_a_night_that_waits_on_a_limit_or_runs_a_sync_is_not_told_to_end(self):
+        harness, backend = self.singles(2, (BACKEND, ("Y1",)))
+        self.prefer(HARNESS)
+        for group in ({"status": "window", "rows": []}, {"status": "running", "rows": [], "kind": "sync"}):
+            with self.subTest(group=group):
+                self.night("s2", BACKEND, 1, groups={"Y1": group})
+                self.assertEqual([], cb.rebalance(self.run_dir))
+                self.assertEqual((1, False), (self.ceiling(backend), self.stop(backend)))
+
+    def test_a_group_moved_as_the_pool_shared_is_not_stopped(self):
+        harness, backend = self.singles(2, (BACKEND, ("Y1",)))
+        steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
+        said = cb.move_ceilings(self.run_dir, steps, entries, {"s2": 0, "s1": 2}, {"s1": 1, "s2": 0})
+        # What it began is taken off the raise.
+        self.assertEqual(([], 0, False, 1), (*said, self.stop(backend), self.ceiling(harness)))
+
+    def test_the_owners_stop_file_is_never_taken_away(self):
+        _, backend = self.singles(2, (BACKEND, ("Y1",)))
+        self.put(backend.parent / "STOP", "")
+        self.prefer(HARNESS)
+        cb.rebalance(self.run_dir)
+        self.prefer("none")
+        cb.rebalance(self.run_dir)
+        self.assertEqual("", (backend.parent / "STOP").read_text(encoding="utf-8"))
+        # Nor one made as the pool shared, nor the pool's own once the owner touched it.
+        steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
+        (backend.parent / "STOP").unlink()
+        with mock.patch.object(cb, "_lend", lambda path, real=cb._lend: (self.put(path / "STOP", ""), real(path))[1]):
+            cb.move_ceilings(self.run_dir, steps, entries, {"s2": 0}, {"s2": 1})
+        self.assertEqual("", (backend.parent / "STOP").read_text(encoding="utf-8"))
+        (backend.parent / "STOP").unlink()
+        cb.move_ceilings(self.run_dir, steps, entries, {"s2": 0}, {"s2": 1})
+        self.assertEqual([0], [night.ceiling for night in cb.holding(self.run_dir, steps, entries) if night.sid == "s2"])
+        os.utime(backend.parent / "STOP", ns=(1, 1))
+        cb.rebalance(self.run_dir)
+        self.assertTrue(self.stop(backend))
+
+    def test_an_overload_still_starts_and_raises_nothing(self):
+        harness, _ = self.singles(6, (BACKEND, ("Y1",)))
+        self.rows(FRONTEND, {"C1": 31})
+        self.planned(*self.steps().values(), step("s3", FRONTEND))
+        self.prefer(HARNESS, FRONTEND)
+        self.load = TheMachine.QUEUED
+        self.assertFalse([line for line in self.wake() if line.startswith(("launch", "pool"))])
+        self.assertEqual(1, self.ceiling(harness))
+        self.assertEqual(["overload", "overload"], [kind for *_, kind in self.facts()])
+
+    def test_githubs_hourly_limit_is_said_in_place_of_a_start_it_holds_back(self):
+        harness, _ = self.singles(6, (BACKEND, ("Y1",)))
+        self.rows(FRONTEND, {"C1": 31})
+        self.planned(*self.steps().values(), step("s3", FRONTEND))
+        self.prefer(HARNESS, FRONTEND)
+        self.assertEqual(["raise", "starting"], [kind for *_, kind in self.facts()])
+        with mock.patch.object(cb.gh_limit, "held", return_value="GitHub's limit is spent"):
+            self.assertEqual([cb.LIMITED] * 2, [kind for *_, kind in self.facts()])
+            self.assertIn(f"priority {FRONTEND}: holds 0 of 1 it could use, GitHub's limit is spent", self.said())
+            self.assertFalse([line for line in self.wake() if line.startswith(("launch", "pool"))])
+        self.assertEqual(1, self.ceiling(harness))
+
+    def test_a_night_left_open_starts_on_fewer_than_it_opened_with(self):
+        self.singles(3, (BACKEND, ("Y1",)))
+        self.night("s1", HARNESS, 1, running=("X1",))
+        path = self.put(self.parent / FRONTEND / "artifacts" / "dispatch" / "20261201-100000" / "state.json",
+                        json.dumps({"conducted": True, "pairs": 4, "groups": {}}))
+        self.planned(*self.steps().values(), step("s3", FRONTEND))
+        self.prefer(FRONTEND)
+        self.assertIn(f"launch s3 {FRONTEND} --pairs 1", self.wake())
+        self.assertEqual(1, self.ceiling(path))
+
+    def test_status_says_why_it_holds_no_more(self):
+        self.start(pairs=2)
+        self.prefer(HARNESS)
+        self.assertEqual([(0, 0, "nothing")], self.facts())
+        self.rows(HARNESS, {"A1": 11})
+        self.assertEqual([(0, 1, "unplanned")], self.facts())
+        self.ask()
+        self.planned(step("s1", HARNESS, blocked_by=["Q1"]))
+        self.assertEqual([(0, 1, "waits")], self.facts())
+        self.assertIn(f"priority {HARNESS}: holds 0 of 1 it could use, s1 waits on Q1", self.said())
+        self.planned(step("s1", HARNESS))
+        self.assertEqual([(0, 1, "starting")], self.facts())
+        self.wake()
+        self.assertEqual([(1, 1, "share")], self.facts())
+        night = self.night("s1", HARNESS, 1, running=("X1",))
+        self.assertEqual([(1, 2, "raise")], self.facts())
+        self.tasks(HARNESS)
+        self.assertEqual([(1, 1, "beside")], self.facts())
+        self.put(night.parent / "STOP", "")
+        self.assertEqual([(1, 1, "ending")], self.facts())
+        self.main("stop", "--run", self.run_name)
+        self.assertEqual([(1, 1, "stopped")], self.facts())
+        self.assertEqual(self.facts()[0][2], cb.pool_facts(self.run_dir)["priority"][0]["why"]["kind"])
+
+
 class TheMode(Workspace):
     """`speed` starts what only rebases, `economy` waits, and a change between the two stops nothing."""
 
