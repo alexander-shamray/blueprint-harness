@@ -154,19 +154,22 @@ jobs:
             slices: 2
           - os: windows-latest
             slice: 1
-            slices: 5
+            slices: 6
           - os: windows-latest
             slice: 2
-            slices: 5
+            slices: 6
           - os: windows-latest
             slice: 3
-            slices: 5
+            slices: 6
           - os: windows-latest
             slice: 4
-            slices: 5
+            slices: 6
           - os: windows-latest
             slice: 5
-            slices: 5
+            slices: 6
+          - os: windows-latest
+            slice: 6
+            slices: 6
     runs-on: ${{ matrix.os }}
     # Set when Windows ran the helpers suite serially, at 22.7 min p90. The shard runner's first run took Windows
     # under ten minutes whole; the bound stays until more sharded runs say how much of it is headroom.
