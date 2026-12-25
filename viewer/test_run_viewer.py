@@ -1725,6 +1725,7 @@ class GraphTests(Case):
                          tuple(found["Q2"][key] for key in ("what", "command", "steps")))
         self.assertEqual(("Решить, что делать с PR shed#30 от Dependabot: Bump x: red", 30), (found["Q3"]["what"], found["Q3"]["pr"]["number"]))
         self.assertEqual("https://github.com/own/shop/issues/77", found["Q6"]["url"])
+        self.assertEqual(("shop", "", "shed"), tuple(found[qid]["repo"] for qid in ("Q1", "Q2", "Q3")))
         # A paused task asked about stands on the owner, whatever its section.
         self.assertEqual({"shop#4": "owner", "shop#6": "owner"}, {key: node["part"] for key, node in self.nodes().items()})
 
@@ -3094,13 +3095,13 @@ class LayoutTests(ScriptCase):
         self.assertEqual(("Нужен ваш ответ: 1", "Сделать самому: 11", 12), (rows[0], rows[2], len(rows)))
 
     def test_a_question_asked_now_stands_beside_the_folded_line_until_it_is_answered(self):
-        approval = self.item("Q7", question="Q7", title="", url=None, what="Одобрить слияние", tasks=[])
+        approval = self.item("Q7", question="Q7", title="", url=None, repo="shop", what="Одобрить слияние", tasks=[])
         asked = self.item("shop#4", question="Q2", what="Which one")
         answered = self.listed(self.item("shop#5"))
         shown = self.yours(approval, asked, self.item("shop#5"), presses=["Ждёт вас", "Ждёт вас", answered])
         folded, opened, again, after = shown["states"]
         # What is about no issue has no severity, is in no count of one and goes first.
-        beside = ["Q7Одобрить слияние", "highshop <a https://example.test/4>#4</a>Which one"]
+        beside = ["shop Q7Одобрить слияние", "highshop <a https://example.test/4>#4</a>Which one"]
         self.assertEqual("Ждёт вас: 3 · high 2 · новых 3", folded["line"])
         self.assertEqual((beside, beside, []), (folded["asked"], folded["rows"], folded["tally"]))
         # Opened, they are in the list, and nowhere twice.

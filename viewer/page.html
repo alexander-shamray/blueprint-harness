@@ -455,8 +455,8 @@ function marksOf(tasks) {
 // Every list of tasks: a row each, the gravest first and then in the order given; where reasons differ, under each reason,
 // the reason of the gravest first. What all have in common, their repository
 // and their reason, is on no row. What was filtered and opened is kept by key, as a fold is. A list with an `order` of
-// reasons is of no one repository's place: its reasons stand in that order, each with its count, and a row always says its
-// repository, how long it has waited and, opened, what its `fill` gives. One that is `bare` is its rows alone.
+// reasons is of no one repository's place: its reasons stand in that order, each with its count, and a row always says what
+// repository it is of, how long it has waited and, opened, what its `fill` gives. One that is `bare` is its rows alone.
 const FIRST = 10;
 function taskList(key, ids, about, { order, bare } = {}) {
   const parted = id => { const at = id.search(/[# ]/); return at < 0 ? ["", id] : [id.slice(0, at), id.slice(at).trim()]; }, placed = t => order ? order.indexOf(t.why) : 0;
@@ -464,9 +464,9 @@ function taskList(key, ids, about, { order, bare } = {}) {
   const why = t => t.why ?? "", shared = !order && all.every(t => why(t) === why(all[0])), present = Object.keys(GRADES).filter(name => all.some(t => gradeOf(t) === name));
   const box = el("div", "tasks"), tally = el("div", "tally"), rows = el("ul", order ? "jobs timed" : "jobs"), more = el("button", "plain dim"), only = name => `${key}/only/${name}`;
   const row = t => {
-    const li = el("li", "job"), [repo, number] = parted(t.ref ?? t.id), where = el("span"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
+    const li = el("li", "job"), [home, number] = parted(t.ref ?? t.id), repo = home || t.repo, where = el("span"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
     if (repo && (several || order)) where.append(el("small", "", repo), " ");
-    where.append(t.url ? leads(number, t.url) : !repo || number.startsWith("#") ? number : "без номера");
+    where.append(t.url ? leads(number, t.url) : !home || number.startsWith("#") ? number : "без номера");
     const rest = el(t.fill ? "div" : "small", "more"); opens(name, own, rest, t.fill ?? (() => [[graded(t), t.resume && resumes(t)].filter(Boolean).join(" · ")])); li.append(...t.apart ? [el("span"), el("span")] : marksOf(t.tasks ?? [t]), where, name);
     if (order) { const age = el("span", "age", t.age); age.title = t.from ?? ""; li.append(age); }
     // Opened, the title is whole where it stands.
@@ -571,7 +571,7 @@ function askedOf(item, tasks) {
 // An item as `taskList` takes one. A question is called by what it asks, and any other by its task's title.
 function askRow(item, tasks) {
   const [top] = [...item.tasks ?? []].sort(graver);
-  return { title: item.question || !item.title ? item.what : item.title, url: item.url, ref: item.id === item.question ? item.tasks?.[0]?.id : item.id, tasks: item.tasks, severity: top?.severity, apart: !top,
+  return { title: item.question || !item.title ? item.what : item.title, url: item.url, repo: item.repo, ref: item.id === item.question ? item.tasks?.[0]?.id : item.id, tasks: item.tasks, severity: top?.severity, apart: !top,
     why: ASKS[item.day ? "day" : item.by_hand ? "hand" : "answer"], age: item.day ? since(item.day) : item.since ? waited(item.since) : "",
     from: item.day ? "До этого дня вас не ждут" : item.since && `Ждёт с ${since(item.since)}`, fill: () => askedOf(item, tasks) };
 }
