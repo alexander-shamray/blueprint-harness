@@ -475,7 +475,7 @@ function taskList(key, ids, about, { order, bare } = {}) {
     if (t.late) { const late = el("small", "more"); late.append(...lateFor(t)); li.append(late); }
     li.append(rest); return li; };
   const draw = () => {
-    const lone = present.find(name => unfolded.has(only(name))), some = lone ? all.filter(t => gradeOf(t) === lone) : all;
+    const lone = !bare && present.find(name => unfolded.has(only(name))), some = lone ? all.filter(t => gradeOf(t) === lone) : all;
     const seen = bare || unfolded.has(`${key}/more`) ? some : some.slice(0, FIRST), by = new Map();
     for (const t of seen) { const cause = shared ? "" : why(t); by.set(cause, [...by.get(cause) ?? [], t]); }
     // A row with no reason stands under nobody else's.
