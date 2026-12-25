@@ -2423,13 +2423,13 @@ section requires and which `dispatch_board.py sync-launch` and `run` compare
 before a `--dispatched` run starts in it, and runs each path `local-suites`
 derives from `.harness/config.json` and `git ls-files` as `py -3.12 -m
 unittest discover -s <dir> -p <file>`, but those a CI job the config names
-passed or failed at that oid (`docs/commands/ship.md`, *A sync pull request is reviewed
-once, for this target*). That claim is the target's own file, which a sync does
-not write, and `test_ci_suites.py` holds it to the workflow. A target's *Ship checks* that runs the
-whole `.claude/scripts` suite runs `shard-harness-suite.py`, granted with no
-`:*` so that its `--ids <file>` and `--queue <file>`, its workers' own, stay
-out; its `--selective` is granted as a second whole command for the same
-reason. Residual: those suites
+passed or failed at that oid (`docs/commands/ship.md`, *A sync pull request is
+reviewed once, for this target*). That claim is the target's own file, which a
+sync does not write, and `test_ci_suites.py` holds it to the workflow. A
+target's *Ship checks* that runs the whole `.claude/scripts` suite runs
+`shard-harness-suite.py`, granted with no `:*` so that its `--ids <file>` and
+`--queue <file>`, its workers' own, stay out; its `--selective` is granted as a
+second whole command for the same reason. Residual: those suites
 run with the session's credentials, and what they run is an open sync's head,
 which its pull request shows; a session can still run any test file by a command
 no grant names, which asks in the default mode and under `auto` is the
