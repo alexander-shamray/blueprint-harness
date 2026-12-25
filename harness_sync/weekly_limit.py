@@ -1,7 +1,7 @@
 """How much of the subscription's limits is left, for the viewer's panel and `conduct_board.py status`: `limits` opens
 the file the owner's status line writes, the settings and a history of its own, never a credentials file or a service.
-Every open session writes that file, an idle one what it was told hours ago under the present time. Use only grows
-within a window, so the lowest percent seen of it is the newest: `_newer` is that rule, and all shown here follows it.
+Every open session writes that file, an idle one what it was told hours ago under the present time. Use only grows in a
+window, so its lowest percent is the newest, but for an early reset of it: `_newer` tells the two apart for all here.
 """
 
 import contextlib
@@ -23,6 +23,8 @@ STALE = 15 * MINUTE
 # The history takes a reading an hour and keeps two weeks; the pace is the last day's, once that day holds six hours.
 EVERY, KEPT, PACE, ENOUGH = HOUR, 14 * DAY, DAY, 6 * HOUR
 LOW = 10
+# Two answers of one session that come out of order differ by a point or so; an early reset gives back more.
+RISE = 5
 WINDOWS = {"seven_day": ("неделя", 7 * DAY), "five_hour": ("5 часов", 5 * HOUR)}
 WEEK = "seven_day"
 SIGNS = {"ok": "✓", "wait": "⚠", "bad": "✗", "dim": "?"}
@@ -58,7 +60,7 @@ def _source(root):
 
 
 def _reading(name, now):
-    """(when it was taken, {window: (percent left, its reset)}) of the file `name`."""
+    """(when it was taken, the session that wrote it or None, {window: (percent left, its reset)}) of the file `name`."""
     try:
         value = json.loads(_text(Path(name).expanduser()))
     except FileNotFoundError:
@@ -71,6 +73,7 @@ def _reading(name, now):
         at, windows = datetime.fromisoformat(value["at"]).timestamp(), value["windows"]
         found = {key: (windows[key]["percent_left"], windows[key]["resets_at"]) for key in WINDOWS
                  if windows.get(key) is not None}
+        session = value.get("session")
         # A reset further off than its window is long is no time in seconds.
         sound = at <= now + STALE and all(_number(left) and 0 <= left <= 100 and _number(reset)
                                           and 10 ** 9 < reset <= at + WINDOWS[key][1] + DAY
@@ -79,7 +82,14 @@ def _reading(name, now):
         sound = False
     if not sound:
         raise NoReading(f"файл {name} не того вида")
-    return at, found
+    return at, session if isinstance(session, str) and session else None, found
+
+
+def _whole(each):
+    """Whether a window's newest reading holds what `_newer` adds to it in the shape it adds, or does without."""
+    first = each.get("from", {"at": 0, "left": 0})
+    return all(_number(first[key]) for key in ("at", "left")) and all(
+        _number(left) and type(past) is bool for left, past in each.get("sessions", {}).values())
 
 
 def _history(root):
@@ -87,10 +97,11 @@ def _history(root):
     from a file that is absent or damaged. One list in the file holds both, and the first kind names its `window`."""
     try:
         kept = json.loads(_text(Path(root) / HISTORY))
-        sound = [each for each in kept if all(_number(each[key]) for key in ("at", "left", "resets_at"))]
+        sound = [each for each in kept if all(_number(each[key]) for key in ("at", "left", "resets_at"))
+                 and _whole(each)]
         return ({each["window"]: each for each in sound if "window" in each},
                 [each for each in sound if "window" not in each])
-    except (OSError, ValueError, RecursionError, LookupError, TypeError):
+    except (OSError, ValueError, RecursionError, LookupError, TypeError, AttributeError):
         return {}, []
 
 
@@ -103,34 +114,46 @@ def _save(root, seen, points):
         READ[path] = (stat.st_mtime_ns, stat.st_size), text
 
 
-def _newer(kept, other):
-    """The newer of two readings of one window, `kept` or None and another: `since` is when its percent was first seen,
-    `at` the last time it was."""
+def _newer(kept, other, session=None):
+    """The newer of two readings of one window, `kept` or None and `other`, which `session` wrote: `since` is when its
+    percent was first seen, `at` the last time it was. What one session is told is in order, so its percent rising is an
+    early reset: `from` is the first reading after it. `sessions` holds what each session wrote last and whether that is
+    known to be from after the reset, which a session first seen since is only once its percent changes."""
+    left = other["left"]
     # Claude Code may give one reset a few seconds apart in two readings.
     if kept is None or other["resets_at"] >= kept["resets_at"] + HOUR:
-        return other
-    if other["resets_at"] <= kept["resets_at"] - HOUR or other["left"] > kept["left"]:
+        return {**other, "sessions": {session: [left, True]}} if session else other
+    if other["resets_at"] <= kept["resets_at"] - HOUR:
         return kept
-    if other["left"] < kept["left"]:
-        return other
-    return {**kept, "at": max(kept["at"], other["at"]), "since": min(kept["since"], other["since"])}
+    sessions = kept.get("sessions", {})
+    before, past = sessions.get(session, (None, "from" not in kept))
+    if past and before is not None and left >= before + RISE:
+        return {**other, "from": {"at": other["at"], "left": left}, "sessions": {session: [left, True]}}
+    past = past or before not in (None, left)
+    if past and left < kept["left"]:
+        kept = {**kept, **other}
+    elif past and left == kept["left"]:
+        kept = {**kept, "at": max(kept["at"], other["at"]), "since": min(kept["since"], other["since"])}
+    return {**kept, "sessions": {**sessions, session: [left, past]}} if session else kept
 
 
 def _newest(root, now):
     """({window: its newest reading} for the windows the file names, the week's history), the first kept for the next
     call."""
     with LOCK:
-        at, windows = _reading(_source(root), now)
+        at, session, windows = _reading(_source(root), now)
         seen, points = _history(root)
         found = {}
         for key, (left, reset) in windows.items():
-            newest = None
-            for each in (*(points if key == WEEK else ()), *([seen[key]] if key in seen else ()),
-                         {"at": at, "left": left, "resets_at": reset}):
-                # A reading from ahead of the clock would, once the clock is put right, outlive every true one.
-                if each["at"] <= now + STALE and each["resets_at"] <= now + STALE + WINDOWS[key][1] + DAY:
-                    newest = _newer(newest, {"since": each["at"], **each, "window": key})
-            found[key] = newest
+            # A reading from ahead of the clock would, once the clock is put right, outlive every true one.
+            newest, *before = [
+                {"since": each["at"], **each, "window": key} if each and each["at"] <= now + STALE
+                and each["resets_at"] <= now + STALE + WINDOWS[key][1] + DAY else None
+                for each in (seen.get(key), *(points if key == WEEK else ()))]
+            # The hourly readings name no session, so they serve only where the newest is not kept.
+            for each in before if newest is None else ():
+                newest = _newer(newest, each) if each else newest
+            found[key] = _newer(newest, {"since": at, "at": at, "left": left, "resets_at": reset, "window": key}, session)
         if {**seen, **found} != seen:
             _save(root, {**seen, **found}, points)
         return found, points
@@ -149,13 +172,16 @@ def record(root, now=None):
               [*points, {key: week[key] for key in ("at", "left", "resets_at")}])
 
 
-def _ends(kept, at, left, reset):
+def _ends(kept, at, left, reset, first=None):
     """(when the week runs out at the last day's pace, None where that pace never spends it; whether the pace is the
-    week's mean instead, for want of history)."""
+    week's mean instead, for want of history). `first` is the first reading after an early reset, and nothing before it
+    counts."""
     week = [each for each in kept if each["at"] < at and abs(each["resets_at"] - reset) < HOUR]
+    if first:
+        week = [first, *(each for each in week if each["at"] > first["at"])]
     day = [each for each in week if at - PACE <= each["at"]]
     mean = not day or at - day[0]["at"] < ENOUGH
-    since, had = (reset - WINDOWS[WEEK][1], 100) if mean else (
+    since, had = ((first["at"], first["left"]) if first else (reset - WINDOWS[WEEK][1], 100)) if mean else (
         day[0]["at"], min(each["left"] for each in week if each["at"] <= day[0]["at"]))
     spent = had - left
     return (at + left * (at - since) / spent if spent > 0 and at > since else None), mean
@@ -179,22 +205,23 @@ def _shown(level, name, said, left=None, at=None):
             "at": at and datetime.fromtimestamp(at).astimezone().isoformat()}
 
 
-def _window(key, at, left, reset, kept, now):
-    name = WINDOWS[key][0]
+def _window(key, newest, kept, now):
+    name, at, left, reset, first = WINDOWS[key][0], *(newest.get(each) for each in ("at", "left", "resets_at", "from"))
     if reset <= now:
         return _shown("dim", name, [f"нет данных: сброс {_clock(reset)} прошёл, а замера после него нет"])
     level = "bad" if left < LOW else "ok"
     said = [f"осталось {'всего ' if level == 'bad' else ''}{f'{left:.4g}'.replace('.', ',')} %",
             f"сброс {_clock(reset)}"]
-    if key == WEEK and left > 0:
-        ends, mean = _ends(kept, at, left, reset)
+    # Within the hour after an early reset there is no pace to go by.
+    if key == WEEK and left > 0 and not (first and at - first["at"] < HOUR):
+        ends, mean = _ends(kept, at, left, reset, first)
         if ends is None or ends >= reset:
             said.append("хватит до сброса")
         else:
             level = "bad" if level == "bad" else "wait"
             said.append(f"{'хватит' if ends > now else 'хватало'} до {_clock(ends)}")
         if mean:
-            said[-1] += " (по среднему за неделю)"
+            said[-1] += " (по среднему с досрочного сброса)" if first else " (по среднему за неделю)"
     shown = _shown(level, name, said, left, at)
     return {**shown, "text": f"{shown['text']}, замер {_age(now - at)} назад"} if now - at > STALE else shown
 
@@ -208,7 +235,7 @@ def limits(root, now=None):
         found, points = _newest(root, now)
     except NoReading as why:
         return [_shown("dim", WINDOWS[WEEK][0], [f"нет данных: {why}"])]
-    parts = [_window(key, each["at"], each["left"], each["resets_at"], points, now) for key, each in found.items()]
+    parts = [_window(key, each, points, now) for key, each in found.items()]
     return parts if WEEK in found else [_shown("dim", WINDOWS[WEEK][0], ["нет данных: в замере её нет"]), *parts]
 
 
