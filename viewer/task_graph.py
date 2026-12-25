@@ -499,7 +499,9 @@ def _need(repo, row_number, end, state, why, words, depends, today):
         return Need("conductor", why)
     if asked.refused:
         return Need("conductor", f"вы ответили «нет» ({asked.refused}), и дальше решает он", since)
-    if asked.answered and state == "error":
+    label = next((name for name in OWNERS_LABELS if name in words or f"labelled {name}" in (why, survey)), None)
+    # No answer frees a labelled one, so no night takes it.
+    if asked.answered and state == "error" and not label:
         return Need("answered", f"ответ получен ({asked.answered}), возьмёт следующая ночь")
     if str(survey).startswith(GREEN_AGAIN):
         return Need("owner", russian(survey), repo.turned.get(row_number))
@@ -516,7 +518,7 @@ def _need(repo, row_number, end, state, why, words, depends, today):
         how = "оставила её вам" if left.left else HANDED_AS.get(left.how, left.how)
         return Need("owner", f"Ночь {how}: {russian(reason, ENDS)}", since, pr=left.pr,
                     command=left.command, shared=None if left.left else left.group)
-    if label := next((name for name in OWNERS_LABELS if name in words or f"labelled {name}" in (why, survey)), None):
+    if label:
         return Need("owner", OWNERS_LABELS[label], repo.turned.get(row_number))
     if NOT_OWNERS in (why, survey):
         return Need("owner", TAKE_IT, repo.turned.get(row_number))

@@ -1551,6 +1551,14 @@ class GraphTests(Case):
         self.tasks(self.row(4, "none; shares the parser", labels="bug, question"))
         self.assertEqual([task_graph.OWNERS_LABELS["question"]], [item["what"] for item in self.yours()["now"]])
 
+    def test_an_answer_does_not_take_a_labelled_hand_back_off_the_list(self):
+        self.held("#4", status="returned", closed_from="handed-back", reason="checks: web")
+        self.asked((4, "yes", 1))
+        for labels, part in (("bug", "answered"), ("bug, question", "owner"), ("bug, agent-skip", "owner")):
+            self.tasks(self.row(4, "OWNER", labels=labels))
+            with self.subTest(labels):
+                self.assertEqual((part, part == "owner"), (self.nodes()["shop#4"]["part"], bool(self.yours()["now"])))
+
     def test_a_group_handed_back_for_one_reason_is_one_item(self):
         self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER"), self.row(6, "#5", group="B1"), self.row(7, "OWNER; own", group="B2"),
                    self.row(8, "OWNER; own", group="B2"), self.row(9, "OWNER; own", group="B3"))
