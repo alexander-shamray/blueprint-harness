@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -1731,7 +1731,8 @@ class TheMachine(Workspace):
 
     def test_the_machines_facts_need_nothing_but_the_state(self):
         self.assertIsNone(cb.machine_facts({}))
-        self.assertEqual({**self.SLOW, "marks": {"use": "wait", "queue": "ok", "start": "bad"}, "limits": cb.OVERLOADED},
+        self.assertEqual({**self.SLOW, "marks": {"use": "wait", "queue": "ok", "start": "bad"}, "room": cb.ROOM,
+                          "limits": cb.OVERLOADED},
                          cb.machine_facts({"machine": self.SLOW}))
 
     def test_no_night_starts_past_a_limit_and_the_listener_names_it_once_the_load_has_passed(self):
@@ -2222,11 +2223,30 @@ class TheRange(Later):
         self.passes(self.FULL, fill=False)
         self.assertEqual(1, cb.load(self.run_dir, "day.json", list)[-1]["working"])
         facts = self.facts()
-        self.assertEqual((facts["at"], 1), (facts["day"][-1]["at"], facts["day"][-1]["working"]))
+        # A run of an hour has no whole day to tell of.
+        self.assertIsNone(facts["idled"])
+        self.assertIn(cb.load(self.run_dir, "day.json", list)[-1]["why"], cb.IDLE_KINDS)
         self.skew += 25 * 60
-        self.assertEqual(1, len(self.facts()["day"]))
+        self.assertIsNone(self.facts()["idled"])
         self.passes(self.FULL)
         self.assertEqual(1, len(cb.load(self.run_dir, "day.json", list)))
+
+    def test_a_whole_days_counts_say_how_long_an_executor_stood_idle_and_what_for_the_longest(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        def counted(*idle, every=10, until=24 * 60, **left_out):
+            """The counts of a day, three of three at work but in each (from, to, why) of `idle`, in minutes."""
+            return [{"at": (start + timedelta(minutes=at)).isoformat(), "limit": 3, "working": 2 if why else 3,
+                     **({} if left_out and why else {"why": why})}
+                    for at in range(0, until + 1, every)
+                    for why in [next((why for low, high, why in idle if low <= at < high), None)]]
+        spells = (0, 60, "overload"), (100, 160, "nothing"), (200, 230, "overload")
+        self.assertEqual({"minutes": 150, "why": "overload"}, cb.day_idled(counted(*spells)))
+        self.assertEqual({"minutes": 0, "why": None}, cb.day_idled(counted()))
+        # Counts of before the reason was kept.
+        self.assertEqual({"minutes": 150, "why": None}, cb.day_idled(counted(*spells, unsaid=True)))
+        for part in (counted(until=20 * 60), counted()[:50] + counted()[54:], counted()[-1:]):
+            self.assertIsNone(cb.day_idled(part))
 
     def test_the_facts_write_nothing(self):
         self.opened()
