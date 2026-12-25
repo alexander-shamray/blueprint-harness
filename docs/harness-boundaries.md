@@ -34,7 +34,7 @@ its first line.
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
 | Headless dispatched sessions | Unattended `claude -p` executors, what holds them, why no grant was added, and the night's residuals: a refusal read in the morning, and the weekly stop. |
 | The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, its `--selective` run, its `--slice` parts and the time each run records. |
-| The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, and why only a cleanly read merge commit may skip. |
+| The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, why only a cleanly read merge commit may skip, and the one exception, a leg `main` has already proved. |
 | Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, the drift gate that holds them, and the gates' accepted accident-only scope. |
 
 ## Purpose and provenance of this file
@@ -2565,6 +2565,16 @@ grant on a helper lets its holder choose that helper's own arguments, which here
 are the severity, the area and, on every entry but the mutation one, the kind,
 all in closed sets.
 
+**A conductor's own hooks refuse an approval they cannot read, and end a
+prompt that is none.** They stand in `/conduct`'s frontmatter, so they hold in
+its session alone. `PreToolUse` puts to the owner only a plain call of an
+approval, and denies every other line that runs one or may. `PermissionRequest`
+denies a prompt that is no approval once ten minutes have passed with no answer,
+and leaves an approval's up. Neither ever allows, and neither changes a rule,
+a setting or a mode, so what they add to the denies is only refusals. A deny
+for want of an answer is no leave to reach the same end another way, and its
+text says so.
+
 **A conductor's `autofile` setting lets it file here with no prompt, and grants
 nothing else.** Its `file-issue`, and `approve-issue`, which asks, run this
 checkout's `gh-issue-create.sh`, so the closed sets, the trailer and the
@@ -4130,7 +4140,7 @@ classes; a check script records itself with `harness_timings.py record
 
 **`python .claude/scripts/harness-legs.py` prints `test=true` or
 `test=false`**, for a target's workflow to append to `$GITHUB_OUTPUT` and gate
-the test steps of its Windows and macOS legs on. It takes no arguments: it
+the test steps of its Windows and macOS legs on. With no arguments it
 reads `GITHUB_EVENT_NAME` from the run, and the merge commit's two parents
 from the checkout, so the checkout takes `fetch-depth: 2`.
 By default the Linux leg runs every pull request whatever it prints. A product
@@ -4141,7 +4151,8 @@ decision accepts, and by default Linux still judges them on every pull request.
 A target whose Actions minutes are billed may instead gate its Linux leg on the
 same output, both steps below losing their `runner.os` condition, provided an
 event the script never skips, a push to `main` or a schedule, still runs the
-whole suite on Linux. The whole-tree cases are then judged by that run, after
+whole suite on Linux: such a leg takes no key, so no proof skips that run. The
+whole-tree cases are then judged by that run, after
 the merge rather than on the pull request: a product change that fails one is
 seen by the next push to `main` or the next scheduled run.
 
@@ -4156,12 +4167,94 @@ seen by the next push to `main` or the next scheduled run.
   run: python -m unittest discover -s .claude/scripts
 ```
 
-**Only a pull request whose merge commit reads cleanly and reaches nothing the
-reach names may skip.** A push, any other event, a `HEAD` that is not a merge,
+**Without a proof, only a pull request whose merge commit reads cleanly and
+reaches nothing the reach names may skip**; a leg already proved, below, is the
+one exception. A push, any other event, a `HEAD` that is not a merge,
 an empty diff, a git read that fails, and a manifest or config that does not
 read as its shape all print `test=true`: a wrong skip loses a run, and a
 wrong test costs minutes. Moves are read as both sides, so a file moved out of
 a reached tree still reaches.
+
+**A leg already proved** is not run again by a push or by the merge-time
+guard. `harness-legs.py <leg>` prints `key=` beside `test=`, a hash of what the
+leg reads: the mode and content of every path in `HEAD` the reach names, the
+leg's name with its slice, the runner's image and the Python version. A push to
+`main` whose leg passed keeps its run's address under that key in the Actions
+cache, and a leg whose key is there skips, the job's summary naming that run. A
+path nobody could read and a runner that names no image give an empty key; that,
+a record that is missing or holds no run, and a step of the proof that failed
+all leave the leg to test.
+
+```yaml
+- name: Decide whether this leg tests
+  id: reach
+  if: runner.os != 'Linux'
+  shell: bash
+  env:
+    LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
+  run: python .claude/scripts/harness-legs.py "$LEG" >> "$GITHUB_OUTPUT"
+- name: Look for main's proof of this leg
+  if: steps.reach.outputs.key != ''
+  continue-on-error: true
+  uses: actions/cache/restore@<pin>
+  with:
+    path: ${{ runner.temp }}/harness-proof
+    key: ${{ steps.reach.outputs.key }}
+- name: Skip a leg main has proved
+  id: leg
+  if: runner.os != 'Linux'
+  continue-on-error: true
+  shell: bash
+  env:
+    KEY: ${{ steps.reach.outputs.key }}
+    REACHED: ${{ steps.reach.outputs.test }}
+  run: |
+    if [ -n "$KEY" ] && run=$(cat "$RUNNER_TEMP/harness-proof/$KEY") &&
+      [[ "$run" =~ ^https://[^[:space:]]+/actions/runs/[0-9]+$ ]]; then
+      echo "Not run on this leg: $run passed it on main over the same files, runner image and Python." \
+        >> "$GITHUB_STEP_SUMMARY"
+      REACHED=false
+    fi
+    echo "test=$REACHED" >> "$GITHUB_OUTPUT"
+# The leg's own steps, each gated on `steps.leg.outputs.test != 'false'`, and then, last:
+- name: Record that main passed this leg
+  id: record
+  if: >-
+    github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+    steps.reach.outputs.key != '' && steps.leg.outputs.test != 'false'
+  continue-on-error: true
+  shell: bash
+  env:
+    KEY: ${{ steps.reach.outputs.key }}
+  run: |
+    mkdir -p "$RUNNER_TEMP/harness-proof"
+    echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/harness-proof/$KEY"
+- name: Keep the record
+  if: steps.record.outcome == 'success'
+  continue-on-error: true
+  uses: actions/cache/save@<pin>
+  with:
+    path: ${{ runner.temp }}/harness-proof
+    key: ${{ steps.reach.outputs.key }}
+```
+
+- **A pull request's own run never records.** It is given no key, only a push
+  to `main` keeps a record, and GitHub keeps a cache a pull request saves out
+  of `main`'s scope. A guard dispatched on `main` runs a pull request's code in
+  that scope, so its workflow sets `cache-mode: read`.
+- **The proof's steps run nothing from the checkout**, only the shell written
+  in the workflow: CodeQL's `actions/cache-poisoning/poisonable-step` names
+  each step running a pull request's code on `main`, and these add none.
+- **The guard runs `main`'s workflow on the merge**, so a merge built before
+  the target held this script refuses the leg's name and fails the leg until
+  the branch is rebased.
+- **The cost is the one a pull request's skip has.** The cases that read
+  every tracked path run off Linux on a product change only when the key next
+  moves, which a new runner image does within weeks; Linux judges them on
+  every push.
+- **A record lives as the cache does.** One evicted is a leg run once more,
+  which records it again, and `cache-cleanup.yml` deletes one a later key
+  replaced.
 
 **The reach is read from the target, never listed for it.** It is `.claude/`
 and `.harness/` whole, `docs/harness-local.md`, a `.gitignore` or
@@ -4187,7 +4280,8 @@ path handed to a subprocess as a string is not seen, and a target lists each
 such file outside the trees above under `local` by hand
 (blueprint-harness#418).
 `blueprint-harness` decides its own legs with
-`harness_sync/legs.py`, whose reach is the payload rather than a rendered tree.
+`harness_sync/legs.py`, whose reach is the payload rather than a rendered tree,
+and which takes the proof from this script.
 
 ## Managed files
 

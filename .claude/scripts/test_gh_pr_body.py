@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from pr_body_rows import rows
-from review_helpers import BASH, SCRIPTS, setUpModule, sign_nothing, temp_root  # noqa: F401
+from review_helpers import BASH, GH_STUB, SCRIPTS, setUpModule, sign_nothing, temp_root  # noqa: F401
 from test_git_trailer_pr import SPELLINGS
 
 HELPER = SCRIPTS / "gh-pr-body.sh"
@@ -47,8 +47,7 @@ class PrBodyHelper(unittest.TestCase):
     def gh(self, row="OPEN\\tfeat/x\\tmain\\tfalse", api_exit=0):
         record = self.dir.as_posix()
         stub = self.dir / "bin" / "gh"
-        stub.write_text(textwrap.dedent(f"""\
-            #!/usr/bin/env bash
+        stub.write_text(GH_STUB + textwrap.dedent(f"""\
             case "$1 $2 $*" in
               "repo view "*) echo 'acme/widgets' ;;
               "pr view "*"--json body"*) cat {(record + '/live')!r} ;;
