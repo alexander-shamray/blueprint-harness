@@ -21,6 +21,7 @@ REACH = (
     ".claude/scripts/test_conduct_approvals.py",
     ".claude/scripts/test_conduct_board.py",
     ".claude/scripts/test_conduct_checks.py",
+    ".claude/scripts/test_conduct_range.py",
     ".claude/scripts/test_conduct_run.py",
     ".claude/scripts/test_conduct_watch.py",
     ".gitattributes",
