@@ -2809,6 +2809,8 @@ class LayoutTests(ScriptCase):
         for name, conducts, nights, key, whose in (
                 ("the open run", [ran("20260102-010101", True, True)], [led, late], "conduct/20260102-010101", "оркестратор"),
                 ("a night of the owner's", [ran("20260102-010101", False, True)], [led, late], "shed/20260104-010101/B1", "последняя задача: B1"),
+                ("a night still open after its conductor's run", [ran("20260102-010101", False, True)], [{**led, "open": True}],
+                 "shop/20260103-010101/A2", "последняя задача: A2"),
                 ("the newest closed run", [ran("20260102-010101", False, True)], [led], "conduct/20260102-010101", "оркестратор"),
                 ("its last task, with no conductor's", [ran("20260102-010101", False, False), ran("20260101-010101", False, True)], [led],
                  "shop/20260103-010101/A2", "последняя задача: A2"),

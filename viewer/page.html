@@ -1141,7 +1141,7 @@ function empty() {
 // The journal for a reader who has chosen none: the open conductor's, else the newest run's. A run with no conductor, or none
 // whose session is there, has its last task's.
 function standby({ conducts, nights }) {
-  const of = c => nights.filter(n => n.conducted && n.run >= c.run && !conducts.some(o => o.run > c.run && o.run <= n.run)), led = conducts.flatMap(of);
+  const of = c => nights.filter(n => n.conducted && n.run >= c.run && !conducts.some(o => o.run > c.run && o.run <= n.run)), led = conducts.flatMap(c => of(c).filter(n => c.open || !n.open));
   const runs = [...conducts.map(c => ({ c, run: c.run, rank: c.open ? 0 : 2, nights: of(c) })), ...nights.filter(n => !led.includes(n)).map(n => ({ run: n.run, rank: n.open ? 1 : 2, nights: [n] }))];
   for (const { c, run, nights } of runs.sort((a, b) => a.rank - b.rank || (a.run < b.run ? 1 : -1))) {
     if (c?.log) return { key: `conduct/${run}`, query: { conduct: 1, run }, name: "оркестратор" };
