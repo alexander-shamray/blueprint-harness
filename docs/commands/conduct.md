@@ -1373,7 +1373,9 @@ have, so a secret of no known shape is kept as written; the file is under the
 gitignored `artifacts/`. The event does not say what put the prompt up, so the
 line's cause is worked out: an approval, the settings' `ask` rule that matches,
 else auto mode's check or the lack of a rule. How it ended is read from the
-call's result in the session's transcript, by the next prompt or `status`. An
+call's result in the session's transcript, by the next prompt or `status`; one
+whose call was not found there, or whose session ended first, says that its end
+is not known. An
 allowed call has its result only once it has run, so its time holds the
 command's own. `status` counts the day's prompts and the minutes they stood.
 

@@ -4506,10 +4506,6 @@ def permission(event):
             if record and _outcome(record):
                 settle_prompts(run_dir(opened()))
                 return ""
-    if record and record["id"] is None:
-        # Its call was not found, so nothing in the transcript will say how it ended.
-        with contextlib.suppress(Exception):
-            _end_prompt(run_dir(opened()), record, stamp(), "denied, nobody answered")
     what = _what(call, given_input)
     return json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {
         "behavior": "deny", "message":
@@ -4546,7 +4542,9 @@ def _keep_prompt(call, given_input, approval):
     lock, (used, size) = load(directory, "lock.json"), _call_id(transcript, call.get("tool_name"), given_input)
     tool, _, text = _what(call, given_input).partition(" `")
     record = {"at": stamp(), "tool": tool, "command": text[:-1], "cause": _cause(call, given_input, approval),
-              "stood": None, "ended": None, "how": None, "id": used, "transcript": transcript, "from": size,
+              "stood": None, "ended": None,
+              # The owner's answer is read by the call's id alone, so without one nothing will say how it ended.
+              "how": None if used else "not known: its call was not found", "id": used, "transcript": transcript, "from": size,
               "pid": lock.get("pid"), "started": lock.get("started")}
     with state_lock(directory):
         _save_prompts(directory, [*settle_prompts(directory), record])
@@ -4604,8 +4602,6 @@ def _blocks(line, holds):
 def _outcome(record):
     """(when, how) the prompt of `record` ended, by its call's result in the transcript, or None while there is none.
     One the owner allowed has its result once the call has run, so its time holds the call's own."""
-    if not record["id"]:
-        return None
     try:
         with open(record["transcript"], "rb") as held:
             held.seek(record["from"])
@@ -4628,11 +4624,6 @@ def _ended(record, at, how):
     opened_at, ended_at = moment(record["at"]), moment(at)
     stood = round(max(0.0, (ended_at - opened_at).total_seconds())) if opened_at and ended_at else None
     return {**record, "stood": stood, "ended": ended_at and ended_at.isoformat(timespec="milliseconds"), "how": how}
-
-
-def _end_prompt(directory, record, at, how):
-    with state_lock(directory):
-        _save_prompts(directory, [_ended(each, at, how) if each == record else each for each in prompts(directory)])
 
 
 def settle_prompts(directory):
