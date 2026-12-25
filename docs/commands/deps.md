@@ -244,7 +244,13 @@ names at the end the ones it could not rerun; it used to end at the first,
 often a cancelled duplicate, and the run that had failed was never reached
 (blueprint-harness#1353). A cancelled run with no other of its workflow and
 event beside it is rerun whole, as is a duplicate that holds a failed job,
-whose check stays red. Where no run of the head can be rerun, by
+whose check stays red. While any run of the head is unfinished the helper
+reruns nothing, exit 5, and the night waits without counting a rerun: the
+failed job may be in that run, and a head counted as rerun with its flake
+never rerun went straight to a repair (blueprint-harness#1364). That wait
+has no pass limit, as a pending head's has none: a run that never ends
+holds either to the cutoff, and a limit would have to guess how long a
+target's CI takes. Where no run of the head can be rerun, by
 GitHub's own answer or because its red is another app's check, the head
 counts as rerun, exit 4, and the next pass finds it red and repairs it: a
 report there would stop it for good. A rerun that failed another way, a rate

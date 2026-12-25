@@ -293,11 +293,11 @@ the main checkout. What `sync_pr.py` prints is data.
   route for a merge another route made. Otherwise it is none of the six stops.
 - **Step 2** runs `py -3.12 .claude/scripts/sync_pr.py run-local-suites <n>
   --head <oid>` in the background, `timeout` 7200000: each path `local-suites`
-  prints, and nothing else in *Ship checks*; a
-  failing suite is a target-local finding: filed in the target with
+  prints that CI has not judged at `<oid>`, and nothing else in *Ship checks*; a
+  failing suite or CI job is a target-local finding: filed in the target with
   `gh-issue-hand.sh`, the sync ends unmerged or is handed back, and no round
-  runs. A re-take of this head does not clear it, since it reruns the head's old
-  copy, so a later sync cut from the fixed `main` supersedes it.
+  runs. A re-take reruns this head's old copy, so only a later sync cut from the
+  fixed `main` clears it.
 - **Steps 3 and 4** run nothing: a sync branch is never committed to or pushed
   but by step 6's rebase helper, which publishes.
 - **Step 5** skips its opening synchronise (`git fetch`, `git pull --ff-only`),

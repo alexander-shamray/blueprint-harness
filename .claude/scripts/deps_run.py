@@ -329,6 +329,8 @@ UNANSWERED = f"Dependabot has not rebased this head in {ASKED_PASSES} passes"
 ENDED = "the night ended before this write"
 # gh-pr-dependabot-rerun.sh's exit for a head no rerun can change.
 NO_RERUN = 4
+# Its exit for a head with a run unfinished: nothing was rerun, so the head keeps its one rerun.
+UNFINISHED = 5
 
 
 class Unread(Exception):
@@ -681,6 +683,9 @@ class _Pass:
     def rerun(self, pr, state):
         """The one rerun of a red head. A head no rerun can change has had it: the next pass finds it red."""
         code, line = self.tools.rerun(pr["number"], pr["headRefOid"])
+        if code == UNFINISHED:
+            self.record(pr, state, "wait", line)
+            return
         if code not in (0, NO_RERUN):
             why = "refused" if code == 3 else f"failed (exit {code})"
             self.record(pr, state, "report", f"rerun {why}: {line}")
