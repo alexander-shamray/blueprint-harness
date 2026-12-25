@@ -9,12 +9,13 @@ import json
 import os
 import subprocess
 import unittest
+from datetime import timedelta
 from unittest import mock
 
 import conduct_board as cb
 import conduct_checks as cc
 from review_helpers import BASH
-from test_conduct_board import ADMIN, BACKEND, Workspace
+from test_conduct_board import ADMIN, BACKEND, Workspace, task_row
 from test_pr_checks import REFUSAL, SHA
 from test_pr_checks_rerun import DOWNLOAD, RED_TEST, Reruns, red_run
 
@@ -225,6 +226,35 @@ class ARerun(Checks):
         self.trackers[0]["author"]["login"] = "stranger"
         self.assertIn("tracker: none open there", self.rerun()[1])
         self.assertEqual(1, len(self.writes))
+
+    def test_status_tells_a_hand_back_by_its_rerun_and_counts_its_wait_from_the_end(self):
+        # `conduct_board.py` said on 2026-12-25 that a hand-back had stood 50 minutes while its checks ran again.
+        from viewer import run_viewer
+        ago = lambda minutes: (cb.now() - timedelta(minutes=minutes)).isoformat()  # noqa: E731
+        night = self.parent / BACKEND / "artifacts" / "dispatch" / "20200101-000000"
+        self.tasks(BACKEND, task_row(8, "OWNER"))
+        self.put(night / "report.md", "ended")
+        self.put(night / "state.json", json.dumps({"groups": {"A1": {
+            "status": "returned", "closed_from": "handed-back", "keys": ["#8"], "issues": [8], "launched": ago(90),
+            "reason": "checks: ci", "pr": 7}}}))
+        self.put(night / "A1.session.json", json.dumps({"ended": ago(50)}))
+        github = mock.patch.object(run_viewer.sync_pr, "run", lambda argv, timeout: (0, json.dumps(self.runs[0]), ""))
+        github.start()
+        self.addCleanup(github.stop)
+
+        def told():
+            code, out = self.main("status", "--run", self.run_name)[:2]
+            self.assertEqual(0, code, out)
+            return [line for line in out.splitlines() if line.startswith("unasked ")]
+        self.assertEqual([f"unasked {BACKEND}#8: checks: ci; late, 50 min with no answer"], told())
+        self.assertEqual(0, self.rerun()[0])
+        self.runs[0]["status"] = "in_progress"
+        self.assertEqual([f"unasked {BACKEND}#8: checks: ci; its checks run again, try 1 of 2: nothing to do until they end"],
+                         told())
+        for minutes, late in ((5, ""), (31, "; late, 31 min with no answer")):
+            self.runs[0].update(status="completed", updated_at=ago(minutes))
+            with self.subTest(minutes):
+                self.assertEqual([f"unasked {BACKEND}#8: checks: ci{late}"], told())
 
     def test_only_the_session_that_holds_a_running_run_reruns(self):
         cb.save(self.run_dir, "lock.json", {"pid": 11, "started": 1.0})
