@@ -2510,7 +2510,7 @@ def _helper_reads_stdin_as_data(command, start):
 
 # The builtins and reserved words that can change what `bash` or an issue helper's path resolves to in a later run: they
 # set a variable, name a function, an alias or a program, move the shell, or run another command in it. Bash has no
-# others, which the suite holds against `compgen`, and a program is a child that can do none of it. `cd` is asked where
+# others, the suite placing each word of `compgen`, and a program is a child that can do none of it. `cd` is asked where
 # it lands, `set` which options and `for` what it sets. A loop's variable is lower case, no proxy's and not in the
 # environment: none bash reads, none the helper's programs inherit.
 SHELL_STATE_COMMANDS = frozenset({
@@ -2567,8 +2567,9 @@ def runs_inert(runs, text):
         name = program_name(lead)
         if name in SHELL_STATE_COMMANDS or not LITERAL_COMMAND.fullmatch(lead):
             return False
-        # `printf -v` sets the variable it names.
-        if name == "printf" and operands and operands[0].startswith("-v"):
+        # `printf -v` and `wait -p` set the variable they name.
+        if (name == "printf" and operands and operands[0].startswith("-v")
+                or name == "wait" and any(word.startswith("-") and "p" in word for word in operands)):
             return False
         if name == "set" and not SET_OPTIONS.fullmatch(" ".join(operands)):
             return False
