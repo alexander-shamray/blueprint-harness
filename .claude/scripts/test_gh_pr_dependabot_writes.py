@@ -6,8 +6,10 @@ Each is aimed by the ownership check, so each refusal is asserted by its message
 
 import unittest
 
+import deps_run as deps
 from review_helpers import SCRIPTS, setUpModule  # noqa: F401
 from test_dependabot_own import OID, OTHER, StubbedGh, commit, view
+from test_deps_run import FakeTools, facts, night_state, red
 
 REBASE = "gh-pr-dependabot-rebase.sh"
 RERUN = "gh-pr-dependabot-rerun.sh"
@@ -129,7 +131,7 @@ class TheRerun(StubbedGh, unittest.TestCase):
 
     def test_each_failed_conclusion_is_rerun_and_no_other(self):
         failed = ("failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale")
-        others = ("success", "skipped", "neutral", "", None)
+        others = ("success", "skipped", "neutral")
         result = self.rerun(runs(*failed, *others))
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual([str(100 + n) for n in range(len(failed))], [write[2] for write in self.writes()])
@@ -198,6 +200,12 @@ class TheRerun(StubbedGh, unittest.TestCase):
         self.assert_refused(self.rerun(runs("success", "skipped")), "nothing to rerun", code=4)
         self.assert_refused(self.rerun([]), "nothing to rerun", code=4)
 
+    def test_nothing_is_rerun_while_a_run_is_unfinished(self):
+        # A job of the unfinished run may be the red one, and GitHub reruns nothing of a run still going.
+        for listed in (("",), (None,), ("success", ""), ("failure", ""), ("", "cancelled")):
+            with self.subTest(runs=listed):
+                self.assert_refused(self.rerun(runs(*listed)), "nothing rerun yet: ", code=5)
+
     def test_a_run_list_that_did_not_arrive_is_refused(self):
         for body in ("oops", {"message": "Not Found"}, [{**runs("failure")[0], "databaseId": "1;id"}], ["failure"],
                      [{"databaseId": 1, "conclusion": "failure"}]):
@@ -213,6 +221,37 @@ class TheRerun(StubbedGh, unittest.TestCase):
         self.assertEqual(1, result.returncode, result.stderr)
         self.assertEqual(2, len(self.writes()))
         self.assertIn("not rerun: run 100: no reason given; run 101: no reason given", result.stderr)
+
+
+class TheNightOverAnUnfinishedRun(StubbedGh, unittest.TestCase):
+    """deps_run.py's pass over the real helper, so the exit the one gives is the one the other reads."""
+
+    def test_a_red_head_waits_unrepaired_and_keeps_its_one_rerun(self):
+        self.stub_gh()
+        case, listed, repaired = self, [runs("")], []
+
+        class Tools(FakeTools):
+            def rerun(self, number, oid):
+                result = case.run_helper(RERUN, str(number), oid, runs=listed[0])
+                return result.returncode, (result.stderr or "").strip()
+
+        state, tools = night_state(), Tools([red()], main={"build": "success"})
+
+        def one_pass():
+            deps.one_pass(state, tools, lambda run_pass, reds: repaired.extend(reds), False)
+
+        for _ in range(2):
+            one_pass()
+        self.assertEqual([], repaired)
+        self.assertEqual([], state["deps"]["rerun"])
+        self.assertEqual(["wait"], state["deps"]["pass"])
+        self.assertEqual([(7, "wait", f"nothing rerun yet: a run of {OID} is unfinished")],
+                         facts(state["deps"]["events"]))
+        listed[0] = runs("failure")
+        one_pass()
+        self.assertEqual([["run", "rerun", "100", "--repo", "acme/widgets", "--failed"]], self.writes())
+        self.assertEqual([OID], state["deps"]["rerun"])
+        self.assertEqual([], repaired)
 
 
 if __name__ == "__main__":

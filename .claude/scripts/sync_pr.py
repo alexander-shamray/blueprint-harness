@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import types
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import dispatch_board
@@ -47,6 +48,12 @@ RETRY_WAITS = (2, 8)  # seconds before the second and the third try of a network
 CHECKS_OF = re.compile(r"the checks of ([0-9a-f]{40})")
 GIT_BASH = "git-bash"  # an argv's first word `run` resolves to Git's bash, never the first bash on PATH
 CITATIONS = 50
+# The events whose run tests the head it is listed under. The merge-time guard's is dispatched on `main`, so it is
+# listed under a commit of `main` while it tests a pull request.
+CI_EVENTS = ("pull_request", "push")
+CI_POLL, CI_WAIT = 20, 1800  # seconds between two reads of a job still running, and until its suites run here instead
+PARALLEL = 4
+LOAD_AGE = 15  # seconds a reading of the machine's load stands for, since taking one takes some two
 TEXT_CAP = 300
 # Payload suites whose subject is every command or grant in the checkout, the target's own included: they run from
 # the checkout, since CI is not the only place to meet a local command they refuse. test_pr_helpers.py and
@@ -534,58 +541,204 @@ def linked_below(root, relative):
     return None
 
 
+def _config():
+    try:
+        config = json.loads((ROOT / CONFIG).read_text(encoding="utf-8"))
+        if isinstance(config, dict):
+            return config
+    except (OSError, ValueError):
+        pass
+    raise Refusal(f"cannot read {CONFIG}")
+
+
+def _is_globs(value):
+    return isinstance(value, list) and all(isinstance(g, str) for g in value)
+
+
+def _matches(globs, path):
+    return any(glob_match(g.lower(), path.lower()) for g in globs)
+
+
 def local_suites():
     """Suites to run from the checkout: tracked test_*.py files `local` matches, minus payload/, and the
     payload suites that walk the target's local commands (COMMAND_WALKERS), where the checkout tracks them."""
-    try:
-        config = json.loads((ROOT / CONFIG).read_text(encoding="utf-8"))
-        globs = config.get("local", [])
-        if not isinstance(globs, list) or not all(isinstance(g, str) for g in globs):
-            raise ValueError
-    except (OSError, ValueError, AttributeError):
-        raise Refusal(f"cannot read the `local` globs of {CONFIG}") from None
+    globs = _config().get("local", [])
+    if not _is_globs(globs):
+        raise Refusal(f"cannot read the `local` globs of {CONFIG}")
     found = set()
     for path in read(["git", "ls-files", "-z"]).split("\0"):
         name = path.rsplit("/", 1)[-1]
         # The harness's own payload suites need a rendered root; CI runs them there, and a harness sync takes this.
         if (re.fullmatch(r"test_[^/]*\.py", name) and not path.lower().startswith("payload/")
-                and any(glob_match(g.lower(), path.lower()) for g in globs)):
+                and _matches(globs, path)):
             found.add(path)
         elif path in COMMAND_WALKERS:
             found.add(path)
     return sorted(found)
 
 
+def suite_rules():
+    """The config's `local_suites`: ({CI job: the globs of the suites it runs}, the globs of those that run alone)."""
+    rules = _config().get("local_suites", {})
+    jobs, alone = (rules.get("ci", {}), rules.get("alone", [])) if isinstance(rules, dict) else (None, None)
+    if not isinstance(jobs, dict) or not all(map(_is_globs, (*jobs.values(), alone))):
+        raise Refusal(f"cannot read the `local_suites` of {CONFIG}")
+    return jobs, alone
+
+
+def _listed(path, key):
+    """The whole list GitHub holds at `path`; one short of its own count is refused, since a run may be missing."""
+    answer = read_json(["gh", "api", f"repos/{{owner}}/{{repo}}/{path}per_page=100"])
+    rows = answer.get(key) if isinstance(answer, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows) or answer.get(
+            "total_count") != len(rows):
+        raise Refusal(f"the {key} at {path} did not arrive whole")
+    return rows
+
+
+def ci_jobs(pin, names):
+    """{job: (`passed`, `failed`, `running` or `unread`, its run's address)}, of each workflow's newest run at `pin`.
+
+    By the commit alone, never the branch or the time. Anything but a settled pass or failure is `unread`, a job two
+    workflows share included, since nothing says then which of the two runs the suites."""
+    newest, found, going = {}, {name: [] for name in names}, None
+    for flow in _listed(f"actions/runs?head_sha={pin}&", "workflow_runs"):
+        if flow.get("head_sha") == pin and flow.get("event") in CI_EVENTS:
+            kept = newest.setdefault(flow["workflow_id"], flow)
+            newest[flow["workflow_id"]] = max(kept, flow, key=lambda each: each["run_number"])
+    for flow in newest.values():
+        ended, address = flow.get("status") == "completed", _line(str(flow.get("html_url")))
+        going = going or (None if ended else address)
+        for job in _listed(f"actions/runs/{flow['id']}/jobs?", "jobs"):
+            if job.get("name") in found and job.get("head_sha") == pin:
+                settled = job.get("status") == "completed"
+                state = {"success": "passed", "failure": "failed", "timed_out": "failed"}.get(
+                    job.get("conclusion"), "unread") if settled else "unread" if ended else "running"
+                found[job["name"]].append((state, address))
+    # A job that waits on another is listed only once it starts, so one missing from a run still going may yet come.
+    return {name: jobs[0] if len(jobs) == 1 else ("running", going) if going and not jobs else ("unread", None)
+            for name, jobs in found.items()}
+
+
+def judged_by_ci(claims, pin):
+    """`ci_jobs` for the jobs that claim a suite; none is judged where the read failed, and it says so."""
+    if not claims:
+        return {}
+    try:
+        return ci_jobs(pin, claims)
+    except (Refusal, LookupError, TypeError) as error:
+        print(f"the CI jobs of {pin} were not read, so their suites run here: {_line(str(error))}", flush=True)
+        return dict.fromkeys(claims, ("unread", None))
+
+
+def _overload():
+    import heavy_work  # here, since no other command of this script reads the machine
+    return heavy_work.overload(heavy_work.machine())
+
+
+def _run_suite(path):
+    """(exit, output, seconds) of one suite, as its own discover from the root."""
+    directory, _, name = path.rpartition("/")
+    began = time.monotonic()
+    done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", directory or ".", "-p", name],
+                          cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+                          errors="replace", check=False)
+    return done.returncode, done.stdout, time.monotonic() - began
+
+
+def run_suites(paths, alone):
+    """The suites that failed, of `paths` run `PARALLEL` at once, one on an overloaded machine, and `alone`'s last, each
+    by itself. Each prints whole as it ends, under its path."""
+    single = {path for path in paths if _matches(alone, path)}
+    queue = sorted(paths, key=lambda path: (path in single, path))
+    running, failed, load, read_at = {}, [], None, None
+
+    def room():
+        nonlocal load, read_at
+        if len(running) >= PARALLEL or single & {queue[0], *running.values()}:
+            return False
+        if read_at is None or time.monotonic() - read_at >= LOAD_AGE:
+            was, load, read_at = load, _overload(), time.monotonic()
+            if load and not was:
+                print(f"{load}: one suite at a time", flush=True)
+        return not load
+
+    with ThreadPoolExecutor(PARALLEL) as pool:
+        while queue or running:
+            while queue and (not running or room()):
+                path = queue.pop(0)
+                running[pool.submit(_run_suite, path)] = path
+            # A queue is looked at again though nothing ended, since the load may have fallen.
+            for done in wait(running, LOAD_AGE if queue else None, FIRST_COMPLETED).done:
+                path = running.pop(done)
+                code, output, took = done.result()
+                print(f"== {path}: {'failed' if code else 'ok'} in {took:.1f} s\n{output}", flush=True)
+                if code:
+                    failed.append(path)
+    return failed
+
+
+def unlike(pin):
+    """How the checkout differs from the clean tree of `pin`, or None."""
+    here = read(["git", "rev-parse", "HEAD"]).strip()
+    if here != pin:
+        return f"HEAD is {here}, not {pin}"
+    # Every untracked file is named, whatever status.showUntrackedFiles says: an untracked module beside a suite is
+    # one `unittest discover` can import.
+    dirty = read(["git", "status", "--short", "--untracked-files=all"]).strip()
+    return "the tree is not clean" if dirty else None
+
+
 def run_local_suites(number, pin):
-    """The exit of running `local_suites`, each as its own discover from the root, on a proved sync in a clean tree.
+    """The exit of `local_suites` on a proved sync in a clean tree: what a CI job the config names passed at exactly
+    `pin` is skipped, and the rest runs here.
 
     No argument names what runs, and the settings allow this script to every session, so the proof comes first and is
-    this function's own (docs/harness-boundaries.md). Each suite's output prints whole when it ends, under its path."""
+    this function's own (docs/harness-boundaries.md)."""
     failures, _ = verify(number, pin)
     if failures:
         print("\n".join(failures))
         print("not a proved sync, so no suite ran")
         return 1
-    here = read(["git", "rev-parse", "HEAD"]).strip()
-    if here != pin:
-        print(f"HEAD is {here}, not {pin}, so no suite ran")
+    if differs := unlike(pin):
+        print(f"{differs}, so no suite ran")
         return 1
-    # Every untracked file is named, whatever status.showUntrackedFiles says: an untracked module beside a suite is
-    # one `unittest discover` can import.
-    if read(["git", "status", "--short", "--untracked-files=all"]).strip():
-        print("the tree is not clean, so no suite ran")
+    began, suites, (jobs, alone) = time.monotonic(), local_suites(), suite_rules()
+    claims = {job: claimed for job, globs in jobs.items() if (claimed := [p for p in suites if _matches(globs, p)])}
+    judged = judged_by_ci(claims, pin)
+
+    def states(path):
+        return {judged[job][0] for job, claimed in claims.items() if path in claimed}
+
+    ours = [path for path in suites if not states(path) & {"passed", "failed", "running"}]
+    failed = run_suites(ours, alone)
+    # What CI still runs is waited for only now, so the wait costs what is left of it.
+    until = time.monotonic() + CI_WAIT
+    while going := sorted(job for job, (state, _) in judged.items() if state == "running"):
+        if time.monotonic() >= until:
+            break
+        print(f"waiting for {', '.join(f'{job}, {judged[job][1]}' for job in going)}", flush=True)
+        time.sleep(CI_POLL)
+        judged = judged_by_ci(claims, pin)
+    late = [path for path in suites if path not in ours and not states(path) & {"passed", "failed"}]
+    # The wait may have been long, and the proof is of the tree as it was before it.
+    if late and (differs := unlike(pin)):
+        print(f"{differs}, so these did not run: {', '.join(late)}")
         return 1
-    failed = []
-    for path in local_suites():
-        directory, _, name = path.rpartition("/")
-        done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", directory or ".", "-p", name],
-                              cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
-                              errors="replace", check=False)
-        print(f"== {path}\n{done.stdout}")
-        if done.returncode:
-            failed.append(path)
+    failed += run_suites(late, alone)
+    skipped = 0
+    for job, claimed in claims.items():
+        state, address = judged[job]
+        for path in claimed:
+            if state == "passed" and path not in (*ours, *late):
+                skipped += 1
+                print(f"skipped: {path}: {job} passed at {pin}, {address}")
+        if state == "failed":
+            failed.append(f"{job} at {pin}, {address}, which runs {', '.join(claimed)}")
     for path in failed:
         print(f"failed: {path}")
+    print(f"{len(ours) + len(late)} suites run here and {skipped} skipped as passed in CI, in "
+          f"{time.monotonic() - began:.0f} s")
     return 1 if failed else 0
 
 

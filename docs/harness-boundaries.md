@@ -2331,10 +2331,11 @@ test's, which is why a failed test is never rerun.
 runs a suite, as the paragraph on `unittest discover` below says, and
 `required-checks <n> --head <oid>`, and nothing in it writes to GitHub: its
 `gh` calls are `pr list` with a fixed field set, `gh api` reads of the harness
-repository's `git/trees` and `compare` and of this repository's rules for
-`main`, and `pr-checks.sh` on the pull request's head, which reads its Actions
-jobs, commit statuses and other apps' check runs; it spells each itself, so no
-caller chooses a field, a repository or a method. A pull request's body is
+repository's `git/trees` and `compare`, of this repository's rules for `main`
+and of the workflow runs and jobs at the proved head, and `pr-checks.sh` on the
+pull request's head, which reads its Actions jobs, commit statuses and other
+apps' check runs; it spells each itself, so no caller chooses a field, a
+repository or a method. A pull request's body is
 text anyone
 can post, so `list` reads only whether its last line is the sync footer and
 never passes the body on. `verify` is what a branch name is not: it fetches the
@@ -2421,7 +2422,10 @@ nothing. It then refuses a `HEAD` other than the oid or a tree `git status
 section requires and which `dispatch_board.py sync-launch` and `run` compare
 before a `--dispatched` run starts in it, and runs each path `local-suites`
 derives from `.harness/config.json` and `git ls-files` as `py -3.12 -m
-unittest discover -s <dir> -p <file>`. A target's *Ship checks* that runs the
+unittest discover -s <dir> -p <file>`, but those a CI job the config names
+passed or failed at that oid (`docs/commands/ship.md`, *A sync pull request is reviewed
+once, for this target*). That claim is the target's own file, which a sync does
+not write, and `test_ci_suites.py` holds it to the workflow. A target's *Ship checks* that runs the
 whole `.claude/scripts` suite runs `shard-harness-suite.py`, granted with no
 `:*` so that its `--ids <file>` and `--queue <file>`, its workers' own, stay
 out; its `--selective` is granted as a second whole command for the same

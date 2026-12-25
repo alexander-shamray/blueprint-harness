@@ -597,6 +597,50 @@ stays the owner's, its one yes being spent, and a fourth yield in a row is a
 hand-back, whatever each was for. A sync's is recorded as waiting on those
 issues, so it is taken again once they close.
 
+## An answered stop goes on red
+
+A lint job was cancelled at its limit while it downloaded its tools, and the
+pull request stood ten hours: each answer to go on lifted the mark, `launch`
+refused a red head, and the mark came back. A rerun would have run the old
+workflow, and only the group's own session takes `main` in
+(blueprint-harness#1424). So where a stop for a check alone (below) has a
+decision newer than it, and the check is red still, `wake`, `board` and
+`launch` ask `pr-checks.sh <n> --whose`, which reruns nothing, and the group
+goes on where one of three holds:
+
+- **`main` changed a workflow since**: a commit the head lacks changes a
+  workflow file a red run came from, called ones of the repository included,
+  whoever broke the check;
+- **the runner failed it**: every red job ended at a step of the runner's, by
+  the rule `/ship`'s own reruns take (`docs/commands/ship.md`, *Step 6: the
+  runner*), and `main` holds a commit the head lacks, or the rebase would leave
+  the same head with the same red. A hand-back opening `runner:` past its
+  yields is such a stop too;
+- **the answer says to repair it**: the newest answer, and not its question,
+  holds the word `repair` in a sentence with no negation in it. A check the
+  change itself broke goes on by nothing else, and an answer that does not say
+  it plainly launches nothing.
+
+`wake` prints `red <g>: PR #<p> …` with which it was. The launcher's
+`(answered: …)` clause sends the session to step 6's rebase helper first, which
+takes `main` in, then to a review of what changed and on by `/ship`. It lifts no gate, so a path only the owner approves
+is no bar here as it is to a green one: the session reviews what it lands, as
+any launch does. A decision marked `(holds)`, a head that moved and a worktree
+that is not clean refuse it as they do a green one.
+
+**An answer that changes nothing is told as a loop, and nobody is asked
+again.** An answered group none of the three sends on is held as `not ready:
+loops: answered <n> times, still <why>`, its row unmarked, until a newer answer
+or a change on `main` sends it on. In a conducted night `tasks back` does the
+same with any group that comes back for the reason it came back for before,
+with an answer recorded between: the same words but for a commit, a run's
+number or a time, or a check's stop at the head it stopped at then. An answer
+newer than that return frees it, unless it is marked `(holds)`, and a return
+whose newest answer holds is marked for the owner. A hand-back with a script for the owner is
+marked as ever. `wake` keeps each in the state's `loops`, which the conductor's
+`wake` tells once (`/conduct`). A night with no conductor marks a return as
+ever, since nobody would hear of the loop.
+
 ## A stop for a check alone
 
 `/ship` step 6 stops on a red check, or one it could not read, and that stop
@@ -627,9 +671,10 @@ otherwise says `green held <worktree>: <why>`:
 - the group is ready once the mark `tasks back` made is lifted. A row edited
   since keeps the edit, and a mark it had before the launch stands.
 
-`launch` takes no flag for it. It reads all of this again, refuses a group no
-longer green in that worktree, and refuses another worktree while it is green,
-since a fresh fork would leave the work behind.
+`launch` takes no flag for it. It reads all of this again, refuses a group in
+that worktree that is neither green nor sent on red (*An answered stop goes on
+red*), and refuses another worktree while it is either, since a fresh fork
+would leave the work behind.
 
 **The session goes on at the merge gates.** The launcher's `(checks green: …)`
 clause names the pull request and the reviewed head, so `/ship` runs no round
@@ -638,7 +683,7 @@ head among them. The launcher refuses a task text that carries the clause. A
 merge with no round counts as reviewed only where GitHub shows that pull
 request merged at that head.
 
-**One such launch a stop.** A group stopped again from it waits on the owner: a
+**One such launch a stop.** A green group stopped again from it waits on the owner: a
 required check missing from the list, which `pr-checks.sh` cannot see, would
 otherwise launch a session at every wake. Nor does an approved launch leave a
 `checks_stop`, the owner's one yes being for that launch.
