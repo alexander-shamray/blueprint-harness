@@ -449,8 +449,8 @@ const ABOUT = { ready: () => "Задачи, которые свободный а
     ...crews.map(({ repo, group, tasks }) => `${repo}, группа ${group}, один агент: ${tasks.join(", ")}`)].filter(Boolean).join("\n"),
   done: ({ done, done_today: own, others, untold, filed, filed_paused, filed_since }) => [`Задачи, которые выполнил запуск: ${done}, из них сегодня: ${own ?? 0}`,
     others != null && `Сторонние: ${others}. Закрыты на GitHub сегодня, но не запуском: вручную, как повтор или другой сессией`, filed && `Заведены на GitHub сегодня, вместе с уже закрытыми: ${filed.length}${filed_paused ? `, из них ${TASKS.paused[3]}: ${filed_paused}` : ""}`, filed_since != null && `Заведены с начала общего запуска: ${filed_since}`,
-    filed && others != null && balance(filed.length - (own ?? 0) - others), untold && unread(untold)].filter(Boolean).join("\n") };
-// Whether the day made the work more or less.
+    filed && others != null && !untold && balance(filed.length - (own ?? 0) - others), untold && unread(untold)].filter(Boolean).join("\n") };
+// Whether the day made the work more or less, which one repository nobody has read leaves unknown.
 const balance = more => more ? `За день задач стало ${more > 0 ? "больше" : "меньше"} на ${Math.abs(more)}` : "За день заведено столько же, сколько закончено";
 const unread = names => `Сторонние и заведённые сегодня не прочитаны: ${names.join(", ")}`;
 const numbered = counts => summed(counts).filter(({ n }) => n != null);
