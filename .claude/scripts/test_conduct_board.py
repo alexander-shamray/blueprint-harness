@@ -298,6 +298,11 @@ class TheRun(Workspace):
         self.start()
         (self.run_dir.parent / "open").unlink()
         self.assertIn("tasks: not counted, the run is closed", self.main("status", "--run", self.run_name)[1].splitlines())
+        # An `open` that names no run fails the count alone.
+        self.put(self.run_dir.parent / "open", "")
+        lines = self.main("status", "--run", self.run_name)[1].splitlines()
+        self.assertTrue(any(line.startswith("tasks: not counted: Refusal") for line in lines), lines)
+        self.assertIn("open questions: none", lines)
 
     def test_a_count_of_the_tasks_that_fails_leaves_the_rest_of_status(self):
         self.start()
