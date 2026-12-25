@@ -237,7 +237,7 @@ conductor's step that launched it and since when; one that has written nothing
 yet has a card that says so. Under the cards stand a line for the nights in the
 queue, one for the waits for a date and one for the other waits, each with what
 holds it in its tooltip. The conductor's own steps are in one fold, *Шаги
-запуска*, and are counted nowhere. The failed ones come after those that run,
+запуска*, and the heading of an open run does not count them. The failed ones come after those that run,
 and the finished last, with them a failed night or wait, once a night of the
 same repository is done that was launched after the failed night was, or after
 the failed wait ended, and no pending step is still after it; a step with no
