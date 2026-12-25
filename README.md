@@ -359,7 +359,8 @@ task list, its reading from GitHub and its place in the conductor's survey, the
 limits, the minutes, the runners, the executors, the machine, and the page's own
 server where it is silent. A reading is old after 15 minutes, and the survey,
 which the conductor makes as its nights go on, after an hour. What is not read
-is amber there and has a mark at its own place, and turns nothing red.
+is amber there and turns nothing red. A task list, a reading from GitHub and a
+resource have a mark at their own place too.
 
 While a run is open, a repository whose `main` is red is named first of all, at
 the top of the page over either view, with its issue and the number of tasks
