@@ -2652,6 +2652,16 @@ class TheGitArgvGuard(unittest.TestCase):
                     self.assertAdmitted(prefix + body)
         self.assertAdmitted(f"if ls a.md; then printf '%s\\n' {text} | {helper}; fi")
 
+        # A heredoc on the helper's own run stands behind a reserved word too, but not where a pipe feeds the group.
+        own = f"{helper} <<'D'{NEWLINE}`x` from $(id){NEWLINE}D{NEWLINE}"
+        for command in (f"if ls a.md; then {own}fi", f"for r in a; do {own}done", f"ls || {{ {own}}}"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+        for command in (f"if source x.sh; then {own}fi",
+                        f"cat <<'D' | {{ {helper}; bash; }}{NEWLINE}git push origin +HEAD:main{NEWLINE}D"):
+            with self.subTest(command=command):
+                self.assertRefused(command)
+
         elsewhere = Path(temp_root(self)).as_posix()
         for prefix in (f"cd {elsewhere}; ", f"cd {spot}; cd docs; ", f"if cd {elsewhere}; then ls; fi; ",
                        "PATH=/tmp/x:$PATH; ", "ls; export BASH_ENV=/tmp/x; ", "ls; source x.sh; ", "ls; . x.sh; ",
