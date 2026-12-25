@@ -2994,6 +2994,14 @@ class TheScope(Workspace):
         self.assertEqual((0, f"added {HARNESS}, s1 runs it"), self.scope("add", HARNESS, "--owner"))
         self.assertEqual(("the owner", "the owner said so"), tuple(self.state()["added"][0][key] for key in ("by", "why")))
 
+    def test_an_added_repositorys_pause_until_a_day_its_text_names_is_not_asked_about(self):
+        self.start(6, "--repos", BACKEND)
+        self.bodies[ADMIN, 2] = "**Resume when.** Not before 2099-12-30."
+        for number in (2, 3):
+            self.issue(ADMIN, number, "paused")
+        self.assertEqual(0, self.main("scope", "add", ADMIN, "--owner", "--run", self.run_name)[0])
+        self.assertEqual([f"unasked {ADMIN}#3"], [line for line in self.wake() if line.startswith("unasked ")])
+
     def test_an_added_repository_out_of_nights_that_does_not_read_holds_nothing_up(self):
         self.depends_outside()
         self.scope("add", HARNESS)
