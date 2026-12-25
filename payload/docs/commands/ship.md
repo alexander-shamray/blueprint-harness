@@ -1692,7 +1692,9 @@ no steps and is the runner's.
 whatever else is rerun, and a rerun would only delay the answer. So a red test
 beside a cancelled download is an exit 1 at once, as are a red status or
 another app's check, a run that never started, and any red of a workflow the
-pull request edits, whose steps are then the change's to answer for. A test that
+pull request edits, whose steps are then the change's to answer for. The one red
+status that is not is a status the runner's own red run posted, as `gates.yml`
+does for a gate whose fetch failed: its rerun posts it again. A test that
 fails because a service crashed under it is a red test here: the steps cannot
 tell the two apart, and a red check rerun on a guess is how a flaky test is
 hidden. That one is the stop for a check alone (`docs/commands/dispatch.md`),
