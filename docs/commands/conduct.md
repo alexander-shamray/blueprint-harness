@@ -1195,6 +1195,73 @@ report nobody was told of (#1353).
 Questions about private repositories go to Telegram like the others, so their
 text passes through Telegram's servers.
 
+### An answer from the run viewer
+
+The owner may answer on the page (`README.md`, *The run viewer*), where the
+question stands, and not only by its id in the terminal or in Telegram (#1480).
+
+**The page's server writes an inbox and nothing else.** An answer is one file of
+the run, `inbox/Q<k>.json`, or `inbox/<repo>#<n>.json` for an issue that waits
+on the owner with no question yet: its text, the day it is put off to, if any,
+and when it was sent. The questions, the plan and GitHub stay the conductor's to
+write. The listener looks into the inbox every five seconds of its waits and
+ends with `answer: <what>`, and `wake` and `status` print `answer <what>: …`
+until it is settled, so one sent while no session ran is found at the next
+start. `report` closes no run over one.
+
+**The conductor settles it as it does a Telegram message**, in one of three ways:
+
+- `question answer Q<k> --from <file> --by viewer`, the meaning in English, as
+  ever. An issue with no question gets one by `question add` first, and the
+  helper then finds the answer by the issue. The report names the source.
+- `question postpone Q<k>`, where the owner put it off to a day. The question
+  stays open, holds what it held and is not asked until that day, when the
+  listener ends with `ask: Q<k>` and `wake` asks it again. The page has it under
+  *К дате* meanwhile, and nothing is recorded on the issue. `question answer`
+  refuses such an answer.
+- `question refuse <what> --from <file>`, one line in `--lang` saying why: it is
+  unclear, or the helper refused to record it. The card shows it, with the text
+  kept for another try.
+
+An answer given in another way in the meantime wins: the page then says so, and
+`question answer` without `--by viewer` prints that it left the page's aside.
+
+**The first write of a server that only read** is taken under these conditions,
+each checked before the inbox is touched: the page's own `Host` and `Origin`, a
+JSON content type, a token made as the server starts and given to the page
+alone, and a body of at most 8 KB. Another site's page can send none of them
+together: it cannot set the header without a preflight the server never
+answers, nor read the token. The text is data. It goes into a file, is shown as
+text, is bounded by the 500 characters `question answer` takes, and is on no
+command line.
+
+**The token does not prove that the owner answered**, and nothing on this
+machine does: each process of this user reads the page, a night's executor
+included. Such a process could already run the helpers and write the run's
+files, so the inbox grants it nothing new, but it makes an answer in the
+owner's name easy. Three things bound that:
+
+1. **Every answer from the page is told in Telegram, by the helper and not by
+   the session.** `question answer --by viewer` and `question postpone` send its
+   text there before they record anything, and refuse where it could not be
+   sent. The owner sees each one in their own chat, and one they did not give
+   is seen the same minute.
+2. **No approval is taken there.** The page offers no answer on a `merge` or a
+   `script` question or a hand-back that owes a command, the server refuses one
+   sent all the same, and so does the helper. `apply` and `approve-merge` do not
+   read the inbox: Claude Code's prompt stays the only yes.
+3. **No answer there gives `agent-skip` work to a night.** The page offers none
+   on an issue so labelled that has no question, and no answer lifts that label.
+
+What is left, an answer an executor forges and the owner overlooks in the chat,
+is in `docs/harness-local.md`, *Residuals*.
+
+**A card says what its answers do.** `question add --card <file>` takes, for an
+`answer` question, a JSON object in `--lang`: `why`, why it came to the owner,
+and `choices`, at most six ready answers, each an `answer` and `then`, what it
+sets in motion. The page shows them with the question's `--prompt`. A choice
+fills the text, and only *Отправить* sends it.
+
 ## Telegram
 
 The conductor uses Claude Code's official channel,
