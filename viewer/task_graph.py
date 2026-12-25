@@ -795,8 +795,10 @@ def levels(start, following):
 
 def _told(repo):
     """{id: what the page says of it} of the tasks the nights did or have in work, which may be in no list any more."""
-    return {f"{repo.name}{key}": {**repo.work.told[key], "why": "", "url": f"https://github.com/{repo.slug}/issues/{key[1:]}" if repo.slug else None}
-            for key in repo.work.done | repo.work.running if key.startswith("#") and key in repo.work.told}
+    now = {f"#{number}": graded(labels) for number, labels in repo.labels.items()}
+    rows = {key: about | now.get(key, {}) for key, about in repo.work.told.items()}
+    return {f"{repo.name}{key}": {**rows[key], "why": "", "url": f"https://github.com/{repo.slug}/issues/{key[1:]}" if repo.slug else None}
+            for key in repo.work.done | repo.work.running if key.startswith("#") and key in rows}
 
 
 def reds(repo, tasks):
@@ -835,6 +837,7 @@ def yours(repos, nodes, questions, now):
     by what it holds and then the oldest first, "dated": what waits for a day agreed with them, "conductor": the
     hand-backs the conductor is to answer, "unsaid": the rows marked `OWNER` that do not say what for}. The page, the graph
     and `conduct_board.py status` take the list and its length from here."""
+    labels = {repo.name: repo.labels for repo in repos}
     slugs, places = {repo.name: repo.slug for repo in repos}, {node["id"]: node for node in nodes}
     found, mates = {"now": [], "dated": [], "conductor": [], "unsaid": []}, {}
     for node in nodes:
@@ -847,7 +850,7 @@ def yours(repos, nodes, questions, now):
         held = {each for one in group for each in (one["id"], *one["behind"])} - {key}
         pr, slug = asked.get("pr") or need.pr, slugs.get(repo)
         about = [one for one in group if not one.get("sync")] if group else [
-            {"id": f"{repo}#{asked['issue']}", **graded(None)}] if asked.get("issue") else []
+            {"id": f"{repo}#{asked['issue']}", **graded(labels.get(repo, {}).get(asked["issue"]))}] if asked.get("issue") else []
         return {"id": key, "title": node["title"] if node else "", "what": _question(asked) if asked else need.what,
                 "question": need.question, "since": asked.get("since") or need.since, "day": need.day,
                 "tasks": [{key: one[key] for key in ("id", "severity", "kind")} for one in about],
