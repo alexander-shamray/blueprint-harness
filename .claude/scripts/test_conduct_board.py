@@ -2231,6 +2231,17 @@ class TheRange(Later):
         self.passes(self.FULL)
         self.assertEqual(1, len(cb.load(self.run_dir, "day.json", list)))
 
+    def test_the_seats_heavy_work_holds_are_not_counted_as_idle(self):
+        self.opened("2", ready=0)
+        self.live["s1"] = 0
+        kept = lambda: [cb.load(self.run_dir, "day.json", list)[-1][key] for key in ("limit", "working", "why")]  # noqa: E731
+        with mock.patch.object(heavy_work, "seats", return_value=1):
+            self.passes(self.FULL, self.FULL, fill=False)
+            self.assertEqual([1, 1, None], kept())
+        self.passes(self.FULL, fill=False)
+        self.assertEqual([2, 1], kept()[:2])
+        self.assertIn(kept()[2], cb.IDLE_KINDS)
+
     def test_a_whole_days_counts_say_how_long_an_executor_stood_idle_and_what_for_the_longest(self):
         start = datetime(2026, 1, 1, tzinfo=timezone.utc)
 

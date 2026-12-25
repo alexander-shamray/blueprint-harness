@@ -1558,7 +1558,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
 | `red.json` | Since when each open red `main` is so and how often the session was told (*Waking*) |
 | `readings.json`, `stands.json` | The machine's readings since the last move of the pairs (*Budget*); what stands, since when and whether it was told (*Waking*) |
-| `day.json` | The number of executors, those at work and why most of the idle ones are, over the last day, a record at each change and every ten minutes, for the run viewer's line on how long they stood idle |
+| `day.json` | The number of executors less heavy work's seats, those at work and why most of the idle ones are, over the last day, a record at each change and every ten minutes, for the run viewer's line on how long they stood idle |
 | `syncs.json`, `sync.json` | The syncs nights handed back to wait on a fix, and the last `sync.yml` dispatch: the commit, when and why (*Waking*) |
 | `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
 | `<step>.out`, `<step>.err`, `<step>.result.json` | What a night printed and returned |
