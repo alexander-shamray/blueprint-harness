@@ -10,14 +10,13 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, setUpModule, temp_root  # noqa: F401
+from review_helpers import BASH, GH_STUB, SCRIPTS, setUpModule, temp_root  # noqa: F401
 from test_dependabot_own import OID, OTHER, commit, view
 
 REFUSAL = "Resource not accessible by personal access token"
 SHA = "c" * 40
 
-STUB = """#!/usr/bin/env bash
-echo "$*" >> "$STUB_CALLS"
+STUB = GH_STUB + """echo "$*" >> "$STUB_CALLS"
 open() { [ -n "${STUB_OPEN-}" ] && cat "$STUB_DIR/$1.json" && exit 0; }
 refuse() { echo "${STUB_FAILURE-GraphQL: $STUB_REFUSAL (repository.pullRequest.statusCheckRollup)}" >&2; exit 1; }
 case "$1 $2" in

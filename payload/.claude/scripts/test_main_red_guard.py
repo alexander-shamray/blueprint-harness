@@ -13,16 +13,17 @@ import unittest
 from pathlib import Path
 
 from dispatch_board import run_bounded
-from review_helpers import BASH, SCRIPTS, setUpModule  # noqa: F401
+from review_helpers import BASH, GH_STUB, SCRIPTS, setUpModule  # noqa: F401
 
 HELPER = SCRIPTS / "main-red-guard.sh"
 OID = "a" * 40
 SINCE = "b" * 40
 STUB = (
-    "#!/usr/bin/env bash\n"
+    GH_STUB +
     'echo "$*" >> "$STUB_DIR/calls"\n'
-    'take() { line=$(head -n 1 "$STUB_DIR/$1"); tail -n +2 "$STUB_DIR/$1" > "$STUB_DIR/rest"\n'
-    '  mv "$STUB_DIR/rest" "$STUB_DIR/$1"; }\n'
+    # The first line of a queue of answers, taken off it, with no process started.
+    'take() { local rest; { IFS= read -r line || :; IFS= read -r -d "" rest || :; } < "$STUB_DIR/$1"\n'
+    '  printf "%s" "$rest" > "$STUB_DIR/$1"; }\n'
     'case "$1 $2" in\n'
     '  "workflow list") [ -z "${STUB_LIST_FAIL:-}" ] || exit 1\n'
     '    printf "%s\\n" "${STUB_WORKFLOWS-.github/workflows/main-red-guard.yml active}" ;;\n'
@@ -31,7 +32,7 @@ STUB = (
     '  "workflow run") [ -z "${STUB_RUN_FAIL:-}" ] || exit 1\n'
     '    for a; do case "$a" in nonce=*) printf "%s" "${a#nonce=}" > "$STUB_DIR/nonce" ;; esac; done\n'
     '    take starts; [ "$line" != lost ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; } ;;\n'
-    '  "run list") nonce=$(cat "$STUB_DIR/nonce"); take lists; line=${line:-${STUB_LAST_LIST-found}}\n'
+    '  "run list") read -r nonce < "$STUB_DIR/nonce"; take lists; line=${line:-${STUB_LAST_LIST-found}}\n'
     '    [ "$line" != fail ] || exit 1\n'
     '    if [ "$line" = none ]; then echo "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"}]"\n'
     '    else printf "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"},'
@@ -46,7 +47,7 @@ STUB = (
     '    [ "$line" != fail ] || exit 1; echo "$line" ;;\n'
     '  "api repos/{owner}/{repo}/actions/jobs/21/logs") [ -z "${STUB_LOG_FAIL:-}" ] || exit 1\n'
     '    [ -z "${STUB_LOG_DROP:-}" ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
-    '    if [ -f "$STUB_DIR/log" ]; then cat "$STUB_DIR/log"; else printf "%s\\n" "$STUB_LOG"; fi ;;\n'
+    '    if [ -f "$STUB_DIR/log" ]; then command cat "$STUB_DIR/log"; else printf "%s\\n" "$STUB_LOG"; fi ;;\n'
     "  *) exit 9 ;;\n"
     "esac\n"
 )

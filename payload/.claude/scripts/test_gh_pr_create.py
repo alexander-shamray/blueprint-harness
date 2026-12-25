@@ -18,6 +18,7 @@ from review_helpers import (
     SCRIPTS,
     BASH,
     COMMANDS,
+    GH_STUB,
     setUpModule,
 )
 from test_link_skips import skip_only_without_links
@@ -96,8 +97,7 @@ class PrCreateHelper(unittest.TestCase):
     def stub_gh(self, create_exit):
         record = self.dir.as_posix()
         gh = self.stub / "gh"
-        gh.write_text(textwrap.dedent(f"""\
-            #!/usr/bin/env bash
+        gh.write_text(GH_STUB + textwrap.dedent(f"""\
             echo "$1 $2" >> {(record + '/calls')!r}
             case "$1 $2" in
               "repo view") echo 'acme/widgets'; exit 0 ;;

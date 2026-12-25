@@ -11,7 +11,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, setUpModule, temp_root  # noqa: F401
+from review_helpers import BASH, GH_STUB, SCRIPTS, setUpModule, temp_root  # noqa: F401
 
 LIBRARY = SCRIPTS / "dependabot-own.sh"
 WORKFLOW = SCRIPTS.parent.parent / ".github" / "workflows" / "gates.yml"
@@ -22,8 +22,7 @@ COMMITTER = "noreply@github.com"
 
 # One stub for every Dependabot helper suite. A read prints the file its case wrote; a write appends its arguments, one
 # a line under an `--` line, to the log, so a case reads what would have reached GitHub and whether anything did.
-STUB = """#!/usr/bin/env bash
-echo "$*" >> "$STUB_CALLS"
+STUB = GH_STUB + """echo "$*" >> "$STUB_CALLS"
 case "$1 $2" in
   "repo view") printf '%s' "${STUB_OWNER-acme/widgets}"; exit "${STUB_OWNER_EXIT:-0}" ;;
   "pr view")
