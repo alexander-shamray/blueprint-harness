@@ -483,12 +483,13 @@ gets the graph back where it has gone out of the window; one brought near stays
 over its island.
 
 The camera's buttons are icons in the lower right corner of the scene, each with
-its name in a tooltip, and a fitted graph leaves their strip clear. *Весь граф*,
+its name in a tooltip, and a fitted graph leaves their column clear; in a low
+scene they go on in more columns, which may stand over the graph. *Весь граф*,
 or a double click on empty ground, brings all of it into the window without
 losing the turn. *Исходный вид* lays the tasks out anew and returns to the first
 view. *Плоский вид* shows the same layout straight on, and is *Объёмный вид*
-while it does. *Ближе* and *Дальше* zoom, and `?` opens a note on how to move the
-graph and what its lines mean.
+while it does. *Ближе* and *Дальше* zoom, and `?` opens a note on how to move
+the graph and what its lines mean.
 
 ![The first view of a made-up graph of 100 tasks in seven repositories](docs/images/task-graph-after.png)
 
