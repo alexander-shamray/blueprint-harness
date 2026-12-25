@@ -60,7 +60,9 @@ def given():
     item = {"title": "Title", "question": "", "since": None, "day": "", "holds": 1, "steps": 0, "command": "", "url": None, "pr": None}
     yours = {"now": [{**item, "id": "shop#3", "what": "Which operator is it to be", "command": "! bash x.sh"}],
              "dated": [{**item, "id": "shop#4", "what": "Rewrite the history", "day": "2099-01-01"}], "conductor": [], "unsaid": []}
-    return {"search": search, "runs": {"tasks": tasks, "yours": yours, "conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True, "counts": counts,
+    sources = [{"name": "shop: список задач", "at": None, "wrong": "", "note": ""},
+               {"name": "shop: GitHub", "at": "2026-01-01T12:00:00+00:00", "wrong": "HTTP 502", "note": ""}]
+    return {"search": search, "runs": {"tasks": tasks, "yours": yours, "sources": sources, "conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True, "counts": counts,
                                                "pool": pool}],
                      "nights": [night("shop", RUN, True, *[group(f"A{n}", f"task {n}") for n in range(1, 30)],
                                       group("D1", "finished", "done")),
@@ -201,6 +203,7 @@ const KEPT = {
   "#view": { set: toGraph, read: () => [showing(), $("#view").textContent] },
   "#runs .task, #past .task": { set: () => run("A2"), read: () => [chosen(), part("run")] },
   "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
+  "#data": { set: () => $("#data").click(), read: () => [$("#data").getAttribute("aria-expanded"), $("#sources").offsetHeight > 0] },
   "#yours .what": { set: () => $("#yours .what").click(), read: () => $("#yours .what").getAttribute("aria-expanded") },
   "#yours summary": { set: () => $("#yours summary").click(), read: () => $("#yours details").open },
   "#runs button.num": { set: () => $("#runs button.num").click(), read: () => $$("#runs button.num").map(b => [b.getAttribute("aria-expanded"), b.textContent]) },
@@ -288,6 +291,28 @@ cases["a reader's place holds as entries come in while the graph is shown, and o
   const more = [...given.log, ...Array.from({ length: 9 }, (_, n) => ({ kind: "say", title: "", text: `later ${n}` }))];
   await toGraph(); await post("/given", { log: more }); await until(() => entries().length === 159, "the new entries"); await toLog(); same(at(), want, "after the graph");
   await reload(); await until(() => entries().length === 159, "the log"); await pause(60); same(at(), want, "after a reload");
+};
+const whose = () => $("#agent").selectedOptions[0]?.textContent;
+cases["with nothing chosen the conductor's journal stands open, and its controls act on it"] = async () => {
+  await open(); const stands = () => until(() => entries().length === 150 && whose() === "оркестратор", "the conductor's journal"); await stands(); same([chosen(), part("run")], [null, ""], "nothing is chosen");
+  type($("#search"), "line 14"); await counted(10); type($("#search"), ""); await counted(150); type($("#kind"), "tool", "change"); await counted(30); type($("#kind"), "", "change"); await counted(150);
+  type($("#agent"), "agent-one", "change"); await until(() => entries().length === 150, "the agent's log"); await scroll($("#log"), 900); const was = [whose(), top("#log"), $("#follow").checked];
+  // The reader's place in it is kept as in a chosen one.
+  await reload(); await until(() => entries().length === 150 && top("#log") === 900, "the place"); same([whose() === "агент: reviewer", top("#log"), $("#follow").checked], [was[0] === "агент: reviewer", ...was.slice(1)], "after a reload"); same(chosen(), null, "still nothing chosen");
+  // It gives way to a task, and is back once that is let go.
+  await run("A2"); same(whose(), "сама задача", "a task's"); win.history.back(); await until(() => chosen() === null, "nothing chosen again"); await stands();
+};
+cases["a new run's conductor takes the place of the one before, but not from under a reader"] = async () => {
+  await open(); await until(() => entries().length === 150, "the journal"); const { conducts: [now], ...runs } = given.runs, next = "20260202-020202", asked = [];
+  const fetched = win.fetch; win.fetch = path => { if (path.startsWith("/api/log")) asked.push(new URLSearchParams(path.split("?")[1]).get("run")); return fetched.call(win, path); };
+  await scroll($("#log"), 900); await post("/given", { runs: { ...runs, conducts: [{ ...now, run: next }, { ...now, open: false }] } }); await pause(6 * POLL); same([asked.includes(next), top("#log")], [false, 900], "while it is read");
+  await scroll($("#log"), 0); await until(() => asked.includes(next), "the new conductor's");
+};
+cases["a long title is two lines in the list, and whole in the open task and in its tooltip"] = async () => {
+  const { nights: [night, ...rest], ...runs } = given.runs, title = "a long title of many words ".repeat(20).trim();
+  await open("/", null, { runs: { ...runs, nights: [{ ...night, groups: [{ ...night.groups[0], title }, ...night.groups.slice(1)] }, ...rest] } });
+  const name = () => $(`[data-key$="/A1"] .top b`), line = parseFloat(win.getComputedStyle(name()).lineHeight), tall = () => Math.round(name().offsetHeight / line); same([tall(), name().title], [2, title], "in the list");
+  await run("A1"); same([tall() > 2, name().scrollHeight <= name().offsetHeight + 1], [true, true], "in the open task");
 };
 cases["following wins over the scroll"] = async () => {
   await open("/", { run: `shop/${RUN}/A1`, session: "s1", follow: true, read: { n: 20, by: 5 } }); same([top("#log"), $("#follow").checked], [0, true], "the log");
@@ -462,7 +487,7 @@ const answered = text => new Promise((done, fail) => {
   const seen = new win.MutationObserver(() => { seen.disconnect(); done(performance.now() - from - 150); }); seen.observe(box, { childList: true });
   setTimeout(() => fail(new Error(`no answer to ${text}, ${was}`)), 5000); type($("#search"), text); });
 cases["search: a key is answered within 100 ms over 5000 entries, an exact word and a similar one"] = async () => {
-  await open("/", null, { log: journal() }); $(`[data-key$="/A1"]`).click(); await until(() => entries().length === 5000, "the log");
+  await open("/", { run: `shop/${RUN}/A1` }, { log: journal() }); await until(() => entries().length === 5000, "the log");
   await pause(300);
   // The least of a few, since what else the machine does only adds to one.
   for (const [text, shown] of [["needles", 2500], ["needlse", 2500], ["needlse entyr", 2500], ["совсем другое", 0]]) { const times = [];
@@ -537,7 +562,7 @@ cases["search: the graph's list is worked by the arrows, Enter and Escape, and t
 };
 for (const how of ["off", "full"]) cases[`storage that is ${how} loses the memory alone`] = async () => {
   await open(`/?${how}`); await run(); await toGraph(); pick("shop#1"); $("#flat").click(); win.write(); await pause(60);
-  same([part("task"), $("#net").textContent, $("#flat").ariaLabel], ["shop#1", "", "Объёмный вид"], "the page");
+  same([part("task"), $("#data").textContent, $("#flat").ariaLabel], ["shop#1", "прочитано не всё: 1", "Объёмный вид"], "the page");
 };
 """
 

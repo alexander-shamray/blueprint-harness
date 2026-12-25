@@ -222,16 +222,32 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude/scripts/conduct-watc
 
 ## The run viewer
 
-A local page, in Russian, that shows the `/conduct` and `/dispatch` runs of
-the repositories `.harness/conduct.json` lists and of the private targets:
-each task's state, time, tokens and pull request, and the log of the chosen
-one as its session writes it, newest entry first, its subagents' logs
-included. An open run shows its running nights or tasks first and folds its
-finished ones, with them a failed conductor step that was a night or a wait,
-once a night of the same repository is done that was launched after the failed
-night was, or after the failed wait ended, and no pending step is still after
-it; a step with no such time, or a wait with no repository, stays; finished
-runs are in an archive section, closed until it is opened.
+A local page, in Russian, that shows the `/conduct` and `/dispatch` runs of the
+repositories `.harness/conduct.json` lists and of the private targets: each
+task's state, time, tokens and pull request, and the log of the chosen one as
+its session writes it, newest entry first, its subagents' logs included. An
+open night shows its running tasks first and folds its finished ones; finished
+runs are in an archive section, closed until it is opened. A task's title is
+cut at two lines, and is whole in its tooltip and in the open task. The last
+line of its card says a command by the description its call has, and by its
+text where it has none.
+
+A running night is told once, by its repository's card, with the id of the
+conductor's step that launched it and since when; one that has written nothing
+yet has a card that says so. Under the cards stand a line for the nights in the
+queue, one for the waits for a date and one for the other waits, each with what
+holds it in its tooltip. The conductor's own steps are in one fold, *Шаги
+запуска*, and are counted nowhere. The failed ones come after those that run,
+and the finished last, with them a failed night or wait, once a night of the
+same repository is done that was launched after the failed night was, or after
+the failed wait ended, and no pending step is still after it; a step with no
+such time, or a wait with no repository, stays among the failed.
+
+With no task chosen the right half shows the journal of the open run's
+conductor, and its search, its kinds and its agents act on that. With no such
+run it is the last task of the newest open night, and with nothing open the
+newest finished run's conductor, or that run's last task where it had none. A
+newer one takes its place, but not while the reader has scrolled down in it.
 
 **What waits for the owner is one list**, *Ждёт вас*, at the top of the journal.
 Its length stands in the header of both views as a button that opens it, and
@@ -301,41 +317,49 @@ sum over every repository it holds or such a night ran in, one with no open
 night included. `status` asks GitHub nothing, so it does not see that a row
 waits on the pull request of an open sync, nor an approval only a label tells.
 
-Where the task list cannot be read, only what runs and what is done has a number
-and a line names the list; where the last reading from GitHub failed, a line
-says so. The repositories' headings are rows of one grid, their numbers under
-one another, and cards in a window of 700 pixels or less, or where the list is
-too narrow for a row. A finished run has one line: how many issues it left
-standing, how many it finished, and how it ended, by the states of what it did
-not finish. What a conductor run left is what the survey it ended on calls open,
-and what a night left is what its `result.json` and its unmerged groups name.
-While the run is open its heading also says,
-at the right, how many issues of those repositories were opened and how many
+Where the task list cannot be read, only what runs and what is done has a
+number; there, and where the last reading from GitHub failed, a mark beside the
+heading names what the numbers lack. The repositories' headings are rows of one
+grid, their numbers under one another, and cards in a window of 700 pixels or
+less, or where the list is too narrow for a row. A finished run has one line:
+how many issues it left standing, how many it finished, and how it ended, by
+the states of what it did not finish. What a conductor run left is what the
+survey it ended on calls open, and what a night left is what its `result.json`
+and its unmerged groups name. While the run is open its heading also says, at
+the right, how many issues of those repositories were opened and how many
 closed since the local midnight, once one of them has been read today, and its
-tooltip names those that have not. The run's own steps are counted over their
-list, the running nights apart from the waits and the questions.
+tooltip names those that have not.
 
 ![The journal of two made-up repositories](docs/images/journal-counts-light.png)
 
-The log closes when its task leaves the list or is folded away. A harness sync
-handed back over an issue is shown as waiting for that issue's fix, unless
+A task's log closes when the task leaves the list or is folded away. A harness
+sync handed back over an issue is shown as waiting for that issue's fix, unless
 the task list keeps the issue from every session: it waits on the owner, or is
-paused or tracked, and then the sync waits for the conductor. A sync stopped by its closed pull request has been
-replaced, and so, once a later sync of the night has begun, has one shown
-waiting for a fix, refused before its launch or stopped short of a merge,
-since opening the later one closed its pull request as stale: it waits on
-nobody and is folded with the finished, though the night's report still lists
-the one refused before its launch as needing a human. One whose
-claimed merge could not be confirmed, which may have landed, and one handed
-back naming no issue, which the conductor settles, stay. A running task and an
-open run's conductor say how long their session, its subagents included, has
-written nothing. An executor quiet for 15 minutes is marked as one that may
-hang, as dispatch's hang watch counts silence; a CI wait is as silent, and
-only that watch, which sees the commands, judges a hang. The conductor waits
-on its steps and on the owner in silence, so its time is never marked. A task
-that gave its seat up until another group lets its files go says whom it waits
-for and over how many files, and runs nothing to mark. The
-list's edge is dragged to set its width.
+paused or tracked, and then the sync waits for the conductor. A sync stopped by
+its closed pull request has been replaced, and so, once a later sync of the
+night has begun, has one shown waiting for a fix, refused before its launch or
+stopped short of a merge, since opening the later one closed its pull request
+as stale: it waits on nobody and is folded with the finished, though the
+night's report still lists the one refused before its launch as needing a
+human. One whose claimed merge could not be confirmed, which may have landed,
+and one handed back naming no issue, which the conductor settles, stay. A
+running task and an open run's conductor say how long their session, its
+subagents included, has written nothing. An executor quiet for 15 minutes is
+marked as one that may hang, as dispatch's hang watch counts silence; a CI wait
+is as silent, and only that watch, which sees the commands, judges a hang. The
+conductor waits on its steps and on the owner in silence, so its time is never
+marked. A task that gave its seat up until another group lets its files go says
+whom it waits for and over how many files, and runs nothing to mark. The list's
+edge is dragged to set its width.
+
+**One sign in the header says how the data stands**, over every view: *данные
+свежие*, or *прочитано не всё* with a number. Pressed, it lists what the page is
+read from, with the age of each and what is wrong with it: every repository's
+task list, its reading from GitHub and its place in the conductor's survey, the
+limits, the minutes, the runners, the executors, the machine, and the page's own
+server where it is silent. A reading is old after 15 minutes, and the survey,
+which the conductor makes as its nights go on, after an hour. What is not read
+is amber there and has a mark at its own place, and turns nothing red.
 
 While a run is open, a repository whose `main` is red is named first of all, at
 the top of the page over either view, with its issue and the number of tasks
@@ -480,18 +504,21 @@ Dependabot's open pull requests are a number over the island, `⇡`, and a click
 lists them, each with the task a night repairs or holds it under and whether an
 executor is on it.
 
-A task no night has held in a group wears a dot until it is in work; a paused or
-tracked one never does. An open issue that is in no list comes from the survey
-the open conductor run keeps, whose age the page gives; with no such survey the
-page says that these are not shown. Between two surveys an issue closed on
-GitHub, or a label changed there other than `agent-merge-ok`, moves no task,
-since the page asks GitHub only for the open pull requests, the open issues
-labelled `agent-merge-ok` and, for the day's two numbers alone, the issues
-changed since the local midnight: every two minutes for each repository, by `gh`
-and in the background, while the page is open.
-Where that fails the island is outlined in red and says so, the reason is under
-the scene, and what the last reading gave stays. A list that cannot be read is
-said so under the scene, or on its island where the page has drawn it before.
+A task no night has held in a group wears a dot until it is in work; a paused
+or tracked one never does. An open issue that is in no list comes from the
+survey the open conductor run keeps, whose age the header's sign gives; with no
+such survey these are not shown, as the sign says too. Between two surveys an
+issue closed on GitHub, or a label changed there other than `agent-merge-ok`,
+moves no task, since the page asks GitHub only for the open pull requests, the
+open issues labelled `agent-merge-ok` and, for the day's two numbers alone, the
+issues changed since the local midnight: every two minutes for each repository,
+by `gh` and in the background, while the page is open. Where that fails a mark
+on the island says so, and what the last reading gave stays. A list that cannot
+be read is marked under the scene, or on its island where the page has drawn it
+before. In a repository outside the open run the marks are dim, and with no
+list its island's name is too. An island is outlined in red for a red `main` or
+a harness sync that failed, and for nothing else.
+
 From the main checkout:
 
 ```bash

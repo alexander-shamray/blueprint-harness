@@ -2031,7 +2031,38 @@ process.stdout.write(JSON.stringify(given.map(e => {
 LIST_DRIVER = r"""
 fetch = async () => ({ ok: true, json: async () => given });
 runs().then(() => process.stdout.write(JSON.stringify({ open: $("runs").textContent, past: $("past").textContent,
-  count: $("pastcount").textContent, hidden: !!$("archive").hidden, net: $("net").textContent })));
+  count: $("pastcount").textContent, hidden: !!$("archive").hidden, net: broken[SERVER] ?? "" })));
+"""
+ONCE_DRIVER = r"""
+const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))];
+fetch = async () => ({ ok: true, json: async () => given });
+runs().then(() => {
+  const lines = $("runs").kids.filter(kid => kid.tag === "p"), fold = all($("runs"), node => node.tag === "details" && node.kids[0].dataset.key.startsWith("steps/"))[0];
+  process.stdout.write(JSON.stringify({ net: broken[SERVER] ?? "", open: $("runs").textContent.replace(fold?.textContent ?? "", ""), folded: fold?.textContent ?? "",
+    cards: all($("runs"), node => node.className === "repo").map(box => box.kids[0].textContent), lines: lines.map(p => p.textContent),
+    queue: lines.map(p => [p.textContent, p.kids.filter(kid => kid.tag).map(kid => kid.title)]), titles: all($("runs"), node => node.tag === "b" && node.title).map(b => b.title) }));
+});
+"""
+SIGN_DRIVER = r"""
+(async () => {
+  const seen = [];
+  for (const all of given) {
+    fetch = async () => { if (!all) throw new Error("silent"); return { ok: true, json: async () => all }; }; await runs();
+    if (!unfolded.has("sources")) $("data").onclick();
+    seen.push([!!$("data").hidden, $("data").textContent, $("data").className, $("sources").kids.map(li => [li.kids[0].className, li.textContent])]);
+  }
+  process.stdout.write(JSON.stringify(seen));
+})();
+"""
+STAND_DRIVER = r"""
+globalThis.Option = class extends Node { constructor(text) { super("option"); this.kids = [text]; } };
+$("kind").value = $("search").value = "";
+fetch = async path => ({ ok: true, json: async () => path.startsWith("/api/runs") ? given
+  : { reset: true, next: 1, session: "s", agents: [], agent: "", entries: [{ kind: "say", title: "", text: "line" }] } });
+(async () => {
+  await runs(); await new Promise(done => setImmediate(done));
+  process.stdout.write(JSON.stringify({ key: standing?.key ?? null, whose: $("agent").kids[0]?.textContent ?? null, chosen, log: $("log").textContent }));
+})();
 """
 RED_DRIVER = r"""
 (async () => {
@@ -2058,7 +2089,7 @@ fetch = async () => ({ ok: true, json: async () => given });
   head("standing").onclick();
   Object.assign(seen, { opened: folds(), inside: under().kids.map(kid => kid.className), chips: own(run), numbers: all(run, cls("num")).map(n => [n.tag, n.className, n.textContent]),
     pieces: all(run, cls("shares")).flatMap(bar => bar.kids.map(p => [p.title, p.style.flexGrow])), aside: all(run, cls("aside")).map(line => line.textContent),
-    today: all(run, cls("today")).map(t => [t.textContent, t.title]), faults: all(run, cls("fault")).map(f => f.textContent), first: look() });
+    today: all(run, cls("today")).map(t => [t.textContent, t.title]), lacks: all(run, cls("lack")).map(f => [f.className, f.title]), first: look() });
   press("Ждут задач"); seen.pressed = look(); drawn = ""; await runs(); seen.again = look(); press("Ждут задач"); seen.shut = look();
   if (own($("runs")).some(([text]) => text.includes("На паузе"))) { press("На паузе"); seen.paused = look().at(-1); press("На паузе"); }
   seen.table = { ...Object.fromEntries(Object.keys(TASKS).map(state => [state, state])), ...PARTS };
@@ -2078,15 +2109,15 @@ fetch = async () => ({ ok: true, json: async () => given });
   $("graph").hidden = false; $("list").scrollTop = 40; const was = showing(); if (!$("mine").hidden) $("mine").onclick();
   process.stdout.write(JSON.stringify({ button: $("mine").textContent, colour: $("mine").className, hidden: !!$("mine").hidden, section: box.textContent,
     listed: box.kids.filter(kid => kid.className === "ask").length, fold: fold?.kids[0].textContent ?? null, open: !!fold?.open, items: items.map(text),
-    copied, pressed: [was, showing(), $("list").scrollTop], runs: $("runs").textContent, net: $("net").textContent }));
+    copied, pressed: [was, showing(), $("list").scrollTop], runs: $("runs").textContent, net: broken[SERVER] ?? "" }));
 })();
 """
 HEADS_DRIVER = r"""
 const all = (node, name) => [...node.className?.split(" ").includes(name) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, name))];
 fetch = async () => ({ ok: true, json: async () => given });
-runs().then(() => process.stdout.write(JSON.stringify({ net: $("net").textContent,
+runs().then(() => process.stdout.write(JSON.stringify({ net: broken[SERVER] ?? "",
   heads: ["total", "repo"].flatMap(name => all($("runs"), name)).map(box => [all(box, "num").map(n => n.textContent), all(box, "aside").map(row => row.textContent)]),
-  steps: $("runs").textContent.match(/Шаги: [^◆○●]*?осталось \d+/g), past: $("past").kids.map(box => box.kids.find(kid => ["h2", "div"].includes(kid.tag)).textContent) })));
+  past: $("past").kids.map(box => box.kids.find(kid => ["h2", "div"].includes(kid.tag)).textContent) })));
 """
 RESOURCES_DRIVER = r"""
 const seen = [], every = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => every(kid, test))];
@@ -2296,8 +2327,15 @@ innerHeight = 600; look(1580, 500); note("resized");
 process.stdout.write(JSON.stringify(seen));
 """
 LATE_DRIVER = CANVAS + r"""
-const seen = []; for (const all of given) { take(all); look(1580, 880); seen.push([badges.length, inked.map(([text]) => text).filter(text => /^(⇡|✗ (PR|список))/.test(text ?? "")), [...rooms.get("shop").at]]); }
+const seen = []; for (const all of given) { take(all); look(1580, 880); seen.push([badges.length, inked.map(([text]) => text).filter(text => /^(⇡|⚠)/.test(text ?? "")), [...rooms.get("shop").at]]); }
 process.stdout.write(JSON.stringify(seen));
+"""
+EDGE_DRIVER = CANVAS + r"""
+const edges = []; let closed = false;
+Object.assign(pen, { beginPath: () => { closed = false; }, closePath: () => { closed = true; }, stroke: () => { if (closed) edges.push(pen.strokeStyle); } });
+process.stdout.write(JSON.stringify(given.map(all => { take(all); edges.length = 0; look(1580, 880);
+  const by = Object.fromEntries([...plan.isles.keys()].filter(name => outline(corners(name))).map((name, at) => [name, edges[at]]));
+  return { edges: [by.shop, by.shed], marks: inked.filter(([text]) => text?.startsWith("⚠")), name: inked.find(([text]) => text === "shop")[1] }; })));
 """
 KEPT_DRIVER = CANVAS + r"""
 // A wheel turned before the tasks have come does not spoil the first view of them.
@@ -2336,7 +2374,7 @@ process.stdout.write(JSON.stringify(seen));
 """
 CARD_DRIVER = r"""
 globalThis.Option = class extends Node { constructor() { super("option"); } };
-take(given); const told = survey(), text = id => { pick(id); return $("card").textContent; };
+take(given); const text = id => { pick(id); return $("card").textContent; };
 const cards = Object.fromEntries([...tasks.keys()].map(id => [id, text(id)]));
 // A card asked for a task the filters hid, which let it through.
 $("reset").onclick();
@@ -2344,7 +2382,7 @@ const ids = () => [...tasks.values()].filter(listedNow).map(t => t.id), all = id
 off.delete("tracking"); const tracking = ids(); off.add("tracking");
 only = true; const fresh = ids(); only = false; chain = "shop#2"; const chained = ids(); chain = null;
 gone.add("shed"); const shop = ids(); gone.clear();
-process.stdout.write(JSON.stringify({ told, cards, all, tracking, fresh, chained, shop }));
+process.stdout.write(JSON.stringify({ cards, all, tracking, fresh, chained, shop }));
 """
 
 
@@ -2564,30 +2602,27 @@ class LayoutTests(ScriptCase):
         # The list is drawn again every few seconds, and the fold stays as the reader left it.
         self.assertEqual([False, True, False], shown["open"])
 
-    def test_an_open_conductor_run_orders_its_steps_and_folds_the_finished(self):
+    def test_an_open_conductor_run_orders_its_steps_and_folds_them(self):
         wait = {"kind": "wait", "cond": {"type": "issue-closed", "number": 7}}
         steps = [{"id": "T1", "status": "done"}, {"id": "T2", "status": "pending"}, {"id": "T3", "status": "running", **wait},
                  {"id": "T4", "status": "failed"}, {"id": "T5", "status": "done", **wait}, {"id": "T6", "status": "pending", **wait},
                  {"id": "T7", "status": "running", "kind": "run"}]
         run = {**self.conduct("x", True), "steps": steps}
         shown = self.drive(FOLD_DRIVER, {"conducts": [run], "nights": []})
-        self.assertEqual(["T7", "T4", "T3", "T2", "T6", "T1", "T5"], re.findall(r"T\d", shown["order"]))
-        self.assertEqual(["T1", "T5"], re.findall(r"T\d", shown["folded"]))
-        self.assertTrue(shown["folded"].startswith("Готово: 2"), shown["folded"])
+        self.assertEqual(["T7", "T4", "T3", "T2", "T6", "T1", "T5"], re.findall(r"T\d", shown["folded"]))
+        self.assertTrue(shown["folded"].startswith("Шаги запуска"), shown["folded"])
         self.assertEqual([False, True, False], shown["open"])
         past = self.drive(LIST_DRIVER, {"conducts": [{**run, "open": False}], "nights": []})["past"]
         self.assertEqual([s["id"] for s in steps], re.findall(r"T\d", past))
 
-    def test_a_superseded_failed_step_is_folded_under_its_own_mark(self):
+    def test_a_superseded_failed_step_is_last_under_its_own_mark(self):
         steps = [{"id": "T1", "kind": "run", "status": "failed", "superseded": True},
                  {"id": "T2", "kind": "run", "status": "failed", "superseded": False},
                  {"id": "T3", "kind": "run", "status": "done"}]
         run = {**self.conduct("x", True), "steps": steps}
         shown = self.drive(FOLD_DRIVER, {"conducts": [run], "nights": []})
-        self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
+        self.assertEqual(["T2", "T1", "T3"], re.findall(r"T\d", shown["folded"]))
         self.assertIn("✗ T1", shown["folded"])
-        self.assertTrue(shown["folded"].startswith("Готово: 1 · не вышло: 1"), shown["folded"])
-        self.assertIn("✗ T2", shown["order"])
 
     def test_a_replaced_sync_is_folded_with_the_finished(self):
         night = {"repo": "shop", "run": RUN, "open": True, "groups": [
@@ -2615,9 +2650,7 @@ class LayoutTests(ScriptCase):
         self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958◆S2ответ нужен оркестратору", shown["open"])
 
     def test_a_heading_leads_with_what_can_start_then_what_runs_stands_and_is_done(self):
-        steps = [{"id": f"s{i}", "status": status, "kind": kind} for i, (status, kind) in enumerate(
-            (("done", "run"), ("done", "wait"), ("running", "run"), ("running", "run"), ("running", "wait"),
-             ("pending", "run"), ("pending", "run"), ("pending", "wait"), ("failed", "run")))]
+        steps = [{"id": f"s{i}", "status": "running", "kind": "run", "repo": repo} for i, repo in enumerate(("shop", "shut"))]
         run = {**self.conduct("x", True), "steps": steps, "counts": {"ready": 1, "running": 2, "standing": 61, "done": 30, "done_today": 4, "tracking": 10}}
         nights = [{**self.night("shop", True), "counts": {"ready": 12, "running": 0, "standing": 21, "done": 17, "done_today": 0}},
                   {**self.night("shut", True), "counts": {"ready": None, "running": 2, "standing": None, "done": 4}}]
@@ -2626,7 +2659,6 @@ class LayoutTests(ScriptCase):
         self.assertEqual([[["1 ▸ готова", "2 ● в работе", "61 ⊘ стоит", "30 ☑ выполнено сегодня 4"], ["отслеживаются 10"]],
                           [["12 ▸ готовы", "0 ● в работе", "21 ⊘ стоит", "17 ☑ выполнено"], []],
                           [["", "2 ● в работе", "", "4 ☑ выполнено"], []]], shown["heads"])
-        self.assertEqual(["Шаги: выполнено 2 · идут ночи 2 · ожидания 1 · осталось 3"], shown["steps"])
 
     def test_a_closed_run_is_one_line_of_what_it_did_and_how_it_ended(self):
         steps = [{"id": "s1", "status": "done"}, {"id": "s2", "status": "failed"}, {"id": "s3", "status": "failed", "superseded": True}]
@@ -2637,8 +2669,8 @@ class LayoutTests(ScriptCase):
         shown = self.drive(HEADS_DRIVER, {"conducts": [{**self.conduct("x", False), "steps": steps, "counts": {"done": 8, "standing": 3}}, self.conduct("y", False)],
                                           "nights": nights})
         self.assertEqual((["Общий запуск 3 стоят · 8 выполнено · не вышло 1", "Общий запуск все шаги сделаны",
-                           "shed 11 стоят · 5 выполнено · передано на решение 2, остановлено 1, закрыто 1", "shop 1 выполнено · всё сделано", "barn "], None, []),
-                         (shown["past"], shown["steps"], shown["heads"]))
+                           "shed 11 стоят · 5 выполнено · передано на решение 2, остановлено 1, закрыто 1", "shop 1 выполнено · всё сделано", "barn "], []),
+                         (shown["past"], shown["heads"]))
 
     def test_what_stands_is_told_by_reasons_and_each_opens_its_tasks(self):
         parts = {"tasks": ["shop#3", "shop#4"], "later": ["shop#9"], "date": ["shop#8"], "answered": ["shop#5"], "stopped": ["shop#6"],
@@ -2662,9 +2694,9 @@ class LayoutTests(ScriptCase):
         self.assertEqual("<ul><li>shed#1 First</li></ul>", shown["able"])
         self.assertEqual([["сегодня +23 −41", "Открыто задач за сегодня: 23, закрыто: 41; без barn"]], shown["today"])
         self.assertEqual(["отслеживаются 1 · синхронизаций идёт 1 · открытых синхронизаций 2"], shown["aside"])
-        self.assertEqual(["✗ список задач не читается: barn", "✗ PR не читаются: shed"], shown["faults"])
+        self.assertEqual([["wait lack", "Числа без списка задач: barn; без pull request'ов: shed"]], shown["lacks"])
         # The lists stand under the whole row of chips, and the steps are not beside the tasks.
-        self.assertEqual(["head", "figures", "dim parts", "reasons", "aside", "bad fault", "bad fault", "task"], shown["order"][:8])
+        self.assertEqual(["head", "figures", "dim parts", "reasons", "aside", "task"], shown["order"][:6])
         self.assertEqual(["shares", "chips", *["dim parts"] * 6], shown["inside"])
         opened = ["<ul><li><a https://example.test/3>shop#3 Third</a> — ждёт #2</li><li>shop#4 <b>Fourth</li></ul>"] + [None] * 5
         self.assertEqual([[None] * 6, opened, opened, [None] * 6], [shown[key] for key in ("first", "pressed", "again", "shut")])
@@ -2682,10 +2714,96 @@ class LayoutTests(ScriptCase):
         given = {"conducts": [{**self.conduct("x", True), "counts": {"ready": 0, "running": 0, "standing": 0, "done": 5, "able": [], "parts": {}}}], "nights": []}
         self.assertEqual([[["0 ▸ готовы", "0 ● в работе", "0 ⊘ стоят", "5 ☑ выполнено"], []]], self.drive(HEADS_DRIVER, given)["heads"])
 
-    def test_an_asked_step_is_counted_apart_from_the_nights(self):
-        run = {**self.conduct("x", True), "steps": [{"id": "s1", "status": "running", "kind": "ask"}]}
-        shown = self.drive(HEADS_DRIVER, {"conducts": [run], "nights": []})
-        self.assertEqual(["Шаги: выполнено 0 · идут ночи 0 · ожидания 0 · вопросы 1 · осталось 0"], shown["steps"])
+    def test_a_night_is_told_once_by_its_card_with_its_step_and_since_when(self):
+        steps = [{"id": "s1", "repo": "shop", "kind": "run", "status": "done"},
+                 {"id": "s2", "repo": "shop", "kind": "run", "status": "running", "launched": "2026-01-01T01:00:00+00:00"},
+                 {"id": "s3", "repo": "shed", "kind": "run", "status": "running", "launched": "2026-01-01T01:00:00+00:00"},
+                 {"id": "s4", "repo": "barn", "kind": "run", "status": "running", "night": "20251201-010101", "launched": "2026-01-01T01:00:00+00:00"},
+                 {"id": "s5", "repo": "yard", "kind": "run", "status": "running", "launched": "2026-01-01T01:00:00+00:00"}]
+        begun = {"started": "2026-01-01T01:05:00+00:00"}
+        nights = [{**self.night("shop", True), **begun}, {**self.night("mine", True), **begun},
+                  # A night a step went on with began before it; the last one of `shed` ended before its step; `yard`'s has just ended.
+                  {**self.night("barn", True), "run": "20251201-010101", "started": "2025-12-01T01:01:01+00:00"},
+                  {**self.night("shed", False), "started": "2025-12-31T01:00:00+00:00"}, {**self.night("yard", False), **begun}]
+        shown = self.drive(ONCE_DRIVER, {"conducts": [{**self.conduct("x", True), "steps": steps}], "nights": nights})
+        self.assertEqual("", shown["net"])
+        cards = {head.split()[0]: head for head in shown["cards"]}
+        self.assertEqual(["shop", "mine", "barn", "shed"], [head.split()[0] for head in shown["cards"]])
+        for repo, step in (("shop", "s2"), ("barn", "s4"), ("shed", "s3")):
+            self.assertRegex(cards[repo], rf"^{repo} {step} · с \d")
+        self.assertRegex(cards["mine"], r"^mine с \d")
+        # Beside the cards no line tells of a running night, and nothing counts the conductor's plan.
+        self.assertEqual([], [line for line in shown["lines"] if "ноч" in line])
+        self.assertNotRegex(shown["open"], r"Шаги: |выполнено \d")
+        self.assertEqual(["s2", "s3", "s4", "s5", "s1"], re.findall(r"s\d", shown["folded"]))
+        self.assertTrue(shown["folded"].startswith("Шаги запуска●"), shown["folded"])
+
+    def test_the_queue_and_the_waits_are_a_line_each_with_what_holds_them_in_the_tooltip(self):
+        steps = [{"id": "s1", "repo": "shop", "kind": "run", "status": "running"},
+                 {"id": "s2", "repo": "shop", "kind": "run", "status": "pending", "after": [], "blocked_by": []},
+                 {"id": "s3", "repo": "shed", "kind": "run", "status": "pending", "after": ["s5", "s8"], "blocked_by": ["Q1", "Q2"]},
+                 {"id": "s4", "repo": "shed", "kind": "run", "status": "pending", "after": ["s1"]},
+                 {"id": "s5", "repo": "shed", "kind": "wait", "status": "running", "cond": {"type": "date", "until": "2026-12-15"}},
+                 {"id": "s6", "repo": "barn", "kind": "wait", "status": "pending", "after": ["s4"], "cond": {"type": "date", "until": "2026-12-16"}},
+                 {"id": "s7", "repo": "barn", "kind": "wait", "status": "running", "cond": {"type": "pr-merged", "number": 7, "until": "2026-12-17"}},
+                 {"id": "s8", "repo": "barn", "kind": "wait", "status": "done", "cond": {"type": "issue-closed", "number": 8}},
+                 {"id": "s9", "repo": "barn", "kind": "run", "status": "pending"}]
+        run = {**self.conduct("x", True), "steps": steps,
+               "questions": [{"id": "Q1", "text": "?", "answer": None}, {"id": "Q2", "text": "?", "answer": "yes"}]}
+        shown = self.drive(ONCE_DRIVER, {"conducts": [run], "nights": [self.night("shop", True)]})
+        self.assertEqual([
+            ["в очереди: shop, shed, barn", ["s2 ждёт конца ночи shop (s1)", "s3 ждёт 15.12.2026, 00:00 (s5), ответа на Q1\ns4 ждёт конца ночи shop (s1)",
+                                             "s9 ждёт своей очереди"]],
+            ["ждут даты: shed 15.12.2026, 00:00, barn 16.12.2026, 00:00", ["s5 ждёт 15.12.2026, 00:00", "s6 ждёт конца ночи shed (s4), затем 16.12.2026, 00:00"]],
+            ["ждут: слияния PR barn#7", ["s7 ждёт слияния PR barn#7, не дольше 17.12.2026, 00:00"]]], shown["queue"])
+        # They stand under the cards.
+        self.assertLess(shown["open"].index("shop task"), shown["open"].index("в очереди"))
+        shown = self.drive(ONCE_DRIVER, {"conducts": [self.conduct("x", True)], "nights": []})
+        self.assertEqual([], shown["queue"])
+
+    SOURCES = [{"name": "shop: список задач", "at": None, "wrong": "", "note": ""},
+               {"name": "shop: GitHub", "at": "2026-01-01T01:00:00+00:00", "wrong": "HTTP 502", "note": ""},
+               {"name": "shed: обзор оркестратора", "at": None, "wrong": "", "note": "вне открытого запуска"}]
+
+    def test_one_sign_of_the_data_lists_each_source_with_its_age_and_what_is_wrong(self):
+        fresh = {"conducts": [], "nights": [], "sources": [self.SOURCES[0], self.SOURCES[2]]}
+        good, bad, dead, old = self.drive(SIGN_DRIVER, [fresh, {**fresh, "sources": self.SOURCES}, None, {"conducts": [], "nights": []}])
+        self.assertEqual([False, "данные свежие", "dim"], good[:3])
+        self.assertEqual(["✓ shop: список задач: читается при каждом ответе", "✓ shed: обзор оркестратора: вне открытого запуска"],
+                         [text for _, text in good[3]])
+        self.assertEqual([False, "прочитано не всё: 1", "wait"], bad[:3])
+        # What is wrong comes first, in amber and never in red.
+        self.assertEqual(["wait", "ok", "ok"], [colour for colour, _ in bad[3]])
+        self.assertRegex(bad[3][0][1], r"^⚠ shop: GitHub: HTTP 502, прочитано \d+ ч \d+ мин назад$")
+        # A server that has gone silent is one more of what is not read, and what it said last is not called fresh.
+        self.assertEqual([False, "прочитано не всё: 2", "wait"], dead[:3])
+        self.assertIn("⚠ Сервер страницы: не отвечает", [text for _, text in dead[3]])
+        # One started before the page was changed names no source.
+        self.assertTrue(old[0])
+
+    def test_with_nothing_chosen_the_conductors_journal_stands_open(self):
+        def night(repo, run, is_open, *groups, conducted=True):
+            return {"repo": repo, "run": run, "open": is_open, "conducted": conducted, "groups": [
+                {"id": gid, "title": gid, "status": "done", "log": log, "launched": f"2026-01-01T{hour:02}:00:00+00:00"} for gid, hour, log in groups]}
+        ran = lambda run, is_open, log: {**self.conduct("s", is_open), "run": run, "log": log}
+        led = night("shop", "20260103-010101", False, ("A1", 5, True), ("A2", 7, True), ("A3", 9, False))
+        lone = night("shed", "20260104-010101", False, ("B1", 1, True), conducted=False)
+        late = night("shed", "20260104-010101", True, ("B1", 1, True), conducted=False)
+        for name, conducts, nights, key, whose in (
+                ("the open run", [ran("20260102-010101", True, True)], [led, late], "conduct/20260102-010101", "оркестратор"),
+                ("a night of the owner's", [ran("20260102-010101", False, True)], [led, late], "shed/20260104-010101/B1", "последняя задача: B1"),
+                ("the newest closed run", [ran("20260102-010101", False, True)], [led], "conduct/20260102-010101", "оркестратор"),
+                ("its last task, with no conductor's", [ran("20260102-010101", False, False), ran("20260101-010101", False, True)], [led],
+                 "shop/20260103-010101/A2", "последняя задача: A2"),
+                ("a closed night", [], [lone, led], "shed/20260104-010101/B1", "последняя задача: B1"),
+                ("nothing", [ran("20260102-010101", True, False)], [], None, None)):
+            with self.subTest(name):
+                shown = self.drive(STAND_DRIVER, {"conducts": conducts, "nights": nights})
+                self.assertEqual([key, whose, None], [shown["key"], shown["whose"], shown["chosen"]])
+                self.assertEqual("line" if key else "Журналов ещё нет.", shown["log"])
+
+    def test_a_long_title_is_whole_in_its_tooltip(self):
+        self.assertEqual(["shop task"], self.drive(ONCE_DRIVER, {"conducts": [], "nights": [self.night("shop", True)]})["titles"])
 
     def item(self, key, **fields):
         return {"id": key, "title": "Title", "what": f"decide {key}", "question": "", "since": None, "day": "", "holds": 0, "steps": 0,
@@ -2745,11 +2863,10 @@ class LayoutTests(ScriptCase):
         # The page is read from disk at each load, and the server that answers it may be an older one.
         shown = self.drive(LIST_DRIVER, {"conducts": [self.conduct("x", True)], "nights": [self.night("shop", True)]})
         self.assertEqual("", shown["net"])
-        self.assertNotIn("осталось", shown["open"].replace("Шаги: выполнено 1 · идут ночи 0 · ожидания 0 · осталось 0", ""))
         self.assertIn("shop task", shown["open"])
 
     def test_a_log_goes_with_its_task(self):
-        held, gone = ["x", "line", 1], [None, "Выберите задачу слева.", 0]
+        held, gone = ["x", "line", 1], [None, "Журналов ещё нет.", 0]
         shown = self.drive(SETTLE_DRIVER, {"conducts": [], "nights": []})
         # One answer without the task may be a file the server met half-written; the second in a row is not.
         self.assertEqual([held, held, held, held, held, gone], shown[:6])
@@ -2761,7 +2878,7 @@ class LayoutTests(ScriptCase):
                   "cond": {"type": kind, "number": 7, "until": "2026-12-15"}} for i, kind in enumerate(CONDITIONS)]
         steps += [{"id": "later", "repo": "shop", "kind": "wait", "status": "pending", "cond": {"type": "issue-closed", "number": 8}},
                   {"id": "odd", "repo": "shop", "kind": "wait", "status": "running", "cond": {"type": "new"}}]
-        text = self.drive(LIST_DRIVER, {"conducts": [{**self.conduct("x", True), "steps": steps}], "nights": []})["open"]
+        text = self.drive(ONCE_DRIVER, {"conducts": [{**self.conduct("x", True), "steps": steps}], "nights": []})["folded"]
         for i, kind in enumerate(CONDITIONS):
             self.assertRegex(text, rf"⏳ s{i} ждёт \S", kind)
         self.assertIn("ждёт закрытия shop#7 (не дольше 15.12.2026, 00:00)", text)
@@ -3053,7 +3170,6 @@ class GraphPageTests(ScriptCase):
                            **{"shop#3": {"state": "tracking"}, "shed#1": {"new": True, "state": "waits", "why": "ждёт own/shop#2"},
                               "shop#2": {"state": "error", "reason": "CI is red"}})
         shown = self.drive(CARD_DRIVER, graph)
-        self.assertIn("Задачи, которых нет в списках, не показаны", shown["told"])
         cards = shown["cards"]
         self.assertIn("Держитshed#1 title shed#1", cards["shop#2"])
         self.assertIn("Ждётshop#2 title shop#2", cards["shed#1"])
@@ -3104,8 +3220,9 @@ class GraphPageTests(ScriptCase):
         # The other marks are round.
         self.assertEqual(1, seen["squares"])
         self.assertIn("⇡ 2", seen["text"])
-        self.assertIn("✗ PR не читаются", seen["text"])
-        self.assertIn("shed: pull request'ы не читаются: HTTP 502", seen["bare"])
+        self.assertIn("⚠ PR не прочитаны", seen["text"])
+        # Why is for the sign of the data to say.
+        self.assertNotIn("HTTP 502", seen["bare"])
         self.assertIn("⇡ — число над островом", seen["signs"])
         self.assertIn("#30 bump 30 ● в работе задача #7#31 bump 31", seen["list"])
         self.assertIn("<a https://github.com/own/shop/pull/31>", seen["links"])
@@ -3123,14 +3240,29 @@ class GraphPageTests(ScriptCase):
                        for _ in range(2))
         late["repos"][0].update(unread="HTTP 502", bumps=[{"number": 30, "title": "bump", "url": "u", "issue": None, "work": False}])
         before, after = self.drive(LATE_DRIVER, [first, late])
-        self.assertEqual([[0, []], [1, ["⇡ 1", "✗ PR не читаются"]]], [before[:2], after[:2]])
+        self.assertEqual([[0, []], [1, ["⇡ 1", "⚠ PR не прочитаны"]]], [before[:2], after[:2]])
         self.assertEqual(before[2], after[2])
         # They stand beside a task list that cannot be read, on the narrowest island too.
-        told = ["✗ список задач не читается", *after[1]]
+        told = ["⚠ список не прочитан", *after[1]]
         for few in (first, self.graph({"shop#1": []})):
             blind = {**late, "nodes": [], "repos": [{**late["repos"][0], "error": "список задач не читается"}, late["repos"][1]]}
             seated, unread = self.drive(LATE_DRIVER, [few, blind])
             self.assertEqual([1, told, seated[2]], unread)
+
+    def test_an_island_is_red_for_its_main_or_a_failed_sync_and_for_nothing_unread(self):
+        graph = lambda **state: self.graph({"shop#1": [], "shop#90": [], "shed#1": []}, **{"shop#90": {"sync": True, "state": "ready", **state}})
+        plain, failed, red, unread, outside = (graph() for _ in range(5))
+        failed = graph(state="error")
+        red["repos"][0]["red"] = [{"id": "shop#1", "title": "main is red", "url": None, "ready": 1}]
+        unread["repos"][0].update(error="список задач не читается", unread="HTTP 502", outside=False)
+        outside["repos"][0].update(error="список задач не читается", unread="HTTP 502", outside=True)
+        line, bad, dim, wait = (f"var(--{name})" for name in ("line", "bad", "dim", "wait"))
+        shown = self.drive(EDGE_DRIVER, [plain, failed, red, unread, outside])
+        self.assertEqual([[line, line], [bad, line], [bad, line], [line, line], [line, line]], [each["edges"] for each in shown])
+        # An unread source is an amber mark at its island, and one outside the run is dim with its island's name.
+        self.assertEqual([[], [], [], [["⚠ список не прочитан", wait], ["⚠ PR не прочитаны", wait]],
+                          [["⚠ список не прочитан", dim], ["⚠ PR не прочитаны", dim]]], [each["marks"] for each in shown])
+        self.assertEqual(["var(--text)"] * 4 + [dim], [each["name"] for each in shown])
 
     def test_how_the_last_night_ended_is_a_line_of_the_card_and_not_its_state(self):
         told = "Последняя ночь: часть сделана: сервер; осталось: страница"
