@@ -99,39 +99,48 @@ _TOGETHER = {
 # What the plan reads: the two tables above and the target's own, whose names `test_harness_shards.py` resolves.
 SERIAL, TOGETHER = pinned(_SERIAL, _TOGETHER, local_pins())
 
-# Seconds a class took in one queued run of the whole suite on one Windows host, timed whole beside seven workers.
-# They only order the queue, longest first, and a class dealt late still runs. Refresh the table whole from the
-# class times every run prints, since a table half old and half new orders worse than either. That run listed a
-# class at 5 s or at ten tests, and one added or sped up since costs `UNMEASURED` a test or its old seconds until the
-# next refresh; SERIAL classes are absent, since `plan()` sets them aside before it reads this.
+# Seconds a class took in one queued run of the whole suite on one Windows host, timed whole beside seven workers; one
+# split since holds its cases' share. They only order the queue, longest first, and a class dealt late still runs.
+# Refresh the table whole from the class times every run prints, since one half old and half new orders worse than
+# either. That run listed a class at 5 s or at ten tests, and one added since costs `UNMEASURED` a test until the next
+# refresh; SERIAL classes are absent, since `plan()` sets them aside before it reads this.
 WEIGHT = {
-    "test_sweep_slices.ASmallRepository": 824.8,
-    "test_git_rebase_onto_main.TheHelperPublishesWhatItRebased": 777.0,
     "test_git_branch_drop.TheHelperKeepsWhatHasNotLanded": 637.6,
-    "test_git_rebase_onto_main.AConflictIsTheCaseRebaseIsHereFor": 610.1,
     "test_git_argv_guard.TheGitArgvGuard": 517.0,
-    "test_sync_pr.VerifyTests": 484.5,
-    "test_git_pr_trailer_helpers.TrailerHelper": 466.8,
-    "test_git_worktree_remove.RemoveShape": 383.4,
+    "test_sweep_slices.ASmallRepository": 412.4,
+    "test_sweep_slices.WhatASweepOfASmallRepositoryLists": 412.4,
+    "test_git_rebase_onto_main.AStoppedReplayGoesOnOnlyAsItStopped": 343.2,
     "test_git_rebase_onto_main.ALegacyMergeForwardIsNotSilentlyDropped": 305.0,
+    "test_git_rebase_onto_main.AReplayWhosePushFailedIsPublishedLater": 300.8,
+    "test_git_rebase_onto_main.AConflictIsTheCaseRebaseIsHereFor": 266.9,
     "test_sync_pr.RenderedSettingsTests": 260.2,
-    "test_gh_pr_create.PrCreateHelper": 222.0,
+    "test_git_rebase_onto_main.TheHelperPublishesWhatItRebased": 250.6,
+    "test_sync_pr.VerifyTests": 242.2,
+    "test_sync_pr.VerifyAgainstAMovedOrUnreadableSideTests": 242.2,
+    "test_git_worktree_remove.RemoveShape": 227.6,
+    "test_git_rebase_onto_main.ARecordOfAReplayIsReadOrGivenUp": 225.6,
     "test_gh_issue_create.IssueHelperHasNoFreeParameter": 188.7,
     "test_git_rebase_onto_main.TheHelperRefusesBeforeItRewrites": 185.4,
     "test_sync_pr.ReviewDiffTests": 181.3,
     "test_git_push_force.TheHelperRefusesBeforeItPushes": 178.9,
     "test_pr_for_branch.OnlyThisCheckoutsPullRequestsSurvive": 168.8,
     "test_git_rebase_onto_main.TheApplyBackendIsNeverTheOneThatRuns": 166.9,
+    "test_git_pr_trailer_helpers.TrailerHelper": 161.0,
+    "test_git_pr_trailer_helpers.TheTrailerHelpersRebase": 161.0,
+    "test_git_worktree_remove.ARefreshIsWaitedForBeforeTheRemoval": 155.8,
     "test_git_worktree_fork.ForkShape": 150.3,
     "test_gh_issue_harness.HarnessIssueHelperHasNoFreeParameter": 149.4,
     "test_git_worktree_sync.SyncShape": 145.8,
+    "test_git_pr_trailer_helpers.TheTrailerHelperRefuses": 144.9,
     "test_run_guard.TheLauncherProvesWhatItRemembers": 136.3,
     "test_run_guard.ARememberedGuardAnswersAsAProbedOne": 134.8,
     "test_git_pr_trailer_helpers.RevertHelper": 131.4,
+    "test_gh_pr_create.WhatTheCreateSendsAndWhoJudgesIt": 120.2,
     "test_gh_label_ensure.LabelHelperBehaviour": 118.3,
     "test_git_argv_guard.AWriteIntoWhatTheTargetDenies": 113.8,
     "test_ship_landing_method.TheFinishedPredicateSurvivesTheLandingMethod": 108.8,
     "test_sync_pr.PinnedHeadTests": 103.6,
+    "test_gh_pr_create.PrCreateHelper": 101.8,
     "test_run_guard.TheHookWiringRunsOnMoreThanOneOperatingSystem": 98.5,
     "test_cbx.CbxWrapper": 89.9,
     "test_sweep_slices.TheCheckoutReadsEachFileOnce": 77.5,

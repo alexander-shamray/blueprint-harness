@@ -100,7 +100,7 @@ if put_back:
 """
 
 
-class RemoveShape(unittest.TestCase):
+class AWorktreeToRemove(unittest.TestCase):
     def fixture(self, inside=""):
         root = temp_root(self)
         if inside:
@@ -115,17 +115,6 @@ class RemoveShape(unittest.TestCase):
         return run_bash('cd "$WHERE" && bash "$REMOVE" "$P" "$B"', WHERE=where, REMOVE=str(script), P=path,
                         B=branch, **env)
 
-    def timed(self, native, bound, grace):
-        """A copy of the helper with a shorter bound and grace, so a test waits
-        seconds rather than the production half minute."""
-        text = REMOVE.read_text(encoding="utf-8")
-        self.assertIn("bound, grace = 30, 2\n", text)
-        copy = native / "git-worktree-remove.sh"
-        copy.write_bytes(text.replace("bound, grace = 30, 2\n", f"bound, grace = {bound}, {grace}\n").encode())
-        # The helper sources the interpreter rule from beside itself.
-        (native / "pick-python.sh").write_bytes((SCRIPTS / "pick-python.sh").read_bytes())
-        return copy
-
     def present(self, root, name="probe"):
         return run_bash('[ -f "$W/tracked.txt" ]', W=f"{root}/checkout/.claude/worktrees/{name}").returncode == 0
 
@@ -133,38 +122,8 @@ class RemoveShape(unittest.TestCase):
         listed = run_bash('git -C "$C" worktree list --porcelain', C=f"{root}/checkout")
         return "feat/probe" in listed.stdout
 
-    def state(self, native):
-        """The lock and the marker the hook keeps for the probe worktree, as
-        the hook itself names them: the helper has to look where it does."""
-        spec = importlib.util.spec_from_file_location("refresh_index", HOOK)
-        hook = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(hook)
-        hook.home = lambda: native / "checkout"
-        probe = native / "checkout" / ".claude" / "worktrees" / "probe"
-        return hook.lock_path(probe), hook.pending_path(probe)
 
-    def request(self, native):
-        """What the hook leaves before it starts a worker."""
-        pending = self.state(native)[1]
-        pending.parent.mkdir(parents=True, exist_ok=True)
-        pending.write_text("", encoding="utf-8")
-
-    def hold(self, native, seconds, delay=0.0, wait=True, put_back=False, give_up=False, ready="ready"):
-        ready = native / ready
-        lock, pending = self.state(native)
-        holder = subprocess.Popen([sys.executable, "-P", "-c", HOLDER, str(lock), str(pending), str(delay),
-                                   str(seconds), str(ready), *(["put-back"] if put_back else []),
-                                   *(["give-up"] if give_up else [])])
-        self.addCleanup(holder.wait)
-        self.addCleanup(holder.kill)
-        if not wait:
-            return holder
-        for _ in range(300):
-            if ready.exists():
-                return holder
-            time.sleep(0.05)
-        self.fail("the lock holder never took the lock")
-
+class RemoveShape(AWorktreeToRemove):
     def test_a_clean_worktree_is_removed_and_unregistered(self):
         root, _ = self.fixture()
         result = self.remove(f"{root}/checkout")
@@ -406,6 +365,53 @@ class RemoveShape(unittest.TestCase):
         root, _ = self.fixture()
         result = self.remove(f"{root}/checkout", ".claude/worktrees/absent")
         self.assertEqual(3, result.returncode, result.stderr)
+
+
+class ARefreshIsWaitedForBeforeTheRemoval(AWorktreeToRemove):
+    """The code index's worker may hold the worktree, so its lock and request are read first."""
+
+    def timed(self, native, bound, grace):
+        """A copy of the helper with a shorter bound and grace, so a test waits
+        seconds rather than the production half minute."""
+        text = REMOVE.read_text(encoding="utf-8")
+        self.assertIn("bound, grace = 30, 2\n", text)
+        copy = native / "git-worktree-remove.sh"
+        copy.write_bytes(text.replace("bound, grace = 30, 2\n", f"bound, grace = {bound}, {grace}\n").encode())
+        # The helper sources the interpreter rule from beside itself.
+        (native / "pick-python.sh").write_bytes((SCRIPTS / "pick-python.sh").read_bytes())
+        return copy
+
+    def state(self, native):
+        """The lock and the marker the hook keeps for the probe worktree, as
+        the hook itself names them: the helper has to look where it does."""
+        spec = importlib.util.spec_from_file_location("refresh_index", HOOK)
+        hook = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hook)
+        hook.home = lambda: native / "checkout"
+        probe = native / "checkout" / ".claude" / "worktrees" / "probe"
+        return hook.lock_path(probe), hook.pending_path(probe)
+
+    def request(self, native):
+        """What the hook leaves before it starts a worker."""
+        pending = self.state(native)[1]
+        pending.parent.mkdir(parents=True, exist_ok=True)
+        pending.write_text("", encoding="utf-8")
+
+    def hold(self, native, seconds, delay=0.0, wait=True, put_back=False, give_up=False, ready="ready"):
+        ready = native / ready
+        lock, pending = self.state(native)
+        holder = subprocess.Popen([sys.executable, "-P", "-c", HOLDER, str(lock), str(pending), str(delay),
+                                   str(seconds), str(ready), *(["put-back"] if put_back else []),
+                                   *(["give-up"] if give_up else [])])
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        if not wait:
+            return holder
+        for _ in range(300):
+            if ready.exists():
+                return holder
+            time.sleep(0.05)
+        self.fail("the lock holder never took the lock")
 
     def test_a_refresh_is_waited_for_in_a_checkout_whose_path_is_not_ascii(self):
         """The name crosses a pipe from Python, which on Windows writes the

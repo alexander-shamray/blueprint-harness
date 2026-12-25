@@ -25,8 +25,7 @@ def rollup(*checks, merge_state="CLEAN", oid=OID):
     return {"headRefOid": oid, "mergeStateStatus": merge_state, "statusCheckRollup": list(checks)}
 
 
-class TheDependabotMerge(StubbedGh, unittest.TestCase):
-
+class ADependabotMerge(StubbedGh, unittest.TestCase):
     def setUp(self):
         self.stub_gh()
 
@@ -34,6 +33,8 @@ class TheDependabotMerge(StubbedGh, unittest.TestCase):
         args = args or ("7", OID)
         return self.run_helper(HELPER, *args, rollup=rollup(run()) if checks is None else checks, **more)
 
+
+class TheDependabotMerge(ADependabotMerge):
     def test_a_green_own_pull_request_merges(self):
         # The positive control: without it every refusal below passes on a helper that can no longer merge.
         result = self.merge()
@@ -101,6 +102,56 @@ class TheDependabotMerge(StubbedGh, unittest.TestCase):
         result = self.merge(checks=checks)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(1, len(self.writes()))
+
+    def test_no_checks_at_all_refuses(self):
+        self.assert_refused(self.merge(checks=rollup()), "no check has run on this head")
+
+    def test_checks_that_were_all_skipped_refuse(self):
+        # Skipped is settled and not failed, and nothing skipped is evidence that the bump builds.
+        checks = rollup(run("docs", conclusion="SKIPPED"), run("lint", conclusion="NEUTRAL"))
+        self.assert_refused(self.merge(checks=checks), "no check succeeded")
+
+    def test_checks_that_did_not_arrive_refuse(self):
+        for body in ("oops", [], {"headRefOid": OID, "mergeStateStatus": "CLEAN", "statusCheckRollup": None},
+                     rollup("ci")):
+            with self.subTest(rollup=body):
+                self.assert_refused(self.merge(checks=body), "is not settled green")
+
+    def test_an_unresolvable_repository_stops_the_helper(self):
+        self.assert_refused(self.merge(STUB_OWNER=""), "resolved to nothing")
+        self.assert_refused(self.merge(STUB_OWNER_EXIT="1"), "cannot resolve this checkout")
+
+    def test_the_reads_are_aimed_at_this_repository(self):
+        self.assertEqual(0, self.merge().returncode)
+        asked = [line for line in self.calls.read_text(encoding="utf-8").splitlines() if line.startswith("pr view")]
+        self.assertEqual(2, len(asked), asked)
+        for line in asked:
+            self.assertIn("pr view 7 --repo acme/widgets", line)
+
+    def test_the_helper_never_takes_admin(self):
+        text = (SCRIPTS / HELPER).read_text(encoding="utf-8")
+        code = [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        merges = [line for line in code if "gh pr merge" in line]
+        self.assertEqual(1, len(merges), "one endpoint, one merge")
+        self.assertEqual(["--rebase"], re.findall(r"gh pr merge (--merge|--squash|--rebase)", merges[0]))
+        self.assertIn('--match-head-commit "$oid"', merges[0])
+        self.assertNotIn("--admin", " ".join(code))
+        self.assertNotIn("--auto", " ".join(code))
+
+    def test_bad_arguments_exit_2(self):
+        for args in ((), ("7",), ("7", OID, "--admin")):
+            with self.subTest(args=args):
+                self.assert_refused(self.run_helper(HELPER, *args, rollup=rollup(run())), "usage:", code=2)
+        for args, message in ((("12a", OID), "pr must be a number"), (("--admin", OID), "pr must be a number"),
+                              (("7", OID[:39]), "head oid must be a full"), (("7", "A" * 40), "head oid must be a full"),
+                              (("7", "--admin"), "head oid must be a full")):
+            with self.subTest(args=args):
+                self.assert_refused(self.merge(*args), message, code=2)
+        self.assertFalse(self.calls.exists(), "a bad argument still asked GitHub something")
+
+
+class ACheckWithMoreThanOneRunIsReadAtItsNewest(ADependabotMerge):
+    """A rollup keeps each run's checks, a cancelled duplicate's among them."""
 
     # Gates' concurrency group cancels the run on `opened` once `labeled` starts another, and the rollup keeps both
     # runs' check runs; read raw, the cancelled one held every Dependabot bump short of green.
@@ -179,52 +230,6 @@ class TheDependabotMerge(StubbedGh, unittest.TestCase):
         other = self.started(self.NEWER, workflow="ci", conclusion="FAILURE")
         self.assert_refused(self.merge(checks=rollup(run(), self.started(self.OLDER), other)),
                             "check gates ended FAILURE")
-
-    def test_no_checks_at_all_refuses(self):
-        self.assert_refused(self.merge(checks=rollup()), "no check has run on this head")
-
-    def test_checks_that_were_all_skipped_refuse(self):
-        # Skipped is settled and not failed, and nothing skipped is evidence that the bump builds.
-        checks = rollup(run("docs", conclusion="SKIPPED"), run("lint", conclusion="NEUTRAL"))
-        self.assert_refused(self.merge(checks=checks), "no check succeeded")
-
-    def test_checks_that_did_not_arrive_refuse(self):
-        for body in ("oops", [], {"headRefOid": OID, "mergeStateStatus": "CLEAN", "statusCheckRollup": None},
-                     rollup("ci")):
-            with self.subTest(rollup=body):
-                self.assert_refused(self.merge(checks=body), "is not settled green")
-
-    def test_an_unresolvable_repository_stops_the_helper(self):
-        self.assert_refused(self.merge(STUB_OWNER=""), "resolved to nothing")
-        self.assert_refused(self.merge(STUB_OWNER_EXIT="1"), "cannot resolve this checkout")
-
-    def test_the_reads_are_aimed_at_this_repository(self):
-        self.assertEqual(0, self.merge().returncode)
-        asked = [line for line in self.calls.read_text(encoding="utf-8").splitlines() if line.startswith("pr view")]
-        self.assertEqual(2, len(asked), asked)
-        for line in asked:
-            self.assertIn("pr view 7 --repo acme/widgets", line)
-
-    def test_the_helper_never_takes_admin(self):
-        text = (SCRIPTS / HELPER).read_text(encoding="utf-8")
-        code = [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-        merges = [line for line in code if "gh pr merge" in line]
-        self.assertEqual(1, len(merges), "one endpoint, one merge")
-        self.assertEqual(["--rebase"], re.findall(r"gh pr merge (--merge|--squash|--rebase)", merges[0]))
-        self.assertIn('--match-head-commit "$oid"', merges[0])
-        self.assertNotIn("--admin", " ".join(code))
-        self.assertNotIn("--auto", " ".join(code))
-
-    def test_bad_arguments_exit_2(self):
-        for args in ((), ("7",), ("7", OID, "--admin")):
-            with self.subTest(args=args):
-                self.assert_refused(self.run_helper(HELPER, *args, rollup=rollup(run())), "usage:", code=2)
-        for args, message in ((("12a", OID), "pr must be a number"), (("--admin", OID), "pr must be a number"),
-                              (("7", OID[:39]), "head oid must be a full"), (("7", "A" * 40), "head oid must be a full"),
-                              (("7", "--admin"), "head oid must be a full")):
-            with self.subTest(args=args):
-                self.assert_refused(self.merge(*args), message, code=2)
-        self.assertFalse(self.calls.exists(), "a bad argument still asked GitHub something")
 
 
 if __name__ == "__main__":
