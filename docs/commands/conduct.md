@@ -1234,10 +1234,9 @@ Both are answered yes or no.
 calls the helper with no `yes` beforehand, and the hook's reason carries what
 the question says: its text in the run's language, which `question add` takes
 as `--prompt` and requires where that is not English, with the issue and the
-pull request, or the script and the public repositories it publishes in. The
-hook names every approval question the line names, since it cannot always tell
-which of them runs, and where the records give none it says that what the line
-approves could not be read; it asks either way. The Allow is kept as the answer
+pull request, or the script and the public repositories it publishes in. An
+approval whose question the open run's records do not hold is refused, not
+asked, since the owner could not tell what they allow. The Allow is kept as the answer
 `yes`, given `at the prompt` in the report, and a `no` on record is refused.
 The files of a script question still go to Telegram first, since a prompt
 carries no file. The session waits on the prompt and starts nothing meanwhile,
@@ -1246,8 +1245,9 @@ already running go on.
 
 **The prompt is the enforcement.** The answer on record is the session's word,
 so it lets nothing through. The frontmatter grants none of `apply`,
-`approve-merge` and `approve-issue`, and a hook in it answers `ask` where a
-command runs one of them, or the `automerge` or `autofile` setting below. The
+`approve-merge` and `approve-issue`, and a hook in it answers `ask` for a plain
+call of one of them, or of the `automerge` or `autofile` setting below, and
+refuses every other line that runs one or may. The
 missing grant alone would not do: in auto mode, the owner's default, the
 classifier decides an ungranted command and nobody is asked, while a hook's
 `ask` goes to the permission prompt, by Claude Code's documentation, read on
@@ -1259,7 +1259,24 @@ from 2026-12-09 and each `apply` from 2026-12-12 the session ran, and each went
 on after the owner's Allow. No Deny has been recorded yet, and an approval that
 runs without the prompt is a defect.
 
-**The hook asks about what a command runs, not about a word in it.** It matched
+**A line the hook cannot read is refused, not asked about.** It asked, and in
+three days of the run `20261208-202554` five of the conductor's own lines stood
+on a prompt nobody saw, for 63 to 352 minutes, about 15 hours in which it
+launched no night (#1446). None ran an approval: each was an ordinary
+subcommand beside a variable, a `$(…)`, a loop or a heredoc, and the rule to
+write them plainly, kept in the session's memory, was broken twice in a night.
+So `ask` is now for one shape alone: the helper's call, spelled
+`py -3.12 .claude/scripts/conduct_board.py`, of `apply`, `approve-merge`,
+`approve-issue`, `automerge` or `autofile`, with plain words after it that its
+own parser takes, alone in its line, for the open run, and for `apply` and
+`approve-merge` with a question of that kind on record. Every other line that
+runs an approval or may, and an event that does not read, is answered `deny`,
+with the part that was not read and how to write the line. Nothing refused has
+run, so the guard is as strict as before, and the session mends the line itself
+in seconds. #1446 names only `apply`, `approve-merge` and `automerge`; the other
+two keep their prompt, since a refusal would leave them no way to run.
+
+**The hook judges what a command runs, not a word in it.** It matched
 the helper's name followed anywhere by an approval's, so in the run
 `20261208-202554` it prompted for a `status` piped into a `grep` for `automerge
 changed`, and for a `question add` with a `sed` over the helper's source behind
@@ -1272,14 +1289,14 @@ stands in a comment, in the words of a program that only reads them, such as
 `grep`, `sed`, `echo` or `cat`, or in what a script file handed to a shell or
 Python is fed on stdin.
 
-The doubt goes to the owner. It asks for a line it does not follow, a `case`
+The doubt is a refusal. It refuses a line it does not follow, a `case`
 among them; a subcommand, or a whole command, in a variable it cannot read (as
 below), a substitution or a glob; an `eval`, an `alias` or `xargs`; a variable
 set to a whole approval; a shell or Python that runs what is piped into it,
 with no script or `-c` text of its own; a file the line writes and then runs,
 where the line names an approval; and any other program handed the helper and
 an approval, or an expansion that may hold them, so `timeout 60 … status --run
-"$R"` is asked about and the same `status` without `timeout` is not. A
+"$R"` is refused and the same `status` without `timeout` is not. A
 PowerShell line is not read: it is silent only where no approval is named in it
 and each mention of the helper has a subcommand after it. A line that never
 names `conduct_board` is not looked at.
@@ -1296,7 +1313,7 @@ a program that hands its words to a shell, such as `bash` behind `timeout`,
 naming an approval; and where it names a variable the line sets to the helper,
 to an approval or to what the hook does not see, or to anything where the line
 names an approval, since it may be the file that holds it. What an unknown
-program is fed on stdin is no argument, and a `$` there still asks.
+program is fed on stdin is no argument, and a `$` there is still refused.
 
 **A variable the line set to plain text is read as that text.** With
 `D=artifacts/conduct/<run>` two lines above a `py -c "…'$D/plan.json'…"`, the
@@ -1311,7 +1328,7 @@ any of the last two; where the line spells the name anywhere else but as those
 two; and where a command may set it unnamed, such as `eval`, `source`,
 `command` or `read "$n"`. Outside quotes the text must also be one word with
 nothing in it bash would split or match against files. So a name also used as a
-plain word costs a prompt, never a missed approval.
+plain word costs a refusal, never a missed approval.
 
 What it does not catch is a command that runs an approval and does not show it:
 a script written by an earlier command, the helper's name put together from
@@ -1320,6 +1337,45 @@ too a program it takes to only read, made to run something, such as
 `sed`'s `e` or `rg --pre`. Those are spellings built to hide
 (`docs/harness-boundaries.md`, *The guards' threat model*), and for them, as for
 every approval, the missing grant is what is left.
+
+**A prompt that is no approval ends by itself.** An `ask` rule of the settings
+and auto mode's check still put prompts up, and each stops the session as the
+five above did. So the frontmatter has a `PermissionRequest` hook too, the
+helper's `permission`. For a plain call of an approval it says nothing, and the
+prompt waits for the owner without a limit. For any other it waits ten minutes,
+`PROMPT_LIMIT`, and then denies the call, telling the session what was asked,
+that nobody answered, and to go on with other work or write the command so that
+it needs no approval, and that this is no leave to go round a rule or a deny. It
+never allows, and changes no rule, setting or mode. A question the session puts
+by a tool, as `AskUserQuestion`, is such a prompt, and ends as one: the owner's
+questions go through `question add`.
+
+What the hook rests on was found by a trial on 2026-12-25, of Claude Code
+2.1.358 in a terminal on Windows, where the documentation says nothing:
+
+- it fires for a `PreToolUse` hook's `ask`, for an `ask` rule, in auto mode as
+  well, and for the prompt auto mode puts up after several of its denials;
+- the prompt is on the screen while the hook still runs, and a deny given then
+  takes it down and reaches the session as the call's result;
+- the owner's Allow wins: the call runs, and what the hook says later is
+  dropped. Their denial ends the hook;
+- the frontmatter's `timeout`, 900 seconds, holds past the 600 a hook has by
+  default, at which Claude Code would drop the answer and leave the prompt up.
+
+The trial had no channel, so the Telegram copy of a prompt that ended this way
+was not seen: its buttons may stay in the chat, with nothing left to answer.
+
+**Each prompt is a line of `prompts.jsonl`** in the run's directory: when it
+came up, the tool, the first 200 characters of the command, or of the path,
+address or input of another tool, what put it up, how many seconds it stood and
+how it ended. Secrets are masked before the cut, by the shapes they usually
+have, so a secret of no known shape is kept as written; the file is under the
+gitignored `artifacts/`. The event does not say what put the prompt up, so the
+line's cause is worked out: an approval, the settings' `ask` rule that matches,
+else auto mode's check or the lack of a rule. How it ended is read from the
+call's result in the session's transcript, by the next prompt or `status`. An
+allowed call has its result only once it has run, so its time holds the
+command's own. `status` counts the day's prompts and the minutes they stood.
 
 **`apply`** runs a hand-back script in its worktree. The digest has to be the
 one the question carries, so a script edited after the owner was asked is
@@ -1674,7 +1730,8 @@ session did. The first real run's figures replace the estimate here.
 ## Grants
 
 The frontmatter grants the three helpers but for the three approvals, the
-`automerge` and `autofile` settings and the hook's own `prompt` (*Approvals*),
+`automerge` and `autofile` settings and the hooks' own `prompt` and
+`permission` (*Approvals*),
 the run's own files, the suspend and the channel's two tools. It denies
 `claude` as a shell command, since `conduct_run.py run` is the only launcher,
 every agent profile, since it starts sessions and not agents, and the

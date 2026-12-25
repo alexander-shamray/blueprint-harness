@@ -2565,6 +2565,16 @@ grant on a helper lets its holder choose that helper's own arguments, which here
 are the severity, the area and, on every entry but the mutation one, the kind,
 all in closed sets.
 
+**A conductor's own hooks refuse an approval they cannot read, and end a
+prompt that is none.** They stand in `/conduct`'s frontmatter, so they hold in
+its session alone. `PreToolUse` puts to the owner only a plain call of an
+approval, and denies every other line that runs one or may. `PermissionRequest`
+denies a prompt that is no approval once ten minutes have passed with no answer,
+and leaves an approval's up. Neither ever allows, and neither changes a rule,
+a setting or a mode, so what they add to the denies is only refusals. A deny
+for want of an answer is no leave to reach the same end another way, and its
+text says so.
+
 **A conductor's `autofile` setting lets it file here with no prompt, and grants
 nothing else.** Its `file-issue`, and `approve-issue`, which asks, run this
 checkout's `gh-issue-create.sh`, so the closed sets, the trailer and the
