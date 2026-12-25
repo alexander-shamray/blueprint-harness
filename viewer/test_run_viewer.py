@@ -2183,7 +2183,9 @@ class AnswerTests(ServerCase):
 
     def test_a_question_put_off_here_and_answered_elsewhere_is_given_as_elsewhere(self):
         self.post(text="", until=(date.today() + timedelta(days=3)).isoformat())
-        off = {**self.asked["Q1"], "until": "2099-01-01", "put_off": [{"at": rv.conduct_board.stamp()}]}
+        # Later than the answer sent, which a stamp of the same millisecond is not.
+        recorded = (rv.conduct_board.now() + timedelta(seconds=1)).isoformat(timespec="milliseconds")
+        off = {**self.asked["Q1"], "until": "2099-01-01", "put_off": [{"at": recorded}]}
         self.put(self.run / "questions.json", {**self.asked, "Q1": off})
         self.assertEqual("viewer", self.replies()[1]["given"]["Q1"])
         self.put(self.run / "questions.json", {**self.asked, "Q1": {**off, "answered": rv.conduct_board.stamp(), "answer": "x"}})
