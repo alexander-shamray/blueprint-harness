@@ -887,12 +887,10 @@ class GraphTests(Case):
         self.assertEqual([], self.runs.overview(5)["red"])
         self.assertEqual({"ready"}, {self.states()[f"shop#{n}"] for n in (2, 3, 5)})
 
-    def test_nothing_open_reads_no_list_for_a_red_main(self):
+    def test_a_red_main_is_not_told_with_nothing_open(self):
         self.tasks(self.row(1, title="main is red"))
         self.put(self.night / "report.md", "x")
-        with mock.patch.object(self.runs, "graph") as graph:
-            self.assertEqual([], self.runs.overview(5)["red"])
-        graph.assert_not_called()
+        self.assertEqual([], self.runs.overview(5)["red"])
 
     def test_the_card_gives_the_reason_as_written(self):
         for why, cell, said in (("waits on a human", "OWNER; by hand", "ждёт вас: by hand"),
@@ -1013,6 +1011,8 @@ class GraphTests(Case):
             self.waiting(why)
             with self.subTest(why):
                 self.assertEqual((state, said, []), tuple(self.nodes()["shop#2"][k] for k in ("state", "why", "held")))
+                # An answer that changed nothing is the conductor's to mend, and is counted as theirs.
+                self.assertEqual(why.startswith("loops: "), self.nodes()["shop#2"]["part"] == "conductor")
 
     def test_the_reasons_the_dispatcher_words_are_in_russian(self):
         def end(**fields):
@@ -1656,6 +1656,14 @@ class GraphTests(Case):
             self.tasks(self.row(7, cell, title="main is red: ci"))
             with self.subTest(cell):
                 self.assertEqual((part, part == "owner"), (self.nodes()["shop#7"]["part"], bool(self.yours()["now"])))
+        # Green again with its cause unknown, it is a person's to close, with a row and with none.
+        for rows in ((self.row(7, title="main is red: ci"),), ()):
+            self.tasks(*rows)
+            self.survey((7, "owner", "main is green again by https://x/runs/2, and a check had failed: a person states it"))
+            with self.subTest(rows=len(rows)):
+                self.assertEqual([("shop#7", "main снова зелёный; назовите причину и закройте")],
+                                 [(item["id"], item["what"]) for item in self.yours()["now"]])
+                self.assertEqual("owner", self.nodes()["shop#7"]["part"])
 
     def test_the_journal_and_the_graph_give_one_list(self):
         self.tasks(self.row(4, "OWNER; a"), self.row(5, "OWNER; b", group="B1"))

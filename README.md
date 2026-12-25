@@ -239,8 +239,9 @@ Its length stands in the header of both views as a button that opens it, and
 nothing in it both say `От вас ничего не нужно`. An item is one thing to decide,
 once, however many places know of it: an open question or approval of the open
 conductor run, an issue with the `question` or `agent-skip` label or not opened
-by the owner, a row marked `OWNER` that says what for, or a group a night handed
-back, whose issues are one item. It says in one line, whole at a click, what is
+by the owner, a row marked `OWNER` that says what for, a red `main` that is green
+again with its cause untold, or a group a night handed back, whose issues are
+one item. It says in one line, whole at a click, what is
 to be decided, since when where that is known, how many tasks it holds, the way
 to the issue and the pull request, and, where a command is owed, that command
 with a button that copies it. First is what holds the most, then the oldest. The
