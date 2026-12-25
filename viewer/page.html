@@ -198,7 +198,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
   if (text != null) e.textContent = text; return e; };
 // The one table of a task's states: a sign, a colour, its name after one and after any other number, and what it means. The
 // journal's numbers and chips, the graph's filters, marks and islands, and the card read it, so none of them can name or show
-// a state otherwise, and no name of one is written anywhere else. What asks for a hand comes right after what is in work.
+// a state otherwise, and no name of one is written elsewhere in the page. What asks for a hand comes right after what is in work.
 const TASKS = { work: ["●", "run", "в работе", "в работе", "Её ведёт ночь"], owner: ["?", "own", "ждёт вас", "ждут вас", "Нужно ваше решение"],
   error: ["✗", "bad", "остановлена", "остановлены", "Ночь не справилась или main красный"],
   conductor: ["◆", "wait", "ответ нужен оркестратору", "ответ нужен оркестратору", "Её вернули из-за раннера, сети, проверки или синхронизации, или не сказано, что вам решать"], ready: ["▸", "ok", "готова", "готовы", "Её ничто не держит"],
