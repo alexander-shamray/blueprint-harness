@@ -477,7 +477,7 @@ class TheRunItselfRefuses(unittest.TestCase):
         run_all.assert_not_called()
 
     def test_every_class_time_is_there_for_the_refresh(self):
-        # `suite-seconds.json` names every class, the serial tail's too, which no short list of the slowest could hold.
+        # A renewal records every class that finished, the serial tail's too, which no short list could hold.
         with tempfile.TemporaryDirectory() as tmp:
             work, _ = queued(tmp, [["a.A.x"]])
             (work / "done" / "0000.ids.times").write_text(
