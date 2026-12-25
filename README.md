@@ -274,17 +274,17 @@ own colour, until it is answered. With nothing in it the list is not shown, and
 with only days to come it is one line of those.
 
 Opened, it is rows as every list of tasks below, but in an order of its own and
-with the repository always on a row: under *Нужен ваш ответ* what an answer
-frees, under *Сделать самому* what is labelled `agent-skip` and no night takes
-whatever is said, and under *К дате* what waits for a day, each with its count.
-Within one the gravest is first, and of those as grave one that holds others; a
-question about no issue has no severity and goes before them. A row ends with
-how long it has waited, where that is known, or with its day. It is called by
-its task's title, and a question by what it asks. A click gives it whole, with
-what is to be decided, the pull request, the tasks it holds, each a link, and,
-where a command is owed, that command with a button that copies it. A command is
-there only as a helper of the repository's own with its numbers, or as a script
-that is still, by its digest, the one handed back or asked about.
+with the repository on a row wherever it has one: under *Нужен ваш ответ* what
+an answer frees, under *Сделать самому* what is labelled `agent-skip` and no
+night takes whatever is said, and under *К дате* what waits for a day, each with
+its count. Within one the gravest is first, and of those as grave one that holds
+others; a question about no issue has no severity and goes before them. A row
+ends with how long it has waited, where that is known, or with its day. It is
+called by its task's title, and a question by what it asks. A click gives it
+whole, with what is to be decided, the pull request, the tasks it holds, each a
+link, and, where a command is owed, that command with a button that copies it. A
+command is there only as a helper of the repository's own with its numbers, or
+as a script that is still, by its digest, the one handed back or asked about.
 
 The mark `OWNER` alone puts no issue there, since it says who holds a row and
 not what for: that is said by the words of its *Depends on* cell, a question or
