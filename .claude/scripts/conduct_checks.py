@@ -12,13 +12,11 @@ from pathlib import Path
 from urllib.parse import quote
 
 import conduct_board
-from conduct_board import RERUNS, _issue_of, conduct_dir, given, held_here, load, run_dir, save, stamp, stopped
+from conduct_board import RERUNS, TRIES, _issue_of, conduct_dir, given, held_here, load, run_dir, save, stamp, stopped
 from conduct_run import OID, _gh
 from dispatch_board import Refusal, _child, _number, git_bash, one_line
 from dispatch_run import state_lock
 
-# How often the failed jobs of one head are run again, whoever asked for it.
-TRIES = 2
 RED = ("failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale")
 # How much of a failed log `read` prints: the end of each job, where it says why it ended, and of how many jobs.
 TAIL, JOBS, WIDTH = 20, 5, 240
@@ -288,7 +286,9 @@ def rerun(directory, repo, pr, causes):
         except Refusal as error:
             failed.append(f"not rerun, {number}: {one_line(error, 200)}")
             continue
-        record["runs"].append({"id": number, "name": _name(run), "cause": one_line(causes[number], WIDTH)})
+        # GitHub calls the run ended until the new attempt begins, so its end is known by the attempt.
+        record["runs"].append({"id": number, "name": _name(run), "cause": one_line(causes[number], WIDTH),
+                               "attempt": run["run_attempt"] + 1})
     with state_lock(conduct_dir()):
         # Kept with no run too: one whose answer was lost may have started.
         save(directory, RERUNS, [record if each["at"] == record["at"] else each

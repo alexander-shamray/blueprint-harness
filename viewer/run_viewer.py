@@ -28,7 +28,7 @@ sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
 
 import conduct_board  # noqa: E402
 import sync_pr  # noqa: E402
-from conduct_board import MERGE_OK, later as launched_after  # noqa: E402
+from conduct_board import MERGE_OK, RERUNS, TRIES, later as launched_after  # noqa: E402
 from dispatch_board import DEPENDS, Group, OpenIssues, Refusal, _blocker, _rows, group_claim, parse_tasks  # noqa: E402
 from dispatch_run import (ACTIVE, HANDBACKS, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
                           HANDOFF_SCRIPT, _created, _held_why, _parts, _sha256, _superseded, alive, project_slug)
@@ -51,6 +51,8 @@ START_SLACK = 5
 # Seconds between two readings of a repository's pull requests, and how many are read at once: the limit on GitHub's
 # side is one for the page and for every executor.
 PULLS_EVERY, PULLS_AT_ONCE = 120, 3
+# For how many seconds the end of one rerun workflow run is waited on.
+RERUN_TIMEOUT = 20
 # The most open issues of one repository a reading takes, a hundred to a request.
 ISSUES_LIMIT = "1000"
 # For how many seconds one answer about the executors is used again: it reads every task list of the run, in about half a
@@ -238,8 +240,29 @@ def open_pulls(root, path, slug):
             "approved": [number for number, names in labels.items() if MERGE_OK in names], "labels": labels, "today": moved(slug)}
 
 
+def rerun_end(_root, _path, asked):
+    """{"ended": when the last of the workflow runs `asked` names, (slug, ((run, attempt), ...)), ended, None while one
+    goes}. Raises `sync_pr.Refusal`."""
+    slug, attempts = asked
+    ends = []
+    for run, attempt in attempts:
+        # Asked once: `status` waits for this, and the next one asks again.
+        code, out, err = sync_pr.run(["gh", "api", f"repos/{slug}/actions/runs/{run}"], timeout=RERUN_TIMEOUT)
+        try:
+            if code:
+                raise ValueError
+            read = json.loads(out)
+            if read["status"] != "completed" or read["run_attempt"] < attempt:
+                return {"ended": None}
+            ends.append(datetime.fromisoformat(read["updated_at"]))
+        except (ValueError, LookupError, TypeError):
+            raise sync_pr.Refusal(f"run {run} of {slug} did not read: {(err or out)[:200]}") from None
+    return {"ended": max(ends).isoformat()}
+
+
 class Pulls:
-    """The repositories' open pull requests, read behind the page's back, so that no answer waits for GitHub."""
+    """The repositories' open pull requests, read behind the page's back, so that no answer waits for GitHub. Another
+    `read` is asked of what it takes in the slug's place."""
 
     def __init__(self, read=open_pulls):
         self.read, self.kept, self.lock, self.slots = read, {}, threading.Lock(), threading.Semaphore(PULLS_AT_ONCE)
@@ -422,6 +445,17 @@ class Unasked:
         return {}, ""
 
 
+class AtOnce:
+    """Stands in for `Pulls` of `rerun_end` where one answer is made and nobody asks again: it waits for GitHub."""
+
+    @staticmethod
+    def of(root, path, asked):
+        try:
+            return rerun_end(root, path, asked), ""
+        except sync_pr.Refusal as error:
+            return {}, str(error)
+
+
 def scoped(state):
     """The repositories a conductor run's state names."""
     return {name for name in state["repos"] if isinstance(name, str)} if isinstance(state.get("repos"), list) else set()
@@ -436,10 +470,10 @@ def ended_today(at):
 
 
 class Runs:
-    def __init__(self, root, projects=PROJECTS, pulls=None, filler=lambda: None):
+    def __init__(self, root, projects=PROJECTS, pulls=None, filler=lambda: None, reruns=None):
         self.root, self.projects, self.progress = Path(root).resolve(), Path(projects), Progress()
         self.filler = filler
-        self.pulls = pulls or Pulls()
+        self.pulls, self.reruns = pulls or Pulls(), reruns or Pulls(rerun_end)
         self.nights, self.pooled, self.claims = {}, {}, {}
 
     def repos(self):
@@ -830,7 +864,7 @@ class Runs:
         tasks = {key: about for repo in lists()[0].values() for key, about in repo["told"].items()}
         tasks |= {key: {"title": node["title"], "url": node["url"], "severity": node["severity"], "kind": node["kind"],
                        "why": "; ".join(filter(None, (node["why"], node["reason"]))),
-                       **{name: node[name] for name in ("resume", "since", "late") if node.get(name)}}
+                       **{name: node[name] for name in ("resume", "since", "late", "rerun") if node.get(name)}}
                  for key, node in lists()[1].items() if node["part"] or node["state"] == "work" and not node.get("sync")}
         # With nothing open, nothing waits on a red `main`.
         red = [each for repo in lists()[0].values() for each in repo["red"]] if any(
@@ -1146,7 +1180,41 @@ class Runs:
         graph, scope = task_graph.build(repos, date.today(), self._questions()), self._scope() or ()
         for repo in graph["repos"]:
             repo.update(asked=read_at[repo["name"]], outside=repo["name"] not in scope)
+        self._reran(graph, {repo.name: repo for repo in repos})
         return graph
+
+    def _reran(self, graph, repos):
+        """Tell of each hand-back that waits for the conductor, and whose pull request it had the checks of run again since,
+        that they go, `rerun`, which is an answer while they do; and count its wait from their end once they ended. Where
+        GitHub does not say, it counts from the rerun, so that no silence hides one nobody looks at."""
+        records, nodes = self._rerun_records(), {node["id"]: node for node in graph["nodes"]}
+        # The issues of one group are handed back over one pull request, asked about once.
+        read = functools.cache(lambda name, asked: self.reruns.of(self.root, self.repos()[name], asked))
+        for each in graph["yours"]["conductor"] if records else ():
+            repo, node = repos[each["repo"]], nodes[f"{each['repo']}#{each['number']}"]
+            end = repo.ends.get(f"#{each['number']}")
+            made = [record for record in records if end and end.pr and (record.get("repo"), record.get("pr")) == (repo.name, end.pr)
+                    and launched_after(record.get("at"), end.at)]
+            if not made or not repo.slug:
+                continue
+            last = functools.reduce(lambda a, b: b if launched_after(b["at"], a["at"]) else a, made)
+            found, why = read(repo.name, (repo.slug, tuple((run["id"], run.get("attempt", 0)) for run in last["runs"])))
+            if found and not why and not found["ended"]:
+                told = {"late": False, "rerun": {"try": last.get("try"), "of": TRIES}}
+            else:
+                since = found.get("ended") or last["at"]
+                minutes = task_graph._late(since, datetime.now(timezone.utc))
+                told = {"since": since, "late": minutes >= task_graph.LATE.total_seconds() / 60}
+                each["minutes"] = minutes
+            node.update(told)
+            each.update(told)
+
+    def _rerun_records(self):
+        """What the open conductor run had run again, but a try that no run is known to have begun of."""
+        base = self.root / "artifacts" / "conduct"
+        run = read_text(base / "open").strip()
+        return [record for record in (read_json(base / run / RERUNS, list) if RUN_NAME.fullmatch(run) else ())
+                if isinstance(record, dict) and isinstance(record.get("runs"), list) and record["runs"]]
 
     def _conductor(self, run):
         sessions = read_json(self.root / "artifacts" / "conduct" / run / "state.json").get("sessions")

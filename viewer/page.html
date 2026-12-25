@@ -483,7 +483,7 @@ function taskList(key, ids, about, { order, bare } = {}) {
     // Opened, the title is whole where it stands.
     hint(name, t.title || t.id); const say = name.onfocus, act = name.onclick;
     name.onfocus = name.onpointerenter = () => { if (!open()) say(); }; name.onclick = () => { act(); if (open()) hush(); };
-    if (t.late) { const late = el("small", "more"); late.append(...lateFor(t)); li.append(late); }
+    if (t.late || t.rerun) { const late = el("small", "more"); late.append(...lateFor(t)); li.append(late); }
     li.append(rest); return li; };
   const draw = () => {
     const lone = !bare && present.find(name => unfolded.has(only(name))), some = lone ? all.filter(t => gradeOf(t) === lone) : all;
@@ -502,8 +502,9 @@ function taskList(key, ids, about, { order, bare } = {}) {
   box.append(tally, ...shared && all.length && why(all[0]) ? [el("div", "dim", why(all[0]))] : [], rows, more);
   return box;
 }
-// How long the conductor has let one of its own stand, once that is too long.
-const lateFor = t => t.late ? [" ", el("span", "bad", `⚠ без ответа ${spent(t.since)}`)] : [];
+// How long the conductor has let one of its own stand, once that is too long, or that it has had the checks run again.
+const again = r => `проверка идёт повторно, попытка ${r.try} из ${r.of}`;
+const lateFor = t => t.rerun ? [" ", el("span", "run", again(t.rerun))] : t.late ? [" ", el("span", "bad", `⚠ без ответа ${spent(t.since)}`)] : [];
 const resumes = t => `Вернуть в работу, когда: ${t.resume}`;
 // A button that shows and hides `box`, filled as it opens. What was opened is kept by key, as a fold is.
 function opens(button, key, box, fill) {
@@ -626,6 +627,7 @@ function conductPart(c, about, back = []) {
     quiet: quiet(c.activity, false) }, c.log));
   const late = c.open ? back.filter(b => b.late) : [];
   if (late.length) box.append(el("p", "bad", `⚠ Оркестратор долго не отвечает: ${late.map(b => `${b.repo}#${b.number} (${b.minutes} мин)`).join(", ")}`));
+  if (c.open) box.append(...back.filter(b => b.rerun).map(b => el("p", "run", `${b.repo}#${b.number}: ${again(b.rerun)}`)));
   // The conductor's own plan, last what is over: a failed night or wait a later night has made good is, under its own mark.
   const order = ["run", "bad", "wait", "dim"], over = s => FINISHED.includes(s.status) || s.superseded;
   const lines = c.steps.map(s => [over(s) ? order.length : order.indexOf(stepLine(s).className), stepLine(s)]);
