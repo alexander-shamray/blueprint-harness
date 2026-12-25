@@ -2841,7 +2841,7 @@ class LayoutTests(ScriptCase):
         # The lists stand under the whole row of chips, and the steps are not beside the tasks.
         self.assertEqual(["head", "figures", "parts", "parts", "reasons", "parts", "aside", "task"], shown["order"][:8])
         self.assertEqual(["shares", "chips", *["parts"] * 6], shown["inside"])
-        self.assertRegex(shown["pressed"][0], "<a https://example.test/3>#3</a>.*Third.*#4.*<b>Fourth")
+        self.assertRegex(shown["pressed"][0], "#4.*<b>Fourth.*ждёт #2.*<a https://example.test/3>#3</a>.*Third")
         self.assertEqual([None] * 5, shown["pressed"][1:])
         self.assertEqual([[None] * 6, shown["pressed"], [None] * 6], [shown[key] for key in ("first", "again", "shut")])
         self.assertRegex(shown["paused"], "отложена до 01.02.2027.*#7.*Seventh")
