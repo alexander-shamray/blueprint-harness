@@ -316,7 +316,7 @@ the run's own part of the journal. Such a sync has the state on the graph alone,
 being no issue.
 
 An open run leads with four numbers of issues, in the order of what can be acted
-on: ready, in work, standing and done, the first the largest. *Ready* is what a
+on: ready, in work, standing and done, the first the heaviest and the last faint. *Ready* is what a
 night could start this minute with a seat free: its row is placed, nothing it
 depends on is open, no text a night has read leaves its paths unknown, no
 running group holds them, and its repository's `main` is not red. A row of unknown
@@ -329,7 +329,7 @@ stopped. *Standing* is all the rest that is open. *Done* is
 the issues of the merged groups, less those a night's `result.json` names as
 still open or the list holds again, with those whose executor ended since the
 local midnight beside it. The tracked issues and the syncs are in none of the
-four and stand in one small line under them.
+four and stand in one small line under the name.
 
 Each number is a button that opens the issues it counts, and *standing* opens a bar
 of shares and a button for each reason, the most first: another task or anything
@@ -373,30 +373,39 @@ only a label tells.
 
 Where the task list cannot be read, only what runs and what is done has a
 number; there, and where the last reading from GitHub failed, a mark beside the
-heading names what the numbers lack. The repositories' headings are rows of one
-grid, their numbers under one another, and cards in a window of 700 pixels or
-less, or where the list is too narrow for a row. A finished run has one line:
+heading names what the numbers lack. The run and every repository's card have
+one head: the name, with the step and the time the night began, its date too where
+that is another day's, and the four numbers in one size on one line, in columns as
+wide in every head, so that they stand under one another. Each has one line under
+it, its sign, word and arrow. In a list of 820 pixels, which a window of about
+1920 gives before the split is moved, the head is two lines; in a narrower one the
+numbers stand under the name, and at the narrowest the day's in a line under them.
+Nothing in it wraps. A finished run has one line:
 how many issues it left standing, how many it finished, and how it ended, by
 the states of what it did not finish. What a conductor run left is what the
 survey it ended on calls open, and what a night left is what its `result.json`
 and its unmerged groups name.
 
-What was finished today stands beside what was finished: *553 выполнено,
-сегодня 42 (+8 сторонних)*. The first number of the day is the nights' own, and
-the one in brackets is of the issues closed on GitHub since the local midnight
-that those nights did not finish: closed by hand, as a duplicate or by another
-session. It is counted by the issues' own numbers and not as a difference of two
-totals, so a task finished today whose issue is open, or was closed on another
-day, changes nothing in it. With none the brackets are left out, and a mark
-stands there where a repository's issues have not been read today. While the
-run is open its heading also says, at the right, how many issues came,
-*сегодня заведено 83*, once one repository has been read today. An agent takes a
-whole group, so where the agents are not as many as the tasks in work both are
-told, *4 в работе · 3 агента*; one on a harness sync counts too. The tooltip of
-each number says what it counts, that of what is in work which groups hold
-several tasks, and those of the day's which repositories they lack.
+What the day did stands beside what was finished, in the same button: *553
+выполнено, сегодня 42 (+8 сторонних), заведено 14*. The first number of the day is
+the nights' own, and the one in brackets is of the issues closed on GitHub since
+the local midnight that those nights did not finish: closed by hand, as a duplicate
+or by another session. It is counted by the issues' own numbers and not as a
+difference of two totals, so a task finished today whose issue is open, or was
+closed on another day, changes nothing in it. With none the brackets are left out.
+*Заведено* is the issues filed on GitHub since that midnight, whoever filed them,
+those closed again included, so that a card says whether its repository's work
+grows or shrinks; the run's is the sum of its repositories'. Where a repository's
+issues have not been read today it says *н/д*, a mark stands there, and the tooltip
+names the repository. The tooltip also says how many were filed since the open
+conductor run began, how many of today's are paused, and by how many the day made
+the work more or less. The button opens what was finished, and under it what was
+filed today. An agent takes a whole group, so where the agents are not as many as
+the tasks in work both are told, *4 · 3 агента*; one on a harness sync counts too.
+The tooltip of each number says what it counts, and that of what is in work which
+groups hold several tasks.
 
-![The journal of two made-up repositories](docs/images/journal-counts-light.png)
+![The head of a made-up run and of its repositories](docs/images/journal-counts-light.png)
 
 A task's log closes when the task leaves the list or is folded away. A harness
 sync handed back over an issue is shown as waiting for that issue's fix, unless

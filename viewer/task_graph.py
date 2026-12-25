@@ -255,7 +255,8 @@ class Repo:
     # {issue: Asked}, and the issues whose pull request the owner has approved, by their label on GitHub.
     asked: dict = field(default_factory=dict)
     approved: frozenset = frozenset()
-    # How many of its issues were opened since midnight and the numbers of those closed, None where that is not read.
+    # Its issues `filed` since midnight, how many were since the conductor's run began, and the numbers of those closed since
+    # midnight, as `run_viewer.moved` reads them; None where that is not read.
     today: dict | None = None
     work: Work = field(default_factory=Work)
     # {issue: when the open conductor run saw it turn the owner's}.
@@ -803,12 +804,22 @@ def levels(start, following):
     return found
 
 
+def on_hold(filed):
+    """Whether an issue filed today is paused by its label, which a closed one may still have."""
+    return not filed["closed"] and "paused" in {label.strip().casefold() for label in filed["labels"]}
+
+
 def _told(repo):
-    """{id: what the page says of it} of the tasks the nights did or have in work, which may be in no list any more."""
+    """{id: what the page says of it} of the tasks the nights did or have in work and of the issues filed today, which may
+    be in no list any more."""
     now = {f"#{number}": graded(labels) for number, labels in repo.labels.items()}
     rows = {key: about | now.get(key, {}) for key, about in repo.work.told.items()}
-    return {f"{repo.name}{key}": {**rows[key], "why": "", "url": f"https://github.com/{repo.slug}/issues/{key[1:]}" if repo.slug else None}
-            for key in repo.work.done | repo.work.running if key.startswith("#") and key in rows}
+    link = lambda key: f"https://github.com/{repo.slug}/issues/{key[1:]}" if repo.slug else None
+    filed = {f"#{each['number']}": {"title": each["title"], **graded(each["labels"]), "why": "закрыта" if each["closed"] else
+                                    "на паузе" if on_hold(each) else ""} for each in (repo.today or {}).get("filed", ())}
+    return {f"{repo.name}{key}": {**about, "url": link(key)} for key, about in (
+        *filed.items(), *((key, {**rows[key], "why": ""}) for key in repo.work.done | repo.work.running
+                          if key.startswith("#") and key in rows))}
 
 
 def reds(repo, tasks):
