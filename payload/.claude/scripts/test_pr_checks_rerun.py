@@ -127,10 +127,12 @@ class Reruns(StubbedChecks):
         return [line for line in self.called().splitlines() if line.startswith("run rerun")]
 
 
-class TheRunnersRedIsRerun(Reruns):
+class ARerunThatTurnsGreen(Reruns):
     def green_after_one(self):
         self.after(1, [red_run(2, "success")], {1: [GREEN]})
 
+
+class TheRunnersRedIsRerun(ARerunThatTurnsGreen):
     def test_a_download_cancelled_at_the_limit_is_rerun_and_the_same_wait_goes_on_to_green(self):
         self.green_after_one()
         r = self.rerun([DOWNLOAD])
@@ -179,6 +181,10 @@ class TheRunnersRedIsRerun(Reruns):
         red = {"context": "harness-drift", "state": "failure", "target_url": red_run()["html_url"]}
         r = self.rerun([DOWNLOAD, RED_TEST], statuses=[red])
         self.assertEqual((1, []), (r.returncode, self.started()), r.stderr)
+
+
+class ARerunIsWrittenDownAndHeldToItsOwnRun(ARerunThatTurnsGreen):
+    """What the tracker is told of a rerun, and what a rerun may not touch."""
 
     def test_it_is_written_on_the_flaky_tracker_and_one_that_fails_costs_nothing(self):
         self.green_after_one()

@@ -50,8 +50,7 @@ def git(repo, *args):
                           encoding="utf-8")
 
 
-class PrCreateHelper(unittest.TestCase):
-
+class APullRequestToOpen(unittest.TestCase):
     def setUp(self):
         sign_nothing(self)
         holder = tempfile.TemporaryDirectory(prefix="pr-create-")
@@ -82,17 +81,6 @@ class PrCreateHelper(unittest.TestCase):
         if paths:
             git(self.repo, "add", "--", *paths)
         git(self.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", message)
-
-    def base_gate(self, **files):
-        """Commit a locality gate to `origin/main`, then the branch's own `deploy/x.yml` after it."""
-        for name, text in {"locality_gate.py": GATE, "classes.yml": "D\n", **files}.items():
-            if text is not None:
-                self.write(f".github/locality-gate/{name}", text)
-        self.write("old.txt", "old\n")
-        self.commit("gate", ".github", "old.txt")
-        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-        self.write("deploy/x.yml", "a: b\n")
-        self.commit("work", "deploy")
 
     def stub_gh(self, create_exit):
         record = self.dir.as_posix()
@@ -128,6 +116,8 @@ class PrCreateHelper(unittest.TestCase):
     def gh_calls(self):
         return self.calls.read_text(encoding="utf-8").splitlines() if self.calls.exists() else []
 
+
+class PrCreateHelper(APullRequestToOpen):
     def assert_refused(self, out, exit_code, words):
         self.assertEqual(exit_code, out.returncode, out.stderr)
         self.assertIn(words, out.stderr)
@@ -213,6 +203,21 @@ class PrCreateHelper(unittest.TestCase):
                 git(self.repo, "update-ref", f"refs/heads/{spelling}", tip)
                 git(self.repo, "symbolic-ref", "HEAD", f"refs/heads/{spelling}")
                 self.assert_refused(self.run_helper(TITLE, BODY), 3, "from main into main")
+
+
+class WhatTheCreateSendsAndWhoJudgesIt(APullRequestToOpen):
+    """A create that reaches `gh`, and the gates that stop one before it."""
+
+    def base_gate(self, **files):
+        """Commit a locality gate to `origin/main`, then the branch's own `deploy/x.yml` after it."""
+        for name, text in {"locality_gate.py": GATE, "classes.yml": "D\n", **files}.items():
+            if text is not None:
+                self.write(f".github/locality-gate/{name}", text)
+        self.write("old.txt", "old\n")
+        self.commit("gate", ".github", "old.txt")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write("deploy/x.yml", "a: b\n")
+        self.commit("work", "deploy")
 
     def test_a_valid_create_reaches_gh_with_every_flag_pinned_and_removes_its_inputs(self):
         (self.repo / "sub").mkdir()

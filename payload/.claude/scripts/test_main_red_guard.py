@@ -68,7 +68,9 @@ def jobs(*named: tuple[str, str], steps: tuple[tuple[str, str], ...] = (("Set up
                                 for n, (name, conclusion) in enumerate(named)]})
 
 
-class MainRedGuard(unittest.TestCase):
+class GuardRun(unittest.TestCase):
+    """The helper behind the stub, and what it asked of `gh`."""
+
     def setUp(self) -> None:
         self.dir = Path(tempfile.mkdtemp(prefix="ghstub-"))
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
@@ -102,6 +104,8 @@ class MainRedGuard(unittest.TestCase):
     def reads(self, command: str) -> int:
         return sum(call.startswith(command) for call in self.calls())
 
+
+class MainRedGuard(GuardRun):
     def test_a_green_run_exits_0_and_was_started_on_the_default_branch_for_the_reviewed_head(self) -> None:
         # A branch forked before the guard landed holds no workflow to start, and one behind runs an older CI.
         result = self.run_helper("12", OID)
@@ -195,6 +199,10 @@ class MainRedGuard(unittest.TestCase):
     def test_a_cancelled_run_is_no_green(self) -> None:
         self.assertEqual(3, self.run_helper("12", OID, states=("completed|cancelled|u",)).returncode)
 
+
+class ARunnerThatFailedIsStartedOnceMore(GuardRun):
+    """A red the runner made and not the change is one more run, and never a third."""
+
     CANCELLED = ("completed|cancelled|https://run/9",)
 
     def test_a_run_whose_runner_failed_before_a_step_of_its_own_is_started_once_more(self) -> None:
@@ -241,6 +249,10 @@ class MainRedGuard(unittest.TestCase):
                           "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "t", "conclusion": "failure"}]}]}
         result = self.run_helper("12", OID, states=RED, STUB_JOBS=json.dumps(held))
         self.assertEqual((3, 1), (result.returncode, len(self.dispatched())), result.stderr)
+
+
+class AReadOrStartThatFailsIsMadeAgain(GuardRun):
+    """A lost answer is asked for again inside a bound, and what no read answers cannot say."""
 
     def test_a_start_whose_answer_was_lost_is_looked_for_before_it_is_made_again(self) -> None:
         result = self.run_helper("12", OID, starts=("lost",))

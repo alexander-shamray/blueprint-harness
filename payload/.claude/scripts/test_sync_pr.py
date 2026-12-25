@@ -349,6 +349,10 @@ class VerifyTests(SyncCase):
         self.gh.fail = f"/compare/{OLD_H}"
         self.refused("cannot prove the sync moves forward")
 
+
+class VerifyAgainstAMovedOrUnreadableSideTests(SyncCase):
+    """`main` moving on, a payload or a read that fails, and what is data when printed."""
+
     def advance_main(self, commit):
         """Main takes another sync after the head was cut: its manifest now names `commit`."""
         self.write({".harness/manifest.json": manifest(commit, ["docs/a.md", "docs/c.md", ".claude/settings.json"])})
