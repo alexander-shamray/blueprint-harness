@@ -402,7 +402,8 @@ cases["the camera's buttons are all in the scene, however low it is"] = async ()
   for (const [width, height] of [[1500, 850], [1500, 450], [700, 700]]) {
     frame.style.width = `${width}px`; frame.style.height = `${height}px`; await open("/#graph", null); const scene = box($("#scene")), all = $$("#views button").map(box);
     same([all.length, all.every(b => b.width === 32 && b.top >= scene.top && b.bottom <= scene.bottom && b.left >= scene.left && b.right <= scene.right)], [6, true], `at ${width} by ${height}, ${Math.round(scene.height)} high`);
-    same(new Set(all.map(b => `${b.left} ${b.top}`)).size, 6, "places of their own"); }
+    same(new Set(all.map(b => `${b.left} ${b.top}`)).size, 6, "places of their own");
+    $("#help").click(); const how = box($("#how")); same([how.width > 0, all.every(b => b.left >= how.right)], [true, true], `the help beside them at ${height}`); }
   frame.style.width = frame.style.height = "";
 };
 cases["what a chip and a camera's button mean is brought out by the keyboard and put away by Escape"] = async () => {
