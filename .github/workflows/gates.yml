@@ -370,28 +370,20 @@ jobs:
             exit 1
           fi
 
-      # The commit the head manifest records, only if it is on harness main
-      # (GitHub serves fork-network commits by SHA, so a SHA alone could name a
-      # doctored payload) and not older than the base manifest's, so a pull
-      # request cannot roll a target back. Any failure fails the step, with no
-      # fallback to a payload the pull request could have supplied.
-      - name: Fetch the payload the manifest names
+      # Only downloads, so a target may name this step under `runner_steps`: it
+      # is red for a fetch that failed and for nothing the manifest says. A
+      # commit it cannot use is left to the next step, which refuses it.
+      - name: Fetch the harness payload
         id: drift_fetch
         if: ${{ !cancelled() && steps.drift_take.outcome == 'success' }}
         shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           # `python -I` ignores the working directory, where a pull request's
           # `json.py` would replace the standard library before the gate runs;
           # the manifest is piped in, so no relative path is opened either.
           commit_of() { python -I -c 'import json, sys; print(json.load(sys.stdin)["harness_commit"])'; }
-          sha="$(commit_of < .harness/manifest.json)"
-          if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::harness_commit in .harness/manifest.json is not 40 lowercase hex characters"
-            exit 1
-          fi
+          sha="$(commit_of < .harness/manifest.json)" || sha=
           dest="$RUNNER_TEMP/harness-payload"
           rm -rf "$dest" "$RUNNER_TEMP/harness-history"
           mkdir -p "$dest" "$RUNNER_TEMP/harness-history"
@@ -417,22 +409,14 @@ jobs:
             echo "::error::the harness repository's main was not fetched"
             exit 1
           fi
-          if ! git -C "$hist" merge-base --is-ancestor -- "$sha" refs/remotes/origin/main; then
-            echo "::error::harness commit $sha is not on the harness repository's main"
-            exit 1
+          # Only a commit proven to be on main has its content fetched. A blobless
+          # clone asks its remote for a commit it lacks, hence the bound, here
+          # and in the next step; one on main it holds, and asks for nothing.
+          if [[ ! $sha =~ ^[0-9a-f]{40}$ ]] ||
+             ! timeout -v 60 git -C "$hist" merge-base --is-ancestor -- "$sha" refs/remotes/origin/main; then
+            echo "the manifest names no commit of the harness repository's main, so no payload is fetched"
+            exit 0
           fi
-          if git cat-file -e "$BASE_SHA:.harness/manifest.json" 2>/dev/null; then
-            base_commit="$(git show "$BASE_SHA:.harness/manifest.json" | commit_of)"
-            if [[ ! $base_commit =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::harness_commit in the base manifest is not 40 lowercase hex characters"
-              exit 1
-            fi
-            if ! git -C "$hist" merge-base --is-ancestor -- "$base_commit" "$sha"; then
-              echo "::error::harness commit $sha is older than the base's $base_commit; a sync only moves forward"
-              exit 1
-            fi
-          fi
-          # Only now, with the commit proven to be on main, fetch its content.
           got=no
           for pause in 0 5 10 20; do
             if [ "$got" = no ]; then
@@ -444,12 +428,50 @@ jobs:
             echo "::error::the payload at $sha was not fetched"
             exit 1
           fi
+
+      # The commit the head manifest records, only if it is on harness main
+      # (GitHub serves fork-network commits by SHA, so a SHA alone could name a
+      # doctored payload) and not older than the base manifest's, so a pull
+      # request cannot roll a target back. Any failure fails the step, with no
+      # fallback to a payload the head could supply, and is the change's red.
+      - name: The manifest names a commit of the harness's main
+        id: drift_commit
+        if: ${{ !cancelled() && steps.drift_fetch.outcome == 'success' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          # Read as the step before reads it, and for its reasons.
+          commit_of() { python -I -c 'import json, sys; print(json.load(sys.stdin)["harness_commit"])'; }
+          sha="$(commit_of < .harness/manifest.json)"
+          if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::harness_commit in .harness/manifest.json is not 40 lowercase hex characters"
+            exit 1
+          fi
+          dest="$RUNNER_TEMP/harness-payload"
+          hist="$RUNNER_TEMP/harness-history"
+          if ! timeout -v 60 git -C "$hist" merge-base --is-ancestor -- "$sha" refs/remotes/origin/main; then
+            echo "::error::harness commit $sha is not on the harness repository's main"
+            exit 1
+          fi
+          if git cat-file -e "$BASE_SHA:.harness/manifest.json" 2>/dev/null; then
+            base_commit="$(git show "$BASE_SHA:.harness/manifest.json" | commit_of)"
+            if [[ ! $base_commit =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::harness_commit in the base manifest is not 40 lowercase hex characters"
+              exit 1
+            fi
+            if ! timeout -v 60 git -C "$hist" merge-base --is-ancestor -- "$base_commit" "$sha"; then
+              echo "::error::harness commit $sha is older than the base's $base_commit; a sync only moves forward"
+              exit 1
+            fi
+          fi
           git -C "$dest" checkout -q FETCH_HEAD -- payload
           echo "payload at harness commit $sha"
 
       - name: Managed files match the payload and the manifest
         id: drift
-        if: ${{ !cancelled() && steps.drift_fetch.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.drift_commit.outcome == 'success' }}
         shell: bash
         run: |
           python -I "$RUNNER_TEMP/harness-drift/drift_gate.py" \
@@ -597,7 +619,9 @@ jobs:
             true ${{ steps.dependabot.outcome }}
             ${{ steps.dependabot.outputs.own == 'true' && 'success' || steps.commit_take.outcome }}
             ${{ steps.dependabot.outputs.own == 'true' && 'success' || steps.commit.outcome }}
-          HARNESS_DRIFT: true ${{ steps.drift_take.outcome }} ${{ steps.drift_fetch.outcome }} ${{ steps.drift.outcome }}
+          HARNESS_DRIFT: >-
+            true ${{ steps.drift_take.outcome }} ${{ steps.drift_fetch.outcome }}
+            ${{ steps.drift_commit.outcome }} ${{ steps.drift.outcome }}
           COMMENT_GATE: true ${{ steps.comment.outcome }}
           LOCALITY_GATE: >-
             ${{ steps.decide.outputs.locality }} ${{ steps.dependabot.outcome }}

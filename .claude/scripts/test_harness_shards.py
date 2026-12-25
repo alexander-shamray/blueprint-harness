@@ -109,8 +109,7 @@ class ThePlacementIsDerivedFromDiscovery(unittest.TestCase):
         # A renamed class loses its pinning, and a pinning that has stopped
         # applying reads exactly like one that is working.
         classes = {SHARD.owner(i) for i in found()}
-        tables = (("SERIAL", SHARD.SERIAL), ("TOGETHER", SHARD.TOGETHER),
-                  ("WEIGHT", SHARD.WEIGHT))
+        tables = (("SERIAL", SHARD.SERIAL), ("TOGETHER", SHARD.TOGETHER))
         for name, table in tables:
             for pinned in table:
                 with self.subTest(table=name, pinned=pinned):
@@ -270,6 +269,34 @@ class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
             self.assertEqual([], SHARD.unfinished(work, names))
             self.assertEqual(["test_dispatch_board.ParseTests"],
                              [cls for _, cls in SHARD.slowest(work)])
+
+    def test_the_serial_tail_leaves_each_class_its_time(self):
+        ids = [i for i in found() if SHARD.owner(i) in ("test_dispatch_board.ParseTests", "test_issue_decisions.Shapes")]
+        with tempfile.TemporaryDirectory() as tmp:
+            listing = Path(tmp) / "serial.ids"
+            listing.write_text("\n".join(ids), encoding="utf-8")
+            out = subprocess.run([sys.executable, str(RUNNER), "--ids", str(listing)], cwd=str(ROOT),
+                                 capture_output=True, text=True, encoding="utf-8", timeout=600)
+            self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+            self.assertEqual(ids, [i for i in ids if f"({i})" in out.stderr])
+            rows = (Path(tmp) / "serial.ids.times").read_text(encoding="utf-8").splitlines()
+        self.assertEqual({SHARD.owner(i) for i in ids}, {row.split("\t")[1] for row in rows})
+
+    def test_a_failing_class_fails_the_run_and_the_next_still_runs(self):
+        class Fails(unittest.TestCase):
+            def test_it(self):
+                self.fail("on purpose")
+
+        class Passes(unittest.TestCase):
+            ran = False
+
+            def test_it(self):
+                Passes.ran = True
+
+        tests = {"m.Fails.test_it": Fails("test_it"), "m.Passes.test_it": Passes("test_it")}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(SHARD.run_classes(tests, list(tests), Path(tmp) / "times"))
+        self.assertTrue(Passes.ran)
 
     def test_an_id_discovery_does_not_hold_stops_the_worker(self):
         # The runtime half of the coverage rule. A worker told to run a name
@@ -450,13 +477,14 @@ class TheRunItselfRefuses(unittest.TestCase):
         run_all.assert_not_called()
 
     def test_every_class_time_is_there_for_the_refresh(self):
-        # `WEIGHT` lists far more classes than a short list of the slowest could hold.
+        # A renewal records every class that finished, the serial tail's too, which no short list could hold.
         with tempfile.TemporaryDirectory() as tmp:
             work, _ = queued(tmp, [["a.A.x"]])
             (work / "done" / "0000.ids.times").write_text(
                 "".join(f"{n}.0\tm.C{n}\n" for n in range(30)), encoding="utf-8")
-            self.assertEqual(30, len(SHARD.slowest(work)))
-            self.assertEqual((29.0, "m.C29"), SHARD.slowest(work)[0])
+            (work / "serial.ids.times").write_text("40.0\tm.Serial\n", encoding="utf-8")
+            self.assertEqual(31, len(SHARD.slowest(work)))
+            self.assertEqual([(40.0, "m.Serial"), (29.0, "m.C29")], SHARD.slowest(work)[:2])
 
 
 class Stalling:
@@ -644,6 +672,14 @@ class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
             # A serial class sliced in still runs alone, in its slice's tail.
             self.assertEqual(([["m.A.a"]], ["m.Serial.a"]), SHARD.plan(SHARD.partition(ids, 2)[0]))
 
+    def test_a_serial_second_holds_every_worker_of_its_slice(self):
+        # Five serial seconds stop four workers, so they fill a slice as twenty queued ones do.
+        ids = ["m.Serial.a", "m.A.a", "m.B.a"]
+        with mock.patch.object(SHARD, "WEIGHT", {"m.Serial": 5.0, "m.A": 12.0, "m.B": 6.0}), \
+                mock.patch.object(SHARD, "TOGETHER", {}), \
+                mock.patch.object(SHARD, "SERIAL", frozenset({"m.Serial"})):
+            self.assertEqual([["m.Serial.a"], ["m.A.a", "m.B.a"]], SHARD.partition(ids, 2))
+
     def test_a_slice_beyond_the_units_refuses_rather_than_passing_over_nothing(self):
         status, ids, err = self.ran((3, 3), ["m.A.a", "m.B.a"])
         self.assertEqual((2, []), (status, ids))
@@ -673,6 +709,49 @@ class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
                                ("", None), ("١/3", None)):
             with self.subTest(text=text):
                 self.assertEqual(expected, SHARD.slice_of(text))
+
+
+class TheRecordedSeconds(unittest.TestCase):
+    """`suite-seconds.json` orders and balances the suite, and decides nothing about what runs."""
+
+    def read(self, text, system="linux"):
+        """What the runner reads of a file holding `text`, or of none where it is None, and what it says."""
+        said = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(said):
+            path = Path(tmp) / "suite-seconds.json"
+            if text is not None:
+                path.write_text(text, encoding="utf-8")
+            return SHARD.recorded(system, path), said.getvalue()
+
+    def test_each_system_reads_its_own_seconds(self):
+        text = json.dumps({"seconds": {"m.A": {"linux": 1, "win32": 9.5}, "m.B": {"win32": 2.0}}})
+        self.assertEqual(({"m.A": 1.0}, ""), self.read(text))
+        self.assertEqual(({"m.A": 9.5, "m.B": 2.0}, ""), self.read(text, "win32"))
+
+    def test_the_committed_file_times_most_of_the_suite_on_each_ci_system(self):
+        # A file that stopped matching the suite, or a system it stopped naming, would leave the slices cut by count.
+        classes = {SHARD.owner(i) for i in found()}
+        for system in ("darwin", "linux", "win32"):
+            with self.subTest(system=system):
+                self.assertGreater(len(classes & set(SHARD.recorded(system))), len(classes) / 2)
+
+    def test_a_file_that_gives_no_times_is_said_and_loses_no_test(self):
+        for text in (None, "{", "[]", "{}", '{"seconds": []}', '{"seconds": {"m.A": 3}}',
+                     '{"seconds": {"m.A": {"linux": "x"}}}'):
+            with self.subTest(text=text):
+                times, said = self.read(text)
+                self.assertEqual({}, times)
+                self.assertIn("suite-seconds.json gives no times", said)
+        with mock.patch.object(SHARD, "WEIGHT", {}):
+            slices = SHARD.partition(found(), 5)
+        self.assertEqual(sorted(found()), sorted(i for ids in slices for i in ids))
+
+    def test_a_unit_with_no_recorded_time_lands_in_exactly_one_slice(self):
+        stranger = "test_nobody_has_written_yet.AClass.test_it"
+        self.assertNotIn(SHARD.owner(stranger), SHARD.WEIGHT)
+        slices = SHARD.partition([*found(), stranger], 5)
+        self.assertEqual(1, sum(ids.count(stranger) for ids in slices))
+        self.assertEqual(sorted([*found(), stranger]), sorted(i for ids in slices for i in ids))
 
 
 class EachRunIsRecorded(unittest.TestCase):

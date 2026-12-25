@@ -108,7 +108,7 @@ actions_reading() {
     { echo "cannot read the statuses of $oid" >&2; return 3; }
   from_status=$(printf '%s\n' "$status" | jq -s "$ACTIONS_KNOWN"'
     if length == 0 or any(.[]; type != "object" or (.statuses | type) != "array") then error("shape") else . end
-    | [ .[].statuses[] | {name: .context, state: (.state | known)} ]' 2> /dev/null) ||
+    | [ .[].statuses[] | {name: .context, state: (.state | known), url: (.target_url // "")} ]' 2> /dev/null) ||
     { echo "the statuses of $oid did not arrive as the JSON expected" >&2; return 3; }
   printf '%s%s\n' "$all" "$from_status" | jq -s 'add | sort_by(.name)'
 }

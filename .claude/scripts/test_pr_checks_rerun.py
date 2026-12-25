@@ -11,12 +11,11 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from review_helpers import BASH, GIT, SCRIPTS, code_lines, setUpModule, temp_root  # noqa: F401
+from review_helpers import BASH, GH_STUB, GIT, SCRIPTS, code_lines, setUpModule, temp_root  # noqa: F401
 from test_pr_checks import SHA, STUB, StubbedChecks, job, page, run
 
 OTHER = "d" * 40
-RERUNS = r"""#!/usr/bin/env bash
-n=$(cat "$STUB_DIR/reruns" 2> /dev/null || echo 0)
+RERUNS = GH_STUB + r"""n=$(cat "$STUB_DIR/reruns" 2> /dev/null || echo 0)
 case "$1 $2" in
   "api repos/"*"/attempts/"*) echo "$*" >> "$STUB_CALLS"; cat "$STUB_DIR/ATTEMPT.${2##*/}"; exit ;;
   "api repos/"*"/pulls/7/files"*) echo "$*" >> "$STUB_CALLS"; cat "$STUB_DIR/FILES"; exit ;;
@@ -45,7 +44,7 @@ case "$1 $2" in
   "pr view") case "$*" in *mergeable*) ;; *) if [ "$n" = 0 ] && [ -e "$STUB_DIR/moves" ]; then
     if [ -e "$STUB_DIR/asked" ]; then echo "$STUB_MOVED"; exit; fi; : > "$STUB_DIR/asked"; fi ;; esac ;;
 esac
-""" + STUB.split("\n", 1)[1]
+""" + STUB.removeprefix(GH_STUB)
 
 NAMED = ["Install the tools", "Run actions/checkout@*", "Post the verdict"]
 
@@ -128,10 +127,12 @@ class Reruns(StubbedChecks):
         return [line for line in self.called().splitlines() if line.startswith("run rerun")]
 
 
-class TheRunnersRedIsRerun(Reruns):
+class ARerunThatTurnsGreen(Reruns):
     def green_after_one(self):
         self.after(1, [red_run(2, "success")], {1: [GREEN]})
 
+
+class TheRunnersRedIsRerun(ARerunThatTurnsGreen):
     def test_a_download_cancelled_at_the_limit_is_rerun_and_the_same_wait_goes_on_to_green(self):
         self.green_after_one()
         r = self.rerun([DOWNLOAD])
@@ -162,6 +163,28 @@ class TheRunnersRedIsRerun(Reruns):
         self.green_after_one()
         r = self.rerun([DOWNLOAD, over])
         self.assertEqual(0, r.returncode, r.stderr)
+
+    def test_a_red_status_the_stopped_run_posted_is_rerun_with_it_and_another_runs_is_not(self):
+        # A gates job whose fetch failed posts that gate red on the head, and its rerun posts the gate again.
+        self.green_after_one()
+        red = {"context": "harness-drift", "state": "failure", "target_url": red_run()["html_url"]}
+        r = self.rerun([DOWNLOAD], statuses=[red])
+        self.assertEqual(["run rerun 1 --repo acme/widgets --failed"], self.started(), r.stderr)
+        for url in ({"target_url": red["target_url"] + "2"}, {"target_url": None}, {"target_url": ""}):
+            (self.bin / "reruns").unlink(missing_ok=True)
+            self.calls.write_text("", encoding="utf-8")
+            r = self.rerun([DOWNLOAD], statuses=[{**red, **url}])
+            self.assertEqual((1, []), (r.returncode, self.started()), url)
+            self.assertIn("harness-drift is failure, and no failed job is it", r.stderr)
+
+    def test_a_red_status_beside_its_runs_own_red_step_stays_the_changes(self):
+        red = {"context": "harness-drift", "state": "failure", "target_url": red_run()["html_url"]}
+        r = self.rerun([DOWNLOAD, RED_TEST], statuses=[red])
+        self.assertEqual((1, []), (r.returncode, self.started()), r.stderr)
+
+
+class ARerunIsWrittenDownAndHeldToItsOwnRun(ARerunThatTurnsGreen):
+    """What the tracker is told of a rerun, and what a rerun may not touch."""
 
     def test_it_is_written_on_the_flaky_tracker_and_one_that_fails_costs_nothing(self):
         self.green_after_one()

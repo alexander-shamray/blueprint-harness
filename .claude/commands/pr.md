@@ -213,10 +213,10 @@ bash .claude/scripts/gh-pr-create.sh artifacts/pr/title.txt artifacts/pr/body.md
 ```
 
 The helper refuses a body whose `Closes` row and closing lines name different
-issues, fixes the repository, head and base, keeps the title, whose
-backticked names double quotes would run, off the command line, and removes
-both files once the PR is open (`docs/harness-boundaries.md`, *Grant
-inventory and push helpers*).
+issues or whose rows the target's locality gate refuses, fixes the repository,
+head and base, keeps the title, whose backticked names double quotes would
+run, off the command line, and removes both files once the PR is open
+(`docs/harness-boundaries.md`, *Grant inventory and push helpers*).
 
 Then stamp the number the helper printed on the branch's commits,
 before anything reviews them:
