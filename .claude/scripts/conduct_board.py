@@ -3395,8 +3395,8 @@ def yours_lines(yours):
         return f"{item['id']} (holds {item['holds']})" if item["holds"] else item["id"]
     line = f"owner: {len(yours['now'])}" + (f": {', '.join(map(told, yours['now']))}" if yours["now"] else "")
     line += f"; on a day: {', '.join(f'{item['id']} {item['day']}' for item in yours['dated'])}" if yours["dated"] else ""
-    return [line] + [f"unsaid {key}: marked OWNER, and nothing says what the owner is to decide: write it in its Depends "
-                     "on, or take the mark off" for key in yours["unsaid"]]
+    return [line] + [f"unsaid {key}: marked OWNER, and nothing says what the owner is to decide: ask it by question add, or, "
+                     "with nothing to decide, answer that question yourself" for key in yours["unsaid"]]
 
 
 def tasks_line(found, why):
