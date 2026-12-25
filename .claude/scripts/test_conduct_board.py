@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
@@ -3726,6 +3727,9 @@ Path(__file__).with_name("edit.py.receipt").write_text("head %s\\n%s\\n", encodi
 """
 
 
+HELPER = "py -3.12 .claude/scripts/conduct_board.py"
+
+
 class TheApprovals(Workspace):
     """What the owner's recorded yes lets the helper do, and what it still refuses."""
 
@@ -3936,31 +3940,85 @@ class TheApprovals(Workspace):
         report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8")
         self.assertIn(f"- Q2 on {BACKEND}#7: Merge? Answer: yes, at the prompt", report.splitlines())
 
-    def test_the_prompt_says_the_question_in_the_runs_language(self):
+    def decided(self, line, tool="Bash"):
+        """The hook's decision and its reason, or (None, "") where it is silent."""
+        said = cb.prompt(json.dumps({"tool_name": tool, "tool_input": {"command": line}}))
+        said = json.loads(said)["hookSpecificOutput"] if said else {}
+        return said.get("permissionDecision"), said.get("permissionDecisionReason", "")
+
+    def test_a_plain_approval_the_records_hold_is_asked_with_its_question_in_the_runs_language(self):
+        self.merge_asked(answered=None)
+        run = f"--run {self.run_name}"
+        for tool in ("Bash", "PowerShell"):
+            kind, said = self.decided(f"{HELPER} approve-merge Q1 {run}", tool)
+            self.assertEqual("ask", kind)
+            self.assertTrue(said.endswith(f" | Q1: Сделать? ({BACKEND}#7, PR #5)"), said)
+        for line, told in ((f"{HELPER} automerge on --by terminal {run}", "automerge on"),
+                           (f"{HELPER} autofile --by=telegram off {run}\n", "autofile off")):
+            with self.subTest(line=line):
+                kind, said = self.decided(line)
+                self.assertEqual(("ask", told), (kind, said.rpartition(" | ")[2]))
+
+    def test_an_approval_the_records_do_not_hold_is_refused_and_says_why(self):
         self.merge_asked(answered=None)
         self.ask("Which one?")
-        script = "py -3.12 .claude/scripts/conduct_board.py"
-
-        def reason(line):
-            said = cb.prompt(json.dumps({"tool_name": "Bash", "tool_input": {"command": line}}))
-            return json.loads(said)["hookSpecificOutput"]["permissionDecisionReason"]
-        told = f"Q1: Сделать? ({BACKEND}#7, PR #5)"
-        self.assertTrue(reason(f"{script} approve-merge Q1 --run r").endswith(f" | {told}"))
-        # Quoted, it is the same question; beside another, both are said, since the reader cannot tell which runs.
-        self.assertIn(told, reason(f"{script} approve-merge 'Q'1 --run r"))
-        self.assertNotIn("Q2:", reason(f"{script} approve-merge Q1 --run r # Q2"))
-        self.assertTrue(reason(f"{script} autofile on --by terminal --run r").endswith(" | autofile on"))
-        both = reason(f"{script} approve-merge Q1 --run r; {script} autofile --by terminal on --run r")
-        self.assertIn(told, both)
-        self.assertIn("could not be read", both)
-        # Where the records give nothing, the owner is told so rather than shown a bare prompt.
-        self.assertNotIn("could not be read", reason(f"{script} approve-merge Q1 --run r"))
-        for line in (f"{script} approve-merge $q", f"{script} approve-merge $q # Q1", f"{script} approve-merge Q9",
-                     f"{script} 'unclosed"):
+        run = f"--run {self.run_name}"
+        for line, why in ((f"approve-merge Q9 {run}", "Q9 is no merge question of the open run"),
+                          (f"approve-merge Q2 {run}", "Q2 is no merge question of the open run"),
+                          (f"apply Q1 {run}", "Q1 is no script question of the open run"),
+                          ("approve-merge Q1 --run 20200101-000000", "the open run is " + self.run_name),
+                          ("approve-merge Q1", "the following arguments are required: --run"),
+                          (f"automerge on {run}", "required: --by"),
+                          (f"approve-issue {BACKEND} --from gone.md --kind bug --severity low --area code --route hand {run}",
+                           "gone.md")):
             with self.subTest(line=line):
-                self.assertIn("could not be read", reason(line))
+                kind, said = self.decided(f"{HELPER} {line}")
+                self.assertEqual("deny", kind)
+                self.assertIn(why, said)
         (self.run_dir / "questions.json").write_text("{", encoding="utf-8")
-        self.assertIn("could not be read", reason(f"{script} approve-merge Q1 --run r"))
+        self.assertEqual("deny", self.decided(f"{HELPER} approve-merge Q1 {run}")[0])
+        (self.root / "artifacts" / "conduct" / "open").unlink()
+        self.assertIn("no run is open", self.decided(f"{HELPER} approve-merge Q1 {run}")[1])
+
+    def test_a_line_that_stood_on_a_prompt_is_refused_with_its_unread_part_and_the_plain_one_passes(self):
+        run = f"--run {self.run_name}"
+        for line, part in ((f"{HELPER} $c {run}", "the helper's subcommand, `$c`"),
+                           (f'timeout 60 {HELPER} status --run "$(cat run.txt)"', "`$(cat run.txt)`"),
+                           (f"for n in 1 2; do timeout 60 {HELPER} question add --issue b#$n {run}; done", "`$n`"),
+                           (f"py -3.12 - <<E\nprint('$D')\nE\n{HELPER} status {run}", "`$D` in what Python is fed"),
+                           (f'py -3.12 -c "print($(cat x))"; {HELPER} status {run}', "`$(cat x)` in the text Python runs"),
+                           (f"{HELPER} status 'unclosed", "a quote with no end")):
+            with self.subTest(line=line):
+                kind, said = self.decided(line)
+                self.assertEqual("deny", kind)
+                self.assertIn(f"Not read: {part}", said)
+                # What the words ask for, spelled as they spell it.
+                asked = re.search(r"`(py -3\.12 \S+) <subcommand> … --run <run>`, with no variable", said)
+                self.assertEqual((None, ""), self.decided(f"{asked[1]} status {run}"))
+
+    def test_a_hidden_approval_is_refused_though_the_records_hold_it(self):
+        self.merge_asked(answered=None)
+        call = f"{HELPER} approve-merge Q1 --run {self.run_name}"
+        self.assertEqual("ask", self.decided(call)[0])
+        for line in (f"c='{call}'; $c", f"q=Q1; {call.replace('Q1', '$q')}", f"echo $({call})", f"bash <<'E'\n{call}\nE",
+                     f"echo '{call}' > x.sh; bash x.sh", f"{call} | tail -1", f"{call} && echo done", f"{call} 2>&1",
+                     f"{call} # Q1", f"{call}\n{call}", f"cd x && {call}", call.replace("Q1", "'Q1'")):
+            with self.subTest(line=line):
+                self.assertEqual("deny", self.decided(line)[0])
+
+    def test_a_refusal_names_no_secret(self):
+        said = self.decided(f"{HELPER} $(curl -H 'Authorization: Bearer abcdef123456') --run r")[1]
+        self.assertIn("Bearer ***", said)
+        self.assertNotIn("abcdef123456", said)
+
+    def test_a_refusal_is_as_quick_for_a_line_built_of_what_the_mask_looks_for(self):
+        # Claude Code runs the line where the hook outlasts its time.
+        for text in ("token" * 40000, "token-" * 40000, "token " * 40000, "a=" * 40000, " " * 40000, "x" * 40000,
+                     "://" * 40000, "://a:" * 40000, "-----BEGIN " * 20000, "bearer " * 40000):
+            with self.subTest(text=text[:12]):
+                began = time.monotonic()
+                self.assertEqual("deny", self.decided(f"{HELPER} $(: {text}) --run r")[0])
+                self.assertLess(time.monotonic() - began, 5)
 
     def test_an_approval_with_no_text_for_its_prompt_is_not_asked(self):
         code, said = self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge", told=None)
@@ -4575,7 +4633,8 @@ class TheAutofile(Workspace):
 
     def test_the_approvals_prompt_names_the_title(self):
         source = self.put(self.run_dir / "issue.md", f"A finding\n\nText.\n\n{TRAILER}\n").relative_to(self.root)
-        line = f"py -3.12 .claude/scripts/conduct_board.py approve-issue {BACKEND} --from {source.as_posix()} --run r"
+        line = (f"{HELPER} approve-issue {BACKEND} --from {source.as_posix()} --kind bug --severity low --area code "
+                f"--route hand --run {self.run_name}")
         said = json.loads(cb.prompt(json.dumps({"tool_name": "Bash", "tool_input": {"command": line}})))
         self.assertTrue(said["hookSpecificOutput"]["permissionDecisionReason"].endswith("issue.md: A finding"))
         self.assertEqual("", cb.prompt(json.dumps({"tool_name": "Bash", "tool_input": {
@@ -5234,6 +5293,148 @@ class TheNews(Workspace):
         self.assertIn("listening: none, the run is stopped", self.main("status", "--run", self.run_name)[1].splitlines())
 
 
+class ThePrompts(Workspace):
+    """What the PermissionRequest hook does beside a prompt that is on the screen, and the log it keeps."""
+
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.clock = Clock()
+        patch = mock.patch.object(cb, "time", self.clock)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.transcript = self.put(self.parent / "session.jsonl", "")
+        self.calls = 0
+
+    def said(self, kind, content, **fields):
+        with self.transcript.open("a", encoding="utf-8") as held:
+            held.write(json.dumps({"type": kind, "timestamp": cb.stamp(), "message": {"content": [content]}, **fields}) + "\n")
+
+    def prompted(self, command, tool="Bash", mode="default", during=None, **given):
+        """The hook's decision for one prompt. `during` runs at the hook's first wait, as the owner answering does."""
+        self.calls += 1
+        given = given or {"command": command, "description": "Do it"}
+        self.said("assistant", {"type": "tool_use", "id": f"toolu_{self.calls}", "name": tool, "input": given})
+        event = {"hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": given, "permission_mode": mode,
+                 "transcript_path": str(self.transcript)}
+        sleep = self.clock.sleep
+
+        def wait(seconds):
+            nonlocal during
+            sleep(seconds)
+            if during:
+                during, act = None, during
+                act()
+        with mock.patch.object(self.clock, "sleep", wait):
+            said = cb.permission(json.dumps(event))
+        return json.loads(said)["hookSpecificOutput"]["decision"] if said else None
+
+    def ended(self, content, is_error=True, **fields):
+        self.said("user", {"type": "tool_result", "tool_use_id": f"toolu_{self.calls}", "content": content,
+                           "is_error": is_error}, **fields)
+
+    def kept(self):
+        cb.settle_prompts(self.run_dir)
+        return [json.loads(line) for line in (self.run_dir / cb.PROMPTS).read_text(encoding="utf-8").splitlines()]
+
+    def test_a_prompt_that_is_no_approval_ends_by_itself_after_its_limit(self):
+        decision = self.prompted("curl https://example.com")
+        self.assertEqual("deny", decision["behavior"])
+        self.assertEqual(cb.PROMPT_LIMIT, sum(self.clock.slept))
+        for part in ("within 10 minutes", "Bash `curl https://example.com`", "Go on with other work",
+                     "a form that needs no approval", "no leave to reach the same end another way"):
+            self.assertIn(part, decision["message"])
+        self.ended(decision["message"], toolDenialKind="permission-rule")
+        (record,) = self.kept()
+        self.assertEqual("denied, nobody answered", record["how"])
+        self.assertIsNotNone(record["ended"])
+
+    def test_an_approval_never_ends_by_itself(self):
+        for line in (f"{HELPER} approve-merge Q1 --run r", f"{HELPER} apply Q1 --run r",
+                     f"{HELPER} automerge on --by telegram --run r"):
+            with self.subTest(line=line):
+                self.assertIsNone(self.prompted(line))
+        self.assertEqual([], self.clock.slept)
+        self.assertEqual(["an approval"] * 3, [each["cause"] for each in self.kept()])
+        # Nor where nothing can be kept of it.
+        (self.root / "artifacts" / "conduct" / "open").unlink()
+        self.assertIsNone(self.prompted(f"{HELPER} approve-merge Q1 --run r"))
+
+    def test_the_owners_answer_is_kept_and_ends_the_wait(self):
+        self.assertIsNone(self.prompted("a", during=lambda: self.ended("done", is_error=False)))
+        self.assertIsNone(self.prompted("b", during=lambda: self.ended(
+            "The user doesn't want to proceed", toolDenialKind="user-rejected")))
+        self.assertEqual([cb.PROMPT_POLL] * 2, self.clock.slept)
+        self.assertEqual(["allowed", "denied by the owner"], [each["how"] for each in self.kept()])
+
+    def test_the_hook_never_allows(self):
+        for command in ("ls", f"{HELPER} status --run r", "", "x" * 5000):
+            self.assertIn((self.prompted(command) or {}).get("behavior"), ("deny", None))
+        for event in ("{", "[]", "null", '{"tool_input": 3}', "{}"):
+            with self.subTest(event=event):
+                self.assertEqual("deny", json.loads(cb.permission(event))["hookSpecificOutput"]["decision"]["behavior"])
+
+    def test_a_prompt_ends_though_its_record_cannot_be_kept(self):
+        (self.run_dir / cb.PROMPTS).write_text("{", encoding="utf-8")
+        self.assertEqual("deny", self.prompted("curl x")["behavior"])
+        self.transcript.unlink()
+        (self.run_dir / cb.PROMPTS).unlink()
+        event = {"tool_name": "Bash", "tool_input": {"command": "curl x"}, "transcript_path": str(self.transcript)}
+        self.assertIn('"deny"', cb.permission(json.dumps(event)))
+        self.assertEqual("denied, nobody answered", self.kept()[0]["how"])
+
+    def test_a_line_says_what_put_the_prompt_up(self):
+        self.put(self.root / ".claude" / "settings.json", json.dumps({"permissions": {"ask": [
+            "Bash(bash artifacts/handoff/*)", "Bash(gh release:*)", "WebFetch"]}}))
+        for command, tool, mode, cause in (
+                ("bash artifacts/handoff/x.sh", "Bash", "auto", "the ask rule Bash(bash artifacts/handoff/*)"),
+                ("gh release list", "Bash", "default", "the ask rule Bash(gh release:*)"),
+                ("curl x", "Bash", "auto", "auto mode's check"),
+                ("curl x", "Bash", "default", "no rule allows it, in the mode default")):
+            with self.subTest(command=command, mode=mode):
+                self.prompted(command, tool, mode)
+                self.assertEqual(cause, self.kept()[-1]["cause"])
+        self.prompted(None, "AskUserQuestion", "auto", questions=[])
+        self.assertEqual("a question of the session's own", self.kept()[-1]["cause"])
+        self.prompted(None, "WebFetch", "auto", url="https://example.com")
+        self.assertEqual(("the ask rule WebFetch", "https://example.com"),
+                         tuple(self.kept()[-1][key] for key in ("cause", "command")))
+
+    def test_a_line_holds_the_first_200_characters_with_secrets_masked(self):
+        for command, secret in (
+                ("curl -H 'Authorization: Bearer abc.def-123' x", "abc.def-123"),
+                ("GH_TOKEN=s3cr3tvalue gh api x", "s3cr3tvalue"), ("x --password 's3cr3t value' y", "s3cr3t value"),
+                ("curl https://me:s3cr3tvalue@example.com", "s3cr3tvalue"), ("echo ghp_abcdefghij0123456789", "ghp_abc"),
+                ('curl -d \'{"api_key": "s3cr3tvalue"}\' x', "s3cr3tvalue"),
+                ("echo 123456789:AAabcdefghijklmnopqrstuvwxyz0123456", "AAabcdef"),
+                # One the cut would leave half of.
+                ("y" * 180 + " TOKEN=s3cr3tvalue", "s3cr")):
+            with self.subTest(command=command):
+                decision = self.prompted(command)
+                self.assertNotIn(secret, decision["message"])
+                self.assertNotIn(secret, (self.run_dir / cb.PROMPTS).read_text(encoding="utf-8"))
+                self.assertIn("***", self.kept()[-1]["command"])
+        self.prompted("z" * 5000)
+        self.assertEqual(200, len(self.kept()[-1]["command"]))
+
+    def test_status_counts_the_days_prompts_and_the_minutes_they_stood(self):
+        def line():
+            return re.search(r"prompts today \d+ \(.*?\)", self.main("status", "--run", self.run_name)[1])[0]
+        self.assertEqual("prompts today 0 (stood 0 min)", line())
+        self.ended(self.prompted("a")["message"], toolDenialKind="permission-rule")
+        self.prompted(f"{HELPER} apply Q1 --run r")
+        early, approval = self.kept()
+        ago = lambda minutes: (cb.now() - timedelta(minutes=minutes)).isoformat()  # noqa: E731
+        with mock.patch.object(cb, "now", lambda now=cb.now().replace(hour=12): now):
+            # The approval still stands, so it counts to now; a prompt of another day does not.
+            cb._save_prompts(self.run_dir, [{**early, "at": ago(2000)}, {**early, "at": ago(60), "stood": 600},
+                                            {**approval, "at": ago(20)}])
+            self.assertEqual("prompts today 2 (stood 30 min, 1 ended unanswered)", line())
+            # A session that went away with its prompt up no longer waits.
+            self.table.clear()
+            self.assertEqual("prompts today 2 (stood 10 min, 1 ended unanswered)", line())
+
+
 class TheCommand(unittest.TestCase):
     """/conduct starts sessions only through its helper, and writes to no issue but through it."""
 
@@ -5241,7 +5442,7 @@ class TheCommand(unittest.TestCase):
         return frontmatter_list((COMMANDS / "conduct.md").read_text(encoding="utf-8"), key)
 
     def test_the_grants_are_the_helpers_the_runs_files_and_the_channel(self):
-        board = [name for name in cb._parser()._subparsers._group_actions[0].choices if name not in (*cb.APPROVALS, "prompt")]
+        board = [name for name in cb._parser()._subparsers._group_actions[0].choices if name not in (*cb.APPROVALS, *cb.HOOKS)]
         self.assertEqual(
             {"Read", "Grep", "Glob", "Edit(artifacts/conduct/**)", "Edit(./artifacts/conduct/**)",
              *(f"Bash(py -3.12 .claude/scripts/conduct_board.py {name}:*)" for name in board),
@@ -5259,7 +5460,14 @@ hooks:
     - matcher: "Bash|PowerShell"
       hooks:
         - type: command
-          command: py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" prompt"""), front[-300:])
+          command: py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" prompt
+  PermissionRequest:
+    - hooks:
+        - type: command
+          command: py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" permission
+          timeout: 900"""), front[-600:])
+        # Claude Code ends a hook at its `timeout`, 600 s where none is given, and drops its answer.
+        self.assertGreater(900, cb.PROMPT_LIMIT + 60)
 
         def decided(line, event=None):
             event = event or json.dumps({"tool_name": "Bash", "tool_input": {"command": line, "description": "Apply it"}})
@@ -5272,20 +5480,20 @@ hooks:
             for line in (f"{script} {name} Q1 --run r", f"cd x && {script}  {name} Q1", f'py -3.12 "{script[9:]}" {name}',
                          f"{script} \\\n  {name} Q1", f"{script}\t{name} Q1", f's={script[9:]}; py -3.12 "$s" {name} Q1'):
                 with self.subTest(line=line):
-                    self.assertEqual("ask", decided(line))
+                    self.assertEqual("deny", decided(line))
         for line in (f"{script} wake --run r", f"{script} question add --kind script --run r", "git status",
                      f"{script} status --run r | grep -vE 'x|automerge changed|y'"):
             with self.subTest(line=line):
                 self.assertIsNone(decided(line))
         for event in ("{", "[]", '{"tool_input": {}}'):
             with self.subTest(event=event):
-                self.assertEqual("ask", decided("", event))
+                self.assertEqual("deny", decided("", event))
 
-    def asks(self, line, tool="Bash"):
+    def decided(self, line, tool="Bash"):
         said = cb.prompt(json.dumps({"tool_name": tool, "tool_input": {"command": line}}))
-        return bool(said) and json.loads(said)["hookSpecificOutput"]["permissionDecision"] == "ask"
+        return json.loads(said)["hookSpecificOutput"]["permissionDecision"] if said else None
 
-    def test_the_hook_asks_where_a_command_runs_an_approval(self):
+    def test_the_hook_refuses_an_approval_that_is_no_plain_call_of_the_open_run(self):
         path = ".claude/scripts/conduct_board.py"
         script = f"py -3.12 {path}"
         for name in cb.APPROVALS:
@@ -5324,9 +5532,9 @@ hooks:
                     f"cat <({script} {name} Q1)",
                     f"f() {{ {script} {name} Q1; }}; f"):
                 with self.subTest(line=line):
-                    self.assertTrue(self.asks(line))
+                    self.assertEqual("deny", self.decided(line))
 
-    def test_the_hook_asks_where_it_cannot_tell_what_runs(self):
+    def test_the_hook_refuses_where_it_cannot_tell_what_runs(self):
         path = ".claude/scripts/conduct_board.py"
         script = f"py -3.12 {path}"
         for line in (
@@ -5369,7 +5577,7 @@ hooks:
                 f"echo '{script} autofile on --by terminal' > x.sh; {script} file-issue b --run r; bash x.sh",
                 f"for c in autofile file-issue; do {script} $c on --run r; done"):
             with self.subTest(line=line):
-                self.assertTrue(self.asks(line))
+                self.assertEqual("deny", self.decided(line))
 
     def test_the_hook_is_silent_where_the_word_is_another_commands(self):
         path = ".claude/scripts/conduct_board.py"
@@ -5396,7 +5604,7 @@ hooks:
                 f"{script} status --run r | awk '{{print $1}}' | sort -u",
                 "py -3.12 -m unittest test_conduct_board.TheAutomerge"):
             with self.subTest(line=line):
-                self.assertFalse(self.asks(line))
+                self.assertIsNone(self.decided(line))
 
     def test_the_hook_reads_a_single_quoted_argument_as_data(self):
         path = ".claude/scripts/conduct_board.py"
@@ -5409,9 +5617,9 @@ hooks:
                 f"for r in a b; do pwsh -c '$r'; done; {status}", f"node -e 'console.log(`${{1}}`)'; {status}",
                 f"pwsh -c \\$e; {status}", f"pwsh -c '$e' | grep -c x; {status} | grep 'automerge changed'"):
             with self.subTest(line=line):
-                self.assertFalse(self.asks(line))
+                self.assertIsNone(self.decided(line))
 
-    def test_the_hook_asks_where_a_quoted_argument_may_run_the_helper(self):
+    def test_the_hook_refuses_where_a_quoted_argument_may_run_the_helper(self):
         path = ".claude/scripts/conduct_board.py"
         status = f"py -3.12 {path} status --run r"
         for line in (
@@ -5451,7 +5659,7 @@ hooks:
                 f"export F=x.ps1; echo 'py -3.12 {path} apply Q1' > \"$F\"; pwsh -c '& $env:F'",
                 f"echo 'py -3.12 {path} apply Q1' > x.ps1; bash -c \"F=./x.ps1 pwsh -c '& \\$env:F'\""):
             with self.subTest(line=line):
-                self.assertTrue(self.asks(line))
+                self.assertEqual("deny", self.decided(line))
 
     def test_the_hook_reads_a_variable_the_line_set_to_plain_text(self):
         script = "py -3.12 .claude/scripts/conduct_board.py"
@@ -5465,9 +5673,9 @@ hooks:
                 f"D=x; timeout 60 {script} status --run $D", f"D=x; bash $D/y.sh; {status}",
                 f"s=.claude/scripts/conduct_board.py; py -3.12 $s status --run r", f"c=status; {script} $c --run r"):
             with self.subTest(line=line):
-                self.assertFalse(self.asks(line))
+                self.assertIsNone(self.decided(line))
 
-    def test_the_hook_asks_where_a_variable_holds_an_approval_or_may_have_changed(self):
+    def test_the_hook_refuses_where_a_variable_holds_an_approval_or_may_have_changed(self):
         path = ".claude/scripts/conduct_board.py"
         script = f"py -3.12 {path}"
         status = f"{script} status --run r"
@@ -5478,7 +5686,7 @@ hooks:
                          f"c='{name} Q1'; bash -c \"{script} $c\"",
                          f"a={name[:3]}; b={name[3:]}; F=x.sh; echo \"{script} $a$b Q1\" > $F; bash $F"):
                 with self.subTest(line=line):
-                    self.assertTrue(self.asks(line))
+                    self.assertEqual("deny", self.decided(line))
         for line in (
                 # Set twice, or from what bash works out.
                 f"D=x; D=y; {status}; {read}", f"D=x; D+=y; {status}; {read}", f"D=$(cat d.txt); {status}; {read}",
@@ -5516,16 +5724,16 @@ hooks:
                 # More than one word, or none that can be told, once bash splits it.
                 f"D='x y'; pwsh -c $D; {status}", f"D='*'; pwsh -c $D; {status}", f"IFS=x; D=axb; pwsh -c $D; {status}"):
             with self.subTest(line=line):
-                self.assertTrue(self.asks(line))
+                self.assertEqual("deny", self.decided(line))
 
     def test_the_hook_reads_powershell_by_its_words_alone(self):
         script = "py -3.12 .claude/scripts/conduct_board.py"
-        self.assertFalse(self.asks(f"{script} status --run r", "PowerShell"))
-        self.assertFalse(self.asks("Get-ChildItem", "PowerShell"))
+        self.assertIsNone(self.decided(f"{script} status --run r", "PowerShell"))
+        self.assertIsNone(self.decided("Get-ChildItem", "PowerShell"))
         for line in (f"{script} apply Q1", f"$c = 'apply'; {script} $c", f'{script} "approve-merge" Q1',
                      f"{script} status; {script} $c Q1", f"{script} status | Select-String automerge"):
             with self.subTest(line=line):
-                self.assertTrue(self.asks(line, "PowerShell"))
+                self.assertEqual("deny", self.decided(line, "PowerShell"))
 
     def test_the_denies_refuse_a_session_an_agent_profile_and_an_issue_filed_by_hand(self):
         denied = self.frontmatter("disallowed-tools")
