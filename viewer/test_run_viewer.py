@@ -1207,6 +1207,17 @@ class GraphTests(Case):
         self.put(self.night / "state.json", {"run": RUN, "groups": {}, "held_back": dict.fromkeys(("B2", "B3"), task_graph.RED_HOLD)})
         parts = self.runs.graph()["repos"][0]["summary"]["parts"]
         self.assertEqual((["shop#2"], ["shop#3"]), (parts["files"], parts["main"]))
+
+    def test_one_walk_of_a_repository_serves_every_group_and_none_where_nothing_changed(self):
+        self.tasks(self.row(2, group="B1"), self.row(3, group="B2"), self.row(4, group="B3"))
+        for n in (2, 3, 4):
+            self.put(self.night / "bodies" / f"{n}.txt", f"T\n\nChange `src/{n}`.")
+        with mock.patch.object(rv.conduct_board, "paths_of", wraps=rv.conduct_board.paths_of) as walked:
+            self.runs.graph()
+            self.assertEqual(1, walked.call_count)
+            self.runs.graph()
+            self.assertEqual(1, walked.call_count)
+
     def test_a_row_no_session_has_placed_stands(self):
         self.tasks(self.row(2, dispatch_board.UNPLACED, group="U2"), self.row(3, group="B2"))
         counts = self.runs.graph()["repos"][0]["summary"]

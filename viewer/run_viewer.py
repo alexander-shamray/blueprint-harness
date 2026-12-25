@@ -817,25 +817,26 @@ class Runs:
     def _pathless(self, path, tasks, bodies):
         """{row key: Hold} of the groups whose texts under `bodies` name no path. One with a text missing there is left
         out: the next wake reads it. Which words are directories is read from the repository's own checkout, a walk of
-        it, so what a group's texts said is kept while they are the same."""
-        waiting, found, kept = {}, {}, self.claims.get(path, {})
+        it, so one walk serves every group, and what a group's texts said is kept while they are the same."""
+        waiting, found, kept, judged = {}, {}, self.claims.get(path, {}), {}
         for row in tasks.remaining:
             waiting.setdefault(row.group, []).append(row)
-        self.claims[path] = {}
         for gid, rows in waiting.items():
             texts = {row.number: read_text(bodies / f"{row.number}.txt") for row in rows if row.number is not None}
             said = [tuple(row.cells) for row in rows], texts
-            if not texts or not all(texts.values()):
-                continue
-            if gid in kept and kept[gid][0] == said:
-                unknown = kept[gid][1]
-            else:
-                with conduct_board.paths_of(path):
-                    unknown = group_claim(Group(gid, rows[0].wave, tuple(rows), ""), texts).unknown
-            self.claims[path][gid] = said, unknown
+            if texts and all(texts.values()):
+                judged[gid] = kept[gid] if gid in kept and kept[gid][0] == said else (said, None)
+        if any(unknown is None for _, unknown in judged.values()):
+            with conduct_board.paths_of(path):
+                for gid, (said, unknown) in judged.items():
+                    if unknown is None:
+                        group = Group(gid, waiting[gid][0].wave, tuple(waiting[gid]), "")
+                        judged[gid] = said, group_claim(group, said[1]).unknown
+        self.claims[path] = judged
+        for gid, (_, unknown) in judged.items():
             if unknown:
                 hold = task_graph.held_for(task_graph.UNKNOWN_HOLD)
-                found.update((row.key, hold) for row in rows)
+                found.update((row.key, hold) for row in waiting[gid])
         return found
 
     def _sync(self, path, pull, held):
