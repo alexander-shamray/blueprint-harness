@@ -308,11 +308,14 @@ The rows of the subscription's limits say how much is left, the week's
 and then the five hours': the percent with a bar, when the window resets and,
 for the week, whether what is left lasts until then or when it runs out, at the
 last day's pace, or at the week's mean where the readings of that day span less
-than six hours. A reading older than 15 minutes says its age. A window whose
-reset has passed since the reading is shown as having no data, as is a reading
-that is missing or damaged. The page asks no service for it: it is what the
-owner's status line last wrote to the file that `usage_file` in
-`.harness/conduct.json` names, by default `~/.claude/usage-latest.json`.
+than six hours. The page asks no service for it: the owner's status line writes
+the readings to the file that `usage_file` in `.harness/conduct.json` names, by
+default `~/.claude/usage-latest.json`. An idle session writes an old reading
+there again under the present time, and use only grows within a window, so a row
+shows the lowest percent seen of its window, not the last one written. Its age
+counts from when that percent was last seen, and is said once it is over 15
+minutes. A window whose reset has passed since then is shown as having no data,
+as is a reading that is missing or damaged.
 
 The other rows are there while a conductor run is open. The executors' says how
 many work, the limit now, the range it moves in, where it is not fixed, and the
@@ -449,9 +452,12 @@ py -3.12 viewer/run_viewer.py
 Then open `http://127.0.0.1:5310`. It only reads the run directories, the task
 lists, the conductor's own state, the sessions' transcripts, the open
 pull requests, that label, the issues changed today and the usage reading, and
-writes under `artifacts/viewer/` alone: `usage-history.json`, which keeps the
-week's reading at most once an hour, for two weeks, for the pace above, and
-`search.db`, the index of the search over every journal, below. An answer goes
+writes under `artifacts/viewer/` alone: `usage-history.json` and `search.db`, the
+index of the search over every journal, below. The first keeps the week's
+reading at most once an hour, for two weeks, for the pace above, and beside
+those the newest reading of each window, the five hours' included, rewritten
+when it changes. `conduct_board.py status` prints the same limits and writes
+that newest reading too; the hourly ones are the viewer's alone. An answer goes
 through Telegram or the terminal, and so does a stop. A log can hold a secret a
 command printed, so the server listens on this machine alone, refuses a request
 made under another host name, and sends no header that lets another site read
