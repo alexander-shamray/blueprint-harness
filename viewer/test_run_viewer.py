@@ -2984,10 +2984,15 @@ class LayoutTests(ScriptCase):
                           "shop, группа A1, один агент: shop#2, shop#9", "Остальные открытые задачи: каждая чего-то ждёт",
                           "Задачи, которые выполнил запуск: 5, из них сегодня: 2\nСторонние: 8. Закрыты на GitHub сегодня, но не запуском: "
                           "вручную, как повтор или другой сессией\nЗаведены на GitHub сегодня, вместе с уже закрытыми: 2, из них на паузе: 1\n"
-                          "Заведены с начала общего запуска: 40\nЗа день задач стало меньше на 8\nСторонние и заведённые сегодня не прочитаны: barn"],
+                          "Заведены с начала общего запуска: 40\nСторонние и заведённые сегодня не прочитаны: barn"],
                          shown["abouts"])
         # The second part of what is done, and the only one where nothing is.
         self.assertRegex(shown["finished"][0], "#1.*Заведены сегодня: 2.*#8.*#9")
+        # What the day made of the work is told only where every repository was read.
+        for filed, said in ((["shop#8"], "стало меньше на 9"), ([f"shop#{n}" for n in range(12)], "стало больше на 2"), (["shop#8"] * 10, "заведено столько же, сколько закончено")):
+            told = {**counts, "filed": filed, "untold": None}
+            with self.subTest(said):
+                self.assertIn(said, self.drive(PARTS_DRIVER, {**given, "conducts": [{**given["conducts"][0], "counts": told}]})["abouts"][3])
         self.assertRegex(shown["able"], "#1.*First")
         self.assertEqual(["отслеживаются 1 · синхронизаций идёт 1 · открытых синхронизаций 2"], shown["aside"])
         self.assertEqual([["wait lack", "Числа без списка задач: barn; без pull request'ов: shed"]], shown["lacks"])
