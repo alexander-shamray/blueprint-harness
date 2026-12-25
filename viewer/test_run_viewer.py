@@ -1884,7 +1884,7 @@ class PageTests(unittest.TestCase):
         # The page has these names here and nowhere else.
         rest = page.replace(table, "").lower()
         self.assertEqual([], [name for each in found for name in each[3:] if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", rest)])
-        # The server's reasons open with two of them, in the same words.
+        # The server's YOURS and AT_CONDUCTOR are among these names, in the same words.
         self.assertLessEqual({rv.task_graph.YOURS, rv.task_graph.AT_CONDUCTOR}, {each[3] for each in found})
         self.assertRegex("она готова.", r"(?<!\w)готова(?!\w)")
         # What waits is told apart by its sign, and has one colour among the others' own.
