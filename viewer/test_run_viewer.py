@@ -2181,6 +2181,14 @@ class AnswerTests(ServerCase):
                                             "Q1" in [item["question"] for item in yours["now"]]))
         self.assertEqual(200, self.post()[0])
 
+    def test_a_question_put_off_here_and_answered_elsewhere_is_given_as_elsewhere(self):
+        self.post(text="", until=(date.today() + timedelta(days=3)).isoformat())
+        off = {**self.asked["Q1"], "until": "2099-01-01", "put_off": [{"at": rv.conduct_board.stamp()}]}
+        self.put(self.run / "questions.json", {**self.asked, "Q1": off})
+        self.assertEqual("viewer", self.replies()[1]["given"]["Q1"])
+        self.put(self.run / "questions.json", {**self.asked, "Q1": {**off, "answered": rv.conduct_board.stamp(), "answer": "x"}})
+        self.assertEqual("elsewhere", self.replies()[1]["given"]["Q1"])
+
 
 class PageTests(unittest.TestCase):
     def test_log_text_never_becomes_markup(self):
