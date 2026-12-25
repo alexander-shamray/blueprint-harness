@@ -1745,4 +1745,6 @@ by `file-issue` and `approve-issue` (*Filing an issue*).
 `bash .claude/scripts/system-sleep.sh` is granted exactly, with no `:*`
 (*Sleep*). `Edit(artifacts/conduct/**)` is for the plan, question and answer
 files; it also reaches the helpers' JSON, which the session never edits, the
-gap `docs/commands/dispatch.md` states for its own in *Grants*.
+gap `docs/commands/dispatch.md` states for its own in *Grants*. The grants
+auto-approve and the denies refuse: a tool the frontmatter does not list stays
+callable under the permission settings.
