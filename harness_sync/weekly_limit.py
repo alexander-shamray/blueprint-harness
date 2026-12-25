@@ -89,7 +89,7 @@ def _whole(each):
     """Whether a window's newest reading holds what `_newer` adds to it in the shape it adds, or does without."""
     first = each.get("from", {"at": 0, "left": 0})
     return all(_number(first[key]) for key in ("at", "left")) and all(
-        _number(left) and type(past) is bool for left, past in each.get("sessions", {}).values())
+        _number(left) and _number(at) and type(past) is bool for left, at, past in each.get("sessions", {}).values())
 
 
 def _history(root):
@@ -116,25 +116,27 @@ def _save(root, seen, points):
 
 def _newer(kept, other, session=None):
     """The newer of two readings of one window, `kept` or None and `other`, which `session` wrote: `since` is when its
-    percent was first seen, `at` the last time it was. What one session is told is in order, so its percent rising is an
-    early reset: `from` is the first reading after it. `sessions` holds what each session wrote last and whether that is
-    known to be from after the reset, which a session first seen since is only once its percent changes."""
-    left = other["left"]
+    percent was first seen, `at` the last time it was. What one session is told is in order, so an early reset is its
+    percent rising, or standing above the kept one once changed since that was seen: `from` is the first reading after
+    it. `sessions` holds what each session wrote last, when, and whether that is known to be from after the reset, which
+    a session first seen since is only once its percent changes."""
+    left, at = other["left"], other["at"]
     # Claude Code may give one reset a few seconds apart in two readings.
     if kept is None or other["resets_at"] >= kept["resets_at"] + HOUR:
-        return {**other, "sessions": {session: [left, True]}} if session else other
+        return {**other, "sessions": {session: [left, at, True]}} if session else other
     if other["resets_at"] <= kept["resets_at"] - HOUR:
         return kept
     sessions = kept.get("sessions", {})
-    before, past = sessions.get(session, (None, "from" not in kept))
-    if past and before is not None and left >= before + RISE:
-        return {**other, "from": {"at": other["at"], "left": left}, "sessions": {session: [left, True]}}
-    past = past or before not in (None, left)
+    before, when, past = sessions.get(session, (None, None, "from" not in kept))
+    changed = before not in (None, left)
+    if changed and (past and left >= before + RISE or when >= kept["since"] and left >= kept["left"] + RISE):
+        return {**other, "from": {"at": at, "left": left}, "sessions": {session: [left, at, True]}}
+    past = past or changed
     if past and left < kept["left"]:
         kept = {**kept, **other}
     elif past and left == kept["left"]:
-        kept = {**kept, "at": max(kept["at"], other["at"]), "since": min(kept["since"], other["since"])}
-    return {**kept, "sessions": {**sessions, session: [left, past]}} if session else kept
+        kept = {**kept, "at": max(kept["at"], at), "since": min(kept["since"], other["since"])}
+    return {**kept, "sessions": {**sessions, session: [left, at, past]}} if session else kept
 
 
 def _newest(root, now):

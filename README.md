@@ -445,10 +445,11 @@ owner's status line writes the readings to the file that `usage_file` in
 session writes an old reading there again under the present time, and use only
 grows within a window, so the card goes by the lowest percent left seen of its
 window, not the last one written, and its age counts from when that percent was
-last seen. A percent that rises by five points or more in one session is a limit
-reset early: the card goes by the new percent, takes a lower one only from a
-session whose own reading has changed since, and counts the pace from the
-reset, giving no forecast for the first hour. A window whose reset has passed since then is shown as having no
+last seen. A limit reset early is a percent that rises by five points or more in
+one session, or stands as far above the lowest in a session whose reading has
+changed since that was seen: the card goes by the new percent, takes a lower one
+only from a session whose own reading has changed since, and counts the pace from
+the reset, giving no forecast for the first hour. A window whose reset has passed since then is shown as having no
 data, as is a reading that is missing or damaged.
 
 *Проверки GitHub* is the longest wait for a private target's runner against the
