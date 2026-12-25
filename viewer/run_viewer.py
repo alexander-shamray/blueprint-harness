@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -196,20 +196,42 @@ def behind(root, path):
         return None
 
 
-def moved(slug):
-    """How many issues of a repository were opened since this day's local midnight, and the numbers of those closed since
-    it, pull requests aside. Raises `sync_pr.Refusal`."""
+def begun(root):
+    """When the open conductor run was started, None with none open."""
+    base = root / "artifacts" / "conduct"
+    run = read_text(base / "open").strip()
+    try:
+        return datetime.fromisoformat(read_json(base / run / "state.json")["started"]) if RUN_NAME.fullmatch(run) else None
+    except (LookupError, TypeError, ValueError):
+        return None
+
+
+def moved(slug, start=None):
+    """What moved in a repository's issues since this day's local midnight, pull requests aside: the issues `filed`, those
+    closed again included, `since`, how many were filed since `start`, None without one, and the numbers of those closed,
+    `gone`. Raises `sync_pr.Refusal`."""
     day = date.today()
-    since = datetime(day.year, day.month, day.day).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    midnight = datetime(day.year, day.month, day.day).astimezone(timezone.utc)
+    utc = lambda at: at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    since = utc(midnight)
     # An issue opened or closed since then has changed since then, so this names them all.
     lines = sync_pr.read(["gh", "api", "--paginate", f"repos/{slug}/issues?state=all&per_page=100&since={since}", "--jq",
-                          ".[] | select(.pull_request | not) | [.number, .created_at, .closed_at] | @json"]).splitlines()
+                          ".[] | select(.pull_request | not) | [.number, .created_at, .closed_at, .title, [.labels[].name]] | @json"]).splitlines()
     try:
-        rows = [(int(number), opened, closed) for number, opened, closed in map(json.loads, lines)]
-        return {"day": day.isoformat(), "came": sum(opened >= since for _, opened, _ in rows),
-                "gone": [number for number, _, closed in rows if closed is not None and closed >= since]}
+        rows = [(int(number), opened, closed, str(title), [str(label) for label in labels])
+                for number, opened, closed, title, labels in map(json.loads, lines)]
+        filed = [{"number": number, "at": opened, "title": title, "labels": labels, "closed": closed is not None}
+                 for number, opened, closed, title, labels in rows if opened >= since]
+        gone = [number for number, _, closed, *_ in rows if closed is not None and closed >= since]
+        before = 0
+        if start is not None and utc(start) < since:
+            # GitHub's search counts the days before in one request, and what it has yet to index is of today, which is above.
+            before = int(sync_pr.read(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{slug} is:issue created:"
+                                       f"{utc(start)}..{utc(midnight - timedelta(seconds=1))}", "-f", "per_page=1", "--jq", ".total_count"]))
     except (ValueError, TypeError):
         raise sync_pr.Refusal("gh api returned no list of issues") from None
+    return {"day": day.isoformat(), "filed": filed, "gone": gone,
+            "since": None if start is None else before + sum(each["at"] >= utc(start) for each in filed)}
 
 
 def open_pulls(root, path, slug):
@@ -237,7 +259,7 @@ def open_pulls(root, path, slug):
                                 "behind": behind(root, path)},
             "bumps": [{"number": row["number"], "title": str(row.get("title"))} for row in rows
                       if isinstance(row.get("author"), dict) and row["author"].get("login") == "app/dependabot"],
-            "approved": [number for number, names in labels.items() if MERGE_OK in names], "labels": labels, "today": moved(slug)}
+            "approved": [number for number, names in labels.items() if MERGE_OK in names], "labels": labels, "today": moved(slug, begun(root))}
 
 
 def rerun_end(_root, _path, asked):
@@ -685,15 +707,20 @@ class Runs:
     @staticmethod
     def _heading(repos, absent=()):
         """`task_graph.total` of these repositories as the graph has them, with what a heading says beside it: the syncs,
-        how many issues `came` today, None where that is known of no repository, and the names of those whose list, or
-        whose pull requests, cannot be read, `untold` those whose issues of today are not known."""
-        came = [repo["today"]["came"] for repo in repos if repo["today"]]
+        the ids of the issues `filed` today, None where that is known of no repository, how many of them are paused, how
+        many were `filed_since` the open conductor run began, and the names of those whose list, or whose pull requests,
+        cannot be read, `untold` those whose issues of today are not known."""
+        read = [(repo["name"], repo["today"]) for repo in repos if repo["today"]]
+        filed = [(name, each) for name, today in read for each in today["filed"]]
+        since = [today["since"] for _, today in read if today["since"] is not None]
         return {**task_graph.total([repo["summary"] for repo in repos]),
                 "syncing": sum(repo["syncing"] for repo in repos) or None,
                 "syncs": sum(repo["syncs"] for repo in repos) or None,
                 "unread": sorted({*absent, *(repo["name"] for repo in repos if repo["error"])}) or None,
                 "blind": [repo["name"] for repo in repos if repo["unread"]] or None,
-                "came": sum(came) if came else None,
+                "filed": [f"{name}#{each['number']}" for name, each in filed] if read else None,
+                "filed_paused": sum(task_graph.on_hold(each) for _, each in filed) or None,
+                "filed_since": sum(since) if since else None,
                 "untold": sorted({*absent, *(repo["name"] for repo in repos if not repo["today"])}) or None}
 
     def _night(self, path, run):
