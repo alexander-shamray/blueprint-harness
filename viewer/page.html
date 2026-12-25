@@ -436,7 +436,7 @@ const ASIDE = { tracking: TASKS.tracking[3], syncing: "синхронизаци�
 const GRADES = { critical: ["critical", "важность critical"], high: ["high", "важность high"], medium: ["medium", "важность medium"], low: ["low", "важность low"],
   none: ["—", "без метки важности"], unread: ["н/д", "метки не прочитаны"] };
 const gradeOf = t => t.severity === "" ? "none" : t.severity in GRADES ? t.severity : "unread", graver = (a, b) => Object.keys(GRADES).indexOf(gradeOf(a)) - Object.keys(GRADES).indexOf(gradeOf(b));
-const SORTS = { security: ["⛨", "безопасность"], bug: ["✱", "ошибка"], "test-gap": ["∅", "пробел в тестах"], enhancement: ["+", "улучшение"] };
+const SORTS = { security: ["⛨", "безопасность"], bug: ["✱", "ошибка"], "test-gap": ["∅", "пробел в тестах"], enhancement: ["+", "улучшение"], documentation: ["¶", "документация"] };
 const graded = t => [GRADES[gradeOf(t)][1], SORTS[t.kind]?.[1]].filter(Boolean).join(", ");
 // The badge and the sign of the kind of these tasks, by the gravest of them; of several, the tooltip names each one's own.
 function marksOf(tasks) {
