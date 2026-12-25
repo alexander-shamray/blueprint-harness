@@ -46,11 +46,12 @@ class LimitCase(unittest.TestCase):
                 pass
         self.writes(left, at, reset, **others)
 
-    def writes(self, left=40, at=NOW, reset=RESET, **others):
+    def writes(self, left=40, at=NOW, reset=RESET, session=None, **others):
         windows = {} if left is None else {"seven_day": {"percent_left": left, "resets_at": reset}}
         for name, (percent, ends) in others.items():
             windows[name] = {"percent_left": percent, "resets_at": ends}
-        self.put(self.file, json.dumps({"at": datetime.fromtimestamp(at).astimezone().isoformat(), "windows": windows}))
+        self.put(self.file, json.dumps({"at": datetime.fromtimestamp(at).astimezone().isoformat(), "windows": windows,
+                                        **({"session": session} if session else {})}))
 
     def kept(self, *records, reset=RESET):
         self.put(self.root / wl.HISTORY,
@@ -218,6 +219,82 @@ class IdleSessionTests(LimitCase):
         self.kept((NOW - HOUR, 38), (NOW - 60, 41))
         self.reads(41)
         self.assertEqual([38], self.seen())
+
+
+class EarlyResetTests(LimitCase):
+    """The owner may reset the week early: the percent comes back and the window's end stays."""
+
+    def told(self, *readings, start=NOW):
+        """What is shown after each (session, percent left), a minute apart, the viewer keeping its history."""
+        shown = []
+        for minute, (session, left) in enumerate(readings):
+            now = start + minute * 60
+            self.writes(left, now, session=session)
+            wl.record(self.root, now)
+            # `status` is a process of its own, with nothing in memory.
+            wl.READ.clear()
+            shown.append(wl.limits(self.root, now)[0]["left"])
+        return shown
+
+    def test_one_sessions_rise_is_a_reset(self):
+        self.assertEqual([3, 72], self.told(("a", 3), ("a", 72)))
+
+    def test_a_rise_of_a_session_that_was_behind_is_a_reset_too(self):
+        self.assertEqual([41, 38, 60], self.told(("a", 41), ("b", 38), ("a", 60)))
+
+    def test_another_sessions_higher_percent_is_an_old_one(self):
+        self.assertEqual([38, 38, 38, 38], self.told(("a", 38), ("b", 41), ("a", 38), ("b", 41)))
+
+    def test_answers_of_one_session_out_of_order_are_no_reset(self):
+        self.assertEqual([40, 39, 39, 38], self.told(("a", 40), ("a", 39), ("a", 40), ("a", 38)))
+
+    def test_an_idle_sessions_percent_of_before_the_reset_does_not_come_back(self):
+        # `b` was seen before the reset, `c` and a reading that names no session were not.
+        self.assertEqual([3, 3, 72, 72, 72, 72, 72, 71],
+                         self.told(("b", 3), ("a", 3), ("a", 72), ("b", 3), ("c", 5), (None, 4), ("b", 3), ("a", 71)))
+
+    def test_a_session_first_seen_after_the_reset_counts_once_its_percent_changes(self):
+        self.assertEqual([3, 72, 72, 69, 69, 68, 68],
+                         self.told(("a", 3), ("a", 72), ("c", 70), ("c", 69), ("b", 3), ("b", 68), ("a", 72)))
+
+    def test_a_second_reset_is_told_as_the_first(self):
+        self.assertEqual([3, 72, 50, 100], self.told(("a", 3), ("a", 72), ("a", 50), ("a", 100)))
+
+    def test_the_next_window_forgets_the_reset(self):
+        self.told(("a", 3), ("a", 72))
+        after = RESET + 60
+        for session, left, shown in (("a", 100, 100), ("b", 98, 98), ("a", 100, 98)):
+            self.writes(left, after, RESET + 7 * DAY, session=session)
+            self.assertEqual(shown, wl.limits(self.root, after)[0]["left"])
+
+    def test_the_pace_is_counted_from_the_reset(self):
+        self.kept((NOW - 2 * DAY, 60), (NOW - DAY, 30))
+        self.told(("a", 3), ("a", 72))
+        reset = NOW + 60
+        self.assertEqual(f"✓ неделя: осталось 72 %, сброс {clock(RESET)}", self.line(reset))
+        # Six went in three hours, so sixty-six last a day and nine hours more.
+        self.writes(66, reset + 3 * HOUR, session="a")
+        self.assertTrue(self.line(reset + 3 * HOUR).endswith(
+            f", хватит до {clock(reset + 36 * HOUR)} (по среднему с досрочного сброса)"), self.line(reset + 3 * HOUR))
+        # Twelve in twelve hours, so sixty last sixty hours more, to the day's own pace.
+        self.writes(60, reset + 12 * HOUR, session="a")
+        self.assertTrue(self.line(reset + 12 * HOUR).endswith(f", хватит до {clock(reset + 72 * HOUR)}"),
+                        self.line(reset + 12 * HOUR))
+
+    def test_a_history_of_no_sessions_is_read(self):
+        newest = {"since": NOW - HOUR, "at": NOW - 60, "left": 38, "resets_at": RESET, "window": "seven_day"}
+        point = {"at": NOW - HOUR, "left": 38, "resets_at": RESET}
+        self.put(self.root / wl.HISTORY, json.dumps([newest, point]))
+        self.assertEqual([38, 37, 72], self.told(("a", 41), ("a", 37), ("a", 72)))
+        self.assertEqual((NOW - HOUR, 38), self.history()[0])
+
+    def test_a_history_whose_sessions_are_damaged_starts_again(self):
+        newest = {"since": NOW, "at": NOW, "left": 3, "resets_at": RESET, "window": "seven_day"}
+        for damaged in ({"sessions": 5}, {"sessions": {"a": 3}}, {"sessions": {"a": ["x", True]}}, {"from": NOW},
+                        {"from": {"at": NOW}}):
+            with self.subTest(damaged=damaged):
+                self.put(self.root / wl.HISTORY, json.dumps([{**newest, **damaged}]))
+                self.assertEqual([40], self.told(("a", 40)))
 
 
 class PaceTests(LimitCase):
