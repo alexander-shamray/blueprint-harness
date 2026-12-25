@@ -2475,7 +2475,10 @@ class LayoutTests(ScriptCase):
                           ["5 часов: использовано 37,5 %, сброс 13:00"]), tuple(card[key] for key in ("name", "sign", "figure", "bar", "line", "rest")))
         self.assertEqual("Неделя Claude использовано 70,5 %", quiet["strip"])
         card = near["cards"]["limit"]
-        self.assertEqual((["sign bad", "✗"], "bad", "5 часов: использовано 95 %, сброс 13:00"), tuple(card[key] for key in ("sign", "level", "line")))
+        # The worse window has the card whole, so no sign stands beside a figure that is well.
+        self.assertEqual((["sign bad", "✗"], "5 часов Claude", "использовано 95 %", ["fill bad", "95%"], "сброс 13:00", ["неделя: использовано 70 %, хватит до сброса, сброс 28.12 02:00"]),
+                         tuple(card[key] for key in ("sign", "name", "figure", "bar", "line", "rest")))
+        self.assertEqual("✗5 часов Claude использовано 95 %", near["strip"])
         card = unread["cards"]["limit"]
         self.assertEqual(("нет данных", None, None, "файла нет"), tuple(card[key] for key in ("figure", "bar", "sign", "line")))
         self.assertEqual(["fill run", "100%"], old["cards"]["limit"]["bar"])
@@ -2517,6 +2520,15 @@ class LayoutTests(ScriptCase):
         self.assertEqual({"agents": ("", False), "machine": ("данные 17 минут назад", True), "limit": ("данные 3 ч 20 мин назад", True), "checks": ("данные 21 минуту назад", True)},
                          {key: (card["age"], card["old"]) for key, card in old["cards"].items()})
         self.assertEqual(("", False), tuple(fresh["cards"]["machine"][key] for key in ("age", "old")))
+
+    def test_each_window_of_the_claude_limit_says_its_own_age(self):
+        def said(week, five):
+            [shown] = self.resources({}, limits=[week, {"level": "ok", "left": 62.5, "name": "5 часов", "detail": "сброс 13:00", "at": self.ago(five)}])
+            return shown["cards"]["limit"]["age"], shown["cards"]["limit"]["rest"]
+        line = "5 часов: использовано 37,5 %, сброс 13:00"
+        self.assertEqual(("", [f"{line}, данные 40 минут назад"]), said(self.week(), 40))
+        self.assertEqual(("данные 40 минут назад", [line]), said(self.week(at=self.ago(40)), 40))
+        self.assertEqual(("", [f"{line}, данные 40 минут назад"]), said(self.week(None, "dim", at=None), 40))
 
     def test_the_agents_say_why_one_stands_idle_and_open_the_range_the_mode_and_the_day(self):
         idle = [{"seats": 1, "night": None, "stood": [7], "why": [{"kind": "overload", "repo": None, "names": [], "count": None, "text": "x"}]}]
