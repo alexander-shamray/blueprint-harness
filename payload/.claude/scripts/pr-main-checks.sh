@@ -28,7 +28,7 @@ sha="${sha%$'\r'}"
 # A token refused the check runs, a fine-grained one's answer in a private repository, reads the same checks as the
 # Actions jobs, with the statuses; any other failure of the read is one.
 refusal=$(mktemp)
-trap 'rm -f "$refusal"' EXIT
+trap 'ended=$?; rm -f "$refusal"; limit_ends "$ended"' EXIT
 rc=0
 runs=$(gh_read api "repos/$repo/commits/$sha/check-runs?per_page=100" --paginate 2> "$refusal") || rc=$?
 if [ "$rc" -ne 0 ] && token_refused "$refusal"; then

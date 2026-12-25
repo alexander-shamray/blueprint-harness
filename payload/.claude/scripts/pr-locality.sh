@@ -586,7 +586,7 @@ done
 if [ "${#asked[@]}" -gt 0 ]; then
   top=$(git -C "$(dirname "$map")" rev-parse --show-toplevel) || unanswered
   scratch=$(mktemp -d) || unanswered
-  trap 'rm -rf "$scratch"' EXIT
+  trap 'ended=$?; rm -rf "$scratch"; limit_ends "$ended"' EXIT
   git init -q --bare "$scratch/git" >/dev/null || unanswered
   rm -f "$scratch/git/info/exclude"
   rc=0
