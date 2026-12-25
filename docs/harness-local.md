@@ -41,7 +41,9 @@ runs no locality read.
 Step 6's merge-time guard is `.github/workflows/main-red-guard.yml`, which
 is no required check. On the pull request's merge ref it calls `ci.yml`
 whole where the pull request's own run skipped the windows and macos legs,
-as `harness_sync/legs.py` decides, and runs each recurring cause's check in
+as `harness_sync/legs.py` decides, each such leg skipping where `main` has
+passed it over the same bytes (`docs/harness-boundaries.md`, *The harness legs
+decision*), and runs each recurring cause's check in
 `.github/main-red-guard/causes.json` whose `paths` prefix a touched path;
 `harness_sync/guard.py` decides both. Given the head the guard last passed on,
 it runs what changed after it, but the whole pull request where that head
@@ -60,8 +62,8 @@ Beyond `docs/harness-boundaries.md`'s own, two:
 
 - **The action pins move by an issue, not by Dependabot.** The workflows under
   `.github/workflows/` and `payload/.github/workflows/` name
-  `actions/checkout`, `actions/setup-python` and `actions/upload-artifact`
-  by commit SHA, `.github/workflows/codeql.yml` names `github/codeql-action`'s
+  `actions/checkout`, `actions/setup-python`, `actions/upload-artifact` and
+  `actions/cache` by commit SHA, `.github/workflows/codeql.yml` names `github/codeql-action`'s
   `init` and `analyze` so too, and `payload/.github/workflows/setup-site.yml`
   names `actions/upload-pages-artifact` and `actions/deploy-pages`, each
   with its tag in a trailing comment (#715). `.github/workflows/action-pins.yml`
