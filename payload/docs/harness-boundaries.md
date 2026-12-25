@@ -3716,8 +3716,9 @@ clusters, `-i<suffix>`, `--in-place=`, unique prefixes of long names, and
 the first operand as the script when no `-e` or `-f` names one. It refuses
 when an operand, its brace lists and sequences expanded and its globs
 matched as bash would, is a regular file whose first 4 MiB hold a CRLF and
-which `git ls-files --error-unmatch` finds in its checkout's index, in
-whatever letter case it was typed, since NTFS opens it in any (#1471). The
+which `git ls-files --error-unmatch` finds in its checkout's index,
+whatever case its name's ASCII letters were typed in, since NTFS opens it
+in any (#1471). The
 refusal names the forms that keep the endings: the
 Edit tool, a Python script that opens the file with `newline=""`, or
 `sed --binary -i`, which is admitted. **It judges on Windows alone**: GNU
