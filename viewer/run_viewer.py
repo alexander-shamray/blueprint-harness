@@ -1146,7 +1146,8 @@ class Runs:
             for key in (qid, f"{asked.get('repo')}#{asked.get('issue')}"):
                 if key not in at or launched_after(asked["answered"], at[key]):
                     found[key], at[key] = "viewer" if asked.get("by") == "viewer" else "elsewhere", asked["answered"]
-        return found | {key: "viewer" for key, each in inbox.items() if each["state"] == "recorded"}
+        # One put off here may have been answered elsewhere since, and where it was answered is what counts.
+        return {key: "viewer" for key, each in inbox.items() if each["state"] == "recorded"} | found
 
     def answer(self, given):
         """Put the owner's answer to one thing that waits for them into the run's inbox, where the conductor finds it, or
