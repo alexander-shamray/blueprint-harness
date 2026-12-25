@@ -4048,8 +4048,8 @@ whose subject is elapsed time, `TOGETHER` the ones sharing the `secsweep-*`
 namespace in the temp root and this checkout's own `.git`, and `WEIGHT`, each
 class's recorded seconds, only orders the queue and balances the slices. A name
 in the first two that no longer resolves fails a test, so a renamed class loses
-its pinning loudly; one in the third is a class not timed yet, which costs a
-second a test and still runs. A target's `local` test module is
+its pinning loudly. A stale name in the third is ignored, and a class it does
+not name costs a second a test and still runs. A target's `local` test module is
 placed on its test count and needs no entry, and a class only it has is pinned
 from its `local_commands.py`, whose `SERIAL_CLASSES` and `TOGETHER_CLASSES`
 the runner adds to these tables: a managed table cannot name it, since a name
