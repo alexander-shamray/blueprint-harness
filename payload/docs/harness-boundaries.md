@@ -4176,67 +4176,78 @@ wrong test costs minutes. Moves are read as both sides, so a file moved out of
 a reached tree still reaches.
 
 **A leg already proved** is not run again by a push or by the merge-time
-guard. `harness-legs.py key <leg>` hashes what the leg reads: the mode and
-content of every path in `HEAD` the reach names, the leg's name with its
-slice, the runner's image and the Python version. A push to `main` whose leg
-passed keeps a record under that key in the Actions cache, and `decide`
-prints `test=false` for a leg whose record is there, naming the run that
-proved it in the job's summary. A path nobody could read, a runner that names
-no image, a record that is missing, unreadable or of another key, and a step
-that failed all test: only an exact key skips.
+guard. `harness-legs.py <leg>` prints `key=` beside `test=`, a hash of what the
+leg reads: the mode and content of every path in `HEAD` the reach names, the
+leg's name with its slice, the runner's image and the Python version. A push to
+`main` whose leg passed keeps its run's address under that key in the Actions
+cache, and a leg whose key is there skips, the job's summary naming that run. A
+path nobody could read and a runner that names no image give an empty key; that,
+a record that is missing or holds no run, and a step of the proof that failed
+all leave the leg to test.
 
 ```yaml
-- name: Hash what this leg reads
-  id: key
-  if: runner.os != 'Linux' && github.event_name != 'pull_request'
-  continue-on-error: true
-  shell: bash
-  env:
-    LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
-  run: python .claude/scripts/harness-legs.py key "$LEG" >> "$GITHUB_OUTPUT"
-- name: Look for main's proof of this leg
-  if: steps.key.outputs.key != ''
-  continue-on-error: true
-  uses: actions/cache/restore@<pin>
-  with:
-    path: ${{ runner.temp }}/harness-proof
-    key: ${{ steps.key.outputs.key }}
 - name: Decide whether this leg tests
   id: reach
   if: runner.os != 'Linux'
   shell: bash
   env:
-    KEY: ${{ steps.key.outputs.key }}
-  run: >-
-    python .claude/scripts/harness-legs.py decide "$KEY"
-    "$RUNNER_TEMP/harness-proof/proof.json" >> "$GITHUB_OUTPUT"
-# The leg's own steps, each gated on `steps.reach.outputs.test != 'false'`, and then, last:
+    LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
+  run: python .claude/scripts/harness-legs.py "$LEG" >> "$GITHUB_OUTPUT"
+- name: Look for main's proof of this leg
+  if: steps.reach.outputs.key != ''
+  continue-on-error: true
+  uses: actions/cache/restore@<pin>
+  with:
+    path: ${{ runner.temp }}/harness-proof
+    key: ${{ steps.reach.outputs.key }}
+- name: Skip a leg main has proved
+  id: leg
+  if: runner.os != 'Linux'
+  continue-on-error: true
+  shell: bash
+  env:
+    KEY: ${{ steps.reach.outputs.key }}
+    REACHED: ${{ steps.reach.outputs.test }}
+  run: |
+    if [ -n "$KEY" ] && run=$(cat "$RUNNER_TEMP/harness-proof/$KEY") &&
+      [[ "$run" =~ ^https://[^[:space:]]+/actions/runs/[0-9]+$ ]]; then
+      echo "Not run on this leg: $run passed it on main over the same files, runner image and Python." \
+        >> "$GITHUB_STEP_SUMMARY"
+      REACHED=false
+    fi
+    echo "test=$REACHED" >> "$GITHUB_OUTPUT"
+# The leg's own steps, each gated on `steps.leg.outputs.test != 'false'`, and then, last:
 - name: Record that main passed this leg
   id: record
   if: >-
     github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-    steps.key.outputs.key != '' && steps.reach.outputs.test != 'false'
+    steps.reach.outputs.key != '' && steps.leg.outputs.test != 'false'
   continue-on-error: true
   shell: bash
   env:
-    KEY: ${{ steps.key.outputs.key }}
-  run: python .claude/scripts/harness-legs.py record "$KEY" "$RUNNER_TEMP/harness-proof/proof.json"
+    KEY: ${{ steps.reach.outputs.key }}
+  run: |
+    mkdir -p "$RUNNER_TEMP/harness-proof"
+    echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/harness-proof/$KEY"
 - name: Keep the record
   if: steps.record.outcome == 'success'
   continue-on-error: true
   uses: actions/cache/save@<pin>
   with:
     path: ${{ runner.temp }}/harness-proof
-    key: ${{ steps.key.outputs.key }}
+    key: ${{ steps.reach.outputs.key }}
 ```
 
-- **A pull request's own run never records**: `record` refuses any event but
-  a push to `main`, and GitHub keeps a cache a pull request saves out of
-  `main`'s scope. A guard dispatched on `main` runs a pull request's code in
+- **A pull request's own run never records.** It is given no key, only a push
+  to `main` keeps a record, and GitHub keeps a cache a pull request saves out
+  of `main`'s scope. A guard dispatched on `main` runs a pull request's code in
   that scope, so its workflow sets `cache-mode: read`.
+- **The proof's steps run nothing from the checkout**, only the shell written
+  in the workflow: CodeQL's `actions/cache-poisoning/poisonable-step` names
+  each step running a pull request's code on `main`, and these add none.
 - **The guard runs `main`'s workflow on the merge**, so a merge built before
-  `main` took these steps holds a script without them: the key step fails, and
-  the decision step fails the leg until the branch is rebased.
+  the target held this script refuses the leg's name and fails the leg until
+  the branch is rebased.
 - **The cost is the one a pull request's skip has.** The cases that read
   every tracked path run off Linux on a product change only when the key next
   moves, which a new runner image does within weeks; Linux judges them on

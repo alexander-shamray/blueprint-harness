@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from harness_sync.__main__ import main
-from harness_sync.legs import REACH, changed_paths, proof_key, reaches, should_test
+from harness_sync.legs import REACH, changed_paths, reaches, should_test
 
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
@@ -134,37 +134,32 @@ class PullRequestTests(unittest.TestCase):
         self.assertEqual(changed_paths(self.root), [])
         self.assertTrue(should_test("pull_request", self.root))
 
-    def test_one_changed_byte_of_what_a_leg_reads_runs_it_past_the_record(self) -> None:
-        proof, summary = self.root / "proof.json", self.root / "summary.md"
-        env = {"ImageOS": "win25", "ImageVersion": "1", "GITHUB_STEP_SUMMARY": str(summary)}
+    def test_one_changed_byte_of_what_a_leg_reads_moves_its_key(self) -> None:
         cwd = os.getcwd()
         self.addCleanup(os.chdir, cwd)
         os.chdir(self.root)
 
-        def says(*args: str) -> str:
+        def key(event: str = "push", leg: str = "macos-latest") -> str:
             out = io.StringIO()
             with redirect_stdout(out):
-                self.assertEqual(0, main(list(args)))
-            return out.getvalue()
+                self.assertEqual(0, main(["legs", "--event", event, "--leg", leg]))
+            self.assertRegex(out.getvalue(), r"\Atest=(true|false)\nkey=(harness-leg-[a-z-]+-[0-9a-f]{64})?\n\Z")
+            return out.getvalue().split("key=", 1)[1].strip()
 
-        def decision() -> str:
-            key = says("leg-key", "macos-latest").strip().removeprefix("key=")
-            return says("legs", "--event", "push", "--key", key, "--proof", str(proof))
-
-        with mock.patch.dict(os.environ, env):
-            run = "https://github.com/o/r/actions/runs/7"
-            proof.write_text(json.dumps({"key": proof_key("macos-latest", self.root), "run": run}), encoding="utf-8")
-            self.assertEqual("test=false\n", decision())
-            self.assertIn(run, summary.read_text(encoding="utf-8"))
+        with mock.patch.dict(os.environ, {"ImageOS": "macos15", "ImageVersion": "1"}):
+            proved = key()
+            self.assertNotEqual("", proved)
+            self.assertNotEqual(proved, key(leg="windows-latest"))
+            self.assertEqual(proved, key("workflow_dispatch"))
+            self.assertEqual("", key("pull_request"))
             self.write("README.md", "docs\n")
             self.commit("nothing a leg reads")
-            self.assertEqual("test=false\n", decision())
+            self.assertEqual(proved, key())
             self.write("payload/.claude/hooks/guard.py", "bass\n")
             self.commit("one byte")
-            self.assertEqual("test=true\n", decision())
+            self.assertNotEqual(proved, key())
             with mock.patch.dict(os.environ, {"ImageVersion": ""}):
-                self.assertEqual("key=\n", says("leg-key", "macos-latest"))
-                self.assertEqual("test=true\n", decision())
+                self.assertEqual("", key())
 
 
 class TheProofStepsTests(unittest.TestCase):
@@ -179,27 +174,38 @@ class TheProofStepsTests(unittest.TestCase):
         self.assertEqual(1, len(found), name)
         return found[0]
 
-    def test_the_proof_is_read_before_the_decision_and_never_by_a_pull_request(self) -> None:
-        (key_at, key), (look_at, look), (decide_at, decide) = map(self.named, (
-            "Hash what this leg reads", "Look for main's proof of this leg", "Decide whether this leg tests"))
-        self.assertLess(key_at, look_at)
-        self.assertLess(look_at, decide_at)
-        self.assertIn("if: matrix.os != 'ubuntu-latest' && github.event_name != 'pull_request'\n", key)
-        self.assertIn("if: steps.key.outputs.key != ''\n", look)
+    def test_the_proof_is_looked_for_by_its_exact_key_between_the_two_decisions(self) -> None:
+        (reach_at, reach), (look_at, look), (leg_at, leg) = map(self.named, (
+            "Decide whether this leg tests", "Look for main's proof of this leg", "Skip a leg main has proved"))
+        self.assertEqual([reach_at, reach_at + 1, reach_at + 2], [reach_at, look_at, leg_at])
+        self.assertIn("LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, "
+                      "matrix.slices) || '' }}\n", reach)
+        self.assertIn("if: steps.reach.outputs.key != ''\n", look)
         # A prefix would restore another key's record, which only an exact key may stand for.
         self.assertNotIn("restore-keys", look)
-        self.assertIn('--key "$KEY"', decide)
+        self.assertIn("id: leg\n", leg)
+
+    def test_each_shell_step_is_the_sample_the_payload_tests(self) -> None:
+        # `test_harness_legs.py` runs the sample's scripts, so a copy that drifts from it is run by no suite.
+        text = (ROOT / "payload/docs/harness-boundaries.md").read_text(encoding="utf-8")
+        for name in ("Skip a leg main has proved", "Record that main passed this leg"):
+            with self.subTest(step=name):
+                sample = text.split(f"- name: {name}\n", 1)[1].split("  run: |\n", 1)[1]
+                script = re.match(r"(?:    .*\n)+", sample).group(0)
+                ours = self.named(name)[1].split("        run: |\n", 1)[1]
+                self.assertEqual([line[4:] for line in script.splitlines()],
+                                 [line[10:] for line in ours.splitlines() if line.strip()])
 
     def test_only_a_push_to_main_that_tested_records_and_as_the_last_step(self) -> None:
         (record_at, record), (keep_at, keep) = map(self.named, ("Record that main passed this leg", "Keep the record"))
         self.assertEqual([len(self.steps) - 2, len(self.steps) - 1], [record_at, keep_at])
         condition = " ".join(record.split("if: >-\n", 1)[1].split("continue-on-error", 1)[0].split())
         self.assertEqual("github.event_name == 'push' && github.ref == 'refs/heads/main' && "
-                         "steps.key.outputs.key != '' && steps.reach.outputs.test != 'false'", condition)
+                         "steps.reach.outputs.key != '' && steps.leg.outputs.test != 'false'", condition)
         self.assertIn("if: steps.record.outcome == 'success'\n", keep)
 
     def test_a_failed_proof_step_never_fails_the_leg(self) -> None:
-        for name in ("Hash what this leg reads", "Look for main's proof of this leg",
+        for name in ("Look for main's proof of this leg", "Skip a leg main has proved",
                      "Record that main passed this leg", "Keep the record"):
             with self.subTest(step=name):
                 self.assertIn("continue-on-error: true\n", self.named(name)[1])
@@ -209,10 +215,6 @@ class TheProofStepsTests(unittest.TestCase):
         taken = [re.search(r"        with:\n((?:          .+\n?)+)", self.named(name)[1]).group(1).split()
                  for name in ("Look for main's proof of this leg", "Keep the record")]
         self.assertEqual(taken[0], taken[1])
-
-    def test_each_leg_hashes_its_own_name(self) -> None:
-        self.assertIn("LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, "
-                      "matrix.slices) || '' }}\n", self.named("Hash what this leg reads")[1])
 
 
 class WhatTheFilterLooksAtTests(unittest.TestCase):
@@ -226,7 +228,7 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
         self.assertEqual(1, code.count("python .claude/scripts/shard-harness-suite.py"), code)
         self.assertEqual([], re.findall(r"-s \.claude/scripts", code))
         step = code.split("- name: Test the review helpers", 1)[1].split("- name:", 1)[0]
-        self.assertIn("if: matrix.os == 'ubuntu-latest' || steps.reach.outputs.test != 'false'", step)
+        self.assertIn("if: matrix.os == 'ubuntu-latest' || steps.leg.outputs.test != 'false'", step)
 
     def test_every_suite_the_legs_run_is_reached(self) -> None:
         suites = _leg_suites()
@@ -272,12 +274,12 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
     def test_every_leg_step_obeys_the_decision(self) -> None:
         conditions = [line.strip() for line in _code_lines(CI)
                       if re.search(r"matrix\.os (?:!= 'ubuntu-latest'|== '(?:windows|macos)-latest')", line)]
-        gated = [line for line in conditions if "steps.reach.outputs.test != 'false'" in line]
+        gated = [line for line in conditions if "steps.leg.outputs.test != 'false'" in line]
         # The positive control: each gated leg-only step is a suite run, the Defender switch or the move of TEMP, so a
         # step the pattern stops reading, or a new kind of step, fails here rather than passing unread.
         self.assertEqual(len(gated),
                          len(re.findall(r'-p "test_|Set-MpPreference|"TEMP=', "\n".join(_code_lines(CI)))))
-        self.assertEqual(len(conditions), len(gated) + 2, "only the decision itself and the key it takes are ungated")
+        self.assertEqual(len(conditions), len(gated) + 2, "only the decision and the proof that may lift it are ungated")
 
     def test_every_leg_runs_the_suite_through_the_shard_runner(self) -> None:
         # The windows and macos legs once ran it serially, which made them the slowest job in the workflow.
@@ -301,9 +303,7 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
     def test_the_decision_runs_with_the_parent_it_reads(self) -> None:
         code = "\n".join(_code_lines(CI))
         self.assertIn("id: reach", code)
-        step = " ".join(code.split("id: reach", 1)[1].split("- name:", 1)[0].split())
-        self.assertIn('python -m harness_sync legs --event "$GITHUB_EVENT_NAME" --key "$KEY" --proof '
-                      '"$RUNNER_TEMP/harness-proof/proof.json" >> "$GITHUB_OUTPUT"', step)
+        self.assertIn('python -m harness_sync legs --event "$GITHUB_EVENT_NAME" --leg "$LEG" >> "$GITHUB_OUTPUT"', code)
         self.assertIn("fetch-depth: 2", code.split("  payload-suites:", 1)[1])
 
 

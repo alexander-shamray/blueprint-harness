@@ -25,8 +25,7 @@ FILES = ("docs/harness-local.md",)
 # the line endings a Windows checkout gets.
 NAMES = (".gitignore", ".gitattributes")
 
-LEG = re.compile(r"[a-z0-9-]+")
-RUN = re.compile(r"https://[\w.-]+/[\w.-]+/[\w.-]+/actions/runs/[0-9]+")
+LEG = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
 def _git(root, *args):
@@ -102,63 +101,17 @@ def target_key(leg, root, env):
     return None if read is None else proof_key(leg, root, lambda path: reaches(path, *read), env)
 
 
-def proved_by(key, proof):
-    """The run on `main` whose record at `proof` is of `key`, or None for one missing, unreadable or of another key."""
-    try:
-        record = json.loads(Path(proof).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not key or not isinstance(record, dict) or record.get("key") != key:
-        return None
-    run = record.get("run")
-    return run if isinstance(run, str) and RUN.fullmatch(run) else None
-
-
-def skips_as_proved(key, proof, env):
-    """Whether a leg skips on the record at `proof`, which it does only once the job's summary names the run."""
-    run = proved_by(key, proof)
-    if run is None:
-        return False
-    try:
-        with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-            summary.write(f"The harness suite was not run on this leg: {run} passed it on `main` over the same files, "
-                          f"runner image and Python (`{key}`).\n")
-    except (KeyError, OSError):
-        return False
-    return True
-
-
-def record(key, proof, env):
-    """Write this run as the one that proved `key`; False on anything but a push to `main`, which alone may."""
-    run = f"{env.get('GITHUB_SERVER_URL')}/{env.get('GITHUB_REPOSITORY')}/actions/runs/{env.get('GITHUB_RUN_ID')}"
-    if (not key or env.get("GITHUB_EVENT_NAME") != "push" or env.get("GITHUB_REF") != "refs/heads/main"
-            or not RUN.fullmatch(run)):
-        return False
-    Path(proof).parent.mkdir(parents=True, exist_ok=True)
-    Path(proof).write_text(json.dumps({"key": key, "run": run}), encoding="utf-8")
-    return True
-
-
 def main(argv):
-    command, args, env = argv[1:2], argv[2:], os.environ
-    if command == ["key"] and len(args) == 1 and LEG.fullmatch(args[0]):
-        key = target_key(args[0], ROOT, env)
-        if key is None:
-            print("harness-legs.py: what this leg reads is not all known, so it tests", file=sys.stderr)
-        print(f"key={key or ''}")
-        return 0
-    if command == ["record"] and len(args) == 2:
-        if record(*args, env):
-            return 0
-        print("harness-legs.py: only a push to main records a proof", file=sys.stderr)
-        return 1
-    if not command or command == ["decide"] and len(args) == 2:
-        proved = bool(command) and skips_as_proved(*args, env)
-        print(f"test={'true' if not proved and should_test(env.get('GITHUB_EVENT_NAME'), ROOT) else 'false'}")
-        return 0
-    print("usage: harness-legs.py | key <leg> | decide <key> <proof file> | record <key> <proof file>        "
-          "(GITHUB_EVENT_NAME says which event it decides)", file=sys.stderr)
-    return 2
+    if len(argv) > 2 or len(argv) == 2 and not LEG.fullmatch(argv[1]):
+        print("usage: harness-legs.py [<leg>]        (GITHUB_EVENT_NAME says which event it decides; <leg> adds the key "
+              "of what that leg reads)", file=sys.stderr)
+        return 2
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    print(f"test={'true' if should_test(event, ROOT) else 'false'}")
+    if len(argv) == 2:
+        # A pull request's run neither skips on a proof nor keeps one.
+        print(f"key={event != 'pull_request' and target_key(argv[1], ROOT, os.environ) or ''}")
+    return 0
 
 
 if __name__ == "__main__":

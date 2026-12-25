@@ -176,25 +176,6 @@ jobs:
         with:
           python-version: '3.12'
 
-      # A leg `main` has passed over the same files, runner image and Python is not run again by a push or the guard
-      # (docs/harness-boundaries.md, *A leg already proved*). This step or the look-up below failing only leaves
-      # the leg to test. A pull request's run asks for no proof, and records none.
-      - name: Hash what this leg reads
-        id: key
-        if: matrix.os != 'ubuntu-latest' && github.event_name != 'pull_request'
-        continue-on-error: true
-        env:
-          LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
-        run: python -m harness_sync leg-key "$LEG" >> "$GITHUB_OUTPUT"
-
-      - name: Look for main's proof of this leg
-        if: steps.key.outputs.key != ''
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/harness-proof
-          key: ${{ steps.key.outputs.key }}
-
       # `harness_sync/legs.py` owns the rule and what reaches these legs. They
       # still apply the payload on every run, so a pull request that reaches
       # nothing they test reports the required check with its test steps skipped.
@@ -202,17 +183,42 @@ jobs:
         id: reach
         if: matrix.os != 'ubuntu-latest'
         env:
-          KEY: ${{ steps.key.outputs.key }}
-        run: >-
-          python -m harness_sync legs --event "$GITHUB_EVENT_NAME" --key "$KEY"
-          --proof "$RUNNER_TEMP/harness-proof/proof.json" >> "$GITHUB_OUTPUT"
+          LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
+        run: python -m harness_sync legs --event "$GITHUB_EVENT_NAME" --leg "$LEG" >> "$GITHUB_OUTPUT"
+
+      - name: Look for main's proof of this leg
+        if: steps.reach.outputs.key != ''
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/harness-proof
+          key: ${{ steps.reach.outputs.key }}
+
+      # A leg `main` has passed over the same files, runner image and Python is not run again by a push or the guard
+      # (docs/harness-boundaries.md, *A leg already proved*). No step of the proof runs the checkout's code, and one that
+      # fails only leaves the leg to test. A pull request's run is given no key.
+      - name: Skip a leg main has proved
+        id: leg
+        if: matrix.os != 'ubuntu-latest'
+        continue-on-error: true
+        env:
+          KEY: ${{ steps.reach.outputs.key }}
+          REACHED: ${{ steps.reach.outputs.test }}
+        run: |
+          if [ -n "$KEY" ] && run=$(cat "$RUNNER_TEMP/harness-proof/$KEY") &&
+            [[ "$run" =~ ^https://[^[:space:]]+/actions/runs/[0-9]+$ ]]; then
+            echo "Not run on this leg: $run passed it on main over the same files, runner image and Python." \
+              >> "$GITHUB_STEP_SUMMARY"
+            REACHED=false
+          fi
+          echo "test=$REACHED" >> "$GITHUB_OUTPUT"
 
       # Defender's real-time scan reads every file the fixtures write, and the hosted runner is thrown away after the
       # job, so the scan guards nothing the job keeps. Before the payload is applied, so the rendered tree is not
       # scanned either. The status line says whether it took; a refusal costs speed, not the leg, so it does not fail
       # the job.
       - name: Turn off Defender's real-time scan
-        if: matrix.os == 'windows-latest' && steps.reach.outputs.test != 'false'
+        if: matrix.os == 'windows-latest' && steps.leg.outputs.test != 'false'
         shell: pwsh
         continue-on-error: true
         # GitHub runs a pwsh step with errors stopping it, so the status line sits in `finally` to print on a refusal.
@@ -227,7 +233,7 @@ jobs:
       # git work timed 7.8 s against 6.0 under RUNNER_TEMP and 6.2 on a ReFS Dev Drive, on one runner. TEMP and TMP
       # move to the runner's temp disk for the steps after.
       - name: Put the temporary directory on the runner's temp disk
-        if: matrix.os == 'windows-latest' && steps.reach.outputs.test != 'false'
+        if: matrix.os == 'windows-latest' && steps.leg.outputs.test != 'false'
         shell: pwsh
         run: |
           $temp = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP tmp)).FullName
@@ -254,7 +260,7 @@ jobs:
       # 20.9 min at p50 on Windows and 7.9 on macOS over the 40 green runs to 2026-11-12, Ubuntu 1.8 sharded; the
       # first run with every leg sharded took 8.7 on Windows over 4 workers, 2.7 on macOS over 3, 2.2 on Ubuntu over 4.
       - name: Test the review helpers
-        if: matrix.os == 'ubuntu-latest' || steps.reach.outputs.test != 'false'
+        if: matrix.os == 'ubuntu-latest' || steps.leg.outputs.test != 'false'
         working-directory: ${{ runner.temp }}/rendered
         # The runner's line of how long each class took, outside the rendered tree, for the step below to keep. A
         # Windows leg runs its slice, the others the whole.
@@ -268,7 +274,7 @@ jobs:
       # Red runs too, since a slow class is most worth reading where it timed out or failed; `harness_timings.py
       # report` reads the downloaded file.
       - name: Keep the run's timings
-        if: always() && (matrix.os == 'ubuntu-latest' || steps.reach.outputs.test != 'false')
+        if: always() && (matrix.os == 'ubuntu-latest' || steps.leg.outputs.test != 'false')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: harness-timings-${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
@@ -308,22 +314,23 @@ jobs:
       # nowhere else, and the suite builds its own tree rather than reading `review_helpers.temp_root`'s. Its first
       # slice alone, since it is no part of the runner's list.
       - name: Test the comment gate's fixture
-        if: matrix.os == 'windows-latest' && matrix.slice == 1 && steps.reach.outputs.test != 'false'
+        if: matrix.os == 'windows-latest' && matrix.slice == 1 && steps.leg.outputs.test != 'false'
         working-directory: ${{ runner.temp }}/rendered
         run: python -m unittest discover -s .github/comment-gate -p "test_comment_gate.py" -v
 
-      # Last, so it is reached only with every step of the leg green, and only by a push to `main`, whose cache scope
-      # no pull request writes. A failure costs a later run its skip, never this one.
+      # Last, so it is reached only with every step of the leg green, and only by a push to `main`, whose cache scope no
+      # pull request writes.
       - name: Record that main passed this leg
         id: record
         if: >-
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          steps.key.outputs.key != '' && steps.reach.outputs.test != 'false'
+          steps.reach.outputs.key != '' && steps.leg.outputs.test != 'false'
         continue-on-error: true
         env:
-          KEY: ${{ steps.key.outputs.key }}
-        run: >-
-          python payload/.claude/scripts/harness-legs.py record "$KEY" "$RUNNER_TEMP/harness-proof/proof.json"
+          KEY: ${{ steps.reach.outputs.key }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/harness-proof"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/harness-proof/$KEY"
 
       - name: Keep the record
         if: steps.record.outcome == 'success'
@@ -331,7 +338,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/harness-proof
-          key: ${{ steps.key.outputs.key }}
+          key: ${{ steps.reach.outputs.key }}
 
   # The `main` ruleset requires `payload-suites (windows-latest)`, which no slice reports, so this job does: green only
   # when `payload-suites` passed. `needs` reads that matrix as one result, so a red Ubuntu or macOS leg turns this red
