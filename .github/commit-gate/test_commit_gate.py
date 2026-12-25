@@ -409,11 +409,6 @@ def run_script(step: str) -> str | None:
     return "\n".join(line[width:] for line in lines) + "\n"
 
 
-def command_words(script: str) -> list[str]:
-    """The first word of every command in a shell script, `$(...)` and backticks included."""
-    return [command[0] for command in commands(script)]
-
-
 def commands(script: str, comments: list[tuple[int, int]] | None = None,
              assignments: list[tuple[str, int]] | None = None,
              targets: list[list] | None = None) -> list[list[str]]:
@@ -739,6 +734,13 @@ def judge_inputs(steps: list[str]) -> set[str]:
     return paths
 
 
+def unbounded(command: list[str]) -> list[str]:
+    """The command `timeout` bounds, spelled as gates.yml bounds its calls to GitHub: `-v`, whole seconds, then `gh` or
+    `git`. Any other `timeout` stays itself, which SAFE_COMMANDS does not name."""
+    bounds = command[:2] == ["timeout", "-v"] and re.fullmatch(r"[0-9]+", "".join(command[2:3]))
+    return command[3:] if bounds and command[3:4] in (["gh"], ["git"]) else command
+
+
 def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged: frozenset[str] = frozenset(),
                    inputs: frozenset[str] = frozenset()) -> bool:
     shell, uses = SHELL.search(step), USES.search(step)
@@ -768,9 +770,11 @@ def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged
     for command in commands(script, targets=targets):
         if command[0].endswith("()"):
             defined.add(command[0][:-2])
-        elif command[0] not in defined and (command[0] not in SAFE_COMMANDS
-                                            or not safe_arguments(command, script, env, judged, inputs)):
-            return True
+        elif command[0] not in defined:
+            # `timeout` starts the program itself, never a function of its name, so what it bounds is always read.
+            command = unbounded(command)
+            if command[0] not in SAFE_COMMANDS or not safe_arguments(command, script, env, judged, inputs):
+                return True
     return not all(safe_target(*target, script, env, judged | inputs, frozenset(defined)) for target in targets)
 
 
@@ -1471,6 +1475,13 @@ class TheReader(unittest.TestCase):
                          '        run: git -C "$RUNNER_TEMP/h" remote add origin ../x',
                          '        env:\n          R: ../x\n        run: git -C "$RUNNER_TEMP/h" remote add origin "$R"',
                          '        run: git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- ../x main',
+                         # A bound over anything but a safe call spelled as gates.yml spells one.
+                         "        run: timeout -v 60 npm test",
+                         "        run: timeout -v 60 git fetch --upload-pack='npm test #' origin",
+                         "        run: timeout -v 60 gh extension exec x",
+                         "        run: timeout -v 60 env npm test",
+                         "        run: timeout -k 5 60 git fetch -q origin",
+                         "        run: |\n          git() { true; }\n          timeout -v 60 git submodule foreach make",
                          # A checkout writing beside a judge, into the checkout, or the whole tree.
                          '        run: git -C "$RUNNER_TEMP/gate" checkout -q FETCH_HEAD -- json.py',
                          "        run: git checkout -q FETCH_HEAD -- payload",
@@ -1567,6 +1578,10 @@ class TheReader(unittest.TestCase):
                          # A call made again after a pause, as gates.yml makes each of its calls to GitHub.
                          "        run: |\n          for pause in 0 5; do\n            sleep \"$pause\"\n"
                          "            if pr=$(gh pr view 5); then got=yes; fi\n          done",
+                         # The same, each try bounded.
+                         "        run: |\n          for pause in 0 5; do\n            sleep \"$pause\"\n"
+                         "            if pr=$(timeout -v 30 gh pr view 5); then got=yes; fi\n          done",
+                         '        run: timeout -v 60 git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- origin main',
                          '        run: gh pr view "${{ github.event.pull_request.number }}"',
                          # A comment's words are neither writes nor commands.
                          "        run: |\n          # npm test; RUNNER_TEMP=.github\n          true # judge=.github/x.py"):
@@ -1631,7 +1646,7 @@ class TheReader(unittest.TestCase):
         # The order case above passes on a reader that finds nothing, so its subject is checked here.
         steps = workflow_steps()
         found = {word for step in steps[:verdicts_at(steps) + 1] if (script := run_script(step))
-                 for word in command_words(script)}
+                 for word in (unbounded(command)[0] for command in commands(script))}
         self.assertLessEqual({"git", "gh", "jq", "mkdir", "python"}, found)
 
     def test_the_reader_finds_the_writes_the_workflow_makes(self) -> None:

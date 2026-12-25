@@ -7,6 +7,7 @@ re-implementing are `review_helpers.py`'s.
 import json
 import os
 import shutil
+import time
 import unittest
 from pathlib import Path
 
@@ -33,7 +34,8 @@ git init -q -b main "$root/origin"
 git -C "$root/origin" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 if [ "$HOOK" = yes ]; then
   mkdir -p "$root/origin/.claude/hooks"
-  printf 'import os\\nopen("hook-ran", "w").write(os.getcwd())\\n' > "$root/origin/.claude/hooks/refresh-index.py"
+  printf 'import os, time\\nopen("hook-ran", "w").write(os.getcwd())\\ntime.sleep(1)\\n' \\
+    > "$root/origin/.claude/hooks/refresh-index.py"
   git -C "$root/origin" add .claude
   git -C "$root/origin" -c user.name=t -c user.email=t@t commit -q -m hook
 fi
@@ -67,6 +69,20 @@ class ForkShape(unittest.TestCase):
     def fork(self, where, path, branch="feat/probe"):
         return run_bash('cd "$WHERE" && bash "$FORK" "$P" "$B"',
                         WHERE=where, FORK=str(FORK), P=path, B=branch)
+
+    def remove_once_left(self, directory):
+        """Remove `directory`, waiting up to 30 seconds for the processes standing in it to end.
+
+        Windows removes no directory a live process stands in.
+        """
+        deadline = time.monotonic() + 30
+        while os.path.exists(directory):
+            try:
+                shutil.rmtree(directory)
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.1)
 
     def local_settings(self, root, text):
         made = run_bash('mkdir -p "$C/.claude" && printf %s "$T" > "$C/.claude/settings.local.json"',
@@ -114,7 +130,10 @@ class ForkShape(unittest.TestCase):
         # /branch enters the worktree mid-session, where no `SessionStart`
         # fires, so the fork starts the refresh that hook would have. The stub
         # is committed on origin/main, so the copy that runs is the worktree's.
+        # It outlives its write by a second, as a real refresh may, so the
+        # worktrees go first, before `temp_root` removes the rest.
         root = self.fixture(hook="yes")
+        self.addCleanup(self.remove_once_left, f"{root}/checkout/.claude/worktrees")
         result = self.fork(f"{root}/checkout", ".claude/worktrees/probe")
         self.assertEqual(0, result.returncode, result.stderr)
         ran = run_bash(

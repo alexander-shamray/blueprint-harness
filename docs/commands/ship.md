@@ -223,8 +223,31 @@ dotted module name cannot be formed from `.claude/` or `.github/comment-gate/`.
 `sync_pr.py run-local-suites <n> --head <oid>` runs each of them so, and the
 frontmatter's grant on `sync_pr.py` is what names it, since a dispatched run's
 reads must be named by its own grants; it takes no path, since a grant on
-`discover` itself ran a file written anywhere (`docs/harness-boundaries.md`). A
-failing suite has no ending of its own, since step
+`discover` itself ran a file written anywhere (`docs/harness-boundaries.md`).
+
+**What CI passed at this very head is not run again.** `local_suites` in
+`.harness/config.json` names under `ci`, by a job's name as GitHub shows it, the
+globs of the suites that job runs, and `test_ci_suites.py` holds each to the
+job's own `run:` lines, so a suite taken out of the job is not taken as passed.
+`run-local-suites` reads that job in its workflow's newest pull request or push
+run at exactly `<oid>`, never by the branch or by time. Passed, its suites are
+skipped, each named with the run; still running, it is waited for, half an hour
+at most, after the other suites; red, it is the finding, and the job's log says
+which suite. Anything else, a cancelled job, a read that failed or a head no run
+has judged, leaves its suites to run here, as does a target that names no job.
+The merge-time guard's runs are not read: they are listed under a commit of
+`main` and test another. A skipped suite passed on CI's Linux and not on this
+machine, and with the head merged into `main` as it stood when the run began,
+which is what the pull request's own required checks rest on too.
+
+**The rest runs four at a time**, or one while `heavy_work.py` reads the machine
+as overloaded; a suite that cannot stand beside another is named by a glob under
+`local_suites`' `alone` and runs last, by itself. Each prints whole as it ends,
+under its path and with its seconds, so a slow run is not a silent one. The
+split is by file and not by class, as `shard-harness-suite.py`'s is: that runner
+reads one directory, and these suites lie in several.
+
+A failing suite has no ending of its own, since step
 2 otherwise says to fix what the checks find and a sync branch is never
 committed to: it is a target-local finding, filed in the target, and the sync
 ends unmerged or is handed back with no round run, because the code under test

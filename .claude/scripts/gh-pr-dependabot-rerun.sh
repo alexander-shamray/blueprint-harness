@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Rerun one Dependabot head's failed runs, on a pull request `dependabot_own` answers for. It tries every one, prints
 # `rerun <id>` for each, and last one stderr line naming those it could not. Exit 0 is one rerun at least and the rest
-# beyond one, 4 a head no rerun can change, 2 arguments, 3 a refusal, and 1 a rerun that failed another way.
+# beyond one, 4 a head no rerun can change, 5 a head with a run unfinished, of which nothing is rerun yet, 2 arguments,
+# 3 a refusal, and 1 a rerun that failed another way.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/dependabot-own.sh"
@@ -31,6 +32,13 @@ rows=$(printf '%s\n' "$runs" | jq -r '
 count=$(printf '%s\n' "$runs" | jq length | tr -d '\r')
 [ "$count" -lt "$LIMIT" ] ||
   { echo "the listing of runs holds $LIMIT rows, so it may be cut" >&2; exit 3; }
+
+# An unfinished run has no conclusion. It may hold the failed job, and the night gives a head one rerun, so that rerun
+# waits until every run can be in it.
+if [[ "$rows"$'\n' == *' '$'\n'* ]]; then
+  echo "nothing rerun yet: a run of $oid is unfinished" >&2
+  exit 5
+fi
 
 reran=0
 refused=""

@@ -213,14 +213,14 @@ class TheSyncRow(unittest.TestCase):
     def test_step_2_runs_the_target_local_suites_as_ci_does(self):
         step = bullet("Step 2")
         self.assertIn("py -3.12 .claude/scripts/sync_pr.py run-local-suites <n> --head <oid>", step)
-        self.assertIn("each path local-suites prints", step)
+        self.assertIn("each path local-suites prints that CI has not judged at <oid>", step)
         self.assertIn("nothing else in *Ship checks*", step)
         # Step 2 otherwise says to fix what the checks find, and a sync branch is never committed to.
-        self.assertIn("a failing suite is a target-local finding: filed in the target with gh-issue-hand.sh, the "
-                      "sync ends unmerged or is handed back, and no round runs", step)
+        self.assertIn("a failing suite or CI job is a target-local finding: filed in the target with gh-issue-hand.sh, "
+                      "the sync ends unmerged or is handed back, and no round runs", step)
         # A re-take keeps HEAD at <oid>, so it reruns the head's old suite: only a later sync from the fixed main clears it.
-        self.assertIn("A re-take of this head does not clear it, since it reruns the head's old copy, so a later sync "
-                      "cut from the fixed main supersedes it", step)
+        self.assertIn("A re-take reruns this head's old copy, so only a later sync cut from the fixed main clears it",
+                      step)
         self.assertIn("a target-local finding in a local file merges first", bullet("Step 5"))
 
     def test_the_sync_round_reads_review_diff(self):

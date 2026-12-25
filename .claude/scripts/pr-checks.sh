@@ -14,7 +14,7 @@ LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 # 4 runs short of theirs. A watch adds 5, a pull request in conflict with its base, whose checks never start, since
 # GitHub builds no merge ref; 6, no check on a mergeable one after a few passes, whose workflows never started; each
 # with no checks; and 7, with them, only stuck checks left that nothing settles, each named on stderr.
-usage() { echo "usage: pr-checks.sh <pr-number> [--watch | --rerun]" >&2; exit 2; }
+usage() { echo "usage: pr-checks.sh <pr-number> [--watch | --rerun | --whose]" >&2; exit 2; }
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
 pr="$1"
 [[ "$pr" =~ ^[0-9]+$ ]] || { echo "pr must be a number" >&2; exit 2; }
@@ -22,9 +22,12 @@ watch=0
 # `--rerun` is a watch that reruns a head red for the runner or the network alone, twice at most, and reads on: it adds
 # 9, such a head past its tries, on a stderr line opening `runner:` (docs/commands/ship.md, *Step 6: the runner*).
 rerun=0
+# `--whose` is one reading that reruns nothing: a red head exits 1 where the change answers for it, or 9 where the runner
+# or the network alone does, with a `workflow: <path>` line on stderr for each workflow file a red run came from
+# (docs/commands/dispatch.md, *An answered stop goes on red*).
+whose=0
 if [ "$#" -eq 2 ]; then
-  case "$2" in --watch) ;; --rerun) rerun=1 ;; *) usage ;; esac
-  watch=1
+  case "$2" in --watch) watch=1 ;; --rerun) watch=1 rerun=1 ;; --whose) whose=1 ;; *) usage ;; esac
 fi
 # A watch polls no more often than /ship's own, and gives up rather than hold a session for ever on a head whose
 # workflow never starts; both are the suite's to shorten.
@@ -185,6 +188,10 @@ while :; do
   fi
   sleep "$interval"
 done
+if [ "$whose" -eq 1 ] && [ "$code" -eq 1 ]; then
+  code=0
+  whose_red "$repo" "$pr" "$oid" "$checks" || code=$?
+fi
 # What was counted is said on every exit, and on 7 what held the wait too, with the rerun that gives a job a new
 # record.
 printf '%s\n' "$checks" | jq -r --argjson code "$code" '.[]

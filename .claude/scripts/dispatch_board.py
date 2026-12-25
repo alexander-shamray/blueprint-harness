@@ -2374,9 +2374,9 @@ def _placement(directory, issue):
 def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from):
     # The run's state.json is dispatch_run's, which imports this module, so it is reached at call time.
     from dispatch_run import (GITHUB_WAIT, RESUME_RECORD, YIELDED, _close, _field, _note_held, _note_placed, _record_move,
-                              _split_records, _texts, answered, berserk, cut_short, left_open, load_state, part_lines,
-                              parts_spent, record_handback, record_stop, rest_held, reused, run_dir, split_issue,
-                              split_placed, still_blocked)
+                              _split_records, _texts, answered, berserk, cut_short, left_open, load_state, looped,
+                              note_loop, part_lines, parts_spent, record_handback, record_stop, rest_held,
+                              reused, run_dir, split_issue, split_placed, still_blocked)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -2490,6 +2490,12 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         worktree = entry.get("worktree")
         script = isinstance(worktree, str) and (Path(args.root) / worktree / RESUME_RECORD).exists()
         if status != "running" and not (reason or entry.get("reason") or entry.get("verdict_sha256") or script):
+            return _checked(return_to_remaining(text, rows, keys, marked=False), text)
+        # Answered already and back for the same reason, it asks nobody again: `wake` holds it, and the conductor hears.
+        loop = None if status == "running" or script or entry.get("verdict_sha256") else looped(
+            args.root, args.run, args.group, reason or entry.get("reason"))
+        if loop:
+            after.append(lambda: note_loop(directory, args.group, loop))
             return _checked(return_to_remaining(text, rows, keys, marked=False), text)
         return _checked(return_to_remaining(text, rows, keys, berserk(state)[0]), text)
 
@@ -3011,9 +3017,11 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             found, holds = resumes_from(groups(tasks))
             approved, unapproved = dispatch_run.approvals(root, args.run, groups(tasks), listed, found)
             gone_on, stranded = dispatch_run.yields(root, groups(tasks), branch_from, listed)
-            green, red = dispatch_run.greens(root, groups(tasks), {**found, **approved}, bodies.__getitem__)
+            stuck = {}
+            green, red = dispatch_run.greens(root, groups(tasks), {**found, **approved}, bodies.__getitem__, stuck)
             found, holds = ({**gone_on, **found, **approved, **green},
                             holds + dispatch_run.approval_lines(unapproved) + stranded + red)
+            stuck = {**dispatch_run.loop_holds(root, groups(tasks), found, bodies.__getitem__), **stuck}
             lines = {gid: (dispatch_run.resumed_line(gid, r), r.worktree) for gid, r in found.items()}
             narrow = dispatch_run.narrowed(root, directory, tasks, branch_from) if directory is not None else None
             running = (dispatch_run.running_holds(root, directory, tasks, bodies, branch_from)
@@ -3021,7 +3029,7 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
             out = board(text, today, bodies, listed, branch_from, *flag, owned=owned_from(), resumed=lines,
                         restored=dispatch_run.restored(found), held_bodies=_every_text(directory, bodies),
                         narrow=narrow, running=running, yielded=dispatch_run.yielded_claims(found),
-                        waiting=dispatch_run.runner_waits(found),
+                        waiting={**stuck, **dispatch_run.runner_waits(found)},
                         mode=mode_of(dispatch_run.load_state(directory) if directory is not None else {})) + holds
             if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
                 out += dispatch_run.unanswered(root, tasks, bodies)

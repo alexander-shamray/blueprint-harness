@@ -116,6 +116,23 @@ rerun_said() {
     | "\(.name | gsub("[`\\s]+"; " ")) \(.conclusion) at `\(.step | gsub("[`\\s]+"; " "))`, \($run.url)"' | tr -d '\r'
 }
 
+# `whose_red <repo> <pr> <oid> <checks>`: whose a red head is, with nothing rerun: 9 the runner's, on a line opening
+# `runner:`; 1 the change's, on the line `red_of` says; 8 a run of it still goes; 3 a failed read. Each workflow file
+# of this repository a red run came from is a `workflow:` line, whoever answers for it.
+whose_red() {
+  local repo="$1" runs red
+  runs=$(head_runs "$repo" "$3") || return 3
+  printf '%s\n' "$runs" | jq -r --arg own "$repo/" "$ACTIONS_KNOWN"'[.[]
+    | select(.kept and .state != "pending" and (.state | passing | not))
+    | .path, (.called[] | select(startswith($own)) | ltrimstr($own)) | select(. != "")] | unique[]
+    | "workflow: \(.)"' | tr -d '\r' >&2
+  red=$(red_of "$repo" "$2" "$3" "$runs" "$4") || return "$?"
+  [ "$(printf '%s\n' "$runs" | jq 'any(.[]; .kept and .state == "pending")' | tr -d '\r')" = false ] &&
+    [ "$red" != "[]" ] || return 8
+  echo "runner: $(rerun_said "$red" | tr '\n' ';' | sed 's/;$//; s/;/; /g')" >&2
+  return 9
+}
+
 # `flaky_tracker <repo>`: the number of the owner's open flaky tests tracker, or nothing.
 flaky_tracker() {
   gh_read issue list --repo "$1" --state open --label flaky --limit 100 --json number,title,author \
