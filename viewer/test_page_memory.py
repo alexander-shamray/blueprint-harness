@@ -398,14 +398,24 @@ cases["the filters kept by the boxes of before are read into the chips"] = async
     ["◆ Ответ нужен оркестратору 0", "✓ Ответ получен 0", "⛓ Ждут задач 0", "◷ Ждут даты 0", "▤ Ждут файлов 0", "⚑ Ждут зелёного main 0", "◌ Не размещены 0", "‖ На паузе 1", "◎ Отслеживаются 1", "■ Синхронизации 1", "shed 1"], "what is let go");
   same([$$("#states button")[14].ariaPressed, $("#hid").textContent], ["true", "скрыто 6 из 6"], "the new alone");
 };
+cases["the camera's buttons are all in the scene, however low it is"] = async () => {
+  for (const [width, height] of [[1500, 850], [1500, 450], [700, 700]]) {
+    frame.style.width = `${width}px`; frame.style.height = `${height}px`; await open("/#graph", null); const scene = box($("#scene")), all = $$("#views button").map(box);
+    same([all.length, all.every(b => b.width === 32 && b.top >= scene.top && b.bottom <= scene.bottom && b.left >= scene.left && b.right <= scene.right)], [6, true], `at ${width} by ${height}, ${Math.round(scene.height)} high`);
+    same(new Set(all.map(b => `${b.left} ${b.top}`)).size, 6, "places of their own"); }
+  frame.style.width = frame.style.height = "";
+};
 cases["what a chip and a camera's button mean is brought out by the keyboard and put away by Escape"] = async () => {
-  await open("/", null, headed()); $$("#runs .repo .num")[2].click(); const hint = () => $("#hint").hidden ? null : $("#hint").textContent;
+  frame.style.height = "400px"; await open("/", null, headed()); $$("#runs .repo .num")[2].click(); const hint = () => $("#hint").hidden ? null : $("#hint").textContent;
   $("#runs .repo .chip").focus(); same(hint().startsWith("Её держит другая задача"), true, "the journal's chip"); same($("#runs .repo .chip").getAttribute("aria-description"), hint(), "what a reader says");
   // The list drawn again gives the chip its focus back, and the tooltip only where it stood.
   const again = async done => { const old = $("#runs .repo"), { nights: [night, ...rest], ...runs } = headed().runs;
     await post("/given", { runs: { ...runs, nights: [{ ...night, counts: { ...night.counts, done } }, ...rest] } }); await until(() => $("#runs .repo") !== old, "the refresh"); };
+  // Under its chip, or over it where there is no room under.
+  const gap = () => { const [tip, own] = ["#hint", "#runs .repo .chip"].map(each => box($(each))); return Math.round(Math.max(tip.top - own.bottom, own.top - tip.bottom)); };
+  const at0 = top("#list"); await scroll($("#list"), at0 ? at0 - 20 : 20); same([top("#list") !== at0, gap()], [true, 4], "it goes with its chip");
   await again(504); same([hint()?.startsWith("Её держит другая задача"), doc.activeElement.className], [true, "chip"], "after a refresh");
-  key(doc.activeElement, "Escape"); await again(505); same([hint(), doc.activeElement.className], [null, "chip"], "put away, and after a refresh");
+  key(doc.activeElement, "Escape"); await again(505); same([hint(), doc.activeElement.className], [null, "chip"], "put away, and after a refresh"); frame.style.height = "";
   await toGraph(); pick("shop#1"); await pause(60); $("#states button").focus(); same(hint().startsWith("Её ведёт ночь"), true, "the graph's chip");
   const at = box($("#hint")); same([at.left >= 0, at.right <= win.innerWidth, at.bottom <= win.innerHeight], [true, true, true], "in the window");
   key(doc.activeElement, "Escape"); same([hint(), part("task")], [null, "shop#1"], "Escape puts it away alone"); key(doc.activeElement, "Escape"); await pause(60); same(part("task"), "", "and then the task");
@@ -544,7 +554,7 @@ RUNNER = r"""
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
 PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits|#seeker)/.test(name)', 30), "looks": ('name => /^kept: #(look|hits|seeker)/.test(name)', 7),
-         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search): /.test(name)', 26),
+         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search): /.test(name)', 27),
          "filters": ('name => /^kept: filter .$/.test(name)', 10), "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
 
 
