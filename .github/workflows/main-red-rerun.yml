@@ -57,11 +57,14 @@ jobs:
           # A flake that reruns green is still written down, or the tracker goes blind. A missing tracker is a
           # warning, not a red run: the rerun, which is what unblocks `main`, has already started.
           # A list as long as its limit may be cut short of the tracker, which would read as no tracker at all.
-          flaky=$(gh issue list --state open --label flaky --limit 1000 --json number,title) ||
+          flaky=$(gh issue list --state open --label flaky --limit 1000 --json number,title,author) ||
             { echo "::warning::the flaky issues could not be listed, so the first red attempt is not recorded"; exit 0; }
           [ "$(jq length <<<"$flaky")" -lt 1000 ] ||
             { echo "::warning::the flaky issue list reached its limit and may be cut, so the attempt is not recorded"; exit 0; }
-          tracker=$(jq -r 'map(select(.title == "Flaky tests tracker")) | .[0].number // empty' <<<"$flaky")
+          # The owner's or the workflow token's alone, as `file` below matches.
+          tracker=$(jq -r --arg owner "${GH_REPO%%/*}" 'map(select(.title == "Flaky tests tracker" and
+            (.author.login == $owner or (.author.login == "app/github-actions" and .author.is_bot == true))))
+            | .[0].number // empty' <<<"$flaky")
           if [ -z "$tracker" ]; then
             echo "::warning::no open Flaky tests tracker issue, so the first red attempt is not recorded"
             exit 0
@@ -109,9 +112,13 @@ jobs:
           title='main is red: ci'
           # A list as long as its limit may be cut, and a listing that cannot see
           # the open issue files a second one, so it is refused.
-          list=$(gh issue list --state open --label bug --limit 1000 --json number,title)
+          list=$(gh issue list --state open --label bug --limit 1000 --json number,title,author)
           [ "$(jq length <<<"$list")" -lt 1000 ] || { echo "::error::the issue list reached its limit and may be cut"; exit 1; }
-          open=$(jq -r --arg t "$title" 'map(select(.title == $t)) | .[0].number // empty' <<<"$list")
+          # Only the owner's issue or the workflow token's is the open one, as `main-red-open.sh` reads: a comment on
+          # anyone else's of this title would be all the red run left, and every reader passes that issue by.
+          open=$(jq -r --arg t "$title" --arg owner "${GH_REPO%%/*}" 'map(select(.title == $t and
+            (.author.login == $owner or (.author.login == "app/github-actions" and .author.is_bot == true))))
+            | .[0].number // empty' <<<"$list")
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "Red again at $HEAD_SHA, and its failed jobs were not rerun: $RUN_URL"
             echo "commented=$open" >> "$GITHUB_OUTPUT"

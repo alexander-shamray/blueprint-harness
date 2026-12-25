@@ -10,7 +10,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from harness_sync.tests.test_main_red_job import HELPER, ROOT, _jobs
+from harness_sync.tests.test_main_red_job import BOT, HELPER, ROOT, _jobs, strangers_issues
 
 SYNC = ROOT / ".github" / "workflows" / "sync.yml"
 STUB = """#!/usr/bin/env bash
@@ -256,9 +256,21 @@ class TheScriptFilesOneIssue(_StepCase):
         self.assertNotIn("issue comment", log)
 
     def test_an_open_issue_takes_a_comment_and_no_second_one(self) -> None:
-        result, log = self.run_script([{"number": 3, "title": "another"}, {"number": 7, "title": _title()}])
+        result, log = self.run_script([{"number": 3, "title": "another", "author": BOT},
+                                       {"number": 7, "title": _title(), "author": BOT}])
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("issue comment 7 --body Red again at abc123: https://run", log)
+        self.assertNotIn("issue create", log)
+
+    def test_a_strangers_issue_of_the_title_takes_no_comment_and_hides_no_owners(self) -> None:
+        result, log = self.run_script(strangers_issues(_title()))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(f"issue create --title {_title()}", log)
+        self.assertNotIn("issue comment", log)
+        owners = {"number": 7, "title": _title(), "author": {"login": "a", "is_bot": False}}
+        result, log = self.run_script([*strangers_issues(_title()), owners])
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("issue comment 7 --body", log)
         self.assertNotIn("issue create", log)
 
     def test_the_listing_sees_the_label_it_files_under(self) -> None:

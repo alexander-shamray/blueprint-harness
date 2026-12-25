@@ -11,6 +11,13 @@ beside=''
 [ $# -eq 1 ] && [[ $1 =~ ^[0-9]+$ ]] || { echo "usage: record.sh [--beside] <issue-number>" >&2; exit 2; }
 issue=$1
 title='Red main tracker'
+# The number of the first issue of a listing on stdin titled $1 that the owner or the workflow token opened, or nothing:
+# a comment on anyone else's issue of that title would leave the record where no reader looks.
+own_issue() {
+  jq -r --arg t "$1" --arg owner "${GH_REPO%%/*}" 'map(select(.title == $t and
+    (.author.login == $owner or (.author.login == "app/github-actions" and .author.is_bot == true))))
+    | .[0].number // empty'
+}
 
 # Each job of the run's latest attempt that ended and did not pass; a job still running, as main-red is, has no
 # conclusion yet. The last column is the minutes a job no runner took spent in the queue, else 0.
@@ -68,9 +75,9 @@ if [ -n "$beside" ]; then
 fi
 
 # A list as long as its limit may be cut short of the tracker, which would read as no tracker and file a second.
-list=$(gh issue list --state open --label tracking --limit 1000 --json number,title)
+list=$(gh issue list --state open --label tracking --limit 1000 --json number,title,author)
 [ "$(jq length <<<"$list")" -lt 1000 ] || { echo "::error::the tracking issue list reached its limit and may be cut"; exit 1; }
-tracker=$(jq -r --arg t "$title" 'map(select(.title == $t)) | .[0].number // empty' <<<"$list")
+tracker=$(own_issue "$title" <<<"$list")
 if [ -z "$tracker" ]; then
   url=$(printf '%s\n' \
     "One comment per \`main is red\` issue filed in this repository: the workflow, the run, the head commit, the" \
@@ -273,7 +280,7 @@ else
     area=harness
     if grep -qxF -- "$key" <<<"$own"; then area=code; fi
     if [ -z "$open" ] &&
-        ! open=$(gh issue list --state open --label bug --limit 1000 --json number,title </dev/null); then
+        ! open=$(gh issue list --state open --label bug --limit 1000 --json number,title,author </dev/null); then
       open=''
     fi
     if [ -z "$open" ] || [ "$(jq length <<<"$open")" -ge 1000 ]; then
@@ -281,7 +288,7 @@ else
       unfiled+="$key"$'\n'
       continue
     fi
-    number=$(jq -r --arg t "$rtitle" 'map(select(.title == $t)) | .[0].number // empty' <<<"$open")
+    number=$(own_issue "$rtitle" <<<"$open")
     if [ -n "$number" ]; then
       if gh issue comment "$number" --body "Recurred on #$issue, at $HEAD_SHA: $RUN_URL ($found)." \
           </dev/null >/dev/null; then

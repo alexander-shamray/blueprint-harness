@@ -9,7 +9,7 @@ import tempfile
 import textwrap
 import unittest
 
-from harness_sync.tests.test_main_red_job import ROOT, _jobs
+from harness_sync.tests.test_main_red_job import BOT, ROOT, _jobs, strangers_issues
 from harness_sync.tests.test_sync_issue_job import _stub_dir
 
 RULESETS = ROOT / ".github" / "workflows" / "rulesets.yml"
@@ -104,7 +104,19 @@ class TheScriptFilesOneIssue(unittest.TestCase):
 
     def test_an_open_issue_takes_a_comment_and_no_second_one(self) -> None:
         title = re.search(r'TITLE="([^"]+)"', _job()).group(1)
-        result, log = self.run_script([{"number": 7, "title": title}])
+        result, log = self.run_script([{"number": 7, "title": title, "author": BOT}])
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("issue comment 7 --body", log)
+        self.assertNotIn("issue create", log)
+
+    def test_a_strangers_issue_of_the_title_takes_no_comment_and_hides_no_owners(self) -> None:
+        title = re.search(r'TITLE="([^"]+)"', _job()).group(1)
+        result, log = self.run_script(strangers_issues(title))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(f"issue create --title {title}", log)
+        self.assertNotIn("issue comment", log)
+        owners = {"number": 7, "title": title, "author": {"login": "a", "is_bot": False}}
+        result, log = self.run_script([*strangers_issues(title), owners])
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("issue comment 7 --body", log)
         self.assertNotIn("issue create", log)
