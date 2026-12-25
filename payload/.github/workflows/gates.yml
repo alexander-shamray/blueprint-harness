@@ -157,6 +157,27 @@ jobs:
         with:
           python-version: '3.12'
 
+      # The base commit every judge comes from: the merge commit's first parent,
+      # the `main` the judged tree was merged with. The event's `base.sha` lags
+      # `main`, so an old gate would read a tree holding the new config. A take
+      # runs only on this step's success: with no SHA, `git show ":<path>"`
+      # reads the index, which holds the head's copy.
+      - name: Take the base commit from the merge the checkout holds
+        id: base
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=$(git rev-parse --verify "HEAD^1")
+          merged=$(git rev-parse --verify "HEAD^2")
+          if [ "$merged" != "$HEAD_SHA" ]; then
+            echo "::error::the checkout merges $merged, not the pull request's head $HEAD_SHA; push the branch again"
+            exit 1
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
       # The job's one decision, read from the base commit, never the event.
       # The locality gate is a target's own, beside its change contract: a
       # base with no gate script, though it may keep the class map a local
@@ -167,7 +188,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
           GATE: .github/locality-gate/locality_gate.py
         run: |
           set -euo pipefail
@@ -188,10 +209,10 @@ jobs:
       # older than it, a rebase somebody performs knowingly, reaches that.
       - name: Take the enforcing closure gate from the base commit
         id: closure_take
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
           GATE: .github/closure-gate/closure_gate.py
         run: |
           set -euo pipefail
@@ -272,11 +293,11 @@ jobs:
       # unjudged. The locality gate stands down on the same decision.
       - name: Decide whether this is Dependabot's own pull request
         id: dependabot
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
         shell: bash
         env:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           DEPENDABOT: 49699333+dependabot[bot]@users.noreply.github.com noreply@github.com
         run: |
@@ -301,7 +322,7 @@ jobs:
         if: ${{ !cancelled() && steps.dependabot.outcome == 'success' && steps.dependabot.outputs.own != 'true' }}
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
           GATE: .github/commit-gate/commit_gate.py
         run: |
           set -euo pipefail
@@ -332,7 +353,7 @@ jobs:
         run: |
           python "$RUNNER_TEMP/commit-gate/commit_gate.py" \
             --pr "${{ github.event.pull_request.number }}" \
-            "${{ github.event.pull_request.base.sha }}" \
+            "${{ steps.base.outputs.sha }}" \
             "${{ github.event.pull_request.head.sha }}"
 
       # The drift gate: .github/harness-drift/README.md, the managed files
@@ -342,10 +363,10 @@ jobs:
       # missing, or a head with no gate either, fails.
       - name: Take the enforcing drift gate from the base commit
         id: drift_take
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
           GATE: .github/harness-drift/drift_gate.py
         run: |
           set -euo pipefail
@@ -439,7 +460,7 @@ jobs:
         if: ${{ !cancelled() && steps.drift_fetch.outcome == 'success' }}
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
         run: |
           set -euo pipefail
           # Read as the step before reads it, and for its reasons.
@@ -483,10 +504,10 @@ jobs:
       # under a warning (the bootstrap).
       - name: The comments this pull request adds keep the style guide's rule
         id: comment
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
@@ -531,7 +552,7 @@ jobs:
           && steps.dependabot.outcome == 'success' && steps.dependabot.outputs.own != 'true' }}
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
           GATE_DIR: .github/locality-gate
         run: |
           set -euo pipefail
@@ -840,6 +861,22 @@ jobs:
         with:
           python-version: '3.12'
 
+      # As in the `gates` job, and for its reasons.
+      - name: Take the base commit from the merge the checkout holds
+        id: base
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=$(git rev-parse --verify "HEAD^1")
+          merged=$(git rev-parse --verify "HEAD^2")
+          if [ "$merged" != "$HEAD_SHA" ]; then
+            echo "::error::the checkout merges $merged, not the pull request's head $HEAD_SHA; push the branch again"
+            exit 1
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
       # The three together, or a base's gate would run under the head's pin. The
       # pull request that introduces the gate has a base carrying none, so it is
       # judged by its own copy, with a notice.
@@ -847,7 +884,7 @@ jobs:
         id: duplication_take
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
           GATE_DIR: .github/duplication-gate
         run: |
           set -euo pipefail
@@ -888,7 +925,7 @@ jobs:
       - name: No slice holds more duplicated lines than its baseline
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
         run: |
           python -I "$RUNNER_TEMP/duplication-gate/duplication_gate.py" check \
             --reports "$RUNNER_TEMP/duplication-reports" --base "$BASE_SHA"

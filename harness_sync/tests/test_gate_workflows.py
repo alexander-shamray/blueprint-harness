@@ -417,6 +417,94 @@ def git(cwd: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+class TheBase(unittest.TestCase):
+    """The step naming the commit the judges come from, run as written against a real merge."""
+
+    JOBS = ("gates", "duplication-gate")
+
+    def base(self, job: str, merge: bool = True, stale: bool = False) -> tuple[int, str, str, dict[str, str]]:
+        """The step's exit, output and `$GITHUB_OUTPUT`, and the commits: `forked`, where the branch left `main`,
+        `main`, a commit on, and `head`. The checkout holds their merge, or the head alone; `stale` puts one more
+        commit on the head after the merge."""
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+
+            def commit(message: str) -> str:
+                git(repo, "commit", "-q", "--allow-empty", "-m", message)
+                return git(repo, "rev-parse", "HEAD")
+
+            git(repo, "init", "-q", "-b", "main")
+            git(repo, "config", "user.name", "t")
+            git(repo, "config", "user.email", "t@example.com")
+            at = {"forked": commit("fork")}
+            at["main"] = commit("main moves")
+            git(repo, "checkout", "-q", "-b", "topic", at["forked"])
+            at["head"] = commit("the change")
+            if merge:
+                git(repo, "checkout", "-q", "--detach", "main")
+                git(repo, "merge", "-q", "--no-ff", "-m", "merge", "topic")
+            if stale:
+                held = git(repo, "rev-parse", "HEAD")
+                git(repo, "checkout", "-q", "topic")
+                at["head"] = commit("a later push")
+                git(repo, "checkout", "-q", "--detach", held)
+            rc, out, output = run_step(step_script("base", job), {"HEAD_SHA": at["head"]}, cwd=repo)
+        return rc, out, output, at
+
+    def test_the_base_is_the_main_the_checkout_merged_and_not_the_fork_point(self) -> None:
+        # The event's `base.sha` is as old as the last push, so its gate can read a config newer than itself.
+        for job in self.JOBS:
+            with self.subTest(job=job):
+                rc, out, output, at = self.base(job)
+                self.assertEqual(0, rc, out)
+                self.assertNotEqual(at["forked"], at["main"])
+                self.assertEqual(f"sha={at['main']}\n", output)
+
+    def test_a_merge_of_another_head_names_no_base(self) -> None:
+        for job in self.JOBS:
+            with self.subTest(job=job):
+                rc, out, output, at = self.base(job, stale=True)
+                self.assertEqual(1, rc, out)
+                self.assertIn(f"not the pull request's head {at['head']}", out)
+                self.assertEqual("", output)
+
+    def test_a_checkout_that_is_no_merge_names_no_base(self) -> None:
+        for job in self.JOBS:
+            with self.subTest(job=job):
+                rc, out, output, _ = self.base(job, merge=False)
+                self.assertNotEqual(0, rc, out)
+                self.assertEqual("", output)
+
+    def test_nothing_is_taken_from_a_base_that_was_not_named(self) -> None:
+        # `git show ":<path>"`, what an empty SHA leaves, prints the index's copy: the head's own judge. Each step
+        # that reads the base runs on the step's success, or on that of a step that does.
+        text = GATES_YML.read_text(encoding="utf-8")
+        self.assertNotIn("pull_request.base.sha", text)
+        held = {"base"}
+        for step in steps_of(text):
+            found = re.search(r"(?m)^        id: (\w+)$", step)
+            condition = re.search(r"(?m)^        if: ((?:.+)(?:\n          .+)*)", step)
+            after = set(re.findall(r"steps\.(\w+)\.outcome == 'success'", condition.group(1))) if condition else set()
+            if after & held and found:
+                held.add(found.group(1))
+            # `decide` reads no copy: with no SHA it warns and has the locality gate run, whose take is then skipped.
+            if "steps.base.outputs.sha" in step and found.group(1) != "decide":
+                with self.subTest(step=name_of(step)):
+                    self.assertTrue(after & held, condition and condition.group(1))
+        self.assertLessEqual({"closure_take", "dependabot", "commit", "drift_commit", "comment", "locality_take"}, held)
+        for step in steps_of(text, "duplication-gate"):
+            # No condition is success(), so a base not named ends the job's judging.
+            if "steps.base.outputs.sha" in step:
+                self.assertNotRegex(step, r"(?m)^        if:")
+
+    def test_the_decision_with_no_base_runs_the_locality_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            git(repo, "init", "-q", "-b", "main")
+            rc, out, output = run_step(step_script("decide"), {"BASE_SHA": "", "GATE": "x"}, cwd=repo)
+        self.assertEqual((0, "locality=true\n"), (rc, output), out)
+
+
 class TheDecision(unittest.TestCase):
     """The one decision the judging job takes, run as written against a real base commit."""
 
