@@ -443,7 +443,9 @@ cases["the numbers stand under one another whatever the names and what cannot be
   for (const [width, row] of [[1920, true], [1500, false], [761, false], [700, false]]) {
     frame.style.width = `${width}px`; await open("/", null, headed()); const [one, two] = sides(); same(one, two, `the columns at ${width}`); same(one.length, 4, "the numbers");
     const [name, number] = [$(".repo h2"), $(".repo .num")].map(box); same(number.top < name.bottom, row, `a row at ${width}`);
-    same($("#list").scrollWidth <= $("#list").clientWidth, true, `the list's width at ${width}`); }
+    const fits = what => same($("#list").scrollWidth <= $("#list").clientWidth, true, `the list's width at ${width}${what}`); fits("");
+    // Another system's letters are wider than these.
+    if (width > 1000) { doc.body.style.letterSpacing = "1.5px"; fits(" in wide letters"); same($(".repo h2").getBoundingClientRect().right <= $(".repo .num").getBoundingClientRect().left || !row, true, "the name beside the numbers"); } }
   frame.style.width = "";
 };
 cases["a chip says its state, opens its list under them all, and is found again after a refresh"] = async () => {
