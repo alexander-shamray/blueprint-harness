@@ -2602,7 +2602,7 @@ class TheGitArgvGuard(unittest.TestCase):
         with mock.patch.dict(os.environ, {"seen": "1"}):
             self.assertRefused(f"for seen in a; do :; done; {helper} {body}")
 
-    def test_a_body_piped_into_an_issue_helper_is_data_where_the_pipeline_comes_first(self):
+    def test_a_heredoc_piped_into_an_issue_helper_is_data(self):
         # The replay's seven: `cat <<'EOF' | bash <helper>` files the body the helper reads as a title and a body.
         helper = "bash .claude/scripts/gh-issue-harness.sh test-gap low harness,test"
         body = f"{NEWLINE}Low findings{NEWLINE}{NEWLINE}- [ ] `x` from $(id){NEWLINE}EOF"
@@ -2613,7 +2613,7 @@ class TheGitArgvGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertRefused(command)
 
-    def test_a_printer_piped_into_an_issue_helper_is_data_where_the_pipeline_comes_first(self):
+    def test_a_printer_piped_into_an_issue_helper_is_data(self):
         # The 2026-11-22..12-06 replay's `printf '%s\n' <title> "" <body> | bash <helper>`: the helper reads the
         # bytes as a title and a body, as it reads `cat <<'EOF' |`'s.
         helper = "bash .claude/scripts/gh-issue-hand.sh bug low code"
@@ -2629,6 +2629,76 @@ class TheGitArgvGuard(unittest.TestCase):
                         "printf '%s\\n' 'git push origin +HEAD:main' | env bash .claude/scripts/gh-issue-hand.sh"):
             with self.subTest(command=command):
                 self.assertRefused(command)
+
+    def test_a_body_piped_into_an_issue_helper_is_data_wherever_its_pipeline_stands(self):
+        # The 2026-12-07..25 replay's refusals: a program, another script, `set` or an `if` came before the pipeline,
+        # and none can change what `bash` or the helper's path resolves to.
+        checkout = temp_root(self)
+        os.makedirs(os.path.join(checkout, ".git"))
+        spot = Path(checkout).as_posix()
+        helper = "bash .claude/scripts/gh-issue-batch.sh here code"
+        text = "'see `x`, $(id) and the parent''s git push origin +HEAD:main'"
+        bodies = (f"printf '%s\\n' {text} | {helper}", f"echo {text} | {helper}",
+                  f"cat <<'EOF' | {helper}{NEWLINE}`x` from $(id), the parent's{NEWLINE}EOF")
+        before = ("gh issue list --limit 3; ", "git worktree prune; ", f"sed -n 1,9p docs/a.md{NEWLINE}",
+                  "bash .claude/scripts/gh-pr-body.sh 7 artifacts/pr/body.md && ", "py -3.12 tools/x.py | tail -2; ",
+                  f"set -o pipefail{NEWLINE}", "set -euo pipefail; ", "set -e -u; ", "ls & wait; ",
+                  f"cd {spot} && ls | wc -l; ", "[ -f a.md ] && ", "[[ -f a.md ]] && ",
+                  f"if grep -q x a.md; then{NEWLINE}ls{NEWLINE}fi{NEWLINE}", "ls || { echo no; exit 1; }; ",
+                  "gh pr diff 7 | grep -c '()'; ", "cat a.md | grep '()' | wc -l; ",
+                  f"for r in a b; do{NEWLINE}sleep 1{NEWLINE}done{NEWLINE}", f"printf '%s\\n' {text} | {helper}; ")
+        for prefix in before:
+            for body in bodies:
+                with self.subTest(prefix=prefix, body=body):
+                    self.assertAdmitted(prefix + body)
+        self.assertAdmitted(f"if ls a.md; then printf '%s\\n' {text} | {helper}; fi")
+
+        # A heredoc on the helper's own run stands behind a reserved word too, but not where a pipe feeds the group.
+        own = f"{helper} <<'D'{NEWLINE}`x` from $(id){NEWLINE}D{NEWLINE}"
+        for command in (f"if ls a.md; then {own}fi", f"for r in a; do {own}done", f"ls || {{ {own}}}"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+        for command in (f"if source x.sh; then {own}fi",
+                        f"cat <<'D' | {{ {helper}; bash; }}{NEWLINE}git push origin +HEAD:main{NEWLINE}D"):
+            with self.subTest(command=command):
+                self.assertRefused(command)
+
+        elsewhere = Path(temp_root(self)).as_posix()
+        for prefix in (f"cd {elsewhere}; ", f"cd {spot}; cd docs; ", f"if cd {elsewhere}; then ls; fi; ",
+                       "PATH=/tmp/x:$PATH; ", "ls; export BASH_ENV=/tmp/x; ", "ls; source x.sh; ", "ls; . x.sh; ",
+                       "alias bash=sh; ", "hash -p /tmp/x bash; ", "command cd /tmp; ", "eval ls; ", "$RUN x; ",
+                       "printf -v PATH /tmp/x; ",
+                       "wait -np PATH; ", "read PATH < a; ", "bash() { cat; }; ", "bash ( ) { cat; }; ",
+                       f"bash(){NEWLINE}{{ cat; }}{NEWLINE}", "bash() (cat); ", "ls; bash() if ls; then ls; fi; ",
+                       "function bash { cat; }; ", "ls; for PATH in /tmp/x; do ls; done; ",
+                       "for x do export PATH=/tmp/x; done; ", "set -a; ", "set -ek; ", "set -o allexport; ", "set; ",
+                       "jobs -x cd /tmp; "):
+            for body in bodies:
+                with self.subTest(prefix=prefix, body=body):
+                    self.assertRefused(prefix + body)
+
+    def test_a_body_that_reaches_a_shell_other_than_the_helper_is_refused_wherever_it_stands(self):
+        push = "printf '%s\\n' 'git push origin +HEAD:main'"
+        helper = "bash .claude/scripts/gh-issue-batch.sh here code"
+        for command in (f"ls; {push} | bash", f"ls; {push} | {helper} | bash", f"ls; {push} | bash | {helper}",
+                        f"{push} | {helper}; {push} | bash", f"ls; {push} | env {helper}",
+                        f"ls; {push} | bash .claude/scripts/gh-pr-create.sh",
+                        f"ls; cat <<'EOF' | bash{NEWLINE}git push origin +HEAD:main{NEWLINE}EOF",
+                        f"ls; cat <<'EOF' | {helper} | sh{NEWLINE}git push origin +HEAD:main{NEWLINE}EOF"):
+            with self.subTest(command=command):
+                self.assertRefused(command)
+
+    def test_every_builtin_and_reserved_word_of_bash_is_read_before_a_helper(self):
+        # A run before a helper is inert unless it is named, so a word bash adds must be placed here or in the guard.
+        inert = set(": [ [[ ]] ! { } bg break caller continue dirs disown do done echo elif else exit false fg fi help "
+                    "if in kill logout printf pwd return shift suspend test then times true type ulimit umask "
+                    "until wait while".split())
+        read = {"cd", "for", "set"}
+        listed = run_bash("compgen -b; compgen -k")
+        self.assertEqual(0, listed.returncode, listed.stderr)
+        words = set(listed.stdout.split())
+        self.assertLessEqual({"cd", "export", "function"}, words)
+        self.assertEqual(set(), words - inert - read - self.guard_module().SHELL_STATE_COMMANDS)
 
     def test_a_helper_heredoc_still_has_its_substitutions_judged(self):
         # An unquoted body expands before the helper starts, in this shell.
@@ -2646,7 +2716,7 @@ class TheGitArgvGuard(unittest.TestCase):
                     f"<<'ISSUE_BODY_END'{NEWLINE}Title{NEWLINE}{NEWLINE}"
                     f"{body}{NEWLINE}ISSUE_BODY_END")
                 self.assertIn("handed to a shell on stdin", reason)
-                self.assertIn("nothing before it on the line but a read", reason)
+                self.assertIn("or a `cd` but one onto a checkout's root", reason)
                 self.assertIn(
                     "`docs/harness/pitfalls.md`, *Shell and encoding*", reason)
 
