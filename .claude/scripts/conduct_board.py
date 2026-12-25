@@ -464,19 +464,33 @@ def _within_day(at):
     return (now() - moment(at)).total_seconds() < DAY_HOURS * 3600
 
 
-def keep_day(directory, limit, working):
-    """Add the number of executors and those at work now to `day.json`, one record for equal counts in a row until
-    `DAY_EVERY` minutes have passed."""
+def keep_day(directory, limit, working, why=None):
+    """Add the number of executors, those at work now and `why` most of the idle ones are to `day.json`, one record for
+    equal ones in a row until `DAY_EVERY` minutes have passed."""
     kept, at = [each for each in load(directory, "day.json", list) if _within_day(each["at"])], stamp()
-    if (not kept or (kept[-1]["limit"], kept[-1]["working"]) != (limit, working)
+    if (not kept or (kept[-1]["limit"], kept[-1]["working"], kept[-1].get("why")) != (limit, working, why)
             or (moment(at) - moment(kept[-1]["at"])).total_seconds() >= DAY_EVERY * 60):
-        save(directory, "day.json", [*kept, {"at": at, "limit": limit, "working": working}])
+        save(directory, "day.json", [*kept, {"at": at, "limit": limit, "working": working, "why": why}])
+
+
+def day_idled(counts):
+    """For how many `minutes` of the last day an executor stood idle, and `why` for the longest, one of `IDLE_KINDS` or
+    None where that was not kept. `counts` are `day.json`'s and the one of now; None where they do not cover the day."""
+    times = [moment(each["at"]) for each in counts]
+    spans = [(after - at).total_seconds() / 60 for at, after in zip(times, times[1:])]
+    if (times[-1] - times[0]).total_seconds() / 60 < DAY_HOURS * 60 - DAY_GAP or max(spans) > DAY_GAP:
+        return None
+    by = {}
+    for each, span in zip(counts, spans):
+        if each["working"] < each["limit"]:
+            by[each.get("why")] = by.get(each.get("why"), 0) + span
+    return {"minutes": round(sum(by.values())), "why": max(by, key=by.get, default=None)}
 
 
 def pool_facts(directory):
     """What `status` says of the run's executors and of the machine under them, for the run viewer: `pairs_facts`, the
     mode, the moves of the last day and the last one of any day, `idle_seats`, the last reading with `machine_marks`, and
-    the day's counts up to now. It writes nothing."""
+    `day_idled` up to now. It writes nothing."""
     state, steps, entries = load(directory, "state.json"), plan(directory), load(directory, "children.json")
     facts, moves = pairs_facts(directory, steps, entries), pairs_moves(state)
     now_at = {"at": stamp(), "limit": facts["limit"], "working": facts["working"]}
@@ -484,8 +498,7 @@ def pool_facts(directory):
             "moves": [each for each in moves[:-1] if _within_day(each["at"])] + moves[-1:],
             "idle": idle_seats(directory, steps, entries, load(directory, "questions.json")),
             "machine": machine_facts(state),
-            "day": [each for each in load(directory, "day.json", list) if _within_day(each["at"])] + [now_at],
-            "gap": DAY_GAP}
+            "idled": day_idled([each for each in load(directory, "day.json", list) if _within_day(each["at"])] + [now_at])}
 
 
 # The range
@@ -746,9 +759,9 @@ def machine_marks(read):
 
 
 def machine_facts(state):
-    """The run's last reading with `machine_marks` and the limits they go by, None before the first."""
+    """The run's last reading with `machine_marks` and the `room` and `limits` they go by, None before the first."""
     read = state.get("machine")
-    return {**read, "marks": machine_marks(read), "limits": OVERLOADED} if isinstance(read, dict) else None
+    return {**read, "marks": machine_marks(read), "room": ROOM, "limits": OVERLOADED} if isinstance(read, dict) else None
 
 
 # The Actions minutes
@@ -3027,7 +3040,9 @@ def count_idle(directory, steps, entries):
     idle, usable, *_ = idle_counts(directory, held)
     # An overloaded machine has no room for them, whatever is ready.
     usable = 0 if overload(state.get("machine")) else usable
-    keep_day(directory, state["pairs"], sum(night.live for night in held))
+    most = max(idle_seats(directory, steps, entries, load(directory, "questions.json")), key=lambda each: each["seats"],
+               default=None)
+    keep_day(directory, state["pairs"], sum(night.live for night in held), most and most["why"][0]["kind"])
     at = stamp()
     hours, ready_hours, used_hours = idle_hours(state.get("idle"), at)
     save(directory, "state.json", {**state, "idle": {
