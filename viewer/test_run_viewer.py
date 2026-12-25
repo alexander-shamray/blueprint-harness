@@ -884,7 +884,7 @@ class GraphTests(Case):
         # The survey read it and holds it no more, so it is closed, whatever row the list still has.
         self.survey((2, "ready", ""), updated={"1": "2026-01-01T00:00:00Z", "2": "2026-01-01T00:00:00Z"})
         self.assertEqual([], self.runs.overview(5)["red"])
-        self.assertEqual("ready", self.states()["shop#5"])
+        self.assertEqual({"ready"}, {self.states()[f"shop#{n}"] for n in (2, 3, 5)})
 
     def test_nothing_open_reads_no_list_for_a_red_main(self):
         self.tasks(self.row(1, title="main is red"))
