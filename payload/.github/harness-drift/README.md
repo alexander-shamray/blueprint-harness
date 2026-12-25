@@ -46,7 +46,11 @@ caught where it is made and not at the next sync.
   of relative POSIX file paths, a glob refused, the documents
   `dispatch_board.py` leaves out of every claim, or a `runner_steps` that is
   not a list of step names, each whole or its opening and one last `*`, the
-  steps `pr-checks.sh --rerun` counts as the runner's. Its
+  steps `pr-checks.sh --rerun` counts as the runner's, or a `local_suites`
+  that is not an object of `ci`, each CI job's name with the globs of the
+  suites it runs, which `sync_pr.py run-local-suites` skips once that job
+  passed at the sync's head, and `alone`, the globs of the suites it runs each
+  by itself; a job with no glob and any other key are refused. Its
   `settings` are refused by the renderer, as apply's are;
 - a manifest, config, base or renderer that cannot be read, a renderer that
   refuses the config, a manifest path that is not a canonical relative POSIX
