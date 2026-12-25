@@ -10,7 +10,8 @@
   --run: light-dark(#3a5ac7, #4686fa); --ok: light-dark(#0f8165, #66fdbf); --bad: light-dark(#8f0913, #fd4560);
   --wait: light-dark(#995e01, #fbac03); --pick: light-dark(#e6effc, #263449);
   --own: light-dark(#671572, #e0acfd); --rest: light-dark(#5f6773, #9aa3b0); --track: light-dark(#6b6459, #a89f90);
-  --edge: light-dark(#7f8691, #737c8b); --hit: light-dark(#ffe28a, #6b5200); }
+  --edge: light-dark(#7f8691, #737c8b); --hit: light-dark(#ffe28a, #6b5200);
+  --critical: light-dark(#003b4a, #c2f4ff); --high: light-dark(#00586c, #7ddff2); --medium: light-dark(#147188, #4cb3c9); --low: light-dark(#2b7a90, #63b0c8); }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: grid;
   grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, 560px), 100vw - 320px) 7px minmax(0, 1fr);
@@ -64,7 +65,17 @@ button.num { padding: 0; border: 0; background: none; text-align: left; cursor: 
   .repos { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, max-content); column-gap: 14px; }
   .repo { grid-column: 1 / -1; grid-template-columns: subgrid; } .repo > h2 { grid-column: 1; } .repo > .num { text-align: right; } .repo > .num :is(b, small) { display: block; } .repo > .num small::before { content: none; }
 } }
-.parts { margin: 0 0 6px; padding-left: 18px; overflow-wrap: anywhere; } .parts a { color: var(--run); }
+/* A list of tasks: a row each, in columns all of them share; where it is narrow the title goes under the number. */
+.tasks { container-type: inline-size; margin: 0 0 8px; font-size: 13px; overflow-wrap: anywhere; } .tasks a { color: var(--run); }
+.tally { display: flex; flex-wrap: wrap; gap: 0 5px; color: var(--dim); font-size: 12px; } .tally button { color: inherit; } .tally button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; }
+.jobs { display: grid; grid-template-columns: repeat(3, max-content) minmax(0, 1fr); gap: 3px 8px; margin: 4px 0; padding: 0; list-style: none; }
+.jobs > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; } .jobs > .cause { display: block; margin-top: 4px; color: var(--dim); font-size: 12px; }
+.job > .more { grid-column: 4; } .job > .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .job > .name[aria-expanded="true"] { white-space: normal; }
+@container (max-width: 420px) { .jobs { grid-template-columns: repeat(2, max-content) minmax(0, 1fr); } .job > :is(.name, .more) { grid-column: 1 / -1; } }
+/* Filled for what matters most and an outline for the rest; its word says which. */
+.grade { flex: none; align-self: start; padding: 0 6px; border: 1px solid; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 1.4; text-align: center; white-space: nowrap; color: var(--dim); }
+.grade.critical { background: var(--critical); border-color: var(--critical); color: var(--bg); } .grade.high { background: var(--high); border-color: var(--high); color: var(--bg); }
+.grade.medium { color: var(--medium); } .grade.low { color: var(--low); } .kind { flex: none; width: 1.2em; color: var(--dim); text-align: center; } :is(.top, .ask) .kind:empty { display: none; }
 /* What waits for the owner stands over the runs: a decision is one line until it is opened. */
 #mine { font-weight: 600; } #yours:focus { outline: none; }
 .ask { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--own); border-radius: 6px; background: var(--card); overflow-wrap: anywhere; } .ask a { color: var(--run); }
@@ -280,7 +291,7 @@ function write() {
     run: chosen?.key ?? "", stand: chosen ? "" : standing?.key ?? mem.stand, kind: $("kind").value, search: $("search").value,
     // Until a journal is open, what was kept of one is still to be used.
     ...reading() ? { agent: $("agent").value || "", session, read: readAt ?? spot(), follow: $("follow").checked } : { agent: mem.agent, session: mem.session, read: mem.read, follow: mem.follow },
-    all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-50), list: listAt ?? $("list").scrollTop,
+    all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-200), list: listAt ?? $("list").scrollTop,
     ...Object.fromEntries(LOOKS.map(name => [name, $(name).value || mem[name]])) };
   try { localStorage.setItem("viewer", JSON.stringify(now)); for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
 }
@@ -330,7 +341,7 @@ function task(key, query, parts, hasLog) {
   b.dataset.key = key; b.disabled = !hasLog; b.setAttribute("aria-current", String(chosen?.key === key));
   const top = el("span", "top");
   const name = el("b", "", parts.title); name.title = parts.title;
-  top.append(el("span", parts.cls, parts.icon), name, el("span", "dim", parts.time));
+  top.append(el("span", parts.cls, parts.icon), ...parts.marks ?? [], name, el("span", "dim", parts.time));
   if (parts.quiet) top.append(parts.quiet);
   b.append(top, el("span", "dim", parts.info));
   if (parts.last) b.append(el("span", "dim last", parts.last));
@@ -347,7 +358,7 @@ function groupTask(n, g) {
     (g.issues || []).map(i => `#${i}`).join(" "), g.pr && `PR #${g.pr}`, g.rounds && `ревью: ${g.rounds}`, g.tokens && `${(g.tokens / 1e6).toFixed(1)} млн токенов`, g.model]
     .filter(Boolean).join(" · ");
   return task(`${n.repo}/${n.run}/${g.id}`, { repo: n.repo, run: n.run, group: g.id }, { icon, cls, info,
-    title: g.title, time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason,
+    title: g.title, time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason, marks: marksOf(g.tasks),
     quiet: quiet(g.activity) }, g.log);
 }
 
@@ -420,9 +431,55 @@ const PARTS = { stopped: "error" }, partOf = name => { const row = TASKS[PARTS[n
 const LOUDEST = ["owner", "stopped"];
 // What is told beside the numbers and is in none of them: a sync has no issue, and a tracked issue is not taken into work.
 const ASIDE = { tracking: TASKS.tracking[3], syncing: "синхронизаций идёт", syncs: "открытых синхронизаций" };
-// The tasks of these ids, each with its reason and, where it is paused, what its list says it is to be taken up on.
-const taskItems = (ids, about) => ids.map(id => { const t = about[id] || {}, text = `${id} ${t.title ?? ""}`, li = el("li");
-  li.append(t.url ? leads(text, t.url) : text, t.why ? ` — ${t.why}` : "", ...lateFor(t)); if (t.resume) li.append(el("div", "dim", resumes(t))); return li; });
+// How severe a task is, the highest first: the badge's word, and what it means. An issue with no such label is told from one
+// whose labels were not read, which is also what a server started before the page was changed leaves it with.
+const GRADES = { critical: ["critical", "важность critical"], high: ["high", "важность high"], medium: ["medium", "важность medium"], low: ["low", "важность low"],
+  none: ["—", "без метки важности"], unread: ["н/д", "метки не прочитаны"] };
+const gradeOf = t => t.severity === "" ? "none" : t.severity in GRADES ? t.severity : "unread", graver = (a, b) => Object.keys(GRADES).indexOf(gradeOf(a)) - Object.keys(GRADES).indexOf(gradeOf(b));
+const SORTS = { security: ["⛨", "безопасность"], bug: ["✱", "ошибка"], "test-gap": ["∅", "пробел в тестах"], enhancement: ["+", "улучшение"] };
+const graded = t => [GRADES[gradeOf(t)][1], SORTS[t.kind]?.[1]].filter(Boolean).join(", ");
+// The badge and the sign of the kind of these tasks, by the gravest of them; of several, the tooltip names each one's own.
+function marksOf(tasks) {
+  if (!tasks?.length) return [];
+  const [top] = [...tasks].sort(graver), sort = SORTS[top.kind], badge = el("span", `grade ${gradeOf(top)}`, GRADES[gradeOf(top)][0]), kind = el("span", "kind", sort?.[0] ?? "");
+  const says = (e, text) => { e.title = text; e.setAttribute("role", "img"); e.setAttribute("aria-label", text); };
+  says(badge, tasks.length > 1 ? tasks.map(t => `${t.id}: ${graded(t)}`).join("\n") : GRADES[gradeOf(top)][1]);
+  if (sort) says(kind, sort[1]);
+  return [badge, kind];
+}
+// Every list of tasks: a row each, the gravest first and then in the order given. What all have in common, their repository
+// and their reason, is on no row. What was filtered and opened is kept by key, as a fold is.
+const FIRST = 10;
+function taskList(key, ids, about) {
+  const parted = id => { const at = id.search(/[# ]/); return [id.slice(0, at), id.slice(at).trim()]; };
+  const all = ids.map(id => ({ id, ...about[id] })).sort(graver), several = new Set(all.map(t => parted(t.id)[0])).size > 1;
+  const why = t => t.why ?? "", shared = all.every(t => why(t) === why(all[0])), present = Object.keys(GRADES).filter(name => all.some(t => gradeOf(t) === name));
+  const box = el("div", "tasks"), tally = el("div", "tally"), rows = el("ul", "jobs"), more = el("button", "plain dim"), only = name => `${key}/only/${name}`;
+  const row = t => {
+    const li = el("li", "job"), [repo, number] = parted(t.id), where = el("span"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
+    if (several) where.append(el("small", "", repo), " ");
+    where.append(t.url ? leads(number, t.url) : number.startsWith("#") ? number : "без номера");
+    const rest = el("small", "more"); opens(name, own, rest, () => [[graded(t), t.resume && resumes(t)].filter(Boolean).join(" · ")]); li.append(...marksOf([t]), where, name);
+    // Opened, the title is whole where it stands.
+    hint(name, t.title || t.id); const say = name.onfocus, act = name.onclick;
+    name.onfocus = name.onpointerenter = () => { if (!open()) say(); }; name.onclick = () => { act(); if (open()) hush(); };
+    if (t.late) { const late = el("small", "more"); late.append(...lateFor(t)); li.append(late); }
+    li.append(rest); return li; };
+  const draw = () => {
+    const lone = present.find(name => unfolded.has(only(name))), some = lone ? all.filter(t => gradeOf(t) === lone) : all;
+    const seen = unfolded.has(`${key}/more`) ? some : some.slice(0, FIRST), by = new Map();
+    for (const t of seen) { const cause = shared ? "" : why(t) || "причина не названа"; by.set(cause, [...by.get(cause) ?? [], t]); }
+    rows.replaceChildren(...[...by].flatMap(([cause, those]) => [...cause ? [el("li", "cause", cause)] : [], ...those.map(row)]));
+    for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.key === only(lone)));
+    more.hidden = some.length <= FIRST; more.textContent = seen.length < some.length ? `ещё ${some.length - FIRST}` : `только первые ${FIRST}`; };
+  const buttons = present.map(name => { const b = el("button", "plain", `${GRADES[name][name === "unread" || name === "none" ? 1 : 0]} ${all.filter(t => gradeOf(t) === name).length}`);
+    b.type = "button"; b.dataset.key = only(name);
+    b.onclick = () => { const on = unfolded.has(only(name)); present.forEach(each => unfolded.delete(only(each))); if (!on) unfolded.add(only(name)); draw(); }; return b; });
+  more.type = "button"; more.dataset.key = `${key}/more`; more.onclick = () => { unfolded[unfolded.has(`${key}/more`) ? "delete" : "add"](`${key}/more`); draw(); };
+  tally.append(...buttons.flatMap((b, at) => at ? ["·", b] : [b])); draw();
+  box.append(tally, ...shared && all.length && why(all[0]) ? [el("div", "dim", why(all[0]))] : [], rows, more);
+  return box;
+}
 // How long the conductor has let one of its own stand, once that is too long.
 const lateFor = t => t.late ? [" ", el("span", "bad", `⚠ без ответа ${spent(t.since)}`)] : [];
 const resumes = t => `Вернуть в работу, когда: ${t.resume}`;
@@ -432,13 +489,13 @@ function opens(button, key, box, fill) {
   button.type = "button"; button.dataset.key = key; button.onclick = () => { unfolded[unfolded.has(key) ? "delete" : "add"](key); show(); };
   show();
 }
-// The numbers of an open run or repository, and what stands under them: the first and the third open what they count.
+// The numbers of an open run or repository, and what stands under them: each opens the tasks it counts.
 function summary(counts, key, about = {}) {
   const boxes = [], cells = summed(counts).map(one => {
-    const fill = { ready: () => taskItems(counts.able, about), standing: () => shares(counts.parts, key, about) }[one.name];
-    if (!one.n || !fill || !counts.parts) return figure(one);
-    const cell = figure(one, "button"), box = el(one.name === "ready" ? "ul" : "div", one.name === "ready" ? "dim parts" : "reasons");
-    opens(cell, `sum/${key}/${one.name}`, box, fill); boxes.push(box); return cell; });
+    const own = `sum/${key}/${one.name}`, ids = { ready: counts?.able, running: counts?.busy, done: counts?.past }[one.name], standing = one.name === "standing";
+    if (!one.n || !(standing ? counts.parts : ids?.length)) return figure(one);
+    const cell = figure(one, "button"), box = el("div", standing ? "reasons" : "parts");
+    opens(cell, own, box, () => standing ? shares(counts.parts, key, about) : [taskList(own, ids, about)]); boxes.push(box); return cell; });
   const aside = Object.entries(ASIDE).filter(([name]) => counts[name]).map(([name, word]) => `${word} ${counts[name]}`).join(" · ");
   return { cells, rest: [...boxes, ...aside ? [el("small", "aside", aside)] : []] };
 }
@@ -457,10 +514,10 @@ function shares(parts, key, about) {
   bar.ariaHidden = "true";
   for (const name of Object.keys(parts).filter(name => parts[name].length)) {
     const named = partOf(name), own = `part/${key}/${name}`, n = parts[name].length;
-    const piece = el("span", named[1]), b = chip(named, n, LOUDEST.includes(name)), ul = el("ul", "dim parts");
+    const piece = el("span", named[1]), b = chip(named, n, LOUDEST.includes(name)), box = el("div", "parts");
     piece.dataset.part = name; piece.style.flexGrow = n; piece.title = `${named[3]}: ${n}`;
-    opens(b, own, ul, () => taskItems(parts[name], about));
-    bar.append(piece); row.append(b); lists.push(ul);
+    opens(b, own, box, () => [taskList(own, parts[name], about)]);
+    bar.append(piece); row.append(b); lists.push(box);
   }
   return [bar, row, ...lists];
 }
@@ -489,7 +546,7 @@ function askItem(item) {
   const parts = [name && (item.url ? leads(name, item.url) : name), item.pr && leads(`PR #${item.pr.number}`, item.pr.url), item.question,
     item.day ? since(item.day) : item.since && `с ${since(item.since)}`, item.holds && `держит ${item.holds} ${plural(item.holds, "задачу", "задачи", "задач")}`,
     item.steps && `держит ${item.steps} ${plural(item.steps, "шаг", "шага", "шагов")} запуска`].filter(Boolean);
-  about.append(...parts.flatMap((part, at) => at ? [" · ", part] : [part])); box.append(what, about);
+  about.append(...marksOf(item.tasks).flatMap(mark => [mark, " "]), ...parts.flatMap((part, at) => at ? [" · ", part] : [part])); box.append(what, about);
   if (item.command) {
     const row = el("div", "owed"), code = el("code", "", item.command), copy = el("button", "", "Скопировать");
     copy.type = "button"; copy.dataset.key = `copy/${item.id}`;

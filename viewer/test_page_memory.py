@@ -49,8 +49,12 @@ def given():
     pool = {"working": 1, "limit": 2, "range": [1, 4], "free": 1, "kept": False, "mode": "speed", "moves": [
                 {"at": "2026-01-01T10:00:00+00:00", "from": 3, "to": 2, "by": "the run", "kind": "overload"}],
             "idle": [], "machine": None, "idled": None, "at": "2026-01-01T12:00:00+00:00"}
-    counts = {"ready": 1, "running": 1, "standing": 2, "done": 1, "able": ["shed#1"], "parts": {"tasks": ["shop#2"], "paused": ["shop#3"]}}
-    tasks = {"shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
+    # More that are ready than a list shows at first, the longest title first.
+    able = [f"shed#{n}" for n in range(1, 13)]
+    counts = {"ready": 12, "running": 1, "standing": 2, "done": 1, "able": able, "parts": {"tasks": ["shop#2"], "paused": ["shop#3"]}}
+    tasks = {**{key: {"title": f"title {n} {'of many words ' * (20 if n == 0 else 1)}".strip(), "why": "ready", "url": f"https://example.com/{n}",
+                      "severity": "low" if n > 9 else "high", "kind": "bug"} for n, key in enumerate(able)},
+             "shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
     # What the search over every journal finds of the log above: a command and a line, by their numbers in it.
     hits = [{"at": 1767225600000, "kind": kind, "nth": nth, "session": "s1", "agent": "", "about": "", "text": text}
             for kind, nth, text in (("tool", 30, "Bash command 30 output"), ("say", 33, "  line 33"))]
@@ -196,6 +200,8 @@ const moved = async () => { await toGraph(); wheel($("#space")); key($("#space")
 CONTROLS = r"""
 const chooses = (box, value) => ({ set: async () => { await toSearch(); type($("#look"), "line"); type($(box), value, "change"); await until(() => $$("#hits .hit").length, "the hits"); },
   read: () => [$(box).value, $("#hits h2")?.textContent], late: () => $$("#hits .hit").length });
+// The list of what is ready, opened.
+const ready12 = async () => { $("#runs button.num").click(); await until(() => $$("#runs .job").length === 10, "the rows"); };
 const KEPT = {
   "#look": { set: async () => { await toSearch(); type($("#look"), "line 33"); }, read: () => [$("#look").value, $$("#hits mark").map(m => m.textContent)], late: () => $$("#hits mark").length },
   "#lookrepo": chooses("#lookrepo", "shed"), "#lookrun": chooses("#lookrun", `conduct/${RUN}`), "#lookkind": chooses("#lookkind", "error"), "#lookdays": chooses("#lookdays", "30"),
@@ -210,6 +216,9 @@ const KEPT = {
   "#runs button.num": { set: () => $("#runs button.num").click(), read: () => $$("#runs button.num").map(b => [b.getAttribute("aria-expanded"), b.textContent]) },
   "#runs .chip": { set: () => { $$("#runs button.num")[1].click(); $("#runs .chip + .chip").click(); },
     read: () => [$$("#runs .chip").map(b => b.getAttribute("aria-expanded")), $$("#runs .parts").map(ul => ul.hidden ? "" : ul.textContent)] },
+  "#runs .tally button": { set: async () => { await ready12(); $$("#runs .tally button")[1].click(); }, read: () => [$$("#runs .tally button").map(b => b.getAttribute("aria-pressed")), $$("#runs .job").length] },
+  "#runs .job .name": { set: async () => { await ready12(); $("#runs .job .name").click(); }, read: () => $$("#runs .job").map(li => [li.querySelector(".name").getAttribute("aria-expanded"), li.textContent]) },
+  "#runs .tasks > .dim": { set: async () => { await ready12(); $("#runs .tasks > button").click(); }, read: () => [$$("#runs .job").length, $("#runs .tasks > button")?.textContent] },
   "#resources > summary": { set: () => $("#resources > summary").click(), read: () => [$("#resources").open, $("#strip").offsetWidth > 0] },
   "#resources .cap button": { set: () => $("#resources .cap button").click(),
     read: () => [$("#resources .cap button").getAttribute("aria-expanded"), $("#resources .rest-of").textContent] },
@@ -276,7 +285,7 @@ cases["the header's button opens the list from the graph, and says how long it i
 cases["every control is kept or named as not kept"] = async () => {
   await open(); await run(); const seen = new Set(), look = () => { same(unnamed().map(e => e.outerHTML), [], "controls named nowhere");
     for (const names of [...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)]) if ($(names)) seen.add(names); };
-  $$("#runs button.num")[1].click(); look(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); look(); await toGraph(); look(); pick("shop#1"); look(); button("#card", "Только").click(); await pause(60); look(); $("#foot button").click(); look();
+  $("#runs button.num").click(); $$("#runs button.num")[1].click(); look(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); look(); await toGraph(); look(); pick("shop#1"); look(); button("#card", "Только").click(); await pause(60); look(); $("#foot button").click(); look();
   same([...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].filter(names => !seen.has(names)), [], "names of no control");
   $("#sift").append(doc.createElement("button")); same(unnamed().length, 1, "a control added");
 };
@@ -314,6 +323,19 @@ cases["a long title is two lines in the list, and whole in the open task and in 
   await open("/", null, { runs: { ...runs, nights: [{ ...night, groups: [{ ...night.groups[0], title }, ...night.groups.slice(1)] }, ...rest] } });
   const name = () => $(`[data-key$="/A1"] .top b`), line = parseFloat(win.getComputedStyle(name()).lineHeight), tall = () => Math.round(name().offsetHeight / line); same([tall(), name().title], [2, title], "in the list");
   await run("A1"); same([tall() > 2, name().scrollHeight <= name().offsetHeight + 1], [true, true], "in the open task");
+};
+cases["a task's row is one line whose whole title the pointer, the focus and a click bring out, and nothing scrolls sideways"] = async () => {
+  for (const [side, under] of [[620, false], [320, true]]) {
+    await open("/", { side }); await ready12(); const row = $("#runs .job"), name = row.querySelector(".name"), whole = given.runs.tasks["shed#1"].title, line = parseFloat(win.getComputedStyle(name).lineHeight);
+    const at = e => e.getBoundingClientRect(), tall = () => Math.round(name.offsetHeight / line), told = () => $("#hint").hidden ? null : $("#hint").textContent;
+    same([tall(), name.scrollWidth > name.clientWidth, told()], [1, true, null], `cut at ${side}`); same(at(name).top >= at(row.querySelector("a")).bottom - 1, under, `under the number at ${side}`);
+    name.focus(); same(told(), whole, "on focus"); name.blur(); same(told(), null, "left"); name.dispatchEvent(new win.PointerEvent("pointerenter")); same(told(), whole, "on hover");
+    name.click(); same([tall() > 1, name.scrollWidth <= name.clientWidth + 1, told()], [true, true, null], "opened");
+    same([$("#list").scrollWidth <= $("#list").clientWidth, $$("#runs .job > *").every(e => at(e).right <= at($("#runs .tasks")).right + 1)], [true, true], `sideways at ${side}`);
+    // The columns of all rows line up.
+    if (!under) same([".grade", ".kind", "a", ".name"].map(part => new Set($$(`#runs .job ${part}`).map(e => Math.round(at(e).left))).size), [1, 1, 1, 1], "the columns");
+    await pause(3 * POLL); same($("#runs .job .name").getAttribute("aria-expanded"), "true", "after new answers");
+  }
 };
 cases["following wins over the scroll"] = async () => {
   await open("/", { run: `shop/${RUN}/A1`, session: "s1", follow: true, read: { n: 20, by: 5 } }); same([top("#log"), $("#follow").checked], [0, true], "the log");

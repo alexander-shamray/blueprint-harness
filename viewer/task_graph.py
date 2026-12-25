@@ -18,6 +18,7 @@ from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH, _without_sent_back
 # It comes with a sync; before one the page gives no reason but for a cell the rule cannot read.
 depends_reason = getattr(dispatch_board, "depends_reason", lambda _cell: "")
 SEVERITIES = ("critical", "high", "medium", "low")
+KINDS = ("security", "bug", "test-gap", "enhancement")
 STATES = {"ready": "ready", "owner": "owner", "paused": "paused", "tracking": "tracking", "blocked": "waits",
           "dated": "waits", "answered": "waits"}
 # The classes the survey gives an issue with no row: any other was read from a row the list has lost since, so its
@@ -204,12 +205,14 @@ class Hold:
 @dataclass
 class Work:
     """What the nights a repository's numbers are counted over did, by issue key: those they `done`, of them those `today`,
-    those `running` now, and those merged whose rows still wait to be closed; `syncing` is how many syncs run."""
+    those `running` now, and those merged whose rows still wait to be closed; `syncing` is how many syncs run, and `told` what
+    their rows said of them as the nights took them, by key."""
     done: frozenset = frozenset()
     today: frozenset = frozenset()
     running: frozenset = frozenset()
     closing: frozenset = frozenset()
     syncing: int = 0
+    told: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -251,6 +254,8 @@ class Repo:
     work: Work = field(default_factory=Work)
     # {issue: when the open conductor run saw it turn the owner's}.
     turned: dict = field(default_factory=dict)
+    # {issue: its labels on GitHub}, of the open ones.
+    labels: dict = field(default_factory=dict)
 
     def __post_init__(self):
         self.key = (self.slug or self.name).casefold()
@@ -278,6 +283,27 @@ def group_cell(entry, key, at=LABELS):
         if row.key == key:
             return row.cells[at]
     return ""
+
+
+def graded(labels):
+    """The severity and the kind these labels give an issue: "" where none of them is one, None where `labels` is None,
+    which is an issue whose labels nobody has read."""
+    if labels is None:
+        return {"severity": None, "kind": None}
+    words = {label.strip().casefold() for label in labels}
+    return {name: next((each for each in known if each in words), "") for name, known in (("severity", SEVERITIES), ("kind", KINDS))}
+
+
+def told(entry):
+    """{key: its title, severity and kind} of a group's issues, by the rows the night took."""
+    found, rows = {}, entry.get("rows")
+    for line in rows if isinstance(rows, list) else ():
+        try:
+            row = _row("Remaining", line)
+        except (Refusal, AttributeError):
+            continue
+        found[row.key] = {"title": row.cells[TASK_AT["Remaining"]].replace("\\|", "|"), **graded(row.cells[LABELS].split(","))}
+    return found
 
 
 def russian(why, table=REASONS, lead=""):
@@ -562,7 +588,7 @@ def _node(repo, key, number, title, state, why, **more):
             "last": last(end, state != "error" and not told) if end and state != "work" else "",
             "new": end is None and state not in ("work", "paused", "tracking"),
             "url": f"https://github.com/{repo.slug}/issues/{number}" if repo.slug and number else None,
-            "log": end.log if end and state == "work" else None, "severity": None, "group": None, "waits": [],
+            "log": end.log if end and state == "work" else None, **graded(repo.labels.get(number)), "group": None, "waits": [],
             "held": [], "need": None, **more}
 
 
@@ -697,7 +723,7 @@ def _nodes(repo, repos, today):
             more["last"] = last(end, False) if end else ""
         yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held, need=need,
                     part=_of_owner(need, part(state, kind)),
-                    severity=next((each for each in SEVERITIES if each in words), None),
+                    **graded(repo.labels.get(row.number, labels.split(",") if labels else None)),
                     group=group, **more)
     for issue in repo.outside:
         title, key = str(issue.get("title") or ""), f"#{issue['number']}"
@@ -713,14 +739,19 @@ def _nodes(repo, repos, today):
         yield _sync_node(repo, repos)
 
 
-def summary(tasks, work, read=True):
+def _ids(name, keys):
+    return [f"{name}{key if key.startswith('#') else f' {key}'}" for key in sorted(keys, key=lambda key: (len(key), key))]
+
+
+def summary(name, tasks, work, read=True):
     """The numbers of one repository, for its island, its card, the run and `status`: `ready`, what a night with a seat
     free could start now, beside others; `running`; `standing`, every other open task, by `parts`, the most first; and `done`, with
-    those of it `done_today`. `tracking` is in none of them. `able` and `parts` hold the tasks' ids. With a list that is
-    not `read` the numbers that come from it are None."""
+    those of it `done_today`. `tracking` is in none of them. `able`, `busy`, `parts` and `past` hold the ids of the tasks
+    that are ready, in work, standing and done. With a list that is not `read` the numbers that come from it are None."""
     if not read:
         return {"ready": None, "running": len(work.running), "standing": None, "done": len(work.done - work.running),
-                "done_today": len(work.today - work.running), "tracking": None, "able": [], "parts": {}}
+                "done_today": len(work.today - work.running), "tracking": None, "able": [], "parts": {},
+                "busy": _ids(name, work.running), "past": _ids(name, work.done - work.running)}
     # A merged group's rows stay in *In progress* until the dispatcher closes it, and it is done by then.
     still = [node for node in tasks if node["state"] != "work" or f"#{node['number']}" not in work.closing]
     listed, parts = {f"#{node['number']}" for node in still}, {}
@@ -732,7 +763,9 @@ def summary(tasks, work, read=True):
     done, by_state = work.done - work.running - listed, Counter(node["state"] for node in still)
     return {"ready": len(able), "running": by_state["work"] + len(work.running - listed),
             "standing": sum(map(len, parts.values())), "done": len(done), "done_today": len(done & work.today),
-            "tracking": by_state["tracking"], "able": able, "parts": _most_first(parts)}
+            "tracking": by_state["tracking"], "able": able, "parts": _most_first(parts),
+            "busy": [node["id"] for node in still if node["state"] == "work"] + _ids(name, work.running - listed),
+            "past": _ids(name, done)}
 
 
 def _most_first(parts):
@@ -747,7 +780,7 @@ def total(summaries):
     numbers = {key: [one[key] for one in summaries if one[key] is not None]
                for key in ("ready", "running", "standing", "done", "done_today", "tracking")}
     return {**{key: sum(found) if found else None for key, found in numbers.items()},
-            "able": [each for one in summaries for each in one["able"]], "parts": _most_first(parts)}
+            **{key: [each for one in summaries for each in one[key]] for key in ("able", "busy", "past")}, "parts": _most_first(parts)}
 
 
 def levels(start, following):
@@ -758,6 +791,12 @@ def levels(start, following):
         edge = {after for each in edge for after in following.get(each, ())} - found.keys()
         found.update(dict.fromkeys(edge, step))
     return found
+
+
+def _told(repo):
+    """{id: what the page says of it} of the tasks the nights did or have in work, which may be in no list any more."""
+    return {f"{repo.name}{key}": {**repo.work.told[key], "why": "", "url": f"https://github.com/{repo.slug}/issues/{key[1:]}" if repo.slug else None}
+            for key in repo.work.done | repo.work.running if key.startswith("#") and key in repo.work.told}
 
 
 def reds(repo, tasks):
@@ -807,8 +846,11 @@ def yours(repos, nodes, questions, now):
         group = [node, *mates.get(node["id"], [])] if node else []
         held = {each for one in group for each in (one["id"], *one["behind"])} - {key}
         pr, slug = asked.get("pr") or need.pr, slugs.get(repo)
+        about = [one for one in group if not one.get("sync")] if group else [
+            {"id": f"{repo}#{asked['issue']}", **graded(None)}] if asked.get("issue") else []
         return {"id": key, "title": node["title"] if node else "", "what": _question(asked) if asked else need.what,
                 "question": need.question, "since": asked.get("since") or need.since, "day": need.day,
+                "tasks": [{key: one[key] for key in ("id", "severity", "kind")} for one in about],
                 "holds": len(held), "steps": asked.get("steps", 0), "command": asked.get("command") or need.command,
                 "url": node["url"] if node else slug and asked.get("issue") and f"https://github.com/{slug}/issues/{asked['issue']}",
                 "pr": {"number": pr, "url": f"https://github.com/{slug}/pull/{pr}"} if pr and slug else None}
@@ -868,7 +910,7 @@ def build(repos, today, questions=None):
         shown.append({"name": repo.name, "error": None if repo.tasks else "список задач не читается",
                       "read": repo.survey.get("read"), "new": sum(node["new"] for node in own),
                       "counts": Counter(node["state"] for node in tasks), "syncs": len(own) - len(tasks),
-                      "summary": summary(tasks, repo.work, repo.tasks is not None),
+                      "summary": summary(repo.name, tasks, repo.work, repo.tasks is not None), "told": _told(repo),
                       "red": reds(repo, tasks), "today": repo.today, "syncing": repo.work.syncing, "bumps": repo.bumps,
                       "unread": repo.unread})
     return {"repos": shown, "nodes": nodes, "yours": waiting}
