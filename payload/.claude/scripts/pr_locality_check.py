@@ -54,14 +54,16 @@ def judge(body_file):
                 raise NotJudged(f"{GATE_DIR}/{name} is empty at origin/main")
             Path(holder, name).write_bytes(text)
         payload = json.dumps({"body": body, "files": files, "changedFiles": len(files)})
-        status = subprocess.run(
+        run = subprocess.run(
             [sys.executable, "-I", "-X", "utf8", str(Path(holder, GATE)), "--map", str(Path(holder, MAP))],
-            input=payload.encode("ascii")).returncode
-    if status == 0:
+            input=payload.encode("ascii"), stderr=subprocess.PIPE)
+    sys.stderr.buffer.write(run.stderr)
+    sys.stderr.flush()
+    if run.returncode == 0:
         return 0
-    # Any other status is a gate that died, which has refused nothing.
-    if status not in (1, 2):
-        raise NotJudged(f"the locality gate ended with {status}")
+    # A gate that died has refused nothing, and an uncaught exception exits 1 as a refusal does.
+    if run.returncode not in (1, 2) or b"Traceback (most recent call last):" in run.stderr:
+        raise NotJudged(f"the locality gate died with exit {run.returncode}")
     print("the pull request is not open yet, so its Class and Touch set rows can still be changed", file=sys.stderr)
     return 1
 

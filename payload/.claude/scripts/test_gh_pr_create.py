@@ -335,7 +335,8 @@ class PrCreateHelper(unittest.TestCase):
 
     def test_a_locality_gate_that_cannot_judge_opens_nothing_and_asks_for_no_new_body(self):
         for name, files in (("map missing", {"classes.yml": None}), ("map empty", {"classes.yml": ""}),
-                            ("gate died", {"locality_gate.py": "import os\nos._exit(7)\n"})):
+                            ("gate died", {"locality_gate.py": "import os\nos._exit(7)\n"}),
+                            ("gate raised", {"locality_gate.py": "raise KeyError('E')\n"})):
             with self.subTest(name):
                 git(self.repo, "rm", "-rfq", "--ignore-unmatch", ".github", "old.txt", "deploy")
                 self.base_gate(**files)
