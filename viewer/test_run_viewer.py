@@ -1547,6 +1547,10 @@ class GraphTests(Case):
                 self.assertEqual([], self.yours()["now"])
                 self.assertEqual("answered", self.nodes()["shop#4"]["part"])
 
+    def test_words_beside_no_mark_are_not_what_the_owner_is_to_decide(self):
+        self.tasks(self.row(4, "none; shares the parser", labels="bug, question"))
+        self.assertEqual([task_graph.OWNERS_LABELS["question"]], [item["what"] for item in self.yours()["now"]])
+
     def test_a_group_handed_back_for_one_reason_is_one_item(self):
         self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER"), self.row(6, "#5", group="B1"), self.row(7, "OWNER; own", group="B2"),
                    self.row(8, "OWNER; own", group="B2"), self.row(9, "OWNER; own", group="B3"))
@@ -1652,7 +1656,7 @@ class GraphTests(Case):
         self.assertEqual(([], []), (self.yours()["now"], self.yours()["conductor"]))
 
     def test_a_red_main_is_the_owners_only_where_they_are_asked(self):
-        for cell, part in (("none", "stopped"), ("OWNER; pay for the runner", "owner"), ("OWNER", "conductor")):
+        for cell, part in (("none", "stopped"), ("none; it blocks a release", "stopped"), ("OWNER; pay for the runner", "owner"), ("OWNER", "conductor")):
             self.tasks(self.row(7, cell, title="main is red: ci"))
             with self.subTest(cell):
                 self.assertEqual((part, part == "owner"), (self.nodes()["shop#7"]["part"], bool(self.yours()["now"])))
