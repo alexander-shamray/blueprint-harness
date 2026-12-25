@@ -34,7 +34,7 @@ its first line.
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
 | Headless dispatched sessions | Unattended `claude -p` executors, what holds them, why no grant was added, and the night's residuals: a refusal read in the morning, and the weekly stop. |
 | The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, its `--selective` run, its `--slice` parts and the time each run records. |
-| The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, and why only a cleanly read merge commit may skip. |
+| The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, why only a cleanly read merge commit may skip, and the one exception, a leg `main` has already proved. |
 | Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, the drift gate that holds them, and the gates' accepted accident-only scope. |
 
 ## Purpose and provenance of this file
@@ -4151,7 +4151,8 @@ decision accepts, and by default Linux still judges them on every pull request.
 A target whose Actions minutes are billed may instead gate its Linux leg on the
 same output, both steps below losing their `runner.os` condition, provided an
 event the script never skips, a push to `main` or a schedule, still runs the
-whole suite on Linux. The whole-tree cases are then judged by that run, after
+whole suite on Linux: such a leg takes no key, so no proof skips that run. The
+whole-tree cases are then judged by that run, after
 the merge rather than on the pull request: a product change that fails one is
 seen by the next push to `main` or the next scheduled run.
 
@@ -4166,8 +4167,9 @@ seen by the next push to `main` or the next scheduled run.
   run: python -m unittest discover -s .claude/scripts
 ```
 
-**Only a pull request whose merge commit reads cleanly and reaches nothing the
-reach names may skip.** A push, any other event, a `HEAD` that is not a merge,
+**Without a proof, only a pull request whose merge commit reads cleanly and
+reaches nothing the reach names may skip**; a leg already proved, below, is the
+one exception. A push, any other event, a `HEAD` that is not a merge,
 an empty diff, a git read that fails, and a manifest or config that does not
 read as its shape all print `test=true`: a wrong skip loses a run, and a
 wrong test costs minutes. Moves are read as both sides, so a file moved out of
