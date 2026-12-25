@@ -265,8 +265,22 @@ card. An item is one thing to decide, once, however many places know of it: an
 open question or approval of the open conductor run, an issue with the
 `question` or `agent-skip` label or not opened by the owner, a row marked
 `OWNER` that says what for, a red `main` that is green again with its cause
-untold, or a group a night handed back, whose issues are one item. The page
-answers nothing and approves nothing.
+untold, or a group a night handed back, whose issues are one item.
+
+**An item is answered where it stands.** Opened, it says why it is asked and
+what each ready answer sets in motion, where the conductor gave these, and has
+a field for an answer of up to 500 characters, a day to put it off to and
+*Отправить*, which Ctrl+Enter presses too. What is typed stays through every
+refresh and a reload until it is taken. The page then says `отправлено`, and
+whether a conductor is there to take it; `принято` once the conductor has
+recorded it; or why it was refused, with the text kept. Where another answer
+came first it says that, and gives the text back. A question put off stands
+under *К дате* until its day, and its issue goes on being counted as waiting
+for the owner. With no conductor run open, on an issue outside its repositories
+and on `agent-skip` work nobody asked about, the page takes no answer. It
+approves nothing: a merge or a script is approved at Claude Code's own prompt
+alone. How an answer travels, and what it does not prove, is
+`docs/commands/conduct.md`, *An answer from the run viewer*.
 
 The list is folded to one line until it is opened, and stays as it was left: how
 many wait, how many of each severity, how many tasks they hold, one that several
@@ -616,11 +630,14 @@ index of the search over every journal, below. The first keeps the week's
 reading at most once an hour, for two weeks, for the pace above, and beside
 those the newest reading of each window, the five hours' included, with what
 each session wrote last, rewritten when it changes. `conduct_board.py status` prints the same limits and writes
-that newest reading too; the hourly ones are the viewer's alone. An answer goes
-through Telegram or the terminal, and so does a stop. A log can hold a secret a
-command printed, so the server listens on this machine alone, refuses a request
-made under another host name, and sends no header that lets another site read
-it.
+that newest reading too; the hourly ones are the viewer's alone. The one thing
+it writes elsewhere is an answer of the owner's, a file in the open conductor
+run's `inbox/`; a stop goes through Telegram or the terminal. A log can hold a
+secret a command printed, so the server listens on this machine alone, refuses
+a request made under another host name, and sends no header that lets another
+site read it. It takes an answer only from its own page: by its `Origin`, a
+JSON type and a token made at its start, so a page left open over a restart is
+to be reloaded first.
 
 ### What a search finds
 
@@ -811,7 +828,8 @@ The viewer's `test_page_memory.py` runs the page in a headless Chrome or Edge,
 six at once and in under a minute, and is skipped where a machine outside
 CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
-names.
+names. `test_page_answers.py` works the cards that take an answer in one more
+browser, against the server's own handler.
 
 After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run
