@@ -1,5 +1,5 @@
-"""The copies of the targets' configs under `targets/` render against the real base, and `sync.yml` holds each copy
-to the config its target has (plan 5 Task 5, plan 6 Task 4)."""
+"""The copies of the targets' configs under `targets/` render against the real base, and `sync.yml` holds a
+private target's to the config it has (plan 5 Task 5, plan 6 Task 4)."""
 
 import json
 import os
@@ -162,11 +162,18 @@ class NoConfigDeniesAnEditTests(unittest.TestCase):
                     self.assertEqual(load_config(path).repo, raw["repo"])
 
 
-class SyncHoldsTheCopiesTests(unittest.TestCase):
-    """A target's config changes in a pull request there, which touches nothing here, so each `Sync` leg compares the two
-    files it has checked out. The step is cut from the workflow and run."""
+class CopiesHoldNoOwnWords(unittest.TestCase):
+    def test_no_copy_publishes_the_digests_a_guess_confirms(self) -> None:
+        for path in (ROOT / "targets").glob("*.config.json"):
+            with self.subTest(path=path.name):
+                self.assertNotIn("own_words", json.loads(path.read_text(encoding="utf-8")))
 
-    STEP = "Hold the harness's copy to the target's config"
+
+class SyncHoldsAPrivateCopyTests(unittest.TestCase):
+    """No workflow may write the owner's list, so a private target's leg compares it with the config it has checked out.
+    The step is cut from the workflow and run; `test_copies.py` has the public targets'."""
+
+    STEP = "Hold a private target's copy to its config"
 
     def step(self) -> str:
         found = [s for s in _jobs(ROOT / ".github/workflows/sync.yml")["sync"].split("\n      - ")
@@ -174,64 +181,40 @@ class SyncHoldsTheCopiesTests(unittest.TestCase):
         self.assertEqual(1, len(found), "sync.yml's sync job has no such step")
         return found[0]
 
-    def run_step(self, copy: str | None, live: str | None, repo: str = "o/t", label: str | None = None,
-                 index: str = "", private: str = "") -> subprocess.CompletedProcess[str]:
+    def run_step(self, live: str | None, index: str = "", private: str = "") -> subprocess.CompletedProcess[str]:
         bash = shutil.which("bash")
         self.assertIsNotNone(bash, "bash is what the step runs under")
         script = textwrap.dedent(self.step().split("        run: |\n", 1)[1].split("\n\n", 1)[0])
         with tempfile.TemporaryDirectory() as scratch:
-            for rel, text in (("targets/t.config.json", copy), ("target/.harness/config.json", live)):
-                if text is not None:
-                    (Path(scratch) / rel).parent.mkdir(parents=True)
-                    (Path(scratch) / rel).write_text(text, encoding="utf-8")
-            env = {**os.environ, "TARGET": repo, "GITHUB_REPOSITORY": "o/harness", "LABEL": label or repo,
-                   "INDEX": index, "PRIVATE_TARGETS": private}
+            if live is not None:
+                path = Path(scratch) / "target/.harness/config.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(live, encoding="utf-8")
+            env = {**os.environ, "LABEL": "private target 2", "INDEX": index, "PRIVATE_TARGETS": private}
             return subprocess.run([bash, "-e", "-c", script], cwd=scratch, env=env, capture_output=True, text=True,
                                   encoding="utf-8", check=False)
 
-    def test_a_copy_that_differs_fails_and_is_named(self) -> None:
-        for copy in ('{"local": []}', None, "not json"):
-            with self.subTest(copy=copy):
-                done = self.run_step(copy, '{"local": ["secret-name.py"]}')
-                self.assertEqual(1, done.returncode, done.stderr)
-                self.assertIn("targets/t.config.json", done.stdout)
-                # A run's log here is public, and a target may be private.
-                self.assertNotIn("secret-name", done.stdout + done.stderr)
-
     def test_a_private_targets_copy_is_its_entrys_config_and_a_difference_names_neither(self) -> None:
         held = json.dumps([{"repo": "o/a", "config": {}}, {"repo": "o/secret-shop", "config": {"local": ["a"]}}])
-        run = {"repo": "o/secret-shop", "label": "private target 2", "index": "1"}
         live = json.dumps({"local": ["a"], "own_words": ["ab" * 32]})
-        self.assertEqual(0, self.run_step(None, live, private=held, **run).returncode)
-        # The file is no copy of a private target's: one put there by mistake is not what is compared.
-        for copy, private, config in ((None, held, '{"local": ["b"]}'), (live, "", live), (None, held, "not json")):
+        self.assertEqual(0, self.run_step(live, "1", held).returncode)
+        for private, config in ((held, '{"local": ["secret-name.py"]}'), ("", live), (held, "not json")):
             with self.subTest(private=private, config=config):
-                done = self.run_step(copy, config, private=private, **run)
+                done = self.run_step(config, "1", private)
                 self.assertEqual(1, done.returncode, done.stderr)
                 self.assertIn("private target 2", done.stdout)
-                self.assertNotIn("secret-shop", done.stdout + done.stderr)
+                self.assertNotIn("secret-", done.stdout + done.stderr)
+        self.assertIn("hand-back script", self.run_step("{}", "1", held).stdout)
 
-    def test_a_copy_that_holds_the_same_json_passes(self) -> None:
-        done = self.run_step('{"repo": "o/t", "local": ["a"]}', '{\n  "local": ["a"],\n  "repo": "o/t"\n}\n')
-        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+    def test_the_first_private_target_is_held_too(self) -> None:
+        # Its index is 0, which a workflow expression reads as an empty string.
+        held = json.dumps([{"repo": "o/a", "config": {}}])
+        self.assertEqual(0, self.run_step("{}", "0", held).returncode)
+        self.assertEqual(1, self.run_step('{"local": []}', "0", held).returncode)
 
-    def test_the_copy_leaves_out_own_words_whose_digests_a_guess_confirms(self) -> None:
-        live = json.dumps({"repo": "o/t", "own_words": ["ab" * 32]})
-        done = self.run_step('{"repo": "o/t"}', live)
-        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-        self.assertEqual(1, self.run_step(live, live).returncode, "a copy that publishes the digests passed")
-        for path in (ROOT / "targets").glob("*.config.json"):
-            with self.subTest(path=path.name):
-                self.assertNotIn("own_words", json.loads(path.read_text(encoding="utf-8")))
-
-    def test_a_config_jq_cannot_read_is_not_a_match(self) -> None:
-        done = self.run_step("not json", "not json")
-        self.assertEqual(1, done.returncode, done.stderr)
-        self.assertIn("o/t's .harness/config.json is not JSON", done.stdout)
-
-    def test_this_repository_and_one_not_onboarded_have_no_copy_to_hold(self) -> None:
-        self.assertEqual(0, self.run_step(None, '{"local": []}', repo="o/harness").returncode)
-        self.assertEqual(0, self.run_step(None, None).returncode)
+    def test_a_public_target_and_one_not_onboarded_have_no_entry_to_hold(self) -> None:
+        self.assertEqual(0, self.run_step('{"local": []}').returncode)
+        self.assertEqual(0, self.run_step(None, "1").returncode)
 
     def test_it_runs_after_the_sync_so_a_stale_copy_costs_no_target_its_sync(self) -> None:
         job = _jobs(ROOT / ".github/workflows/sync.yml")["sync"]

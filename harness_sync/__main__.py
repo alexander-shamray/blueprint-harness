@@ -3,10 +3,12 @@
 import argparse
 import importlib.util
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from harness_sync.apply import ApplyError, apply
 from harness_sync.config import ConfigError
+from harness_sync.copies import refresh
 from harness_sync.guard import GuardError, decide, outputs
 from harness_sync.legs import proof_key, should_test
 from harness_sync.pr import GhCli, SyncError, open_sync_pr
@@ -34,6 +36,11 @@ def _build_parser() -> argparse.ArgumentParser:
     opr.add_argument("--harness", type=Path, help="the harness checkout whose history orders commits; default: "
                      "the directory holding --payload")
     opr.add_argument("--run-url", help="the workflow run that opens the pull request, linked from its body")
+    cop = sub.add_parser("refresh-copies", help="open or bring up to date the pull request that brings targets/ level with the public targets' configs",
+                         epilog="exit 0: level, or the pull request carries what is not; 1: a copy could not be refreshed, or the pull request is red or over a day old")
+    cop.add_argument("--harness", type=Path, required=True, help="a clean checkout of this repository's main, with its history")
+    cop.add_argument("--repo", required=True, help="owner/name of this repository")
+    cop.add_argument("--run-url", help="the workflow run that opens the pull request, linked from its body")
     leg = sub.add_parser("legs", help="print whether payload-suites tests on its windows and macos legs")
     leg.add_argument("--event", required=True, help="the workflow event name")
     leg.add_argument("--leg", help="the leg's name, its slice included: print the key of what it reads too")
@@ -85,6 +92,21 @@ def _open_pr(args: argparse.Namespace) -> int:
     return 0
 
 
+def _refresh_copies(args: argparse.Namespace) -> int:
+    try:
+        names = [target.name for target in private.targets()]
+        outcome = refresh(args.harness, args.repo, GhCli(args.harness, args.repo), GhCli(args.harness), names,
+                          datetime.now(timezone.utc), args.run_url)
+    except (SyncError, private.PrivateError) as exc:
+        print(f"::error::{exc}", file=sys.stderr)
+        return 1
+    for line in outcome.lines:
+        print(line)
+    for problem in outcome.problems:
+        print(f"::error::{' '.join(problem.split())}", file=sys.stderr)
+    return 1 if outcome.problems else 0
+
+
 def _load_gate():
     """The gate ships in the payload and imports nothing from here, so it is loaded by path, not by import."""
     path = Path(__file__).resolve().parent.parent / "payload/.github/harness-drift/drift_gate.py"
@@ -121,6 +143,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "action-pins":
         return action_pins.run(Path.cwd(), args.file)
+    if args.command == "refresh-copies":
+        return _refresh_copies(args)
     if args.command == "suite-seconds":
         return suite_seconds.run(Path.cwd(), args.file, args.write)
     if args.command in ("ruleset-check", "ruleset-apply"):

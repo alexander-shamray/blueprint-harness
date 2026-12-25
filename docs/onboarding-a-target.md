@@ -89,9 +89,10 @@ moment the owner stores it (*What a private target changes*).
 - **The copy under `targets/`, or the `config` in the owner's list, is what the
   suites read.** `test_ruleset.py` requires `harness-drift` of every repository
   with a config there, and `test_target_configs.py` holds every config there to
-  its rules, and refuses a target with none. From then on a `Sync` leg is red
-  while the copy differs from the target's own, `own_words` aside (`README.md`,
-  *The sync workflow*).
+  its rules, and refuses a target with none. From then on a `Sync` run
+  opens a pull request here when a public target's copy differs from its own,
+  and a private target's leg is red while the two differ, `own_words` aside
+  (`README.md`, *The sync workflow*).
 
 ## What the target holds first
 

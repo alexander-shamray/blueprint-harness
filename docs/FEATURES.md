@@ -197,7 +197,9 @@ steer its verdict by accident; the workflow's header states what that leaves.
   `.harness/config.json` ([`config.py`](../harness_sync/config.py),
   [`settings.base.json`](../payload/.harness/settings.base.json)), and a copy
   of each other public target's config in [`targets/`](../targets/) lets the
-  suites judge the configs targets really have.
+  suites judge the configs targets really have; a stale copy is refreshed by a
+  pull request the sync workflow opens
+  ([`copies.py`](../harness_sync/copies.py)).
 - A repository, public or private, becomes a target by ordered steps that name
   who takes each, corrected by real onboardings
   ([`onboarding-a-target.md`](onboarding-a-target.md)).
