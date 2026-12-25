@@ -51,6 +51,8 @@ START_SLACK = 5
 # Seconds between two readings of a repository's pull requests, and how many are read at once: the limit on GitHub's
 # side is one for the page and for every executor.
 PULLS_EVERY, PULLS_AT_ONCE = 120, 3
+# The most open issues of one repository a reading takes, a hundred to a request.
+ISSUES_LIMIT = "1000"
 # For how many seconds one answer about the executors is used again: it reads every task list of the run, in about half a
 # second, and the page asks every five.
 POOL_KEPT = 15
@@ -211,18 +213,21 @@ def moved(slug):
 def open_pulls(root, path, slug):
     """What the graph shows of a repository's open pull requests into `main`: {"sync": the newest sync's number, commit
     and how far the repository is behind, or None, "bumps": Dependabot's, "approved": the issues whose pull request the
-    owner has approved, by the label that says so, "today": `moved`}. Raises `sync_pr.Refusal`."""
+    owner has approved, by the label that says so, "labels": {open issue: its labels}, "today": `moved`}. Raises `sync_pr.Refusal`."""
     rows = sync_pr.read_json(["gh", "pr", "list", "--repo", slug, "--state", "open", "--base", "main", "--limit",
                               sync_pr.LIST_LIMIT, "--json", "number,title,headRefName,isCrossRepository,body,author"])
     if not isinstance(rows, list) or not all(isinstance(row, dict) and type(row.get("number")) is int for row in rows):
         raise sync_pr.Refusal("gh pr list returned no list of pull requests")
     if len(rows) >= int(sync_pr.LIST_LIMIT):
         raise sync_pr.Refusal(f"gh pr list returned {len(rows)} pull requests, its limit, so the list may be cut")
-    approved = sync_pr.read_json(["gh", "issue", "list", "--repo", slug, "--state", "open", "--label", MERGE_OK, "--limit",
-                                  sync_pr.LIST_LIMIT, "--json", "number"])
-    if not isinstance(approved, list) or not all(isinstance(row, dict) and type(row.get("number")) is int
-                                                 for row in approved):
-        raise sync_pr.Refusal("gh issue list returned no list of issues")
+    issues = sync_pr.read_json(["gh", "issue", "list", "--repo", slug, "--state", "open", "--limit", ISSUES_LIMIT,
+                                "--json", "number,labels"])
+    try:
+        labels = {int(row["number"]): [str(label["name"]) for label in row["labels"]] for row in issues}
+    except (LookupError, TypeError, ValueError):
+        raise sync_pr.Refusal("gh issue list returned no list of issues") from None
+    if len(labels) >= int(ISSUES_LIMIT):
+        raise sync_pr.Refusal(f"gh issue list returned {len(labels)} issues, its limit, so the list may be cut")
     syncs = [row for row in rows if row.get("isCrossRepository") is False and sync_pr.is_sync_body(str(row.get("body")))
              and sync_pr.SYNC_HEAD.fullmatch(str(row.get("headRefName")))]
     newest = max(syncs, key=lambda row: row["number"], default=None)
@@ -230,7 +235,7 @@ def open_pulls(root, path, slug):
                                 "behind": behind(root, path)},
             "bumps": [{"number": row["number"], "title": str(row.get("title"))} for row in rows
                       if isinstance(row.get("author"), dict) and row["author"].get("login") == "app/dependabot"],
-            "approved": [row["number"] for row in approved], "today": moved(slug)}
+            "approved": [number for number, names in labels.items() if MERGE_OK in names], "labels": labels, "today": moved(slug)}
 
 
 class Pulls:
@@ -405,7 +410,7 @@ class Progress:
 
 # What a heading takes for a repository that went out of `.harness/conduct.json` while the page was being answered.
 UNSEEN = {"error": "нет в списке", "syncs": 0, "syncing": 0, "unread": "", "today": None,
-          "summary": task_graph.summary([], task_graph.Work(), False)}
+          "summary": task_graph.summary("", [], task_graph.Work(), False)}
 
 
 class Unasked:
@@ -523,7 +528,8 @@ class Runs:
         shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
                  "title": self._title(gid, entry),
                  "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),
-                 "waits": waits, "sync": entry.get("kind") == "sync", "pr": entry.get("pr") or result.get("pr"),
+                 "waits": waits, "sync": entry.get("kind") == "sync",
+                 "tasks": self._graded(entry, issues), "pr": entry.get("pr") or result.get("pr"),
                  "rounds": count(result.get("rounds")),
                  "tokens": sum(count(usage.get(k)) for k in TOKEN_KEYS) or None, "last": "", "activity": None}
         file = self.transcript(path, directory, gid, entry)
@@ -533,6 +539,15 @@ class Runs:
             shown.update(rounds=live["rounds"], pr=shown["pr"] or live["pr"], last=live["last"],
                          activity=last_write(file))
         return shown
+
+    @staticmethod
+    def _graded(entry, issues):
+        """The severity and the kind of each issue of a group, as its rows had them; none of a sync, which has no issue."""
+        if entry.get("kind") == "sync":
+            return []
+        told = task_graph.told(entry)
+        return [{"id": key, **{name: told.get(key, task_graph.graded(None))[name] for name in ("severity", "kind")}}
+                for key in (f"#{issue}" for issue in issues)]
 
     def _held_over(self, path, entry, reason):
         """What a handed-back sync waits for, nothing where that is the owner: the issues the dispatcher recorded,
@@ -574,7 +589,7 @@ class Runs:
     def _work(self, path, runs):
         """(`task_graph.Work` of these nights of one repository, the oldest first; the issues they left standing). A sync
         has no keys, so it is in none of the sets."""
-        done, today, running, closing, left, syncing = set(), set(), set(), set(), set(), 0
+        done, today, running, closing, left, syncing, told = set(), set(), set(), set(), set(), 0, {}
         for directory in (path / "artifacts" / "dispatch" / run for run in runs):
             groups = read_json(directory / "state.json").get("groups")
             for gid, entry in groups.items() if isinstance(groups, dict) else ():
@@ -582,6 +597,7 @@ class Runs:
                     continue
                 keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
                 keys = {key for key in keys if isinstance(key, str)}
+                told.update(task_graph.told(entry))
                 if self._ended(entry) in FINISHED:
                     done, left = done | keys, left - keys
                     today |= keys if ended_today(read_json(directory / f"{gid}.session.json").get("ended")) else set()
@@ -599,7 +615,7 @@ class Runs:
                 named = [result[name] for name in ("questions", "left") if isinstance(result.get(name), list)]
                 still = {f"#{i['issue']}" for held in named for i in held if isinstance(i, dict) and type(i.get("issue")) is int}
                 done, left = done - still, left | still
-        return task_graph.Work(*map(frozenset, (done, done & today, running, closing)), syncing), left - done
+        return task_graph.Work(*map(frozenset, (done, done & today, running, closing)), syncing, told), left - done
 
     def _began(self, run, until, name, path, state, children):
         """The nights of a repository that a conductor run counts, the oldest first: every one begun from its start to
@@ -667,6 +683,12 @@ class Runs:
         else:
             work, left = self._work(path, [run])
             counts = {"done": len(work.done), "standing": len(left)}
+        # What an issue is labelled now, where that is known, is newer than the row its night took.
+        nodes = lists()[1]
+        for task in (task for _, group in groups for task in group["tasks"]):
+            now = nodes.get(f"{name}{task['id']}")
+            if now and now["severity"] is not None:
+                task.update({key: now[key] for key in ("severity", "kind")})
         return {"repo": name, "run": run, "started": state.get("started"), "conducted": state.get("conducted") is True,
                 "open": is_open, "counts": counts,
                 "groups": [shown for _, shown in groups]}
@@ -798,10 +820,11 @@ class Runs:
         runs = [run for n, run in enumerate(self._names(base)) if n < limit or recent and self._recent(base / run)]
         conducts = [self.conduct(run, until, lists) for run, until in zip(runs, ["~", *runs])]
         # What the parts of the headings name, once however many of them do.
-        tasks = {key: {"title": node["title"], "url": node["url"],
+        tasks = {key: about for repo in lists()[0].values() for key, about in repo["told"].items()}
+        tasks |= {key: {"title": node["title"], "url": node["url"], "severity": node["severity"], "kind": node["kind"],
                        "why": "; ".join(filter(None, (node["why"], node["reason"]))),
                        **{name: node[name] for name in ("resume", "since", "late") if node.get(name)}}
-                 for key, node in lists()[1].items() if node["part"]}
+                 for key, node in lists()[1].items() if node["part"] or node["state"] == "work" and not node.get("sync")}
         # With nothing open, nothing waits on a red `main`.
         red = [each for repo in lists()[0].values() for each in repo["red"]] if any(
             run["open"] for run in (*conducts, *nights)) else []
@@ -1112,7 +1135,7 @@ class Runs:
                                          frozenset(pulls.get("approved", ())),
                                          # The last reading may be of the day before.
                                          today if today and today["day"] == date.today().isoformat() else None,
-                                         self._now(name, path), turned.get(name, {})))
+                                         self._now(name, path), turned.get(name, {}), pulls.get("labels", {})))
         graph, scope = task_graph.build(repos, date.today(), self._questions()), self._scope() or ()
         for repo in graph["repos"]:
             repo.update(asked=read_at[repo["name"]], outside=repo["name"] not in scope)

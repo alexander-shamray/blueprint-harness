@@ -40,8 +40,8 @@ def returned(content, error=False):
 
 
 def brief(counts):
-    """A heading's numbers, without what is empty and says nothing."""
-    return counts and {key: value for key, value in counts.items() if value not in (None, [], {})
+    """A heading's numbers, without what is empty and says nothing, and without the ids of what is in work and done."""
+    return counts and {key: value for key, value in counts.items() if value not in (None, [], {}) and key not in ("busy", "past")
                        and (value or key not in ("done_today", "tracking"))}
 
 
@@ -1180,9 +1180,10 @@ class GraphTests(Case):
         self.assertEqual({"work": counts["running"], "ready": counts["ready"], "owner": size["owner"] - 1, "error": 1,
                           "waits": size["tasks"] + size["date"] + size["answered"] + size["unplaced"], "paused": size["paused"],
                           "tracking": counts["tracking"]}, told)
-        self.assertEqual({*counts["able"], *(key for ids in counts["parts"].values() for key in ids)}, shown["tasks"].keys())
+        self.assertEqual({"shop#1", *counts["able"], *(key for ids in counts["parts"].values() for key in ids)}, shown["tasks"].keys())
         self.assertEqual(("отложена до условия", "warm"), tuple(shown["tasks"]["shop#10"][k] for k in ("why", "resume")))
-        self.assertEqual({"title": "T", "why": "ждёт #2", "url": "https://github.com/own/shop/issues/3"}, shown["tasks"]["shop#3"])
+        self.assertEqual({"title": "T", "why": "ждёт #2", "url": "https://github.com/own/shop/issues/3", "severity": "medium", "kind": "bug"},
+                         shown["tasks"]["shop#3"])
         self.assertIn("ночь записала: Run the script", shown["tasks"]["shop#6"]["why"])
 
     def test_the_numbers_add_up_to_the_open_and_the_closed_issues(self):
@@ -1259,7 +1260,7 @@ class GraphTests(Case):
         self.put(night / "A2.session.json", {"ended": datetime.now(timezone.utc).isoformat()})
         shown, island = self.runs.overview(5), self.runs.graph()["repos"][0]["summary"]
         self.assertEqual({"ready": 1, "running": 1, "standing": 3, "done": 3, "done_today": 1, "tracking": 1, "able": ["shop#2"],
-                          "parts": {"tasks": ["shop#3"], "owner": ["shop#4"], "paused": ["shop#6"]}}, island)
+                          "busy": ["shop#1"], "past": ["shop#20", "shop#21", "shop#22"], "parts": {"tasks": ["shop#3"], "owner": ["shop#4"], "paused": ["shop#6"]}}, island)
         run, card = shown["conducts"][0]["counts"], next(n["counts"] for n in shown["nights"] if n["open"])
         self.assertEqual([island, island], [{key: counts[key] for key in island} for counts in (run, card)])
         self.assertEqual(island, {key: self.runs.totals(RUN)[key] for key in island})
@@ -1270,6 +1271,50 @@ class GraphTests(Case):
         self.put(self.root / "artifacts" / "conduct" / "open", "")
         self.assertEqual({"done": island["done"] + island["running"], "standing": island["standing"] + island["ready"]},
                          self.runs.overview(5)["conducts"][0]["counts"])
+
+    def test_a_severity_is_of_the_labels_and_an_issue_without_one_is_told_from_one_nobody_has_read(self):
+        self.tasks(("In progress", "| A9 | 1 | T | b | s |"), self.row(2, labels="harness, low, Critical, test-gap"), self.row(3, labels="bug"),
+                   self.row(4, labels="low"), ("Paused", "| 6 | T | security, high | cold | warm |"))
+        self.survey((9, "ready", ""))
+
+        def seen():
+            return {key: (node["severity"], node["kind"]) for key, node in self.nodes().items()}
+        listed = {"shop#1": (None, None), "shop#2": ("critical", "test-gap"), "shop#3": ("", "bug"), "shop#4": ("low", ""),
+                  "shop#6": ("high", "security"), "shop#9": (None, None)}
+        self.assertEqual(listed, seen())
+        # What GitHub says now is newer than the list, and says it of what the list has no labels of.
+        self.pulls["own/shop"] = {"labels": {1: ["medium", "enhancement"], 4: ["high"], 9: []}}, ""
+        self.assertEqual({**listed, "shop#1": ("medium", "enhancement"), "shop#4": ("high", ""), "shop#9": ("", "")}, seen())
+
+    def test_a_card_and_an_item_of_the_owners_give_the_severity_of_each_task(self):
+        self.tasks(self.row(7, "OWNER; which form", labels="bug, low"), self.row(8, "OWNER; which form", labels="security, high"))
+        rows = [self.row(7, labels="bug, low")[1], self.row(8, labels="bug")[1]]
+        self.held("#7", "#8", issues=[7, 8, 9], rows=rows, status="handed-back", reason="Decide")
+        shown = self.runs.overview(5)
+        # The list has #8's newer labels, and nothing has those of #9.
+        self.assertEqual([("#7", "low", "bug"), ("#8", "high", "security"), ("#9", None, None)],
+                         [tuple(task[key] for key in ("id", "severity", "kind")) for task in shown["nights"][0]["groups"][0]["tasks"]])
+        told = {task["id"]: task["severity"] for item in shown["yours"]["now"] for task in item["tasks"]}
+        self.assertEqual({"shop#7": "low", "shop#8": "high"}, told)
+        self.held("#7", issues=[], kind="sync", rows=[])
+        self.assertEqual([], self.runs.overview(5)["nights"][0]["groups"][0]["tasks"])
+
+    def test_what_is_in_work_and_done_is_told_by_its_nights_rows(self):
+        self.tasks(("In progress", "| A9 | 1 | Listed | b | s |"))
+        self.put(self.night / "A1.pid", f"{os.getpid()}\n")
+        rows = {n: self.row(n, labels="bug, high", title=f"T{n}")[1] for n in (2, 9, 10)}
+        self.put(self.night / "state.json", {"groups": {
+            "A1": {"status": "running", "keys": ["#2"], "rows": [rows[2]]},
+            "B1": {"status": "done", "keys": ["#10", "#9", "#11"], "rows": [rows[9], rows[10], "| odd"]}}})
+        shown = self.runs.overview(5)
+        counts, tasks = shown["nights"][0]["counts"], shown["tasks"]
+        self.assertEqual((["shop#1", "shop#2"], ["shop#9", "shop#10", "shop#11"]), (counts["busy"], counts["past"]))
+        self.assertEqual((counts["running"], counts["done"]), (len(counts["busy"]), len(counts["past"])))
+        self.assertEqual("Listed", tasks["shop#1"]["title"])
+        for number in (2, 9, 10):
+            self.assertEqual({"title": f"T{number}", "severity": "high", "kind": "bug", "why": "",
+                              "url": f"https://github.com/own/shop/issues/{number}"}, tasks[f"shop#{number}"])
+        self.assertNotIn("shop#11", tasks)
 
     def test_a_paused_task_says_in_short_what_it_waits_for(self):
         for cell, said in (("Not before 2027-01-21 (owner, 2026-11-03); then a deployed store exists", "отложена до 21.01.2027"),
@@ -1776,8 +1821,8 @@ class PullsTests(unittest.TestCase):
                 with self.subTest(text), self.assertRaises(rv.sync_pr.Refusal):
                     self.moved("own/shop")
 
-    def rows(self, *rows, approved=()):
-        with mock.patch.object(rv.sync_pr, "read_json", side_effect=[list(rows), list(approved)]), mock.patch.object(rv, "behind", return_value=4):
+    def rows(self, *rows, issues=()):
+        with mock.patch.object(rv.sync_pr, "read_json", side_effect=[list(rows), issues]), mock.patch.object(rv, "behind", return_value=4):
             return rv.open_pulls(Path("harness"), Path("shop"), "own/shop")
 
     def pull(self, number, head="chore/harness-sync-abc1234", **fields):
@@ -1788,18 +1833,20 @@ class PullsTests(unittest.TestCase):
         found = self.rows(self.pull(5), self.pull(9, "chore/harness-sync-def5678"), self.pull(7), self.pull(11, "fix/a"),
                           self.pull(12, isCrossRepository=True), self.pull(13, body="no footer"))
         self.assertEqual({"sync": {"number": 9, "commit": "def5678", "behind": 4}, "bumps": [], "approved": [],
-                          "today": self.TODAY}, found)
+                          "labels": {}, "today": self.TODAY}, found)
 
     def test_dependabots_are_told_by_their_author(self):
         found = self.rows(self.pull(5, "dependabot/a", author={"login": "app/dependabot"}), self.pull(6, "dependabot/b"))
-        self.assertEqual({"sync": None, "bumps": [{"number": 5, "title": "T5"}], "approved": [], "today": self.TODAY}, found)
+        self.assertEqual({"sync": None, "bumps": [{"number": 5, "title": "T5"}], "approved": [], "labels": {}, "today": self.TODAY}, found)
 
     def test_an_approved_pull_request_is_told_by_its_issues_label(self):
-        with mock.patch.object(rv.sync_pr, "read_json", side_effect=[[], [{"number": 4}]]) as read:
-            self.assertEqual([4], rv.open_pulls(Path("harness"), Path("shop"), "own/shop")["approved"])
-        self.assertIn("agent-merge-ok", read.call_args.args[0])
-        with self.assertRaises(rv.sync_pr.Refusal):
-            self.rows(approved=[{"title": "no number"}])
+        issues = [{"number": 4, "labels": [{"name": "agent-merge-ok"}, {"name": "high"}]}, {"number": 5, "labels": []}]
+        found = self.rows(issues=issues)
+        self.assertEqual(([4], {4: ["agent-merge-ok", "high"], 5: []}), (found["approved"], found["labels"]))
+        # One reading gives both, and one that may be cut gives neither.
+        for issues in ([{"title": "no number"}], [{"number": 4}], 5, [{"number": n, "labels": []} for n in range(1, 1001)]):
+            with self.subTest(str(issues)[:30]), self.assertRaises(rv.sync_pr.Refusal):
+                self.rows(issues=issues)
 
     def test_an_answer_out_of_shape_or_cut_is_refused(self):
         for rows in ([{"title": "no number"}], [self.pull(n) for n in range(1, 201)]):
@@ -1986,6 +2033,14 @@ class PageTests(unittest.TestCase):
                     for other in loud[:n]:
                         far = 100 * sum((a - b) ** 2 for a, b in zip(*(lab(inks[states[each]][theme], sight) for each in (one, other)))) ** 0.5
                         self.assertGreaterEqual(far, 15 if sight == "full" else 8, (one, other, sight, theme))
+            # A severity reads as text, filled or not, and has the colour of no state.
+            for grade in task_graph.SEVERITIES:
+                self.assertNotIn(grade, states.values())
+                for ground in ("bg", "card"):
+                    self.assertGreaterEqual(contrast(inks[grade][theme], inks[ground][theme]), 4.5, (grade, ground, theme))
+                for state, ink in states.items():
+                    far = 100 * sum((a - b) ** 2 for a, b in zip(lab(inks[grade][theme], "full"), lab(inks[ink][theme], "full"))) ** 0.5
+                    self.assertGreaterEqual(far, 6, (grade, state, theme))
 
 
 # The least of a document the page's script needs: it writes an element as its tag, its link and what it holds.
@@ -2107,6 +2162,21 @@ fetch = async () => ({ ok: true, json: async () => given });
   seen.table = { ...Object.fromEntries(Object.keys(TASKS).map(state => [state, state])), ...PARTS };
   process.stdout.write(JSON.stringify(seen));
 })();
+"""
+JOBS_DRIVER = r"""
+const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))], text = node => node.textContent;
+const seen = given.lists.map(({ ids, presses = [] }) => { const box = taskList("k", ids, given.tasks), [tally, ...rest] = box.kids, rows = rest.find(kid => kid.tag === "ul"), more = rest.at(-1);
+  const look = () => ({ tally: text(tally), pressed: tally.kids.filter(b => b.attrs?.["aria-pressed"] === "true").map(text), more: more.hidden ? null : text(more),
+    rows: rows.kids.map(li => li.className === "cause" ? text(li) : [text(li.kids[0]), text(li.kids[1]), text(li.kids[2]), text(li.kids[3]), ...li.kids.slice(4).filter(kid => !kid.hidden).map(text)]) });
+  const states = [look()];
+  for (const press of presses) { all(box, node => node.tag === "button" && (text(node) === press || text(node).startsWith(`${press} `)))[0].onclick(); states.push(look()); }
+  // Drawn again, as each answer draws it, it is as it was left.
+  const kept = JSON.stringify(taskList("k", ids, given.tasks).kids.map(String)) === JSON.stringify(box.kids.map(String));
+  unfolded.clear(); return { states, kept, shared: rest.find(kid => kid.tag === "div")?.textContent ?? null, html: rows.toString(), links: all(rows, node => node.href).map(a => [text(a), a.href]) }; });
+process.stdout.write(JSON.stringify(seen));
+"""
+MARKS_DRIVER = r"""
+process.stdout.write(JSON.stringify(given.map(tasks => marksOf(tasks).map(e => [e.className, e.textContent, e.title ?? null, e.attrs?.["aria-label"] ?? null]))));
 """
 YOURS_DRIVER = r"""
 $("yours").focus = () => {};
@@ -2742,7 +2812,7 @@ class LayoutTests(ScriptCase):
     def test_what_stands_is_told_by_reasons_and_each_opens_its_tasks(self):
         parts = {"tasks": ["shop#3", "shop#4"], "later": ["shop#9"], "date": ["shop#8"], "answered": ["shop#5"], "stopped": ["shop#6"],
                  "paused": ["shop#7"], "owner": []}
-        counts = {"ready": 1, "running": 1, "standing": 7, "done": 5, "able": ["shed#1"], "parts": parts, "tracking": 1, "syncs": 2, "syncing": 1, "unread": ["barn"],
+        counts = {"ready": 1, "running": 1, "standing": 7, "done": 5, "able": ["shed#1"], "busy": ["shop#2"], "past": ["shop#1"], "parts": parts, "tracking": 1, "syncs": 2, "syncing": 1, "unread": ["barn"],
                   "blind": ["shed"], "today": {"came": 23, "gone": 41, "without": ["barn"]}}
         tasks = {"shop#3": {"title": "Third", "why": "ждёт #2", "url": "https://example.test/3"},
                  "shop#4": {"title": "<b>Fourth", "why": "", "url": None}, "shed#1": {"title": "First", "why": "", "url": None},
@@ -2751,23 +2821,24 @@ class LayoutTests(ScriptCase):
         shown = self.drive(PARTS_DRIVER, given)
         # Folded until it is asked for, and then in the server's order. A part of nothing is not told, and one the page has no
         # word for is, or the parts would not add up.
-        self.assertEqual([[0, ["false", "false"]], ["false", "true"]], [shown["closed"], shown["opened"]])
+        self.assertEqual([[0, ["false"] * 4], ["false", "false", "true", "false"]], [shown["closed"], shown["opened"]])
         self.assertEqual([["⛓ Ждут задач 2", "chip", "wait"], ["… later 1", "chip", "dim"], ["◷ Ждут даты 1", "chip", "wait"],
                           ["✓ Ответ получен 1", "chip", "wait"], ["✗ Остановлены 1", "chip bad", "bad"], ["‖ На паузе 1", "chip", "rest"]], shown["chips"])
         self.assertEqual([["Ждут задач: 2", 2], ["later: 1", 1], ["Ждут даты: 1", 1], ["Ответ получен: 1", 1], ["Остановлены: 1", 1],
                           ["На паузе: 1", 1]], shown["pieces"])
-        self.assertEqual([["button", "num lead", "1 ▸ готова"], ["span", "num", "1 ● в работе"], ["button", "num", "7 ⊘ стоят"],
-                          ["span", "num quiet", "5 ☑ выполнено"]], shown["numbers"])
-        self.assertEqual("<ul><li>shed#1 First</li></ul>", shown["able"])
+        self.assertEqual([["button", "num lead", "1 ▸ готова"], ["button", "num", "1 ● в работе"], ["button", "num", "7 ⊘ стоят"],
+                          ["button", "num quiet", "5 ☑ выполнено"]], shown["numbers"])
+        self.assertRegex(shown["able"], "#1.*First")
         self.assertEqual([["сегодня +23 −41", "Открыто задач за сегодня: 23, закрыто: 41; без barn"]], shown["today"])
         self.assertEqual(["отслеживаются 1 · синхронизаций идёт 1 · открытых синхронизаций 2"], shown["aside"])
         self.assertEqual([["wait lack", "Числа без списка задач: barn; без pull request'ов: shed"]], shown["lacks"])
         # The lists stand under the whole row of chips, and the steps are not beside the tasks.
-        self.assertEqual(["head", "figures", "dim parts", "reasons", "aside", "task"], shown["order"][:6])
-        self.assertEqual(["shares", "chips", *["dim parts"] * 6], shown["inside"])
-        opened = ["<ul><li><a https://example.test/3>shop#3 Third</a> — ждёт #2</li><li>shop#4 <b>Fourth</li></ul>"] + [None] * 5
-        self.assertEqual([[None] * 6, opened, opened, [None] * 6], [shown[key] for key in ("first", "pressed", "again", "shut")])
-        self.assertEqual("<ul><li>shop#7 Seventh — отложена до 01.02.2027<div>Вернуть в работу, когда: Not before 2027-02-01</div></li></ul>", shown["paused"])
+        self.assertEqual(["head", "figures", "parts", "parts", "reasons", "parts", "aside", "task"], shown["order"][:8])
+        self.assertEqual(["shares", "chips", *["parts"] * 6], shown["inside"])
+        self.assertRegex(shown["pressed"][0], "<a https://example.test/3>#3</a>.*Third.*#4.*<b>Fourth")
+        self.assertEqual([None] * 5, shown["pressed"][1:])
+        self.assertEqual([[None] * 6, shown["pressed"], [None] * 6], [shown[key] for key in ("first", "again", "shut")])
+        self.assertRegex(shown["paused"], "отложена до 01.02.2027.*#7.*Seventh")
         # What asks for a hand is alone coloured whole.
         counts["parts"] = {"tasks": ["shop#3"], "owner": ["shop#7"], "stopped": ["shop#6"]}
         chips = self.drive(PARTS_DRIVER, given)["chips"]
@@ -2776,6 +2847,64 @@ class LayoutTests(ScriptCase):
         state = {task_graph.part(state): state for state in ("owner", "error", "paused")}
         for part, own in {**state, **{part: part for part in (*task_graph.WAITING.values(), task_graph.part("waits"))}}.items():
             self.assertEqual(own, shown["table"][part])
+
+    def jobs(self, *lists, **tasks):
+        """What `taskList` shows of each {"ids", "presses"}, for tasks given as t3={...}, which is shop#3."""
+        return self.drive(JOBS_DRIVER, {"lists": lists, "tasks": {
+            f"shop#{key[1:]}": {"title": f"T{key[1:]}", "url": f"https://example.test/{key[1:]}", "kind": "bug", **about} for key, about in tasks.items()}})
+
+    def test_a_list_goes_by_severity_and_then_as_given_and_counts_each(self):
+        [shown] = self.jobs({"ids": ["shop#1", "shop#2", "shop#3", "shop#4", "shop#5", "shop#6"], "presses": ["medium", "low", "low"]},
+                            t1={"severity": "low"}, t2={"severity": "medium"}, t3={"severity": ""}, t4={"severity": "critical", "kind": "security"},
+                            t5={"severity": "medium", "kind": ""}, t6={"severity": None})
+        first, medium, low, again = shown["states"]
+        self.assertEqual("critical 1·medium 2·low 1·без метки важности 1·метки не прочитаны 1", first["tally"])
+        self.assertEqual([["critical", "⛨", "#4", "T4"], ["medium", "✱", "#2", "T2"], ["medium", "", "#5", "T5"], ["low", "✱", "#1", "T1"],
+                          ["—", "✱", "#3", "T3"], ["н/д", "✱", "#6", "T6"]], first["rows"])
+        # One severity alone, then another in its place, and all of them back.
+        self.assertEqual((["medium 2"], ["#2", "#5"]), (medium["pressed"], [row[2] for row in medium["rows"]]))
+        self.assertEqual((["low 1"], ["#1"]), (low["pressed"], [row[2] for row in low["rows"]]))
+        self.assertEqual(first, again)
+        # The number alone is a link.
+        self.assertEqual([[f"#{n}", f"https://example.test/{n}"] for n in (4, 2, 5, 1, 3, 6)], shown["links"])
+
+    def test_a_reason_all_share_is_said_once_and_others_head_their_rows(self):
+        same, apart = self.jobs({"ids": ["shop#1", "shop#2"]}, {"ids": ["shop#1", "shop#3", "shop#4", "shop#5"]},
+                                t1={"severity": "low", "why": "ждёт #9"}, t2={"severity": "high", "why": "ждёт #9"},
+                                t3={"severity": "medium", "why": "ждёт #8"}, t4={"severity": "high", "why": "ждёт #9"}, t5={"severity": "low"})
+        self.assertEqual(("ждёт #9", ["#2", "#1"]), (same["shared"], [row[2] for row in same["states"][0]["rows"]]))
+        self.assertIsNone(apart["shared"])
+        # One with no reason does not stand under another's.
+        self.assertEqual(["ждёт #9", "#4", "#1", "ждёт #8", "#3", "причина не названа", "#5"],
+                         [row if isinstance(row, str) else row[2] for row in apart["states"][0]["rows"]])
+
+    def test_a_row_names_its_repository_only_in_a_list_over_several(self):
+        tasks = {key: {"title": key, "severity": "high"} for key in ("shop#1", "shop#2", "shed#1", "shop owed (not filed)")}
+        one, two, owed = self.drive(JOBS_DRIVER, {"tasks": tasks, "lists": [{"ids": ["shop#1", "shop#2"]}, {"ids": ["shop#1", "shed#1"]}, {"ids": ["shop owed (not filed)"]}]})
+        self.assertEqual([["#1", "#2"], ["shop #1", "shed #1"], ["без номера"]],
+                         [[row[2] for row in shown["states"][0]["rows"]] for shown in (one, two, owed)])
+
+    def test_a_long_list_shows_ten_rows_and_the_rest_when_asked_and_stays_so(self):
+        [shown, short] = self.jobs({"ids": [f"shop#{n}" for n in range(1, 23)], "presses": ["ещё", "T3"]}, {"ids": [f"shop#{n}" for n in range(1, 11)]},
+                                   **{f"t{n}": {"severity": "high", "resume": "Not before May"} for n in range(1, 23)})
+        first, whole, opened = shown["states"]
+        self.assertEqual([(10, "ещё 12"), (22, "только первые 10")], [(len(state["rows"]), state["more"]) for state in (first, whole)])
+        self.assertEqual(["high", "✱", "#3", "T3", "важность high, ошибка · Вернуть в работу, когда: Not before May"], opened["rows"][2])
+        self.assertTrue(shown["kept"])
+        self.assertEqual((10, None), (len(short["states"][0]["rows"]), short["states"][0]["more"]))
+
+    def test_a_card_carries_the_highest_severity_of_its_tasks_and_names_each_ones_own(self):
+        tasks = [{"id": "#7", "severity": "low", "kind": "enhancement"}, {"id": "#8", "severity": "high", "kind": "security"}, {"id": "#9", "severity": None, "kind": None}]
+        one, several, unread, none, old = self.drive(MARKS_DRIVER, [tasks[:1], tasks, tasks[2:], [], None])
+        self.assertEqual([["grade low", "low", *["важность low"] * 2], ["kind", "+", *["улучшение"] * 2]], one)
+        each = "#7: важность low, улучшение\n#8: важность high, безопасность\n#9: метки не прочитаны"
+        self.assertEqual([["grade high", "high", each, each], ["kind", "⛨", *["безопасность"] * 2]], several)
+        self.assertEqual(["grade unread", "н/д", *["метки не прочитаны"] * 2], unread[0])
+        self.assertEqual([[], []], [none, old])
+        night = self.night("shop", True)
+        night["groups"] = [{**night["groups"][0], "status": "running", "alive": True, "tasks": tasks}]
+        self.assertIn("●high⛨shop task", self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})["open"])
+        self.assertIn("high⛨shop#4 Title", re.sub(r"</?\w+>| (?=[⛨<s])", "", self.yours(self.item("shop#4", tasks=tasks))["items"][0]).replace("<a https://example.test/4>", ""))
 
     def test_nothing_left_shows_no_bar_and_no_chips(self):
         given = {"conducts": [{**self.conduct("x", True), "counts": {"ready": 0, "running": 0, "standing": 0, "done": 5, "able": [], "parts": {}}}], "nights": []}
