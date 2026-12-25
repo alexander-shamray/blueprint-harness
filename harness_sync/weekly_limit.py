@@ -171,10 +171,12 @@ def _age(seconds):
     return f"{days} д {hours % 24} ч" if days else f"{hours} ч {minutes % 60} мин" if hours else f"{minutes} мин"
 
 
-def _shown(level, name, said, left=None):
-    """`name` and `detail` are for a row that shows what is left as a number of its own, so the detail leaves that out."""
+def _shown(level, name, said, left=None, at=None):
+    """`name`, `at` and `detail` are for a card that shows what is used and the reading's age by itself, so the detail
+    leaves both out, and says first until when the rest lasts."""
     return {"level": level, "left": left, "text": f"{SIGNS[level]} {name}: {', '.join(said)}", "name": name,
-            "detail": ", ".join(said if left is None else said[1:])}
+            "detail": ", ".join(said if left is None else [*said[2:3], said[1]]),
+            "at": at and datetime.fromtimestamp(at).astimezone().isoformat()}
 
 
 def _window(key, at, left, reset, kept, now):
@@ -193,14 +195,14 @@ def _window(key, at, left, reset, kept, now):
             said.append(f"{'хватит' if ends > now else 'хватало'} до {_clock(ends)}")
         if mean:
             said[-1] += " (по среднему за неделю)"
-    if now - at > STALE:
-        said.append(f"замер {_age(now - at)} назад")
-    return _shown(level, name, said, left)
+    shown = _shown(level, name, said, left, at)
+    return {**shown, "text": f"{shown['text']}, замер {_age(now - at)} назад"} if now - at > STALE else shown
 
 
 def limits(root, now=None):
     """What to show, a part per window, the week first: `level`, a colour's class; `text`, its sign and words; `left`,
-    the percent for a bar, None where there is no reading of it; and the window's `name` with the `detail` beside it."""
+    the percent, None where there is no reading of it; the window's `name` with the `detail` beside it; and `at`, when
+    it was read."""
     now = time.time() if now is None else now
     try:
         found, points = _newest(root, now)

@@ -15,22 +15,28 @@
 body { margin: 0; height: 100vh; display: grid;
   grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, 560px), 100vw - 320px) 7px minmax(0, 1fr);
   background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
-/* The rows share one grid, so that their bars, numbers and words stand under one another. */
+/* What is folded is as wide as its words, and so is the frame a keyboard's focus draws round it. */
 #resources { grid-column: 1 / -1; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--card); max-height: 45vh; overflow: auto; }
-#resources summary { cursor: pointer; } #resources[open] #strip { display: none; } #strip { font-variant-numeric: tabular-nums; }
-#rows { display: grid; grid-template-columns: max-content 120px max-content minmax(0, 1fr); gap: 4px 12px; margin-top: 6px; }
-.res { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; } .res > b { font-variant-numeric: tabular-nums; }
-.res progress { width: 100%; height: 8px; accent-color: currentColor; } .more { grid-column: 2 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; } .more > div { flex: 1 1 320px; min-width: 0; } .more .chips { margin: 2px 0; }
-.said { overflow-wrap: anywhere; } .said > .ok { color: inherit; }
-.day { margin: 4px 0; } .day svg { display: block; max-width: 100%; } .day path { fill: none; } .day .base { stroke: var(--line); }
-.day .area { fill: var(--run); fill-opacity: .45; } .day .limit { stroke: var(--text); stroke-width: 2; } .day .hit { fill: transparent; }
-.day figcaption { display: flex; flex-wrap: wrap; gap: 0 14px; } .day i { display: inline-block; width: 14px; vertical-align: middle; }
-.keyline { border-top: 2px solid var(--text); } .keyarea { height: 8px; background: color-mix(in srgb, var(--run) 45%, transparent); }
-@media (max-width: 700px) { .said, .more { grid-column: 1 / -1; } #rows { grid-template-columns: minmax(0, 1fr) 80px max-content; } }
+#resources summary { width: fit-content; max-width: 100%; cursor: pointer; } #resources[open] #strip { display: none; } #strip { font-variant-numeric: tabular-nums; }
+/* Closed cards are of one height; one that is opened makes its own row higher and no other. */
+#rows { display: grid; grid: auto-flow 1fr / repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 10px; max-width: 1400px; margin: 8px 0 4px; }
+#rows:has([aria-expanded="true"]) { grid-auto-rows: auto; } #rows > :only-child { max-width: 345px; }
+.res { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px; border-radius: 8px; background: var(--bg); font-size: 13px; overflow-wrap: anywhere; }
+.cap { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; white-space: nowrap; } .cap b { font-weight: 600; } .cap small { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .sign { display: inline-block; width: 1.4em; text-align: center; }
+.fig { font-size: 20px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; } .old .fig { color: var(--dim); }
+.fill { height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); } .fill span { display: block; height: 100%; background: currentColor; } .fill.unread { background: none; } .res .dim { font-size: inherit; }
+.rest-of { margin: 0; padding: 0; list-style: none; } .rest-of li { margin-top: 4px; }
+.plain { padding: 0; border: 0; background: none; text-align: left; } .cap .plain::after { content: " ▾"; color: var(--dim); } .cap .plain[aria-expanded="true"]::after { content: " ▴"; }
+.plain:hover { text-decoration: underline; } :where(header, #resources) button { cursor: pointer; }
 header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px;
   border-bottom: 1px solid var(--line); background: var(--card); }
 #red { flex: 1 0 100%; color: var(--bad); font-weight: 600; overflow-wrap: anywhere; } #red a { color: inherit; }
 #sources { flex: 1 0 100%; max-height: 40vh; overflow: auto; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+#view { display: flex; } #view button { border-radius: 0; } #view :first-child { border-radius: 6px 0 0 6px; } #view :last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+#view button:hover { background: var(--pick); } #view button[aria-pressed="true"] { background: var(--dim); border-color: var(--dim); color: var(--bg); }
+#seek { display: flex; align-items: center; gap: 6px; flex: 0 1 320px; min-width: 0; } #look { flex: 1; min-width: 0; } #look:hover { border-color: var(--edge); }
+kbd { padding: 0 6px; border-radius: 4px; background: var(--bg); color: var(--dim); font: 12px ui-monospace, Consolas, monospace; }
+#state { margin-left: auto; font-variant-numeric: tabular-nums; } #pool:not([hidden]) ~ #mine::before { content: "·"; display: inline-block; margin: 0 6px; color: var(--dim); font-weight: normal; }
 h1 { font-size: 16px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } h2 small { font-weight: normal; }
 #runs { container-type: inline-size; } .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; }
 .figures { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 24px; } .num { color: var(--dim); font-size: 12px; }
@@ -60,7 +66,7 @@ button.num { padding: 0; border: 0; background: none; text-align: left; cursor: 
 } }
 .parts { margin: 0 0 6px; padding-left: 18px; overflow-wrap: anywhere; } .parts a { color: var(--run); }
 /* What waits for the owner stands over the runs: a decision is one line until it is opened. */
-#mine.own { border-color: currentColor; font-weight: 600; } #yours:focus { outline: none; }
+#mine { font-weight: 600; } #yours:focus { outline: none; }
 .ask { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--own); border-radius: 6px; background: var(--card); overflow-wrap: anywhere; } .ask a { color: var(--run); }
 .what { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .what[aria-expanded="true"] { white-space: normal; }
 .owed { display: flex; gap: 8px; align-items: center; margin-top: 4px; } .owed code { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font: 12px ui-monospace, Consolas, monospace; user-select: all; }
@@ -101,7 +107,7 @@ button, input, select { font: inherit; color: inherit; background: var(--card); 
 [hidden] { display: none !important; }
 #lookup { grid-column: 1 / -1; min-height: 0; display: flex; flex-direction: column; } #hits { flex: 1; overflow: auto; padding: 0 16px 16px; }
 #where { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); } #where select { max-width: 100%; }
-#look { flex: 1; min-width: 200px; } #hits .hit > span:last-child { overflow-wrap: anywhere; }
+#hits .hit > span:last-child { overflow-wrap: anywhere; }
 #graph { grid-column: 1 / -1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
 #sift { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 12px;
   border-bottom: 1px solid var(--line); min-width: 0; max-height: 40vh; overflow: auto; }
@@ -133,15 +139,19 @@ mark { background: var(--hit); color: inherit; }
 #card { width: 340px; overflow: auto; padding: 12px 16px; border-left: 1px solid var(--line); overflow-wrap: anywhere; }
 #card h2 { font-size: 15px; margin-top: 0; } #card ul { margin: 0; padding-left: 18px; } #card a { color: var(--run); }
 #card li button { padding: 0; border: 0; background: none; color: var(--run); text-align: left; vertical-align: top; cursor: pointer; }
-@media (max-width: 760px) { body { grid: auto auto 40vh minmax(0, 1fr) / minmax(0, 1fr); } #resources { max-height: 25vh; }
+@media (max-width: 760px) { body { grid: auto auto 40vh minmax(0, 1fr) / minmax(0, 1fr); } #resources { max-height: 35vh; }
   nav { border-bottom: 1px solid var(--line); } #split { display: none; }
   #lookup { grid-row: 3 / -1; }
   #graph { grid-row: 3 / -1; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); } #card { width: auto; max-height: 30vh; border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
 <body>
-<header><div id="red" role="alert" hidden></div><h1>Ход задач</h1><button id="view" type="button">Граф задач</button><button id="seeker" type="button">Поиск</button><button id="mine" type="button" hidden></button>
-  <span role="status"><button id="data" type="button" aria-controls="sources" hidden></button></span><span id="lost" class="wait" role="status"></span><ul id="sources" aria-label="Откуда данные" hidden></ul></header>
+<header><div id="red" role="alert" hidden></div><h1>Ход задач</h1>
+  <div id="view" role="group" aria-label="Что открыто"><button id="tolog" type="button">Журнал</button><button id="tograph" type="button">Граф</button></div>
+  <span id="seek"><input id="look" type="search" maxlength="300" placeholder="Поиск во всех журналах" aria-label="Поиск во всех журналах" aria-keyshortcuts="/"><kbd title="Открыть поиск: клавиша /">/</kbd></span>
+  <span role="status"><button id="data" type="button" aria-controls="sources" hidden></button></span><span id="lost" class="wait" role="status"></span>
+  <span id="state"><button id="pool" class="plain" type="button" hidden></button><button id="mine" class="plain own" type="button" hidden></button></span>
+  <ul id="sources" aria-label="Откуда данные" hidden></ul></header>
 <details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"></div></details>
 <nav id="list" aria-label="Запуски и задачи">
   <section id="yours" tabindex="-1"></section>
@@ -164,7 +174,6 @@ mark { background: var(--hit); color: inherit; }
 </main>
 <section id="lookup" aria-label="Поиск по всем журналам" hidden>
   <div id="where">
-    <input id="look" type="search" maxlength="300" placeholder="Поиск во всех журналах" aria-label="Поиск во всех журналах">
     <select id="lookrepo" aria-label="Репозиторий"></select><select id="lookrun" aria-label="Запуск"></select>
     <select id="lookkind" aria-label="Что искать">
       <option value="">всё</option><option value="say prompt pr">сообщения</option>
@@ -231,8 +240,8 @@ const clock = at => at ? new Date(at).toLocaleTimeString("ru", { hour12: false }
 const day = at => at ? new Date(at).toLocaleString("ru", { dateStyle: "short", timeStyle: "short" }) : "";
 // A bare date is its first minute here, and a Date reads it as UTC's.
 const until = cond => day(/^\d{4}-\d\d-\d\d$/.test(cond.until) ? `${cond.until}T00:00` : cond.until);
-const spent = (from, to) => { if (!from) return ""; const m = Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 6e4);
-  return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
+const lasting = m => m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`;
+const spent = (from, to) => from ? lasting(Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 6e4)) : "";
 // How long a task has written nothing. Past QUIET minutes an executor may hang, as dispatch's hang watch counts
 // silence, but a CI wait or a long build is as silent, and only that watch, which sees the commands, judges a hang. The
 // conductor waits on its steps and on the owner in silence, so its age is shown and never marked.
@@ -494,10 +503,10 @@ $("yours").ariaLabel = capital(TASKS.owner[2]);
 function showYours(yours) {
   const button = $("mine"), n = yours?.now.length;
   // A server started before the page was changed sends no list, and its number is not known.
-  button.hidden = $("yours").hidden = !yours;
+  button.hidden = !n; $("yours").hidden = !yours;
   if (!yours) return;
-  button.textContent = n ? `${$("yours").ariaLabel} ${n}` : NOTHING; button.className = n ? "own" : "dim";
-  const rows = [el("h2", n ? "own" : "dim", button.textContent), ...yours.now.map(askItem)];
+  button.textContent = `${plural(n, "ждёт", "ждут", "ждут")} вас ${n}`;
+  const rows = [el("h2", n ? "own" : "dim", n ? $("yours").ariaLabel : NOTHING), ...yours.now.map(askItem)];
   if (yours.dated.length) {
     const fold = el("details"), head = el("summary", "dim", `К дате: ${yours.dated.length}`), key = "yours/dated";
     head.dataset.key = key; fold.open = unfolded.has(key); fold.ontoggle = () => { unfolded[fold.open ? "add" : "delete"](key); };
@@ -573,30 +582,39 @@ function nightPart(n, about, step) {
   return box;
 }
 
-// What is left of each resource, a row to each, in one panel over both views. The first of a row is what the folded strip
-// says of it. `level` is a class of colour, and red is for a value past its limit.
-const SIGNS = { ok: "✓", wait: "⚠", bad: "✗", dim: "?" }, STALE = 15;
-const aged = at => at && Date.now() - new Date(at) > STALE * 6e4 ? `замер ${spent(at)} назад` : "";
+// A card for each resource, in the order of what limits the work, in one panel over every view; folded, their figures stand in
+// one line. A bar is how much of a limit is used up, so a fuller one is always nearer to it, and only what is wrong has a
+// sign and a colour: amber for what is past its bound, red for a limit passed. The first of `said` is the card's one line, and
+// the name opens the rest.
+const SIGNS = { wait: "⚠", bad: "✗" }, STALE = 15;
 const comma = (...said) => said.filter(Boolean).join(", ");
 const number = n => n.toLocaleString("ru", { maximumFractionDigits: 1, useGrouping: false });
-function resource({ key, level, sign = SIGNS[level], name, short, left, of = 100, figure, brief: told = figure, detail = [], more = [], chart = null }) {
-  const row = el("div", "res"), mark = el("span", level, sign), bar = el("progress", level), said = el("span", "dim said");
-  mark.ariaHidden = "true"; bar.ariaHidden = "true"; row.dataset.row = key;
-  if (left != null) { bar.max = of; bar.value = Math.min(left, of); }
-  const head = el("span", "what"); head.append(mark, ` ${name}`);
-  detail.filter(Boolean).forEach((part, at) => said.append(at ? ", " : "", part));
-  // A row with no reading has no bar, which would read as none left.
-  row.append(head, left == null ? el("span") : bar, el("b", "", figure), said);
-  if (more.length || chart) { const rest = el("div", "more"), words = el("div"); words.append(...more); rest.append(words, ...chart ? [chart] : []); row.append(rest); }
-  const brief = el("span"); brief.append(el("span", level, sign), ` ${short} ${told === "—" ? "нет данных" : told}`);
-  return { row, brief };
+function aged(at) {
+  const m = at ? Math.round((Date.now() - new Date(at)) / 6e4) : 0;
+  return m > STALE ? `данные ${m < 60 ? `${m} ${plural(m, "минуту", "минуты", "минут")}` : m < 1440 ? lasting(m) : `${Math.floor(m / 1440)} д`} назад` : "";
+}
+function resource({ key, name, level = "", figure = "нет данных", used = null, of = 100, at = null, said = [] }) {
+  const age = aged(at), card = el("section", age ? "res old" : "res"), cap = el("div", "cap"), title = el("span"), [line, ...rest] = said.filter(Boolean);
+  const head = rest.length ? el("button", "plain") : el("span"), sign = () => { const mark = el("span", `sign ${level}`, SIGNS[level]); mark.ariaHidden = "true"; return mark; };
+  // One with no reading keeps the bar's place empty, since an empty bar would read as nothing used.
+  const bar = el("div", `fill ${used == null ? "unread" : level || "run"}`), words = el("div", level || "dim"), more = el("ul", "dim rest-of");
+  card.dataset.row = key; head.append(el("b", "", name)); title.append(head, ...SIGNS[level] ? [sign()] : []); cap.append(title, el("small", "", age));
+  if (used != null) { const part = el("span"); part.style.width = `${number(used < of ? 100 * used / of : used ? 100 : 0).replace(",", ".")}%`; bar.append(part); }
+  words.append(line ?? ""); card.append(cap, el("div", "fig", figure), bar, words);
+  if (rest.length) { opens(head, `card/${key}`, more, () => rest.map(part => { const li = el("li"); li.append(part); return li; })); card.append(more); }
+  const brief = el("span", level); brief.append(...SIGNS[level] ? [sign()] : [], `${name} ${figure}`);
+  return { card, brief };
 }
 
-const WINDOWS = { "неделя": ["Неделя Claude", "Claude"], "5 часов": ["5 часов Claude", "5 часов"] };
-// A server started before the page was changed sends the words alone.
-function limitRow({ level, text, left, name, detail }) {
-  const [full, short] = WINDOWS[name] || [name ?? "Claude", name ?? "Claude"];
-  return resource({ key: `limit/${name}`, level, name: full, short, left, figure: left == null ? "—" : `${number(left)} %`, detail: [detail ?? text] });
+// The week is the card's own, and the shorter window comes before it only where it is the nearer to its end.
+function limitCard([week, ...others]) {
+  const grave = ({ level }) => ["wait", "bad"].indexOf(level), plain = text => (text ?? "").replace(/^нет данных: /, "");
+  const say = l => `${l.name}: ${l.left == null ? "нет данных, " : `использовано ${number(100 - l.left)} %, `}${plain(l.detail)}`;
+  const [worst] = [...others].sort((a, b) => grave(b) - grave(a)), first = worst && grave(worst) > grave(week) ? worst : null;
+  // A server started before the page was changed sends the words alone.
+  return resource({ key: "limit", name: "Неделя Claude", level: SIGNS[(first ?? week).level] ? (first ?? week).level : "", at: week.at,
+    ...week.left == null ? {} : { figure: `использовано ${number(100 - week.left)} %`, used: 100 - week.left },
+    said: [first && say(first), plain(week.detail ?? week.text), ...others.filter(l => l !== first).map(say)] });
 }
 
 const MODES = { speed: "быстрый режим", economy: "экономный режим" };
@@ -606,7 +624,7 @@ const MOVED = { overload: "ноутбук перегружен", unread: "нет
 const today = at => new Date(at).toDateString() === new Date().toDateString();
 const moment = at => today(at) ? new Date(at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" }) : day(at);
 const ends = value => String(value).replace("-", "–");
-const moveText = m => `${["terminal", "telegram"].includes(m.kind) ? "предел " : ""}${ends(m.from)} → ${ends(m.to)} в ${moment(m.at)}: ${MOVED[m.kind] ?? m.by}`;
+const moveText = m => `предел ${ends(m.from)} → ${ends(m.to)} в ${moment(m.at)}: ${MOVED[m.kind] ?? m.by}`;
 // Whose an idle executor is and what it waits for, by the kinds `status` tells apart.
 const SEATS = { path: w => `держит ночь ${w.repo} на критическом пути: для задач, которые освободят её слияния`,
   wake: w => `держит ночь ${w.repo} до своего следующего пробуждения: там готово задач ${w.count}`,
@@ -627,93 +645,74 @@ const SEATS = { path: w => `держит ночь ${w.repo} на критиче�
   economy: w => `в ${w.repo} одна мелкая группа, экономный режим подождёт с ней конца других ночей`,
   after: w => `ночь ${w.repo} ждёт ${w.names.join(", ") || "своего условия"}`, held: () => "всё готовое уже держат идущие ночи" };
 function idleLine({ seats, stood, why }) {
-  const longest = Math.max(0, ...stood), line = el("div", "dim", comma(`${seats} без дела: ${why.map(w => SEATS[w.kind]?.(w) ?? w.text).join("; ")}`,
+  const longest = Math.max(0, ...stood), line = el("span", "", comma(`${seats} без дела: ${why.map(w => SEATS[w.kind]?.(w) ?? w.text).join("; ")}`,
     longest && `уже ${longest} мин`));
   line.title = why.map(w => w.text).join("; ");
   return line;
 }
 
-const svg = (tag, given) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [name, value] of Object.entries(given)) e.setAttribute(name, value); return e; };
-// The last day: the limit as a step line and those working as the area under it. A count holds until the next one, but not
-// over a gap, where the conductor was down and nobody counted.
-const [CHART_W, CHART_H, DAY] = [360, 56, 24 * 36e5];
-function dayChart({ day: counts, gap, at }) {
-  const end = +new Date(at), top = Math.max(1, ...counts.map(c => Math.max(c.limit, c.working))), figure = el("figure", "day");
-  const x = when => Math.max(0, CHART_W * (1 - (end - when) / DAY)), y = n => CHART_H - 1 - (CHART_H - 4) * n / top, f = n => n.toFixed(1);
-  const spans = counts.slice(0, -1).map((c, i) => ({ ...c, from: +new Date(c.at), to: +new Date(counts[i + 1].at) })).filter(s => s.to - s.from <= gap * 6e4);
-  if (!spans.length) return null;
-  const chart = svg("svg", { viewBox: `0 0 ${CHART_W} ${CHART_H}`, width: CHART_W, height: CHART_H, role: "img" });
-  let line = "", last = null;
-  const areas = spans.map(s => { const [a, b] = [x(s.from), x(s.to)].map(f);
-    line += `${last === s.from ? "L" : "M"}${a} ${f(y(s.limit))}H${b}`; last = s.to;
-    return `M${a} ${f(y(0))}V${f(y(s.working))}H${b}V${f(y(0))}Z`; });
-  chart.setAttribute("aria-label", `За сутки: предел от ${Math.min(...spans.map(s => s.limit))} до ${Math.max(...spans.map(s => s.limit))}, работали до ${Math.max(...spans.map(s => s.working))}`);
-  chart.append(svg("path", { d: `M0 ${f(y(0))}H${CHART_W}`, class: "base" }), svg("path", { d: areas.join(""), class: "area" }), svg("path", { d: line, class: "limit" }));
-  // The pointer is over a whole column, whatever is drawn there.
-  for (const s of spans) { const hit = svg("rect", { x: f(x(s.from)), y: 0, width: f(Math.max(1, x(s.to) - x(s.from))), height: CHART_H, class: "hit" }), told = svg("title", {});
-    told.textContent = `${moment(s.from)}–${moment(s.to)}: работали ${s.working}, предел ${s.limit}`; hit.append(told); chart.append(hit); }
-  const note = el("figcaption", "dim"), key = (cls, text) => { const e = el("span"); e.append(el("i", cls), ` ${text}`); return e; };
-  note.append(key("keyline", "предел"), key("keyarea", "работают"), `сутки до ${moment(at)}, наибольшее ${top}`);
-  figure.append(chart, note);
-  return figure;
-}
+// What an executor waited for the longest over the last day, by the same kinds, whichever night it was.
+const IDLED = { path: "слияний на критическом пути", wake: "следующего пробуждения ночи", unboarded: "начала ночи", empty: "конца ночи", unused: "перераспределения",
+  stopped: "запуск остановлен", overload: "ноутбук перегружен", starting: "начала ночи", owner: "вашего решения", nothing: "готовых задач нет", ending: "конца ночи",
+  ceiling: "готовое было там, где больше агентов не дают", share: "начала ночи", raise: "перераспределения", overlaps: "готовое пересекалось с тем, что шло",
+  spent: "последние ночи ничего не слили", unplanned: "ночь не запланирована", asked: "вашего ответа", economy: "экономный режим", after: "другого шага запуска",
+  held: "всё готовое держали идущие ночи" };
+const idledLine = day => day?.minutes > 0 && comma(`за сутки простаивали ${lasting(day.minutes)}`, IDLED[day.why] && `дольше всего ждали: ${IDLED[day.why]}`);
 
-function agentsRow(pool, key) {
-  if (pool.why) return resource({ key: "agents", level: "dim", name: "Агенты", short: "агенты", figure: "—", detail: [`не прочитано: ${pool.why}`] });
-  const [low, high] = pool.range, over = pool.working - pool.limit, last = pool.moves.at(-1), own = `${key}/moves`;
-  const chip = el("button", "chip", last ? moveText(last) : "предел не менялся"), list = el("ul", "dim parts");
-  chip.type = "button"; chip.dataset.key = own; chip.title = "Как менялся предел за сутки и как его изменить";
-  const show = () => { const on = unfolded.has(own); chip.setAttribute("aria-expanded", String(on)); list.hidden = !on;
-    list.replaceChildren(...on ? [...[...pool.moves].reverse().map(m => { const li = el("li", "", moveText(m)); li.title = m.by; return li; }),
-      el("li", "", "Изменить: напишите оркестратору в Telegram или в терминале новый предел, например «пар 4-8». Он выполнит conduct_board.py pairs 4-8 --by telegram")] : []); };
-  chip.onclick = () => { unfolded[unfolded.has(own) ? "delete" : "add"](own); show(); };
-  show();
-  const chips = el("div", "chips"); chips.append(chip);
-  return resource({ key: "agents", level: "ok", name: "Агенты", short: "агенты", left: pool.working, of: pool.limit, figure: `${pool.working} из ${pool.limit}`, brief: `${pool.working}/${pool.limit}`,
-    detail: [low < high && `предел ${low}–${high}`, MODES[pool.mode] ?? pool.mode, over > 0 && `${over} сверх предела доработают и закончатся`,
-      pool.kept && "держится нижний край: нет замера ноутбука"], more: [chips, list, ...pool.idle.map(idleLine)], chart: dayChart(pool) });
+function agentsCard(pool) {
+  if (pool.why) return resource({ key: "agents", name: "Агенты", said: [`не прочитано: ${pool.why}`] });
+  const [low, high] = pool.range, over = pool.working - pool.limit;
+  const moves = [...pool.moves].reverse().map(m => { const line = el("span", "", moveText(m)); line.title = m.by; return line; });
+  // Lowered under what ran: nothing is broken, and it passes as they end.
+  return resource({ key: "agents", name: "Агенты", level: over > 0 ? "wait" : "", figure: `${pool.working} из ${pool.limit} ${plural(pool.working, "работает", "работают", "работают")}`,
+    used: pool.working, of: pool.limit, said: [over > 0 && `${over} сверх предела ${plural(over, "доработает и закончится", "доработают и закончатся", "доработают и закончатся")}`,
+      ...pool.idle.map(idleLine), pool.kept && "держится нижний край: нет замера ноутбука", idledLine(pool.idled),
+      comma(low < high ? `предел меняется сам, от ${low} до ${high}` : "предел постоянный", MODES[pool.mode] ?? pool.mode), ...moves.length ? moves : ["предел не менялся"],
+      "Изменить: напишите оркестратору в Telegram или в терминале новый предел, например «пар 4-8». Он выполнит conduct_board.py pairs 4-8 --by telegram"] });
 }
 
 // Included minutes that are gone while the runners do the work are the plan, and ask nothing of the owner.
 const ADVICE = { local: "проверки на своём раннере", stop: "проверки только на своём раннере", overflow: "очередь длинная, часть проверок можно отдать GitHub" };
 const date = at => new Date(at).toLocaleDateString("ru", { day: "numeric", month: "long", timeZone: "UTC" });
-function minutesRow(m) {
-  const read = new Date(m.at), fresh = `новые ${date(Date.UTC(read.getUTCFullYear(), read.getUTCMonth() + 1, 1))}`;
-  if (m.left == null) return resource({ key: "minutes", level: "dim", name: "Минуты GitHub", short: "минуты", figure: "—",
-    detail: [`остаток неизвестен${m.why ? `: ${m.why}` : ""}`, aged(m.at)] });
-  const low = m.advice === "stop", level = low ? "dim" : m.advice === "overflow" ? "wait" : "ok";
-  return resource({ key: "minutes", level, sign: low ? "–" : undefined, name: "Минуты GitHub", short: "минуты", left: m.left, of: m.included, figure: String(m.left),
-    detail: [m.left ? `из ${m.included}` : `закончились из ${m.included}`, low && m.left > 0 && `меньше запаса ${m.reserve}`, m.left > 0 && m.ends && `хватит до ${date(m.ends)}`, fresh, ADVICE[m.advice], aged(m.at)] });
+const upTo = wait => wait < 1 ? "меньше минуты" : `до ${Math.round(wait)} мин`;
+function runnerLine(r) {
+  if (r.why) return `${r.name}: очередь не прочитана: ${r.why}`;
+  const line = el("span", "", `${r.name}: ${r.running || r.queued ? comma(`идёт ${r.running}`, `ждут ${r.queued}`, r.queued > 0 && r.wait != null && upTo(r.wait)) : "проверок нет"}`);
+  if (r.busy != null) line.title = `Раннер занят ${r.busy} % последнего часа`;
+  return line;
 }
-function runnerRow(r, m) {
-  const name = `Раннер ${r.name}`;
-  if (r.why) return resource({ key: `runner/${r.name}`, level: "dim", name, short: r.name, figure: "—", detail: [`очередь не прочитана: ${r.why}`, aged(m.at)] });
-  const late = r.wait != null && m.bound != null && r.wait > m.bound;
-  return resource({ key: `runner/${r.name}`, level: late ? "wait" : "ok", name, short: r.name, left: r.busy, figure: `${r.running}+${r.queued}`,
-    detail: [`идёт ${r.running}`, `в очереди ${r.queued}`, r.queued > 0 && r.wait != null && `ждут до ${Math.round(r.wait)} мин`,
-      r.busy != null && `занят ${r.busy} % последнего часа`, aged(m.at)] });
+// The bar is the longest wait against its bound, and where no runner's queue was read, the minutes that are used.
+function checksCard(m) {
+  const read = new Date(m.at), fresh = `новые ${date(Date.UTC(read.getUTCFullYear(), read.getUTCMonth() + 1, 1))}`, runners = m.runners ?? [], known = runners.filter(r => !r.why);
+  const waiting = known.filter(r => r.queued > 0), waits = r => r.wait ?? -1, longest = [...waiting].sort((a, b) => waits(b) - waits(a))[0], late = longest && m.bound != null && waits(longest) > m.bound;
+  const queued = waiting.reduce((sum, r) => sum + r.queued, 0), used = m.left == null ? null : m.included - m.left, spentOf = `${used} из ${m.included} минут`;
+  const shown = known.length ? { figure: !longest ? "очереди нет" : longest.wait == null ? `ждут ${queued} ${plural(queued, "проверка", "проверки", "проверок")}` : `ждут ${upTo(longest.wait)}`,
+    used: m.bound == null ? null : longest ? longest.wait : 0, of: m.bound } : used == null ? {} : { figure: `использовано ${spentOf}`, used, of: m.included };
+  const minutes = used == null ? `минуты неизвестны${m.why ? `: ${m.why}` : ""}` : !m.left ? `минуты закончились, ${fresh}`
+    : comma(known.length && `использовано ${spentOf}`, m.advice === "stop" && `осталось меньше запаса в ${m.reserve}`, m.ends && `хватит до ${date(m.ends)}`, fresh);
+  return resource({ key: "checks", name: "Проверки GitHub", level: late ? "wait" : "", at: m.at, ...shown,
+    said: [late && runnerLine(longest), minutes, ...runners.filter(r => !late || r !== longest).map(runnerLine), ADVICE[m.advice]] });
 }
 
-// Each value of the reading, with its sign and the words that say the same: amber leaves no room for one more executor, and
-// red is over the limit past which the run lowers their number.
-const VALUES = { use: v => `процессор ${v} %`, queue: v => `ждут процессора: ${number(v)}`, start: v => `процесс стартует за ${v.toFixed(2).replace(".", ",")} с` };
-function machineRow(read) {
-  if (!read || read.why) return resource({ key: "machine", level: "dim", name: "Ноутбук", short: "ноутбук", figure: "—",
-    detail: [read ? `замера нет: ${read.why}` : "замера ещё не было", aged(read?.at)] });
-  const marks = Object.values(read.marks), level = ["bad", "wait", "ok"].find(each => marks.includes(each));
-  return resource({ key: "machine", level, name: "Ноутбук", short: "ноутбук", left: read.use, figure: `${read.use} %`,
-    detail: [...Object.entries(VALUES).map(([name, say]) => { const mark = read.marks[name];
-      return el("span", mark, `${SIGNS[mark]} ${say(read[name])}${mark === "bad" ? ` — выше предела ${number(read.limits[name])}` : mark === "wait" ? " — нет места ещё одному агенту" : ""}`); }), aged(read.at)] });
+// Each value of the reading with its bounds: past the first there is no room for one more executor, and past the second the run
+// lowers their number.
+const VALUES = { use: ["процессор занят на", v => `${number(v)}\u00a0%`], queue: ["ждут процессора:", number], start: ["процесс стартует за", v => `${v.toFixed(2).replace(".", ",")}\u00a0с`] };
+function machineCard(read) {
+  if (!read || read.why) return resource({ key: "machine", name: "Ноутбук", at: read?.at, said: [read ? `замера нет: ${read.why}` : "замера ещё не было"] });
+  const marks = Object.values(read.marks), level = ["bad", "wait"].find(each => marks.includes(each)) ?? "";
+  return resource({ key: "machine", name: "Ноутбук", level, figure: `загружен на ${read.use} %`, used: read.use, at: read.at,
+    said: [{ bad: "перегружен, ещё одному агенту места нет", wait: "ещё одному агенту места нет" }[level] ?? "есть место ещё одному агенту",
+      ...Object.entries(VALUES).map(([name, [say, unit]]) => el("span", SIGNS[read.marks[name]] ? read.marks[name] : "", comma(`${say} ${unit(read[name])}`,
+        read.room && `место есть до ${unit(read.room[name])}`, read.limits[name] != null && `предел ${unit(read.limits[name])}`)))] });
 }
 
 function showResources({ limits = [], conducts }) {
-  const run = conducts.find(c => c.open), rows = limits.map(limitRow);
-  if (run?.pool) rows.push(agentsRow(run.pool, `conduct/${run.run}`));
-  if (run?.minutes) rows.push(minutesRow(run.minutes), ...(run.minutes.runners ?? []).map(r => runnerRow(r, run.minutes)));
-  if (run?.pool) rows.push(machineRow(run.pool.machine));
-  $("rows").replaceChildren(...rows.map(({ row }) => row));
-  $("strip").replaceChildren(...rows.flatMap(({ brief }, at) => at ? [" · ", brief] : [brief]));
+  const run = conducts.find(c => c.open), pool = run?.pool, cards = [...pool ? [agentsCard(pool), machineCard(pool.machine)] : [],
+    ...limits.length ? [limitCard(limits)] : [], ...run?.minutes ? [checksCard(run.minutes)] : []];
+  $("rows").replaceChildren(...cards.map(({ card }) => card));
+  $("strip").replaceChildren(...cards.flatMap(({ brief }, at) => at ? [" · ", brief] : [brief]));
+  $("pool").hidden = !pool || !!pool.why;
+  if (!$("pool").hidden) $("pool").textContent = `${pool.working} из ${pool.limit} ${plural(pool.limit, "агента", "агентов", "агентов")}`;
   redraw();
 }
 
@@ -1862,12 +1861,12 @@ function turnTo(to) {
   // Nothing reads the graph while it is not shown, so nothing would take back that it was not read.
   if (to !== "graph") breaks(GRAPH);
   for (const part of [$("list"), split, document.querySelector("main")]) part.hidden = to !== "log";
-  $("view").textContent = to === "graph" ? "Журналы запусков" : "Граф задач"; $("seeker").textContent = to === "search" ? "Журналы запусков" : "Поиск";
+  for (const [name, page] of [["tolog", "log"], ["tograph", "graph"]]) $(name).setAttribute("aria-pressed", String(to === page));
   go("pushState");
   if (to === "graph") { card(); redraw(); graph(); } else if (to === "search") { lookUp(); $("look").focus?.(); } else { settleList(); settleLog(); }
 }
-$("view").onclick = () => turnTo(showing() ? "log" : "graph");
-$("seeker").onclick = () => turnTo(place() === "search" ? "log" : "search");
+for (const [name, page] of [["tolog", "log"], ["tograph", "graph"]]) $(name).onclick = () => { if (place() !== page) turnTo(page); };
+$("pool").onclick = () => { $("resources").open = true; const head = document.querySelector('[data-key="card/agents"]'); head?.scrollIntoView({ block: "nearest" }); head?.focus({ preventScroll: true }); };
 $("mine").onclick = () => { turnTo("log"); listAt = null; $("list").scrollTop = 0; $("yours").focus({ preventScroll: true }); };
 
 // The search over every journal. The server finds, by the rules the searches here go by, and gives of each entry the piece
@@ -1943,8 +1942,14 @@ function openHit({ repo, run, group }, { agent, session, nth }) {
   $("kind").value = $("search").value = "";
   turnTo("log"); seek(group ? `${repo}/${run}/${group}` : `conduct/${run}`, { agent, session, read: { n: -1, by: 0, nth } });
 }
-$("look").oninput = () => lookSoon();
-$("look").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) lookSoon(0); };
+// The field stands over every page, and its words, Enter in it or its key open the search.
+$("look").oninput = () => { if (place() === "search") lookSoon(); else if ($("look").value.trim()) turnTo("search"); };
+$("look").onkeydown = e => { if (e.key !== "Enter" || e.isComposing) return; if (place() === "search") lookSoon(0); else turnTo("search"); };
+// By its place too, since another layout has another sign on it.
+addEventListener("keydown", e => {
+  if (e.key !== "/" && (e.code !== "Slash" || e.shiftKey) || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.("input:not([type=checkbox]), select, textarea")) return;
+  e.preventDefault(); if (place() === "search") $("look").focus(); else turnTo("search"); $("look").select();
+});
 $("lookrepo").onchange = () => { $("lookrun").value = ""; lookSoon(0); };
 for (const name of ["lookrun", "lookkind", "lookdays"]) $(name).onchange = () => lookSoon(0);
 $("home").onclick = () => { cam = camAt = null; redraw(); };
