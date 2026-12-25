@@ -684,7 +684,7 @@ class Runs:
             work, left = self._work(path, [run])
             counts = {"done": len(work.done), "standing": len(left)}
         # What an issue is labelled now, where that is known, is newer than the row its night took.
-        nodes = {**(lists()[0].get(name) or {}).get("told", {}), **lists()[1]}
+        nodes = {**lists()[1], **lists()[0].get(name, {}).get("labelled", {})}
         for task in (task for _, group in groups for task in group["tasks"]):
             now = nodes.get(f"{name}{task['id']}")
             if now and now["severity"] is not None:

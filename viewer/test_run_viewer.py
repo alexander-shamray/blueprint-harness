@@ -1296,6 +1296,10 @@ class GraphTests(Case):
                          [tuple(task[key] for key in ("id", "severity", "kind")) for task in shown["nights"][0]["groups"][0]["tasks"]])
         told = {task["id"]: task["severity"] for item in shown["yours"]["now"] for task in item["tasks"]}
         self.assertEqual({"shop#7": "low", "shop#8": "high"}, told)
+        # What GitHub says is told where the list cannot be read, too.
+        self.pulls["own/shop"] = {"labels": {9: ["critical", "bug"]}}, ""
+        (self.root.parent / "shop.md").write_text("| half", encoding="utf-8")
+        self.assertEqual(["low", "", "critical"], [task["severity"] for task in self.runs.overview(5)["nights"][0]["groups"][0]["tasks"]])
         self.held("#7", issues=[], kind="sync", rows=[])
         self.assertEqual([], self.runs.overview(5)["nights"][0]["groups"][0]["tasks"])
 
