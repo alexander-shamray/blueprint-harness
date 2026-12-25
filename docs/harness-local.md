@@ -58,7 +58,7 @@ issue adds it and removes it.
 
 ## Residuals
 
-Beyond `docs/harness-boundaries.md`'s own, two:
+Beyond `docs/harness-boundaries.md`'s own, three:
 
 - **The action pins move by an issue, not by Dependabot.** The workflows under
   `.github/workflows/` and `payload/.github/workflows/` name
@@ -84,6 +84,14 @@ Beyond `docs/harness-boundaries.md`'s own, two:
   `payload/.github/setup-gate/site-requirements.txt`, the setup site's MkDocs
   and Material pins with every package they pull in, hash-locked, moves the
   same way, compiled again as that directory's `README.md`, *The site*, says.
+- **An answer from the run viewer does not prove the owner gave it.** Any
+  process of this user, a night's executor included, can read the page's token
+  and send one, or write the inbox file itself. What bounds it is that the
+  helper tells each such answer in Telegram before it records it, and that no
+  approval of a script or a merge and no work labelled `agent-skip` is given
+  there (`docs/commands/conduct.md`, *An answer from the run viewer*). An
+  answer forged and then overlooked in the chat is accepted: such a process
+  could already run the conductor's helpers under this user.
 
 ## Review examples
 
