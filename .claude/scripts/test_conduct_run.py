@@ -35,9 +35,10 @@ class Runs(Workspace):
         self.table[os.getpid()] = 500.0
         self.spawned, self.slept, self.pulls, self.syncs, self.opened = [], [], {}, set(), {}
         # One sleep between two passes; a case of the glances between them sets the real one.
-        glance = mock.patch.object(cr, "GLANCE", cr.POLL)
-        glance.start()
-        self.addCleanup(glance.stop)
+        for name in ("GLANCE", "HEED"):
+            glance = mock.patch.object(cr, name, cr.POLL)
+            glance.start()
+            self.addCleanup(glance.stop)
         # What the child does while its waiter sleeps: by default it ends.
         self.meanwhile = lambda: self.table.pop(CHILD, None)
         for name, value in (("SPAWN", self.spawn), ("SLEEP", self.sleep), ("path_which", lambda name: f"/bin/{name}"),
@@ -518,6 +519,34 @@ class AListener(Runs):
         self.assertEqual((0, f"new {BACKEND}#2 ready Title\nnew {BACKEND}#3 ready Title"),
                          self.main("news", "--run", self.run_name))
         self.assertEqual(os.getpid(), cb.load(self.run_dir, "listener.json")["pid"])
+
+    def test_an_answer_from_the_run_viewer_ends_the_listener_within_seconds_and_until_it_is_settled(self):
+        self.ask("Which one?")
+
+        def answered():
+            if len(self.slept) == 3:
+                cb.save(self.run_dir / cb.INBOX, "Q1.json", {"text": "Первый", "until": "", "at": cb.stamp()})
+        (self.run_dir / cb.INBOX).mkdir()
+        self.meanwhile = answered
+        with mock.patch.object(cr, "HEED", 5), mock.patch.object(cr, "GLANCE", 60):
+            self.assertEqual((0, "answer: Q1"), self.listen())
+        self.assertEqual([5, 5, 5], self.slept)
+        self.assertEqual((0, "answer: Q1"), self.listen())
+        with mock.patch.object(conduct_watch, "send_telegram"):
+            self.assertEqual((0, "released none"), self.answer("Q1", "The first.", "--by", "viewer"))
+        self.slept.clear()
+        self.meanwhile = lambda: self.main("stop", "--run", self.run_name)
+        self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
+
+    def test_a_question_whose_day_has_come_ends_the_listener_and_is_asked_again(self):
+        self.ask("Which one?")
+        self.assertIn("ask Q1", self.wake())
+        questions = cb.load(self.run_dir, "questions.json")
+        questions["Q1"].update(asked=None, until=cb.now().date().isoformat())
+        cb.save(self.run_dir, "questions.json", questions)
+        self.assertEqual((0, "ask: Q1"), self.listen())
+        self.assertIn("ask Q1", self.wake())
+        self.assertEqual([], cb.due_again(self.run_dir))
 
     def test_a_pause_lifted_on_github_by_anyone_moves_its_row_at_the_listeners_read(self):
         # The owner's own lift, with no answer to the conductor: the row left under Paused idled the night.

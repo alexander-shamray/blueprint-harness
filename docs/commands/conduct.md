@@ -1245,7 +1245,8 @@ owner's name easy. Three things bound that:
    the session.** `question answer --by viewer` and `question postpone` send its
    text there before they record anything, and refuse where it could not be
    sent. The owner sees each one in their own chat, and one they did not give
-   is seen the same minute.
+   is seen the same minute. What was told is kept with the question, the whole
+   answer, and not in the inbox, whose file could claim it.
 2. **No approval is taken there.** The page offers no answer on a `merge` or a
    `script` question or a hand-back that owes a command, the server refuses one
    sent all the same, and so does the helper. `apply` and `approve-merge` do not

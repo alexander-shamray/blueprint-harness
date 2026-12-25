@@ -3762,6 +3762,172 @@ Path(__file__).with_name("edit.py.receipt").write_text("head %s\\n%s\\n", encodi
 HELPER = "py -3.12 .claude/scripts/conduct_board.py"
 
 
+class TheAnswersFromTheRunViewer(Workspace):
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
+        self.told = []
+        patch = mock.patch.object(conduct_watch, "send_telegram", self.told.append)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def sent(self, key, text="Первый", until="", **fields):
+        (self.run_dir / cb.INBOX).mkdir(exist_ok=True)
+        cb.save(self.run_dir / cb.INBOX, f"{key}.json", {"text": text, "until": until, "at": cb.stamp(), **fields})
+
+    def state(self, key):
+        return cb.inbox(self.run_dir)[key]["state"]
+
+    def question(self, *argv):
+        return self.main("question", *argv, "--run", self.run_name)
+
+    def in_days(self, days):
+        return (cb.now().date() + timedelta(days=days)).isoformat()
+
+    def line(self, key, then):
+        return (f"answer {key}: sent from the run viewer, in artifacts/conduct/{self.run_name}/inbox/{key}.json: {then}; unclear "
+                f"or refused twice, question refuse {key} --from <why, in the run's language>")
+
+    def by_answer(self, qid):
+        return f"question answer {qid} --from <its meaning in English> --by viewer"
+
+    def test_an_answer_is_recorded_once_with_its_source_and_told_in_telegram_first(self):
+        self.planned(step("s1"))
+        self.ask("Which one?", "--blocks", "s1", "--issue", f"{BACKEND}#7")
+        self.sent("Q1")
+        self.assertEqual(self.line("Q1", self.by_answer("Q1")), self.wake()[0])
+        self.assertIn(self.line("Q1", self.by_answer("Q1")), self.main("status", "--run", self.run_name)[1].splitlines())
+        self.assertEqual((0, "released s1"), self.answer("Q1", "The first.", "--by", "viewer"))
+        self.assertEqual([f"Q1, {BACKEND}#7: ответ со страницы запусков, а не из этого чата: Первый"], self.told)
+        self.assertEqual(("recorded", "viewer"), (self.state("Q1"), cb.load(self.run_dir, "questions.json")["Q1"]["by"]))
+        self.assertIn("answered before", self.answer("Q1", "The first.", "--by", "viewer")[1])
+        self.assertFalse([line for line in self.wake() if line.startswith("answer ")])
+        self.main("report", "--run", self.run_name)
+        self.assertIn("Answer: The first., in the run viewer", (self.run_dir / "report.md").read_text(encoding="utf-8"))
+
+    def test_nothing_is_recorded_where_telegram_was_not_told(self):
+        self.ask()
+        self.sent("Q1")
+        with mock.patch.object(conduct_watch, "send_telegram", side_effect=conduct_watch.NotSent("no network")):
+            code, said = self.answer("Q1", "The first.", "--by", "viewer")
+        self.assertEqual((2, "sent"), (code, self.state("Q1")))
+        self.assertIn("not recorded, since Telegram was not told of it: no network", said)
+        self.assertIsNone(cb.load(self.run_dir, "questions.json")["Q1"]["answered"])
+
+    def test_a_retry_after_a_failed_record_tells_telegram_once(self):
+        self.ask("Which one?", "--issue", f"{BACKEND}#7")
+        self.sent("Q1")
+        with mock.patch.object(cb, "decide", side_effect=cb.Refusal("gh failed")):
+            self.assertEqual(2, self.answer("Q1", "The first.", "--by", "viewer")[0])
+        self.assertEqual(0, self.answer("Q1", "The first.", "--by", "viewer")[0])
+        self.assertEqual(1, len(self.told))
+
+    def test_the_inbox_cannot_say_that_telegram_was_told_nor_can_an_answer_changed_since(self):
+        self.ask("Which one?", "--issue", f"{BACKEND}#7")
+        self.sent("Q1", told=cb.stamp())
+        with mock.patch.object(cb, "decide", side_effect=cb.Refusal("gh failed")):
+            self.answer("Q1", "The first.", "--by", "viewer")
+        self.assertEqual(1, len(self.told))
+        self.sent("Q1", "Второй")
+        self.assertEqual(0, self.answer("Q1", "The second.", "--by", "viewer")[0])
+        self.assertEqual((2, True), (len(self.told), self.told[1].endswith("Второй")))
+
+    def test_no_approval_is_taken_from_the_inbox(self):
+        self.ask("Merge it?", "--issue", f"{BACKEND}#7", "--pr", "12", kind="merge")
+        self.sent("Q1", "yes")
+        code, said = self.answer("Q1", "yes", "--by", "viewer")
+        self.assertEqual(2, code)
+        self.assertIn("no approval is taken from the run viewer", said)
+        self.assertIn("no approval is taken", self.question("postpone", "Q1")[1])
+        question = cb.load(self.run_dir, "questions.json")["Q1"]
+        self.assertEqual((None, []), (question["answered"], self.told))
+
+    def test_an_answer_about_an_issue_with_no_question_is_its_new_questions(self):
+        self.sent(f"{BACKEND}#7")
+        self.assertEqual(self.line(f"{BACKEND}#7", f"question add it, then {self.by_answer('Q<k>')}"), self.wake()[0])
+        self.ask("Which one?", "--issue", f"{BACKEND}#7")
+        self.assertEqual([self.line(f"{BACKEND}#7", self.by_answer("Q1"))], cb.sent_lines(self.run_dir))
+        self.assertEqual((0, "released none"), self.answer("Q1", "The first.", "--by", "viewer"))
+        self.assertEqual("recorded", self.state(f"{BACKEND}#7"))
+        # The issue waits again later, and what was sent before is no answer to that.
+        self.sent(f"{BACKEND}#7", "Второй")
+        self.assertEqual("sent", self.state(f"{BACKEND}#7"))
+
+    def test_an_answer_given_elsewhere_wins_and_says_it_left_the_other_aside(self):
+        self.ask()
+        self.sent("Q1")
+        self.assertEqual((0, "released none\nleft aside: the run viewer's answer to Q1, since this one was not given --by "
+                             "viewer"), self.answer("Q1", "The second."))
+        self.assertEqual(("elsewhere", [], []), (self.state("Q1"), self.told, cb.unsettled(self.run_dir)))
+        self.assertIn("answered before", self.answer("Q1", "The first.", "--by", "viewer")[1])
+
+    def test_an_answer_no_one_sent_is_not_the_run_viewers(self):
+        self.ask()
+        self.assertIn("no answer to Q1 from the run viewer waits", self.answer("Q1", "The first.", "--by", "viewer")[1])
+
+    def test_a_refused_answer_goes_back_with_its_reason(self):
+        self.ask()
+        self.sent("Q1")
+        why = self.put(self.run_dir / "why.txt", "Неясно, какой из двух\n")
+        self.assertEqual((0, "given back Q1"), self.question("refuse", "Q1", "--from", why))
+        self.assertEqual(("refused", "Неясно, какой из двух"), (self.state("Q1"), cb.inbox(self.run_dir)["Q1"]["refused"]))
+        self.assertEqual([], cb.unsettled(self.run_dir))
+        self.assertEqual(2, self.question("refuse", "Q1", "--from", why)[0])
+
+    def test_a_question_put_off_holds_its_steps_and_is_asked_again_on_its_day(self):
+        self.planned(step("s1"))
+        self.ask("Which one?", "--blocks", "s1")
+        self.assertIn("ask Q1", self.wake())
+        self.sent("Q1", "После отпуска", self.in_days(3))
+        self.assertEqual([self.line("Q1", "question postpone Q1")], cb.sent_lines(self.run_dir))
+        self.assertIn(f"put Q1 off until {self.in_days(3)}", self.answer("Q1", "Later.", "--by", "viewer")[1])
+        self.assertEqual((0, f"Q1 is put off until {self.in_days(3)}"), self.question("postpone", "Q1"))
+        self.assertIn(f", отложить до {self.in_days(3)}: После отпуска", self.told[0])
+        self.assertEqual(("recorded", []), (self.state("Q1"), cb.due_again(self.run_dir)))
+        self.assertEqual(["none: waits on the owner for Q1"], self.wake())
+        self.main("report", "--run", self.run_name)
+        self.assertIn(f"put off by the owner until {self.in_days(3)}", (self.run_dir / "report.md").read_text(encoding="utf-8"))
+        later = cb.now() + timedelta(days=3)
+        with mock.patch.object(cb, "now", lambda: later):
+            self.assertEqual(["Q1"], cb.due_again(self.run_dir))
+            self.assertIn("ask Q1", self.wake())
+
+    def test_an_answer_with_no_day_is_not_put_off(self):
+        self.ask()
+        self.sent("Q1")
+        self.assertIn("names no day", self.question("postpone", "Q1")[1])
+
+    def test_a_file_out_of_shape_is_no_answer(self):
+        self.ask()
+        self.sent("Q1", text=["x"])
+        self.sent("elsewhere")
+        self.put(self.run_dir / cb.INBOX / "Q2.json", "{")
+        self.assertEqual({}, cb.inbox(self.run_dir))
+
+    def test_a_run_with_an_unsettled_answer_is_not_closed(self):
+        self.sent(f"{BACKEND}#7")
+        self.main("report", "--run", self.run_name)
+        self.assertEqual(self.run_name, cb.opened())
+        (self.run_dir / cb.INBOX / f"{BACKEND}#7.json").unlink()
+        self.main("report", "--run", self.run_name)
+        self.assertIsNone(cb.opened())
+
+    def test_a_card_is_kept_with_an_answer_question_alone(self):
+        given = {"why": "Ночь вернула её", "choices": [{"answer": "Первый", "then": "ночь возьмёт её"}, {"answer": "Второй"}]}
+        path = self.put(self.run_dir / "card.json", json.dumps(given))
+        self.assertEqual((0, "Q1"), self.ask("Which one?", "--card", path))
+        given["choices"][1]["then"] = ""
+        self.assertEqual(given, cb.load(self.run_dir, "questions.json")["Q1"]["card"])
+        self.assertIn("answer question's", self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", "1", "--card", path,
+                                                    kind="merge")[1])
+        for wrong in ("[", "[]", '{"choices": [1]}', '{"choices": [{"then": "x"}]}', '{"why": 1}',
+                      json.dumps({"choices": [{"answer": "x"}] * 7}), json.dumps({"why": "x" * 501})):
+            with self.subTest(wrong[:30]):
+                self.put(path, wrong)
+                self.assertEqual(2, self.ask("Which one?", "--card", path)[0])
+
+
 class TheApprovals(Workspace):
     """What the owner's recorded yes lets the helper do, and what it still refuses."""
 
