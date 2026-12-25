@@ -206,6 +206,35 @@ class TheChecksComeFromTheJobs(StubbedChecks):
         self.assertIn(("licence/cla", "failure"), self.rows(r))
 
 
+class StatusesAloneAreNeverAGreenHead(StubbedChecks):
+    """GitHub listed no run of a head whose build still ran, and the gates' statuses alone ended the watch as green."""
+
+    GREEN = [{"context": name, "state": "success"} for name in ("closure-gate", "commit-gate")]
+
+    def test_no_run_beside_green_statuses_is_a_refused_reading(self):
+        for args, reads in (((), 1), (("--watch",), 3), (("--rerun",), 3)):
+            with self.subTest(args=args):
+                (self.bin / "passes").unlink(missing_ok=True)
+                r = self.checks(*args, runs=[], jobs={}, statuses=self.GREEN, PR_CHECKS_FAILED_READS="3")
+                self.assertEqual((4, ""), (r.returncode, r.stdout), r.stderr)
+                self.assertIn(f"no workflow run of {SHA} is listed", r.stderr)
+                self.assertEqual(reads, self.passes())
+
+    def test_a_watch_reads_again_until_the_runs_are_listed(self):
+        self.put("RUNS.1", page("workflow_runs", []))
+        r = self.checks("--watch", jobs={1: [job("build")]}, statuses=self.GREEN)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn(("build", "success"), self.rows(r))
+        self.assertEqual(2, self.passes())
+
+    def test_a_status_that_is_red_or_pending_is_still_the_answer(self):
+        for state, code in (("failure", 1), ("pending", 8)):
+            with self.subTest(state=state):
+                r = self.checks(runs=[], jobs={}, statuses=[*self.GREEN, {"context": "licence/cla", "state": state}])
+                self.assertEqual(code, r.returncode, r.stderr)
+                self.assertIn(("licence/cla", state), self.rows(r))
+
+
 class AnotherAppsCheckCountsWhereItCanBeRead(StubbedChecks):
     """`gh pr checks` held a wait to code scanning's verdict, which is no Actions job, so this reading does too."""
 
