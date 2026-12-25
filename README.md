@@ -366,7 +366,8 @@ wide in every head, so that they stand under one another. Each has one line unde
 it, its sign, word and arrow. In a list of 820 pixels, which a window of about
 1920 gives before the split is moved, the head is two lines; in a narrower one the
 numbers stand under the name, and at the narrowest the day's in a line under them.
-Nothing in it wraps. A finished run has one line:
+No number wraps, nor does its line; a long name does only where the list is
+narrow. A finished run has one line:
 how many issues it left standing, how many it finished, and how it ended, by
 the states of what it did not finish. What a conductor run left is what the
 survey it ended on calls open, and what a night left is what its `result.json`
