@@ -6,6 +6,42 @@
     "docs/backend-architecture/appendix-a-adrs.md",
     "docs/FEATURES.md"
   ],
+  "runner_steps": [
+    "Run actions/checkout@*",
+    "Run actions/setup-python@*",
+    "Run actions/setup-dotnet@*",
+    "Run actions/setup-node@*",
+    "Run actions/cache/restore@*",
+    "Run actions/cache/save@*",
+    "Run actions/upload-artifact@*",
+    "Run actions/download-artifact@*",
+    "Run actions/upload-pages-artifact@*",
+    "Run actions/deploy-pages@*",
+    "Run azure/setup-helm@*",
+    "Run docker/setup-buildx-action@*",
+    "Run github/codeql-action/init@*",
+    "Run github/codeql-action/upload-sarif@*",
+    "Post Run *",
+    "Post Sign in to the registry*",
+    "Sign in to the registry*",
+    "Install cosign*",
+    "Install actionlint",
+    "Ask whether main saved this key already",
+    "Hand the two stages to the stage gate",
+    "Hand the shard to the stage gate",
+    "Hand the packages to the push",
+    "Keep the sightings",
+    "Keep the warm-up retry",
+    "Mark every gate pending on the head",
+    "Post each gate's verdict on the head"
+  ],
+  "local_suites": {
+    "ci": {
+      "review-helpers": [".claude/scripts/test_*.py"],
+      "pipeline-gate": [".github/output-gate/test_*.py", ".github/plan-size-gate/test_*.py"],
+      "gate-suites": [".github/comment-gate/test_*.py"]
+    }
+  },
   "settings": {
     "env": {},
     "allow": [],
