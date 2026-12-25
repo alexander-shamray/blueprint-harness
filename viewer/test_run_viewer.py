@@ -3101,6 +3101,11 @@ class LayoutTests(ScriptCase):
         self.assertEqual((beside, []), (again["asked"], after["asked"]))
         self.assertNotIn("asked of the owner", shown["runs"])
 
+    def test_a_severity_left_alone_in_the_open_list_hides_no_question_of_the_folded_one(self):
+        asked = [self.of("shop#4", "high", question="Q1", what="One"), self.of("shop#5", "low", question="Q2", what="Two")]
+        opened, alone, folded = self.yours(*asked, presses=["Ждёт вас", "low", "Ждёт вас"])["states"][1:]
+        self.assertEqual((3, 2, 2), (len(opened["rows"]), len(alone["rows"]), len(folded["asked"])))
+
     def test_what_came_since_the_list_was_open_is_marked_and_what_comes_while_it_is_open_is_seen(self):
         four, five, six = (self.item(f"shop#{n}") for n in (4, 5, 6))
         again = {**four, "question": "Q9"}
