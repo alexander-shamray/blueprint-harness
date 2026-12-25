@@ -40,9 +40,11 @@ def returned(content, error=False):
 
 
 def brief(counts):
-    """A heading's numbers, without what is empty and says nothing, and without the ids of what is in work and done."""
-    return counts and {key: value for key, value in counts.items() if value not in (None, [], {}) and key not in ("busy", "past")
-                       and (value or key not in ("done_today", "tracking"))}
+    """A heading's numbers, without what is empty and says nothing, the ids of what is in work and done, the agents and
+    the repositories GitHub was not asked of."""
+    return counts and {key: value for key, value in counts.items()
+                       if value not in (None, [], {}) and key not in ("busy", "past", "agents", "crews", "untold")
+                       and (value or key not in ("done_today", "others", "tracking"))}
 
 
 class Case(unittest.TestCase):
@@ -729,16 +731,61 @@ class TotalTests(ListCase):
         self.put(self.root.parent / ".todo" / "shop.md", "## Remaining\n\n| half")
         self.assertEqual({"done": 1, "running": 0, "unread": ["shed", "shop"]}, self.total())
 
-    def test_what_came_and_went_today_is_told_with_the_repositories_it_is_not_known_of(self):
-        today, before = date.today().isoformat(), (date.today() - timedelta(days=1)).isoformat()
+    def day(self, *names):
+        """What the heading of the run says of today, and those of the open nights of `names`."""
+        shown = self.runs.overview(5)
+        heads = [shown["conducts"][0]["counts"], *(next(n["counts"] for n in shown["nights"] if n["repo"] == name) for name in names)]
+        return [tuple(head[key] for key in ("came", "done", "done_today", "others", "untold")) for head in heads]
+
+    def github(self):
         for name in ("shop", "shed"):
             self.put(self.root.parent / name / ".harness" / "config.json", {"repo": f"own/{name}", "task_list": f".todo/{name}.md"})
-        self.assertNotIn("today", self.total())
-        self.pulls["own/shop"] = {"today": {"day": today, "came": 3, "gone": 1}}, ""
-        for day, told in ((today, {"came": 5, "gone": 5, "without": []}), (before, {"came": 3, "gone": 1, "without": ["shed"]})):
-            self.pulls["own/shed"] = {"today": {"day": day, "came": 2, "gone": 4}}, ""
+
+    def test_what_came_and_what_others_closed_today_is_told_with_the_repositories_it_is_not_known_of(self):
+        today, before = date.today().isoformat(), (date.today() - timedelta(days=1)).isoformat()
+        self.github()
+        self.assertEqual([(None, 0, 0, None, ["shed", "shop"])], self.day())
+        self.pulls["own/shop"] = {"today": {"day": today, "came": 3, "gone": [1]}}, ""
+        for day, told in ((today, (5, 0, 0, 5, None)), (before, (3, 0, 0, 1, ["shed"]))):
+            self.pulls["own/shed"] = {"today": {"day": day, "came": 2, "gone": [1, 2, 3, 4]}}, ""
             with self.subTest(day):
-                self.assertEqual(told, self.total()["today"])
+                self.assertEqual([told], self.day())
+        # One the run names that is not on the disk is read by nobody.
+        self.put(self.conductor / RUN / "state.json", {"repos": ["shop", "absent"]})
+        self.assertEqual([(3, 0, 0, 1, ["absent"])], self.day())
+
+    def test_what_others_closed_is_counted_by_the_issues_numbers(self):
+        self.github()
+        night = self.began("20260101-020202", ("running", 1), ("done", 3, 4), ("done", 5), ("merged-claimed", 6), ("handed-back", 7), ("verified", 8))
+        for group in ("A1", "A5"):
+            self.put(night / f"{group}.session.json", {"ended": datetime.now(timezone.utc).isoformat()})
+        self.pulls["own/shed"] = {"today": {"day": date.today().isoformat(), "came": 0, "gone": []}}, ""
+        # The third group ended before today, the fourth's merge is claimed, and the first's issue closes as its executor ends.
+        for gone, others in (([], 0), ([3], 0), ([3, 4, 5, 6, 8], 0), ([1], 0), ([7], 1), ([3, 20, 21], 2), ([20, 21, 22, 23, 24], 5)):
+            self.pulls["own/shop"] = {"today": {"day": date.today().isoformat(), "came": 0, "gone": gone}}, ""
+            with self.subTest(gone):
+                self.assertEqual([(0, 4, 3, others, None)] * 2, self.day("shop"))
+        # The same number of another repository is another issue.
+        self.pulls["own/shed"] = {"today": {"day": date.today().isoformat(), "came": 0, "gone": [3]}}, ""
+        self.assertEqual([(0, 4, 3, 6, None), (0, 4, 3, 5, None)], self.day("shop"))
+        # One the night left open and somebody closed later is not the night's.
+        self.put(night / "result.json", {"left": [{"issue": 3}, {"issue": 6}]})
+        self.put(night / "report.md", "")
+        self.pulls["own/shop"] = {"today": {"day": date.today().isoformat(), "came": 0, "gone": [3, 4, 6]}}, ""
+        self.assertEqual([(0, 3, 2, 3, None)], self.day())
+
+    def test_the_agents_in_work_are_told_with_the_groups_of_several_tasks(self):
+        self.tasks(in_progress=[1, 2, 3, 4])
+        night = self.began("20260101-020202", ("running", 2, 1), ("running", 3), ("running", 4), ("done", 9, 8))
+        self.put(self.shed / "artifacts" / "dispatch" / "20260101-020202" / "state.json",
+                 {"groups": {"sync-1": {"status": "running", "kind": "sync", "keys": []}}})
+        for pid in (night / "A1.pid", night / "A2.pid", self.shed / "artifacts" / "dispatch" / "20260101-020202" / "sync-1.pid"):
+            self.put(pid, f"{os.getpid()}\n")
+        shown = self.runs.overview(5)
+        crews = [{"repo": "shop", "group": "A0", "tasks": ["shop#1", "shop#2"]}]
+        heads = {n["repo"]: n["counts"] for n in shown["nights"]}
+        self.assertEqual([(4, 4, crews), (4, 3, crews), (0, 1, [])], [tuple(counts[key] for key in ("running", "agents", "crews"))
+                         for counts in (shown["conducts"][0]["counts"], heads["shop"], heads["shed"])])
 
     def test_an_open_sync_and_pull_requests_that_cannot_be_read_are_told_apart_from_the_tasks(self):
         self.tasks(remaining=[8])
@@ -1260,6 +1307,7 @@ class GraphTests(Case):
         self.put(night / "A2.session.json", {"ended": datetime.now(timezone.utc).isoformat()})
         shown, island = self.runs.overview(5), self.runs.graph()["repos"][0]["summary"]
         self.assertEqual({"ready": 1, "running": 1, "standing": 3, "done": 3, "done_today": 1, "tracking": 1, "able": ["shop#2"],
+                          "others": None, "agents": 1, "crews": [],
                           "busy": ["shop#1"], "past": ["shop#20", "shop#21", "shop#22"], "parts": {"tasks": ["shop#3"], "owner": ["shop#4"], "paused": ["shop#6"]}}, island)
         run, card = shown["conducts"][0]["counts"], next(n["counts"] for n in shown["nights"] if n["open"])
         self.assertEqual([island, island], [{key: counts[key] for key in island} for counts in (run, card)])
@@ -1827,7 +1875,7 @@ class GraphTests(Case):
 class PullsTests(unittest.TestCase):
     FOOTER = "Text\n\nOpened by the blueprint-harness sync workflow, in run https://example.test/1."
 
-    TODAY = {"day": "2026-01-01", "came": 2, "gone": 1}
+    TODAY = {"day": "2026-01-01", "came": 2, "gone": [4]}
 
     def setUp(self):
         self.moved = rv.moved
@@ -1838,13 +1886,13 @@ class PullsTests(unittest.TestCase):
     def test_what_came_and_went_is_counted_from_the_local_midnight(self):
         at = datetime.combine(date.today(), datetime.min.time()).astimezone(timezone.utc)
         before, after = ((at + timedelta(seconds=n)).strftime("%Y-%m-%dT%H:%M:%SZ") for n in (-1, 0))
-        rows = [[after, None], [after, after], [before, after], [before, None], [before, before]]
+        rows = [[1, after, None], [2, after, after], [3, before, after], [4, before, None], [5, before, before]]
         with mock.patch.object(rv.sync_pr, "read", return_value="".join(json.dumps(row) + "\n" for row in rows)) as read:
-            self.assertEqual({"day": date.today().isoformat(), "came": 2, "gone": 2}, self.moved("own/shop"))
+            self.assertEqual({"day": date.today().isoformat(), "came": 2, "gone": [2, 3]}, self.moved("own/shop"))
             self.assertIn(f"since={after}", " ".join(read.call_args.args[0]))
             read.return_value = ""
-            self.assertEqual((0, 0), tuple(self.moved("own/shop")[key] for key in ("came", "gone")))
-            for text in ("no JSON", "[5]", "[null, null]", "7"):
+            self.assertEqual((0, []), tuple(self.moved("own/shop")[key] for key in ("came", "gone")))
+            for text in ("no JSON", "[5]", "[5, null, null]", f'[null, "{after}", null]', "7"):
                 read.return_value = text
                 with self.subTest(text), self.assertRaises(rv.sync_pr.Refusal):
                     self.moved("own/shop")
@@ -2184,7 +2232,7 @@ fetch = async () => ({ ok: true, json: async () => given });
   head("standing").onclick();
   Object.assign(seen, { opened: folds(), inside: under().kids.map(kid => kid.className), chips: own(run), numbers: all(run, cls("num")).map(n => [n.tag, n.className, n.textContent]),
     pieces: all(run, cls("shares")).flatMap(bar => bar.kids.map(p => [p.title, p.style.flexGrow])), aside: all(run, cls("aside")).map(line => line.textContent),
-    today: all(run, cls("today")).map(t => [t.textContent, t.title]), lacks: all(run, cls("lack")).map(f => [f.className, f.title]), first: look() });
+    today: all(run, cls("today")).map(t => [t.textContent, t.title]), abouts: all(run, cls("num")).map(n => n.title), lacks: all(run, cls("lack")).map(f => [f.className, f.title]), first: look() });
   press("Ждут задач"); seen.pressed = look(); drawn = ""; await runs(); seen.again = look(); press("Ждут задач"); seen.shut = look();
   if (own($("runs")).some(([text]) => text.includes("На паузе"))) { press("На паузе"); seen.paused = look().at(-1); press("На паузе"); }
   seen.table = { ...Object.fromEntries(Object.keys(TASKS).map(state => [state, state])), ...PARTS };
@@ -2831,6 +2879,17 @@ class LayoutTests(ScriptCase):
                           [["12 ▸ готовы", "0 ● в работе", "21 ⊘ стоит", "17 ☑ выполнено"], []],
                           [["", "2 ● в работе", "", "4 ☑ выполнено"], []]], shown["heads"])
 
+    def test_what_others_closed_and_the_agents_are_told_only_where_there_is_something_to_tell(self):
+        for counts, running, done in (
+                ({}, "", ""), ({"agents": 4, "others": 0, "done_today": 0}, "", ""), ({"agents": 1}, " 1 агент", ""), ({"agents": 0}, " 0 агентов", ""),
+                ({"others": 0, "done_today": 42}, "", " сегодня 42"), ({"others": 1, "done_today": 0}, "", " сегодня 0 (+1 сторонняя)"),
+                ({"others": 12, "done_today": 3}, "", " сегодня 3 (+12 сторонних)"), ({"others": None, "done_today": 3, "untold": ["shop"]}, "", " сегодня 3 ⚠"),
+                ({"others": None, "done_today": 0, "untold": ["shop"]}, "", " ⚠")):
+            nights = [{**self.night("shop", True), "counts": {"ready": 1, "running": 4, "standing": 0, "done": 553, **counts}}]
+            with self.subTest(counts):
+                self.assertEqual([f"4 ● в работе{running}", f"553 ☑ выполнено{done}"],
+                                 self.drive(HEADS_DRIVER, {"conducts": [], "nights": nights})["heads"][0][0][1::2])
+
     def test_a_closed_run_is_one_line_of_what_it_did_and_how_it_ended(self):
         steps = [{"id": "s1", "status": "done"}, {"id": "s2", "status": "failed"}, {"id": "s3", "status": "failed", "superseded": True}]
         groups = [{"id": f"A{n}", "title": "t", "status": status} for n, status in
@@ -2847,7 +2906,8 @@ class LayoutTests(ScriptCase):
         parts = {"tasks": ["shop#3", "shop#4"], "later": ["shop#9"], "date": ["shop#8"], "answered": ["shop#5"], "stopped": ["shop#6"],
                  "paused": ["shop#7"], "owner": []}
         counts = {"ready": 1, "running": 1, "standing": 7, "done": 5, "able": ["shed#1"], "busy": ["shop#2"], "past": ["shop#1"], "parts": parts, "tracking": 1, "syncs": 2, "syncing": 1, "unread": ["barn"],
-                  "blind": ["shed"], "today": {"came": 23, "gone": 41, "without": ["barn"]}}
+                  "blind": ["shed"], "came": 23, "untold": ["barn"], "done_today": 2, "others": 8, "agents": 2,
+                  "crews": [{"repo": "shop", "group": "A1", "tasks": ["shop#2", "shop#9"]}]}
         tasks = {"shop#3": {"title": "Third", "why": "ждёт #2", "url": "https://example.test/3"},
                  "shop#4": {"title": "<b>Fourth", "why": "", "url": None}, "shed#1": {"title": "First", "why": "", "url": None},
                  "shop#7": {"title": "Seventh", "why": "отложена до 01.02.2027", "resume": "Not before 2027-02-01", "url": None}}
@@ -2860,10 +2920,15 @@ class LayoutTests(ScriptCase):
                           ["✓ Ответ получен 1", "chip", "wait"], ["✗ Остановлены 1", "chip bad", "bad"], ["‖ На паузе 1", "chip", "rest"]], shown["chips"])
         self.assertEqual([["Ждут задач: 2", 2], ["later: 1", 1], ["Ждут даты: 1", 1], ["Ответ получен: 1", 1], ["Остановлены: 1", 1],
                           ["На паузе: 1", 1]], shown["pieces"])
-        self.assertEqual([["button", "num lead", "1 ▸ готова"], ["button", "num", "1 ● в работе"], ["button", "num", "7 ⊘ стоят"],
-                          ["button", "num quiet", "5 ☑ выполнено"]], shown["numbers"])
+        self.assertEqual([["button", "num lead", "1 ▸ готова"], ["button", "num", "1 ● в работе 2 агента"], ["button", "num", "7 ⊘ стоят"],
+                          ["button", "num quiet", "5 ☑ выполнено сегодня 2 (+8 сторонних) ⚠"]], shown["numbers"])
+        self.assertEqual(["Задачи, которые свободный агент может начать сейчас",
+                          "Задачи, которые ведут агенты или которые в списке задач уже взяты\nАгентов: 2, из них с синхронизацией: 1\n"
+                          "shop, группа A1, один агент: shop#2, shop#9", "Остальные открытые задачи: каждая чего-то ждёт",
+                          "Задачи, которые выполнил запуск: 5, из них сегодня: 2\nСторонние: 8. Закрыты на GitHub сегодня, но не запуском: "
+                          "вручную, как повтор или другой сессией\nСторонние не прочитаны: barn"], shown["abouts"])
         self.assertRegex(shown["able"], "#1.*First")
-        self.assertEqual([["сегодня +23 −41", "Открыто задач за сегодня: 23, закрыто: 41; без barn"]], shown["today"])
+        self.assertEqual([["сегодня заведено 23", "Задач, заведённых на GitHub сегодня, вместе с уже закрытыми: 23; без barn"]], shown["today"])
         self.assertEqual(["отслеживаются 1 · синхронизаций идёт 1 · открытых синхронизаций 2"], shown["aside"])
         self.assertEqual([["wait lack", "Числа без списка задач: barn; без pull request'ов: shed"]], shown["lacks"])
         # The lists stand under the whole row of chips, and the steps are not beside the tasks.

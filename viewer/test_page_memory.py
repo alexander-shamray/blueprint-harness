@@ -402,7 +402,7 @@ cases["what is gone is let go of alone, and said"] = async () => {
 };
 // Two repositories whose names and numbers are of unlike widths, the second with a list that cannot be read.
 const headed = () => { const ids = (n, repo) => Array.from({ length: n }, (_, i) => `${repo}#${i + 1}`), [night] = given.runs.nights;
-  const counts = { ready: 10, running: 4, standing: 202, done: 503, done_today: 24, able: ids(10, "shop"), parts: { tasks: ids(200, "shop"), date: ids(1, "shop"), owner: ids(1, "shop") }, tracking: 35 };
+  const counts = { ready: 10, running: 4, standing: 202, done: 503, done_today: 24, others: 128, agents: 3, untold: ["shed"], able: ids(10, "shop"), parts: { tasks: ids(200, "shop"), date: ids(1, "shop"), owner: ids(1, "shop") }, tracking: 35 };
   return { runs: { ...given.runs, nights: [{ ...night, groups: night.groups.slice(0, 1), counts }, { ...night, repo: "a-much-longer-warehouse-backend", groups: [], counts: { ready: null, running: 0, standing: null, done: 7, able: [], parts: {} } }] } }; };
 const box = e => e.getBoundingClientRect();
 cases["the repositories' numbers stand under one another, and in cards where the window is narrow"] = async () => {
@@ -415,7 +415,7 @@ cases["the repositories' numbers stand under one another, and in cards where the
 };
 cases["a chip says its state, opens its list under them all, and is found again after a refresh"] = async () => {
   frame.style.height = "300px"; await open("/", null, headed()); const repo = () => $("#runs .repo"), chips = () => $$(".chip", repo()), lists = () => $$(".parts:not([hidden])", repo());
-  const numbers = () => $$(".num", repo()); same([chips().length, numbers().map(n => n.textContent)], [0, ["10 ▸ готовы", "4 ● в работе", "202 ⊘ стоят", "503 ☑ выполнено сегодня 24"]], "the numbers");
+  const numbers = () => $$(".num", repo()); same([chips().length, numbers().map(n => n.textContent)], [0, ["10 ▸ готовы", "4 ● в работе 3 агента", "202 ⊘ стоят", "503 ☑ выполнено сегодня 24 (+128 сторонних) ⚠"]], "the numbers");
   const tall = numbers().map(n => parseFloat(win.getComputedStyle(n.querySelector("b")).fontSize)); same(tall.slice(1).every(each => each < tall[0]), true, "the first is the largest");
   numbers()[2].click(); same(chips().map(b => b.textContent), ["⛓ Ждут задач 200", "◷ Ждут даты 1", "? Ждут вас 1"], "the chips");
   same([chips().every(b => b.tagName === "BUTTON" && b.tabIndex === 0), $(".shares").ariaHidden], [true, "true"], "what the keyboard and a reader reach");

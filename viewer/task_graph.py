@@ -209,13 +209,16 @@ class Hold:
 class Work:
     """What the nights a repository's numbers are counted over did, by issue key: those they `done`, of them those `today`,
     those `running` now, and those merged whose rows still wait to be closed; `syncing` is how many syncs run, and `told` what
-    their rows said of them as the nights took them, by key."""
+    their rows said of them as the nights took them, by key. `own` are those whose closing on GitHub is the nights' work,
+    a claimed merge included, and `crews` each group an executor works on now, (its name, its issues), a sync with none."""
     done: frozenset = frozenset()
     today: frozenset = frozenset()
     running: frozenset = frozenset()
     closing: frozenset = frozenset()
     syncing: int = 0
     told: dict = field(default_factory=dict)
+    own: frozenset = frozenset()
+    crews: list = field(default_factory=list)
 
 
 @dataclass
@@ -252,7 +255,7 @@ class Repo:
     # {issue: Asked}, and the issues whose pull request the owner has approved, by their label on GitHub.
     asked: dict = field(default_factory=dict)
     approved: frozenset = frozenset()
-    # How many of its issues were opened and closed since midnight, None where that is not read yet.
+    # How many of its issues were opened since midnight and the numbers of those closed, None where that is not read.
     today: dict | None = None
     work: Work = field(default_factory=Work)
     # {issue: when the open conductor run saw it turn the owner's}.
@@ -747,13 +750,16 @@ def _ids(name, keys):
     return [f"{name}{key if key.startswith('#') else f' {key}'}" for key in sorted(keys, key=lambda key: (len(key), key))]
 
 
-def summary(name, tasks, work, read=True):
-    """The numbers of one repository, for its island, its card, the run and `status`: `ready`, what a night with a seat
-    free could start now, beside others; `running`; `standing`, every other open task, by `parts`, the most first; and `done`, with
-    those of it `done_today`. `tracking` is in none of them. `able`, `busy`, `parts` and `past` hold the ids of the tasks
-    that are ready, in work, standing and done. With a list that is not `read` the numbers that come from it are None."""
+def summary(name, tasks, work, read=True, gone=None):
+    """The numbers of one repository, wherever they are shown: `ready`, what a night with a seat free could start now;
+    `running`, with its `agents`, a sync's too, and the `crews` of several tasks; `standing`, every other open task, by
+    `parts`, the most first; `done`, with those of it `done_today` and how many `others` closed of the issues `gone` today.
+    `tracking` is in none of them. `able`, `busy`, `parts` and `past` hold the ids of the tasks that are ready, in work,
+    standing and done. What is not known, by a list not `read` or no `gone`, is None."""
+    beside = {"others": None if gone is None else len({f"#{number}" for number in gone} - work.own), "agents": len(work.crews),
+              "crews": [{"repo": name, "group": group, "tasks": _ids(name, keys)} for group, keys in work.crews if len(keys) > 1]}
     if not read:
-        return {"ready": None, "running": len(work.running), "standing": None, "done": len(work.done - work.running),
+        return {**beside, "ready": None, "running": len(work.running), "standing": None, "done": len(work.done - work.running),
                 "done_today": len(work.today - work.running), "tracking": None, "able": [], "parts": {},
                 "busy": _ids(name, work.running), "past": _ids(name, work.done - work.running)}
     # A merged group's rows stay in *In progress* until the dispatcher closes it, and it is done by then.
@@ -765,7 +771,7 @@ def summary(name, tasks, work, read=True):
     able = parts.pop("ready", [])
     # An issue that is listed again was left open by its group's merge.
     done, by_state = work.done - work.running - listed, Counter(node["state"] for node in still)
-    return {"ready": len(able), "running": by_state["work"] + len(work.running - listed),
+    return {**beside, "ready": len(able), "running": by_state["work"] + len(work.running - listed),
             "standing": sum(map(len, parts.values())), "done": len(done), "done_today": len(done & work.today),
             "tracking": by_state["tracking"], "able": able, "parts": _most_first(parts),
             "busy": [node["id"] for node in still if node["state"] == "work"] + _ids(name, work.running - listed),
@@ -782,9 +788,9 @@ def total(summaries):
     for name, ids in (each for one in summaries for each in one["parts"].items()):
         parts[name] = parts.get(name, []) + ids
     numbers = {key: [one[key] for one in summaries if one[key] is not None]
-               for key in ("ready", "running", "standing", "done", "done_today", "tracking")}
+               for key in ("ready", "running", "standing", "done", "done_today", "others", "agents", "tracking")}
     return {**{key: sum(found) if found else None for key, found in numbers.items()},
-            **{key: [each for one in summaries for each in one[key]] for key in ("able", "busy", "past")}, "parts": _most_first(parts)}
+            **{key: [each for one in summaries for each in one[key]] for key in ("able", "busy", "past", "crews")}, "parts": _most_first(parts)}
 
 
 def levels(start, following):
@@ -917,7 +923,8 @@ def build(repos, today, questions=None):
         shown.append({"name": repo.name, "error": None if repo.tasks else "список задач не читается",
                       "read": repo.survey.get("read"), "new": sum(node["new"] for node in own),
                       "counts": Counter(node["state"] for node in tasks), "syncs": len(own) - len(tasks),
-                      "summary": summary(repo.name, tasks, repo.work, repo.tasks is not None), "told": _told(repo),
+                      "summary": summary(repo.name, tasks, repo.work, repo.tasks is not None, repo.today and repo.today["gone"]),
+                      "told": _told(repo),
                       "labelled": {f"{repo.name}#{number}": graded(labels) for number, labels in repo.labels.items()},
                       "red": reds(repo, tasks), "today": repo.today, "syncing": repo.work.syncing, "bumps": repo.bumps,
                       "unread": repo.unread})
