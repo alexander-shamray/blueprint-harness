@@ -296,6 +296,39 @@ cases["owner: what waits is one line, and a question asked now stands beside it,
     await pause(3 * POLL); same([line().getAttribute("aria-expanded"), seen().length, doc.activeElement === line()], ["true", 3, true], "after new answers");
   }
 };
+// The run and its three cards: what one repository has of one digit another has of three, and one was not read today.
+const fourHeads = () => { const { nights, conducts, ...runs } = given.runs, week = Array.from({ length: 14 }, (_, n) => `shop#${n + 1}`), some = { able: ["shop#2"], busy: ["shop#2"], past: ["shop#2"], parts: { tasks: ["shop#2"] }, agents: 1 };
+  const card = (repo, counts) => ({ ...nights[0], repo, started: new Date().toISOString(), counts: { ...some, ...counts } });
+  const cards = [card("blueprint-harness", { ready: 114, running: 12, standing: 126, done: 548, done_today: 42, others: 8, filed: week, tracking: 2, syncs: 1 }),
+    card("shop", { ready: 1, running: 1, standing: 7, done: 4, done_today: 0, others: 0, filed: [] }), card("shed", { ready: 0, running: 0, standing: 21, done: 13, done_today: 1, others: null, filed: null, untold: ["shed"] })];
+  return { runs: { ...runs, nights: cards, conducts: [{ ...conducts[0], started: "2026-01-01T10:00:00Z", counts: { ...some, ready: 115, running: 13, standing: 154, done: 565, done_today: 43, others: 8, filed: week, untold: ["shed"], tracking: 2 } }] } }; };
+const edges = e => e.getBoundingClientRect(), whole = n => Math.round(n), heads = () => $$("#runs .head");
+cases["head: the figures stand in the same columns on one line in every card, and nothing wraps, at every width"] = async () => {
+  try { for (const [width, side, lines] of [[1920, null, 2], [1050, null, 4], [360, null, 5]]) {
+    frame.style.width = `${width}px`; await open("/", side, fourHeads()); await until(() => heads().length === 4, "the heads");
+    const lefts = heads().map(head => $$(".num", head).map(num => whole(edges(num.querySelector("b")).left)));
+    same(lefts, lefts.map(() => lefts[0]), `the columns at ${width}`);
+    const steps = lefts[0].slice(1).map((left, n) => left - lefts[0][n]); same(Math.max(...steps) - Math.min(...steps) <= 2, true, `columns as wide at ${width}: ${steps}`);
+    for (const head of heads()) {
+      const tops = part => new Set($$(part, head).map(e => whole(edges(e).top))).size, name = head.textContent;
+      same([tops(".num b"), tops(".num .line"), new Set($$(".num b", head).map(b => win.getComputedStyle(b).fontSize)).size], [1, 1, 1], `one line and one size at ${width} in ${name}`);
+      for (const e of $$(".num b, .num .line, .crew, .day > span", head)) same(new Set([...e.getClientRects()].map(r => whole(r.top))).size === 1 && edges(e).height < 32, true, `one line at ${width}: ${e.textContent}`);
+    }
+    const under = whole(edges($(".figures")).top) >= whole(edges($(".head h2")).bottom); same(under, lines > 2, `the figures under the name at ${width}`);
+    if (lines === 2) same(edges(heads()[1]).height < 60, true, `two lines: ${edges(heads()[1]).height}`);
+    same([$("#list").scrollWidth <= $("#list").clientWidth, doc.documentElement.scrollWidth <= win.innerWidth], [true, true], `nothing to scroll sideways at ${width}`);
+  } } finally { frame.style.width = ""; }
+};
+cases["head: the keyboard goes through the four, each opens its own, and the open one is marked"] = async () => {
+  await open("/", null, fourHeads()); await until(() => heads().length === 4, "the heads"); const four = () => $$("button.num", heads()[1]); same(four().length, 4, "the buttons");
+  const order = [...doc.querySelectorAll("button, summary, input, select")].filter(e => four().includes(e)); same(order.map(e => e.dataset.key.split("/").at(-1)), ["ready", "running", "standing", "done"], "the order");
+  for (const at of [0, 1, 2, 3]) {
+    const b = four()[at], shut = win.getComputedStyle(b).backgroundColor; b.focus({ focusVisible: true }); same([doc.activeElement === b, b.tabIndex, win.getComputedStyle(b).outlineStyle], [true, 0, "solid"], `the frame of ${at}`);
+    b.click(); same(four().map(e => e.getAttribute("aria-expanded") === "true"), [0, 1, 2, 3].map(n => n === at), `opened ${at}`); same(win.getComputedStyle(four()[at]).backgroundColor !== shut, true, "the mark");
+    if (at === 3) same([$("#runs .filed").textContent, $$("#runs .filed + .tasks .job").length], ["Заведены сегодня: 14", 10], "what was filed today");
+    await pause(2 * POLL); same(doc.activeElement === four()[at], true, "the focus after an answer"); four()[at].click();
+  }
+};
 cases["owner: the list has no frame before the first answer"] = async () => {
   const page = await (await fetch("/")).text(); same(new DOMParser().parseFromString(page, "text/html").getElementById("yours").hidden, true, "the block");
 };
@@ -405,9 +438,9 @@ const headed = () => { const ids = (n, repo) => Array.from({ length: n }, (_, i)
   const counts = { ready: 10, running: 4, standing: 202, done: 503, done_today: 24, others: 128, agents: 3, untold: ["shed"], able: ids(10, "shop"), parts: { tasks: ids(200, "shop"), date: ids(1, "shop"), owner: ids(1, "shop") }, tracking: 35 };
   return { runs: { ...given.runs, nights: [{ ...night, groups: night.groups.slice(0, 1), counts }, { ...night, repo: "a-much-longer-warehouse-backend", groups: [], counts: { ready: null, running: 0, standing: null, done: 7, able: [], parts: {} } }] } }; };
 const box = e => e.getBoundingClientRect();
-cases["the repositories' numbers stand under one another, and in cards where the window is narrow"] = async () => {
+cases["the numbers stand under one another whatever the names and what cannot be read, beside the name where there is room"] = async () => {
   const sides = () => $$("#runs .repo").map(repo => $$(".num", repo).map(n => [Math.round(box(n).left), Math.round(box(n).right)]));
-  for (const [width, row] of [[1500, true], [761, true], [701, true], [700, false]]) {
+  for (const [width, row] of [[1920, true], [1500, false], [761, false], [700, false]]) {
     frame.style.width = `${width}px`; await open("/", null, headed()); const [one, two] = sides(); same(one, two, `the columns at ${width}`); same(one.length, 4, "the numbers");
     const [name, number] = [$(".repo h2"), $(".repo .num")].map(box); same(number.top < name.bottom, row, `a row at ${width}`);
     same($("#list").scrollWidth <= $("#list").clientWidth, true, `the list's width at ${width}`); }
@@ -416,7 +449,7 @@ cases["the repositories' numbers stand under one another, and in cards where the
 cases["a chip says its state, opens its list under them all, and is found again after a refresh"] = async () => {
   frame.style.height = "300px"; await open("/", null, headed()); const repo = () => $("#runs .repo"), chips = () => $$(".chip", repo()), lists = () => $$(".parts:not([hidden])", repo());
   const numbers = () => $$(".num", repo()); same([chips().length, numbers().map(n => n.textContent)], [0, ["10 ▸ готовы", "4 ● в работе 3 агента", "202 ⊘ стоят", "503 ☑ выполнено сегодня 24 (+128 сторонних) ⚠"]], "the numbers");
-  const tall = numbers().map(n => parseFloat(win.getComputedStyle(n.querySelector("b")).fontSize)); same(tall.slice(1).every(each => each < tall[0]), true, "the first is the largest");
+  const heavy = numbers().map(n => Number(win.getComputedStyle(n.querySelector("b")).fontWeight)); same(heavy.slice(1).every(each => each < heavy[0]), true, "the first is the heaviest"); same(heavy.slice(0, 3).every(each => each > heavy[3]), true, "what is done is the lightest");
   numbers()[2].click(); same(chips().map(b => b.textContent), ["⛓ Ждут задач 200", "◷ Ждут даты 1", "? Ждут вас 1"], "the chips");
   same([chips().every(b => b.tagName === "BUTTON" && b.tabIndex === 0), $(".shares").ariaHidden], [true, "true"], "what the keyboard and a reader reach");
   if (!$$(".shares span", repo()).every(e => box(e).width >= 3)) throw new Error("a piece is narrower than 3 px");
@@ -651,8 +684,8 @@ RUNNER = r"""
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
 PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30), "looks": ('name => /^kept: #(look|hits)/.test(name)', 6),
-         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search|owner): /.test(name)', 30),
-         "owner": ('name => name.startsWith("owner: ")', 3),
+         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search|owner|head): /.test(name)', 30),
+         "owner": ('name => /^(owner|head): /.test(name)', 5),
          "filters": ('name => /^kept: filter .$/.test(name)', 10), "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
 
 
@@ -720,7 +753,7 @@ class MemoryTests(unittest.TestCase):
     def test_the_two_searches_at_work(self):
         self.hold("search")
 
-    def test_what_waits_for_the_owner_is_a_line_that_opens(self):
+    def test_what_waits_for_the_owner_is_a_line_that_opens_and_the_heads_line_up(self):
         self.hold("owner")
 
     def test_the_rules_the_memory_goes_by(self):
