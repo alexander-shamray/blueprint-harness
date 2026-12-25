@@ -920,8 +920,6 @@ class EveryCallIsTriedAgain(unittest.TestCase):
                 if step == "publish":
                     # The verdicts after the lost one are still posted.
                     self.assertTrue(any("context=locality-gate" in call for call in recorded["calls"]))
-                if step == "drift_fetch":
-                    self.assertFalse(any(" checkout " in call for call in recorded["calls"]))
 
     def test_a_gate_that_judged_red_is_not_tried_again(self) -> None:
         for step in ("closure", "locality"):
@@ -930,6 +928,115 @@ class EveryCallIsTriedAgain(unittest.TestCase):
                 self.assertEqual(1, rc, out)
                 self.assertEqual(1, len(recorded["judgements"]))
                 self.assertEqual({"0"}, set(recorded["pauses"]))
+
+
+class TheDriftFetch(unittest.TestCase):
+    """The drift gate's two steps ahead of its judge, run as written over a harness repository on disk: the fetch is red
+    for a fetch that failed alone, since a target may name it under `runner_steps`, and the manifest's commit is refused
+    by the step after it."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(directory.cleanup)
+        cls.harness = Path(directory.name) / "harness"
+        cls.harness.mkdir()
+        cls.git(cls.harness, "init", "-q", "-b", "main")
+        for allowed in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+            cls.git(cls.harness, "config", allowed, "true")
+        cls.old, cls.new = (cls.commit(cls.harness, "payload/a.txt", text) for text in ("old", "new"))
+        cls.git(cls.harness, "checkout", "-q", "-b", "fork")
+        cls.fork = cls.commit(cls.harness, "payload/a.txt", "doctored")
+        cls.git(cls.harness, "checkout", "-q", "main")
+
+    @staticmethod
+    def git(cwd: Path, *argv: str) -> str:
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=", *argv],
+                              cwd=cwd, check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+
+    @classmethod
+    def commit(cls, repo: Path, name: str, text: str) -> str:
+        (repo / name).parent.mkdir(exist_ok=True)
+        (repo / name).write_text(text, encoding="utf-8", newline="\n")
+        cls.git(repo, "add", ".")
+        cls.git(repo, "commit", "-qm", "x")
+        return cls.git(repo, "rev-parse", "HEAD")
+
+    def outcomes(self, head: str, base: str, reached: bool = True) -> tuple[list[int], str, str | None]:
+        """Each step's exit, up to the first that failed, what they said, and the payload left for the judge."""
+        with tempfile.TemporaryDirectory() as directory:
+            here = Path(directory)
+            target, temp = here / "target", here / "temp"
+            for made in (target, temp, here / "stubs"):
+                made.mkdir()
+            for name, text in (("sleep", SLEEP_STUB),
+                               ("python", f'#!/usr/bin/env bash\nexec "{Path(sys.executable).as_posix()}" "$@"\n')):
+                (here / "stubs" / name).write_text(text, encoding="utf-8", newline="\n")
+                (here / "stubs" / name).chmod(0o755)
+            self.git(target, "init", "-q")
+            base_sha = self.commit(target, ".harness/manifest.json", base)
+            (target / ".harness" / "manifest.json").write_text(head, encoding="utf-8")
+            env = {"RUNNER_TEMP": temp.as_posix(), "BASE_SHA": base_sha,
+                   "HARNESS_REPO": (self.harness if reached else here / "none").as_uri()}
+            codes, said = [], ""
+            for step in ("drift_fetch", "drift_commit"):
+                rc, out, _ = run_step(step_script(step), env, cwd=target, stubs=str(here / "stubs"))
+                codes.append(rc)
+                said += out
+                if rc:
+                    break
+            payload = temp / "harness-payload" / "payload" / "a.txt"
+            return codes, said, payload.read_text(encoding="utf-8") if payload.is_file() else None
+
+    @staticmethod
+    def manifest(commit: str) -> str:
+        return json.dumps({"harness_commit": commit})
+
+    def test_a_commit_on_main_leaves_its_own_payload_for_the_judge(self) -> None:
+        # The older commit is not main's tip, so a step that took the tip would leave another payload.
+        for commit, text in ((self.old, "old"), (self.new, "new")):
+            with self.subTest(payload=text):
+                self.assertEqual(([0, 0], text), self.outcomes(self.manifest(commit), self.manifest(self.old))[::2])
+
+    def test_a_refused_manifest_is_red_at_the_check_and_never_at_the_fetch(self) -> None:
+        old = self.manifest(self.old)
+        for name, (head, base, reason) in {
+                "no JSON": ("{", old, ""),
+                "no commit": ("{}", old, ""),
+                "not a commit": (self.manifest("main"), old, "is not 40 lowercase hex"),
+                "a commit nobody has": (self.manifest("e" * 40), old, "is not on the harness repository's main"),
+                "a fork's commit": (self.manifest(self.fork), old, "is not on the harness repository's main"),
+                "older than the base's": (old, self.manifest(self.new), "a sync only moves forward"),
+                "a base with no commit": (old, self.manifest("x"), "in the base manifest is not 40")}.items():
+            with self.subTest(name):
+                codes, said, payload = self.outcomes(head, base)
+                self.assertEqual(2, len(codes), said)
+                self.assertEqual(0, codes[0], said)
+                self.assertNotEqual(0, codes[1], said)
+                self.assertIn(reason, said)
+                self.assertIsNone(payload)
+
+    def test_a_fetch_that_fails_is_red_at_the_fetch_and_leaves_no_payload(self) -> None:
+        codes, said, payload = self.outcomes(self.manifest(self.new), self.manifest(self.old), reached=False)
+        self.assertEqual(([1], None), (codes, payload), said)
+        self.assertIn("main was not fetched", said)
+
+    def test_each_ancestry_read_has_a_bound(self) -> None:
+        # Git asks the remote itself for a commit a blobless clone lacks, so one nobody has could hang the step.
+        for step, reads in (("drift_fetch", 1), ("drift_commit", 2)):
+            with self.subTest(step=step):
+                script = step_script(step)
+                self.assertEqual(reads, script.count(" merge-base "))
+                self.assertEqual(reads, script.count('timeout -v 60 git -C "$hist" merge-base '))
+
+    def test_each_step_runs_only_on_the_last_ones_success_and_the_verdict_reads_all_four(self) -> None:
+        steps = ("drift_take", "drift_fetch", "drift_commit", "drift")
+        for before, step in zip(steps, steps[1:]):
+            with self.subTest(step=step):
+                self.assertIn(f"        if: ${{{{ !cancelled() && steps.{before}.outcome == 'success' }}}}\n", step_of(step))
+        line = re.search(r"(?m)^          HARNESS_DRIFT: >-\n((?:            .+\n)+)", step_of("verdicts")).group(1)
+        self.assertEqual("true " + " ".join(f"${{{{ steps.{step}.outcome }}}}" for step in steps),
+                         " ".join(line.split()))
 
 
 # A `gh … list` bounded by `--limit N`, and the check that a page of N rows, which may be a cut prefix, is seen.
