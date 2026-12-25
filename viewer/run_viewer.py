@@ -195,17 +195,17 @@ def behind(root, path):
 
 
 def moved(slug):
-    """How many issues of a repository were opened and how many closed since this day's local midnight, pull requests
-    aside. Raises `sync_pr.Refusal`."""
+    """How many issues of a repository were opened since this day's local midnight, and the numbers of those closed since
+    it, pull requests aside. Raises `sync_pr.Refusal`."""
     day = date.today()
     since = datetime(day.year, day.month, day.day).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     # An issue opened or closed since then has changed since then, so this names them all.
     lines = sync_pr.read(["gh", "api", "--paginate", f"repos/{slug}/issues?state=all&per_page=100&since={since}", "--jq",
-                          ".[] | select(.pull_request | not) | [.created_at, .closed_at] | @json"]).splitlines()
+                          ".[] | select(.pull_request | not) | [.number, .created_at, .closed_at] | @json"]).splitlines()
     try:
-        opened, closed = zip(*map(json.loads, lines)) if lines else ((), ())
-        return {"day": day.isoformat(), "came": sum(at >= since for at in opened),
-                "gone": sum(at is not None and at >= since for at in closed)}
+        rows = [(int(number), opened, closed) for number, opened, closed in map(json.loads, lines)]
+        return {"day": day.isoformat(), "came": sum(opened >= since for _, opened, _ in rows),
+                "gone": [number for number, _, closed in rows if closed is not None and closed >= since]}
     except (ValueError, TypeError):
         raise sync_pr.Refusal("gh api returned no list of issues") from None
 
@@ -590,6 +590,7 @@ class Runs:
         """(`task_graph.Work` of these nights of one repository, the oldest first; the issues they left standing). A sync
         has no keys, so it is in none of the sets."""
         done, today, running, closing, left, syncing, told = set(), set(), set(), set(), set(), 0, {}
+        claimed, crews = set(), []
         for directory in (path / "artifacts" / "dispatch" / run for run in runs):
             groups = read_json(directory / "state.json").get("groups")
             for gid, entry in groups.items() if isinstance(groups, dict) else ():
@@ -603,8 +604,11 @@ class Runs:
                     today |= keys if ended_today(read_json(directory / f"{gid}.session.json").get("ended")) else set()
                 else:
                     left |= keys
+                if self._ended(entry) == "merged-claimed":
+                    claimed |= keys
                 if self._working(directory, gid, entry):
                     running |= keys
+                    crews.append((gid, frozenset(keys)))
                     syncing += entry.get("kind") == "sync"
                 # A merged group's rows stay in In progress until the dispatcher closes it. A night can end before that.
                 if entry.get("status") == "verified":
@@ -614,8 +618,9 @@ class Runs:
                 result = read_json(directory / NIGHT_RESULT)
                 named = [result[name] for name in ("questions", "left") if isinstance(result.get(name), list)]
                 still = {f"#{i['issue']}" for held in named for i in held if isinstance(i, dict) and type(i.get("issue")) is int}
-                done, left = done - still, left | still
-        return task_graph.Work(*map(frozenset, (done, done & today, running, closing)), syncing, told), left - done
+                done, claimed, left = done - still, claimed - still, left | still
+        return task_graph.Work(*map(frozenset, (done, done & today, running, closing)), syncing, told,
+                               frozenset(done | claimed | running), crews), left - done
 
     def _began(self, run, until, name, path, state, children):
         """The nights of a repository that a conductor run counts, the oldest first: every one begun from its start to
@@ -645,12 +650,16 @@ class Runs:
     @staticmethod
     def _heading(repos, absent=()):
         """`task_graph.total` of these repositories as the graph has them, with what a heading says beside it: the syncs,
-        and the names of those whose list, or whose pull requests, cannot be read."""
+        how many issues `came` today, None where that is known of no repository, and the names of those whose list, or
+        whose pull requests, cannot be read, `untold` those whose issues of today are not known."""
+        came = [repo["today"]["came"] for repo in repos if repo["today"]]
         return {**task_graph.total([repo["summary"] for repo in repos]),
                 "syncing": sum(repo["syncing"] for repo in repos) or None,
                 "syncs": sum(repo["syncs"] for repo in repos) or None,
                 "unread": sorted({*absent, *(repo["name"] for repo in repos if repo["error"])}) or None,
-                "blind": [repo["name"] for repo in repos if repo["unread"]] or None}
+                "blind": [repo["name"] for repo in repos if repo["unread"]] or None,
+                "came": sum(came) if came else None,
+                "untold": sorted({*absent, *(repo["name"] for repo in repos if not repo["today"])}) or None}
 
     def _night(self, path, run):
         """A night's directory, its state, whether it is open, and its groups as (record, what the page is given)."""
@@ -703,10 +712,7 @@ class Runs:
             return None
         held = [found.get(name) or {**UNSEEN, "name": name} for name, path in self.repos().items()
                 if self._began(run, "~", name, path, state, children) is not None]
-        known = [repo["today"] for repo in held if repo["today"]]
-        return {**self._heading(held, scoped(state) - self.repos().keys()),
-                "today": {"came": sum(each["came"] for each in known), "gone": sum(each["gone"] for each in known),
-                          "without": [repo["name"] for repo in held if not repo["today"]]} if known else None}
+        return self._heading(held, scoped(state) - self.repos().keys())
 
     def _closed(self, run, until):
         """What a closed conductor run says: how many issues it finished, and how many it left standing, by the survey it
