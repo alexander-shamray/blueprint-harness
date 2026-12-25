@@ -5,6 +5,7 @@ suites spell off this root rather than to a list written here; a Linux run never
 """
 
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from review_helpers import sign_nothing, GIT, temp_root
 
@@ -44,7 +46,7 @@ def loaded():
 LEGS = loaded()
 
 
-class PullRequestTests(unittest.TestCase):
+class ATarget(unittest.TestCase):
     def setUp(self) -> None:
         sign_nothing(self)
         self.assertIsNotNone(GIT, "git is not on PATH, so no merge commit can be built")
@@ -70,6 +72,8 @@ class PullRequestTests(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", subject)
 
+
+class PullRequestTests(ATarget):
     def merge_branch_holding(self, change) -> None:
         """HEAD becomes what GitHub's merge ref is: a merge whose first parent is the base."""
         self.git("switch", "-q", "-C", "work")
@@ -192,6 +196,131 @@ class PullRequestTests(unittest.TestCase):
         self.assertEqual("", done.stdout)
 
 
+class AProvedLegTests(ATarget):
+    """A leg skips on `main`'s record of the same bytes, image and Python, and on nothing short of it."""
+
+    LEG = "windows-latest-slice-1-of-3"
+    IMAGE = {"ImageOS": "win25", "ImageVersion": "20261220.1.0"}
+    PUSH = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main", "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.proof = self.root / "temp" / "harness-proof" / "proof.json"
+        self.summary = self.root / "summary.md"
+
+    def key(self, leg: str = LEG, env: dict | None = None) -> str | None:
+        return LEGS.target_key(leg, self.root, self.IMAGE if env is None else env)
+
+    def skips(self, key: str) -> bool:
+        return LEGS.skips_as_proved(key, self.proof, {"GITHUB_STEP_SUMMARY": str(self.summary)})
+
+    def test_one_changed_byte_of_what_a_leg_reads_runs_that_leg(self) -> None:
+        self.write(".claude/hooks/guard.py", "bytes\n")
+        self.commit("proved")
+        self.assertTrue(LEGS.record(self.key(), self.proof, self.PUSH))
+        self.assertTrue(self.skips(self.key()))
+        self.write(".claude/hooks/guard.py", "bytez\n")
+        self.commit("one byte")
+        self.assertFalse(self.skips(self.key()))
+
+    def test_every_path_the_reach_names_moves_the_key_and_a_product_path_does_not(self) -> None:
+        before = self.key()
+        for rel, moves in ((".claude/scripts/new.py", True), ("docs/harness-local.md", True), (".gitignore", True),
+                           (".github/workflows/ci.yml", True), ("docs/harness/working-rules.md", True),
+                           ("docs/commands/review-branch.md", True), ("src/app.ts", False), ("README.md", False)):
+            with self.subTest(rel=rel):
+                self.write(rel, "changed\n")
+                self.commit(rel)
+                after = self.key()
+                self.assertEqual(moves, before != after)
+                before = after
+
+    def test_a_mode_a_move_and_a_deletion_move_the_key(self) -> None:
+        keys = [self.key()]
+        for args in (("update-index", "--chmod=+x", ".claude/hooks/guard.py"),
+                     ("mv", ".claude/hooks/guard.py", ".claude/hooks/other.py"),
+                     ("rm", "-q", "-f", ".claude/hooks/other.py")):
+            self.git(*args)
+            self.git("commit", "-q", "-m", args[0])
+            keys.append(self.key())
+        self.assertEqual(4, len(set(keys)), keys)
+
+    def test_the_leg_the_image_and_the_python_move_the_key(self) -> None:
+        keys = {self.key(), self.key("windows-latest-slice-2-of-3"), self.key("windows-latest-slice-1-of-5"),
+                self.key(env={**self.IMAGE, "ImageVersion": "20261227.1.0"}),
+                self.key(env={**self.IMAGE, "ImageOS": "win22"})}
+        with mock.patch.object(LEGS.platform, "python_version", return_value="3.12.99"):
+            keys.add(self.key())
+        self.assertEqual(6, len(keys))
+
+    def test_anything_unknown_gives_no_key(self) -> None:
+        for env in ({}, {"ImageOS": "win25"}, {**self.IMAGE, "ImageVersion": ""}):
+            with self.subTest(env=env):
+                self.assertIsNone(self.key(env=env))
+        self.assertIsNone(LEGS.proof_key(self.LEG, self.root, lambda path: False, self.IMAGE))
+        self.assertIsNone(LEGS.proof_key(self.LEG, self.root / "absent", lambda path: True, self.IMAGE))
+        self.write(".harness/config.json", "not json")
+        self.assertIsNone(self.key())
+
+    def test_a_record_missing_unreadable_or_of_another_key_tests(self) -> None:
+        key = self.key()
+        self.assertFalse(self.skips(key))
+        self.proof.parent.mkdir(parents=True)
+        run = "https://github.com/o/r/actions/runs/7"
+        for text in ("", "not json", "[]", "{}", json.dumps({"key": key}), json.dumps({"key": key, "run": "x"}),
+                     json.dumps({"key": key, "run": 7}), json.dumps({"key": key[:-1], "run": run})):
+            with self.subTest(text=text):
+                self.proof.write_text(text, encoding="utf-8")
+                self.assertFalse(self.skips(key))
+        self.proof.write_bytes(b"\xff\xfe")
+        self.assertFalse(self.skips(key))
+        self.proof.write_text(json.dumps({"key": "", "run": run}), encoding="utf-8")
+        self.assertFalse(self.skips(""))
+        self.assertFalse(self.summary.exists())
+
+    def test_the_summary_names_the_run_and_a_leg_that_cannot_say_so_tests(self) -> None:
+        key = self.key()
+        LEGS.record(key, self.proof, self.PUSH)
+        self.assertFalse(LEGS.skips_as_proved(key, self.proof, {}))
+        self.assertTrue(self.skips(key))
+        self.assertIn("https://github.com/o/r/actions/runs/7", self.summary.read_text(encoding="utf-8"))
+
+    def test_only_a_push_to_main_records(self) -> None:
+        for change in ({"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_EVENT_NAME": "workflow_dispatch"},
+                       {"GITHUB_REF": "refs/heads/work"}, {"GITHUB_REF": "refs/pull/7/merge"}, {"GITHUB_RUN_ID": ""}):
+            with self.subTest(change=change):
+                self.assertFalse(LEGS.record(self.key(), self.proof, {**self.PUSH, **change}))
+        self.assertFalse(LEGS.record("", self.proof, self.PUSH))
+        self.assertFalse(self.proof.exists())
+
+    def test_the_commands_run_as_the_workflow_runs_them(self) -> None:
+        for name in SHIPPED_WITH:
+            self.write(f".claude/scripts/{name}", (SCRIPTS / name).read_text(encoding="utf-8"))
+        self.commit("the helper")
+        helper = str(self.root / ".claude" / "scripts" / "harness-legs.py")
+        env = {**os.environ, **self.IMAGE, **self.PUSH, "GITHUB_STEP_SUMMARY": str(self.summary)}
+
+        def run(*args: str, **change: str) -> tuple[int, str]:
+            done = subprocess.run([sys.executable, helper, *args], cwd=self.root, capture_output=True, text=True,
+                                  encoding="utf-8", env={**env, **change}, check=False)
+            return done.returncode, done.stdout
+
+        code, out = run("key", self.LEG)
+        self.assertEqual(0, code)
+        self.assertRegex(out, rf"\Akey=harness-leg-{self.LEG}-[0-9a-f]{{64}}\n\Z")
+        key, proof = out.strip().removeprefix("key="), str(self.proof)
+        self.assertEqual((0, "test=true\n"), run("decide", key, proof))
+        self.assertEqual((1, ""), run("record", key, proof, GITHUB_EVENT_NAME="pull_request"))
+        self.assertEqual((0, ""), run("record", key, proof))
+        self.assertEqual((0, "test=false\n"), run("decide", key, proof))
+        self.assertEqual((0, "test=true\n"), run("decide", "", proof))
+        self.assertEqual((0, "key=\n"), run("key", self.LEG, ImageVersion=""))
+        for bad in (("key",), ("key", "a,b"), ("decide", key), ("record", key), ("other",)):
+            with self.subTest(bad=bad):
+                self.assertEqual((2, ""), run(*bad))
+
+
 def _spelt(text: str) -> list[str]:
     """The root-relative paths a suite's source spells, `.claude/`-relative ones made root-relative."""
     found = []
@@ -217,8 +346,8 @@ class TheSampleStepRunsUnderBashTests(unittest.TestCase):
     def test_every_step_writing_the_output_names_bash(self):
         text = (ROOT / "docs" / "harness-boundaries.md").read_text(encoding="utf-8")
         section = text.split("## The harness legs decision", 1)[1].split("\n## ", 1)[0]
-        sample = re.search(r"```yaml\n(.*?)```", section, re.DOTALL).group(1)
-        steps = [step for step in re.split(r"^- ", sample, flags=re.MULTILINE) if step.strip()]
+        samples = re.findall(r"```yaml\n(.*?)```", section, re.DOTALL)
+        steps = [step for sample in samples for step in re.split(r"^- ", sample, flags=re.MULTILINE) if step.strip()]
         writing = [step for step in steps if "GITHUB_OUTPUT" in step]
         self.assertTrue(writing, "the sample no longer writes the step output, so this case reads nothing")
         for step in writing:
