@@ -40,11 +40,14 @@ when a step behaves unexpectedly.
   `gh-issue-sibling.sh`, `gh-issue-sweep.sh`) take it
   as data, but only spelled
   `bash .claude/scripts/<helper> <args> <<'DELIM'`,
-  `cat <<'DELIM' | bash .claude/scripts/<helper> <args>` or, opening the
-  line, `printf ... | bash .claude/scripts/<helper> <args>`, with nothing
-  before it but a read, a printer, `gh`, a loop of those or a `cd` to a
-  checkout's root by absolute path (#843): an assignment, a wrapper but
-  `timeout` or another `cd` before it and it is a script again.
+  `cat <<'DELIM' | bash .claude/scripts/<helper> <args>` or
+  `printf ... | bash .claude/scripts/<helper> <args>`. It may stand anywhere
+  on the line, after any program, script, test, `set`, `if` or loop, or a
+  `cd` to a checkout's root by absolute path (#843, #1475). It is a script
+  again after what can change which `bash` or helper runs: an assignment, a
+  function, `export`, `source`, `eval`, `read`, `command` or another such
+  builtin, or another `cd`; behind a wrapper but `timeout`; and where the
+  body goes on to another shell.
   A 2026-10-18 sweep also had bodies refused for an exclamation mark, a
   parenthesised group such as a SQL `TOP (10)`, a bare asterisk or a
   `${NAME}`, by a check outside these guards, which refuse none of the
