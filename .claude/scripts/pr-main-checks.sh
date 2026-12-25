@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Read the checks on the head of this repository's `main` as `[{name, state}]`, in pr-dependabot-list.sh's
-# vocabulary: what tells a check a bump broke from one that is red on `main` already. Read-only, no argument, fixed
-# fields. Exit 2 is an argument or an unresolved repository, 3 a read not the JSON expected or jobs short of their
-# count, 4 the check runs, or the workflow runs read where those are refused, short of GitHub's count.
+# vocabulary: what tells a check a bump broke from one that is red on `main` already. Read-only, no argument. Exit 2 is
+# an argument or an unresolved repository, 3 a read not the JSON expected or jobs short of their count, 4 the check
+# runs short of GitHub's count, or, where those are refused, the workflow runs short of it or none by green statuses.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
