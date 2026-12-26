@@ -124,6 +124,14 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
                      f'echo "$(echo `echo "$(cat <<\'E\'\na\n)"`\n{PUSH}\nE\n)"')
         self.admitted(f'echo "$(echo `cat <<\'E\'\n{PUSH}\nE\n`)"', 'echo "$(echo `echo "it\'s"`)" && git status')
 
+    def test_a_quote_in_quoted_backticks_ends_no_quote_around_them(self):
+        for body in ('echo "`echo " # "`"', 'echo "`git log --format=" # "`"', 'echo "`echo " it\'s "`"',
+                     'echo "`echo \\" # \\"`"'):
+            self.reads_past(body)
+            self.refused(f'echo "$({body})"; {PUSH}\n)"')
+        self.refused(f'echo "$(echo "`{PUSH} # " "`")"')
+        self.admitted('echo "$(echo "`echo "a # b"`")" && git status')
+
     def test_the_words_a_case_may_follow(self):
         case = 'case a in a) echo "it\'s";; esac'
         for body in (f"time {case}", f"time -p -- {case}", f"coproc {case}", f"coproc N {{ {case}; }}",
