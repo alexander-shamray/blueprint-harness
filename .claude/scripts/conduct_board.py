@@ -3007,14 +3007,17 @@ def lent_to_heavy(directory, steps, entries, nights, moves):
     return frozenset(sid for sid in none if without.get(sid, at[sid]))
 
 
-def keep_reasons(directory, steps, entries, heavy):
+def keep_reasons(directory, steps, entries, heavy, over=None):
     """Keep in the state of each running night with no executor whether it has none for `heavy` work alone, and since
-    when: the reason can change while the number does not, and its `wake`, `watch` and `tasks move` read it."""
+    when: the reason can change while the number does not, and its `wake`, `watch` and `tasks move` read it. A pass
+    `over` a limit raises no night, so it takes no reason off either, and one that is ending keeps what it ended for."""
     for night in holding(directory, steps, entries):
-        if not night.path:
+        if not night.path or night.ending:
             continue
         with state_lock(night.path):
             state = load_state(night.path)
+            if over and "lent_for_heavy" in state:
+                continue
             since = state.pop("lent_for_heavy", None)
             keeps = state.get("lent") is True and night.sid in heavy
             if keeps != (since is not None):
@@ -3106,7 +3109,7 @@ def rebalance(directory):
         if not share:
             heavy = lent_to_heavy(directory, steps, entries, nights, moves)
             lines += move_ceilings(directory, steps, entries, moves, ran, over, heavy)[0]
-            keep_reasons(directory, steps, entries, heavy)
+            keep_reasons(directory, steps, entries, heavy, over)
         count_idle(directory, steps, entries)
     if lines:
         _journal(directory, lines)
@@ -3522,7 +3525,7 @@ def wake(directory):
             share, moves = pool(directory, steps, entries, nights, over)
             heavy = lent_to_heavy(directory, steps, entries, nights, moves)
             moved, short = move_ceilings(directory, steps, entries, moves, ran, over, heavy)
-            keep_reasons(directory, steps, entries, heavy)
+            keep_reasons(directory, steps, entries, heavy, over)
             lines += moved
             # A night took back, as this ran, what was to start another, which waits for the next pass then.
             while short > 0 and share:

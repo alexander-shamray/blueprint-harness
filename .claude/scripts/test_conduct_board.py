@@ -2327,10 +2327,24 @@ class TheMachine(Workspace):
         self.assertEqual((False, False), ("lent" in state, "lent_for_heavy" in state))
         self.assertGreaterEqual(state["pairs"], 1)
 
+    def test_a_release_that_meets_an_overload_leaves_the_night_waiting_for_the_pass_that_raises_it(self):
+        backend, read = self.behind_the_priority(pairs=4), self.load
+        since = self.kept(backend, woke_pairs=0)["lent_for_heavy"]
+        (heavy_work.HOME / "state.json").unlink()
+        self.load = self.SLOW
+        cb.rebalance(self.run_dir)
+        self.assertEqual(since, self.kept(backend).get("lent_for_heavy"))
+        self.load = read
+        cb.rebalance(self.run_dir)
+        state = self.kept(backend)
+        self.assertEqual((False, False), ("lent" in state, "lent_for_heavy" in state))
+
     def test_a_night_that_waited_past_the_locks_bound_is_ending_and_is_not_raised(self):
         backend = self.behind_the_priority(pairs=4)
         past = (cb.now() - timedelta(seconds=heavy_work.WAIT_LIMIT)).isoformat()
         self.kept(backend, woke_pairs=0, lent_for_heavy=past)
+        cb.rebalance(self.run_dir)
+        self.assertEqual(past, self.kept(backend).get("lent_for_heavy"), "its wake still names why it ends")
         (heavy_work.HOME / "state.json").unlink()
         cb.rebalance(self.run_dir)
         self.assertIs(True, self.kept(backend).get("lent"))
