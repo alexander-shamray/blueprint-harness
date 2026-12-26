@@ -24,6 +24,10 @@ KEEP = 200
 # is refused with this hook's own reason, and the snapshot is not cut short.
 BUDGET = 45
 MAX_DEPTH = 8
+# What a snapshot takes of ignored files, about a quarter of `BUDGET` on a Windows laptop; past either, a refusal.
+IGNORED_FILES, IGNORED_BYTES = 5000, 64 * 1024 * 1024
+# The code index the harness builds again by itself, larger than the bound in a big repository.
+REBUILT = ".claude/cache/codebase-index/"
 # A command none of whose words could name a class leaves before the argv reader loads, so `git status` costs two
 # searches. Loose on purpose: a false hit costs the reader, never a snapshot.
 GIT_WORD = re.compile(r"(?i)(?<![\w.-])git(?![\w-])")
@@ -179,6 +183,53 @@ def spelled(guard, operand, command):
     return guard.expanded_target(literal, command, word) if literal is not None and "$" in literal else literal
 
 
+def clean_reach(guard, words, literals, command):
+    """`(dry, reach)` of a `git clean`: `reach` the options and pathspecs that list what it deletes, `()` without `x`.
+
+    What the line does not spell widens the listing: an unread pathspec to every path, an unread pattern to all."""
+    letters, patterns, operands, dry = "", [], [], False
+    position = 0
+    while position < len(literals):
+        word, literal = words[position], literals[position]
+        position += 1
+        if literal == "--":
+            operands.extend(zip(words[position:], literals[position:]))
+            break
+        if literal is None or not literal.startswith("-") or literal == "-":
+            operands.append((word, literal))
+            continue
+        name, given, value = literal.partition("=")
+        if not literal.startswith("--"):
+            cluster, given, value = literal[1:].partition("e")
+            letters += cluster
+            if not given:
+                continue
+            given = value
+        elif len(name) > 2 and "--exclude".startswith(name):
+            pass
+        else:
+            dry = dry or len(name) > 2 and "--dry-run".startswith(name)
+            letters += "f" if len(name) > 2 and "--force".startswith(name) else ""
+            continue
+        if given:
+            patterns.append((value, value))
+        elif position < len(literals):
+            patterns.append((words[position], literals[position]))
+            position += 1
+    if dry or "n" in letters:
+        return True, ()
+    if not set(letters) & set("xX"):
+        return False, ()
+    spared = [spelled(guard, pattern, command) for pattern in patterns]
+    paths = [spelled(guard, operand, command) for operand in operands]
+    every = None in spared
+    options = "-n" + "d" * ("d" in letters) + "f" * letters.count("f") + ("x" if every or "x" in letters else "X")
+    # The shell rewrites braces and a leading `~` before git reads them.
+    unread = any(path is None or "{" in path or path.startswith("~") for path in paths)
+    return False, ((options, *(() if every else (f"--exclude={pattern}" for pattern in spared))),
+                   () if unread else tuple(paths))
+
+
 def subcommand_jobs(guard, words, literals, cwd, extra, command):
     """What the git invocation `words`, after `git`, would lose, as `(kind, class, what)`."""
     sub, words, literals = literals[0], words[1:], literals[1:]
@@ -188,9 +239,10 @@ def subcommand_jobs(guard, words, literals, cwd, extra, command):
             return [("tree", "reset-hard", cwd)]
         return [("tree", "reset-merge", cwd)] if long_option(options, "--merge") else []
     if sub == "clean":
-        options, _, _ = split_arguments(words, literals)
-        dry = "--dry-run" in options or short_letter(options, "n")
-        return [] if dry else [("tree", "clean", cwd)]
+        dry, reach = clean_reach(guard, words, literals, command)
+        if dry:
+            return []
+        return [("clean", "clean", reach)] if reach else [("tree", "clean", cwd)]
     if sub == "checkout":
         options, operands, after = split_arguments(words, literals, CHECKOUT_VALUED)
         # `-2` and `-3` are the short `--ours` and `--theirs`.
@@ -370,11 +422,66 @@ def unheld_head(top, extra, head):
                         "refs/heads", "refs/remotes", "refs/tags", "refs/stash"))
 
 
-def tree_commits(place, extra, klass, command):
+def clean_lists(place, extra, reach):
+    """What `git clean` with `reach` would delete, from `place`, a directory ending in `/`."""
+    options, paths = reach
+    said = None
+    # A path git cannot read as this process spells it, such as Git Bash's `/c/`, widens the listing to every path.
+    for behind in ([("--", *paths)] if paths else []) + [()]:
+        said = git(place, extra, "-c", "core.quotePath=true", "clean", *options, *behind,
+                   env={"LC_ALL": "C", "LANGUAGE": ""}, check=not behind)
+        if said is not None:
+            break
+    found = []
+    for line in said.splitlines():
+        lead, _, path = line.partition("Would remove ")
+        if lead or not path:
+            continue
+        if path.startswith('"'):
+            # git quotes as C does, each byte past ASCII in octal.
+            raw = path[1:-1].encode("ascii").decode("unicode_escape").encode("latin-1")
+            path = raw.decode("utf-8", "surrogateescape")
+        found.append(path)
+    return found
+
+
+def add_ignored(place, extra, reach, env):
+    """Add to the index in `env` what `git add -A` passed by and the command deletes: all, or what `reach` lists."""
+    left = [path for path in (git(place, extra, "ls-files", "-o", "-z", env=env) or "").split("\0") if path]
+    if not left:
+        return
+    top = git(place, extra, "rev-parse", "--show-toplevel")
+    prefix = git(place, extra, "rev-parse", "--show-prefix")
+    if reach is not None:
+        listed = clean_lists(place, extra, reach)
+        whole, folders = set(listed), tuple(path for path in listed if path.endswith("/"))
+        left = [path for path in left if "./" in whole or path in whole or path.startswith(folders)]
+    left = [path for path in left if not (prefix + path).startswith(REBUILT)]
+    weights, total = {}, 0
+    for path in left:
+        try:
+            size = os.lstat(os.path.join(top, prefix, path)).st_size if len(left) <= IGNORED_FILES else 1
+        except OSError:
+            size = 0
+        head, folder, _ = path.partition("/")
+        weights[head + folder] = weights.get(head + folder, 0) + size
+        total += size
+    if len(left) > IGNORED_FILES or total > IGNORED_BYTES:
+        largest = max(weights, key=weights.get)
+        raise SnapshotError(f"the ignored files it deletes in {top}, most in `{largest}`, are past "
+                            f"the {IGNORED_FILES} files or {IGNORED_BYTES // 1024 ** 2} MB a snapshot takes; "
+                            "delete by name first what can be made again, or spare it from a `git clean` with `-e`")
+    if left:
+        git(place, extra, "--literal-pathspecs", "add", "-f", "--sparse", "--pathspec-from-file=-",
+            "--pathspec-file-nul", env=env, stdin="".join(f"{path}\0" for path in left))
+
+
+def tree_commits(place, extra, klass, command, reach=None):
     """The `(oid, what)` of each commit that holds what `place` has at stake, or `(None, what)` for a line to print.
 
-    The working tree, tracked and untracked but not ignored, is one commit and the index another where it differs from
-    both that and `HEAD`; a worktree about to go, with neither, still leaves a detached `HEAD` no ref holds."""
+    The working tree is one commit and the index another where it differs from both that and `HEAD`; a worktree about
+    to go, with neither, still leaves a detached `HEAD` no ref holds. An ignored file is in the first where the command
+    deletes it: any of a worktree about to go, and of a `git clean` with `reach` what that lists."""
     if not os.path.isdir(place) or git(place, extra, "rev-parse", "--show-toplevel", check=False) is None:
         return []
     git_dir = git(place, extra, "rev-parse", "--absolute-git-dir")
@@ -403,6 +510,8 @@ def tree_commits(place, extra, klass, command):
             if os.path.exists(index):
                 os.remove(index)
             git(top, extra, "add", "-A", "--sparse", env=env)
+        if reach is not None or klass == "worktree-remove":
+            add_ignored(place, extra, reach, env)
         tree = git(top, extra, "write-tree", env=env)
         nested = index_marks(top, extra, env)[2]
     base = (git(top, extra, "rev-parse", f"{head}^{{tree}}") if head is not None
@@ -466,14 +575,14 @@ def worktree_targets(guard, what, place, extra, command, klass, project, saved):
         if named:
             raise
         raise SnapshotError(f"{failure}. The line names no linked worktree by its path, so each one that is not clean, "
-                            "or is detached or holds a marked file or a nested repository, had to be saved; name the "
-                            "one to remove by its path, and it alone is") from failure
+                            "or is detached or holds an ignored or marked file or a nested repository, had to be "
+                            "saved; name the one to remove by its path, and it alone is") from failure
 
 
 def at_rest(path):
-    """Whether the worktree at `path` is on a branch and clean, with no file git was told to pass by and none nested."""
+    """Whether the worktree at `path` is on a branch and clean, with no file ignored or marked and none nested."""
     # Two calls pass it by, where a snapshot takes a dozen; no lock, so its index stays as it is.
-    status = git(path, (), "status", "--porcelain=v2", "--branch", "--untracked-files=normal",
+    status = git(path, (), "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "--ignored",
                  env={"GIT_OPTIONAL_LOCKS": "0"}).splitlines()
     return (all(line.startswith("# ") for line in status) and "# branch.head (detached)" not in status
             and not any(index_marks(path, ())))
@@ -501,6 +610,8 @@ def targets(kind, what, place, extra, command, klass, project):
         return []
     if kind == "tree":
         return [(what, extra, oid, label) for oid, label in tree_commits(what, extra, klass, command)]
+    if kind == "clean":
+        return [(place, extra, oid, label) for oid, label in tree_commits(place, extra, klass, command, what)]
     if git(place, extra, "rev-parse", "--git-dir", check=False) is None:
         return []
     if kind == "stash":
