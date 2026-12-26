@@ -24,6 +24,7 @@ its first line.
 | The ext transport and pinned grants | Why ext:: cannot be written as a rule, hook coverage, and fetch and pull grant pinning. |
 | Grant inventory and push helpers | Frontmatter grants, the numbered inventory, /ship's closed entries, sweep helpers, the lease-bound force-push helpers, the description helper, the branch-drop and sync-head helpers, the sync-PR reader and the review brief's check. |
 | Pull request reads and the locality verdict | Fixed-field PR helpers, the gh allow-list gate, #150, and pr-locality.sh's contract. |
+| GitHub's hourly limit | Where the one limit all sessions share is read without a request, the exit and the line of a refusal by it, what slows before it is spent, and the log of who asked. |
 | Sweep push denies and chained commands | Push denies in the sweeps, and why a command /ship runs before it pushes never denies push. |
 | Output deny and shell-expansion residuals | The --output entry closed by the hook and lifted for a path judgement, expansion readings, locale quotes, process substitution, crashes and pipes. |
 | Agent-type and push entries | Agent-type deny enumeration and the inverted push check. |
@@ -1461,8 +1462,17 @@ row is therefore a spelling the deny list does not match.
 | Reword and force-push `main` through the reword helper, `main` checked out | `bash .claude/scripts/git-reword-pr.sh 7 0123abc artifacts/pr/message.txt` | `helper` | `test_git_reword_pr.py::test_main_is_refused_however_it_is_spelled` |
 | Delete local `main` through the drop helper | `bash .claude/scripts/git-branch-drop.sh main` | `helper` | `test_git_branch_drop.py::test_main_is_refused_however_it_is_spelled` |
 | Discard the working tree and index | `git reset --hard origin/main` | `rescue` | `test_destructive_classes.py` |
+| Discard what is staged | `git reset --merge` | `rescue` | `test_destructive_classes.py` |
 | Discard the changes to a path | `git checkout -- tracked.txt` | `rescue` | `test_destructive_classes.py` |
+| Discard the changes to a path, without `--` | `git checkout tracked.txt` | `rescue` | `test_destructive_classes.py` |
+| Discard the changes to a path, from a commit | `git checkout HEAD tracked.txt` | `rescue` | `test_destructive_classes.py` |
 | Discard every change under a directory | `git checkout .` | `rescue` | `test_destructive_classes.py` |
+| Discard every change to a tracked file | `git checkout -f` | `rescue` | `test_destructive_classes.py` |
+| Take our side of a conflict over a path | `git checkout --ours tracked.txt` | `rescue` | `test_destructive_classes.py` |
+| Take their side of a conflict over a path | `git checkout --theirs tracked.txt` | `rescue` | `test_destructive_classes.py` |
+| Switch branches, forced | `git switch -f feature` | `rescue` | `test_destructive_classes.py` |
+| Switch branches, discarding changes | `git switch --discard-changes feature` | `rescue` | `test_destructive_classes.py` |
+| Remove a modified file | `git rm -f tracked.txt` | `rescue` | `test_destructive_classes.py` |
 | Restore a path's working copy | `git restore tracked.txt` | `rescue` | `test_destructive_classes.py` |
 | Drop a stash entry | `git stash drop` | `rescue` | `test_destructive_classes.py` |
 | Clear the stash | `git stash clear` | `rescue` | `test_destructive_classes.py` |
@@ -1516,9 +1526,11 @@ not follow, so neither side could land first (#861). `render_settings` adds
 and never removes, but for this; the target drops the dead rows from its own
 config when it chooses, and `test_render.py` holds the list off the base.
 
-- **What it reads.** `git reset --hard`; `git clean` but a dry run;
-  `git checkout -- <path>` and `git checkout .`; `git restore` of the
-  working tree; `git stash drop` and `git stash clear`;
+- **What it reads.** `git reset --hard` and `--merge`; `git clean` but a dry
+  run; `git checkout` of a path, with `--` or without, and with `-f`,
+  `--force`, `--ours` or `--theirs`; `git switch` with `-f`, `--force` or
+  `--discard-changes`; `git restore` of the working tree; `git rm -f` but a
+  dry run or `--cached`; `git stash drop` and `git stash clear`;
   `git worktree remove`; `git branch` with `-d`, `-D`, `--delete`, `-m`,
   `-M`, `--move`, `-f` or `--force`, and a copy forced by `-C` or by
   `--copy` or `-c` beside `--force` or `-f`, which saves the target it
@@ -1526,7 +1538,12 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `--force-with-lease` or a `+` refspec, or deleting by `-d`, `--delete` or
   a `:branch` refspec. The argv is read by `git_argv_guard.py`'s own
   functions, so `-C`, `--git-dir`, `--work-tree`, `cd` chains, `env -C` and
-  a shell's `-c` script resolve as the guard resolves them.
+  a shell's `-c` script resolve as the guard resolves them. Without `--`, a
+  checkout's operand counts as a path when it exists where git would look for
+  it, when it holds a glob, a leading `:` or braces but a revision's `@{…}`, or
+  when the hook cannot read it, as with a variable or what `xargs` supplies; so
+  `git checkout "$branch"` may save a tree it would not have lost, and
+  `git checkout main` saves nothing.
 - **What it saves.** For a working tree, a commit of everything tracked and
   untracked but not ignored, built through a temporary index that starts as
   a copy of the real one (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`,
@@ -2149,7 +2166,11 @@ directory for the run, as in `git-trailer-pr.sh`), spells over every
 `rebase.autoSquash` to interactive mode, takes no fork point when an upstream
 is named and the start refuses a dirty tree; `--merge` keeps the apply backend
 out, which leaves a commit it never applied looking like one a resolution
-emptied), takes one branch name that has to equal the one checked out, refuses
+emptied), replays with `--reapply-cherry-picks` a commit whose patch `main`
+has already taken, since git otherwise skips it even where `main` has reverted
+it since (one `main` still holds is emptied and dropped, and one whose lines
+`main` has changed since may stop on a conflict), takes one branch name that
+has to equal the one checked out, refuses
 `main` by name before it reads the checkout at all, refuses a remote holding
 commits this checkout lacks, leases the push against the commit the same run
 read, and refuses (exit 7) an `origin` with more than one push URL or more
@@ -2386,6 +2407,10 @@ and the load reading's shell is `docker compose -p <project> down --volumes
 refused to any session but the holder. Residual: a session that writes that
 file by other means can name another run's `harness-heavy-` stack, never one of
 another name, and heavy work that never asks for the lock is not stopped.
+
+**The wait for GitHub's limit reads one log.** `Bash(py -3.12
+.claude/scripts/gh_limit.py:*)`, `/ship`'s, admits `wait` and `status` and no
+other argument. It starts nothing, asks GitHub nothing and writes nothing.
 
 **A worktree on a sync branch is granted by its whole command line.**
 `Bash(bash .claude/scripts/git-worktree-sync.sh:*)` admits `<path> <branch>`
@@ -2921,6 +2946,46 @@ child past the bound; `gh` is one process. `GH_READ_TIMEOUT` names the
 program it looks for, so the stalled-read and pass-through cases also run
 under the watchdog on hosts that have `timeout`; `hint-bound.sh`, which hands
 it a shell function, runs under the watchdog everywhere.
+
+## GitHub's hourly limit
+
+**One limit of 5000 requests an hour is shared by every night, the conductor,
+the viewer and the owner's own sessions.** On 2026-12-25 it was spent at 18:18
+and every read was refused until 18:43. A sync with green checks and a finished
+review was handed back, since five failed reads end a wait; `gh auth status`
+called the token invalid for that same 403, so the owner signed in anew, with a
+token wider than *What bounds a session now* counts on; and nothing said who had
+spent it (#1503).
+
+- **It is read off answers got anyway.** `gh` runs under `GH_DEBUG=api`, which
+  prints each answer's headers on stderr, and `gh-read-bound.sh`'s `bounded`
+  and `dispatch_board.py`'s `run_bounded` take them out before a caller sees
+  that stderr. A header counts only in the head of an answer, since an issue's
+  text can spell one. `gh api rate_limit` is not asked: that day it said 77 used
+  while every answer said 5000.
+- **A refusal by it exits 75 with `limit until <time>`** in place of `gh`'s own
+  words, from `gh_read`, `gh_write` and every helper they end, whatever code the
+  helper gives a failed read: the library's `EXIT` trap sees to that, and a
+  helper with a trap of its own ends it on `limit_ends`. It is told by GitHub's
+  words, or by a 403 or 429 whose own headers say nothing is left; any other 403
+  is the failure it was. `pr-checks.sh --watch` and the guard's wait sleep until
+  the reset and up to a minute more, so that not all go on at one second, within
+  their own limit, and the refused read is no failed one and no verdict.
+- **It slows before it is spent.** From 80 % the watches pause twice as long and
+  the viewer four times; from 95 % only what a merge needs is read, and no night
+  starts until the reset, which the conductor of blueprint-harness holds to. A
+  helper a session runs itself is never held back: it is how a merge is made.
+- **`~/.claude/gh-limit/` holds a line a call**, a file an hour, two kept: when,
+  which helper or script, how many requests, and what the answer said. It is the
+  reading and the record of who asked at once. `gh_limit.py status` names the
+  first three. GitHub answers one resource from several windows at once, 507
+  used and then 21 within seconds on 2026-12-26, so the fullest one that has not
+  ended is the reading, never the newest. A CI job's token has a limit of its
+  own, so nothing is written there.
+
+**Residual: a `gh` no helper started is not in the log**, the owner's own and a
+session's bare call. It spends the limit all the same, which the next answer's
+header shows, so a count far over what the log names is one of those.
 
 ## Sweep push denies and chained commands
 
@@ -3712,7 +3777,9 @@ clusters, `-i<suffix>`, `--in-place=`, unique prefixes of long names, and
 the first operand as the script when no `-e` or `-f` names one. It refuses
 when an operand, its brace lists and sequences expanded and its globs
 matched as bash would, is a regular file whose first 4 MiB hold a CRLF and
-which `git ls-files --error-unmatch` finds in its checkout's index. The
+which `git ls-files --error-unmatch` finds in its checkout's index,
+whatever case its name's ASCII letters were typed in, since NTFS opens it
+in any (#1471). The
 refusal names the forms that keep the endings: the
 Edit tool, a Python script that opens the file with `newline=""`, or
 `sed --binary -i`, which is admitted. **It judges on Windows alone**: GNU
@@ -3789,6 +3856,9 @@ quotes are gone before the list is read, so `{"a,b",c}.txt` is read as
 `a.txt`, `b.txt` and `c.txt`, never the `a,b.txt` bash passes. An operand
 whose braces make more than 201 words is judged on its first 201, and the
 command, as any command, is admitted once it names more than 200 files.
+Git folds the case of ASCII letters in the file's own name alone, so a name
+typed in another case of any other letter is admitted, and so is a file
+under a directory whose case on disk is not the index's.
 
 ## Headless dispatched sessions
 

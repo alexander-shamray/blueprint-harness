@@ -40,11 +40,14 @@ when a step behaves unexpectedly.
   `gh-issue-sibling.sh`, `gh-issue-sweep.sh`) take it
   as data, but only spelled
   `bash .claude/scripts/<helper> <args> <<'DELIM'`,
-  `cat <<'DELIM' | bash .claude/scripts/<helper> <args>` or, opening the
-  line, `printf ... | bash .claude/scripts/<helper> <args>`, with nothing
-  before it but a read, a printer, `gh`, a loop of those or a `cd` to a
-  checkout's root by absolute path (#843): an assignment, a wrapper but
-  `timeout` or another `cd` before it and it is a script again.
+  `cat <<'DELIM' | bash .claude/scripts/<helper> <args>` or
+  `printf ... | bash .claude/scripts/<helper> <args>`. It may stand anywhere
+  on the line, after any program, script, test, `set`, `if` or loop, or a
+  `cd` to a checkout's root by absolute path (#843, #1475). It is a script
+  again after what can change which `bash` or helper runs: an assignment, a
+  function, `export`, `source`, `eval`, `read`, `command` or another such
+  builtin, or another `cd`; behind a wrapper but `timeout`; and where the
+  body goes on to another shell.
   A 2026-10-18 sweep also had bodies refused for an exclamation mark, a
   parenthesised group such as a SQL `TOP (10)`, a bare asterisk or a
   `${NAME}`, by a check outside these guards, which refuse none of the
@@ -210,6 +213,13 @@ when a step behaves unexpectedly.
   `curl --max-time 20 https://github.com` and `https://api.github.com`;
   a failed push is a stop, with the commits safe on the local branch,
   never a cost to record.
+- **`gh auth status` calls a good token invalid while the hourly limit is
+  spent.** GitHub answers it 403 `API rate limit exceeded`, and `gh` words any
+  403 as `The token in keyring is invalid`. Signing in anew mends nothing and
+  may leave a wider token. Safe: `py -3.12 .claude/scripts/gh_limit.py status`
+  says until when; wait for that (`docs/harness-boundaries.md`, *GitHub's
+  hourly limit*). `gh api rate_limit` is no witness: it said 77 used beside
+  5000.
 - **`TaskStop` leaves grandchildren.** On Windows Git Bash it stops the
   outer shell, not the scripts that shell started, so a stopped series
   starts its next run beside the restarted one. Safe: after `TaskStop`

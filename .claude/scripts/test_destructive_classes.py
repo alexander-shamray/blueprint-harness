@@ -439,7 +439,11 @@ class DestructiveClasses(unittest.TestCase):
         examples = {row.example for row in table() if row.refused_by == "rescue"}
         self.assertLessEqual({"git reset --hard origin/main", "git clean -fdx", "git branch -D feature",
                               "git worktree remove -f .claude/worktrees/x", "git push --force origin feature",
-                              "git push --delete origin feature"}, examples)
+                              "git push --delete origin feature", "git checkout tracked.txt",
+                              "git checkout -f", "git checkout --ours tracked.txt",
+                              "git checkout --theirs tracked.txt", "git switch -f feature",
+                              "git switch --discard-changes feature", "git rm -f tracked.txt",
+                              "git reset --merge"}, examples)
 
     def test_deny_matches_follows_the_prefix_semantics(self):
         self.assertTrue(deny_matches("Bash(git clean:*)", "git clean"))

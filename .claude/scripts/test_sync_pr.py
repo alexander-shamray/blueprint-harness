@@ -1484,7 +1484,7 @@ class TheScriptPrintsWhatAnAnsiStreamCannot(unittest.TestCase):
             scripts = root / ".claude" / "scripts"
             scripts.mkdir(parents=True)
             here = Path(__file__).resolve().parent
-            for script in ("sync_pr.py", "dispatch_board.py"):
+            for script in ("sync_pr.py", "dispatch_board.py", "gh_limit.py"):
                 shutil.copy(here / script, scripts / script)
             (root / ".harness").mkdir()
             (root / ".harness" / "config.json").write_text(json.dumps({"local": ["tools/**"]}), encoding="utf-8")

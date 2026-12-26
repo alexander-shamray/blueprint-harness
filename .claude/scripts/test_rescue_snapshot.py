@@ -94,6 +94,35 @@ class TheWorkingTreeClasses(Fixture):
             ("git clean -fdx", "clean"),
             ("git checkout -- tracked.txt", "checkout"),
             ("git checkout .", "checkout"),
+            ("git checkout tracked.txt", "checkout"),
+            ("git checkout HEAD tracked.txt", "checkout"),
+            ("git checkout ./tracked.txt && git status --short", "checkout"),
+            ("git checkout '*.txt'", "checkout"),
+            ("git checkout {tracked,other}.txt", "checkout"),
+            ("git checkout :/", "checkout"),
+            ("git checkout --pathspec-from-file=list", "checkout"),
+            ('for f in tracked.txt; do git checkout "$f"; done', "checkout"),
+            ("git diff --name-only | xargs git checkout --", "checkout"),
+            ("git diff --name-only | xargs -n 1 git checkout", "checkout"),
+            ("git checkout -f", "checkout"),
+            ("git checkout -qf main", "checkout"),
+            ("git checkout --force main", "checkout"),
+            ("git checkout --ours gone.txt", "checkout"),
+            ("git checkout --theirs gone.txt", "checkout"),
+            ("git checkout -2 gone.txt", "checkout"),
+            ("git switch -f main", "switch"),
+            ("git switch --force main", "switch"),
+            ("git switch --discard-changes main", "switch"),
+            ("git rm -f tracked.txt", "rm"),
+            ("git rm -rf .", "rm"),
+            ("git rm --force tracked.txt", "rm"),
+            ("git reset --merge", "reset-merge"),
+            # git takes a long option by any unambiguous prefix.
+            ("git reset --har", "reset-hard"),
+            ("git reset --mer", "reset-merge"),
+            ("git checkout --forc main", "checkout"),
+            ("git switch --discard main", "switch"),
+            ("git rm --forc tracked.txt", "rm"),
             ("git restore tracked.txt", "restore"),
             ("git restore --staged --worktree tracked.txt", "restore"),
         ):
@@ -129,6 +158,11 @@ class TheWorkingTreeClasses(Fixture):
         self.dirty()
         for command in ("git status", "git reset --soft HEAD", "git reset", "git clean -n", "git clean --dry-run -fd",
                         "git restore --staged tracked.txt", "git checkout main", "git stash list",
+                        "git checkout @{-1}", "git checkout -b fix", "git checkout -b tracked.txt",
+                        "git checkout -bfix", "git checkout -Bfix main", "git switch main", "git switch -c fix",
+                        "git switch -cfix", "git switch --force-create fix", "git rm tracked.txt",
+                        "git rm -f --cached tracked.txt", "git rm -nf tracked.txt",
+                        "git rm --dry-run -f tracked.txt", "git reset --keep HEAD",
                         "git branch -v", "git push origin feature", "echo git reset --hard",
                         "git log --grep reset"):
             with self.subTest(command=command):
@@ -161,6 +195,33 @@ class TheWorkingTreeClasses(Fixture):
                 name, oid = self.only_rescue("reset-hard")
                 self.assertIn("untracked.txt", self.files_in(oid))
                 git(self.root, "update-ref", "-d", name)
+
+    def test_a_checkout_path_is_looked_for_where_git_looks_for_it(self):
+        (self.root / "sub").mkdir()
+        (self.root / "sub" / "inner.txt").write_text("inner\n", encoding="utf-8")
+        root = self.root.as_posix()
+        for command, cwd in (
+            ("git checkout sub/", self.root),
+            ("cd sub && git checkout inner.txt", self.root),
+            ("git -C sub checkout inner.txt", self.root),
+            (f"git --git-dir={root}/.git --work-tree={root} checkout tracked.txt", self.root.parent),
+        ):
+            with self.subTest(command=command):
+                self.dirty()
+                self.fire(command, cwd=cwd)
+                name, _ = self.only_rescue("checkout")
+                git(self.root, "update-ref", "-d", name)
+        # `inner.txt` is no path from the root, so there git reads it as a branch.
+        self.fire("git checkout inner.txt")
+        self.assertEqual({}, self.rescues())
+
+    def test_a_checkout_operand_on_another_machine_is_never_looked_for(self):
+        hook = load_hook()
+        guard = hook.guard_body()
+        guard.EVENT_CWD = str(self.root)
+        with mock.patch.object(guard.GRAMMAR, "WINDOWS", True), \
+                mock.patch.object(hook.os.path, "lexists", side_effect=AssertionError("opened")):
+            self.assertEqual([], hook.read_jobs(guard, "git checkout //host/share/f", (str(self.root),)))
 
     def test_a_directory_that_is_no_repository_is_not_its_business(self):
         outside = self.root.parent / "plain"

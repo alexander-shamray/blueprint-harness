@@ -176,7 +176,7 @@ class TheFlagsAreTheScriptsOwn(unittest.TestCase):
                    if c.startswith("git rebase") and "--continue" not in c and "--abort" not in c]
         self.assertEqual(1, len(replays), replays)
         for flag in ("--merge", "--no-rebase-merges", "--no-update-refs", "--no-autosquash",
-                     "--no-fork-point", "--no-autostash"):
+                     "--no-fork-point", "--no-autostash", "--reapply-cherry-picks"):
             with self.subTest(flag=flag):
                 self.assertIn(flag, replays[0])
 
@@ -1163,6 +1163,34 @@ class TheHelperPublishesWhatItRebased(AReplayToPublish):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(before, self.at("git rev-parse marker").stdout.strip(),
                          "rebase.updateRefs force-moved a branch this helper does not own")
+
+    def land_the_branch_commit(self, then=":"):
+        # As a merge by rebase lands it: the same patch on `main` under a new
+        # SHA, while the branch, reused, gets a commit on top.
+        built = self.at('set -e; git checkout -q main && git cherry-pick feat/x >/dev/null; ' + then +
+                        '; git push -q origin main; git checkout -q feat/x; echo fix > f.txt '
+                        '&& git add -A && git commit -qm "a fix on top" && git push -q origin feat/x')
+        self.assertEqual(0, built.returncode, built.stderr)
+        self.assertIn("- ", self.at("git cherry origin/main feat/x").stdout,
+                      "main must hold a patch-identical twin for this to mean anything")
+
+    def test_a_commit_whose_twin_main_has_reverted_is_kept(self):
+        self.land_the_branch_commit("git revert --no-edit HEAD >/dev/null")
+        result = self.helper()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("the branch work\na fix on top\n",
+                         self.at("git log --reverse --format=%s origin/main..HEAD").stdout,
+                         "the commit main reverted was dropped from the branch")
+        self.assertEqual("work\n", self.at("cat b.txt").stdout)
+        self.assertEqual(self.at("git rev-parse HEAD").stdout.strip(), self.remote_tip())
+
+    def test_a_commit_whose_twin_main_still_holds_is_dropped(self):
+        self.land_the_branch_commit()
+        result = self.helper()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("a fix on top\n", self.at("git log --format=%s origin/main..HEAD").stdout,
+                         "a commit main already holds was replayed as an empty one, or lost its fix")
+        self.assertEqual("work\n", self.at("cat b.txt").stdout)
 
 
 class AReplayWhosePushFailedIsPublishedLater(AReplayToPublish):

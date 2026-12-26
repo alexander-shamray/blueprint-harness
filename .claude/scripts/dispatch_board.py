@@ -20,6 +20,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
+import gh_limit
+
 SECTIONS = ("In progress", "Remaining", "Tracking", "Paused")
 WAVE_COLUMNS = ("Wave", "Group", "#", "Task", "Labels", "Depends on", "Model", "Parallel with / conflicts")
 HEADERS = {
@@ -290,9 +292,7 @@ def groups(tasks):
 def _normalise(token):
     token = token.strip().lstrip("(['\"<").rstrip(".,;:)]>'\"").replace("\\", "/").lower()
     token = re.sub(r":\d+(?:-\d+)?$", "", token)
-    while token.startswith("./"):
-        token = token[2:]
-    return token.rstrip("/")
+    return re.sub(r"^(?:\./)+", "", token).rstrip("/")
 
 
 def _raise(error):
@@ -345,13 +345,20 @@ def extract_paths(text):
     return frozenset(found)
 
 
+# An issue's body is anyone's text, up to 65,536 characters of it, so each reader below makes one bounded pass over it.
+# A path is parted at its first `SEGMENT_CAP` segments, and past them claims whole alone; a span gives its code names
+# from its first `SPAN_CAP` characters, and its paths from all of it.
+SEGMENT_CAP = 32
+SPAN_CAP = 2000
+
+
 def _bare_paths(text):
     for raw in BARE_PATH.findall(text):
         path = _normalise(raw)
         parts = path.split("/")
         # The match is greedy across a slash, so `README.md/client.ts` names two files: at each segment ending in a
         # known type, what lies before and after it claims too, or either file would drop out of the claim.
-        for end in range(1, len(parts)):
+        for end in range(1, min(len(parts), SEGMENT_CAP + 1)):
             if KNOWN_FILE.search(parts[end - 1]):
                 yield from (side for side in ("/".join(parts[:end]), "/".join(parts[end:]))
                             if side and not PRODUCT.fullmatch(side))
@@ -383,11 +390,12 @@ def _directories(parent):
         return {}
 
 
-def _may_lie_under(path, name, top):
+def _may_lie_under(path, name, top, below):
     """Whether `path` may be a file or directory under the top-level directory `name`: it starts there, or starts at
-    no top-level directory and so is partial, or starts at one `name` has a copy of, as `payload/docs` is of `docs`."""
+    no top-level directory and so is partial, or starts at one `name` has a copy of, as `payload/docs` is of `docs`.
+    `below` gives the directories in `name`."""
     first = path.split("/", 1)[0]
-    return first == name or first not in top or first in _directories(top[name])
+    return first == name or first not in top or first in below(name)
 
 
 def issue_paths(task, body):
@@ -395,11 +403,13 @@ def issue_paths(task, body):
     lie under it says where the work lies, not that it reaches everything there, so it claims nothing by itself; with
     no such path it is all the issue says of that tree, and claims whole. Each text a `TEXT_BREAK` joined is judged
     alone, so an edit that adds a path drops no directory an earlier text claimed."""
-    top, found = _directories(ROOT), set()
+    top, found, named = _directories(ROOT), set(), extract_paths(task)
+    # Each directory is read once, however many paths the body names beside it.
+    below = functools.cache(lambda name: _directories(top[name]))
     for text in body.split(TEXT_BREAK):
-        paths = extract_paths(task) | extract_paths(text)
+        paths = named | extract_paths(text)
         wide = paths & top.keys()
-        found |= paths - {name for name in wide if any(_may_lie_under(p, name, top) for p in paths - wide)}
+        found |= paths - {name for name in wide if any(_may_lie_under(p, name, top, below) for p in paths - wide)}
     return frozenset(found)
 
 
@@ -443,15 +453,19 @@ def _numbers(text):
 
 # A name in backticks that only code has: called, or spelled with an underscore or a capital inside.
 CODE_NAME = re.compile(r"(?:\w+\.)*([A-Za-z_]\w*)(\(\))?")
-ARGUMENTS = re.compile(r"\((?:[^()]|\(\))*\)")
 MIGRATION = re.compile(r"\bmigrations?\b|\bchange(?:log|set)s?\b", re.IGNORECASE)
 
 
 def _bare_calls(span):
-    """`span` with each call's arguments cut, a nested call's from the inside out."""
-    while (cut := ARGUMENTS.sub("()", span)) != span:
-        span = cut
-    return span
+    """`span` with each call's arguments cut, the calls nested in them included, in one pass."""
+    kept, opened = [], []
+    for piece in re.split(r"([()])", span):
+        if piece == "(":
+            opened.append(len(kept))
+        elif piece == ")" and opened:
+            del kept[opened.pop() + 1:]
+        kept.append(piece)
+    return "".join(kept)
 
 
 def code_names(text):
@@ -460,7 +474,8 @@ def code_names(text):
     found, migrates = set(), MIGRATION.search(text)
     for block in BLOCK_BREAK.split(FENCE_LINE.sub("", text)):
         # A call's arguments go first, since a space between two would part its name from its brackets.
-        for piece in (piece for span in re.findall(r"`([^`]+)`", block) for piece in _bare_calls(span).split()):
+        for piece in (piece for span in re.findall(r"`([^`]+)`", block)
+                      for piece in _bare_calls(span[:SPAN_CAP]).split()):
             match = CODE_NAME.fullmatch(piece.strip(".,;:"))
             if match is None or KNOWN_FILE.search(match[0]):
                 continue
@@ -2288,6 +2303,13 @@ def _held(tasks, bodies, branch_source, narrow=None, current=None):
     return claims
 
 
+def _resume_held(gid, resume, why):
+    """`board`'s line for a group that goes on where it stopped, `resume` its (line, worktree), and is not ready."""
+    line, worktree = resume
+    held_by = {"approved": "approval", "green": "green", "yielded": "yield"}.get(line.split()[0], "resume")
+    return f"{held_by} held {worktree}: {gid} is not ready: {why}"
+
+
 def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozenset(), berserk=False,
           kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None, narrow=None, running=None,
           yielded=None, mode="economy", waiting=None):
@@ -2301,6 +2323,12 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
     out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
     ready_map = ready_groups(groups(tasks), owned, open_issues, today, berserk, kept, restored, resumed, mode, waiting)
     for group in groups(tasks):
+        # A stranger's group never launches, so nothing is read from the text of its issues.
+        if strangers(group, owned):
+            out.append(f"{group.id} | wave {group.wave} | not ready: {ready_map[group.id][1]} | no claim read")
+            if group.id in resumed:
+                ready_resumed.append(_resume_held(group.id, resumed[group.id], ready_map[group.id][1]))
+            continue
         # `yielded`: the paths a group that gave its seat up claims beside its texts, as `wake` reads it.
         claim = group_claim(group, bodies, (yielded or {}).get(group.id, frozenset()), group.id in (yielded or {}))
         ok, why = ready_map[group.id]
@@ -2320,9 +2348,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
                 and group.rows[0].number not in getattr(open_issues, "batches", ())):
             lows.setdefault((group.wave, group.model), []).append(group.id)
         if group.id in resumed:
-            line, worktree = resumed[group.id]
-            held_by = {"approved": "approval", "green": "green", "yielded": "yield"}.get(lifting, "resume")
-            ready_resumed.append(line if ok else f"{held_by} held {worktree}: {group.id} is not ready: {why}")
+            ready_resumed.append(resumed[group.id][0] if ok else _resume_held(group.id, resumed[group.id], why))
     batches = [f"low batch: {', '.join(ids)} are each one ready low in wave {wave} on {model}"
                for (wave, model), ids in lows.items() if len(ids) > 1]
     return (out or ["no groups in Remaining"]) + batches + ready_resumed
@@ -2665,6 +2691,15 @@ def _end_tree(process, job):
 
 
 def run_bounded(argv, cwd, timeout, env=None, stdin=None):
+    """`_run_bounded`, whose every call of gh notes what its answers say of GitHub's hourly limit, and exits
+    `gh_limit.CODE` with the limit's own line where that refused it."""
+    if not gh_limit.is_gh(argv):
+        return _run_bounded(argv, cwd, timeout, env, stdin)
+    env = {**(os.environ if env is None else env), "GH_DEBUG": "api"}
+    return gh_limit.answered(*_run_bounded(argv, cwd, timeout, env, stdin))
+
+
+def _run_bounded(argv, cwd, timeout, env, stdin):
     """(code, stdout, stderr) as bytes, or subprocess.TimeoutExpired once `timeout` has passed and the child's tree is
     ended. `subprocess.run`'s own timeout kills the direct child and then, on Windows, waits with no limit for pipes a
     grandchild still holds, so the wait after the kill is bounded here too (docs/harness/pitfalls.md)."""
@@ -2715,8 +2750,9 @@ def _read_github(argv, cwd, ok=(0,), child=None):
 
 
 def _failed(code, out, err, text):
-    """The refusal for a read that failed: GitHubDown where GitHub's side failed it, a plain Refusal otherwise."""
-    return (GitHubDown if code == 124 or GITHUB_DOWN.search(f"{err}\n{out}") else Refusal)(text)
+    """The refusal for a read that failed: GitHubDown where GitHub's side failed it, its hourly limit included, a plain
+    Refusal otherwise."""
+    return (GitHubDown if code in (124, gh_limit.CODE) or GITHUB_DOWN.search(f"{err}\n{out}") else Refusal)(text)
 
 
 def helper(root, script, *args):

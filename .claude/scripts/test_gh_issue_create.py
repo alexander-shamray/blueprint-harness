@@ -501,14 +501,14 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
 
     def test_the_repository_is_resolved_rather_than_accepted(self):
         text = self.HELPER.read_text(encoding="utf-8")
-        self.assertIn("gh repo view --json nameWithOwner", text)
+        self.assertIn("gh_once repo view --json nameWithOwner", text)
         self.assertIn('--repo "$repo"', text)
 
     def test_the_command_shape_is_the_one_the_sweeps_describe(self):
         # Each of these is a claim a sweep's step 4 makes about the helper, and
         # a source assertion is what stops the two drifting apart silently.
         text = self.HELPER.read_text(encoding="utf-8")
-        self.assertIn("MSYS2_ARG_CONV_EXCL='*' gh issue create", text)
+        self.assertIn("MSYS2_ARG_CONV_EXCL='*' gh_once issue create", text)
         self.assertIn('--repo "$repo"', text)
         self.assertIn('--label "$kind"', text)
         self.assertIn('--label "$severity"', text)

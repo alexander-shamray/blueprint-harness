@@ -16,6 +16,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import dispatch_board
+import gh_limit
 from dispatch_board import path_which, run_bounded
 
 # harness_sync/pr.py writes these; harness_sync/tests/test_sync_pr_constants.py holds them equal.
@@ -108,6 +109,9 @@ def read(argv, timeout=GH_TIMEOUT):
     for wait in (*waits, None):
         try:
             code, out, err = run(argv, timeout=timeout)
+            if code == gh_limit.CODE:
+                # Asked again within the hour it is refused again.
+                wait = None
             if code:
                 raise Refusal(f"{argv[0]} {' '.join(argv[1:3])} failed: {_line(err or out)}")
             return out
@@ -718,7 +722,7 @@ def run_local_suites(number, pin):
         if time.monotonic() >= until:
             break
         print(f"waiting for {', '.join(f'{job}, {judged[job][1]}' for job in going)}", flush=True)
-        time.sleep(CI_POLL)
+        time.sleep(CI_POLL * gh_limit.pace())
         judged = judged_by_ci(claims, pin)
     late = [path for path in suites if path not in ours and not states(path) & {"passed", "failed"}]
     # The wait may have been long, and the proof is of the tree as it was before it.

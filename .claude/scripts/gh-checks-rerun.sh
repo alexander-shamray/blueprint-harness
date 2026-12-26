@@ -210,7 +210,8 @@ $(rerun_said "$5" | sed 's/^/- /')" > /dev/null || echo "the rerun is not on the
 
 # `rerun_runner <repo> <pr> <oid> <checks> <seconds left>`: a red head answered. 0 is read it again: a run of it still
 # goes, or its failed jobs were started once more. 1 is a red of the change's, or a rerun GitHub refused; 9 the runner's
-# past its tries, on a line opening `runner:`; 8 no time left for the pause, or a head that moved; 3 a failed read.
+# past its tries, on a line opening `runner:`; 8 no time left for the pause, or a head that moved; 3 a failed read, or a
+# rerun GitHub's hourly limit refused.
 rerun_runner() {
   local repo="$1" pr="$2" oid="$3" left="$5" runs red tries pause wait again id state reran="" pauses cause rc=0
   runs=$(head_runs "$repo" "$oid") || return 3
@@ -245,6 +246,8 @@ rerun_runner() {
     if gh_write run rerun "$id" --repo "$repo" --failed > /dev/null; then reran+=" $id"
     # One whose answer was lost may have started, which the next reading shows.
     elif [ "$NETWORK_DROPPED" -eq 1 ]; then reran+=" $id"
+    # GitHub's hourly limit refuses the next one too, and the watch asks again once it has reset.
+    elif [ -e "$LIMIT_MARK" ]; then rc=3; break
     elif [ "$state" = cancelled ] && gh_write run rerun "$id" --repo "$repo" > /dev/null; then reran+=" $id"
     else rc=1; echo "GitHub refused to rerun run $id" >&2; fi
   done < <(printf '%s\n' "$red" | jq -r '.[] | "\(.id) \(.state)"' | tr -d '\r')
