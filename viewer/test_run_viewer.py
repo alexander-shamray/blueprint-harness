@@ -2,6 +2,7 @@ import contextlib
 import http.client
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -2491,20 +2492,29 @@ def scripts(page):
 
 
 def rules(page):
-    """The page's style sheet as [selector, declarations], a rule inside an at-rule like any other, without comments and strings."""
+    """The page's style sheet as [selector, declarations], a rule inside an at-rule like any other, without comments and the
+    strings it writes on the page."""
     sheet = re.search(r"<style[^>]*>(.*?)</style>", page, re.S)[1]
-    sheet = re.sub(r"/\*.*?\*/", "", re.sub(r'"[^"]*"', '""', sheet), flags=re.S)
+    sheet = re.sub(r"/\*.*?\*/", "", re.sub(r'(=?)"[^"]*"', lambda each: each[0] if each[1] else '""', sheet), flags=re.S)
     return [[selector.strip(), [[part.strip() for part in each.split(":", 1)] for each in body.split(";") if each.strip()]]
             for selector, body in re.findall(r"([^{};]*)\{([^{}]*)\}", sheet)]
 
 
-def tokens(page):
-    return {name: value for selector, body in rules(page) if selector == ":root" for name, value in body if name.startswith("--")}
+SKINS = ("graphite", "midnight", "paper", "contrast")
+SKIN = re.compile(r'\[data-skin="(\w+)"\]')
+# Where a token may be declared: a skin's block, and the density's.
+OWNERS = (":root", ":root, [data-skin]", ':root[data-density="tight"]', *(f'[data-skin="{skin}"]' for skin in SKINS[1:]))
 
 
-def colours(page):
-    """The tokens that are a colour, or another token that is one: [light, dark] by the name."""
-    held, found = tokens(page), {}
+def tokens(page, skin="graphite"):
+    """What each token is under `skin`, in the density a new page has."""
+    worn = (":root", ":root, [data-skin]", f'[data-skin="{skin}"]')
+    return {name: value for selector, body in rules(page) if selector in worn for name, value in body if name.startswith("--")}
+
+
+def colours(page, skin="graphite"):
+    """The tokens of `skin` that are a colour, or another token that is one: [light, dark] by the name."""
+    held, found = tokens(page, skin), {}
     for name, value in held.items():
         while alias := re.fullmatch(r"var\((--[\w-]+)\)", value):
             value = held[alias[1]]
@@ -2519,19 +2529,19 @@ PLAIN = {"none", "solid", "dashed", "inset", "transparent", "currentColor", "inh
 
 
 def own_looks(page):
-    """Each declaration outside `:root` with a colour, a radius or a duration of its own, or a token nothing declares."""
+    """Each declaration outside the blocks of tokens with a colour, a radius or a duration of its own, or a token nothing declares."""
     held, found = tokens(page), []
     for selector, body in rules(page):
         for name, value in body:
             bare = re.sub(r"var\(--[\w-]+\)", "", value)
             words = re.findall(r"(?<![\w.-])[A-Za-z][\w-]*", bare)
             wrong = [each for each in re.findall(r"var\((--[\w-]+)", value) if each not in held and each != "--side"]
-            if selector != ":root":
+            if selector not in OWNERS:
                 wrong += re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|(?:ok)?(?:lab|lch)|color|color-mix|light-dark)\(", bare)
                 wrong += re.findall(r"(?<![\w-])[\d.]+m?s\b", bare)
                 if name.startswith("--"):
                     wrong.append(name)
-                if re.search(r"color|background|border|outline|shadow|fill|stroke|decoration", name) and name != "color-scheme" and "radius" not in name:
+                if re.search(r"color|background|border|outline|shadow|fill|stroke|decoration", name) and name != "color-scheme" and not re.search("radius|stroke-line", name):
                     wrong += set(words) - PLAIN
                 if "radius" in name:
                     wrong += [each for each in value.split() if each != "0" and not re.fullmatch(r"var\(--round(-\w+)?\)", each)]
@@ -2586,18 +2596,72 @@ class PageTests(unittest.TestCase):
         read = re.search(r"function ink\(name\).*?\[(\"bg\".*?)\]", script, re.S)[1]
         self.assertLessEqual(set(json.loads(f"[{read}]")), set(colours(page)))
 
-    def test_text_edges_and_signs_stand_out_on_every_surface_in_both_themes(self):
-        inks = colours((rv.HERE / "page.html").read_text(encoding="utf-8"))
+    def test_text_edges_and_signs_stand_out_on_every_surface_in_every_skin_and_both_themes(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
         surfaces = ("bg", "card", "over", "pick")
         # A state is a sign on what is chosen, and text elsewhere, which the test after this one holds.
         least = {4.5: [(ink, ground) for ink in ("text", "dim", "low", "medium", "high", "critical") for ground in surfaces]
                  + [("text", "hit")] + [("accent", ground) for ground in ("bg", "card", "over")],
                  3: [(ink, ground) for ink in ("edge", "focus", "accent", "run", "ok", "bad", "wait", "own", "rest", "track") for ground in surfaces]}
-        for theme in (0, 1):
-            for bound, pairs in least.items():
-                for ink, ground in pairs:
-                    with self.subTest(ink=ink, ground=ground, theme=("light", "dark")[theme]):
-                        self.assertGreaterEqual(contrast(inks[ink][theme], inks[ground][theme]), bound)
+        for skin in SKINS:
+            inks = colours(page, skin)
+            for theme in (0, 1):
+                for bound, pairs in least.items():
+                    # Контраст is the skin for a reader who needs more of a text.
+                    bound = 7 if skin == "contrast" and bound == 4.5 else bound
+                    for ink, ground in pairs:
+                        with self.subTest(skin=skin, ink=ink, ground=ground, theme=("light", "dark")[theme]):
+                            self.assertGreaterEqual(contrast(inks[ink][theme], inks[ground][theme]), bound)
+                # What is written on the accent, and in a sign drawn on its state's colour.
+                for ink in ("accent", "run", "ok", "bad", "wait", "own"):
+                    with self.subTest(skin=skin, on=ink, theme=("light", "dark")[theme]):
+                        self.assertGreaterEqual(contrast(inks["card"][theme], inks[ink][theme]), 7 if skin == "contrast" else 4.5)
+
+    def test_a_skin_is_a_block_of_tokens_and_nothing_else(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        named = [(selector, body) for selector, body in rules(page) if SKIN.search(selector)]
+        self.assertEqual([f'[data-skin="{skin}"]' for skin in SKINS[1:]], [selector for selector, _ in named])
+        first = tokens(page)
+        for selector, body in named:
+            with self.subTest(selector):
+                self.assertEqual([], [name for name, _ in body if name not in first])
+                # The spaces are the density's, and the sizes and the times are the page's.
+                self.assertEqual([], [name for name, _ in body if re.match(r"--(s\d|step|type|quick|slow)", name)])
+        # The head, the menu and the sheet name the same ones, and the menu shows each beside its name.
+        self.assertEqual(SKINS, tuple(json.loads(re.search(r'skin: (\[.*?\])', page)[1])))
+        menu = re.search(r'<div id="theme".*?</header>', page, re.S)[0]
+        self.assertEqual([*SKINS], re.findall(r'name="skin" value="(\w+)"', menu))
+        self.assertEqual([*SKINS], re.findall(r'class="swatch" data-skin="(\w+)"', menu))
+
+    def test_the_density_changes_the_step_of_the_spaces_alone(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        self.assertEqual([[':root[data-density="tight"]', [["--step", "3px"]]]], [each for each in rules(page) if "density" in each[0]])
+        self.assertEqual("4px", tokens(page)["--step"])
+        self.assertEqual({"--s1", "--s2", "--s3", "--s4"}, {name for name, value in tokens(page).items() if "--step" in value})
+
+    def test_nothing_moves_for_a_reader_who_asked_for_no_movement(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        sheet = re.sub(r"/\*.*?\*/", "", re.search(r"<style[^>]*>(.*?)</style>", page, re.S)[1], flags=re.S)
+        moving = r"(?<![\w-])(?:animation|transition)[\w-]*\s*:|scroll-behavior"
+        begin = sheet.index("@media (prefers-reduced-motion: no-preference) {")
+        end, depth = sheet.index("{", begin) + 1, 1
+        while depth:
+            depth += {"{": 1, "}": -1}.get(sheet[end], 0)
+            end += 1
+        self.assertEqual([], re.findall(moving, sheet[:begin] + sheet[end:]))
+        self.assertGreaterEqual(len(re.findall(moving, sheet[begin:end])), 2)
+        # The script moves nothing by itself, and both times are short.
+        self.assertNotRegex(scripts(page), r'\.animate\(|behavior: ?"smooth"')
+        self.assertEqual(["150ms", "200ms"], [tokens(page)[name] for name in ("--quick", "--slow")])
+
+    def test_every_sign_of_a_state_has_an_icon_drawn_in_the_page(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        drawn = set(re.findall(r'"(.)": "M', re.search(r"const ICONS = \{(.*?)\};", page, re.S)[1]))
+        # A table has a sign first, whatever it is a table of.
+        signs = set(re.findall(r': \["([^"\w\s])", "', page))
+        self.assertGreater(len(signs), 12)
+        # A task nobody has given a severity has a dash for it, which is text.
+        self.assertEqual({"—"}, signs - drawn)
 
     def test_log_text_never_becomes_markup(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
@@ -2632,7 +2696,6 @@ class PageTests(unittest.TestCase):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
         table = re.search(r"const TASKS = \{(.*?)\};", page, re.S)[1]
         states = dict(re.findall(r'(\w+): \[".", "(\w+)"', table))
-        inks = colours(page)
 
         # Machado's matrices for full protanopia and deuteranopia, and the distance in OKLab.
         sights = {"full": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
@@ -2646,29 +2709,30 @@ class PageTests(unittest.TestCase):
             return times([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099],
                           [0.0259040371, 0.7827717662, -0.808675766]], cones)
         self.assertEqual(13, len(states))
-        for theme in (0, 1):
+        for skin, theme in itertools.product(SKINS, (0, 1)):
+            inks = colours(page, skin)
             for state, ink in states.items():
                 for ground in ("bg", "card"):
-                    self.assertGreaterEqual(contrast(inks[ink][theme], inks[ground][theme]), 4.5, (state, ground, theme))
+                    self.assertGreaterEqual(contrast(inks[ink][theme], inks[ground][theme]), 4.5, (state, ground, skin, theme))
             # A chip is of the card's ground with an edge of its own, and pressed it is dim with the page's ground for ink.
             for ground in ("bg", "card"):
-                self.assertGreaterEqual(contrast(inks["edge"][theme], inks[ground][theme]), 3, (ground, theme))
-                self.assertGreaterEqual(contrast(inks["dim"][theme], inks[ground][theme]), 4.5, (ground, theme))
+                self.assertGreaterEqual(contrast(inks["edge"][theme], inks[ground][theme]), 3, (ground, skin, theme))
+                self.assertGreaterEqual(contrast(inks["dim"][theme], inks[ground][theme]), 4.5, (ground, skin, theme))
             # The two that recede are hollow besides, so they are not among those only a colour would part, and what waits has one colour.
             loud = [state for state in states if state not in ("paused", "tracking", "answered", "date", "files", "main", "unplaced", "conductor")]
             for sight in sights:
                 for n, one in enumerate(loud):
                     for other in loud[:n]:
                         far = 100 * sum((a - b) ** 2 for a, b in zip(*(lab(inks[states[each]][theme], sight) for each in (one, other)))) ** 0.5
-                        self.assertGreaterEqual(far, 15 if sight == "full" else 8, (one, other, sight, theme))
+                        self.assertGreaterEqual(far, 15 if sight == "full" else 8, (one, other, sight, skin, theme))
             # A severity reads as text, filled or not, and has the colour of no state.
             for grade in task_graph.SEVERITIES:
                 self.assertNotIn(grade, states.values())
                 for ground in ("bg", "card"):
-                    self.assertGreaterEqual(contrast(inks[grade][theme], inks[ground][theme]), 4.5, (grade, ground, theme))
+                    self.assertGreaterEqual(contrast(inks[grade][theme], inks[ground][theme]), 4.5, (grade, ground, skin, theme))
                 for state, ink in states.items():
                     far = 100 * sum((a - b) ** 2 for a, b in zip(lab(inks[grade][theme], "full"), lab(inks[ink][theme], "full"))) ** 0.5
-                    self.assertGreaterEqual(far, 6, (grade, state, theme))
+                    self.assertGreaterEqual(far, 6, (grade, state, skin, theme))
 
 
 # The least of a document the page's script needs: it writes an element as its tag, its link and what it holds.
@@ -2695,7 +2759,11 @@ let fetch = () => { throw new Error("no server"); };
 const localStorage = { getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); },
   removeItem: key => { delete kept[key]; } };
 const style = { setProperty: (name, value) => { style[name] = value; }, removeProperty: name => { delete style[name]; } };
-const document = { documentElement: { dataset: {} }, createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id),
+// An icon reads as the character it is drawn for.
+class Sign extends Node { toString() { return this.textContent; } }
+class Path2D {}
+globalThis.getComputedStyle = node => ({ color: node.style?.color, getPropertyValue: () => "" });
+const document = { documentElement: { dataset: {} }, createElement: tag => new Node(tag), createElementNS: (_, tag) => new Sign(tag), getElementById: id => held[id] ??= new Node(id),
   createDocumentFragment: () => new Node("part"), querySelectorAll: () => [], querySelector: tag => document.getElementById(tag),
   body: { style }, hasFocus: () => true };
 const location = { hash: "", pathname: "/" }, history = { replaceState: () => {}, pushState: () => {} }, addEventListener = () => {};
@@ -2905,7 +2973,7 @@ split.ondblclick(); note();
 process.stdout.write(JSON.stringify(seen));
 """
 QUIET_DRIVER = r"""
-const leaf = node => node.tag === "span" && node.kids.every(kid => typeof kid === "string");
+const leaf = node => node.tag === "span" && node.kids.every(kid => typeof kid === "string" || kid.tag === "svg");
 const marks = node => leaf(node) && /ответ/.test(node.textContent) ? [[node.className, node.textContent]]
   : (node.kids || []).flatMap(marks);
 fetch = async () => ({ ok: true, json: async () => given });
@@ -2963,12 +3031,16 @@ const whole = stands().seen === 1 && cam.yaw === yaw && cam.pitch === pitch;
 level = true; const x = cam.x; act(80); const slid = cam.x !== x; act(80, { shiftKey: true }); const lies = slid && cam.yaw === yaw && !held.space.seen;
 process.stdout.write(JSON.stringify({ inside, zoomed, clicked, turned, kept: still, moved, same, cleared: picked, whole, lies }));
 """
-# A canvas that writes down what is drawn in what colour, with letters somewhat wider than the page's own.
+# A canvas that writes down what is drawn in what colour, with letters somewhat wider than the page's own. An icon is written
+# as the sign it is of, before the words it leads, and its wide edge is not written.
 CANVAS = r"""
 const inked = [], pen = { font: "", fillStyle: "", strokeStyle: "", measureText: text => ({ width: text.length * 0.58 * parseFloat(/[\d.]+(?=px)/.exec(pen.font)[0]) }),
-  fillText: text => { inked.push([String(text), pen.fillStyle]); }, fill: () => { inked.push([null, pen.fillStyle]); } };
+  fillText: text => { if (inkLed) inked.at(-1)[0] += ` ${text}`; else inked.push([String(text), pen.fillStyle]); inkLed = false; },
+  fill: () => { inked.push([null, pen.fillStyle]); inkLed = false; },
+  stroke: path => { if (!path || pen.lineWidth > 3) return; inked.push([Object.keys(ICONS).find(sign => ICONS[sign] === path.d), pen.strokeStyle]); inkLed = pen.lineWidth < 2; } };
+let inkLed = false; Path2D = class { constructor(d) { this.d = d; } };
 const canvas = new Proxy(pen, { get: (held, name) => held[name] ?? (() => {}), set: (held, name, value) => { held[name] = value; return true; } });
-globalThis.getComputedStyle = node => ({ color: node.style.color }); globalThis.devicePixelRatio = 1;
+globalThis.devicePixelRatio = 1;
 globalThis.Option = class extends Node { constructor() { super("option"); } };
 $("tip").style = {}; space.getContext = () => canvas; space.getBoundingClientRect = () => ({ left: 0, top: 0 });
 const look = (wide, high) => { $("scene").clientWidth = wide; $("scene").clientHeight = high; inked.length = 0; draw(); };
@@ -3047,8 +3119,8 @@ const seen = []; for (const all of given) { take(all); look(1580, 880); seen.pus
 process.stdout.write(JSON.stringify(seen));
 """
 EDGE_DRIVER = CANVAS + r"""
-const edges = []; let closed = false;
-Object.assign(pen, { beginPath: () => { closed = false; }, closePath: () => { closed = true; }, stroke: () => { if (closed) edges.push(pen.strokeStyle); } });
+const edges = [], stamps = pen.stroke; let closed = false;
+Object.assign(pen, { beginPath: () => { closed = false; }, closePath: () => { closed = true; }, stroke: path => { if (path) stamps(path); else if (closed) edges.push(pen.strokeStyle); } });
 process.stdout.write(JSON.stringify(given.map(all => { take(all); edges.length = 0; look(1580, 880);
   const by = Object.fromEntries([...plan.isles.keys()].filter(name => outline(corners(name))).map((name, at) => [name, edges[at]]));
   return { edges: [by.shop, by.shed], marks: inked.filter(([text]) => text?.startsWith("⚠")), name: inked.find(([text]) => text === "shop")[1] }; })));
@@ -3384,7 +3456,7 @@ class LayoutTests(ScriptCase):
 
     def test_the_page_draws_no_chart_of_the_day(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
-        for name in ("dayChart", "createElementNS", "CHART_W", "keyline", "<progress", '"progress"'):
+        for name in ("dayChart", "CHART_W", "keyline", "<progress", '"progress"'):
             self.assertNotIn(name, page)
 
     def test_a_red_main_stands_over_both_views_with_its_count_and_goes_with_it(self):
@@ -3398,8 +3470,9 @@ class LayoutTests(ScriptCase):
                            ["https://github.com/own/shop/issues/4", None]], [True, [], []],
                           [False, mock.ANY, mock.ANY], [True, [], []]], shown)
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
-        # The header is over the journal and the graph alike, and this is the first thing in it.
-        self.assertIn('<body>\n<header><div id="red" role="alert" hidden></div>', page)
+        # The header is over the journal and the graph alike, and this is the first thing under its bar.
+        header = re.search(r"<header>.*?</header>", page, re.S)[0]
+        self.assertIn('<div id="rest"><div id="red" role="alert" hidden></div>', header)
 
     def test_a_list_with_nothing_open_says_so_above_the_archive(self):
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [self.night("shed", False)]})

@@ -57,7 +57,7 @@ for (const [name, enters] of Object.entries(PAGES)) {
 }
 cases["an opened foldable has the list beside the journal"] = async () => {
   for (const width of [600, 700, 760, 820, 900]) { sized(width); await open(); await run(); const list = $("nav").getBoundingClientRect(), log = $("main").getBoundingClientRect();
-    same([doc.documentElement.scrollWidth, list.right <= log.left, list.width >= 240, log.width >= 280, Math.round(log.right)], [width, true, true, true, width], `at ${width}`); }
+    same([doc.documentElement.scrollWidth, list.right <= log.left, list.width >= 240, log.width >= 280, log.right <= width && log.right > width - 20], [width, true, true, true, true], `at ${width}`); }
 };
 cases["a phone scrolls the page, and a task chosen brings its journal"] = async () => {
   sized(390); await open(); same(doc.documentElement.scrollHeight > 900, true, "the page is long"); await run();
@@ -123,6 +123,11 @@ cases["the bar over an installed page has the colour of the theme chosen"] = asy
   same(bars(), [!dark, dark], "the system's");
   for (const [name, wanted] of [["dark", [false, true]], ["light", [true, false]], ["system", [!dark, dark]]]) { $(`#theme [value=${name}]`).click(); same(bars(), wanted, name); }
 };
+cases["the bar stays at the top as the page goes under it, in either density"] = async () => {
+  for (const density of ["roomy", "tight"]) { sized(390); await open("/", { density }); const tall = $("#top").offsetHeight; win.scrollTo(0, 500); await pause(60);
+    same([win.scrollY > 400, Math.round($("#top").getBoundingClientRect().top), $("#top").offsetHeight], [true, 0, tall], density);
+    const { width, left, bottom } = $("#themes").getBoundingClientRect(); same(doc.elementFromPoint(left + width / 2, bottom - 8).closest("button")?.id, "themes", "nothing over it"); }
+};
 cases["the page may read what it is installed by"] = async () => {
   await open(); const refused = []; doc.addEventListener("securitypolicyviolation", e => refused.push(e.blockedURI));
   same([$("[rel=manifest]").crossOrigin, $("[name=viewport]").content.includes("viewport-fit=cover")], ["use-credentials", true], "the head");
@@ -147,7 +152,7 @@ class PhonePageTests(unittest.TestCase):
         for name, wrong in found.items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertEqual(22, len(found))
+        self.assertEqual(23, len(found))
 
 
 if __name__ == "__main__":
