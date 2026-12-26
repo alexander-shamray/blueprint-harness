@@ -1152,7 +1152,7 @@ class _Substitution:
         self.open = [("(", False)]
         # The word being read, whether a reserved one may stand here, the character before, and the word before where
         # what follows it is no plain command's: `time`, `coproc`, `function`, or a `for`'s.
-        self.word, self.command, self.last, self.lead = "", True, "(", ""
+        self.word, self.command, self.last, self.lead = "", True, "(" if until is None else "", ""
 
     def quoted(self):
         """A quoted or escaped character: part of a word that is then no reserved one."""
@@ -1200,8 +1200,8 @@ class _Substitution:
         else:
             self.command = self.command and (lead == "coproc" or word in COMMAND_PREFIX_WORDS)
 
-    def closes(self, char):
-        """Whether `char`, unquoted, is the `)` that ends the substitution."""
+    def closes(self, char, is_sum=lambda: True):
+        """Whether `char`, unquoted, is the `)` that ends the substitution. `is_sum` tells whether a `((` is one."""
         last, self.last = self.last, char
         phase = self.open[-1][0]
         if char == "{" and last == "$":
@@ -1217,7 +1217,7 @@ class _Substitution:
             if char == "(":
                 self.open.append(("(" if last == "$" else "sum", True))
                 self.word, self.command = "", True
-        elif phase == "(" and char == last == "(":
+        elif phase == "(" and char == last == "(" and is_sum():
             # Bash reads what a `((` opens by its parens alone.
             self.open[-1:] = [("sum", self.open[-1][1]), ("sum", False)]
         elif char not in METACHARACTERS:
@@ -1266,7 +1266,23 @@ SUBSTITUTION = re.compile(r"\$(?:\\\n)*\(")
 TICKED = re.compile(r"`(?:[^`\\]|\\.)*`", re.DOTALL)
 
 
-def _quoting(command, quotes=True, data=(), start=0, nests=None):
+def _is_sum(command, index, scans):
+    """Whether the `((` whose second paren is at `index` is a sum: always after a `$`, and else where `))` ends it, as
+    bash reads ahead to tell. `scans` is how many such reads are left, and None inside one."""
+    if scans is None or command[index - 2:index - 1] == "$":
+        return True
+    if not scans[0]:
+        return False
+    scans[0] -= 1
+    nests = [_Substitution()]
+    for place, _state, _escaped in _quoting(command, start=index, nests=nests, scans=None):
+        if len(nests) == 1 and len(nests[0].open) == 1:
+            return command[place + 1:place + 2] == ")"
+    scans[0] = 0
+    return False
+
+
+def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
     """Yield `(index, state, escaped)` per character of `command`; `data` is spans read as data.
     A `$(…)` in double quotes opens a context of its own: its unquoted text is `"nested"`, and `nests` holds each one
     open at the character yielded."""
@@ -1285,6 +1301,7 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None):
     # consumed in order, and a per-character search is quadratic in heredocs.
     cursor = 0
     nests = [] if nests is None else nests
+    scans = [64] if scans == () else scans
     ticks = []  # Each backtick open in one of `nests`: where it closes, and how many were open around it.
     while index < len(command):
         if ticks and index >= ticks[-1][0]:
@@ -1390,7 +1407,7 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None):
                 continue
             else:
                 at_word_start = char in METACHARACTERS
-                if nests and nests[-1].closes(char):
+                if nests and nests[-1].closes(char, lambda: _is_sum(command, index, scans)):
                     yield index, "nested", False
                     nests.pop()
                     double, dollar = True, False
@@ -1477,9 +1494,10 @@ def _nested_bodies(command, index, escaped, nests, sums):
     In a quoted substitution a body waits for the line to end there: one that closes first opens none, and the lines
     after it stay commands. The last body's `end` is None where nothing closes it.
     """
-    waiting, until = nests[-1].heredocs, nests[-1].until
+    waiting = nests[-1].heredocs
     if waiting and not escaped and command[index] == "\n":
         nests[-1].heredocs, bodies, start = [], [], index + 1
+        until = next((nest.until for nest in nests if nest.until is not None), None)
         for opener, delimiter, dash, expands in waiting:
             end = _body_end(command, start, delimiter, dash)
             if until is not None and end is not None and end > until:
