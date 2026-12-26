@@ -552,19 +552,21 @@ def _settle(directory, names):
 
 
 def _survey(directory, names):
-    """Survey `names` in a process of its own, sharing the seats each `GLANCE` until it ends, and return what ends the
+    """Survey `names` in a process of its own, looking as `_settle` does until it ends, and return what ends the
     listener meanwhile, or None. A process and no thread, since the run's lock is reentrant within one. The survey then
     goes on by itself, and the next listener finds its news."""
     _log(directory, f"survey: {', '.join(names)}")
     child = SPAWN([sys.executable, str(Path(__file__).resolve()), "survey", *names, "--run", directory.name],
                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=APART)
+    waited = 0
     while True:
         try:
-            _, err = child.communicate(timeout=GLANCE)
+            _, err = child.communicate(timeout=HEED)
             break
         except subprocess.TimeoutExpired:
+            waited += HEED
             with contextlib.suppress(Refusal, OSError):
-                if woke := _share(directory):
+                if woke := _heard(directory) or (None if waited % GLANCE else _share(directory)):
                     return woke
     if child.returncode:
         raise Refusal(f"the survey exited {child.returncode}: {one_line(err.decode('utf-8', errors='replace'), 400)}")
