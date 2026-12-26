@@ -531,7 +531,7 @@ between them: the filters, the searches, the chosen task and run, the camera,
 the lists opened and the scroll of the list and of the log. The browser keeps
 this in one record under the key `viewer`, written once a change has settled and
 read only as a page opens, so another tab moves nothing in this one but the
-theme; a record of another version is dropped, and storage that is off or full
+theme, the skin and the density; a record of another version is dropped, and storage that is off or full
 loses the memory alone. The view, the task and the run stand in the address as well, so *back*
 returns to them and a link opens them, whatever the record says; a filter that
 would hide a linked task lets it through. A task, run or agent that is gone by
@@ -540,13 +540,24 @@ its newest entry, and so does one whose session has begun anew. What an entry of
 the log had unfolded is not kept.
 
 The button at the right end of the header opens the theme's menu: *как в
-системе*, *светлая* or *тёмная*. The choice is a field of the same record, put
-on before the page is first painted, and every open tab takes it at once.
+системе*, *светлая* or *тёмная*; one of four skins, *Графит*, *Полночь*,
+*Бумага* or *Контраст*, each shown by a swatch and each with both themes; and
+the density, *просторно* or *плотно*. The three choices are fields of the same
+record, put on before the page is first painted, and every open tab takes them
+at once.
 Every colour, radius and duration is a token in the `:root` of the page's style
 sheet, as are the main steps of type and of space, and the graph draws from the
-same tokens. A test fails on a rule with a colour, a radius or a duration of its
+same tokens. A skin is one block of those tokens and nothing else, and the
+density changes the step of space alone. A test fails on a rule with a colour, a radius or a duration of its
 own, and another computes from the tokens that text has a contrast of 4.5:1 and
-an edge or a sign 3:1 in both themes.
+an edge or a sign 3:1 in every skin and both themes; in *Контраст* text has
+7:1. The sign of a state is a line icon drawn in the page itself, always beside
+its word. The header stays at the top as the page scrolls, grey blocks stand
+where the runs, the log and the graph will be until those are read, and what
+opens or changes moves for 150 to 200 ms, but not where the system asks for
+reduced motion.
+
+![The journal, the graph and an open task of a made-up run in the skin Графит, wide and at 700 px](docs/images/viewer-skin-graphite-light.png)
 
 *Граф* in the header's switch opens the second view: every open task of the same
 repositories as a 3D graph, one island per repository, whose outline holds all
