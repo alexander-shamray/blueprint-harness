@@ -5,6 +5,7 @@
 """
 
 import contextlib
+import faulthandler
 import getpass
 import importlib
 import json
@@ -136,6 +137,13 @@ UNMEASURED = 1.0
 # than the run printing nothing until it ends, which is how a hang a watchdog ended went undiagnosed.
 POLL = 5.0
 QUIET = 300.0
+
+# How long one class, or a worker's discovery, may take before its worker prints where every thread stands and exits. A
+# hung class otherwise holds a CI job to its limit, and the log that names it can go with the job. A hosted runner's
+# slowest class takes 84 s; on a developer's loaded machine a healthy one has taken 32 minutes.
+CLASS_BOUND = 600.0 if os.environ.get("GITHUB_ACTIONS") == "true" else 3600.0
+# How long with no unit finished before the parent ends the workers itself, since a stopped one cannot.
+STALL = 2 * CLASS_BOUND
 
 # Eight workers was the knee: sixteen bought twenty-five seconds and produced
 # failures. The host's own core count caps it below that.
@@ -282,16 +290,23 @@ def loaded():
     return tests
 
 
-def run_classes(tests, ids, times):
+def run_classes(tests, ids, times, bound=None):
     """Run `ids` one class at a time, each its own suite, and write each class's seconds to `times`; whether all passed.
+
+    A class past `bound` seconds ends this process with a traceback. Only a worker passes one: the process has a single
+    such timer, which a case calling this inside a worker would take from the class it is part of.
     """
     rows, passed = [], True
     for cls in dict.fromkeys(owner(test_id) for test_id in ids):
+        if bound:
+            faulthandler.dump_traceback_later(bound, exit=True)
         began = time.monotonic()
         result = unittest.TextTestRunner(verbosity=2).run(
             unittest.TestSuite(tests[i] for i in ids if owner(i) == cls))
         rows.append(f"{time.monotonic() - began:.1f}\t{cls}\n")
         passed = passed and result.wasSuccessful()
+    if bound:
+        faulthandler.cancel_dump_traceback_later()
     times.write_text("".join(rows), encoding="utf-8")
     return passed
 
@@ -308,6 +323,7 @@ def run_listed(listing):
         print("shard-harness-suite.py: this worker was given no ids to run",
               file=sys.stderr)
         return 2
+    faulthandler.dump_traceback_later(CLASS_BOUND, exit=True)
     tests = loaded()
     outstanding = sorted(set(wanted) - set(tests))
     if outstanding:
@@ -315,7 +331,7 @@ def run_listed(listing):
               f"{len(outstanding)} of the ids this worker was given: "
               f"{outstanding[:5]}", file=sys.stderr)
         return 2
-    return 0 if run_classes(tests, wanted, listing.with_name(f"{listing.name}.times")) else 1
+    return 0 if run_classes(tests, wanted, listing.with_name(f"{listing.name}.times"), CLASS_BOUND) else 1
 
 
 def claims(work):
@@ -340,7 +356,9 @@ def run_queue(work):
     holding an id discovery does not hold is refused and never reaches `done/`, so the parent's check names it.
     """
     settle_streams()
+    faulthandler.dump_traceback_later(CLASS_BOUND, exit=True)
     tests = loaded()
+    faulthandler.cancel_dump_traceback_later()
     status = 0
     for name in claims(work):
         ids = (work / "units" / name).read_text(encoding="utf-8").split()
@@ -351,7 +369,7 @@ def run_queue(work):
                   file=sys.stderr)
             status = 2
             continue
-        if not run_classes(tests, ids, work / "done" / f"{name}.times"):
+        if not run_classes(tests, ids, work / "done" / f"{name}.times", CLASS_BOUND):
             status = max(status, 1)
         # Exclusively, like the claim: a unit finished twice is a unit run
         # twice, and that fails this worker loudly rather than passing.
@@ -407,17 +425,28 @@ def still_running(work, names, quiet):
           flush=True)
 
 
-def drain(work, names, running, began, poll=None, quiet=None):
+def drain(work, names, running, began, poll=None, quiet=None, stall=None):
     """Wait for every worker, printing each unit as it finishes and naming the running ones through a quiet spell.
 
-    Each worker's exit code, in spawn order.
+    Each worker's exit code, in spawn order, or none at all where no unit finished in `stall` seconds and the workers
+    still running were ended.
     """
     poll = POLL if poll is None else poll
     quiet = QUIET if quiet is None else quiet
+    stall = STALL if stall is None else stall
     seen, last = set(), time.monotonic()
+    moved = last
     while any(proc.poll() is None for proc in running):
         if announce(work, names, seen, began):
-            last = time.monotonic()
+            last = moved = time.monotonic()
+        elif time.monotonic() - moved >= stall:
+            still_running(work, names, stall)
+            print("shard-harness-suite.py: ending every worker still running", flush=True)
+            for proc in running:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+            return []
         elif time.monotonic() - last >= quiet:
             still_running(work, names, quiet)
             last = time.monotonic()
@@ -712,16 +741,23 @@ def run_all(units, tail, count, facts=None):
             codes.extend(drain(work, names, running, began))
 
         # The tail goes last and alone, which is what "serial" means here.
-        if tail:
+        if tail and codes:
             listing = work / "serial.ids"
             listing.write_text("\n".join(tail), encoding="utf-8")
             print(f"shard-harness-suite.py: serial: {len(tail)} tests of "
                   f"{', '.join(dict.fromkeys(owner(test_id) for test_id in tail))}", flush=True)
             with logs[-1][1].open("wb") as log:
-                codes.append(spawn(["--ids", str(listing)], log).wait())
+                serial = spawn(["--ids", str(listing)], log)
+                running.append(serial)
+                try:
+                    codes.append(serial.wait(timeout=STALL))
+                except subprocess.TimeoutExpired:
+                    print(f"shard-harness-suite.py: serial did not finish in {STALL:.0f}s; ending it", flush=True)
+                    serial.kill()
+                    codes.append(serial.wait() or 1)
             print(f"shard-harness-suite.py: serial finished at {time.monotonic() - began:.0f}s, "
                   f"exit {codes[-1]}", flush=True)
-        left = unfinished(work, names)
+        left = [f"{name} ({', '.join(classes_of(work, name))})" for name in unfinished(work, names)]
         times = slowest(work)
         facts["classes"] = {cls: seconds for seconds, cls in times}
     finally:
