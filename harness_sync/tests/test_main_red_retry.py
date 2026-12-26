@@ -512,6 +512,10 @@ jobs:
             ("a matrix of a called workflow, skipped whole", "deploy / roll out", {
                 "red": ("deploy",), "green": (("deploy / plan", did), "deploy / roll out"),
                 "before": (("deploy / plan", did), "deploy / roll out"), "older": (("deploy / roll out (a)", did),)}),
+            ("a named matrix of a called workflow, skipped whole", "deploy / push (${{ matrix.os }})", {
+                "red": ("deploy",), "green": (("deploy / plan", did), "deploy / push (${{ matrix.os }})"),
+                "before": (("deploy / plan", did), "deploy / push (${{ matrix.os }})"),
+                "older": (("deploy / push (linux)", did),)}),
             ("a matrix whose own name holds a slash", "check", {
                 "red": ("check / ${{ matrix.os }}",), "green": ("check / ${{ matrix.os }}",),
                 "before": ("check / ${{ matrix.os }}",), "older": (("check / linux", did),)}),
