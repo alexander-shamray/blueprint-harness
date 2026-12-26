@@ -716,25 +716,31 @@ hold what stands now, not what it left.
 run could not be told: the weights gave its night one executor of five all day,
 with about twenty issues ready there (#1509). So `priority <repo> [<repo> …]
 --by terminal|telegram` gives repositories of the scope the first call on the
-executors, in place of those that had it, `priority none` takes it away, and
-`start --priority <a,b>` begins a run with it. `state.json` keeps each change:
-when, from what to what, and where the owner asked; `status` and the report list
-them.
+executors, in the order they are named and in place of those that had it,
+`priority none` takes it away, and `start --priority <a,b>` begins a run with
+it, in that order too. `state.json` keeps each change: when, from what to what,
+and where the owner asked; `status` and the report list them.
 
-- A priority's running night is raised before any night starts and before any
-  other is raised, whatever the weights, up to what it can start and to four.
-  Its waiting night starts before any other, on all it could start, which for
-  one left open is what is ready there and what it still holds, whatever number
-  it opened with. The weights order several of them, and all the rest.
-- What the others hold and do not run goes to it at once, the lightest night's
-  first, but not from a night whose board has not run.
-- While it could use still more, every other night's number stands that far
-  under what the night runs, so an executor that ends there goes to the
-  priority and not to that night's next group. A number of none is `lent` in
-  the night's own `state.json`, which its `wake` and `watch` read as no executor
-  (`payload/docs/commands/dispatch.md`, *The conducted token*): what it runs
-  goes to its end, a relaunch and a wait on a limit included, and with nothing
-  left running the night then ends. The next pass that finds the priority served
+The order of the names is the order they are served in (#1574): each takes what
+it can use, up to four executors, before the next is given one, and what it
+cannot use goes on to the next in the same pass. Until 2026-12-26 the names were
+one group that the weights ordered, so four in a row could not be asked for. The
+weights order only the repositories not named, which are served after the last.
+
+- In its turn a priority's running night is raised, whatever the weights, up to
+  what it can start and to four, and its waiting night starts on all it could
+  start, one at the least, which for one left open is what is ready there and
+  what it still holds, whatever number it opened with.
+- What the nights behind it hold and do not run goes to it at once, the lightest
+  of those not named first and then the last named, but not from a night whose
+  board has not run.
+- While it could use still more, the number of every night behind it, a later
+  name of the priority's included, stands that far under what the night runs, so
+  an executor that ends there goes to it and not to that night's next group. A
+  number of none is `lent` in the night's own `state.json`, which its `wake` and
+  `watch` read as no executor (`payload/docs/commands/dispatch.md`, *The
+  conducted token*): what it runs goes to its end, a relaunch and a wait on a
+  limit included, and with nothing left running the night then ends. The next pass that finds the priority served
   takes the mark away, and the raise wakes the night while an executor still
   runs there. It is not the stop file, which is the owner's word and ends a
   relaunch, a wait and the watch too. A checkout whose sync has not brought the
@@ -748,9 +754,9 @@ them.
 Every other night gives way and not only the lightest, because which executor
 ends next is not known. Where two end between two passes and one was wanted, the
 second goes on at the next pass; if it was its night's last, that night has
-ended, and its repository waits for its next one. `status` prints `priority
-<repo>: holds <k> of <n> it could use, <why>`, and the run viewer says it beside
-the limit, by `priority_facts`.
+ended, and its repository waits for its next one. `status` and the report print
+`priority <place> of <count> <repo>: holds <k> of <n> it could use, <why>`, and
+the run viewer says it beside the limit, by `priority_facts`.
 
 The owner may change the number, or the range, while the run is open, in the
 terminal or in Telegram, and `start`, which names the open run, never does.

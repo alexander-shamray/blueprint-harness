@@ -865,10 +865,12 @@ const idledLine = day => day?.minutes > 0 && comma(`за сутки проста
 // Why a repository of the priority holds no more executors, by the kinds of `PRIORITY_KINDS`.
 const FIRSTS = { stopped: "запуск остановлен", ending: "его ночь заканчивается, готовое ждёт следующей", overload: "ноутбук перегружен, новое не начинается",
   raise: "добавят при следующем перераспределении", starting: "ночь начнётся при следующем пробуждении", busy: "остальные агенты заняты, первый освободившийся достанется ему",
+  behind: "остальные агенты заняты, первый освободившийся достанется тому, кто выше по приоритету",
   waits: "его ночь ждёт другого шага или вашего ответа", unplanned: "ночь не запланирована", share: "ночь считается по выданному ей", ceiling: "больше одной ночи не дают",
   beside: "больше готового, что можно начать рядом, там нет", nothing: "готовых задач там нет" };
-function firstLine({ repo, holds, could, why }) {
-  const line = el("span", "", comma(`приоритет у ${repo}: держит ${holds} из ${could} возможных`, FIRSTS[why.kind] ?? why.text));
+function firstLine({ repo, place, of, holds, could, why }) {
+  // A server started before the priority had an order sends no place.
+  const line = el("span", "", comma(`приоритет ${place ? `${place} из ${of} ` : ""}у ${repo}: держит ${holds} из ${could} возможных`, FIRSTS[why.kind] ?? why.text));
   line.title = why.text;
   return line;
 }

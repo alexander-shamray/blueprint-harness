@@ -114,8 +114,8 @@ STOOD, SILENT = 10, 30
 # *Budget*, in docs/commands/conduct.md, has what was measured.
 SEAT_FOR = 5
 # Why a repository of the priority holds no more executors than it does.
-PRIORITY_KINDS = ("stopped", "ending", "overload", "raise", "starting", "busy", "waits", "unplanned", "share", "ceiling",
-                  "beside", "nothing")
+PRIORITY_KINDS = ("stopped", "ending", "overload", "raise", "starting", "busy", "behind", "waits", "unplanned",
+                  "share", "ceiling", "beside", "nothing")
 # How an executor's session names an issue it filed: the address `gh` prints, or its number in a text.
 FILED_AS = re.compile(rb"(?:issues/|#)([1-9][0-9]*)")
 # How many seconds after an issue changed a running executor's session is sure to hold what it printed of it.
@@ -541,14 +541,16 @@ def _or_none(names):
 
 
 def priority(directory):
-    """The repositories the owner gave the first call on the executors, but for one taken out of the run since."""
+    """The repositories the owner gave the first call on the executors, in the order they are served, but for one taken
+    out of the run since."""
     state = load(directory, "state.json")
     return [name for name in state.get("priority", []) if name in state["repos"]]
 
 
 def set_priority(directory, names, by):
-    """Give `names` the first call on the run's executors in place of those that had it, or take it away with `none`, on
-    the owner's word `by` names; `pool` serves them first from its next pass. It stops nothing that runs."""
+    """Give `names` the first call on the run's executors, in that order and in place of those that had it, or take it
+    away with `none`, on the owner's word `by` names; `pool` serves them so from its next pass. It stops nothing that
+    runs."""
     names = list(dict.fromkeys(names))
     if "none" in names and len(names) > 1:
         raise Refusal("priority none takes no repository beside it")
@@ -563,8 +565,9 @@ def set_priority(directory, names, by):
 
 
 def priority_facts(directory, steps, entries, questions):
-    """For each repository of the priority how many executors it `holds` of how many it `could` use, four at most, and
-    `why` it holds no more, one of `PRIORITY_KINDS` or `LIMITED`. It writes nothing."""
+    """For each repository of the priority, in the order they are served, its `place` `of` how many, how many executors
+    it `holds` of how many it `could` use, four at most, and `why` it holds no more, one of `PRIORITY_KINDS` or
+    `LIMITED`. It writes nothing."""
     first = priority(directory)
     if not first:
         return []
@@ -573,8 +576,8 @@ def priority_facts(directory, steps, entries, questions):
     over, waiting = overload(load(directory, "state.json").get("machine")), set(_open(questions))
     limited = gh_limit.held()
     starting = {step["repo"] for step in candidates(directory, steps, entries, questions)}
-    status = {step["id"]: step["status"] for step in steps}
-    for name in first:
+    status, before = {step["id"]: step["status"] for step in steps}, []
+    for place, name in enumerate(first, 1):
         night = running.get(name)
         holds = night.held if night else 0
         could = (usable(directory, name) if night is None else
@@ -593,10 +596,14 @@ def priority_facts(directory, steps, entries, questions):
                   *(sid for sid in pending["after"] if status[sid] != "done")] if pending else []
             why = (("waits", f"{pending['id']} waits on {', '.join(on) or 'its trigger'}") if pending else
                    ("unplanned", "no step is planned there"))
-        elif holds < could and free <= 0:
-            why = "busy", "every other executor is at work, and the next that ends goes to it"
         elif holds < could:
-            why = ("raise", "it is raised at the next pool move") if night else ("starting", "it may start at the next wake")
+            why = (("raise", "it is raised at the next pool move") if night else
+                   ("starting", "it may start at the next wake")) if free > 0 else (
+                ("behind", f"every other executor is at work, and the next that ends goes to {before[0]} first") if before
+                else ("busy", "every other executor is at work, and the next that ends goes to it"))
+            free -= could - holds
+            if free < 0:
+                before.append(name)
         elif night and not night.path:
             why = "share", f"{night.sid} is counted at the share it was launched with"
         elif could >= SHARE:
@@ -604,7 +611,8 @@ def priority_facts(directory, steps, entries, questions):
         else:
             why = ("beside", "nothing more that is ready there can start beside it") if night else (
                 "nothing", "nothing there is ready")
-        found.append({"repo": name, "holds": holds, "could": could, "why": _why(*why, name)})
+        found.append({"repo": name, "place": place, "of": len(first), "holds": holds, "could": could,
+                      "why": _why(*why, name)})
     return found
 
 
@@ -612,8 +620,8 @@ def priority_lines(directory):
     """What `status` says of each repository of the priority."""
     facts_of = priority_facts(directory, plan(directory), load(directory, "children.json"),
                               load(directory, "questions.json"))
-    return [one_line(f"priority {each['repo']}: holds {each['holds']} of {each['could']} it could use, "
-                     f"{each['why']['text']}") for each in facts_of]
+    return [one_line(f"priority {each['place']} of {each['of']} {each['repo']}: holds {each['holds']} of "
+                     f"{each['could']} it could use, {each['why']['text']}") for each in facts_of]
 
 
 # The range
@@ -2704,9 +2712,14 @@ def light(directory, step, steps):
         for row in waiting[0].rows))
 
 
+def _place(first, name):
+    """Where the repository stands in the priority `first`, and behind all of it where it is not named."""
+    return first.index(name) if name in first else len(first)
+
+
 def candidates(directory, steps, entries, questions):
-    """The nights that may start now, one to a checkout, the priority's first, then the repository whose ready rows
-    weigh most, then by the owner's order and then the plan's: those due, and those released early."""
+    """The nights that may start now, one to a checkout, the priority's first, in its order, then the repository whose
+    ready rows weigh most, then by the owner's order and then the plan's: those due, and those released early."""
     waiting, known, read = set(_open(questions)), facts(directory, steps, entries, questions), {}
     weight, spent, first = heft(directory), barren(directory, steps, entries, questions), priority(directory)
 
@@ -2716,8 +2729,8 @@ def candidates(directory, steps, entries, questions):
         return read[name]
     due = [step for step in _due(steps) if step["kind"] == "run"] + released(steps, known, ready)
     busy, nights = {step["repo"] for step in steps if (step["kind"], step["status"]) == ("run", "running")}, []
-    for step in sorted(due, key=lambda each: (each["repo"] not in first, weight(each["repo"])[0], _rank(each["repo"]),
-                                            steps.index(each))):
+    for step in sorted(due, key=lambda each: (_place(first, each["repo"]), weight(each["repo"])[0],
+                                            _rank(each["repo"]), steps.index(each))):
         # One night at a time in one checkout, and none where the last came to nothing: `skip_idle` ends it once due.
         if (step["repo"] not in busy and not waiting & set(step["blocked_by"])
                 and not barred(step, spent, entries, questions)):
@@ -2856,11 +2869,11 @@ def startable(directory, night):
 
 
 def pool(directory, steps, entries, nights, over=None):
-    """({step id: its executors} for the `nights` that start now, {running step id: its new ceiling}). A running night
-    keeps what it runs and could start beside it, raised first where that weighs more than all that waits to start; a
-    night left waiting takes what one below it in the owner's order holds and does not run, and what any has held unused
-    for `SEAT_FOR` minutes; what is left raises any night with more to start, the heaviest first, to four at most, then
-    a running one heading the critical path. The `priority` goes before all of these, its running nights first."""
+    """({step id: its executors} for the `nights` that start now, {running step id: its new ceiling}). Each name of the
+    `priority`, in its order, takes what it can use of what is free and of what those behind it hold and do not run.
+    Then a running night keeps what it runs and could start, raised first where that outweighs all that waits; one left
+    waiting takes what one below it in the owner's order holds unused, or any for `SEAT_FOR` minutes; and what is left
+    raises any with more to start, the heaviest first, to four at most, then one heading the critical path."""
     total, held = shared(directory), holding(directory, steps, entries)
     movable = [night for night in held if night.path and not night.ending]
     if over:
@@ -2871,13 +2884,15 @@ def pool(directory, steps, entries, nights, over=None):
     # An overload may have left a number under what the night runs, which it holds all the same.
     ceiling = {night.sid: min(max(night.ceiling, night.live), want[night.sid]) for night in movable}
     weight = heft(directory, {night.repo: starts[night.sid].issues for night in movable})
-    first = set(priority(directory))
+    first = priority(directory)
 
     def turn(name):
-        return name not in first, weight(name)[0]
+        return _place(first, name), weight(name)[0]
     order = sorted(movable, key=lambda each: (*turn(each.repo), _rank(each.repo)))
-    yours, theirs = ([night for night in order if (night.repo in first) == own] for own in (True, False))
     waiting = {step["id"]: could_start(directory, step) for step in nights if step["repo"] in first}
+    # What stands in each place of the priority: its running night, or the one that starts now.
+    served = {_place(first, night.repo): night.sid for night in movable if night.repo in first}
+    served.update({_place(first, step["repo"]): step["id"] for step in nights if step["repo"] in first})
 
     # Heavy work's seats come out of the nights' own numbers, the lightest night's first and under what it runs too, so
     # that what ends beside the work is not replaced.
@@ -2896,32 +2911,38 @@ def pool(directory, steps, entries, nights, over=None):
         given_out[sid] += raised
         return left - raised
     # Its groups came free after others began to wait, so a night heavier than any of them takes back what it gave.
-    ahead = {night.sid for night in yours} | {night.sid for night in order if nights and turn(night.repo) < min(
+    ahead = {night.sid for night in order if night.repo in first or nights and turn(night.repo) < min(
         turn(step["repo"]) for step in nights)}
     share, able = {}, {}
 
-    def owed():
-        """How many more executors the priority's nights could use, the running ones' and those that wait to start."""
-        return sum(want[night.sid] - ceiling[night.sid] for night in yours) + sum(
-            most - share.get(sid, 0) for sid, most in waiting.items())
-    # What the others hold and do not run, the lightest's first; then the one that a night with none keeps.
-    lacks = max(0, owed() - max(0, free(ceiling)))
-    for last in (False, True):
-        for night in reversed(theirs):
-            floor = 0 if last and night.boarded and not night.live else night.floor
-            less = max(0, min(lacks, ceiling[night.sid] - floor))
-            ceiling[night.sid] -= less
-            lacks -= less
+    def owed(before=len(first)):
+        """How many more executors the priority's nights in the places before that one could use."""
+        return sum(waiting[sid] - share.get(sid, 0) if sid in waiting else want[sid] - ceiling[sid]
+                   for place, sid in served.items() if place < before)
+
+    def spare():
+        return free(ceiling) - sum(share.values())
+    for place, sid in sorted(served.items()):
+        # What those behind it hold and do not run, the lightest's first; then the one that a night with none keeps.
+        lacks = max(0, owed(place + 1) - owed(place) - max(0, spare()))
+        for last in (False, True):
+            for night in reversed([night for night in order if _place(first, night.repo) > place]):
+                floor = 0 if last and night.boarded and not night.live else night.floor
+                less = max(0, min(lacks, ceiling[night.sid] - floor))
+                ceiling[night.sid] -= less
+                lacks -= less
+        if sid in waiting:
+            more, most = share_out(directory, [step for step in nights if step["id"] == sid], spare(), fit=True)
+            share, able = {**share, **more}, {**able, **most}
+            if more:
+                raise_to(share, sid, waiting[sid], spare())
+        else:
+            raise_to(ceiling, sid, want[sid], spare())
     for night in order:
         if night.sid in ahead:
-            raise_to(ceiling, night.sid, want[night.sid], free(ceiling))
-    if waiting:
-        share, able = share_out(directory, [step for step in nights if step["id"] in waiting], free(ceiling), fit=True)
-        left = free(ceiling) - sum(share.values())
-        for sid in share:
-            left = raise_to(share, sid, waiting[sid], left)
+            raise_to(ceiling, night.sid, want[night.sid], spare())
     rest = [step for step in nights if step["id"] not in waiting]
-    more, most = share_out(directory, rest, free(ceiling) - sum(share.values()))
+    more, most = share_out(directory, rest, spare())
     share, able = {**share, **more}, {**able, **most}
     asleep = {sid: sum(age >= SEAT_FOR for age in _unused_for(since)) for sid, since in seats(directory, held).items()}
     for step in (step for step in rest if step["id"] not in share):
@@ -2937,7 +2958,7 @@ def pool(directory, steps, entries, nights, over=None):
         # Taken only where it starts the night that waited, or it would sit idle in the pool instead.
         if more:
             share, ceiling, able = {**share, **more}, lowered, {**able, **most}
-    left = free(ceiling) - sum(share.values())
+    left = spare()
     wanting = [(night.repo, ceiling, night.sid, want[night.sid]) for night in movable] + [
         (step["repo"], share, step["id"], able[step["id"]]) for step in nights if step["id"] in able]
     for _, given_out, sid, to in sorted(wanting, key=lambda each: (*turn(each[0]), _rank(each[0]))):
@@ -2945,12 +2966,12 @@ def pool(directory, steps, entries, nights, over=None):
     for night in order:
         if weight(night.repo)[1]:
             left = raise_to(ceiling, night.sid, SHARE, left)
-    # While the priority could use more, what ends elsewhere is not replaced there: it goes to the priority's nights.
-    lacks = owed()
-    for night in theirs if lacks > 0 else ():
+    # While a repository of the priority could use more, what ends behind it is not replaced there: it goes to that one.
+    owing = {night.sid: owed(_place(first, night.repo)) for night in movable}
+    for night in movable:
         # One yet to reach its board keeps what it was launched with, as `floor` says.
-        if night.boarded:
-            ceiling[night.sid] = min(ceiling[night.sid], max(0, night.live - lacks))
+        if night.boarded and owing[night.sid] > 0:
+            ceiling[night.sid] = min(ceiling[night.sid], max(0, night.live - owing[night.sid]))
     return share, {night.sid: ceiling[night.sid] for night in movable if ceiling[night.sid] != night.ceiling}
 
 
@@ -2962,8 +2983,10 @@ def move_ceilings(directory, steps, entries, moves, ran, over=None):
     without.)"""
     lines, short, heavy = {}, 0, heavy_work.seats()
     moved = [night for night in holding(directory, steps, entries) if night.sid in moves]
-    # The lowered first, since what one of them did not give up no other may be raised by.
-    for night in sorted(moved, key=lambda each: moves[each.sid] > each.ceiling):
+    first = priority(directory)
+    # The lowered first, since what one of them did not give up no other may be raised by; then the raised from the
+    # last place of the priority up, so that its first is the last to go without.
+    for night in sorted(moved, key=lambda each: (moves[each.sid] > each.ceiling, -_place(first, each.repo))):
         with state_lock(night.path):
             state = load_state(night.path)
             live = _live(state)
@@ -5743,6 +5766,7 @@ def report(directory):
               f"idle in all and {used_hours:.1f} at work",
               *(f"- pairs changed {change}" for change in pairs_changes(directory)),
               *(f"- pairs moved {change}" for change in moved),
+              *(f"- {line}" for line in priority_lines(directory)),
               *(f"- priority changed {change}" for change in pairs_changes(directory, "priority_changed")),
               f"- mode {mode_of(directory)} at the end",
               *(f"- mode changed {change}" for change in mode_changes(directory)), *mode_lines(directory, steps, until),
