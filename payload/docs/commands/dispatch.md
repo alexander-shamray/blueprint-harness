@@ -1604,6 +1604,30 @@ and a conducted night leaves them to its conductor. `run` takes down the stack
 its executor left once the session has exited, and `wake` one whose `run` died
 too (`docs/commands/ship.md`, *Step 2: a whole stack*).
 
+## A machine that stays awake
+
+Windows puts a machine to sleep by an idle timer that counts from the owner's
+last key, whatever runs. On 2026-12-26 it did so four hours into a night, and
+four executors, a listener and a dated wait stood for 51 minutes
+(blueprint-harness#1534). So the process that runs a night asks Windows not
+to, by `awake.py`: `run` while its executor works, `wait` until a window's
+reset, `deps_run.py` over a `/deps` night or chain, and the conductor's own.
+The request (`SetThreadExecutionState`) is the process's own, no setting is
+written, and Windows drops it when the process ends, a crash included. It
+stops the idle sleep alone: a lid closed, a sleep the owner asks for and
+`system-sleep.sh` go through.
+
+**On battery it is let go under a floor**, so a forgotten run does not drain
+it: 30 percent, or the `battery_floor` of `.harness/config.json`. It is looked
+at every 15 seconds, so a night whose cable is pulled lets go when it gets
+there, and holds again once there is power.
+
+**A sleep that came all the same counts against nobody.** Two looks more than
+two minutes further apart than they should be mean the machine slept. `run`
+then counts a command's stand, a session's silence and an idle processor from
+the waking at the earliest: an executor that waited five minutes when the
+machine slept for an hour is not hung.
+
 ## A hung command
 
 An executor waits on its foreground command, and `run` waits on the

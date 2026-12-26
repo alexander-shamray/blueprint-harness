@@ -468,6 +468,25 @@ class HungCommandTests(WatchCase):
         self.assertIn(EXECUTOR, {proc.pid for proc in table.ended})
         self.assertIn("wrote nothing", watch.ended)
 
+    def test_a_sleep_of_the_machine_counts_against_no_command_and_no_executor(self):
+        # A command five minutes old, idle on a wait of its own, as the machine sleeps for 51 minutes.
+        called, woke = NOW - 5 * 60, NOW + 52 * 60
+        self.write(call("toolu_s", "pytest", called), wrote=called)
+        table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash")])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 2)
+        watch.woke = woke
+        self.steps(watch, table, woke, hw.HANG_AFTER // 60)
+        self.assertEqual([], table.ended)
+        watch.step(woke + hw.HANG_AFTER)
+        self.assertEqual({SHELL}, {proc.pid for proc in table.ended}, "it is a hang once it stood its limit awake")
+        # Nor does the silence after a hang's end run on through the next sleep.
+        watch.woke = woke + hw.HANG_AFTER + 3600
+        watch.step(watch.woke + 60)
+        self.assertIsNone(watch.ended)
+        watch.step(watch.woke + hw.SILENT_AFTER)
+        self.assertIn("wrote nothing", watch.ended)
+
     def test_an_executor_whose_commands_hang_again_and_again_is_ended(self):
         # Each time it is told and goes on within the minute, and its next command hangs too.
         table = Table(session(NOW - 5 * 3600))
@@ -546,6 +565,14 @@ class OutlivedWaitTests(WatchCase):
                 self.assertEqual((command, 2400), (hang["command"], hang["seconds"]))
                 self.assertEqual("it was a background wait on checks, and every run of pull request #2771 had been "
                                  "over for 15 min", hang["followed"])
+
+    def test_a_wait_the_machine_slept_beside_is_judged_from_its_waking(self):
+        watch, table = self.waiting()
+        watch.woke = NOW - 60
+        watch.step(NOW)
+        self.assertEqual(([], []), (table.ended, self.asked))
+        watch.step(watch.woke + hw.CHECKS_OVER)
+        self.assertEqual({SHELL, TESTS}, {proc.pid for proc in table.ended})
 
     def test_a_wait_whose_runs_are_not_over_goes_on(self):
         watch, table = self.waiting(over=self.over(False))
