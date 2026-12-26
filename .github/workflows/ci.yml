@@ -65,9 +65,26 @@ jobs:
           PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
         run: python -m harness_sync private-mask
 
+      # Over the public targets alone, so a failure prints whole.
       - env:
-          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
+          PRIVATE_TARGETS: '[]'
         run: python -m unittest discover -s harness_sync/tests -t .
+
+      # A failure over a private target's config quotes that config, so this public log takes the failed tests' names
+      # and nothing else a suite says. They print as unittest spells them, which `main-red`'s recorder reads.
+      - name: The suites that read the private targets' configs, over those too
+        env:
+          PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
+        run: |
+          set -euo pipefail
+          mapfile -t suites < <(grep -l '^from harness_sync.tests.private_configs import' harness_sync/tests/test_*.py)
+          [ "${#suites[@]}" -gt 0 ] || { echo "::error::no suite reads the private targets' configs"; exit 1; }
+          said="$RUNNER_TEMP/private-suites"
+          status=0
+          python -m unittest "${suites[@]}" > "$said" 2>&1 || status=$?
+          sed -nE 's/^((FAIL|ERROR): [A-Za-z0-9_]+ \([A-Za-z0-9_.]+\)).*/\1/p; /^Ran [0-9]+ tests? in [0-9.]+s$/p' "$said" | sort -u
+          [ "$status" = 0 ] ||
+            { echo "::error::red over a private target's config: run these suites locally, beside the owner's list"; exit 1; }
 
       - run: python -m unittest discover -s measure -t .
 
