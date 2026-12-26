@@ -48,7 +48,7 @@ def save():
 def api_run(run):
     done = run["ends"] <= now
     return {"id": run["id"], "event": run.get("event", "push"), "head_branch": "main",
-            "workflow_id": run.get("workflow", 9),
+            "workflow_id": run.get("workflow", 9), "path": ".github/workflows/ci.yml",
             "status": "completed" if done else "in_progress", "conclusion": run["conclusion"] if done else None,
             "run_attempt": run["attempt"], "head_sha": run["sha"], "updated_at": stamp(min(run["ends"], now)),
             "html_url": "https://github.com/o/r/actions/runs/%d" % run["id"]}
@@ -91,6 +91,8 @@ else:
         save()
     elif args[0] == "api" and "/contents/.harness/config.json?ref=main" in args[1]:
         answer({"content": state["config"]})
+    elif args[0] == "api" and "/contents/.github/workflows/ci.yml?ref=" in args[1]:
+        sys.stdout.buffer.write(state["workflow_at"][args[1].split("?ref=")[1]].encode("utf-8"))
     elif args[0] == "api" and "/jobs" in args[1]:
         run = args[1].split("/runs/")[1].split("/")[0]
         # GitHub lists the latest attempt's jobs unless every attempt's are asked for.
@@ -105,7 +107,8 @@ else:
         answer({"workflow_runs": [api_run(run) for run in state["runs"]
                                   if asked.get("event") in (None, run.get("event", "push"))
                                   and asked.get("head_sha") in (None, run["sha"])
-                                  and ("status" not in asked or run["ends"] <= now)]})
+                                  and ("status" not in asked or run["ends"] <= now)
+                                  and (asked.get("status") != "success" or run["conclusion"] == "success")]})
     elif args[0] == "api":
         answer(next(api_run(run) for run in state["runs"] if args[1].endswith("/runs/%d" % run["id"])))
     else:
@@ -148,7 +151,7 @@ class Simulated(unittest.TestCase):
         self.assertIsNotNone(bash, "bash is what the step runs under")
         state = {"now": RED_AT, "outage_ends": 10 ** 12, "issues": [issue()], "body": FILED, "comments": [],
                  "runs": [run()], "closed": "", "stale": False, "fail": [], "bot": BOT, "labels": [], "jobs_of": {},
-                 "earlier_jobs": {}, "compare": "ahead",
+                 "earlier_jobs": {}, "compare": "ahead", "workflow_at": {},
                  "config": base64.encodebytes(json.dumps({"runner_steps": ["Pull the *"]}).encode()).decode(),
                  "jobs": [{"name": "build", "conclusion": "success", "steps": []},
                           {"name": "smoke (published images)", "conclusion": "failure", "steps": [
@@ -421,6 +424,131 @@ class ANewerGreenPushRunCloses(Simulated):
         left = self.look(red=[self.PULL], earlier_jobs={"41": [red]},
                          green=[*self.GREEN, self.publish("success", push="skipped")])
         self.assert_nothing_done(left)
+
+    # The forms the targets' workflows write a job in: a need alone, in a flow list and in a block list, a folded name, a
+    # matrix with a name and with none, a called workflow, and a condition that runs whatever its needs ended on.
+    WORKFLOW = """\
+name: CI
+on:
+  push:
+env:
+  needs: nothing
+jobs:
+  # The pull is here.
+  smoke:
+    name: smoke (published images)
+    steps:
+      - name: Pull the images
+        run: |
+          needs: unit
+  unit:
+    steps: []
+  gate:
+    needs: [smoke, "unit"]  # both
+    if: ${{ needs.unit.result == 'success' }}
+  publish:
+    needs:
+      - gate
+    strategy: {matrix: {image: [a, b]}}
+  sign:
+    name: >-
+      sign (${{ matrix.os }}${{
+      matrix.slice && format(', slice {0}', matrix.slice) || '' }})
+    needs: publish
+    if: always() && needs.publish.result == 'success'
+  preview:
+    name: 'preview (${{ matrix.image }})'
+    needs: gate
+    if: github.ref != 'refs/heads/main'
+  deploy:
+    needs: gate
+    uses: ./.github/workflows/deploy.yml
+  lint:
+    needs: unit
+    if: needs.unit.outputs.lint != 'false'
+  main-red:
+    needs: [smoke, unit, gate]
+    if: always() && github.run_attempt != '1'
+"""
+
+    def job(self, name: str, conclusion: str = "skipped") -> dict:
+        return {"name": name, "conclusion": conclusion, "steps": []}
+
+    def cut(self, red: tuple = (), green: tuple = (), before: tuple | None = (), unit: str = "success", **more) -> dict:
+        """The pull is red in run 41, `red` is skipped there, and the newer run 50 and the earlier green run 30, none
+        where None, list `green` and `before`, a name alone being skipped."""
+        def rows(names: tuple) -> list[dict]:
+            return [self.job(name) if isinstance(name, str) else self.job(*name) for name in names]
+
+        return self.look(red=[self.PULL, self.job("unit", unit), *rows(red)], green=[*self.GREEN, *rows(green)],
+                         runs=[] if before is None else [run(30, "success", 1, "aaa111")],
+                         jobs={"30": [*self.GREEN, *rows(before or ())]}, workflow_at={"abc123": self.WORKFLOW}, **more)
+
+    def test_a_job_the_red_run_cut_off_and_the_green_one_did_not_do_closes_nothing(self) -> None:
+        did, long = "success", "publish (b, src/Services/Notifications/Notifications.Wor..."
+        for name, held, case in (
+            ("a job behind the red one", "gate", {"red": ("gate",), "green": ("gate",), "before": (("gate", did),)}),
+            ("a matrix two jobs behind it, skipped whole", "publish", {
+                "red": ("gate", "publish"), "green": (("gate", did), "publish"),
+                "before": (("gate", did), ("publish (a)", did), (long, did))}),
+            ("one whose condition asks what its need ended on", "sign", {
+                "red": ("sign (${{ matrix.os }}${{ matrix.slice }})",),
+                "green": ("sign (${{ matrix.os }}${{ matrix.slice }})",), "before": (("sign (linux, slice 1)", did),)}),
+            ("a called workflow", "deploy", {
+                "red": ("deploy",), "green": ("deploy",), "before": (("deploy / roll out", did),)}),
+            ("a job of a called workflow", "deploy / roll out", {
+                "red": ("deploy",), "green": (("deploy / plan", did), "deploy / roll out"),
+                "before": (("deploy / plan", did), ("deploy / roll out", did))}),
+            ("a job the newer run has not", "gate", {"red": ("gate",), "before": (("gate", did),)}),
+            ("a job no earlier green run lists", "gate", {"red": ("gate",), "green": ("gate",)}),
+            ("a job with no earlier green run at all", "gate", {"red": ("gate",), "green": ("gate",), "before": None}),
+            ("beside a job skipped on every push", "publish", {
+                "red": ("preview (${{ matrix.image }})", "publish"),
+                "green": ("preview (${{ matrix.image }})", "publish"),
+                "before": ("preview (${{ matrix.image }})", ("publish (a)", did))}),
+        ):
+            with self.subTest(name):
+                left = self.cut(**case)
+                self.assert_nothing_done(left)
+                self.assertIn(f"run 41 cut off `{held}`, and run 50 did not do it", left["out"])
+
+    def test_a_job_the_red_run_cut_off_and_the_green_one_did_closes(self) -> None:
+        left = self.cut(red=("gate", "publish", "deploy"), before=None, green=(
+            ("gate", "success"), ("publish (a)", "success"), ("publish (b)", "success"), ("deploy / roll out", "success")))
+        self.assertIn("Cause: ", left["closed"], left["out"])
+
+    def test_a_job_its_own_condition_skipped_holds_nothing(self) -> None:
+        preview = "preview (${{ matrix.image }})"
+        for name, case in {
+            "on every push, behind the red job": {"red": (preview,), "green": (preview,), "before": (preview,)},
+            "behind no red job, though an earlier push ran it": {
+                "red": ("lint",), "green": ("lint",), "before": (("lint", "success"),)},
+            "whatever its needs ended on, as a filing job is": {
+                "red": ("main-red",), "green": ("main-red",), "before": (("main-red", "success"),)}}.items():
+            with self.subTest(name):
+                left = self.cut(**case)
+                self.assertIn("Cause: ", left["closed"], left["out"])
+
+    def test_each_red_push_run_is_held_to_the_jobs_it_cut_off_itself(self) -> None:
+        lost = {**self.PULL, "name": "unit", "steps": []}
+        runs = [run(45, sha="bbb222"), run(30, "success", 1, "aaa111")]
+        lint = [self.job("lint")]
+        left = self.look(red=[self.PULL, self.job("unit", "success"), *lint], green=[*self.GREEN, *lint], runs=runs,
+                         jobs={"45": [lost, *lint], "30": [*self.GREEN, self.job("lint", "success")]},
+                         workflow_at={"abc123": self.WORKFLOW, "bbb222": self.WORKFLOW})
+        self.assert_nothing_done(left)
+        self.assertIn("run 45 cut off `lint`", left["out"])
+
+    def test_an_unread_workflow_file_or_earlier_run_closes_nothing_and_is_red(self) -> None:
+        case = {"red": ("gate",), "green": ("gate",), "before": ("gate",)}
+        for name, more in {"the file": {"fail": ["api repos/o/r/contents/.github/workflows"]},
+                           "the earlier run": {"fail": ["api repos/o/r/actions/runs/30/jobs"]},
+                           "the list of earlier runs": {
+                               "fail": ["api repos/o/r/actions/workflows/9/runs?branch=main&event=push&status=success"]}
+                           }.items():
+            with self.subTest(name):
+                self.assert_nothing_done(self.cut(**case, **more), code=1)
+        self.assertIn("Cause: ", self.cut(**case)["closed"])
 
     def test_a_scheduled_runs_issue_is_not_closed_by_another_run(self) -> None:
         nightly = [run(50, "success", 1, "def456", event="schedule"), run(event="schedule")]
