@@ -1070,9 +1070,9 @@ it chooses, and prints `freed #<n>` for each row it frees, or `held #<n>`, left
 to the next `wake`, for one another session changed during its reads
 (blueprint-harness#1567). Such a row is not ready, so the same `wake` can end
 on `end: drained`: the dispatcher wakes once more first, or the night would end
-before anything judged the row. The conductor records an answer whenever the owner
-gives one, and an answer recorded once step 0.5 had run would otherwise wait for
-the repository's next night, which cannot start while this one runs
+before anything judged the row. The conductor records an answer whenever the
+owner gives one, and an answer recorded once step 0.5 had run would otherwise
+wait for the repository's next night, which cannot start while this one runs
 (blueprint-harness#1076).
 
 A row in `state.json`'s `placed` is freed by a `wake` on one condition more: a
