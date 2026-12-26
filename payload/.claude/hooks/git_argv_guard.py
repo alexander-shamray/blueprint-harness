@@ -3836,12 +3836,16 @@ def compound_words(words):
     """The reserved words that open, continue or close a compound command where run `words` begins, as spelled: a
     quoted one is a command's name. A loop's opener reads `while`, or `for` where its body may be a `{` group."""
     found = []
-    for word in words:
+    for index, word in enumerate(words):
         if word in COMPOUND_SPELLINGS:
             found.append(COMPOUND_SPELLINGS[word])
-            if found[-1] in ("for", "case"):
+            if found[-1] == "case" and words[index + 3:index + 4] == ["esac"]:
+                # `case x in esac` is whole here.
+                found.append("esac")
+            if found[-1] in ("for", "case", "esac"):
                 break
-        elif not word.startswith("(") and word not in COMMAND_PREFIX_WORDS | {"time", "-p", "--"}:
+        elif not (word.startswith("(") or word in COMMAND_PREFIX_WORDS | {"time"}
+                  or word in ("-p", "--") and words[index - 1] in ("time", "-p")):
             break
     return found
 
