@@ -119,7 +119,9 @@ def _tell_slept(directory, start, end):
             return
         standing = load(directory, "stands.json")
         for each in standing.values():
-            each.update(looked=moved(each["looked"]), seen=moved(each["seen"]))
+            # `stands` goes by the later of the two, and `since`, when an executor last wrote, is read anew each time.
+            counted = each["since"] if later(each["since"], each["looked"]) else each["looked"]
+            each.update(looked=moved(counted), seen=moved(each["seen"]))
         save(directory, "stands.json", standing)
         save(directory, "slept.json", [*kept, {"from": start.isoformat(timespec="milliseconds"),
                                                "to": end.isoformat(timespec="milliseconds")}])
