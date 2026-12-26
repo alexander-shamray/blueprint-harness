@@ -4192,6 +4192,8 @@ def landings(destination, sources, into, cwd, command):
     names = []
     for source in sources:
         spelled = (target_literal(source) or "").rstrip("/\\")
+        if "$" in spelled:
+            spelled = expanded_target(spelled, command, source) or spelled
         last = re.split(r"[\\/]", spelled)[-1]
         found = written_path(source, cwd, command)
         # A source in Git's own install is no place to judge, and lands under the name it spells all the same.
