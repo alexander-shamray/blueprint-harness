@@ -408,10 +408,13 @@ def targets(kind, what, place, extra, command, klass, project):
     return [(place, extra, oid, what)] if oid else []
 
 
-def prune(place, extra, stamp):
-    """Keep the newest `KEEP` rescue refs of the repository at `place`, and all of `stamp`'s; delete the rest."""
-    names = sorted((git(place, extra, "for-each-ref", "--format=%(refname)", PREFIX) or "").split())
-    old = [name for name in names[:-KEEP] if not name.startswith(f"{PREFIX}{stamp}-")]
+def prune(place, extra):
+    """Keep every rescue ref of the newest `KEEP` runs in the repository at `place` and delete the rest."""
+    # By run, which its stamp names: one that saves every branch would push all earlier work out if refs counted.
+    runs = {}
+    for name in (git(place, extra, "for-each-ref", "--format=%(refname)", PREFIX) or "").split():
+        runs.setdefault(name[len(PREFIX):].partition("-")[0], []).append(name)
+    old = [name for run in sorted(runs)[:-KEEP] for name in runs[run]]
     if old:
         git(place, extra, "update-ref", "--stdin", stdin="".join(f"delete {name}\n" for name in old))
 
@@ -440,7 +443,7 @@ def save(jobs, command, project):
         git(where, options, "update-ref", "--stdin", stdin="".join(created))
         repositories.setdefault(common, (where, options))
     for where, options in repositories.values():
-        prune(where, options, stamp)
+        prune(where, options)
     return lines
 
 
