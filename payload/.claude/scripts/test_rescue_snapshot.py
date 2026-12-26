@@ -422,6 +422,16 @@ class WhatACopyHolds(Fixture):
         self.assertIn("are in no copy: nested", stderr)
         self.assertEqual({}, self.rescues())
 
+    def test_a_nested_repository_with_no_commit_refuses_the_command(self):
+        (self.root / "nested").mkdir()
+        git(self.root / "nested", "init", "-q")
+        (self.root / "nested" / "inner.txt").write_text("inner\n", encoding="utf-8")
+        stdout, _ = self.fire("git clean -ffd")
+        decision = json.loads(stdout)["hookSpecificOutput"]
+        self.assertEqual("deny", decision["permissionDecision"])
+        self.assertIn("nested", decision["permissionDecisionReason"])
+        self.assertEqual({}, self.rescues())
+
 
 class TheWorktreeClass(Fixture):
     def test_removing_a_worktree_from_the_main_checkout_saves_that_worktree(self):
