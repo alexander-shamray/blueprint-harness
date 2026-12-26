@@ -2797,6 +2797,38 @@ class EventTests(unittest.TestCase):
         self.assertEqual(2, self.cli("sync", "1700", "--wave", "5")[0], "a group never spans a wave")
         self.assertEqual(before, self.read())
 
+    def test_a_dependency_with_no_group_named_leaves_the_row_unplaced(self):
+        # The given text took the mark's place, so the row could launch in the group the helper made up.
+        self.issues = {1700: issue(1700), 1701: issue(1701, "Ask", "OPEN", "question"), 1702: issue(1702)}
+        self.assertEqual(0, self.cli("place", "1702")[0])
+        for number, action, held in ((1700, "sync", f"{db.UNPLACED}; #1681"),
+                                     (1701, "place", f"OWNER; {db.UNPLACED}; #1681"),
+                                     (1702, "sync", f"{db.UNPLACED}; #1681")):
+            with self.subTest(number=number):
+                code, out = self.cli(action, str(number), "--depends", "#1681")
+                self.assertEqual((0, held), (code, self.find(number).cells[db.DEPENDS]), out)
+        self.readable()
+        # Its dependency closed, the row still waits for a session to choose its group; open, it is named first.
+        group = next(g for g in db.groups(db.parse_tasks(self.read())) if g.id == self.find(1700).group)
+        self.assertEqual((False, db.UNPLACED), db.ready(group, {1700}, TODAY))
+        self.assertEqual((False, "depends on open #1681"), db.ready(group, {1700, 1681}, TODAY))
+        code, out = self.cli("sync", "1700", "--depends", "none")
+        self.assertEqual((0, db.UNPLACED), (code, self.find(1700).cells[db.DEPENDS]), out)
+        self.assertIn("no --group is given, so it stays unplaced", out)
+        # A group named, with the dependency or after it, ends the wait and keeps what the row depends on.
+        self.assertEqual(0, self.cli("sync", "1700", "--group", "B7", "--depends", "#1681")[0])
+        self.assertEqual(0, self.cli("sync", "1702", "--group", "B8")[0])
+        self.assertEqual(["#1681", "#1681"], [self.find(n).cells[db.DEPENDS] for n in (1700, 1702)])
+
+    def test_a_row_leaving_tracking_unplaced_keeps_its_dependency(self):
+        self.issues = {1700: issue(1700, "Measured", "OPEN", "tracking")}
+        self.assertEqual(0, self.cli("place", "1700", "--depends", "#1681")[0])
+        self.assertEqual(("Tracking", "#1681"), (self.find(1700).section, self.find(1700).cells[db.DEPENDS]))
+        self.issues = {1700: issue(1700)}
+        self.assertEqual(0, self.cli("sync", "1700")[0])
+        self.assertEqual(("Remaining", f"{db.UNPLACED}; #1681"),
+                         (self.find(1700).section, self.find(1700).cells[db.DEPENDS]))
+
     def test_sync_with_a_cell_the_section_has_no_place_for_is_refused(self):
         self.issues = every_fixture_issue()
         before = self.read()
