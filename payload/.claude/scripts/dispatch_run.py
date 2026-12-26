@@ -39,6 +39,7 @@ from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, 
                             ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
                             task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_body,
                             issue_paths)
+import awake
 import gh_limit
 import hang_watch
 from issue_decisions import PART_LIMIT, entries, holds
@@ -3192,7 +3193,8 @@ def run_session(root, run, gid, open_source=None):
                              _notice(directory, gid), done=result.is_file,
                              over=lambda pr, by: _runs_over(root, pr, by))
     try:
-        out, err = _wait_watching(child, text.encode("utf-8"), watch)
+        with awake.Awake() as held:
+            out, err = _wait_watching(child, text.encode("utf-8"), watch, held)
     finally:
         _end_heavy(lambda work: work.ended(result.resolve().as_posix()))
         _remove_temp(scratch)
@@ -3264,7 +3266,7 @@ def _notice(directory, gid):
     return (Path(directory) / f"{gid}.hang-notice").resolve()
 
 
-def _wait_watching(child, given, watch):
+def _wait_watching(child, given, watch, held):
     """The executor's output once it exits, its commands watched for a hang meanwhile (*A hung command*). The pipes
     are read on a thread of their own, as `communicate` reads them; a watch step that fails judges nothing."""
     done = []
@@ -3275,6 +3277,9 @@ def _wait_watching(child, given, watch):
         if not reader.is_alive():
             break
         try:
+            slept = held.look()
+            if slept:
+                watch.woke = slept[-1][1]
             watch.step(time.time())
         except Exception as error:
             # The watch is best effort; the session record it would hold up is not.
@@ -4557,6 +4562,12 @@ def window_wait(resets_at, now):
 
 
 def wait(root, run, gid):
+    # A machine asleep at the reset would relaunch nothing.
+    with awake.Awake():
+        return _wait(root, run, gid)
+
+
+def _wait(root, run, gid):
     directory = run_dir(root, run)
     entry = _entry(load_state(directory), gid)
     resets = _parse_stamp(entry.get("resets_at"))

@@ -15,6 +15,7 @@ import deps_run as deps
 import dispatch_board as db
 import dispatch_run as dr
 from review_helpers import SCRIPTS, temp_root
+from test_awake import FakeKernel32
 
 NOW = datetime(2026, 12, 4, 1, 0, tzinfo=timezone.utc)
 RUN = "20261204-010000"
@@ -269,42 +270,6 @@ class ThePreflight(unittest.TestCase):
             raise db.Refusal(f"no {argv[0]} on PATH")
         self.assertEqual(["`gh auth status`: no gh on PATH", "`claude --version`: no claude on PATH"],
                          deps.preflight(missing))
-
-
-class FakeKernel32:
-
-    def __init__(self):
-        self.asked = []
-
-    def SetThreadExecutionState(self, flags):
-        self.asked.append(flags)
-        return 0x80000000
-
-
-class TheMachineIsHeldAwake(unittest.TestCase):
-
-    def test_awake_sets_and_clears_the_request(self):
-        kernel32 = FakeKernel32()
-        with deps.Awake(kernel32):
-            self.assertEqual([0x80000001], kernel32.asked)
-        self.assertEqual([0x80000001, 0x80000000], kernel32.asked)
-
-    def test_the_request_is_cleared_when_the_night_raises(self):
-        kernel32 = FakeKernel32()
-        with self.assertRaises(RuntimeError):
-            with deps.Awake(kernel32):
-                raise RuntimeError("the night failed")
-        self.assertEqual([0x80000001, 0x80000000], kernel32.asked)
-
-    def test_off_windows_it_asks_nothing(self):
-        with mock.patch.object(deps.os, "name", "posix"):
-            with deps.Awake() as held:
-                self.assertIsNone(held.kernel32)
-
-    @unittest.skipUnless(deps.os.name == "nt", "the real call is Windows's")
-    def test_the_real_call_is_accepted(self):
-        with deps.Awake() as held:
-            self.assertIsNotNone(held.kernel32)
 
 
 class TheChain(unittest.TestCase):
