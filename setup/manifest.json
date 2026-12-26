@@ -246,7 +246,7 @@
       ],
       "steps": [
         {"title": "First build", "text": "The runner image, which the first `on` would otherwise build. Docker has to be running.", "commands": ["docker compose -f tools/ci-runner/compose.yml build"]},
-        {"title": "First run", "shell": "powershell", "smoke": [], "text": "Read the runners' state, in PowerShell from the clone's root. It changes nothing, except that it stops the runner of a repository that is no longer private.", "commands": ["$env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'", "py -3.12 tools/ci-runner/ci-runner.py status"]},
+        {"title": "First run", "shell": "powershell", "smoke": [], "text": "Read the runners' state, in PowerShell from the clone's root. It changes nothing, except where a repository is no longer private: it stops that runner and unsets its `CI_RUNS_ON`.", "commands": ["$env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'", "py -3.12 tools/ci-runner/ci-runner.py status"]},
         {"title": "First test", "text": "The switch's suite, and the drift check of the rendered root the gates hold.", "commands": ["py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.12 -m harness_sync check --target ."]}
       ],
       "failures": [
