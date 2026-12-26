@@ -1287,7 +1287,8 @@ and nothing else.
   too, since Python puts a script's own directory first on its path, where a
   `json.py` or a `json.pyc` would come before the standard library's (#1603).
   The files the guards do load from there they load by path. The drift gate
-  refuses the tracked file as well, bytecode included.
+  refuses a tracked `json.pyc` there always, and a tracked `json.py` unless
+  the target's config makes it `local`.
 
 **Every other shell launcher takes this rule from
 `.claude/scripts/pick-python.sh` (#723).** `gate.sh` and through it `cbx`,
