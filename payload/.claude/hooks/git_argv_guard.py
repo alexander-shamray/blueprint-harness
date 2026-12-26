@@ -1902,28 +1902,53 @@ def join_continuations(command, quotes=True):
     return "".join(out)
 
 
+def carry_lines(command, data=(), end="\n"):
+    """`command`, character for character, with each newline bash reads past turned into a space, and others into `end`.
+
+    A line goes on after `|`, `|&`, `||`, `&&`, `(` and a `{` where a command stands, past blank lines, comments and
+    the `data` spans, as `_quoting` takes them. The `{` of `echo {` is a word, and `>|` and `>&` take a target.
+    """
+    out = list(command)
+    # Whether a newline here is read past, whether a command may start here, and the operator character just read.
+    carries, starts, mark = False, True, ""
+    for index, state, escaped in _quoting(command, data=data):
+        char = command[index]
+        if state in ("data", "comment"):
+            if carries:
+                out[index] = " "
+            continue
+        if not state and (char == "\\" and command[index + 1:index + 2] == "\n" or escaped and char == "\n"):
+            continue
+        if state or escaped:
+            carries, starts, mark = False, False, ""
+        elif char == "\n":
+            out[index] = " " if carries else end
+            starts, mark = True, ""
+        elif char in " \t":
+            mark = ""
+        elif char == "|":
+            carries = starts = mark != ">"
+            mark = char if carries else ""
+        elif char == "&":
+            carries, starts = mark in ("&", "|"), mark not in ("<", ">")
+            mark = char if starts and not carries else ""
+        elif char in "(;":
+            carries, starts, mark = char == "(", True, ""
+        elif char in "<>":
+            carries, starts, mark = False, False, char
+        else:
+            carries = starts = char == "{" and starts and command[index + 1:index + 2] in (" ", "\t", "\n")
+            mark = ""
+    return "".join(out)
+
+
 def separate_lines(command):
-    """`command` with every unquoted newline turned into a `;`.
+    """`command` with every unquoted newline that ends a command turned into a `;`.
     `shlex` reads a newline as whitespace, so every line of a script would join
     the run before it and a push after an `echo` line would be exempt as data.
-    A newline in quotes, or after a backslash, is not a separator.
+    A newline in quotes, or after a backslash, is not a separator, nor is one `carry_lines` reads past.
     """
-    out, escaped = [], None
-    for index, in_quotes, in_comment in shell_positions(command):
-        char = command[index]
-        if index == escaped:
-            out.append(char)
-            escaped = None
-            continue
-        if char == "\\" and not in_quotes and not in_comment:
-            escaped = index + 1
-            out.append(char)
-            continue
-        if char == "\n" and not in_quotes and not in_comment:
-            out.append(";")
-        else:
-            out.append(char)
-    return "".join(out)
+    return carry_lines(command, end=";")
 
 
 # Redirection operators, longest first so that `>>` is never read as a `>`
@@ -2473,13 +2498,14 @@ def _neighbour(command, index, step, ordinary):
     return command[cursor] if cursor < len(command) and ordinary[cursor] else ""
 
 
-def forwards_to_evaluator(command, position, ordinary):
+def forwards_to_evaluator(command, position, ordinary, whole):
     """Whether the run at `position` writes into a shell later in its pipeline.
     A heredoc's bytes go downstream: `cat <<'EOF' | bash` runs the body. `||`
     ends the walk and a `)` is stepped over. An issue helper's shell reads them
-    as data after what `helper_prefix_inert` admits, as its own heredoc does."""
+    as data after what `helper_prefix_inert` admits, as its own heredoc does. `whole` is `command` before
+    `carry_lines`: with a body blanked and its opener left, the prefix's later lines would read as that body."""
     first, index = _run_bounds(command, position, ordinary)
-    prefix = command[:first]
+    prefix = whole[:first]
     while index < len(command):
         while index < len(command) and (
                 command[index] in " 	"
@@ -2498,13 +2524,13 @@ def forwards_to_evaluator(command, position, ordinary):
     return False
 
 
-def _helper_reads_stdin_as_data(command, start):
+def _helper_reads_stdin_as_data(command, start, whole):
     """Whether the run at `start` is a shell handed an issue helper as its script file.
 
     A shell handed a file reads stdin as data. Only this literal shape, after what `helper_prefix_inert` admits: an
     assignment, a wrapper or another `cd` before it runs the text or moves the path."""
     return (ISSUE_HELPER_RUN.match(command, RESERVED_PREFIX.match(command, start).end()) is not None
-            and helper_prefix_inert(command[:start]))
+            and helper_prefix_inert(whole[:start]))
 
 
 # The builtins and reserved words that can change what `bash` or an issue helper's path resolves to in a later run: they
@@ -2603,13 +2629,13 @@ def helper_prefix_inert(prefix):
     return not defines_function(tokens) and runs_inert(command_runs(tokens), prefix)
 
 
-def _consumes_as_script(command, position, ordinary):
+def _consumes_as_script(command, position, ordinary, whole):
     """Whether the script at `position` is executed by its own run or a later
-    one in the same pipeline."""
+    one in the same pipeline, `command` being `whole` as `carry_lines` reads it."""
     start, end = _run_bounds(command, position, ordinary)
     return ((reads_stdin_as_script(_run_words(command, start, end, ordinary))
-             and not _helper_reads_stdin_as_data(command, start))
-            or forwards_to_evaluator(command, position, ordinary))
+             and not _helper_reads_stdin_as_data(command, start, whole))
+            or forwards_to_evaluator(command, position, ordinary, whole))
 
 
 def pipeline_groups(tokens):
@@ -2694,8 +2720,10 @@ def stdin_scripts(command):
     # body is `bash`'s, though the last introducer before it is `<<B`.
     # `heredoc_spans` names each span's own opener, so a `<<` it did not read as
     # one, a shift or an undecodable delimiter, holds no place here.
+    # The reader may stand on a line after the body: `cat <<'EOF' |`, the body, `bash`.
+    lines = carry_lines(command, [(start, end) for start, end, _ in spans])
     for (start, end, _expands), opener in zip(spans, openers):
-        if _consumes_as_script(command, opener, ordinary):
+        if _consumes_as_script(lines, opener, ordinary, command):
             yield command[start:end]
 
     index = 0
@@ -2703,7 +2731,7 @@ def stdin_scripts(command):
         if not (ordinary[index] and command.startswith("<<<", index)):
             index += 1
             continue
-        consumed = _consumes_as_script(command, index, ordinary)
+        consumed = _consumes_as_script(lines, index, ordinary, command)
         cursor = index + 3
         while cursor < len(command) and command[cursor] in " \t":
             cursor += 1
