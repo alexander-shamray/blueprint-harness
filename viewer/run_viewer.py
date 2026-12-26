@@ -1719,6 +1719,12 @@ def handler(runs, port, key, phone=""):
             pairs = (part.strip().partition("=") for line in self.headers.get_all("Cookie", ()) for part in line.split(";"))
             return any(name == cookie and same(value, key) for name, _, value in pairs)
 
+        def _own(self):
+            """Whether this machine asks by its own name. `tailscale serve` passes on whatever Host a client wrote, so one
+            on the tailnet can write this name; the headers a proxy adds are what it cannot leave out."""
+            return self.headers.get("Host") in hosts and not any(
+                name.lower().startswith(("x-forwarded-", "tailscale-")) for name in self.headers)
+
         def _phoned(self):
             return bool(phone) and self.headers.get("Host") == phone
 
@@ -1742,7 +1748,7 @@ def handler(runs, port, key, phone=""):
 
         def do_GET(self):
             # A page elsewhere whose name was rebound to this address still sends its own name.
-            if self.headers.get("Host") not in hosts and not self._phoned():
+            if not self._own() and not self._phoned():
                 return self._json(403, {"error": "чужой адрес"})
             url = urlsplit(self.path)
             query = {name: values[0] for name, values in parse_qs(url.query).items()}
@@ -1787,7 +1793,7 @@ def handler(runs, port, key, phone=""):
             host, given = self.headers.get("Host"), self.headers.get("X-Viewer-Token") or ""
             if self._phoned():
                 raise NotTaken(403, READ_ONLY)
-            if host not in hosts or self.headers.get("Origin") != f"http://{host}":
+            if not self._own() or self.headers.get("Origin") != f"http://{host}":
                 raise NotTaken(403, "чужой адрес")
             if not self._keyed():
                 raise NotTaken(403, NO_KEY)

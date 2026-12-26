@@ -1406,7 +1406,9 @@ data. It goes into a file, is shown as text, is bounded by the 500 characters
 name, which `tailscale serve` passes on (`viewer/run_viewer.py`, `phone_of`).
 The server refuses every answer sent by that name, whatever token or `Origin`
 comes with it, and gives the page there no token, so its cards say to answer in
-Telegram or from the laptop. The key is asked by that name as by any other.
+Telegram or from the laptop. The key is asked by that name as by any other. A
+client can write the laptop's own name as its `Host` too, so a request carrying a
+header that a proxy adds is refused under that name.
 
 **The token does not prove that the owner answered**, and nothing on this
 machine does: each process of this user can read the key and with it the page,
