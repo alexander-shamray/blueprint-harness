@@ -1027,7 +1027,8 @@ a private target it prints `held` alone, whatever the reason.
   and the sync supersedes as before. While its session runs or
   waits for the usage window, `dispatch_board.py` makes the mark afresh every
   hour, and within about half a minute once the night's own rebase has moved
-  the head, so only a landing whose dispatcher died ages out.
+  the head. One whose dispatcher died ages out, and so does one held on the
+  week's limit or the account.
 - **A mark that cannot be read** counts as one: the run supersedes nothing and
   names the read that failed, but for a private target.
 - **The next sync.** `sync-close` starts this workflow where the harness's
