@@ -236,10 +236,10 @@ cut_off() {
     [ -n "${ran_before[id]:-}" ] || ran_before[id]=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" --paginate \
       --jq '.jobs[] | "\(.conclusion)\t\(.name)"') || return 1
     # Prints the doubts this run leaves: one it did as `did`, also where a matrix or a call added to its name or filled an
-    # expression in it, and one it lists skipped as `seen`.
+    # expression in it, and one it lists skipped as `seen`. A run that lists the unfilled name filled it for no job.
     doubts=$(awk -F'\t' '
       $1 == "past" { if ($2 == "success") did[$3] = did[$4] = 1; else seen[$3] = seen[$4] = 1; next }
-      { done = $2 in did; raw = index($2, "${{"); stem = substr($2, 1, raw - 1)
+      { done = $2 in did; raw = $2 in seen ? 0 : index($2, "${{"); stem = substr($2, 1, raw - 1)
         for (name in did)
           if (index(name, $2 " (") == 1 || index(name, $2 " / ") == 1 || raw && index(name, stem) == 1) done = 1
         print (done ? "did" : $2 in seen ? "seen" : $1) "\t" $2 }' \
