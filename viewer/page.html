@@ -2146,7 +2146,7 @@ function list(name) { picked = null; bumped = name; lose("task"); go("pushState"
 function bumps(r) {
   const ul = el("ul");
   ul.append(...r.bumps.map(b => { const li = el("li"), id = `${r.name}#${b.issue}`; li.append(leads(`#${b.number} ${b.title}`, b.url));
-    if (b.work) li.append(el("small", TASKS.work[1], ` ${TASKS.work[0]} ${TASKS.work[2]}`));
+    if (b.work) li.append(sketch("small", TASKS.work[1], ` ${TASKS.work[0]} ${TASKS.work[2]}`));
     if (tasks.has(id)) { const to = el("button", "", `задача #${b.issue}`); to.type = "button"; to.onclick = () => pick(id); li.append(" ", to); }
     return li; }));
   return [el("h2", "", `${r.name}: ${BUMPS[2]}, ${r.bumps.length}`), ul];
