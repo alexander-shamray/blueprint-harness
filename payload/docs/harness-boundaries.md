@@ -1561,21 +1561,36 @@ config when it chooses, and `test_render.py` holds the list off the base.
 - **A worktree the line does not spell.** Where the path `git worktree
   remove` is given is unread, as from a loop's variable or `xargs`, or is no
   linked worktree's, as with a glob or the last components git also takes,
-  every linked worktree that is not clean is saved, each as a ref of its own.
-  A clean one costs two git calls. Past the budget below the removal is
+  every linked worktree that is not at rest is saved, under refs of its own.
+  At rest is on a branch and clean, with no file marked `skip-worktree` or
+  `assume-unchanged` on the disk and no nested repository, and such a one
+  costs three git calls. Past the budget below the removal is
   refused, and the reason asks for the worktree by its path.
 - **What it saves.** For a working tree, a commit of everything tracked and
   untracked but not ignored, built through a temporary index that starts as
-  a copy of the real one (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`,
-  `git commit-tree` with `HEAD` as parent), so the real index and the tree
-  are untouched; `git worktree remove` saves the worktree it names, not the
-  one the session stands in. For a branch, a stash entry or a pushed ref, the
+  a copy of the real one (`GIT_INDEX_FILE`, `git add -A --sparse`,
+  `git write-tree`, `git commit-tree` with `HEAD` as parent), so the real
+  index and the tree are untouched; `git worktree remove` saves the worktree
+  it names, not the one the session stands in. For a branch, a stash entry or
+  a pushed ref, the
   tip about to go: `refs/heads/<name>`, the entry, or the remote-tracking
   `refs/remotes/<remote>/<branch>` a push replaces, which is the tip this
   checkout last fetched rather than the server's. Each is stored as
-  `refs/rescue/<UTC stamp>-<class>`, and a clean tree writes no ref.
+  `refs/rescue/<UTC stamp>-<class>`, and a clean tree writes no ref but as
+  the next entry says.
+- **What a plain `git add -A` would pass by** (#1576). The index's own tree
+  is a second ref where it differs from both the working tree and `HEAD`, so
+  a version staged and then changed or put back is kept. A file marked
+  `skip-worktree` or `assume-unchanged` is saved as it is on the disk, its
+  mark cleared in the copied index alone; one a sparse checkout leaves off
+  the disk keeps its mark, or it would be saved as deleted. The copied index
+  keeps the real one's time, by which git tells an edit made in the tick of
+  the last `git add`. `git worktree remove` of a worktree with nothing else
+  to save keeps its detached `HEAD` where no branch, remote-tracking ref, tag
+  or stash holds it; a rescue ref does not count, since it ages out.
 - **What it prints.** One stderr line for each ref, naming it and the
-  `git-rescue.sh restore` line that gets it back, and no decision.
+  `git-rescue.sh restore` line that gets it back, one naming each nested
+  repository whose files are in no copy, and no decision.
 - **Where it fails closed.** On the snapshot alone: a class it recognised
   whose ref cannot be written refuses the command, with git's reason, and so
   does a forced or deleting push with no remote-tracking ref to save, whose
@@ -1623,7 +1638,12 @@ config when it chooses, and `test_render.py` holds the list off the base.
   which reset an existing branch, `git rebase`, `git commit --amend` and
   `git filter-branch` are not read; the reflog holds what they move until
   it expires. A snapshot is as current as the hook's run, so a write between
-  the hook and the command is not in it.
+  the hook and the command is not in it. A nested repository goes in as a
+  link, so its files, and the commits only it holds, are in no copy: adding
+  them would run git under a config the hook does not trust. The command is
+  let run all the same, and the stderr line and the commit's message name
+  each one. An index in conflict has no tree, so its stages are not saved;
+  the working tree, conflict markers and all, is.
 
 ## Git argv guard hook
 
