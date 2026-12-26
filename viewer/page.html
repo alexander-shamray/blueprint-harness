@@ -33,7 +33,7 @@ wear(stored());
   /* The surfaces by their height: the page, what lies on it, and what floats over both; and the shadow of each of the last two. */
   --bg: light-dark(#f1f3f6, #121417); --card: light-dark(#fff, #1b1e23); --over: light-dark(#fff, #24282f);
   --lift: 0 1px 3px light-dark(#1c1f2429, #00000066); --shadow: 0 8px 28px light-dark(#1c1f2438, #000000a6);
-  --pick: light-dark(#e2ebfc, #22304a); --hit: light-dark(#ffe28a, #6b5200);
+  --pick: light-dark(#eaf0fe, #1a2a44); --hit: light-dark(#ffe28a, #6b5200);
   /* The text of two strengths; a line parts two places, and an edge is what a control is known by. */
   --text: light-dark(#1c1f24, #e4e6ea); --dim: light-dark(#5f6773, #9aa3b0);
   --line: light-dark(#d9dde3, #343941); --hair: color-mix(in srgb, var(--line) 55%, transparent); --edge: light-dark(#7f8691, #757e8d);
@@ -47,7 +47,7 @@ wear(stored());
   --type-s: 12px; --type: 14px; --type-l: 16px; --type-xl: 22px; --quick: 150ms; --slow: 200ms; }
 /* Полночь: near black, for a screen whose black is no light at all. */
 [data-skin="midnight"] {
-  --bg: light-dark(#e9edf6, #000); --card: light-dark(#f8faff, #0c0e13); --over: light-dark(#fff, #161922); --pick: light-dark(#d9e4fb, #14244a); --hit: light-dark(#ffe08a, #5c4700);
+  --bg: light-dark(#e9edf6, #000); --card: light-dark(#f8faff, #0c0e13); --over: light-dark(#fff, #161922); --pick: light-dark(#deecfe, #102048); --hit: light-dark(#ffe08a, #5c4700);
   --lift: 0 0 0 1px light-dark(#141a2a14, #ffffff14);
   --text: light-dark(#141a2a, #e4e6ea); --dim: light-dark(#565f75, #9aa3b0); --line: light-dark(#cfd7e8, #262b36); --edge: light-dark(#6f7a94, #757e8d);
   --run: light-dark(#325fd5, #4686fa); --ok: light-dark(#21775c, #66fdbf); --bad: light-dark(#880b18, #fd4560); --wait: light-dark(#955a00, #fbac03);
@@ -55,7 +55,7 @@ wear(stored());
   --critical: light-dark(#013a49, #c2f4ff); --high: light-dark(#0c566c, #7ddff2); --medium: light-dark(#10617a, #4cb3c9); --low: light-dark(#1f6a8c, #63b0c8); }
 /* Бумага: warm, a sheet by day and a lamp by night. */
 [data-skin="paper"] {
-  --bg: light-dark(#f3ecdd, #1b1712); --card: light-dark(#fdf9ef, #26211a); --over: light-dark(#fffdf7, #312b22); --pick: light-dark(#eee0bf, #40351f); --hit: light-dark(#ffd97a, #6e5200);
+  --bg: light-dark(#f3ecdd, #1b1712); --card: light-dark(#fdf9ef, #26211a); --over: light-dark(#fffdf7, #312b22); --pick: light-dark(#f4ecc4, #382814); --hit: light-dark(#ffd97a, #6e5200);
   --lift: 0 1px 3px light-dark(#2b241a2e, #00000059); --shadow: 0 8px 28px light-dark(#2b241a40, #00000099);
   --text: light-dark(#2b241a, #efe6d5); --dim: light-dark(#6b5f4d, #b3a68f); --line: light-dark(#e0d5bd, #463d30); --edge: light-dark(#8a7a62, #8f836e);
   --run: light-dark(#3c5bcb, #6890ff); --ok: light-dark(#29775d, #66fdbf); --bad: light-dark(#880d1f, #fe5964); --wait: light-dark(#9a5503, #fbac03);
@@ -64,7 +64,7 @@ wear(stored());
   --round-s: 3px; --round: 5px; --round-l: 8px; }
 /* Контраст: every text at 7:1 at least, and an edge where the others have a shadow. */
 [data-skin="contrast"] {
-  --bg: light-dark(#fff, #000); --card: light-dark(#fff, #000); --over: light-dark(#fff, #0d0d0d); --pick: light-dark(#e6eeff, #1a2a50); --hit: light-dark(#ffe600, #5a4500);
+  --bg: light-dark(#fff, #000); --card: light-dark(#fff, #000); --over: light-dark(#fff, #0d0d0d); --pick: light-dark(#f4f8fe, #000a32); --hit: light-dark(#ffe600, #5a4500);
   --lift: 0 0 0 1px var(--edge); --shadow: 0 0 0 1px var(--edge);
   --text: light-dark(#000, #fff); --dim: light-dark(#424242, #c3cad4); --line: light-dark(#8a8f98, #6b7280); --edge: light-dark(#52535c, #a4acb8);
   --run: light-dark(#1a41c1, #599eff); --ok: light-dark(#026051, #66fdbf); --bad: light-dark(#6a0010, #f2777d); --wait: light-dark(#7d4808, #fbac03);
@@ -228,7 +228,7 @@ mark { background: var(--hit); color: var(--text); }
 /* Fixed, since the row of the filters scrolls and would cut it off. */
 #found { position: fixed; z-index: 2; overflow: auto; width: min(560px, 100vw - 16px); padding: var(--s1); background: var(--over); box-shadow: var(--shadow); border: 1px solid var(--edge); border-radius: var(--round); }
 #found small { display: block; padding: 2px var(--s2); } #found small:empty { display: none; } #finds { margin: 0; padding: 0; list-style: none; }
-#finds li { padding: var(--s1) var(--s2); border-radius: var(--round-s); cursor: pointer; overflow-wrap: anywhere; } #finds li:is(:hover, [aria-selected="true"]) { background: var(--pick); }
+#finds li { padding: var(--s1) var(--s2); border-radius: var(--round-s); cursor: pointer; overflow-wrap: anywhere; } #finds li:is(:hover, [aria-selected="true"]) { background: var(--pick); } #finds li[aria-selected="true"] { box-shadow: inset 3px 0 var(--accent); }
 #foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); padding: var(--s2) var(--s3);
   max-height: 30vh; overflow: auto; font-size: var(--type-s); }
 #scene { container-type: size; position: relative; min-width: 0; overflow: hidden; }

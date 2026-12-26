@@ -2598,11 +2598,11 @@ class PageTests(unittest.TestCase):
 
     def test_text_edges_and_signs_stand_out_on_every_surface_in_every_skin_and_both_themes(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
-        surfaces = ("bg", "card", "over", "pick")
-        # A state is a sign on what is chosen, and text elsewhere, which the test after this one holds.
-        least = {4.5: [(ink, ground) for ink in ("text", "dim", "low", "medium", "high", "critical") for ground in surfaces]
+        surfaces, states = ("bg", "card", "over", "pick"), ("run", "ok", "bad", "wait", "own", "rest", "track")
+        # A state is text on each of them: a chip under the pointer and the row of the chosen task are of the ground of what is picked.
+        least = {4.5: [(ink, ground) for ink in ("text", "dim", "low", "medium", "high", "critical", *states) for ground in surfaces]
                  + [("text", "hit")] + [("accent", ground) for ground in ("bg", "card", "over")],
-                 3: [(ink, ground) for ink in ("edge", "focus", "accent", "run", "ok", "bad", "wait", "own", "rest", "track") for ground in surfaces]}
+                 3: [(ink, ground) for ink in ("edge", "focus", "accent") for ground in surfaces]}
         for skin in SKINS:
             inks = colours(page, skin)
             for theme in (0, 1):
