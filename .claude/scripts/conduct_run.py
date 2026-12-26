@@ -56,6 +56,9 @@ RESULT_LISTS = ("merged", "handbacks", "filed", "questions", "left")
 # night runs from its own checkout, so the text is the one contract between the two; the payload's
 # test_dispatch_run.py pins it there.
 ENDED_HUNG = "run ended it: "
+# Where a night's dispatch_run.py finds this run's seats, spelled as its SEATS_ENV; its suite pins that name as this one's
+# does, since the copy beside this file may be one no sync has brought up to date.
+SEATS_ENV = "HARNESS_SEATS_FILE"
 # The harness's workflow that cuts every target's sync pull request. Its schedule is every four hours, and GitHub may
 # delay or drop a slot: an hour past that, with main moved and no run since, the listener dispatches it.
 SYNC_WORKFLOW = "sync.yml"
@@ -142,13 +145,14 @@ def _limits(path):
     return {"BASH_MAX_TIMEOUT_MS": limit, **({} if named else {"BASH_DEFAULT_TIMEOUT_MS": limit})}
 
 
-def environment(scratch, path):
+def environment(directory, scratch, path):
     """What a night in the checkout at `path` inherits. A key would bill an API account, and the marker is an
-    executor's: a dispatcher that held it could not write its own task list."""
+    executor's: a dispatcher that held it could not write its own task list. The run's own state names its seats, by
+    which the night's executors share the processors."""
     dropped = ("ANTHROPIC_API_KEY", DISPATCHED, NO_CWD_SEARCH.upper())
     env = {name: value for name, value in os.environ.items() if name.upper() not in dropped}
     return {**env, "TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), NO_CWD_SEARCH: "1",
-            **_limits(path)}
+            SEATS_ENV: str((Path(directory) / "state.json").resolve()), **_limits(path)}
 
 
 def _night(directory, step, entry, held):
@@ -188,7 +192,7 @@ def _launch(directory, step, entry):
         # Files and not pipes: the child outlives this waiter, and what it prints must too.
         with open(directory / f"{sid}.out", "wb") as out, open(directory / f"{sid}.err", "wb") as err:
             child = SPAWN([claude, "-p", "--output-format", "json", *headless_settings()], cwd=repo.path,
-                          env=environment(scratch, repo.path), stdin=subprocess.PIPE, stdout=out, stderr=err,
+                          env=environment(directory, scratch, repo.path), stdin=subprocess.PIPE, stdout=out, stderr=err,
                           creationflags=APART)
         # A night gone on with has one a launch, and its executors may still work in an earlier one.
         kept, scratch = [*_scratches(entry), str(scratch)], None
