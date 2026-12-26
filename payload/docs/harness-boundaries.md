@@ -2036,19 +2036,23 @@ that `$"\"'"` is not read as opening a single quote.
 
 **What feeds a shell, and what is data.** A heredoc belongs to the run that
 opens it and its bytes to whatever is downstream of the pipe, and only a `|`
-carries stdout onward, so `||` ends the walk to a shell and a `)` is stepped
-over. A pipe is not an adjacency, since a
-printer writes into a shell through any number of stages, so runs are grouped
-by pipeline. The join of a printer's argv is not the bytes it writes, and where
-the two differ the join is the safe-looking one: `printf 'git p%ssh origin
-+HEAD:main' u | bash` runs the push while the join reads as harmless, and
-reproducing `printf` is a specification this file will not carry. The leading
-word of a run, not where `git` sits in it, decides whether it is an invocation,
-because a wrapper puts the real command in the middle; `DATA_ONLY_COMMANDS` is
-an allow-list because the converse fails open on the first wrapper nobody
-listed. A token made wholly of punctuation ends a run whatever it is glued
-into, so in `git log -1; (echo ok);git push …` the push stays out of the
-`echo` run.
+carries stdout onward, so `||` ends the walk to a shell. A pipe is not an
+adjacency, since a printer writes into a shell through any number of stages, so
+runs are grouped by pipeline. A group hands the pipe on: every run in it reads
+what is piped into it, and what each writes goes down the pipe after it. An
+`if`, a loop and a `case` do the same, and a here-string or heredoc on a group
+or on one of those reaches every shell inside. A shell in a substitution reads
+the pipe of the run the substitution is a word of, quoted, as in
+`… | cat "$(bash)"`, or in backticks alike. The join of a printer's argv is not
+the bytes it writes, and where the two differ the join is the safe-looking one:
+`printf 'git p%ssh origin +HEAD:main' u | bash` runs the push while the join
+reads as harmless, and reproducing `printf` is a specification this file will
+not carry. The leading word of a run, not where `git` sits in it, decides
+whether it is an invocation, because a wrapper puts the real command in the
+middle; `DATA_ONLY_COMMANDS` is an allow-list because the converse fails open on
+the first wrapper nobody listed. A token made wholly of punctuation ends a run
+whatever it is glued into, so in `git log -1; (echo ok);git push …` the push
+stays out of the `echo` run.
 
 **Cost and failure direction.** Nested readings and extracted substitutions
 each recurse onto a string barely shorter than the one they came from, so a
@@ -3202,12 +3206,25 @@ the wrappers which exec their argument — `command`, `env`, `nohup`, `nice`,
 `stdbuf`, `setsid`, `timeout`, `ionice` and `chrt` are nine before anyone has
 looked hard, and the tenth is the bypass. So a shell name **anywhere** in a
 stdin-consuming run counts, unless a reader other than `git` leads the run
-(`READING_COMMANDS`, which takes a shell's name as a pattern or a file), which
-is the direction `DATA_ONLY_COMMANDS` already argues for. It costs
+(`READING_COMMANDS`, which takes a shell's name as a pattern or a file) or the
+run names no program there: one led by `[`, `[[`, `case`, `read` or `test`
+(`RUNS_NO_WORD`) compares or names its words, and `for s in bash sh` or a
+`select … in` lists them, while a shell in the body is a run of its own and
+counts. That is the direction `DATA_ONLY_COMMANDS` already argues for. It costs
 `echo '…git push…' | xargs echo bash` a refusal it does not deserve: a
 printer writing into a run led by anything else that merely mentions a shell.
 That shape has never been typed here, and the alternative fails open on a
 wrapper nobody listed.
+
+**A shell handed a script file reads the pipe as that script's data**, and the
+guard takes it so only inside an `if`, a loop or a `case`: the shell counts for
+text from the innermost of those it stands in and for none from outside it.
+So `printf '%s\n' a b | while read f; do bash check.sh "$f"; done` passes, while
+a printer piped straight into `bash check.sh` stays refused, in a loop's body as
+well as alone. A `{ …; }` or a `( … )` is no such compound, so
+`… | { bash check.sh; }` is refused too. In a quoted substitution such a shell
+does not count at all. `bash -s check.sh`, `bash -` and `bash /dev/stdin` name
+no script file (`handed_a_file`).
 
 ## Agent-type and push entries
 
