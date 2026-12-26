@@ -180,9 +180,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       py -3.12 .claude/scripts/issue_decisions.py record <n> --question-file <q> --answer-file <a> --run <run>
       ```
 
-      Exit 2 is a refused shape or a private target's name: reword the
-      line, keeping its meaning, and record again; exit 3 is a failed `gh`
-      call, named in the report.
+      Exit 2 is a refused shape or private target's name: reword the line,
+      keeping its meaning, and record again; 3 is a failed `gh` call, reported.
    4. Act on what the answers decide, in the same step: `issue_decisions.py
       unblock <n> question` or `paused` where they unblock it; where it needs
       no work, write the decision to `<dir>/interview/<n>-close.txt` and run
