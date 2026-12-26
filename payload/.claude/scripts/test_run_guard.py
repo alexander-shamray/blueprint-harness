@@ -440,6 +440,17 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
                     self.assertIn("permissionDecision", out.stdout)
                     self.assertFalse(canary.exists(), "the planted .pth ran inside the launcher or the guard")
 
+    def judges_twice_without(self, box, canary):
+        """The launcher refuses the refusable event on both paths, and nothing planted leaves its `canary`."""
+        event = json.dumps({**REFUSES[0][1], "cwd": str(box.root)})
+        # Twice: the first call probes and leaves the mark, the second runs `run-guard.py`.
+        for call in ("probed", "remembered"):
+            with self.subTest(call=call):
+                out = box.launch(event=event)
+                self.assertEqual(0, out.returncode, out.stderr)
+                self.assertIn("permissionDecision", out.stdout)
+                self.assertFalse(canary.exists(), "what was planted ran inside the launcher or the guard")
+
     def test_a_pth_planted_in_the_interpreters_own_site_packages_runs_in_no_guard(self):
         # pyenv's, conda's and uv's installs read their own site-packages whatever `PYTHONNOUSERSITE` says. A
         # venv stands in for one: the only candidate on PATH, its site-packages planted, the plant leaving a file.
@@ -455,14 +466,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         self.assertTrue(canary.exists(), "the plant did not run in a plain start, so this case has no subject")
         canary.unlink()
         box.stand_in("python3", real=python)
-        event = json.dumps({**REFUSES[0][1], "cwd": str(box.root)})
-        # Twice: the first call probes and leaves the mark, the second runs `run-guard.py`.
-        for call in ("probed", "remembered"):
-            with self.subTest(call=call):
-                out = box.launch(event=event)
-                self.assertEqual(0, out.returncode, out.stderr)
-                self.assertIn("permissionDecision", out.stdout)
-                self.assertFalse(canary.exists(), "the planted .pth ran inside the launcher or the guard")
+        self.judges_twice_without(box, canary)
         self.assertEqual(["python3 probe", "python3 runs guard-git-argv.py", "python3 proves guard-git-argv.py"],
                          box.ran())
 
@@ -476,14 +480,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         self.assertTrue(canary.exists(), "the plant did not run in a plain start, so this case has no subject")
         canary.unlink()
         box.stand_in("python3", real=sys.executable)
-        event = json.dumps({**REFUSES[0][1], "cwd": str(box.root)})
-        # Twice: the first call probes and leaves the mark, the second runs `run-guard.py`.
-        for call in ("probed", "remembered"):
-            with self.subTest(call=call):
-                out = box.launch(event=event)
-                self.assertEqual(0, out.returncode, out.stderr)
-                self.assertIn("permissionDecision", out.stdout)
-                self.assertFalse(canary.exists(), "the planted module ran inside the launcher or the guard")
+        self.judges_twice_without(box, canary)
 
     def test_the_launcher_judges_once_rather_than_falling_back(self):
         # `py -3.12 … || python3 …` re-runs the guard whenever it exits non-zero, so a refusal is judged twice.
