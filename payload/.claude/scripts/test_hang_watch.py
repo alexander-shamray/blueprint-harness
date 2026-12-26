@@ -893,11 +893,7 @@ class RealProcessTests(unittest.TestCase):
             time.sleep(0.2)
         self.fail("the child's own child never appeared")
 
-    def test_a_tree_is_ended_whole(self):
-        child, tree = self.spawn()
-        ended = hw.end_tree(tree)
-        self.assertEqual(set(tree), {proc.pid for proc in ended})
-        child.wait(timeout=30)
+    def assert_gone(self, tree):
         deadline = time.time() + 10
         while time.time() < deadline and set(tree) & set(hw.processes()):
             time.sleep(0.2)
@@ -905,16 +901,18 @@ class RealProcessTests(unittest.TestCase):
         self.assertFalse([pid for pid, proc in tree.items()
                           if pid in live and abs(live[pid].started - proc.started) <= hw.START_TOLERANCE])
 
+    def test_a_tree_is_ended_whole(self):
+        child, tree = self.spawn()
+        ended = hw.end_tree(tree)
+        self.assertEqual(set(tree), {proc.pid for proc in ended})
+        child.wait(timeout=30)
+        self.assert_gone(tree)
+
     def test_the_cleanup_leaves_no_child_of_the_child_asleep(self):
         case = RealProcessTests("spawn")
         _, tree = case.spawn()
         case.doCleanups()
-        deadline = time.time() + 10
-        while time.time() < deadline and set(tree) & set(hw.processes()):
-            time.sleep(0.2)
-        live = hw.processes()
-        self.assertFalse([pid for pid, proc in tree.items()
-                          if pid in live and abs(live[pid].started - proc.started) <= hw.START_TOLERANCE])
+        self.assert_gone(tree)
 
     def test_a_pid_that_now_belongs_to_another_process_is_not_ended(self):
         # Recorded with another start time, the pid is another process's by now, and it is left running.
