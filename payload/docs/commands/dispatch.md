@@ -1623,13 +1623,13 @@ too (`docs/commands/ship.md`, *Step 2: a whole stack*).
 Every executor ran its repository's tests as if it were alone: on 2026-12-26
 three of them on 24 logical processors held 12 test hosts, the processors were
 full with 133 threads waiting, and the run fell from 8 seats to 5
-(blueprint-harness#1611). So `launch` gives each executor one seat's part of
-the machine, the logical processors over the seats, no less than two and no
+(blueprint-harness#1611). So `run` gives each executor one seat's part of the
+machine, the logical processors over the seats, no less than two and no
 more than the processors its `run` is held to (*Cores*). The seats are the
 night's `pairs`, or those of the `/conduct` run that started it, read from the
 `state.json` `HARNESS_SEATS_FILE` names, since a conducted night's own are a
-part of them. The share is read at the launch and stays with the executor when
-the seats move. A session no dispatcher started has none.
+part of them. The share is read as `run` starts the executor and stays with it
+when the seats move. A session no dispatcher started has none.
 
 | Tool | How the share reaches it |
 |---|---|
