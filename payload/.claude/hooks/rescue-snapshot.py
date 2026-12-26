@@ -423,7 +423,7 @@ def worktree_snapshots(paths, named, command, klass, project, saved):
     for path in paths:
         if path in saved or common_dir(path, ()) != project:
             continue
-        # One call passes a clean worktree by, where a snapshot takes six; no lock, so its index stays as it is.
+        # One call passes a clean worktree by, where a snapshot takes seven; no lock, so its index stays as it is.
         if not named and not git(path, (), "status", "--porcelain", "--untracked-files=normal",
                                  env={"GIT_OPTIONAL_LOCKS": "0"}):
             continue
