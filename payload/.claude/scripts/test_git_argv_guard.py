@@ -4641,6 +4641,14 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "echo 'a $(git clone r stage)'; cp stage/* notes/", "d=$(mktemp -d); cp stage/* notes/",
                       "set -e; cp -r stage notes/x", "set -euo pipefail; git diff HEAD@{1}; cp stage/* notes/",
                       "sleep 1; ls | sort -u; git -C docs log --oneline -3; cp stage/* notes/",
+                      # A name in an argument assigns nothing.
+                      'echo "HOME=$HOME"; cp stage/* notes/', "grep -n GIT_DIR= docs/a.md; cp stage/* notes/",
+                      "git --no-pager log -3; sort -t, -k2 docs/a.md; cp stage/* notes/",
+                      # A compound command opened after the copy is one command of its list.
+                      "cp stage/* notes/ && (cd notes && npm ci) 2>&1 | tail -3",
+                      "cp stage/* notes/; if (true); then npm test; fi | tail -3",
+                      "cp stage/* notes/; case $x in a) npm test;; esac | tail -3",
+                      "for i in 1 2; do echo $i; done; cp stage/* notes/; for f in a; do npm test; done",
                       # A loop holds only the runs between its opener and its `done`.
                       "for i in 1 2; do echo $i; done; cp stage/* notes/", "cp stage/* notes/; for i in 1 2; do npm test; done",
                       hook=self.stage_and_hook())
@@ -4657,6 +4665,14 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "function f { cp stage/* notes/; }; git clone r stage; f",
                         "for i in 1 2; do cp stage/* notes/; git clone r stage; done",
                         "for i in 1 2; { cp stage/* notes/; git clone r stage; }",
+                        "for i in 1; do cp stage/* notes/; for j in 1; { true; }; done | git clone r stage",
+                        "if x; then cp stage/* notes/; if y; then true; fi; fi | git clone r stage",
+                        "cp stage/* notes/ && { true; true; } & git clone r stage",
+                        "time while cp stage/* notes/; do git clone r stage; done",
+                        "time -p for i in 1 2; do cp stage/* notes/; git clone r stage; done",
+                        "for i in 1 2; do case $i in 1) ;; done) cp stage/* notes/;; esac; git clone r stage; done",
+                        "for i in 1 2; do if x; then cp stage/* notes/; fi; git clone r stage; done",
+                        "while ( (cp stage/* notes/) ); do git clone r stage; done",
                         "for ((i=0;i<2;i++)) { cp stage/* notes/; git clone r stage; }",
                         "while cp stage/* notes/; do git clone r stage; done",
                         "while (cp stage/* notes/); do git clone r stage; done",
