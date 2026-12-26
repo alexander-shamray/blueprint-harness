@@ -1519,6 +1519,12 @@ absent fails the wait as any absent check does. Such a check alone is no list:
 an app may answer before the workflows have started. A check run a workflow
 posts itself under the Actions app is no job and is not listed.
 
+**Passing statuses alone are no list either.** On 2026-12-25 GitHub listed no
+run for a head whose build was still going, 0 of a count of 0, and the wait
+exited 0 on the gates' five statuses (blueprint-harness#1493). Such a reading is
+refused as a listing short of its count is: a watch reads again, and exits 4
+once a few in a row say the same. A red or a pending status still answers.
+
 **A stuck check is settled by its conclusion.** GitHub can leave a job
 unfinished for good after it is over. On 2026-12-14 one job of
 blueprint-backend's run 49251992665 kept `status: in_progress` beside
@@ -1664,6 +1670,11 @@ between them. An hour is the most, a choice and not a
 measurement: an executor holds a seat other work could use. Past it the
 hand-back's `reason` opens `network: `, by which the dispatcher tells it from a
 human's decision (`docs/commands/dispatch.md`, *A session the network ended*).
+
+**A read GitHub's hourly limit refused is an answer, and one that names its
+end.** Trying again within minutes only meets it again, so no try is made and
+no `network:` line printed: the helper exits 75, and the session waits once,
+for the reset (`docs/harness-boundaries.md`, *GitHub's hourly limit*).
 
 ## Step 6: the runner
 

@@ -4,6 +4,7 @@
 # name comes from a fixed case, `--force` is never spelled, the repository is
 # resolved, and it asks first, since a plain create fails on an existing label.
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
 [ "$#" -eq 1 ] || {
   echo "usage: gh-label-ensure.sh" \
@@ -36,7 +37,7 @@ esac
 # The repository is resolved, never accepted. `gh repo view` reads the checkout
 # this process is standing in, so the answer is a property of the filesystem
 # rather than of anything a finding could have said.
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) ||
+repo=$(gh_once repo view --json nameWithOwner --jq .nameWithOwner) ||
   { echo "cannot resolve this checkout's repository" >&2; exit 3; }
 
 # --search is a match, not an equality, so the exact name is checked with
@@ -50,7 +51,7 @@ repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) ||
 LABEL_LIMIT=1000
 labels_matching() {
   local out
-  out=$(gh label list --repo "$repo" --search "$label" --limit "$LABEL_LIMIT" \
+  out=$(gh_once label list --repo "$repo" --search "$label" --limit "$LABEL_LIMIT" \
           --json name --jq '.[].name') || return 1
   # `grep -c` prints 0 and exits 1 for no row; any other status is a grep that did not finish.
   rows=$(printf '%s\n' "$out" | grep -c .) || [ "$?" -eq 1 ] ||
@@ -74,7 +75,7 @@ fi
 # now exactly what it asked for. So a failed create is resolved by re-reading —
 # present means satisfied, absent means the caller hears the failure — because
 # assuming success fails open and assuming failure aborts a sound sweep.
-if ! gh label create "$label" \
+if ! gh_once label create "$label" \
   --repo "$repo" \
   --color "$colour" \
   --description "$description"; then

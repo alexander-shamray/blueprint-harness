@@ -13,6 +13,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import gh_limit
+
 # The checkout this file is in, never a caller's path: a run is resolved under it as dispatch_run's run_dir does.
 ROOT = Path(__file__).resolve().parents[2]
 RUN_NAME = re.compile(r"\d{8}-\d{6}")
@@ -243,15 +245,16 @@ def gh(*args, stdin=None):
     if exe is None:
         raise GhFailure("gh is not on PATH")
     try:
-        done = subprocess.run([exe, *args], input=stdin, capture_output=True, timeout=CHILD_TIMEOUT)
+        done = subprocess.run([exe, *args], input=stdin, capture_output=True, timeout=CHILD_TIMEOUT,
+                              env={**os.environ, "GH_DEBUG": "api"})
     except OSError as error:
         raise GhFailure(f"gh {' '.join(args[:2])} could not start: {error}")
     except subprocess.TimeoutExpired:
         raise GhFailure(f"gh {' '.join(args[:2])} did not answer within {CHILD_TIMEOUT} s") from None
-    if done.returncode != 0:
-        detail = done.stderr.decode("utf-8", errors="replace").strip()
-        raise GhFailure(f"gh {' '.join(args[:2])} exited {done.returncode}: {detail}")
-    return done.stdout.decode("utf-8", errors="replace")
+    code, out, err = gh_limit.answered(done.returncode, done.stdout, done.stderr)
+    if code != 0:
+        raise GhFailure(f"gh {' '.join(args[:2])} exited {code}: {err.decode('utf-8', errors='replace').strip()}")
+    return out.decode("utf-8", errors="replace")
 
 
 def repository():

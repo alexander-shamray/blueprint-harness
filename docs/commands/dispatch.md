@@ -770,7 +770,10 @@ stays where it is and *Left in the backlog* names it. Such a row takes a group
 of its own, so it holds no owner's row back: after the `board` that first shows
 it at the rebuild, and at the night's placement, which has no `board` before
 it, for every issue but those an executor filed, since any other may be a
-stranger's.
+stranger's. `board` and `wake` make no claim of a stranger's group, whose
+line in `board` ends `no claim read`: a body written to be slow once cost each
+of them 50 seconds (blueprint-harness#1464). The readers of a claim take one
+bounded pass over a body, whoever wrote it.
 
 When the night starts the owner is told how to stop it, that no other
 session may write the task list, and how to watch an executor: `wake` and

@@ -27,7 +27,8 @@ MAX_DEPTH = 8
 # A command none of whose words could name a class leaves before the argv reader loads, so `git status` costs two
 # searches. Loose on purpose: a false hit costs the reader, never a snapshot.
 GIT_WORD = re.compile(r"(?i)(?<![\w.-])git(?![\w-])")
-VERB_WORD = re.compile(r"(?<![\w-])(?:reset|clean|checkout|restore|stash|worktree|branch|push)(?![\w-])")
+VERB_WORD = re.compile(r"(?<![\w-])(?:reset|clean|checkout|switch|restore|rm|stash|worktree|branch|push)"
+                       r"(?![\w-])")
 # The snapshot is this hook's commit, not the session's, and a host with no identity configured still writes it.
 IDENTITY = {
     "GIT_AUTHOR_NAME": "rescue-snapshot", "GIT_AUTHOR_EMAIL": "rescue-snapshot@localhost",
@@ -39,6 +40,9 @@ BRANCH_VALUED = frozenset({"-u", "--set-upstream-to", "--contains", "--no-contai
 PUSH_VALUED = frozenset({"--repo", "-o", "--push-option", "--receive-pack", "--exec"})
 RESTORE_VALUED = frozenset({"-s", "--source", "--conflict", "--pathspec-from-file", "-U", "--unified"})
 CHECKOUT_VALUED = frozenset({"-b", "-B", "--orphan", "--conflict", "--pathspec-from-file"})
+SWITCH_VALUED = frozenset({"-c", "-C", "--create", "--force-create", "--orphan", "--conflict"})
+# What no branch name holds: a glob, braces the shell expands, or the `:` of pathspec magic.
+PATHSPEC = re.compile(r"[*?\[]|(?<!@)\{|^:")
 
 
 class SnapshotError(Exception):
@@ -144,23 +148,61 @@ def push_jobs(options, operands):
     return jobs
 
 
-def subcommand_jobs(guard, words, literals, cwd, command):
+def long_option(options, *names):
+    """Whether one of `options` is one of the long `names`, or a prefix of it, which git takes too: `--discard`."""
+    return any(option.startswith("--") and name.startswith(option.partition("=")[0])
+               for option in options for name in names)
+
+
+def before_value(options, letters):
+    """`options` with each short cluster cut at the first of `letters`, whose value the rest of it is: `-bfix`."""
+    return [option if option.startswith("--") else re.split(f"[{letters}]", option, maxsplit=1)[0]
+            for option in options]
+
+
+def names_path(guard, word, literal, roots, command):
+    """Whether git may read a checkout's operand as a path: one there from a root, a pathspec, or one unread here."""
+    if literal is None or "$" in literal or PATHSPEC.search(literal):
+        return True
+    places = [guard.written_path(word, root, command) for root in roots]
+    # A path on another machine is never opened before the prompt, not even to stat it.
+    return any(place is not None and not guard.elsewhere(place) and os.path.lexists(place) for place in places)
+
+
+def subcommand_jobs(guard, words, literals, cwd, extra, command):
     """What the git invocation `words`, after `git`, would lose, as `(kind, class, what)`."""
     sub, words, literals = literals[0], words[1:], literals[1:]
     if sub == "reset":
         options, _, _ = split_arguments(words, literals)
-        return [("tree", "reset-hard", cwd)] if "--hard" in options else []
+        if long_option(options, "--hard"):
+            return [("tree", "reset-hard", cwd)]
+        return [("tree", "reset-merge", cwd)] if long_option(options, "--merge") else []
     if sub == "clean":
         options, _, _ = split_arguments(words, literals)
         dry = "--dry-run" in options or short_letter(options, "n")
         return [] if dry else [("tree", "clean", cwd)]
     if sub == "checkout":
         options, operands, after = split_arguments(words, literals, CHECKOUT_VALUED)
-        named = after or any(literal == "." for _, literal in operands)
+        # `-2` and `-3` are the short `--ours` and `--theirs`.
+        loses = (long_option(options, "--force", "--ours", "--theirs", "--pathspec-from-file")
+                 or short_letter(before_value(options, "bB"), "f23"))
+        roots = [cwd, *(option.partition("=")[2] for option in extra if option.startswith("--work-tree="))]
+        named = after or loses or any(names_path(guard, word, literal, roots, command) for word, literal in operands)
         return [("tree", "checkout", cwd)] if named else []
+    if sub == "switch":
+        options, _, _ = split_arguments(words, literals, SWITCH_VALUED)
+        loses = (long_option(options, "--force", "--discard-changes")
+                 or short_letter(before_value(options, "cC"), "f"))
+        return [("tree", "switch", cwd)] if loses else []
+    if sub == "rm":
+        # Unforced, git refuses to remove what differs from `HEAD`; `--cached` leaves the file where it is.
+        options, _, _ = split_arguments(words, literals)
+        forced = long_option(options, "--force") or short_letter(options, "f")
+        spared = "--cached" in options or "--dry-run" in options or short_letter(options, "n")
+        return [("tree", "rm", cwd)] if forced and not spared else []
     if sub == "restore":
         options, _, _ = split_arguments(words, literals, RESTORE_VALUED)
-        letters = [option.split("s", 1)[0] for option in options]
+        letters = before_value(options, "s")
         staged = "--staged" in options or short_letter(letters, "S")
         worktree = "--worktree" in options or short_letter(letters, "W")
         return [] if staged and not worktree else [("tree", "restore", cwd)]
@@ -245,7 +287,11 @@ def read_jobs(guard, command, starts, depth=0):
                 rest_words, rest = words[index + 1 + position:], literals[index + 1 + position:]
                 if here is None or not rest or rest[0] is None:
                     continue
-                for kind, klass, what in subcommand_jobs(guard, rest_words, rest, here, performed):
+                # `xargs` hands git operands the line does not spell, so a checkout behind it has one unread.
+                if rest[0] == "checkout" and any(before is not None and guard.program_name(before) == "xargs"
+                                                 for before in literals[:index]):
+                    rest_words, rest = [*rest_words, ""], [*rest, None]
+                for kind, klass, what in subcommand_jobs(guard, rest_words, rest, here, extra, performed):
                     options = () if kind == "tree" and klass == "worktree-remove" else extra
                     # A path on another machine is never opened before the prompt, not even to stat it.
                     paths = [here, *(option.partition("=")[2] for option in options), *([what] if kind == "tree"

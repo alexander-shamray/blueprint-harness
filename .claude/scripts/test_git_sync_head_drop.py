@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from review_helpers import SCRIPTS, setUpModule, temp_root, run_bash as _run_bash  # noqa: F401
+from review_helpers import SCRIPTS, limited, setUpModule, temp_root, run_bash as _run_bash  # noqa: F401
 
 HELPER = SCRIPTS / "git-sync-head-drop.sh"
 OWNER = "acme/widgets"
@@ -90,7 +90,8 @@ class Fixture(unittest.TestCase):
         return run_bash(
             'cd "$W"\nPATH="$(cd "$STUB_BIN" && pwd):$PATH"\nbash "$H" "$B"',
             W=self.work, R=self.root, H=str(HELPER), B=branch, STUB_BIN=self.bin,
-            STUB_OWNER=OWNER, STUB_ROWS=json.dumps(rows), STUB_EXIT=exit_code, STUB_MOVE=move)
+            STUB_OWNER=OWNER, STUB_ROWS=json.dumps(rows), STUB_EXIT=exit_code, STUB_MOVE=move,
+            GH_LIMIT_DIR=self.root + "/gh-limit")
 
     def assert_kept(self, result, code, words):
         self.assertEqual(code, result.returncode, result.stderr)
@@ -150,6 +151,8 @@ class AnythingElseStays(Fixture):
 
     def test_rows_it_cannot_read_are_not_an_answer(self):
         self.assert_kept(self.helper(exit_code="1"), 12, "whether it landed is unknown")
+        limited(Path(self.bin, "gh"))
+        self.assert_kept(self.helper(), 75, "limit until ")
 
     def test_a_push_during_the_read_is_held_off_by_the_lease(self):
         result = self.helper(move=SYNC)

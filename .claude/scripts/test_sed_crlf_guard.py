@@ -487,6 +487,32 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
         self.assertTrue(GUARD.tracked(os.path.join(self.root, "crlfx.txt"), GIT))
         self.assertFalse(GUARD.tracked(os.path.join(self.root, "crlf[x].txt"), GIT))
 
+    @unittest.skipUnless(os.name == "nt", "only NTFS opens a file whatever letter case is typed")
+    def test_a_name_typed_in_another_letter_case_is_judged(self):
+        for command, names in (
+            ("sed -i 's/one/uno/' CRLF.txt", "CRLF.txt"),
+            ("sed -i 's/one/uno/' SUB/Inner.txt", "SUB/Inner.txt"),
+            ("cd Sub && sed -i 's/one/uno/' INNER.TXT", "INNER.TXT"),
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, names)
+        # An untracked file stays untracked in any case, and a bracket stays literal beside `icase`.
+        self.assertAdmitted("sed -i 's/one/uno/' LOOSE.txt")
+        self.put("crl[f].txt", b"one\r\n")
+        self.assertFalse(GUARD.tracked(os.path.join(self.root, "CRL[F].txt"), GIT))
+        # A `sed -i` under the other spelling leaves the file so named, where the index keeps its own.
+        os.rename(os.path.join(self.root, "crlf.txt"), os.path.join(self.root, "Crlf.txt"))
+        self.assertRefused("sed -i 's/one/uno/' Crlf.txt", "Crlf.txt")
+
+    @unittest.skipUnless(os.name == "nt", "only NTFS opens a file whatever letter case is typed")
+    def test_the_letter_case_git_does_not_fold_is_the_stated_residual(self):
+        self.put("\u0416.txt", b"one\r\n")
+        self.git("-c", "core.autocrlf=false", "add", "\u0416.txt")
+        self.assertRefused("sed -i 's/one/uno/' \u0416.txt", "\u0416.txt")
+        self.assertAdmitted("sed -i 's/one/uno/' \u0436.txt")
+        os.rename(os.path.join(self.root, "sub"), os.path.join(self.root, "Sub"))
+        self.assertAdmitted("sed -i 's/one/uno/' Sub/inner.txt")
+
 
 class WhatSedLeavesAloneIsAdmitted(ACheckout):
 
