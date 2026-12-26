@@ -1482,7 +1482,8 @@ row is therefore a spelling the deny list does not match.
 | Restore a path's working copy | `git restore tracked.txt` | `rescue` | `test_destructive_classes.py` |
 | Drop a stash entry | `git stash drop` | `rescue` | `test_destructive_classes.py` |
 | Clear the stash | `git stash clear` | `rescue` | `test_destructive_classes.py` |
-| Delete untracked files | `git clean -fdx` | `rescue` | `test_destructive_classes.py` |
+| Delete untracked files | `git clean -fd` | `rescue` | `test_destructive_classes.py` |
+| Delete untracked and ignored files | `git clean -fdx` | `rescue` | `test_destructive_classes.py` |
 | Delete a branch | `git branch -d feature` | `rescue` | `test_destructive_classes.py` |
 | Delete a branch, forced | `git branch -D feature` | `rescue` | `test_destructive_classes.py` |
 | Delete a branch, long option | `git branch --delete feature` | `rescue` | `test_destructive_classes.py` |
@@ -1562,22 +1563,32 @@ config when it chooses, and `test_render.py` holds the list off the base.
   remove` is given is unread, as from a loop's variable or `xargs`, or is no
   linked worktree's, as with a glob or the last components git also takes,
   every linked worktree that is not at rest is saved, under refs of its own.
-  At rest is on a branch and clean, with no file marked `skip-worktree` or
-  `assume-unchanged` on the disk and no nested repository, and such a one
-  costs three git calls. Past the budget below the removal is
-  refused, and the reason asks for the worktree by its path.
+  At rest is on a branch and clean, with no ignored file, none marked
+  `skip-worktree` or `assume-unchanged` on the disk and no nested
+  repository, and such a one costs three git calls. Past the budget below
+  the removal is refused, and the reason asks for the worktree by its path.
 - **What it saves.** For a working tree, a commit of everything tracked and
-  untracked but not ignored, built through a temporary index that starts as
-  a copy of the real one (`GIT_INDEX_FILE`, `git add -A --sparse`,
-  `git write-tree`, `git commit-tree` with `HEAD` as parent), so the real
-  index and the tree are untouched; `git worktree remove` saves the worktree
-  it names, not the one the session stands in. For a branch, a stash entry or
-  a pushed ref, the
-  tip about to go: `refs/heads/<name>`, the entry, or the remote-tracking
+  untracked but not ignored, save as the next entry says, built through a
+  temporary index that starts as a copy of the real one (`GIT_INDEX_FILE`,
+  `git add -A --sparse`, `git write-tree`, `git commit-tree` with `HEAD` as
+  parent), so the real index and the tree are untouched; `git worktree
+  remove` saves the worktree it names, not the one the session stands in. For
+  a branch, a stash entry or a pushed ref, the tip about to go: `refs/heads/<name>`, the entry, or the remote-tracking
   `refs/remotes/<remote>/<branch>` a push replaces, which is the tip this
   checkout last fetched rather than the server's. Each is stored as
   `refs/rescue/<UTC stamp>-<class>`, and a clean tree writes no ref but as
   the next entry says.
+- **The ignored files a command deletes** (#1466). `git clean` with `-x` or
+  `-X` and `git worktree remove` delete them, so the commit holds them too:
+  for a clean, those `git clean -n` lists under the line's own options and
+  paths, and every one where a path or an `-e` pattern is unread; for a
+  worktree, all of them. Past 5000 files or 64 MB, which take about ten
+  seconds to add on a Windows laptop, the command is refused, naming the
+  directory that holds most: what can be made again is deleted by name first,
+  or spared from a clean by `-e`. `.claude/cache/codebase-index/` alone is
+  left out unsaid, since the harness builds it again. So an ignored `.env` or
+  `.claude/settings.local.json` goes into the rescue ref, and with it into
+  the weekly bundle, for as long as *Retention* keeps the ref.
 - **What a plain `git add -A` would pass by** (#1576). The index's own tree
   is a second ref where it differs from both the working tree and `HEAD`, so
   a version staged and then changed or put back is kept. A file marked
@@ -1632,7 +1643,11 @@ config when it chooses, and `test_render.py` holds the list off the base.
   the hook keeps branch tips alone. `git push --mirror`, `--all` and
   `--prune`, and a cluster of short options such as `-fu`, are still
   refused as options the guard does not recognise.
-- **Residuals.** It runs for `Bash` alone: `guard-git-argv.py` refuses every
+- **Residuals.** `git-worktree-remove.sh` runs git from inside a script,
+  which the hook does not read, so the ignored files of a worktree it removes
+  are in no copy; `/ship` and `/dispatch` run it once the branch has landed.
+  An option a variable carries, as in `git clean $flags`, is not read as `-x`.
+  The hook runs for `Bash` alone: `guard-git-argv.py` refuses every
   `PowerShell` command that names git, so a snapshot there would precede a
   command that never runs. `git worktree add -B` and `git checkout -B`,
   which reset an existing branch, `git rebase`, `git commit --amend` and

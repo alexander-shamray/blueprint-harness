@@ -135,7 +135,8 @@ class TheWorkingTreeClasses(Fixture):
                 self.assertIn(name, stderr)
                 self.assertIn("git-rescue.sh restore", stderr)
                 self.assertEqual(self.base, git(self.root, "rev-parse", f"{oid}^"))
-                self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"}, self.files_in(oid))
+                ignored = {"ignored.log"} if command == "git clean -fdx" else set()
+                self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"} | ignored, self.files_in(oid))
                 self.assertEqual("one\nmodified", git(self.root, "show", f"{oid}:tracked.txt"))
                 git(self.root, "update-ref", "-d", name)
 
@@ -433,6 +434,89 @@ class WhatACopyHolds(Fixture):
         self.assertEqual({}, self.rescues())
 
 
+class TheIgnoredFilesACleanDeletes(Fixture):
+    """`git clean -x` and `-X`: the copy holds the ignored files that very line deletes, and past a bound it refuses."""
+
+    FILES = ("build/out.o", "build/deep/n.o", "keep.log", "odd é name.log", "sub/in.log", "new/k.log")
+
+    def setUp(self):
+        super().setUp()
+        (self.root / ".gitignore").write_text("*.log\nbuild/\n.claude/worktrees/\n", encoding="utf-8")
+        (self.root / "sub").mkdir()
+        (self.root / "sub" / "tracked.txt").write_text("one\n", encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "two")
+        for name in self.FILES:
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("ignored\n", encoding="utf-8")
+
+    def saved(self, command, cwd=None):
+        """The ignored files the one ref `command` leaves holds, the ref dropped again; none where it leaves none."""
+        stdout, _ = self.fire(command, cwd=cwd)
+        self.assertEqual("", stdout)
+        held = set()
+        for name in self.rescues():
+            held |= set(git(self.root, "ls-tree", "-r", "-z", "--name-only", name).split("\0")) & set(self.FILES)
+            git(self.root, "update-ref", "-d", name)
+        return held
+
+    def test_the_copy_holds_what_the_line_deletes(self):
+        every = set(self.FILES)
+        for command, held in (
+            ("git clean -fdx", every),
+            ("git clean -fdX", every),
+            ("git clean -f -d -x", every),
+            ("git clean --force -dx", every),
+            ("bash -c 'git clean -fdx'", every),
+            ("git clean -fd", set()),
+            ("git clean -ndx", set()),
+            ("git clean --dry -fdx", set()),
+            # Without `-d` git enters no directory it does not track.
+            ("git clean -fx", {"keep.log", "odd é name.log", "sub/in.log"}),
+            ("git clean -fdx build", {"build/out.o", "build/deep/n.o"}),
+            ("git clean -fdx -- build new", {"build/out.o", "build/deep/n.o", "new/k.log"}),
+            ("git clean -fdx -e build", every - {"build/out.o", "build/deep/n.o"}),
+            # The `n` of a pattern in the cluster is no dry run.
+            ("git clean -fdxenew", every - {"new/k.log"}),
+            ("git clean -fdx --exclude=build --exclude new", {"keep.log", "odd é name.log", "sub/in.log"}),
+            ("d=build; git clean -fdx $d", {"build/out.o", "build/deep/n.o"}),
+            # What the line does not spell may be any path, and an unread pattern spares none.
+            ('git clean -fdx "$unknown"', every),
+            ("git clean -fdx {build,new}", every),
+            ("git clean -fdx /nowhere/git/reads", every),
+            ('git clean -fdx -e "$unknown"', every),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(held, self.saved(command))
+        self.assertEqual({"sub/in.log"}, self.saved("git clean -fdx", cwd=self.root / "sub"))
+
+    def test_a_linked_worktree_a_clean_passes_by_is_no_part_of_the_copy(self):
+        git(self.root, "worktree", "add", "-q", "-b", "x", str(self.root / ".claude" / "worktrees" / "x"))
+        _, stderr = self.fire("git clean -fdx")
+        self.assertNotIn("nested", stderr)
+        name, _ = self.only_rescue("clean")
+        self.assertNotIn(".claude/worktrees/x", self.files_in(name))
+
+    def test_past_the_bound_the_clean_is_refused_and_told_what_is_large(self):
+        for bound, value in (("IGNORED_FILES", 1), ("IGNORED_BYTES", 10)):
+            for command, refused in (("git clean -fdx", True), ("git clean -fd", False),
+                                     ("git clean -fdx new", False)):
+                with self.subTest(bound=bound, command=command):
+                    hook = load_hook()
+                    event = {"tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": command}}
+                    stdin, out = mock.Mock(buffer=io.BytesIO(json.dumps(event).encode("utf-8"))), io.StringIO()
+                    with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.root)}), \
+                            mock.patch.object(hook, bound, value), mock.patch.object(hook.sys, "stdin", stdin), \
+                            redirect_stdout(out), redirect_stderr(io.StringIO()):
+                        self.assertEqual(0, hook.main())
+                    if not refused:
+                        self.assertEqual("", out.getvalue())
+                        continue
+                    reason = json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecisionReason"]
+                    self.assertIn("most in `build/`", reason)
+                    self.assertIn("`-e`", reason)
+
+
 class TheWorktreeClass(Fixture):
     def test_removing_a_worktree_from_the_main_checkout_saves_that_worktree(self):
         linked = self.root / ".claude" / "worktrees" / "x"
@@ -441,7 +525,7 @@ class TheWorktreeClass(Fixture):
         (self.root / "main-only.txt").write_text("main\n", encoding="utf-8")
         self.fire("git worktree remove -f .claude/worktrees/x")
         name, oid = self.only_rescue("worktree-remove")
-        self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"}, self.files_in(oid))
+        self.assertEqual({".gitignore", "ignored.log", "tracked.txt", "untracked.txt"}, self.files_in(oid))
         self.assertIn(name, git(linked, "for-each-ref", "--format=%(refname)", "refs/rescue/"))
 
     @unittest.skipUnless(os.name == "nt", "`/tmp` is a mount of Git Bash's on Windows alone")
@@ -458,7 +542,25 @@ class TheWorktreeClass(Fixture):
                 self.dirty(linked)
                 self.fire(command)
                 name, oid = self.only_rescue(klass)
-                self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"}, self.files_in(oid))
+                ignored = {"ignored.log"} if klass == "worktree-remove" else set()
+                self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"} | ignored, self.files_in(oid))
+                git(self.root, "update-ref", "-d", name)
+
+    def test_a_worktree_holding_ignored_files_alone_is_saved_but_for_the_code_index(self):
+        place, _ = self.linked("a", "clean")
+        (self.root / ".git" / "info" / "exclude").write_text(".claude/cache/\n", encoding="utf-8")
+        index = place / ".claude" / "cache" / "codebase-index"
+        index.mkdir(parents=True)
+        (index / "index.db").write_text("made again\n", encoding="utf-8")
+        for path in (".claude/worktrees/a", '"$w"'):
+            self.fire(f"git worktree remove {path}")
+            self.assertEqual({}, self.rescues())
+        (place / "ignored.log").write_text("ignored\n", encoding="utf-8")
+        for path in (".claude/worktrees/a", '"$w"'):
+            with self.subTest(path=path):
+                self.fire(f"git worktree remove {path}")
+                name, oid = self.only_rescue("worktree-remove")
+                self.assertEqual({".gitignore", "ignored.log", "tracked.txt"}, self.files_in(oid))
                 git(self.root, "update-ref", "-d", name)
 
     def test_a_worktree_path_that_is_gone_writes_no_ref(self):
@@ -479,8 +581,8 @@ class TheWorktreeClass(Fixture):
         self.dirty(first)
         self.dirty(second)
         (second / "second.txt").write_text("b\n", encoding="utf-8")
-        both = [{".gitignore", "tracked.txt", "untracked.txt"},
-                {".gitignore", "second.txt", "tracked.txt", "untracked.txt"}]
+        both = [{".gitignore", "ignored.log", "tracked.txt", "untracked.txt"},
+                {".gitignore", "ignored.log", "second.txt", "tracked.txt", "untracked.txt"}]
         for command in ('for w in a b; do git worktree remove --force "$w"; done',
                         # A `cd` leaves two directories the removal may run from, and each worktree is saved once.
                         'cd .claude; for w in a b; do git worktree remove --force "$w"; done',
