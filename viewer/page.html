@@ -740,8 +740,8 @@ function replyTo(item, desk) {
   const { to, issue, closed } = item.reply ?? {};
   // A server started before the page was changed takes no answer.
   if (!to) return [];
-  if (!TOKEN && closed !== "approve") return [el("div", "", CLOSED.phone)];
   if (closed || !desk) return CLOSED[closed || "run"] ? [el("div", "", CLOSED[closed || "run"])] : [];
+  if (!TOKEN) return [el("div", "", CLOSED.phone)];
   const key = draftOf(desk, to);
   // A question asked of an issue goes on with what was typed about the issue.
   if (key !== issue) for (const kept of [replies, { get: at => drafts[at], has: at => at in drafts, set: (at, value) => { drafts[at] = value; }, delete: at => { delete drafts[at]; } }])
