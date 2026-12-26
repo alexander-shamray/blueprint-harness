@@ -130,12 +130,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Not actions/checkout, which prints every ref it fetches: this log is
-      # public and a private target's branches are not. Only main's tip comes, so
-      # no later step has another ref to print, and what git says of a failure is
-      # shown for a public target alone. The token is in this step's environment
-      # and never in target/.git/config, as in open-pr's step below. From 2.48 a
-      # fetch also makes origin/HEAD, which names the default branch, unless told not to.
+      # Not actions/checkout, which prints every ref it fetches: this log is public
+      # and a private target's branches are not. Only main's tip comes, and git makes
+      # no origin/HEAD, so no later step has another ref to print. The token is in
+      # this step's environment and never in target/.git/config.
       - name: Fetch the target's main
         if: steps.token.outputs.present == 'true'
         timeout-minutes: 2
