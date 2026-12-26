@@ -1725,6 +1725,37 @@ class TheGitArgvGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertAdmitted(command)
 
+    def test_a_heredocs_body_begins_after_the_continued_line(self):
+        # Bash joins `\\<newline>` before it looks for the body, so the next line is still the command's.
+        push = "git push origin +HEAD:main"
+        for command in (f"cat <<'EOF' | \\{NEWLINE}bash{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' | \\{NEWLINE}\\{NEWLINE}  bash{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' ; \\{NEWLINE}{push}{NEWLINE}x{NEWLINE}EOF",
+                        # A backslash that ends a comment continues nothing: the body is empty and the push runs.
+                        f"cat <<'EOF' # c \\{NEWLINE}EOF{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' \\{NEWLINE}# c \\{NEWLINE}EOF{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' \\{NEWLINE}\\{NEWLINE}# c \\{NEWLINE}EOF{NEWLINE}{push}{NEWLINE}EOF",
+                        # Nor does a quoted newline end the line, whatever its next line spells.
+                        f"cat <<'EOF' - 'a{NEWLINE}b' | bash{NEWLINE}{push}{NEWLINE}EOF",
+                        f'cat <<\'EOF\' - "a{NEWLINE}b" | bash{NEWLINE}{push}{NEWLINE}EOF',
+                        f"cat <<'EOF' - $'a{NEWLINE}b' | bash{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' - 'a{NEWLINE}EOF{NEWLINE}b'{NEWLINE}'{NEWLINE}EOF{NEWLINE}{push} #'"):
+            with self.subTest(command=command):
+                self.assertIn("force push", self.assertRefused(command))
+        for command in (f"cat <<'EOF' | \\{NEWLINE}head -1{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' # c \\{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' \\\\{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' - 'a{NEWLINE}b'{NEWLINE}{push}{NEWLINE}EOF"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+        # Many on one continued line are each asked where it ends, and the scan for it is made once.
+        guard, many = self.guard_module(), 400
+        for line in (f"cat {'<<A ' * many}; \\{NEWLINE}true", f"cat {f'<<A {chr(92)}{NEWLINE}' * many}; true"):
+            guard.LINE_ENDS.clear()
+            with mock.patch.object(guard, "_quoting", wraps=guard._quoting) as scans:
+                self.assertEqual(many, len(guard.heredoc_spans(line + NEWLINE + f"A{NEWLINE}" * many)))
+            self.assertEqual(1, sum("start" in call.kwargs for call in scans.call_args_list))
+
     def test_a_comment_inside_a_substitution_hides_no_paren(self):
         # A substitution's body is a command list, so `#` opens a comment
         # inside it and a `)` in that comment closes nothing — extraction that
