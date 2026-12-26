@@ -2127,15 +2127,18 @@ resolves outside `artifacts/`: an ignored file is untracked, so the branch
 under review never writes its own pull request, and every target already
 ignores `artifacts/`. It also runs the closure gate over the body and opens
 nothing the gate refuses, so a `Closes` row and closing lines that name
-different issues are found before anybody can read them.
+different issues are found before anybody can read them. Nor does it open one
+whose title or body names a private target, which `private-names.sh` judges as
+it does for the issue helpers below: exit 4, or 3 where nothing could be judged.
 
 **The description of an open pull request has a helper of its own, and
 `gh pr edit` stays ungranted** (#949). The raw form reaches any pull request,
 and its title, base and labels. `gh-pr-body.sh` takes a number and a body file.
 The number must be the checked-out branch's own open pull request into `main`
-from this repository; the file passes `gh-pr-create.sh`'s checks and the
-closure gate; and the `Class` and `Touch set` rows must be the live
-description's, line for line outside a fenced block, since the class is final
+from this repository; the file passes `gh-pr-create.sh`'s checks, the
+closure gate and the refusal of a private target's name, at the same exits;
+and the `Class` and `Touch set` rows must be the live description's, line for
+line outside a fenced block, since the class is final
 once the pull request is open (#806), but for a Touch set row that keeps the
 live one's text and appends tokens, each with its `(added: why)` reason
 (#1010): a description with neither takes neither. What
@@ -2226,7 +2229,9 @@ trailer's own checks holds for it too, at the same exits; a remote that differs
 at all is refused, there being no half-done rewrite of its own to recognise.
 Before it rewrites, the message becomes a commit nothing points at, which the
 commit gate judges as it will judge the result: exit 9 is a message it refuses,
-the missing `PR:` trailer included. After it, a final tree other than the one
+the missing `PR:` trailer included, or one naming a private target where the
+repository is not private, which `commit-form.sh` refuses with 1 before a push.
+After it, a final tree other than the one
 the branch started with, or a message that is not the one given, puts the
 branch back and publishes nothing, which is what lets `/ship` keep a review
 that had ended. Its residual is a push that fails after the rewrite:
@@ -2351,8 +2356,10 @@ with that flag `gh run rerun` on the failed runs of that pull request's head,
 one comment on the flaky tests tracker, and one issue at `high`, through
 `gh-issue-hand.sh`, for a step those comments show failing three times in a day.
 It spells each itself, from the number it was given: no caller names a run, a
-repository or a text. It starts none where one failure is the change's own, by
-the steps GitHub records and a list read from `main`, nor a third on one head
+repository or a text. The comment is judged for a private target's name, and a
+refused one is left out, the rerun standing. It starts none where one failure is
+the change's own, by the steps GitHub records and a list read from `main`, nor a
+third on one head
 (`docs/commands/ship.md`, *Step 6: the runner*). A rerun runs the same commit
 again, so it can turn no red the change made into a green one but a flaky
 test's, which is why a failed test is never rerun.

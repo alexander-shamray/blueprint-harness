@@ -391,7 +391,8 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   nothing. `gh-issue-create.sh`, `gh-issue-harness.sh`,
   `gh-issue-sibling.sh` and `gh-issue-batch.sh` refuse such a text with exit
   5 before anything is published, `gh-pr-create.sh` and `gh-pr-body.sh` with
-  4, `commit-form.sh` with 1 and `issue_decisions.py` with 2, taking the
+  4, `commit-form.sh` with 1, `git-reword-pr.sh` with 9 and
+  `issue_decisions.py` with 2, taking the
   private targets, by each repository's visibility, from this checkout's
   config and from the owner's list, `.private/harness-targets.json` beside
   the main checkout. The harness names
