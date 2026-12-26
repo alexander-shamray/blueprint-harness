@@ -96,6 +96,17 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
         for opener in ("$\\\n((", "$(\\\n(", "$\\\n(\\\n("):
             self.refused(f"""echo "{opener}echo a) # )" '\n'\n{PUSH}\n: '\n)" # '""")
 
+        # In a comment the backslash continues nothing, so its `$` stands before no paren.
+        command = f"""echo "$(echo # $\\\n((echo a) # it's )\n))"\n{PUSH}\n: "'))" """
+        self.refused(command)
+        self.assertEqual("", self.guard.quote_states(command)[command.index(PUSH)])
+
+    def test_a_paren_after_a_process_substitutions_is_counted(self):
+        self.refused(f"""echo "$(cat <((echo a) # ) )" '\n'\n{PUSH}\n: '\n))" # '""")
+
+    def test_a_look_ahead_ends_with_the_backtick_around_it(self):
+        self.refused(f"""echo "$(echo `((echo a # (`; ((1 # 2)))" '\n'\n{PUSH}\n: '\n)))" # '""")
+
     def test_more_sums_than_are_read_ahead_are_refused(self):
         self.admitted('echo "$(echo; ' + "((1)); " * 60 + ')"')
         with self.assertRaises(RuntimeError):
