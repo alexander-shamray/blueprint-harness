@@ -179,8 +179,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      question, below, which the next `wake` sends. A `closed` one may free what
      waited on it. `listening already` and `ended listen: …` say why no news
      came; the second goes to Telegram while the run is open; after `report`
-     neither runs.
-     (why: docs/commands/conduct.md, *News*)
+     neither runs. (why: docs/commands/conduct.md, *News*)
    - **A task ended otherwise**: `conduct_run.py absorb <step>`, whose first
      line says where the step stands. `relaunch`: start its task again.
      `pending`, `done` or `failed`: the helper has moved it. Say in Telegram
