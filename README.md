@@ -731,7 +731,8 @@ The journal looks in the entries of the chosen kind, as they were written and as
 they are shown, and keeps their order by time; an entry that comes later is
 judged by the same rules, and one that is exact puts the similar ones away. The
 graph looks in the number and the title of every task and in the numbers of its
-pull requests, as `PR 12` or `12`, one a filter hides included, and lists under its field the 50 best: the fewest edits first, then
+pull requests, as `PR 12` or `12`, one a filter hides included,
+and lists under its field the 50 best: the fewest edits first, then
 those that hold the most of the words whole. The arrows move in that list, Enter
 or a click takes a task and Escape shuts it. A search starts 150 ms after the
 last key, gives way to the page every 10 ms of work and is ended by a newer key;
