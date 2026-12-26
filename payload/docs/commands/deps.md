@@ -459,6 +459,11 @@ and leaves the lift to the owner's own `resume`. A line the night cannot act
 on, a worktree that is gone among them, is reported with the `tasks back` that
 ends its row.
 
+A repair the night could not resume, beside an open `/dispatch`, on a refused
+account or because `resume` did not answer, is reported under *Still waiting*
+and is not waited for: nothing this night does will move it, so waiting would
+hold the machine, and the chain's next checkout, to the cutoff.
+
 ## Power and the schedule
 
 Nothing in a repository schedules the night; a Windows Task Scheduler task
