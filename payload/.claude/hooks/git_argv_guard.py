@@ -1266,19 +1266,29 @@ SUBSTITUTION = re.compile(r"\$(?:\\\n)*\(")
 TICKED = re.compile(r"`(?:[^`\\]|\\.)*`", re.DOTALL)
 
 
+def _joined_back(command, index):
+    """`index` moved back over the continuations that end there, which bash removes."""
+    while index >= 2 and command.startswith("\\\n", index - 2):
+        index -= 2
+    return index
+
+
 def _is_sum(command, index, scans):
     """Whether the `((` whose second paren is at `index` is a sum: always after a `$`, and else where `))` ends it, as
-    bash reads ahead to tell. `scans` is how many such reads are left, and None inside one."""
-    if scans is None or command[index - 2:index - 1] == "$":
+    bash reads ahead to tell. `scans` is how many such reads are left, None inside one. One too many raises, since
+    either answer could hide text and a guard that raises refuses."""
+    if scans is None or command.endswith("$", 0, _joined_back(command, _joined_back(command, index) - 1)):
         return True
-    if not scans[0]:
+    if scans[0] < 0:
         return False
+    if not scans[0]:
+        raise RuntimeError("more `((` in one command than this guard reads ahead for")
     scans[0] -= 1
     nests = [_Substitution()]
     for place, _state, _escaped in _quoting(command, start=index, nests=nests, scans=None):
         if len(nests) == 1 and len(nests[0].open) == 1:
-            return command[place + 1:place + 2] == ")"
-    scans[0] = 0
+            return command.startswith(")", place + 1)
+    scans[0] = -1  # Nothing closes it, so nothing behind it does either, and bash runs none of it.
     return False
 
 
