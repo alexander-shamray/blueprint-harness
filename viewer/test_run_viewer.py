@@ -2553,7 +2553,7 @@ let fetch = () => { throw new Error("no server"); };
 const localStorage = { getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); },
   removeItem: key => { delete kept[key]; } };
 const style = { setProperty: (name, value) => { style[name] = value; }, removeProperty: name => { delete style[name]; } };
-const document = { createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id),
+const document = { documentElement: { dataset: {} }, createElement: tag => new Node(tag), getElementById: id => held[id] ??= new Node(id),
   createDocumentFragment: () => new Node("part"), querySelectorAll: () => [], querySelector: tag => document.getElementById(tag),
   body: { style }, hasFocus: () => true };
 const location = { hash: "", pathname: "/" }, history = { replaceState: () => {}, pushState: () => {} }, addEventListener = () => {};
@@ -2978,7 +2978,7 @@ process.stdout.write(JSON.stringify(given.map(([query, ...rounds]) => {
 class ScriptCase(unittest.TestCase):
     def drive(self, driver, given):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
-        script = re.search(r'<script nonce="NONCE">(.*)</script>', page, re.S)[1]
+        script = "".join(re.findall(r'<script nonce="NONCE">(.*?)</script>', page, re.S))
         with tempfile.TemporaryDirectory() as held:
             path = Path(held) / "page.js"
             path.write_text(DOCUMENT + script + driver, encoding="utf-8")
