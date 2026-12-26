@@ -56,7 +56,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    ```
 
    Exit 0 prints a new run's name. Exit 3 prints the open run's, which this
-   session now holds, with the pairs, mode, language and scope it has: go
+   session now holds, with its pairs, mode, language and scope: go
    to *Resume*. A refusal naming another session's pid ends this one. Under
    `--dry-run`, run `survey --dry-run [--repos <a,b>]` alone, write the plan of
    step 2 in the reply, and stop: a missing channel is no obstacle. (why:
@@ -171,7 +171,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      Telegram of an overload or a hung executor, never ending one, then step 4.
    - **The listener ended** otherwise: `news`, a line per issue changed
      since the last read, `new`, `changed` or `closed`, with its class, per
-     running night's `handed back`, with its pull request and why, and per
+     running night's `handed back`, its pull request and why, and per
      paused issue whose day has come, `due`.
      A `ready` one in a repository with no night ahead is a night: plan a
      `run` whose `trigger` names `<repo>#<n>`. An `owner` or `paused` one is a
@@ -181,7 +181,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      add it and `question answer` it yourself, `--unblock paused`.
      A `closed` one may free what waited on it. `listening already` and `ended
      listen: …` say why no news came; the second goes to Telegram while the run
-     is open; after `report`, neither that nor `news`. (why:
+     is open; once `report` has closed it, neither that nor `news`. (why:
      docs/commands/conduct.md, *News*)
    - **A task ended otherwise**: `conduct_run.py absorb <step>`, whose first
      line says where the step stands. `relaunch`: start its task again.
