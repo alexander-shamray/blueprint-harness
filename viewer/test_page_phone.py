@@ -69,6 +69,13 @@ cases["an answer is not offered, and it says where one is given"] = async () => 
   $("#yours h2 button").click(); $("#yours .name").click(); await pause(60);
   same([$$(".reply, textarea, #yours input").length, $("#yours").textContent.includes("Здесь только читают: ответьте в Telegram или с ноутбука.")], [0, true], "the card");
 };
+cases["what takes no answer on the laptop either says so in the same words"] = async () => {
+  for (const [closed, says] of [["run", "Открытого запуска нет"], ["scope", "Этого репозитория нет в открытом запуске"], ["approve", "Здесь не одобряют"], ["hand", ""]]) {
+    const item = { ...ITEM, reply: { ...REPLY, closed } }; sized(390);
+    await open("/", null, { runs: { ...given.runs, yours: { now: [item], dated: [], conductor: [], unsaid: [], desk: DESK } } });
+    if (!$("#yours .name")) $("#yours h2 button").click(); $("#yours .name").click(); await pause(60);
+    const text = $("#yours").textContent; same([$$(".reply, textarea, #yours input").length, text.includes(says), text.includes("Здесь только читают")], [0, true, false], closed); }
+};
 // The frame is always in front, so what the page asks of its being there is answered for it.
 const look = there => { Object.defineProperty(doc, "visibilityState", { configurable: true, value: there ? "visible" : "hidden" }); doc.dispatchEvent(new win.Event("visibilitychange", { bubbles: true })); };
 const listened = () => { const asked = [], real = win.fetch; win.fetch = (...of) => { asked.push(of[0]); return real(...of); }; return asked; };
@@ -140,7 +147,7 @@ class PhonePageTests(unittest.TestCase):
         for name, wrong in found.items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertEqual(21, len(found))
+        self.assertEqual(22, len(found))
 
 
 if __name__ == "__main__":
