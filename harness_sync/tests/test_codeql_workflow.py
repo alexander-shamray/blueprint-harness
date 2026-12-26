@@ -125,6 +125,8 @@ class WhatIsLeftOut(unittest.TestCase):
             "another workflow's trigger": _result(triggers=(("workflow_dispatch", CI),)),
             "the guard's trigger and another's": _result(
                 triggers=(("workflow_dispatch", GUARD), ("workflow_dispatch", CI))),
+            "the guard's trigger and another event elsewhere": _result(
+                triggers=(("workflow_dispatch", GUARD), ("schedule", CI))),
             "another event of the guard": _result(triggers=(("schedule", GUARD),)),
             "the payload": _result(path="payload/x.yml", triggers=(("workflow_dispatch", f"payload/{GUARD}"),)),
             "no linked trigger": unlinked,
