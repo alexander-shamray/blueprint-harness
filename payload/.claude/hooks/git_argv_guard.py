@@ -2818,7 +2818,7 @@ def piped_runs(parts):
                 continue
             run.words.append(text)
             if text == "case" and leads:
-                open_brackets.append(_Bracket("case", len(runs), bracket.outer))
+                open_brackets.append(_Bracket("case", len(runs), bracket.fed()))
             elif text == "esac" and not words[:-1] and bracket.kind == "case":
                 open_brackets.pop()
             continue
