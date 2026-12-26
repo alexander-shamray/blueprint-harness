@@ -2,7 +2,9 @@
 
 import argparse
 import importlib.util
+import io
 import sys
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -11,7 +13,7 @@ from harness_sync.config import ConfigError
 from harness_sync.copies import refresh
 from harness_sync.guard import GuardError, decide, outputs
 from harness_sync.legs import proof_key, should_test
-from harness_sync.pr import GhCli, SyncError, open_sync_pr
+from harness_sync.pr import GhCli, SyncError, SyncOutcome, open_sync_pr
 from harness_sync import action_pins, private, render, suite_seconds
 from harness_sync.ruleset import (DATA_PATH, GhApi, RulesetError, load as load_rulesets, run_apply, run_check,
                                   with_private)
@@ -36,6 +38,8 @@ def _build_parser() -> argparse.ArgumentParser:
     opr.add_argument("--harness", type=Path, help="the harness checkout whose history orders commits; default: "
                      "the directory holding --payload")
     opr.add_argument("--run-url", help="the workflow run that opens the pull request, linked from its body")
+    opr.add_argument("--private-label", help="what a public log calls a private target: print it with the outcome's or "
+                     "the error's kind, and nothing else")
     cop = sub.add_parser("refresh-copies", help="open or bring up to date the pull request that brings targets/ level with the public targets' configs",
                          epilog="exit 0: level, or the pull request carries what is not; 1: a copy could not be refreshed, or the pull request is red or over a day old")
     cop.add_argument("--harness", type=Path, required=True, help="a clean checkout of this repository's main, with its history")
@@ -76,9 +80,28 @@ def _rulesets(args: argparse.Namespace) -> int:
     return run_apply(GhApi(), data, args.repo)
 
 
+def _open_pr_unnamed(args: argparse.Namespace) -> int:
+    """open-pr for a private target in a public log: a message, and a traceback, may quote its paths, refs or config."""
+    try:
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            outcome = _sync(args)
+    except Exception as exc:
+        print(f"::error::{args.private_label}: {type(exc).__name__}, whose text is not printed in a public run: run "
+              "open-pr on a checkout of it locally", file=sys.stderr)
+        return 1
+    print(f"harness_sync: {args.private_label}: {outcome.state}")
+    return 0
+
+
+def _sync(args: argparse.Namespace) -> SyncOutcome:
+    return open_sync_pr(args.target, args.commit, GhCli(args.target, args.repo), payload=args.payload,
+                        harness=args.harness, run_url=args.run_url)
+
+
 def _open_pr(args: argparse.Namespace) -> int:
-    outcome = open_sync_pr(args.target, args.commit, GhCli(args.target, args.repo), payload=args.payload,
-                           harness=args.harness, run_url=args.run_url)
+    if args.private_label:
+        return _open_pr_unnamed(args)
+    outcome = _sync(args)
     if outcome.state == "current":
         stale = "".join(f"; closed stale #{n}" for n in outcome.superseded)
         print(f"harness_sync: {args.repo or args.target} is {outcome.reason}{stale}")
