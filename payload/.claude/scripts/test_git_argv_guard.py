@@ -4708,7 +4708,9 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         module = self.body()
         mount = module.git_bash_tmp()
         for word, place in (("/tmp/x/y", os.path.join(mount, "x", "y")), ("/tmp", mount), ("/TMP/x", f"{mount}/x"),
-                            ("/c/x", "C:\\x"), ("/c", "C:\\"), ("//host/s/x", "\\\\host\\s\\x")):
+                            ("/c/x", "C:\\x"), ("/tmp/../c/x", "C:\\x"), ("/usr/./../tmp/x", f"{mount}/x"),
+                            ("'/c/r/.claude\\x/../settings.json'", "C:\\r\\.claude\\settings.json"),
+                            ("/c", "C:\\"), ("//host/s/x", "\\\\host\\s\\x")):
             with self.subTest(word=word):
                 self.assertEqual(os.path.normpath(place).lower(), module.written_path(word, self.root, "").lower())
         for word in ("/tmpx/y", "/usr/x", "/etc", "/Users/me/.bashrc"):
@@ -4967,7 +4969,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("rm -rf ..", "rm -rf ../*", cwd=os.path.join(self.root, "notes"), env=env)
         if os.name == "nt":
             drive = self.root[0].lower()
-            self.refused(f"rm -rf /{drive}", f"rm -rf /{drive}/", env=env)
+            self.refused(f"rm -rf /{drive}", f"rm -rf /{drive}/", "rm -rf /./*", "rm -rf /usr/../*", "rm -rf /tmp/..",
+                         r"rm -rf '/usr/..\c'", "find /usr/.. -delete", env=env)
 
     def test_removing_what_only_sits_near_the_checkout_stays_admitted(self):
         env = {"HOME": os.path.join(self.root, "notes")}
