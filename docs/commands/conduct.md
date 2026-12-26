@@ -858,11 +858,12 @@ once, and again only after it has passed and come back, an executor's silence
 once it has written since. One that passes before its bound wakes nobody, and a
 break of 10 minutes or more in the looks starts the count again, an executor's
 silence included; a shorter one, as while the session restarts the listener, is
-counted, and a sleep of the machine is neither (*Sleep*). The 30 minutes are measured: of 164 executors whose transcripts were
-still there on 2026-12-23, launched since 2026-12-15, the longest silence was
-9.9 minutes at the median and 24 at the nineteenth twentieth, and four passed
-30. A silence is no hang: a hung command is `run`'s to end
-(`docs/commands/dispatch.md`, *A hung command*), and the session only looks.
+counted, and a sleep of the machine is neither (*Sleep*). The 30 minutes are
+measured: of 164 executors whose transcripts were still there on 2026-12-23,
+launched since 2026-12-15, the longest silence was 9.9 minutes at the median
+and 24 at the nineteenth twentieth, and four passed 30. A silence is no hang: a
+hung command is `run`'s to end (`docs/commands/dispatch.md`, *A hung command*),
+and the session only looks.
 
 Of a silent executor it reads the night's `state.json` and the group's result:
 one that has ended, and whose end its night has still to read, is that night's.
