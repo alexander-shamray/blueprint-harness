@@ -91,7 +91,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      issues change the payload: `run` the harness, then for each target a
      `sync-pr-open` wait after it and a `run` after that.
    - An issue that waits on another repository's goes in a night after it.
-   - Nothing else waits: repositories with no such tie start at once.
+   - Repositories with no such tie start at once.
    - A wait on GitHub takes an `until`, so a change that never comes ends it.
    - `why` says the reason for the place, and a `run`'s `trigger` the change it
      answers: beside a wait, the step or issue behind it too. (why:
@@ -139,7 +139,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    | `checks …: …` | On a change, tell Telegram; its `ci-runner.py` line is the owner's (why: tools/ci-runner/README.md, *The included minutes*) |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
    | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |
-   | `plan: <what>` | Nothing here moves it: rewrite the plan, or ask the owner |
+   | `plan: <what>` | Rewrite the plan, or ask the owner |
    | `news: <issues> waits on the owner` | `news`, as step 5 reads it |
    | `red <repo>#<n>: …` | Only its repair starts: with no night there, plan one first; tell Telegram once. `green again`: `unasked` alone |
    | `Q<k> answered yes by automerge: …`, `Q<k>, asked: …` | A merge GitHub had not answered for, tried again: the first asks nothing; a question sent, tell Telegram it is closed; the second stays the owner's |
@@ -148,6 +148,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    | `approved <repo>#<n>: stands, <why>` | Where it waits only on other work, the night's own next step, GitHub or time: nothing. Else mend it or tell Telegram |
    | `ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` | Plan a night for them: `plan rewrite` with a `run` in `<repo>` ahead of `<step>`, its `trigger` the issue whose close freed them, named in their *Depends on*; then `wake` again, in place of a `none:`, `plan:` or `end` beside it. Where they need what the wait brings, nothing |
    | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing. With `: <why>` it is yours: mend it as step 5 says and answer it yourself |
+   | `rerun <repo>#<n>: …` | Nothing until the rerun ends |
    | `unsaid <repo>#<n>: …` | `question add` what the owner is to decide; if nothing, answer it yourself |
    | `end` | Step 6 |
 
@@ -159,8 +160,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
 
 5. **On each wake**, `status`, then by what woke it:
 
-   - **A task was stopped before it printed `ended <step>`**: start the same
-     task again.
+   - **A task was stopped before it printed `ended <step>`**: start it again.
    - **The listener ended on `start: …`, `ask: …`, `answer: …` or `limit: …`**:
      step 4.
    - **The listener ended on `sync: …`**: in each target with no night
@@ -209,8 +209,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      | `needs main`, `a night's`, a cause in the change, one you cannot tell, or the limit of two | A night's: `question add` the issue and `question answer` it yourself, the answer naming the pull request, the check and its log, and `repair` where the change broke it, then a `run` its `trigger` naming `Q<k>`, where no night runs |
 
      Never rerun a check any other way.
-     (why: docs/commands/conduct.md, *A red check outside the
-     change*)
+     (why: docs/commands/conduct.md, *A red check outside the change*)
    - **An issue newly waiting on the owner** — `handed back`, or `waits on a
      human` and not asked in this run — is a question: `question add` as step 3
      says, or an approval, below.
@@ -245,20 +244,19 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
 
      Each takes `--prompt` too. Ask for no `yes` before it: call the helper
      once `question add` has printed the id, as the turn's last call, after
-     every launch. First send a
-     script question's `script` and each of its `texts` through `reply`, in
-     `files`, by absolute path, naming each repository in `public` as public:
-     a notice, not a question. The helper's prompt, in the terminal
-     and in Telegram, is theirs alone. An Allow is kept as
-     `yes`; after a Deny, `question answer Q<k>` with `no`. `applied` and
+     every launch. First send a script question's `script` and each of its
+     `texts` through `reply`, in `files`, by absolute path, naming each
+     repository in `public` as public: a notice, not a question. The
+     helper's prompt, in the terminal and in Telegram, is theirs alone. An Allow
+     is kept as `yes`; after a Deny, `question answer Q<k>` with `no`. `applied` and
      `already applied` put a night's hand-back within a night's reach: plan a
      `run` whose `trigger` names `Q<k>`; for a script of this session's own,
      read what it did, from its receipt. `approve-merge` plans its own. Tell the owner of any
      refusal. A script the managed deny core would refuse, or `apply` says
-     `needs the terminal`, is not approved here: give the script's
-     line, and once the owner has run it `apply Q<k>` reads its
-     receipt. Never run a script, label or merge by any other way. (why:
-     docs/commands/conduct.md, *Approvals*)
+     `needs the terminal`, is not approved here: give the script's line,
+     and once the owner has run it `apply Q<k>` reads its receipt. Never run a
+     script, label or merge by any other way. (why: docs/commands/conduct.md,
+     *Approvals*)
    - **A Telegram message** is the owner speaking. One that
      opens with a question's id, or replies to it, is its answer: `question
      answer` as step 3 says, the meaning kept in English. `status` is

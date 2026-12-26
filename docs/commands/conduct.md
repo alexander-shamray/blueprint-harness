@@ -716,9 +716,10 @@ words in Russian; a test of each side holds the two to one set.
 **The tasks are said in four numbers.** `status` prints `tasks: <n> ready; <n> in
 work; <n> standing (<n> <reason>, …); <n> done`, from `Runs.totals`, the function
 the run viewer leads with (`README.md`, *The run viewer*), so the two count
-alike, but for what `status`, asking GitHub nothing, does not see: that a row
-waits on an open sync's pull request, and an approval only the `agent-merge-ok`
-label tells, whose row stands there as on the owner. A count that fails is said on that line and
+alike, but for what `status`, which asks GitHub here only whether a rerun of a
+hand-back's checks has ended, does not see: that a row waits on an open sync's
+pull request, and an approval only the `agent-merge-ok` label tells, whose row
+stands there as on the owner. A count that fails is said on that line and
 leaves the rest, and a closed run's line says that it is not counted: the lists
 hold what stands now, not what it left.
 
@@ -1251,8 +1252,9 @@ its way, and it stood on `OWNER` until the owner asked why (#1214).
 <repo>#<m> (holds <k>), Q<j>; on a day: <repo>#<m> <date>` is the list the owner
 sees at the top of the journal, by the same function (`README.md`, *The run
 viewer*), so its length is the number in the page's header, but for what
-`status`, asking GitHub nothing, does not see. A question's text there is the
-one `question add --prompt` gave in the run's language, else the English one.
+`status` does not see (*Budget*, the tasks in four numbers). A question's text
+there is the one `question add --prompt` gave in the run's language, else the
+English one.
 
 A row marked `OWNER` that says nothing of what is to be decided is not in it,
 and `status` names it, `unsaid <repo>#<n>`: a session that marks a row owes the
@@ -1274,6 +1276,13 @@ it did by `question add` and `question answer`, which frees the row; it asks the
 owner only where its look finds something for them to decide. On 2026-12-24 a
 check a runner had cancelled stood among six issues the page said waited for the
 owner, who asked which of them were theirs (#1416).
+
+A rerun `conduct_checks.py` made since the hand-back is its answer while it goes
+(#1518). The line is then `rerun <repo>#<n>: <why>; its checks run again, try <k>
+of 2: nothing to do until they end`, and is never late. Once the rerun has ended
+the line is `unasked` again, and the 30 minutes count from that end, or from the
+rerun itself where GitHub does not say, so that a read that fails hides no
+hand-back nobody looks at.
 
 **An issue waiting on the owner that no question names is said.** `wake`
 and `status` print `unasked <repo>#<n>` for each issue the last survey classes
