@@ -152,6 +152,14 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
         self.refused(f'echo "$((1<<4))"\n{PUSH}\n4', f'echo "$(( (1) <<4 ))"\n{PUSH}\n4')
         self.admitted('echo "$((1<<4))"\ngit status')
 
+    def test_a_paren_that_is_text_closes_no_sum_around_it(self):
+        reset = "git reset --hard"
+        for body in ("case a in a) echo 1;; esac", "case a in b) :;; (a) echo 1;; esac",
+                     "echo ${x%)}1", "echo ${x#(}1"):
+            for command in (f'echo $(( "$({body})" <<4 ))\n{reset}\n4', f'echo "$(( "$({body})" <<4 ))"\n{reset}\n4'):
+                with self.subTest(command=command):
+                    self.assertIn(reset, self.guard.performed_text(command))
+
     def test_a_body_in_the_quotes_and_one_around_it(self):
         both = f'cat <<A "$(cat <<B\n{PUSH}\nB\n)"\n{PUSH}\nA\n'
         self.admitted(both + "git status")
