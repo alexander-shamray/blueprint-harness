@@ -281,7 +281,7 @@ def unfinished(work, units):
 def settle_streams():
     """Write UTF-8 to a log file, whatever the code page says.
 
-    A worker's streams are a file, which on Windows makes them the ANSI code page. It is done here because an inherited
+    A worker's streams are a file, and the parent's often a pipe, which on Windows makes them the ANSI code page. It is done here because an inherited
     `PYTHONIOENCODING` would reach every `bash`, `git` and hook the tests spawn, whose unaided behaviour is the subject.
     """
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -908,4 +908,5 @@ def run_all(units, tail, count, facts=None):
 
 
 if __name__ == "__main__":
+    settle_streams()
     sys.exit(main(sys.argv))
