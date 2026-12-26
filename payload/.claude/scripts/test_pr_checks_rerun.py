@@ -71,6 +71,15 @@ def red_run(attempt=1, conclusion="failure", ago=3600, **more):
 DOWNLOAD = ended(steps=[step("Set up job"), step("Install the tools", "cancelled"), step("Lint", "skipped"),
                         step("Post the verdict", "skipped"), step("Complete job")])
 RED_TEST = ended("unit", "failure", [step("Set up job"), step("Run the suite", "failure")], job_id=101)
+
+
+def cut_off(*steps):
+    """A job whose runner lost GitHub in the middle of the last of `steps`: red, that step still going and the next never begun."""
+    *passed, at = steps
+    return ended("gates", "failure", [step("Set up job"), *map(step, passed), {**step(at, None), "status": "in_progress"},
+                                      {**step("Post the verdict", None), "status": "pending"}])
+
+
 GREEN = {**job("workflow-lint"), "steps": [step("Set up job"), step("Lint")]}
 
 
@@ -148,11 +157,14 @@ class TheRunnersRedIsRerun(ARerunThatTurnsGreen):
             "a verdict's post after the checks passed": ended("gates", "failure", [
                 step("Lint"), step("Post the verdict", "failure")]),
             "no runner took it": ended(steps=[]),
+            "cut off in a named step": cut_off("Lint", "Install the tools"),
             "timed out": ended(conclusion="timed_out", steps=[step("Install the tools", "timed_out")]),
         }
-        for name, at in self.judged(shapes).items():
+        judged = self.judged(shapes)
+        for name, at in judged.items():
             with self.subTest(name):
                 self.assertIsNotNone(at)
+        self.assertEqual("Install the tools", judged["cut off in a named step"])
 
     def test_a_job_over_the_runners_red_is_no_red_of_its_own_once_its_step_is_named(self):
         # The job that answers for a matrix fails with it, at a step that reads only the others' results.
@@ -370,6 +382,10 @@ class TheChangesRedIsNot(Reruns):
             "red with every step passed": [step("Set up job"), step("Lint")],
         }
         shapes = {name: ended(conclusion="failure", steps=steps) for name, steps in shapes.items()}
+        # The named step after it never began, so it is not the one the job ended at.
+        shapes["cut off in a test"] = cut_off("Install the tools", "Run the suite")
+        red = cut_off("Install the tools")
+        shapes["a red step before the one cut off"] = {**red, "steps": [step("Lint", "failure"), *red["steps"]]}
         for name, at in self.judged(shapes).items():
             with self.subTest(name):
                 self.assertIsNone(at)
