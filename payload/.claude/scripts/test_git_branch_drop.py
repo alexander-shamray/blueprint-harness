@@ -61,6 +61,9 @@ class Fixture(unittest.TestCase):
             '    moved=$(git commit-tree -p "$STUB_MOVE" -m "landed during the read" "$STUB_MOVE^{tree}")\n'
             '    git update-ref "$STUB_MOVE" "$moved"\n'
             '  fi\n'
+            '  if [ "${STUB_EXIT:-0}" = limit ]; then\n'
+            '    echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1\n'
+            '  fi\n'
             '  printf "%s" "$STUB_ROWS"; exit "${STUB_EXIT:-0}"\n'
             'fi\n'
             'echo "unexpected gh call: $*" >&2; exit 9\n',
@@ -94,7 +97,7 @@ class Fixture(unittest.TestCase):
             'cd "$W"\nPATH="$(cd "$STUB_BIN" && pwd):$PATH"\nbash "$H" "$B"',
             W=self.work, R=self.root, H=str(HELPER), B=branch, STUB_BIN=self.bin,
             STUB_OWNER=OWNER, STUB_ROWS=json.dumps(rows), STUB_EXIT=exit_code,
-            STUB_MOVE=move, STUB_TAKE=take)
+            STUB_MOVE=move, STUB_TAKE=take, GH_LIMIT_DIR=self.root + "/gh-limit")
 
     def stub_git(self):
         """A `git` first on PATH that runs STUB_TAKE as the delete starts, after every read of the state.
@@ -254,6 +257,12 @@ class TheHelperKeepsWhatHasNotLanded(Fixture):
         result = self.helper()
         self.assertEqual(4, result.returncode, result.stderr)
         self.assertIn("checked out", result.stderr)
+        self.assertTrue(self.exists())
+
+    def test_a_read_githubs_hourly_limit_refused_keeps_the_branch_and_the_limits_code(self):
+        result = self.helper(exit_code="limit")
+        self.assertEqual(75, result.returncode, result.stderr)
+        self.assertIn("limit until ", result.stderr)
         self.assertTrue(self.exists())
 
     def test_a_worktree_list_that_cannot_be_folded_keeps_the_branch(self):
