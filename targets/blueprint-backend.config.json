@@ -26,6 +26,7 @@
     "Sign in to the registry*",
     "Install cosign*",
     "Install actionlint",
+    "Fetch the harness payload",
     "Ask whether main saved this key already",
     "Hand the two stages to the stage gate",
     "Hand the shard to the stage gate",
