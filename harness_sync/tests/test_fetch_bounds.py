@@ -36,12 +36,17 @@ def scripts() -> list[tuple[str, str, str]]:
     return found
 
 
-# The first try of the call STUB_MATCH names never answers.
+# The first try of the call STUB_MATCH names never answers. Once it stalls it sends `timeout`, its parent, the alarm its
+# own timer would, so the bound ends the stall at once and never a stub that is only slow to start. It loops rather than
+# `exec`s a program that waits: Git for Windows' bash can lose the TERM that lands during an `exec`.
 STALLED_STUB = """#!/usr/bin/env bash
 line="${0##*/} $*"
 if [[ "$line" == *"$STUB_MATCH"* ]]; then
   echo x >> "$STUB_DIR/tries"
-  if [ "$(wc -l < "$STUB_DIR/tries")" -eq 1 ]; then exec tail -f /dev/null; fi
+  if [ "$(wc -l < "$STUB_DIR/tries")" -eq 1 ]; then
+    kill -ALRM "$PPID"
+    while kill -0 "$PPID" 2>/dev/null; do :; done
+  fi
 fi
 """
 
@@ -94,13 +99,11 @@ class EveryTryIsBounded(unittest.TestCase):
                     (here / name).chmod(0o755)
                 (here / ".harness").mkdir()
                 (here / ".harness" / "manifest.json").write_text("{}", encoding="utf-8")
-                # The step as written, but for a bound a test can wait out.
-                script = step_script("drift_fetch").replace("timeout -v 60 ", "timeout -v 1 ")
-                rc, out, _ = run_step(script, {
+                rc, out, _ = run_step(step_script("drift_fetch"), {
                     "STUB_DIR": here.as_posix(), "STUB_MATCH": match, "RUNNER_TEMP": here.as_posix(),
                     "BASE_SHA": "b" * 40, "HARNESS_REPO": "https://example.invalid/harness"}, cwd=here, stubs=directory)
                 self.assertEqual(0, rc, out)
-                self.assertIn("sending signal", out, "the log names the stall")
+                self.assertEqual(1, out.count("sending signal"), "the log names the stall, and nothing else was ended")
                 self.assertEqual(2, len((here / "tries").read_text(encoding="utf-8").splitlines()))
 
 
