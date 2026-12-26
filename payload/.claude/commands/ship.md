@@ -515,6 +515,9 @@ target*)
    dispatched.
    (why: docs/commands/ship.md, *Step 2: checks*)
 
+   **Where `HARNESS_PROCESSORS` is set, a build takes its number** by its own
+   switch. (why: docs/commands/dispatch.md, *A share of the processors*)
+
    **A whole Compose stack or a load run takes the machine's lock first**, one
    at a time over every repository. It is worth it only where no test of the
    service with the containers it needs shows the change; a low finding seldom
@@ -549,10 +552,9 @@ target*)
    `.py`, `.sh` or `.ps1`, or one whose first line is a `#!`. Its suites
    are the `test_*.py` under `.claude/scripts/` whose text
    names the script's file, which `Grep` finds. Each script a fix touches
-   must have one of its suites among the branch's or the tree's paths, so
-   a script a `feat` commit changed is not asked for a case because a
-   review fix elsewhere landed beside it. A script no suite names may take
-   its first fix bare and is refused at its second: two `fix` subjects in
+   must have one of its suites among the branch's or the tree's paths. A script
+   no suite names may take its first fix bare and is refused at its second:
+   two `fix` subjects in
    `git log --format=%s origin/main HEAD -- <script>`, which reads the
    script's whole history on both sides of the fork, and adding each fix
    `/commit` is about to write that touches that script.

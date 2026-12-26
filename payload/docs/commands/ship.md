@@ -834,7 +834,9 @@ every commit steps 3 and 5 make — step 5 reruns these checks before
 each fix it commits — while step 0 runs once, before the run
 writes a subject, and never again. A run that never reaches this step
 reads nothing here: one resumed past it with its commits already made,
-and step 6's own commit. Every read is granted already.
+and step 6's own commit. Every read is granted already. Only the scripts a fix
+itself touches are asked about, so one a `feat` commit changed needs no case
+because a review fix elsewhere landed beside it.
 
 **A refusal is the case still to write, not a stop.** The missing case is a
 file under `.claude/scripts/`, and the Edit-deny lift lets the session edit it

@@ -171,8 +171,11 @@ class NothingDiscovered(RuntimeError):
 
 
 def workers():
-    """How many parallel workers this host gets."""
-    return max(1, min(CAP, os.cpu_count() or 1))
+    """How many parallel workers this host gets: a dispatched executor's no more than the share of the processors
+    `dispatch_run.py` gave it."""
+    share = os.environ.get("HARNESS_PROCESSORS", "")
+    bound = int(share) if share.isdecimal() else CAP
+    return max(1, min(CAP, bound, os.cpu_count() or 1))
 
 
 def walk(suite):

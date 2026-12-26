@@ -116,6 +116,14 @@ DISPATCH_ISSUES = "HARNESS_DISPATCH_ISSUES"
 # `claude` the executor starts inherits its environment.
 RESULT_ENV = "HARNESS_RESULT"
 SESSION_ENV = "HARNESS_EXECUTOR_SESSION"
+# The processors an executor's tools may take, which `shard-harness-suite.py` reads, and the variables other tools
+# read the same number from (docs/commands/dispatch.md, *A share of the processors*).
+SHARE_ENV = "HARNESS_PROCESSORS"
+SHARE_TOOLS = ("DOTNET_PROCESSOR_COUNT", "VITEST_MAX_WORKERS")
+# The least share: one worker would run a suite in series.
+SHARE_LEAST = 2
+# The state.json of the /conduct run a night belongs to, whose `pairs` are the seats of every night on the machine.
+SEATS_ENV = "HARNESS_SEATS_FILE"
 # The root of the executors' temp directories, the system's when None; a suite points it at its own directory.
 TEMP_ROOT = None
 # How often a temp directory still in use is tried again, and the seconds between.
@@ -3160,6 +3168,49 @@ def fast_cores():
             kernel.CloseHandle(slot)
 
 
+def held_processors():
+    """How many logical processors this process may run on, which a child inherits; all of them where that is unread."""
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    if os.name != "nt":
+        return os.cpu_count() or 1
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.GetProcessAffinityMask.argtypes = (wintypes.HANDLE, *[ctypes.POINTER(ctypes.c_size_t)] * 2)
+    own, system = ctypes.c_size_t(), ctypes.c_size_t()
+    known = kernel.GetProcessAffinityMask(kernel.GetCurrentProcess(), ctypes.byref(own), ctypes.byref(system))
+    # A mask of 0 is a process in several processor groups, held to nothing.
+    return own.value.bit_count() if known and own.value else os.cpu_count() or 1
+
+
+def run_seats(state):
+    """The seats an executor shares the machine with: its conductor's run's, where one started the night, since the
+    night's own `pairs` are then a part of them; the night's own otherwise. None where neither is a number."""
+    try:
+        named = json.loads(_read(os.environ[SEATS_ENV]))["pairs"]
+    except (KeyError, OSError, ValueError, TypeError):
+        named = None
+    seats = named if _number(named) else state.get("pairs")
+    return seats if _number(seats) else None
+
+
+def processor_share(seats, processors, held):
+    """One seat's part of the machine's `processors`, no less than SHARE_LEAST, and no more than the `held` ones its
+    processes may run on: .NET takes DOTNET_PROCESSOR_COUNT over the affinity it would count by itself."""
+    return min(held, max(SHARE_LEAST, processors // seats))
+
+
+def share_environment(state):
+    """What bounds an executor's tools, by the seats now; empty where the seats are not known."""
+    seats = run_seats(state)
+    if seats is None:
+        return {}
+    share = processor_share(seats, os.cpu_count() or 1, held_processors())
+    return dict.fromkeys((SHARE_ENV, *SHARE_TOOLS), str(share))
+
+
 @fast_cores()
 def run_session(root, run, gid, open_source=None):
     """The dispatcher's background task for one executor, ending with its session; a relaunch reads `open_source`.
@@ -3369,12 +3420,13 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False, open
     # The npm `claude.cmd` shim runs a bare `node`, which Windows looks for in the worktree before PATH, and any
     # merged branch can put one there: NO_CWD_SEARCH turns that search off, set once whatever case it came in.
     env = {name: value for name, value in os.environ.items()
-           if name not in ("ANTHROPIC_API_KEY", DISPATCH_ISSUES) and name.upper() != NO_CWD_SEARCH.upper()}
+           if name not in ("ANTHROPIC_API_KEY", DISPATCH_ISSUES, SEATS_ENV) and name.upper() != NO_CWD_SEARCH.upper()}
     # Its command limits are its own, whatever the dispatcher inherited, and two hooks read their files here.
     session = str(uuid.uuid4())
     env.update({"TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), DISPATCHED: "1",
                 NO_CWD_SEARCH: "1", **hang_watch.LIMITS, hang_watch.NOTICE_ENV: str(_notice(directory, gid)),
-                RESULT_ENV: result.resolve().as_posix(), SESSION_ENV: session})
+                RESULT_ENV: result.resolve().as_posix(), SESSION_ENV: session,
+                **share_environment(load_state(directory))})
     if issues:
         env[DISPATCH_ISSUES] = " ".join(str(number) for number in sorted(set(issues)))
     started = now()
