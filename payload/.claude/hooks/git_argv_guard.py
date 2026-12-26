@@ -3847,7 +3847,7 @@ EXPANDING_OPTION = re.compile(r"[*?\[{]|-.*[*?\[{]|.*[$`]", re.DOTALL)
 SET_OPTION = re.compile(r"[-+][efux]*o?|pipefail|errexit|nounset|xtrace")
 # A variable that names, or whose directory's configuration names, a program git or `set -x` runs.
 PROGRAM_VARIABLE = re.compile(r"(?:GIT_\w*|PAGER|HOME|XDG_CONFIG_HOME|PS4)\+?=")
-SORT_OPTION = re.compile(r"-[bdfghiMnRruVz]+|-k[0-9.,bdfghiMnRrV]*")
+SORT_OPTION = re.compile(r"-[bdfghiMnRruVz]+|-t.?|-k[0-9.,bdfghiMnRrV]*")
 QUIET_HEADS = frozenset({"for", "select", "case"})
 # What `expanded_places` returns for a glob whose directory such a run may fill.
 STAGED = "staged"
@@ -3915,18 +3915,22 @@ def run_stages(words, written=()):
     return bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS and not (
         lead == "git" and quiet_git(literals) or lead == "sort" and quiet_sort(literals)) or (
         lead == "set" and not all(map(SET_OPTION.fullmatch, literals[literals.index(command) + 1:]))) or any(
-        PROGRAM_VARIABLE.match(word) for word in literals) or any(
+        PROGRAM_VARIABLE.match(word) for word in (literals[:literals.index(command)] if command else literals)) or any(
         (match := WRITING_REDIRECTION.match(text)) is not None and match.group("target").strip() not in (
             "", "-", "/dev/null") and not match.group("target").strip().isdigit() for text in written)
 
 
 def quiet_git(literals):
     """Whether the run `literals`, led by git, is a `QUIET_GIT` one that names no file to write: no assignment or
-    option before the subcommand but `-C`, no `--output` or its abbreviation, no word that may expand to one."""
+    option before the subcommand but `-C` and `--no-pager`, no `--output` or its abbreviation, no word that may expand
+    to one."""
     rest = literals[literals.index(leading_command(literals)) + 1:]
     if any(ASSIGNMENT.match(word) for word in literals[:len(literals) - len(rest)]):
         return False
-    while rest[:1] == ["-C"]:
+    while rest[:1] in (["-C"], ["--no-pager"], ["-P"]):
+        if rest[0] != "-C":
+            rest = rest[1:]
+            continue
         # An unquoted one may split into a subcommand, and the next word into its operand.
         if len(rest) < 2 or re.search(r"[$`*?\[{]", rest[1]):
             return False
@@ -3946,8 +3950,11 @@ def quiet_sort(literals):
 # outside it, read as one that is, with every other run before it.
 JUDGED_STAGES = None
 JUDGED_RUN = None
-# What ends a compound command, after which an operator applies to all of it.
-COMPOUND_ENDS = frozenset({"}", "done", "esac", "fi"})
+# Each word that ends a compound command, after which an operator applies to all of it, and what it closes.
+COMPOUND_ENDS = {")": "(", "}": "{", "done": "do", "esac": "case", "fi": "if"}
+COMPOUND_OPENINGS = frozenset({"(", "{", "if", "case", "for", "while", "do"})
+COMPOUND_SPELLINGS = {word: word for word in ("{", "if", "case", "for", "while", "do", "}", "done", "esac", "fi")} | {
+    "until": "while", "select": "for"}
 
 
 def line_staged(command):
@@ -3965,30 +3972,79 @@ def line_staged(command):
     return anywhere + sum(runs) > own or any(map(around_staged, ENCLOSING[:-1]))
 
 
+def compound_words(words):
+    """The reserved words that open, continue or close a compound command where run `words` begins, as spelled: a
+    quoted one is a command's name. A loop's opener reads `while`, or `for` where its body may be a `{` group."""
+    found = []
+    for word in words:
+        if word in COMPOUND_SPELLINGS:
+            found.append(COMPOUND_SPELLINGS[word])
+            if found[-1] in ("for", "case"):
+                break
+        elif not word.startswith("(") and word not in COMMAND_PREFIX_WORDS | {"time", "-p"}:
+            break
+    return found
+
+
+def close_compound(opened, word):
+    """Take `word`, a closer, off the stack `opened`; whether it closed what `opened` ends in."""
+    if not opened or opened[-1] != COMPOUND_ENDS[word]:
+        return False
+    opened.pop()
+    if word == "}" and opened[-1:] == ["for"]:
+        opened.pop()
+    return True
+
+
 def run_again_or_beside(command, judged):
     """`(looped, beside)` for run number `judged` of `command`: whether it may stand in a loop's body, and whether a run
     after it may start before it ends, in a pipeline or behind a `&`, or before a call of the function it stands in."""
     items = raw_runs(performed_text(command))
     place = [index for index, item in enumerate(items) if not isinstance(item, str)][judged]
-    runs = [(index, item[0], [target_literal(word) for word in item[0]])
-            for index, item in enumerate(items) if not isinstance(item, str)]
-    # A run holding a subshell, as `while (...)` does, is read after the runs in it.
-    looped = any(LOOP_WORDS.intersection(literals) for index, words, literals in runs
-                 if index <= place or any(word.startswith("(") for word in words)) and any(
-        # A `for` takes a `{` body as well.
-        {"done", "}"}.intersection(literals) for index, _, literals in runs if index > place)
-    if any({"function", "coproc"}.intersection(literals) or any(re.search(r"\(\s*\)$", word) for word in words)
-           for _, words, literals in runs):
+    runs = [item[0] for item in items if not isinstance(item, str)]
+    # What is open at the judged run; a closer that matches nothing is a `case` pattern or an argument.
+    opened = []
+    for item in items[:place + 1]:
+        for word in [item] if isinstance(item, str) else compound_words(item[0]):
+            if word in COMPOUND_ENDS:
+                close_compound(opened, word)
+            elif word == "do" and opened[-1:] in (["for"], ["while"]):
+                opened[-1] = "do"
+            elif word in COMPOUND_OPENINGS:
+                opened.append(word)
+    looped = not {"for", "while", "do"}.isdisjoint(opened)
+    if any({"function", "coproc"}.intersection(map(target_literal, words))
+           or any(re.search(r"\(\s*\)$", word) for word in words) for words in runs):
         return looped, True
     # A pipe takes in the judged run while its own pipeline is open, a `&` while its list is, and either again once a
-    # compound command that may hold it ends.
+    # compound command opened before it ends; what opens and closes after it is one command of its list.
     pipeline = listed = True
+    # `around` holds right after a `)` opened before the judged run: a run holding it, as `while (...)`, comes next.
+    opened, around = [], False
     for item in items[place + 1:]:
-        if item == ")" or not isinstance(item, str) and COMPOUND_ENDS.intersection(map(target_literal, item[0])):
-            pipeline = listed = True
-        elif item in ("|", "|&") and pipeline or item == "&" and listed:
+        if not isinstance(item, str) or item in ("(", ")"):
+            for word in [item] if isinstance(item, str) else compound_words(item[0]):
+                if word == ")" and opened[-1:] == ["case"]:
+                    continue
+                if word in COMPOUND_ENDS:
+                    if not close_compound(opened, word):
+                        pipeline = listed = True
+                        around = around or word == ")"
+                elif word == "do":
+                    if opened[-1:] in (["for"], ["while"]):
+                        opened[-1] = "do"
+                elif around and word != "(":
+                    looped = looped or word in ("for", "while")
+                else:
+                    opened.append(word)
+            around = around and item == ")"
+            continue
+        around = False
+        if opened:
+            continue
+        if item in ("|", "|&") and pipeline or item == "&" and listed:
             return looped, True
-        elif item in ("&&", "||"):
+        if item in ("&&", "||"):
             pipeline = False
         elif item in (";", ";;", "\n", "&"):
             pipeline = listed = False
