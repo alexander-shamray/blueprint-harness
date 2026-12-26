@@ -9,7 +9,7 @@ from harness_sync.render import RenderError, validate_settings
 # `manifests` is read past and never validated: the edit guard's dependency-manifest rule is gone with the denies it
 # narrowed, and a target's own config may still carry the key until that target drops it.
 _TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words",
-             "shared_documents", "runner_steps", "local_suites")
+             "shared_documents", "runner_steps", "local_suites", "battery_floor")
 
 
 class ConfigError(Exception):
@@ -28,6 +28,7 @@ class Config:
     shared_documents: tuple[str, ...] = ()
     runner_steps: tuple[str, ...] = ()
     local_suites: dict = field(default_factory=dict)
+    battery_floor: int = 30
 
 
 def _strings(key: str, value: object) -> list[str]:
@@ -85,6 +86,13 @@ def _local_suites(value: object) -> dict:
     return value
 
 
+def _battery_floor(value: object) -> int:
+    # awake.py lets the machine sleep on battery below it; a bool is an int to Python, and a text it would pass over.
+    if type(value) is not int or not 0 <= value <= 100:
+        raise ConfigError(f"'battery_floor' {value!r} must be a whole percent, 0 to 100")
+    return value
+
+
 def _own_words(value: object) -> list[str]:
     # private_names.py hashes each word of a text and compares. A public copy under targets/ leaves the list out,
     # since a guessed word is confirmed by its digest; a digest keeps a copy made by mistake from spelling the word.
@@ -134,4 +142,5 @@ def load_config(path: Path) -> Config:
         shared_documents=tuple(_shared_documents(raw.get("shared_documents", []))),
         runner_steps=tuple(_runner_steps(raw.get("runner_steps", []))),
         local_suites=_local_suites(raw.get("local_suites", {})),
+        battery_floor=_battery_floor(raw.get("battery_floor", 30)),
     )

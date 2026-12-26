@@ -105,6 +105,8 @@ All of it is the target's own: no sync writes or deletes any of these.
   dependencies the `/deps` night leaves to the owner; `shared_documents`
   names, each by its whole path, the documents many changes amend by
   addition, an ADR index first, which no dispatched group claims;
+  `battery_floor`, 30 unless it says otherwise, is the percent of the battery
+  under which a night lets the machine sleep;
   `own_words`, in a
   private target, holds the sha256 digest of each word, besides its
   repository's name, that no issue or comment in a public repository may

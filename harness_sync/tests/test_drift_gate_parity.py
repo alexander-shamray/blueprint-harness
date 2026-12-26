@@ -216,6 +216,7 @@ class DriftGateParity(unittest.TestCase):
                      {}, {"ci": {}}, {"ci": {"test": ["a/**"]}, "alone": ["b/test_x.py"]}, [], None, {"jobs": {}},
                      {"ci": []}, {"ci": {"test": []}}, {"ci": {" ": ["a"]}}, {"ci": {"test": "a"}},
                      {"ci": {"test": [1]}}, {"ci": {"test": ["/a"]}}, {"alone": "a"}, {"alone": ["a\\b"]})),
+                 *({**good, "battery_floor": value} for value in (0, 40, 100, 101, -1, 30.0, "30", True, None)),
                  *({**good, "runner_steps": value} for value in (
                      [], ["Install the tools", "Run actions/checkout@*"], "Install", [1], [""], [" "], ["*"], ["**"],
                      ["Install *", "* tools"], ["Install **"]))]

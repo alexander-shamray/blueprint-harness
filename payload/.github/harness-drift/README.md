@@ -50,7 +50,9 @@ caught where it is made and not at the next sync.
   that is not an object of `ci`, each CI job's name with the globs of the
   suites it runs, which `sync_pr.py run-local-suites` skips once that job
   passed at the sync's head, and `alone`, the globs of the suites it runs each
-  by itself; a job with no glob and any other key are refused. Its
+  by itself; a job with no glob and any other key are refused; or a
+  `battery_floor` that is not a whole percent, below which `awake.py` lets a
+  night's machine sleep on battery. Its
   `settings` are refused by the renderer, as apply's are;
 - a manifest, config, base or renderer that cannot be read, a renderer that
   refuses the config, a manifest path that is not a canonical relative POSIX
