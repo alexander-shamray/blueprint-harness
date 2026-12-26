@@ -8,6 +8,7 @@ import datetime
 import importlib.util
 import json
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -224,8 +225,10 @@ def clean_reach(guard, words, literals, command):
     paths = [spelled(guard, operand, command) for operand in operands]
     every = None in spared
     options = "-n" + "d" * ("d" in letters) + "f" * letters.count("f") + ("x" if every or "x" in letters else "X")
-    # The shell rewrites braces and a leading `~` before git reads them.
-    unread = any(path is None or "{" in path or path.startswith("~") for path in paths)
+    # The shell rewrites braces and a leading `~` before git reads them, and git opens a share a pathspec names, also
+    # behind magic such as `:(top)`, where the guard's own test does not look.
+    unread = any(path is None or "{" in path or path.startswith("~") or guard.elsewhere(path)
+                 or re.search(r"[\\/]{2}|\?\?", path) for path in paths)
     return False, ((options, *(() if every else (f"--exclude={pattern}" for pattern in spared))),
                    () if unread else tuple(paths))
 
@@ -353,7 +356,7 @@ def read_jobs(guard, command, starts, depth=0):
                 if here is None or not rest or rest[0] is None:
                     continue
                 # `xargs` hands git operands the line does not spell, so what is behind it has one unread.
-                if rest[0] in ("checkout", "stash", "branch", "worktree") and any(
+                if rest[0] in ("checkout", "stash", "branch", "worktree", "clean") and any(
                         before is not None and guard.program_name(before) == "xargs" for before in literals[:index]):
                     # `-I` may put a branch first, where a forced one's target is, and a copy's target is last.
                     if rest[0] == "branch":
@@ -392,7 +395,7 @@ def git(place, extra, *arguments, env=None, stdin=None, check=True):
             raise SnapshotError(f"`git {' '.join(arguments)}` in {place} failed: {reason}")
         return None
     # A name that is not UTF-8 goes back to git, by `--stdin`, as the bytes it came in.
-    return done.stdout.decode("utf-8", "surrogateescape").strip()
+    return done.stdout.decode("utf-8", "surrogateescape").strip("\r\n")
 
 
 def index_marks(top, extra, env=None):
@@ -447,20 +450,25 @@ def clean_lists(place, extra, reach):
 
 def add_ignored(place, extra, reach, env):
     """Add to the index in `env` what `git add -A` passed by and the command deletes: all, or what `reach` lists."""
-    left = [path for path in (git(place, extra, "ls-files", "-o", "-z", env=env) or "").split("\0") if path]
+    top = git(place, extra, "rev-parse", "--show-toplevel")
+    # From the root, since a pathspec such as `../build` or `:/` reaches above the directory git runs in.
+    left = [path for path in git(top, extra, "ls-files", "-o", "-z", env=env).split("\0") if path]
     if not left:
         return
-    top = git(place, extra, "rev-parse", "--show-toplevel")
-    prefix = git(place, extra, "rev-parse", "--show-prefix")
     if reach is not None:
-        listed = clean_lists(place, extra, reach)
-        whole, folders = set(listed), tuple(path for path in listed if path.endswith("/"))
-        left = [path for path in left if "./" in whole or path in whole or path.startswith(folders)]
-    left = [path for path in left if not (prefix + path).startswith(REBUILT)]
+        prefix = git(place, extra, "rev-parse", "--show-prefix")
+        whole, folders = set(), ()
+        for path in clean_lists(place, extra, reach):
+            full = posixpath.normpath(prefix + path)
+            whole.add(full)
+            if path.endswith("/"):
+                folders += ("" if full == "." else f"{full}/",)
+        left = [path for path in left if path in whole or path.startswith(folders)]
+    left = [path for path in left if not path.startswith(REBUILT)]
     weights, total = {}, 0
     for path in left:
         try:
-            size = os.lstat(os.path.join(top, prefix, path)).st_size if len(left) <= IGNORED_FILES else 1
+            size = os.lstat(os.path.join(top, path)).st_size if len(left) <= IGNORED_FILES else 1
         except OSError:
             size = 0
         head, folder, _ = path.partition("/")
@@ -472,7 +480,7 @@ def add_ignored(place, extra, reach, env):
                             f"the {IGNORED_FILES} files or {IGNORED_BYTES // 1024 ** 2} MB a snapshot takes; "
                             "delete by name first what can be made again, or spare it from a `git clean` with `-e`")
     if left:
-        git(place, extra, "--literal-pathspecs", "add", "-f", "--sparse", "--pathspec-from-file=-",
+        git(top, extra, "--literal-pathspecs", "add", "-f", "--sparse", "--pathspec-from-file=-",
             "--pathspec-file-nul", env=env, stdin="".join(f"{path}\0" for path in left))
 
 

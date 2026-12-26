@@ -488,7 +488,32 @@ class TheIgnoredFilesACleanDeletes(Fixture):
         ):
             with self.subTest(command=command):
                 self.assertEqual(held, self.saved(command))
-        self.assertEqual({"sub/in.log"}, self.saved("git clean -fdx", cwd=self.root / "sub"))
+        # A pathspec reaches above the directory git runs in.
+        for command, held in (
+            ("git clean -fdx", {"sub/in.log"}),
+            ("git clean -fdx ../build", {"build/out.o", "build/deep/n.o"}),
+            ("git clean -fdx ../sub/in.log", {"sub/in.log"}),
+            ("git clean -fdx ..", every),
+            ("git clean -fdx :/", every),
+            ("git clean -fdx ':(top)keep.log'", {"keep.log"}),
+        ):
+            with self.subTest(command=command, cwd="sub"):
+                self.assertEqual(held, self.saved(command, cwd=self.root / "sub"))
+
+    def test_an_operand_xargs_supplies_may_be_any_path(self):
+        for command in ("echo build | xargs git clean -fdx new", "echo build | xargs -I% git clean -fdx %"):
+            with self.subTest(command=command):
+                self.assertEqual(set(self.FILES), self.saved(command))
+
+    def test_a_pathspec_on_another_machine_is_never_handed_to_git(self):
+        # `git clean -n` would open the share before the prompt, so the listing takes every path instead.
+        hook = load_hook()
+        guard = hook.guard_body()
+        guard.EVENT_CWD = str(self.root)
+        for path in ("//host/share/x", r"'\\host\share\x'", "':(top)//host/share/x'", "://host/share/x"):
+            with self.subTest(path=path), mock.patch.object(guard.GRAMMAR, "WINDOWS", True):
+                jobs = hook.read_jobs(guard, f"git clean -fdx {path} build", (str(self.root),))
+                self.assertEqual([("clean", ("-ndfx",), ())], [(job[0], *job[2]) for job in jobs])
 
     def test_a_linked_worktree_a_clean_passes_by_is_no_part_of_the_copy(self):
         git(self.root, "worktree", "add", "-q", "-b", "x", str(self.root / ".claude" / "worktrees" / "x"))
