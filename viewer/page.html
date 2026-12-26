@@ -2,7 +2,9 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e2127">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Ход задач</title>
 <script nonce="NONCE">
 "use strict";
@@ -35,7 +37,7 @@ wear(keptTheme() ?? theme);
   --type-s: 12px; --type: 14px; --type-l: 16px; --type-xl: 22px; --quick: 150ms; --slow: 200ms; }
 :root[data-theme="light"] { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100vh; display: grid;
+body { margin: 0; height: 100vh; height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); display: grid;
   grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, max(560px, 45vw)), 100vw - 320px) 7px minmax(0, 1fr);
   background: var(--bg); color: var(--text); font: var(--type)/1.45 system-ui, sans-serif; }
 /* What is folded is as wide as its words, and so is the frame a keyboard's focus draws round it. */
@@ -181,7 +183,7 @@ mark { background: var(--hit); color: var(--text); }
 #foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s1) 24px; padding: 6px var(--s3); border-top: 1px solid var(--line);
   max-height: 30vh; overflow: auto; font-size: var(--type-s); }
 #scene { container-type: size; position: relative; min-width: 0; overflow: hidden; }
-#space { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#space { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: pan-x pan-y; }
 #space:active { cursor: grabbing; } #space.turns, #space.turns:active { cursor: ew-resize; } #space:focus-visible { outline-offset: -2px; }
 /* In a low scene the buttons go on in a column beside, and what is between them is the scene's. */
 #views { position: absolute; right: 8px; top: 8px; bottom: 8px; display: grid; grid: repeat(auto-fit, 32px) / auto-flow 32px; place-content: end; gap: var(--s1); pointer-events: none; }
@@ -199,6 +201,23 @@ mark { background: var(--hit); color: var(--text); }
   nav { padding: 0 6px var(--s4); border-bottom: 1px solid var(--line); } #split { display: none; }
   #lookup { grid-row: 3 / -1; }
   #graph { grid-row: 3 / -1; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); } #card { width: auto; max-height: 30vh; border-left: 0; border-top: 1px solid var(--line); } }
+/* A foldable that is opened has room for the list beside the journal. */
+@media (min-width: 600px) and (max-width: 760px) { body { grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, 46vw), 100vw - 320px) 7px minmax(0, 1fr); }
+  nav { border-bottom: 0; } #split { display: block; } }
+/* A phone scrolls the page, and what is long has a height of its own within it. */
+@media (max-width: 599px) { body { height: auto; min-height: 100vh; min-height: 100dvh; grid: auto auto auto auto / minmax(0, 1fr); } #resources, #sources, #sift, #foot, #card { max-height: none; }
+  nav { max-height: 60vh; max-height: 60dvh; } main, #lookup { height: 88vh; height: 88dvh; } #scene { height: 72vh; height: 72dvh; } #seek, #search { flex: 1 1 100%; } kbd { display: none; }
+  #themes { margin-left: auto; } #themes ~ #sources, #seek, header > [role="status"], #state { order: 1; } }
+/* What a finger is to meet is 44 px each way at least. */
+@media (pointer: coarse) {
+  button, input:not([type="checkbox"]), select, summary, #finds li { min-width: 44px; min-height: 44px; } summary { padding-block: 12px; }
+  label:has([type="checkbox"]), #archive > label { display: flex; align-items: center; gap: 8px; min-height: 44px; } [type="checkbox"] { width: 24px; height: 24px; }
+  :is(#red, #sources, .tasks, .rest-of, #card, #foot) a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+  .job { align-items: center !important; } #finds li { align-content: center; }
+  #views { grid: repeat(auto-fit, 44px) / auto-flow 44px; } #views button { width: 44px; height: 44px; }
+  #how { right: 60px; width: min(420px, 100% - 68px); } @container (max-height: 299px) { #how { right: 108px; width: min(420px, 100% - 116px); } } @container (max-height: 155px) { #how { right: 156px; width: min(420px, 100% - 164px); } }
+  #split { position: relative; } #split::after { content: ""; position: absolute; z-index: 1; inset: 0 -19px; }
+}
 </style>
 </head>
 <body>
@@ -261,6 +280,7 @@ mark { background: var(--hit); color: var(--text); }
 <div id="hint" role="tooltip" hidden></div>
 <script nonce="NONCE">
 "use strict";
+// Empty where the page is only read: by the phone's name.
 const TOKEN = "ANSWER-TOKEN";
 const $ = id => document.getElementById(id);
 // What a log says goes in as text alone, through textContent or append, and as the address of an http(s) link: a log
@@ -390,9 +410,25 @@ let met = 0, listed = "", chosen = null, cursor = 0, session = "", timer = 0, tu
 // the server has not yet answered for; and whether the run is to be found in the list, and older runs were asked for to.
 let listAt = mem.list, readAt = null, full = false, guest = "", sought = false, widened = false;
 
+// Everything the page reads comes through here. One that is not looked at asks nothing until it is, and a request that was
+// under way as it came back to the front, whose connection may be gone, is made anew. `stood` is when an answer last came.
+let stood = 0, front = new AbortController();
+const SILENT = 30000, fronted = () => new Promise(done => addEventListener("visibilitychange", done, { once: true, capture: true }));
+const afresh = () => { if (document.visibilityState === "visible") { const was = front; front = new AbortController(); was.abort(); } };
+for (const name of ["visibilitychange", "online"]) addEventListener(name, afresh, true);
+async function fetched(path) {
+  while (document.visibilityState === "hidden") await fronted();
+  const { signal } = front;
+  try {
+    const answer = await fetch(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(SILENT)]) });
+    return [answer, await answer.json()];
+  } catch (e) { if (signal.aborted) return fetched(path); throw e; }
+}
 async function ask(path) {
-  const answer = await fetch(path);
-  const value = await answer.json();
+  let got;
+  try { got = await fetched(path); }
+  catch (e) { lose("link", stood ? `Нет связи, показанное — на ${day(stood)}` : "Нет связи"); throw e; }
+  const [answer, value] = got; stood = Date.now(); lose("link");
   if (!answer.ok) throw Object.assign(new Error(value.error), { told: true });
   return value;
 }
@@ -406,7 +442,8 @@ function task(key, query, parts, hasLog) {
   if (parts.quiet) top.append(parts.quiet);
   b.append(top, el("span", "dim", parts.info));
   if (parts.last) b.append(el("span", "dim last", parts.last));
-  b.onclick = () => { choose({ key, query }); };
+  // On a phone the journal is under the list, out of sight.
+  b.onclick = () => { choose({ key, query }); if (matchMedia("(max-width: 599px)").matches) document.querySelector("main").scrollIntoView(); };
   return b;
 }
 
@@ -499,6 +536,9 @@ function attend() {
   box.style.left = `${Math.max(4, Math.min(at.left, innerWidth - box.offsetWidth - 4))}px`; box.style.top = `${room ? below : Math.max(4, at.top - box.offsetHeight - 4)}px`;
 }
 addEventListener("scroll", attend, true); addEventListener("resize", attend);
+// A finger brings no `title` out by standing over it, so its tap does.
+addEventListener("click", e => { const of = e.pointerType === "touch" && e.target.closest?.("[title]"); if (hinted && !hinted.contains(e.target)) hush();
+  if (of?.title) { hinted = of; $("hint").textContent = of.title; $("hint").hidden = false; attend(); } });
 function hint(e, text, attribute = "aria-description") {
   const say = () => { hinted = e; $("hint").textContent = text; $("hint").hidden = false; attend(); };
   e.setAttribute(attribute, text); e.onpointerenter = e.onfocus = say; e.onpointerleave = e.onblur = hush;
@@ -690,7 +730,7 @@ function askedOf(item, tasks, desk) {
 // A question's number is its run's, and an issue's stays.
 const draftOf = (desk, to) => /^Q\d+$/.test(to) ? `${desk.run}/${to}` : to;
 const CLOSED = { approve: "Здесь не одобряют: ответьте на запрос Claude Code, в терминале или в Telegram.", run: "Открытого запуска нет, и принять ответ отсюда некому: ответьте в терминале.",
-  scope: "Этого репозитория нет в открытом запуске: ответьте в терминале." };
+  scope: "Этого репозитория нет в открытом запуске: ответьте в терминале.", phone: "Здесь только читают: ответьте в Telegram или с ноутбука." };
 // The cards that take an answer, by the same key as their drafts. Each is made once and moved as the list is drawn anew, so
 // that what is being typed, and the place in it, stays.
 const replies = new Map();
@@ -698,6 +738,7 @@ function replyTo(item, desk) {
   const { to, issue, closed } = item.reply ?? {};
   // A server started before the page was changed takes no answer.
   if (!to) return [];
+  if (!TOKEN && closed !== "approve") return [el("div", "", CLOSED.phone)];
   if (closed || !desk) return CLOSED[closed || "run"] ? [el("div", "", CLOSED[closed || "run"])] : [];
   const key = draftOf(desk, to);
   // A question asked of an issue goes on with what was typed about the issue.
@@ -1990,7 +2031,7 @@ function hall(id, low, leaving) {
 const short = (from, p) => { const long = Math.hypot(p.x - from.x, p.y - from.y) || 1, r = (p.r + 3) / long; return { x: p.x - (p.x - from.x) * r, y: p.y - (p.y - from.y) * r }; };
 
 const hit = e => { const box = space.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, far = p => Math.hypot(p.x - x, p.y - y);
-  const mark = shown.filter(p => far(p) < Math.max(10, p.r + 3)).sort((a, b) => far(a) - far(b))[0];
+  const mark = shown.filter(p => far(p) < Math.max(e.pointerType === "touch" ? 22 : 10, p.r + 3)).sort((a, b) => far(a) - far(b))[0];
   return mark?.t.id ?? labels.find(({ id, box: [l, t, r, b] }) => id && x >= l && x <= r && y >= t && y <= b)?.id ?? null; };
 
 const badge = e => { const box = space.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
@@ -2276,7 +2317,7 @@ $("centre").onclick = centre;
 const lie = () => { if (level) icon("flat", "◈", "Объёмный вид"); else icon("flat", "▱", "Плоский вид");
   const ways = el("ul"); ways.append(...[`${BUMPS[0]} — ${BUMPS[3]}`, "→ — от задачи к той, что её ждёт; пунктир — между репозиториями",
     "···▸ — от задачи идущей группы к той, которая начнётся не раньше, чем эта группа закончит"].map(text => el("li", "", text)));
-  $("how").replaceChildren(el("p", "", `Левая кнопка двигает граф, ${level ? "" : "правая или Shift вращает, "}колесо приближает, двойной щелчок по пустому месту показывает весь граф.`), ways); };
+  $("how").replaceChildren(el("p", "", `Левая кнопка двигает граф, ${level ? "" : "правая или Shift вращает, "}колесо приближает, двойной щелчок по пустому месту показывает весь граф. На сенсорном экране граф двигают и приближают двумя пальцами.`), ways); };
 icon("centre", "⛶", "Весь граф, без смены поворота"); icon("home", "⌂", "Исходный вид"); icon("near", "+", "Ближе"); icon("far", "−", "Дальше"); icon("help", "?", "Как двигать граф и что значат линии");
 const explain = on => { $("how").hidden = !on; $("help").setAttribute("aria-expanded", String(on)); };
 $("help").onclick = () => explain($("how").hidden); explain(mem.help);
@@ -2297,10 +2338,23 @@ let drag = null;
 // The left button moves the scene, as on a map; the right one or Shift turns it, where there is depth, and the cursor says so.
 const turns = e => !level && (e.button === 2 || e.shiftKey), grip = on => { space.className = on ? "turns" : ""; };
 space.oncontextmenu = e => e.preventDefault();
-space.onpointerdown = e => { if (e.button === 1 || drag) return;
+// One finger is the page's, to scroll it over the scene, and picks a task by a tap; two move the scene and bring it nearer.
+const fingers = new Map(), midst = () => { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, apart: Math.hypot(a.x - b.x, a.y - b.y) }; };
+const lift = e => { if (!fingers.delete(e.pointerId)) return false; if (!fingers.size) pinched = false; return true; };
+let pinched = false;
+for (const name of ["touchstart", "touchmove"]) space.addEventListener(name, e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+function pinch(e) {
+  if (fingers.size !== 2) { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); return; }
+  const was = midst(); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); const now = midst(), box = space.getBoundingClientRect();
+  shift(cam, (was.x - now.x) * cam.dist / lens(), (now.y - was.y) * cam.dist / lens()); placed();
+  zoom(was.apart / Math.max(1, now.apart), now.x - box.left, now.y - box.top);
+}
+space.onpointerdown = e => { if (e.pointerType === "touch") { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinched ||= fingers.size > 1; return; }
+  if (e.button === 1 || drag) return;
   drag = { x: e.clientX, y: e.clientY, far: false, move: !turns(e), button: e.button }; grip(!drag.move); space.setPointerCapture(e.pointerId); };
 space.onpointermove = e => {
   if (!cam) return;
+  if (e.pointerType === "touch") { if (fingers.has(e.pointerId)) pinch(e); return; }
   if (!drag) { grip(turns(e)); const id = hit(e), t = tasks.get(id), box = $("scene").getBoundingClientRect();
     if (t) { $("tip").textContent = `${t.id} ${t.title} — ${TASKS[t.state][2]}${t.new ? `, ${FRESH[2]}` : ""}`;
       $("tip").style.left = `${Math.max(0, Math.min(e.clientX - box.left + 14, box.width - 330))}px`; $("tip").style.top = `${e.clientY - box.top + 14}px`; }
@@ -2311,8 +2365,9 @@ space.onpointermove = e => {
   if (drag.move) { shift(cam, -dx * cam.dist / lens(), dy * cam.dist / lens()); placed(); } else turn3(-dx * 0.006, dy * 0.006);
   redraw();
 };
-space.onpointerup = e => { const was = drag; drag = null; grip(!level && e.shiftKey); if (was && !was.far && was.button === 0) { const id = hit(e), name = badge(e); if (!id && name) list(name); else pick(id); } };
-space.onpointercancel = () => { drag = null; grip(false); };
+const choosing = e => { const id = hit(e), name = badge(e); if (!id && name) list(name); else pick(id); };
+space.onpointerup = e => { if (e.pointerType === "touch") { const tap = !pinched; if (lift(e) && tap) choosing(e); return; } const was = drag; drag = null; grip(!level && e.shiftKey); if (was && !was.far && was.button === 0) choosing(e); };
+space.onpointercancel = e => { if (lift(e)) return; drag = null; grip(false); };
 space.ondblclick = e => { if (!hit(e) && !badge(e)) centre(); };
 space.onpointerleave = () => { $("tip").hidden = true; if (over) { over = null; redraw(); } };
 space.onwheel = e => { e.preventDefault(); if (!cam) return; const box = space.getBoundingClientRect();
