@@ -415,7 +415,8 @@ def holds(tasks, state, text, runner):
                         kind="files")
         elif why and not over:
             hold = held_for(why)
-        # `wake` gives a reason of its own to a group whose wait is over, so with none its record still stands.
+        # `wake` gives a group whose wait is over a reason of its own. With none the wait stands, or the last `wake` ended
+        # before it judged any group, and then the record is all there is to go by.
         elif not why and (awaited := max((runner[row.key] for row in rows if row.key in runner), default=("", ""))[1]):
             hold = Hold(f"ждёт {awaited}")
         else:
