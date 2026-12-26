@@ -112,6 +112,12 @@ class OwnTests(IndexCase):
             subprocess.run([r"C:\Windows\System32\icacls.exe", str(path), "/grant", "*S-1-5-11:R"], capture_output=True,
                            check=True)
         let_in(self.path)
+        ran = subprocess.run
+        with mock.patch.object(si.subprocess, "run", lambda line, **how: subprocess.CompletedProcess(line, 5, b"")
+                               if "/reset" in line else ran(line, **how)):
+            for _ in range(2):
+                with self.assertRaisesRegex(OSError, "ended with 5"):
+                    si.own(folder)
         si.own(folder)
         self.alone(folder, self.path)
         let_in(folder)

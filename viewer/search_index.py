@@ -153,17 +153,22 @@ def similar(db, word, most, in_time=lambda: None):
 
 def own(folder):
     """Make `folder` with what it holds the owner's alone to read, or raise OSError. Where it was not so, others could
-    have written the viewer's key there, and it goes."""
+    have written the viewer's key there, and it goes. The folder's rights are changed last, so that a call cut short is
+    made whole by the next."""
     folder.mkdir(parents=True, exist_ok=True)
+    key = folder / "key"
     if os.name != "nt":
         was = folder.stat()
-        folder.chmod(0o700)
-        if was.st_uid != os.getuid() or was.st_mode & 0o077:
-            (folder / "key").unlink(missing_ok=True)
+        loose = was.st_uid != os.getuid() or was.st_mode & 0o077
+        if loose:
+            key.unlink(missing_ok=True)
         for path in folder.iterdir():
             # SQLite lets go of its own files as it closes.
             with contextlib.suppress(FileNotFoundError):
                 path.chmod(0o600)
+        folder.chmod(0o700)
+        if loose:
+            key.unlink(missing_ok=True)
         return
     # A mode says nothing of who reads a file on Windows. What the folder holds takes its rights from it.
     tools = Path(os.environ["SystemRoot"]) / "System32"
@@ -186,10 +191,11 @@ def own(folder):
         return len(rights) == 1 and rights[0].casefold().endswith(f" {user[1]}:(OI)(CI)(F)".casefold())
     if alone():
         return
-    run("icacls.exe", str(folder), "/inheritance:r", "/grant:r", f"*{user[2]}:(OI)(CI)F", "/q")
-    (folder / "key").unlink(missing_ok=True)
+    key.unlink(missing_ok=True)
     if any(folder.iterdir()):
         run("icacls.exe", str(folder / "*"), "/reset", "/q")
+    run("icacls.exe", str(folder), "/inheritance:r", "/grant:r", f"*{user[2]}:(OI)(CI)F", "/q")
+    key.unlink(missing_ok=True)
     if not alone():
         raise OSError(f"{folder} lets in others by rights of its own, which icacls /reset takes away")
 
