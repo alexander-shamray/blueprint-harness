@@ -87,10 +87,13 @@ class ACommandInsideTheLine(rescue_suite.Fixture):
             for name in self.rescues():
                 git(self.root, "update-ref", "-d", name)
         # A function's body runs where it is called.
-        with self.subTest("a function"):
-            self.fire(f"f() {{ out=$(git reset --hard); }}; cd {place} && f")
-            self.assertIn({".gitignore", "tracked.txt", "side.txt"},
-                          [self.files_in(oid) for oid in self.rescues().values()])
+        for body in ("out=$(git reset --hard)", "git reset --hard"):
+            with self.subTest(body=body):
+                self.fire(f"f() {{ {body}; }}; cd {place} && f")
+                self.assertIn({".gitignore", "tracked.txt", "side.txt"},
+                              [self.files_in(oid) for oid in self.rescues().values()])
+            for name in self.rescues():
+                git(self.root, "update-ref", "-d", name)
 
     def test_a_quoted_script_does_not_see_the_lines_variable(self):
         # The shell it runs in has no `W`, so git drops the newest entry and not the one the line's value names.
