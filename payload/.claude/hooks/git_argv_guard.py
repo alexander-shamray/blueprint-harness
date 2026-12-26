@@ -3841,7 +3841,7 @@ def compound_words(words):
             found.append(COMPOUND_SPELLINGS[word])
             if found[-1] in ("for", "case"):
                 break
-        elif not word.startswith("(") and word not in COMMAND_PREFIX_WORDS | {"time", "-p"}:
+        elif not word.startswith("(") and word not in COMMAND_PREFIX_WORDS | {"time", "-p", "--"}:
             break
     return found
 
@@ -3890,9 +3890,13 @@ def run_again_or_beside(command, judged):
                     if not close_compound(opened, word):
                         pipeline = listed = True
                         around = around or word == ")"
+                        # Its opener was not seen.
+                        looped = looped or word == "done"
                 elif word == "do":
                     if opened[-1:] in (["for"], ["while"]):
                         opened[-1] = "do"
+                    else:
+                        looped = True
                 elif around and word != "(":
                     looped = looped or word in ("for", "while")
                 else:
@@ -3908,7 +3912,8 @@ def run_again_or_beside(command, judged):
             pipeline = False
         elif item in (";", ";;", "\n", "&"):
             pipeline = listed = False
-    return looped, False
+    # One never seen to close may have hidden the operator or the loop's end after it.
+    return looped or bool(opened), bool(opened)
 
 
 def around_staged(text):
