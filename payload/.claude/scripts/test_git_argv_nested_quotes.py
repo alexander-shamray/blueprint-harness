@@ -159,6 +159,11 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
             for command in (f'echo $(( "$({body})" <<4 ))\n{reset}\n4', f'echo "$(( "$({body})" <<4 ))"\n{reset}\n4'):
                 with self.subTest(command=command):
                     self.assertIn(reset, self.guard.performed_text(command))
+        # The sum stands in the quotes, and its line ends inside it.
+        for text in ("$(case a in a) echo 1;; esac)", "`case a in a) echo 1;; esac`", "${x%)}1", "${x#(}1"):
+            for command in (f'echo "$(( {text} <<4\n))"\n{reset}\n4', f'echo "$(echo $(( {text} <<4\n)))"\n{reset}\n4'):
+                with self.subTest(command=command):
+                    self.assertIn(reset, self.guard.performed_text(command))
 
     def test_a_body_in_the_quotes_and_one_around_it(self):
         both = f'cat <<A "$(cat <<B\n{PUSH}\nB\n)"\n{PUSH}\nA\n'
