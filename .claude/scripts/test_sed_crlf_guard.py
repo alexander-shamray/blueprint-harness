@@ -177,6 +177,63 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
                 self.assertRefused(command, ".txt")
         self.assertAdmitted("echo $(cd sub) && sed -i 's/one/uno/' inner.txt")
 
+    def test_a_quoted_substitution_leaves_the_commands_around_it_judged(self):
+        # Its body was read as quoted text, so a `"` in it closed the quote around it and an apostrophe after that
+        # admitted the whole line, a commit message's heredoc above all.
+        message = "git commit -am \"$(cat <<'EOF'\nsaid \"don't keep both\".\nEOF\n)\""
+        rewrite = "sed -i 's/one/uno/' crlf.txt"
+        for command in (
+            f"{message} && {rewrite}",
+            f"{rewrite} && {message}",
+            f"echo \"${{x:-$(echo \"don't\")}}\"; {rewrite}",
+            f"x=\"$(case a in a) echo \"it's\";; esac)\"; {rewrite}",
+            f"echo \"$((1 << 2))\"\n{rewrite}",
+            f"bash <<EOF\necho \"$(echo \"it's\")\"\n{rewrite}\nEOF\n",
+            "sed -i \"s/one/$(date +\"%Y\")/\" crlf.txt",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, "crlf.txt")
+
+    def test_a_quoted_substitutions_own_command_is_judged(self):
+        for command in (
+            "echo \"$(sed -i 's/one/uno/' crlf.txt)\"",
+            "echo \"a $(echo \"$(sed -i 's/one/uno/' crlf.txt)\") b\"",
+            "echo \"$(( $(sed -i 's/one/uno/' crlf.txt) ))\"",
+            "echo \"$(cd sub; sed -i 's/one/uno/' inner.txt)\"",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, ".txt")
+
+    def test_a_quoted_substitution_is_the_command_word_where_a_bare_one_may_vanish(self):
+        # Bash removes an unquoted word that expands to nothing and keeps a quoted one, so the `sed` here is `echo`'s
+        # operand; glued to the name, either may print nothing and leave it.
+        self.assertAdmitted("\"$(command -v echo)\" sed -i 's/one/uno/' crlf.txt")
+        self.assertRefused("$(true) sed -i 's/one/uno/' crlf.txt", "crlf.txt")
+        self.assertRefused("\"$(true)\"sed -i 's/one/uno/' crlf.txt", "crlf.txt")
+        # Behind `env` a quoted one may be an assignment, and the `sed` after it the command.
+        self.assertRefused("env \"$(grep ^LANG= .env)\" sed -i 's/one/uno/' crlf.txt", "crlf.txt")
+        self.assertAdmitted("env nice \"$(command -v echo)\" sed -i 's/one/uno/' crlf.txt")
+
+    def test_a_substitution_quoted_for_a_shells_line_is_bare_inside_it(self):
+        # The outer quotes are gone when the shell reads its line, so there the substitution may expand to nothing.
+        for command in (
+            "bash -c \"$(true) sed -i 's/one/uno/' crlf.txt\"",
+            "echo \"$(true) sed -i 's/one/uno/' crlf.txt\" | bash",
+            "bash <<< \"$(true) sed -i 's/one/uno/' crlf.txt\"",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, "crlf.txt")
+        self.assertAdmitted("bash -c \"\\\"$(command -v echo)\\\" sed -i 's/one/uno/' crlf.txt\"")
+
+    def test_a_heredoc_or_a_case_pattern_in_a_bare_substitution_ends_nothing_early(self):
+        # A `<<` left the substitution unlifted, and a pattern's `)` closed it, so the `sed` lost the words after it.
+        for command in (
+            "sed -i s/one/$(cat <<'EOF'\na ) \"b\nEOF\n)/ crlf.txt",
+            "sed -i s/one/$(case a in a) echo x;; esac)/ crlf.txt",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, "crlf.txt")
+
     def test_a_placeholder_handed_to_a_shell_names_no_substitution_of_its_line(self):
         # The line a shell is handed can hold the placeholder its substitution left, which is judged as a word.
         for command in (
@@ -570,6 +627,18 @@ class WhatSedLeavesAloneIsAdmitted(ACheckout):
         self.assertAdmitted("bash run.sh <<EOF\nsed -i 's/one/uno/' crlf.txt\nEOF\n")
         self.assertAdmitted("echo \"sed -i 's/one/uno/' crlf.txt\" | cat")
 
+    def test_a_body_quoted_inside_a_substitution_is_data(self):
+        rewrite = "sed -i 's/one/uno/' crlf.txt"
+        for body in (rewrite, f'run "\n{rewrite}\n" now', f'quotes "x && {rewrite}" here', f"a ) b \" c' `\n{rewrite}"):
+            with self.subTest(body=body):
+                self.assertAdmitted(f"git commit -am \"$(cat <<'EOF'\n{body}\nEOF\n)\"")
+
+    def test_what_opens_no_substitution_inside_quotes(self):
+        # An escaped `$` is text, and `$$` is the shell's own number.
+        for opener in ("\\$", "$$"):
+            with self.subTest(opener=opener):
+                self.assertAdmitted(f"echo \"{opener}(sed -i 's/one/uno/' crlf.txt)\"")
+
     def test_a_platform_whose_sed_keeps_the_cr(self):
         # GNU sed on Linux and macOS treats the CR as an ordinary character, so a refusal there would block a
         # harmless edit: the guard's criterion 3.
@@ -827,6 +896,23 @@ class ACrashWhileJudgingRefuses(ACheckout):
         self.assertEqual("deny", verdict["permissionDecision"])
         self.assertIn("crashed the sed line-ending guard", verdict["permissionDecisionReason"])
         self.assertIn(b"did not load", result.stderr)
+
+    def test_a_shell_reader_that_will_not_load_refuses_a_substitution(self):
+        # It loads only where a `$(` is read, so a line with none is judged without it.
+        hooks = os.path.join(self.root, "copy")
+        os.makedirs(hooks)
+        shutil.copy(HOOK, hooks)
+        shutil.copy(HOOK.parent / "path_grammar.py", hooks)
+        with open(os.path.join(hooks, "git_argv_guard.py"), "w", encoding="utf-8") as handle:
+            handle.write("def (\n")
+        spec = importlib.util.spec_from_file_location("copied_guard", os.path.join(hooks, HOOK.name))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        event = {"cwd": self.root, "tool_name": "Bash", "tool_input": {"command": "sed -n 1p \"$(pwd)/lf.txt\""}}
+        with self.assertRaises(SyntaxError):
+            module.offence(event, strips_cr=True)
+        event["tool_input"]["command"] = "sed -n 1p lf.txt"
+        self.assertIsNone(module.offence(event, strips_cr=True))
 
 
 class TheWiringWithoutWhichNoneOfTheAboveRuns(unittest.TestCase):

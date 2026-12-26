@@ -1283,6 +1283,12 @@ and nothing else.
   conda's or uv's, reads its own site-packages whatever `PYTHONNOUSERSITE`
   says, and the guards import only the standard library. The variable stays
   for any Python a guard starts, which the flag does not reach (#731).
+- **And none takes a module from beside the guards.** Each start takes `-P`
+  too, since Python puts a script's own directory first on its path, where a
+  `json.py` or a `json.pyc` would come before the standard library's (#1603).
+  The files the guards do load from there they load by path. The drift gate
+  refuses a tracked `json.pyc` there always, and a tracked `json.py` unless
+  the target's config makes it `local`.
 
 **Every other shell launcher takes this rule from
 `.claude/scripts/pick-python.sh` (#723).** `gate.sh` and through it `cbx`,
@@ -1476,7 +1482,8 @@ row is therefore a spelling the deny list does not match.
 | Restore a path's working copy | `git restore tracked.txt` | `rescue` | `test_destructive_classes.py` |
 | Drop a stash entry | `git stash drop` | `rescue` | `test_destructive_classes.py` |
 | Clear the stash | `git stash clear` | `rescue` | `test_destructive_classes.py` |
-| Delete untracked files | `git clean -fdx` | `rescue` | `test_destructive_classes.py` |
+| Delete untracked files | `git clean -fd` | `rescue` | `test_destructive_classes.py` |
+| Delete untracked and ignored files | `git clean -fdx` | `rescue` | `test_destructive_classes.py` |
 | Delete a branch | `git branch -d feature` | `rescue` | `test_destructive_classes.py` |
 | Delete a branch, forced | `git branch -D feature` | `rescue` | `test_destructive_classes.py` |
 | Delete a branch, long option | `git branch --delete feature` | `rescue` | `test_destructive_classes.py` |
@@ -1552,18 +1559,52 @@ config when it chooses, and `test_render.py` holds the list off the base.
   left out, since git refuses to delete it, unless the line names `switch`,
   `checkout` or `worktree` and so may leave it first. A stash entry it cannot
   read saves every entry the same way.
+- **A worktree the line does not spell.** Where the path `git worktree
+  remove` is given is unread, as from a loop's variable or `xargs`, or is no
+  linked worktree's, as with a glob or the last components git also takes,
+  every linked worktree that is not at rest is saved, under refs of its own.
+  At rest is on a branch and clean, with no ignored file, none marked
+  `skip-worktree` or `assume-unchanged` on the disk and no nested
+  repository, and such a one costs three git calls. Past the budget below
+  the removal is refused, and the reason asks for the worktree by its path.
 - **What it saves.** For a working tree, a commit of everything tracked and
-  untracked but not ignored, built through a temporary index that starts as
-  a copy of the real one (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`,
-  `git commit-tree` with `HEAD` as parent), so the real index and the tree
-  are untouched; `git worktree remove` saves the worktree it names, not the
-  one the session stands in. For a branch, a stash entry or a pushed ref, the
-  tip about to go: `refs/heads/<name>`, the entry, or the remote-tracking
+  untracked but not ignored, save as the next entry says, built through a
+  temporary index that starts as a copy of the real one (`GIT_INDEX_FILE`,
+  `git add -A --sparse`, `git write-tree`, `git commit-tree` with `HEAD` as
+  parent), so the real index and the tree are untouched; `git worktree
+  remove` saves the worktree it names, not the one the session stands in. For
+  a branch, a stash entry or a pushed ref, the tip about to go:
+  `refs/heads/<name>`, the entry, or the remote-tracking
   `refs/remotes/<remote>/<branch>` a push replaces, which is the tip this
   checkout last fetched rather than the server's. Each is stored as
-  `refs/rescue/<UTC stamp>-<class>`, and a clean tree writes no ref.
+  `refs/rescue/<UTC stamp>-<class>`, and a clean tree writes no ref but as
+  the next two entries say.
+- **The ignored files a command deletes** (#1466). `git clean` with `-x` or
+  `-X` and `git worktree remove` delete them, so the commit holds them too:
+  for a clean, those `git clean -n` lists under the line's own options and
+  paths, and every one where a path is unread, comes from `xargs` or is on
+  another machine, or an `-e` pattern is unread, an unquoted glob or, on
+  Windows, opens with `/`, which Git Bash rewrites, so that it spares
+  nothing; for a worktree, all of them. Past 5000 files or 64 MB, which take
+  about ten seconds to add on a Windows laptop, the command is refused,
+  naming the directory that holds most: what can be made again is deleted by
+  name first, or spared from a clean by `-e`. `.claude/cache/codebase-index/`
+  alone is left out unsaid, since the harness builds it again. So an ignored
+  `.env` or `.claude/settings.local.json` goes into the rescue ref, and with
+  it into the weekly bundle, for as long as *Retention* keeps the ref.
+- **What a plain `git add -A` would pass by** (#1576). The index's own tree
+  is a second ref where it differs from both the working tree and `HEAD`, so
+  a version staged and then changed or put back is kept. A file marked
+  `skip-worktree` or `assume-unchanged` is saved as it is on the disk, its
+  mark cleared in the copied index alone; one a sparse checkout leaves off
+  the disk keeps its mark, or it would be saved as deleted. The copied index
+  keeps the real one's time, by which git tells an edit made in the tick of
+  the last `git add`. `git worktree remove` of a worktree with nothing else
+  to save keeps its detached `HEAD` where no branch, remote-tracking ref, tag
+  or stash holds it; a rescue ref does not count, since it ages out.
 - **What it prints.** One stderr line for each ref, naming it and the
-  `git-rescue.sh restore` line that gets it back, and no decision.
+  `git-rescue.sh restore` line that gets it back, one naming each nested
+  repository whose files are in no copy, and no decision.
 - **Where it fails closed.** On the snapshot alone: a class it recognised
   whose ref cannot be written refuses the command, with git's reason, and so
   does a forced or deleting push with no remote-tracking ref to save, whose
@@ -1605,14 +1646,25 @@ config when it chooses, and `test_render.py` holds the list off the base.
   the hook keeps branch tips alone. `git push --mirror`, `--all` and
   `--prune`, and a cluster of short options such as `-fu`, are still
   refused as options the guard does not recognise.
-- **Residuals.** It runs for `Bash` alone: `guard-git-argv.py` refuses every
+- **Residuals.** `git-worktree-remove.sh` runs git from inside a script,
+  which the hook does not read, so the ignored files of a worktree it removes
+  are in no copy; `/ship` and `/dispatch` run it once the branch has landed.
+  An option a variable or `xargs` carries, as in `git clean $flags`, is not
+  read as `-x`.
+  The hook runs for `Bash` alone: `guard-git-argv.py` refuses every
   `PowerShell` command that names git, so a snapshot there would precede a
   command that never runs. `git worktree add -B` and `git checkout -B`,
   which reset an existing branch, `git rebase`, `git commit --amend` and
   `git filter-branch` are not read; the reflog holds what they move until
-  it expires. A `git worktree remove` whose path the hook cannot read, from a
-  loop's variable or `xargs`, is admitted unsaved. A snapshot is as current as
-  the hook's run, so a write between the hook and the command is not in it.
+  it expires. A snapshot is as current as the hook's run, so a write between
+  the hook and the command is not in it. A nested repository goes in as a
+  link, so its files, and the commits only it holds, are in no copy: adding
+  them would run git under a config the hook does not trust. The command is
+  let run all the same, and the stderr line and the commit's message name
+  each one. One with no commit yet cannot go in even as a link, so `git add`
+  fails and the command is refused with git's reason. An index in conflict
+  has no tree, so its stages are not saved; the working tree, conflict
+  markers and all, is.
 
 ## Git argv guard hook
 
@@ -1984,19 +2036,23 @@ that `$"\"'"` is not read as opening a single quote.
 
 **What feeds a shell, and what is data.** A heredoc belongs to the run that
 opens it and its bytes to whatever is downstream of the pipe, and only a `|`
-carries stdout onward, so `||` ends the walk to a shell and a `)` is stepped
-over. A pipe is not an adjacency, since a
-printer writes into a shell through any number of stages, so runs are grouped
-by pipeline. The join of a printer's argv is not the bytes it writes, and where
-the two differ the join is the safe-looking one: `printf 'git p%ssh origin
-+HEAD:main' u | bash` runs the push while the join reads as harmless, and
-reproducing `printf` is a specification this file will not carry. The leading
-word of a run, not where `git` sits in it, decides whether it is an invocation,
-because a wrapper puts the real command in the middle; `DATA_ONLY_COMMANDS` is
-an allow-list because the converse fails open on the first wrapper nobody
-listed. A token made wholly of punctuation ends a run whatever it is glued
-into, so in `git log -1; (echo ok);git push …` the push stays out of the
-`echo` run.
+carries stdout onward, so `||` ends the walk to a shell. A pipe is not an
+adjacency, since a printer writes into a shell through any number of stages, so
+runs are grouped by pipeline. A group hands the pipe on: every run in it reads
+what is piped into it, and what each writes goes down the pipe after it. An
+`if`, a loop and a `case` do the same, and a here-string or heredoc on a group
+or on one of those reaches every shell inside. A shell in a substitution reads
+the pipe of the run the substitution is a word of, quoted, as in
+`… | cat "$(bash)"`, or in backticks alike. The join of a printer's argv is not
+the bytes it writes, and where the two differ the join is the safe-looking one:
+`printf 'git p%ssh origin +HEAD:main' u | bash` runs the push while the join
+reads as harmless, and reproducing `printf` is a specification this file will
+not carry. The leading word of a run, not where `git` sits in it, decides
+whether it is an invocation, because a wrapper puts the real command in the
+middle; `DATA_ONLY_COMMANDS` is an allow-list because the converse fails open on
+the first wrapper nobody listed. A token made wholly of punctuation ends a run
+whatever it is glued into, so in `git log -1; (echo ok);git push …` the push
+stays out of the `echo` run.
 
 **Cost and failure direction.** Nested readings and extracted substitutions
 each recurse onto a string barely shorter than the one they came from, so a
@@ -2326,7 +2382,8 @@ unknown.
 writes only the index.** `git-stage-hunks.sh` is `git add -p` without its
 prompts: `--list <path>` numbers one tracked file's unstaged hunks, and
 `<path> <n>[,<n>...]` cuts those from `git diff` inside the script and stages
-them with `git apply --cached`. Before it, a session split a file's hunks by
+them with `git apply --cached`, each at the old-side line it names whichever
+hunks before it are left out. Before it, a session split a file's hunks by
 writing a patch to the scratchpad and applying it, a line Claude Code's
 worktree isolation check refused whenever a variable held the path or a loop
 walked the patches (`docs/harness/pitfalls.md`, its entry on git a worktree
@@ -2335,7 +2392,8 @@ starting `-`, a directory, an untracked, binary, added, deleted, retyped or
 unmerged file and a number past the last, and spells out each option a config
 could set to make the patch unreadable to `git apply` or refused by it. Its
 exit codes: 0 listed or staged; 2 usage; 3 a path it refuses; 4 a hunk number
-past the last; 5 `git apply` refused, with nothing staged.
+past the last; 5 `git apply` refused, or would have put a hunk at another
+line, with nothing staged.
 
 **A merged sync's branch goes from origin through a helper no setting grants.**
 `git push --delete` is granted nowhere, and `dispatch_board.py sync-drop`, which
@@ -3148,12 +3206,28 @@ the wrappers which exec their argument — `command`, `env`, `nohup`, `nice`,
 `stdbuf`, `setsid`, `timeout`, `ionice` and `chrt` are nine before anyone has
 looked hard, and the tenth is the bypass. So a shell name **anywhere** in a
 stdin-consuming run counts, unless a reader other than `git` leads the run
-(`READING_COMMANDS`, which takes a shell's name as a pattern or a file), which
-is the direction `DATA_ONLY_COMMANDS` already argues for. It costs
+(`READING_COMMANDS`, which takes a shell's name as a pattern or a file) or the
+run names no program there: one led by `[`, `[[`, `case`, `read` or `test`
+(`RUNS_NO_WORD`) compares or names its words, and `for s in bash sh` or a
+`select … in` lists them, while a shell in the body is a run of its own and
+counts. That is the direction `DATA_ONLY_COMMANDS` already argues for. It costs
 `echo '…git push…' | xargs echo bash` a refusal it does not deserve: a
 printer writing into a run led by anything else that merely mentions a shell.
 That shape has never been typed here, and the alternative fails open on a
 wrapper nobody listed.
+
+**A shell handed a script file reads the pipe as that script's data**, and the
+guard takes it so where the text comes from another compound: the shell counts
+only for text written in the same innermost `if`, loop or `case` as its own, or
+where neither stands in one. So `printf '%s\n' a b | while read f; do bash
+check.sh "$f"; done` passes, while a printer piped straight into `bash check.sh`
+stays refused, in a loop's body as well as alone. A `{ …; }` or a `( … )` is no
+such compound, so `… | { bash check.sh; }` is refused too. In a quoted
+substitution such a shell does not count for the pipe of the run around it; the
+substitution's own text is judged as a command of its own. `bash -s check.sh`,
+`bash -` and `bash /dev/stdin` name no script file (`handed_a_file`). An issue
+helper's run, as `helper_run` spells it, reads data from any pipe, behind runs
+that cannot change what it resolves to (`runs_inert`).
 
 ## Agent-type and push entries
 
@@ -3368,10 +3442,21 @@ than 64 words — names no directory it can read, so the copy, move or link is
 refused, a file's included, and the source is named outright (#761); a
 POSIX class in it is read as any character, as a written name's is. Both are
 read when the hook runs, before any of the line does, so a glob or a tree is
-not read at all where another run on the same line, a substitution or the
-line around a nested script included, may fill its directory first: one led
-by anything but a reader, a printer, a directory change, `mkdir` or a test, or
-redirected into a file. A copy counts, since a `config.toml` that is no
+not read at all where another run on the same line, a substitution or the line
+around a nested script included, may fill its directory first: one led by
+anything but a reader, a printer, a directory change, `mkdir`, a test,
+`sleep`, `wait`, `mktemp`, `set` without `-a`, or `sort` or a read-only git
+subcommand with no option that names a file or a program, or redirected into
+a file. An assignment to a variable that may name a program one of these
+runs, as `GIT_*`, `HOME` or `PS4`, counts too. A substitution
+counts by the runs it holds, so `$(pwd)` and `$((1+2))` count nothing, and a
+word built by one, leading a run, counts as any program. A run after the copy
+counts only where it may start before the copy ends or the copy may run again:
+the copy stands in a pipeline or behind a `&`, in a loop's body, or on a line
+that defines a function or starts a `coproc`; the line around a nested script
+is counted whole (#1472). `shopt` counts, since `dotglob` widens a `*` past
+what the guard lists.
+A copy counts, since a `config.toml` that is no
 version file where it lands is one once a glob copies it under `mise/`. `git
 clone <repo> /tmp/stage && cp /tmp/stage/* .`, a `tar x` before `cp -r`, and
 `mv a b && mv c d` where `c` is a directory are refused, and are admitted as
@@ -3779,12 +3864,10 @@ confirm it, since MSYS grep strips the CR before matching (#37).
 reads the file a `sed -i` names, because nothing in the command's text says
 what line endings that file holds. It reads the command's lines as bash
 does, continuations joined and comments and heredoc bodies dropped, splits
-them into simple commands with `shlex`, judges an unquoted `$(…)`'s
-command on its own, from where the command whose word holds it stands,
-and leaves that word whole (one inside arithmetic, holding a `<<`,
-unclosed or nested past 16 levels is read as a subshell that ends its
-word, and a `case` pattern's bare `)` inside one closes it early),
-follows a plain `cd <dir>` within
+them into simple commands with `shlex`, judges the command of a `$(…)`,
+bare or in double quotes, on its own, from where the command whose word
+holds it stands, and leaves that word whole (the paragraph on
+substitutions below), follows a plain `cd <dir>` within
 its subshell — none at all in a pipeline stage or in a list a lone `&`
 ends, which bash runs in a subshell, and one behind `&&` or `||`, or
 anywhere in an `if`, a loop, a `case`, a group behind either or a
@@ -3819,10 +3902,28 @@ model* files.
 **The line reader is one scan that tracks quotes**, because each of its
 four jobs turns on whether a character sits inside one: a backslash-newline
 inside single quotes is kept, a `#` starts a comment only where it begins a
-word, a `<<` opens a heredoc only outside quotes, and only an unquoted
-`$(…)` is lifted out of its word. `shlex` knows none of
+word, a `<<` opens a heredoc only outside quotes, and a `$(…)` is never
+lifted out of its word inside single quotes. `shlex` knows none of
 this, so an indented continuation would reach it as a newline token, read
 as a separator, and an apostrophe in a comment as an unbalanced quote.
+
+**A `$(…)` in double quotes is a context of its own**, as bash parses it:
+a quote in it closes none around it, so in
+`git commit -m "$(cat <<'EOF' … )"` the message is data whatever quotes it
+holds, and a `sed -i` before or after that commit is still judged (#1470).
+Where a `$(…)` ends, a heredoc's body or a `case` pattern's bare `)`
+inside it passed over, is asked of `git_argv_guard.py` (*Git argv guard
+hook*), which is loaded for a line holding a `$(` alone. What is lifted
+leaves a placeholder that says whether it was quoted: a bare one may expand
+to nothing and leave the next word the command, so `$(true) sed -i …` is
+judged as `sed`, while a quoted one is a word even when empty and so is the
+command itself, but behind `env`, where it may be an assignment. In a line
+handed to a shell the quotes of that line decide. Not lifted are an
+unquoted `$((…))` and a `$(…)` inside it, one left unclosed, and one nested
+past 16 levels: outside quotes each is read as a subshell that ends its
+word, and inside them the last two are quoted text. A quoted `$((…))` is
+lifted, so a `$(…)` in it is judged. A backtick substitution is never
+lifted, so a `sed` that opens one is not judged.
 
 **What it reads, and what a crafted path makes it run.** Only a regular
 file is opened, read-only, and nothing read leaves the hook but a path: the
@@ -3858,14 +3959,16 @@ an expansion (`"$FILE"`, `$(git ls-files)`), a `cd` it cannot follow, a
 `cd` or `pushd` to a directory not there when the hook runs, an operand
 or a `cd` on another machine, a file in a checkout whose `.git` file points
 at one (*Paths on another machine*), a file that does not exist or cannot
-be read, a command `shlex` cannot tokenise, no
+be read, a command `shlex` cannot tokenise, as one whose quotes come out
+odd after an ANSI-C `$'it\'s'`, or after an odd quote in a heredoc whose
+terminator shares its line with the closing parenthesis, `EOF)"`, no
 git on `PATH`, or a git that cannot answer: each is admitted, because a
 guard that refuses what it cannot resolve blocks ordinary work for want of
 a resolution. An event that is UTF-8 but not a JSON object is admitted, as in
 the other guards, and one that is not UTF-8 is refused, as they refuse it. A
-crash while judging is refused too, as the git argv guard refuses one: an
-exception is empty stdout, which a `PreToolUse` hook's caller reads as
-admitted.
+crash while judging, a `git_argv_guard.py` that will not load included, is
+refused too, as the git argv guard refuses one: an exception is empty
+stdout, which a `PreToolUse` hook's caller reads as admitted.
 
 **Its residuals, stated rather than left to be found, and pinned in its
 suite as what the hook returns.** The launchers and wrappers *The guards'
@@ -4110,9 +4213,10 @@ beside it. `python` will do where `py` is not installed.
 
 **It deals classes from a queue to parallel workers.** The unit is the class,
 since a class is what shares a fixture, and the count is the host's cores
-capped at the measured knee. A worker takes the next unit when it finishes the
-last, longest first, so a wrong guess at a class's cost costs that class rather
-than a whole worker.
+capped at the measured knee, and in a dispatched executor at its share of them
+(`docs/commands/dispatch.md`, *A share of the processors*). A worker takes the
+next unit when it finishes the last, longest first, so a wrong guess at a
+class's cost costs that class rather than a whole worker.
 
 **What a splitter may never do is stop placing a class.** Every worker green
 and one class never run is the most-repeated failure of
