@@ -2870,11 +2870,13 @@ class _Bracket:
     and of the stage being read, what feeds it, the innermost compound command it is or is in and, for a
     substitution's, the run it is a word of."""
 
-    __slots__ = ("kind", "first", "pipeline", "stage", "outer", "compound", "run")
+    __slots__ = ("kind", "first", "pipeline", "stage", "outer", "compound", "run", "pattern")
 
     def __init__(self, kind, first, around=None, run=None):
         self.kind, self.first, self.pipeline, self.stage, self.run = kind, first, first, first, run
         self.outer = around.fed() if around else None
+        # Whether a `case` is at a pattern, where a `(` is the pattern's own.
+        self.pattern = kind == "esac"
         self.compound = self if kind in COMPOUNDS.values() else around.compound if around else None
 
     def fed(self):
@@ -2889,6 +2891,7 @@ def piped_runs(parts):
     pipe before it, up to its own closing one, and hands on what it writes; an `if`, a loop and a `case` are brackets
     too. After a substitution's the run around it goes on, as in `echo $(cat) x | bash`."""
     runs, open_brackets, run, group = [], [_Bracket("", 0)], None, None
+    before = None
 
     def close(*kinds):
         # A bracket whose closing one was not known for it closes with the one around it, a `case` with its own alone.
@@ -2906,6 +2909,7 @@ def piped_runs(parts):
     for text, operator, place in parts:
         bracket = open_brackets[-1]
         words = run.words if run else []
+        ends_a_clause, before = before == ";" and text in (";", "&"), text if operator else None
         leads = (all(word in BEFORE_A_GROUP for word in words)
                  or len(words) < 3 and words[0] in ("function", "coproc"))
         if not operator:
@@ -2935,6 +2939,8 @@ def piped_runs(parts):
                 run.bracket = _Bracket(COMPOUNDS[text], len(runs) - 1, bracket)
                 open_brackets.append(run.bracket)
             continue
+        if text == "(" and bracket.pattern and not (words and words[-1].endswith("$")):
+            continue
         around, run, group = run, None, None
         if text == "(" and leads:
             open_brackets.append(_Bracket("(", len(runs), bracket))
@@ -2962,6 +2968,9 @@ def piped_runs(parts):
                 for pattern in runs[bracket.pipeline:]:
                     if pattern.bracket is bracket:
                         pattern.words.clear()
+                bracket.pattern = False
+            elif ends_a_clause and bracket.kind == "esac":
+                bracket.pattern = True
             bracket.pipeline = bracket.stage = len(runs)
     return runs
 

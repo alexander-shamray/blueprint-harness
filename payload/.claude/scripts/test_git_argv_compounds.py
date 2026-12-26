@@ -72,6 +72,11 @@ class AShellInACompoundCommand(unittest.TestCase):
                        "if true; then case a in done) ls;; a) bash;; esac; fi"):
             self.assertRefused(*fed(reader))
 
+    def test_a_shell_in_a_case_clause_is_no_part_of_its_pattern(self):
+        for reader in ("case a in (a) bash;; esac", "case a in b) ls;; (a) bash;; esac", "case a in a) (bash);; esac",
+                       "case a in a) ls; (bash);; esac"):
+            self.assertRefused(*fed(reader))
+
     def test_a_printer_under_each_keyword_feeds_the_shell_after_it(self):
         for reader in A_SHELL_IN.values():
             self.assertRefused(reader.replace("bash", f"echo '{PUSH}'") + " | bash")
@@ -111,6 +116,8 @@ class AShellInACompoundCommand(unittest.TestCase):
 
     def test_a_shells_name_that_runs_nothing_is_no_shell(self):
         for reader in ("while read s; do case $s in zsh) ls;; bash|sh) ls;; esac; done",
+                       "while read s; do case $s in (bash|sh) ls;; esac; done",
+                       "while read s; do case $s in zsh) ls;; (bash|sh) ls;; esac; done",
                        'while read s; do if [ "$s" = bash ]; then ls; fi; done',
                        "while read f; do if grep -q bash $f; then echo $f; fi; done",
                        "while read f; do for s in bash sh; do echo $s; done; done"):
