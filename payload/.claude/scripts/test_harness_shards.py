@@ -638,6 +638,15 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         self.assertEqual((["test_near.B.x"], ["viewer/test_a.py"]), (kept, outside))
         self.assertIn("whole or in part: viewer/test_b.py\n", said)
 
+    def test_what_an_outside_suite_prints_is_no_error_on_a_narrow_code_page(self):
+        # The parent prints those suites' text itself, and a file or a pipe is the ANSI code page's on Windows.
+        child = ("import runpy, sys\nsys.argv = [sys.argv[1], '--no-such']\n"
+                 "try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\n"
+                 "except SystemExit:\n    print('\\u2192\\ufffd')\n")
+        out = subprocess.run([sys.executable, "-c", child, str(RUNNER)], capture_output=True, timeout=120,
+                             env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        self.assertEqual("\u2192\ufffd", out.stdout.decode("utf-8").strip(), out.stderr)
+
     def test_suites_outside_run_where_nothing_inside_does_and_their_red_is_the_runs(self):
         import sync_pr
         for inside, failed, expected in (([], [], 0), ([], ["viewer/test_a.py"], 1), (["test_near.B.x"], [], 0)):
