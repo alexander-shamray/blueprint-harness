@@ -1066,10 +1066,12 @@ needs no such reading: `tasks reconcile` has taken it off by then
 (`docs/harness/task-list.md`, *The events and their calls*).
 
 Every `wake` of a conducted night runs the same release over the list before
-it chooses, and prints `freed #<n>` for each row it frees: the conductor
-records an answer whenever the owner gives one, and an answer recorded once
-step 0.5 had run would otherwise wait for the repository's next night, which
-cannot start while this one runs (blueprint-harness#1076).
+it chooses, and prints `freed #<n>` for each row it frees, or `held #<n>`, left
+to the next `wake`, for one another session changed during its reads
+(blueprint-harness#1567). The conductor records an answer whenever the owner
+gives one, and an answer recorded once step 0.5 had run would otherwise wait for
+the repository's next night, which cannot start while this one runs
+(blueprint-harness#1076).
 
 A row in `state.json`'s `placed` is freed by a `wake` on one condition more: a
 group of this run launched an executor on its issue, the last group to hold it
