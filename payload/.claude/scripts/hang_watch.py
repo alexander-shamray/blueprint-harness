@@ -346,9 +346,10 @@ def _end_posix(ordered, read):
 
 
 def end_tree(tree, read=processes):
-    """End each process of `tree` that is still the one recorded, by pid and start time, parents first so none
-    starts another, and any child one of them started meanwhile: on Windows by its parent's pid once the parents are
-    ended, on Linux and macOS by stopping the tree before any of it is killed. Returns the processes ended."""
+    """End each process of `tree` that is still the one recorded, by pid and start time, and any child one of them
+    started meanwhile: on Windows parents first, so none starts another, and such a child by its parent's pid once the
+    parents are ended; on Linux and macOS by stopping the tree, parents first, before any of it is killed. Returns the
+    processes ended."""
     def depth(proc):
         steps, seen = 0, {proc.pid}
         while proc.ppid in tree and proc.ppid not in seen:
