@@ -648,9 +648,9 @@ median, 0 to 248, a process start 0.05 s at the median, 0.03 s to 0.13 s.
 The bound of the use was looked at again for the counter (#1512) and stays at
 60 %. The log above is of `GetSystemTimes`, which read as the counter did in
 every sample that took both, so it gives no ground for another number. In those
-26 samples, over five minutes with the number at 4, the bound is what holds a
-climb more often than the other two: ten had room by the queue and the start,
-and seven of those were at 60 % or more. That is too short a span to move it by.
+26 samples, over five minutes with the number at 4, ten had room by the queue
+and the start, and in seven of the ten the use, at 60 % or more, was all that
+left none. That is too short a span to move the bound by.
 
 The machine's temperature is no part of a reading: Windows gives it through a
 counter that not every machine has, and on this one the owner's own guard of
