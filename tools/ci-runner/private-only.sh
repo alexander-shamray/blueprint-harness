@@ -22,7 +22,7 @@ for pause in 5 10 20 40 0; do
       sleep 3
       # A stopped container stays down; a failed hook alone would still let
       # the job's `if: always()` steps run.
-      docker stop -t 0 "$(hostname)" || true
+      docker stop -t 0 "$HOSTNAME" || true
       break ;;
   esac
   sleep "$pause"
