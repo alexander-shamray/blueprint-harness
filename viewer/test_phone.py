@@ -30,12 +30,12 @@ class PhoneCase(ServerCase):
             self.put(root / "artifacts" / "viewer" / "host", self.name)
         return self.serve(root, *given)
 
-    def post(self, host, token="", origin=None, path="/api/answer"):
+    def post(self, host, token="", origin=None, path="/api/answer", **more):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         self.addCleanup(connection.close)
         connection.request("POST", path, json.dumps({"run": RUN, "to": "Q1", "text": "yes", "until": ""}),
                            {"Host": host, "Origin": origin or f"https://{host}", "Cookie": self.cookie,
-                            "Content-Type": "application/json", "X-Viewer-Token": token})
+                            "Content-Type": "application/json", "X-Viewer-Token": token, **more})
         answer = connection.getresponse()
         return answer.status, json.loads(answer.read())
 
@@ -63,6 +63,17 @@ class PhoneTests(PhoneCase):
     def test_its_name_does_not_open_this_machines_own_to_its_pages(self):
         token = re.search(r'const TOKEN = "([\w-]+)";', self.get("/")[1])[1]
         self.assertEqual((403, {"error": "чужой адрес"}), self.post(f"127.0.0.1:{self.port}", token, f"https://{NAME}"))
+
+    def test_a_proxied_request_that_writes_this_machines_name_is_refused(self):
+        token = re.search(r'const TOKEN = "([\w-]+)";', self.get("/")[1])[1]
+        for own in (f"127.0.0.1:{self.port}", f"localhost:{self.port}"):
+            for added in ("X-Forwarded-Host", "x-forwarded-for", "X-Forwarded-Proto", "Tailscale-User-Login"):
+                with self.subTest(own, added=added):
+                    answer, text = self.get("/", host=own, **{added: "a"})
+                    self.assertEqual((403, False), (answer.status, "TOKEN" in text))
+                    self.assertEqual((403, {"error": "чужой адрес"}),
+                                     self.post(own, token, f"http://{own}", **{added: "a"}))
+        self.assertEqual(200, self.get("/", host=NAME, **{"X-Forwarded-Host": NAME})[0].status)
 
     def test_the_key_is_asked_by_its_name_too(self):
         for path in READS:
