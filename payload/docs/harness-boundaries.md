@@ -3844,12 +3844,10 @@ confirm it, since MSYS grep strips the CR before matching (#37).
 reads the file a `sed -i` names, because nothing in the command's text says
 what line endings that file holds. It reads the command's lines as bash
 does, continuations joined and comments and heredoc bodies dropped, splits
-them into simple commands with `shlex`, judges an unquoted `$(…)`'s
-command on its own, from where the command whose word holds it stands,
-and leaves that word whole (one inside arithmetic, holding a `<<`,
-unclosed or nested past 16 levels is read as a subshell that ends its
-word, and a `case` pattern's bare `)` inside one closes it early),
-follows a plain `cd <dir>` within
+them into simple commands with `shlex`, judges the command of a `$(…)`,
+bare or in double quotes, on its own, from where the command whose word
+holds it stands, and leaves that word whole (the paragraph on
+substitutions below), follows a plain `cd <dir>` within
 its subshell — none at all in a pipeline stage or in a list a lone `&`
 ends, which bash runs in a subshell, and one behind `&&` or `||`, or
 anywhere in an `if`, a loop, a `case`, a group behind either or a
@@ -3884,10 +3882,28 @@ model* files.
 **The line reader is one scan that tracks quotes**, because each of its
 four jobs turns on whether a character sits inside one: a backslash-newline
 inside single quotes is kept, a `#` starts a comment only where it begins a
-word, a `<<` opens a heredoc only outside quotes, and only an unquoted
-`$(…)` is lifted out of its word. `shlex` knows none of
+word, a `<<` opens a heredoc only outside quotes, and a `$(…)` is lifted
+out of its word anywhere but inside single quotes. `shlex` knows none of
 this, so an indented continuation would reach it as a newline token, read
 as a separator, and an apostrophe in a comment as an unbalanced quote.
+
+**A `$(…)` in double quotes is a context of its own**, as bash parses it:
+a quote in it closes none around it, so in
+`git commit -m "$(cat <<'EOF' … )"` the message is data whatever quotes it
+holds, and a `sed -i` before or after that commit is still judged (#1470).
+Where a `$(…)` ends, a heredoc's body or a `case` pattern's bare `)`
+inside it passed over, is asked of `git_argv_guard.py` (*Git argv guard
+hook*), which is loaded for a line holding a `$(` alone. What is lifted
+leaves a placeholder that says whether it was quoted: a bare one may expand
+to nothing and leave the next word the command, so `$(true) sed -i …` is
+judged as `sed`, while a quoted one is a word even when empty and so is the
+command itself, but behind `env`, where it may be an assignment. In a line
+handed to a shell the quotes of that line decide. Not lifted are an
+unquoted `$((…))` and a `$(…)` inside it, one left unclosed, and one nested
+past 16 levels: outside quotes each is read as a subshell that ends its
+word, and inside them the last two are quoted text. A quoted `$((…))` is
+lifted, so a `$(…)` in it is judged. A backtick substitution is never
+lifted, so a `sed` that opens one is not judged.
 
 **What it reads, and what a crafted path makes it run.** Only a regular
 file is opened, read-only, and nothing read leaves the hook but a path: the
@@ -3923,14 +3939,16 @@ an expansion (`"$FILE"`, `$(git ls-files)`), a `cd` it cannot follow, a
 `cd` or `pushd` to a directory not there when the hook runs, an operand
 or a `cd` on another machine, a file in a checkout whose `.git` file points
 at one (*Paths on another machine*), a file that does not exist or cannot
-be read, a command `shlex` cannot tokenise, no
+be read, a command `shlex` cannot tokenise, as one whose quotes come out
+odd after an ANSI-C `$'it\'s'`, or after an odd quote in a heredoc whose
+terminator shares its line with the closing parenthesis, `EOF)"`, no
 git on `PATH`, or a git that cannot answer: each is admitted, because a
 guard that refuses what it cannot resolve blocks ordinary work for want of
 a resolution. An event that is UTF-8 but not a JSON object is admitted, as in
 the other guards, and one that is not UTF-8 is refused, as they refuse it. A
-crash while judging is refused too, as the git argv guard refuses one: an
-exception is empty stdout, which a `PreToolUse` hook's caller reads as
-admitted.
+crash while judging, a `git_argv_guard.py` that will not load included, is
+refused too, as the git argv guard refuses one: an exception is empty
+stdout, which a `PreToolUse` hook's caller reads as admitted.
 
 **Its residuals, stated rather than left to be found, and pinned in its
 suite as what the hook returns.** The launchers and wrappers *The guards'
