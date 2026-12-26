@@ -39,7 +39,7 @@ TOTAL_SHARE = 0.20
 # first: a silent wait on CI is never ended here.
 WAIT_HANG_AFTER = COMMAND_MAX_MS / 1000 + 15 * 60
 NAMED_WAITS = re.compile(r"\bgh\s+pr\s+checks\b|\bpr-checks\.sh\b|\bgh\s+run\s+watch\b|\brun-local-suites\b"
-                         r"|--watch\b|\bheavy_work\.py\s+take\b")
+                         r"|--watch\b|\bheavy_work\.py\s+take\b|\bgh_limit\.py\s+wait\b")
 # A background wait on one pull request's checks, the runbook's and the read it replaced, its number first. It is ended
 # once it has outlived every run of that pull request by this long: nothing it could still wait for is coming.
 CHECKS_WAIT = re.compile(r"(?:\bgh\s+pr\s+checks|\bpr-checks\.sh)\s+([1-9][0-9]{0,8})\b")
@@ -330,8 +330,9 @@ def _signal(proc, number):
 
 def _end_posix(ordered, read):
     """Stop each process still the one recorded, then each child a stopped one started before it stopped, until a
-    read finds none; then kill them all. A stopped process starts nothing and keeps its children its own, where a
-    killed one's go to init, out of reach of any parent pid."""
+    read finds none; then kill them all, children first. A stopped process starts nothing and keeps its children its
+    own, where a killed one's go to init, out of reach of any parent pid. Killed first, it would hand init a child still
+    stopped, and macOS can answer that with SIGHUP to every process of its group, which may be this one's own."""
     now, stopped = read(), {}
     found = [proc for proc in ordered
              if proc.pid in now and abs(now[proc.pid].started - proc.started) <= START_TOLERANCE]
@@ -341,13 +342,14 @@ def _end_posix(ordered, read):
                  and proc.started >= stopped[proc.ppid].started - START_TOLERANCE]
         if not found:
             break
-    return [proc for proc in stopped.values() if _signal(proc, signal.SIGKILL)]
+    return [proc for proc in reversed(stopped.values()) if _signal(proc, signal.SIGKILL)]
 
 
 def end_tree(tree, read=processes):
-    """End each process of `tree` that is still the one recorded, by pid and start time, parents first so none
-    starts another, and any child one of them started meanwhile: on Windows by its parent's pid once the parents are
-    ended, on Linux and macOS by stopping the tree before any of it is killed. Returns the processes ended."""
+    """End each process of `tree` that is still the one recorded, by pid and start time, and any child one of them
+    started meanwhile: on Windows parents first, so none starts another, and such a child by its parent's pid once the
+    parents are ended; on Linux and macOS by stopping the tree, parents first, before any of it is killed. Returns the
+    processes ended."""
     def depth(proc):
         steps, seen = 0, {proc.pid}
         while proc.ppid in tree and proc.ppid not in seen:
@@ -634,6 +636,9 @@ class Watch:
         # Every process read under the executor at any step, by pid: one that has exited still names its parent.
         self.lineage = {}
         self.last_end = self.judged = None
+        # When the machine last woke from a sleep, set by the caller: nothing could move in one, so every silence and
+        # stand is counted from there at the earliest.
+        self.woke = 0.0
 
     def _idle(self, key, current, procs, measured):
         """Whether the processes in `measured` used under IDLE_SHARE of a core since a reading at least IDLE_SPAN old,
@@ -642,7 +647,8 @@ class Watch:
         exits, and read a working build as idle. One that started and exited between them is in the total alone."""
         reading = dict(measured)
         total = self.account and self.account.spent(procs, measured)
-        samples = [sample for sample in self.samples.get(key, []) if current - sample[0] <= IDLE_SPAN * 2]
+        samples = [sample for sample in self.samples.get(key, [])
+                   if current - sample[0] <= IDLE_SPAN * 2 and sample[0] >= self.woke]
         samples.append((current, reading, total))
         self.samples[key] = samples
         start = max((at for at, sample in enumerate(samples) if current - sample[0] >= IDLE_SPAN), default=None)
@@ -687,7 +693,7 @@ class Watch:
         self.judged = current
         files = session_files(transcript)
         wrote = last_write(files) or 0.0
-        silent = current - wrote
+        silent = current - max(wrote, self.woke)
         # The result is asked last: a turn still going costs no read of it.
         if silent >= LINGER_GRACE and self.done is not None and turn_ended(transcript) and self.done():
             if end_tree(descendants(procs, self.executor), self.read):
@@ -699,11 +705,11 @@ class Watch:
         if self.last_end is not None and wrote > self.last_end:
             # It went on: a later silence is a wait of its own, judged as any other.
             self.last_end = None
-        if self.last_end is not None and current - self.last_end >= SILENT_AFTER:
+        if self.last_end is not None and current - max(self.last_end, self.woke) >= SILENT_AFTER:
             if self._end_executor(procs, f"it wrote nothing for {SILENT_AFTER // 60} min after its hung command "
                                          "was ended"):
                 return
-        quiet = current - wrote >= QUIET
+        quiet = silent >= QUIET
         transcripts = [path for path in files if path.suffix == ".jsonl"]
         calls = [call for path in transcripts for call in standing_calls(path)]
         recorded = {hang["id"] for hang in self.hangs}
@@ -724,7 +730,7 @@ class Watch:
                 standing = [call for call in calls if call.message == message and call.id not in recorded]
                 hung = running(group, standing, command_tree(procs, self.executor, standing, calls))
                 limit = max(limit_for(call.command) for call in hung)
-                if current - hung[-1].started < limit or not quiet or not idle:
+                if current - max(hung[-1].started, self.woke) < limit or not quiet or not idle:
                     continue
                 self._hung(procs, hung, tree, current)
                 if self.ended:
@@ -749,7 +755,7 @@ class Watch:
             return
         pending, tree = found[0]
         named = checks_waited(pending.command)
-        if named and current - pending.started >= CHECKS_OVER and self.over(named, current - CHECKS_OVER):
+        if named and current - max(pending.started, self.woke) >= CHECKS_OVER and self.over(named, current - CHECKS_OVER):
             self._hung(procs, [pending], tree, current, "it was a background wait on checks, and every run of "
                        f"pull request #{named} had been over for {CHECKS_OVER // 60} min")
 

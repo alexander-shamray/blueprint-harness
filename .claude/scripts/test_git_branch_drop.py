@@ -9,7 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from review_helpers import SCRIPTS, copy_template, fixture_template, setUpModule, run_bash as _run_bash  # noqa: F401
+from review_helpers import (SCRIPTS, copy_template, fixture_template, limited, setUpModule,  # noqa: F401
+                            run_bash as _run_bash)
 
 HELPER = SCRIPTS / "git-branch-drop.sh"
 OWNER = "acme/widgets"
@@ -94,7 +95,7 @@ class Fixture(unittest.TestCase):
             'cd "$W"\nPATH="$(cd "$STUB_BIN" && pwd):$PATH"\nbash "$H" "$B"',
             W=self.work, R=self.root, H=str(HELPER), B=branch, STUB_BIN=self.bin,
             STUB_OWNER=OWNER, STUB_ROWS=json.dumps(rows), STUB_EXIT=exit_code,
-            STUB_MOVE=move, STUB_TAKE=take)
+            STUB_MOVE=move, STUB_TAKE=take, GH_LIMIT_DIR=self.root + "/gh-limit")
 
     def stub_git(self):
         """A `git` first on PATH that runs STUB_TAKE as the delete starts, after every read of the state.
@@ -254,6 +255,13 @@ class TheHelperKeepsWhatHasNotLanded(Fixture):
         result = self.helper()
         self.assertEqual(4, result.returncode, result.stderr)
         self.assertIn("checked out", result.stderr)
+        self.assertTrue(self.exists())
+
+    def test_a_read_githubs_hourly_limit_refused_keeps_the_branch_and_the_limits_code(self):
+        limited(Path(self.bin, "gh"))
+        result = self.helper()
+        self.assertEqual(75, result.returncode, result.stderr)
+        self.assertIn("limit until ", result.stderr)
         self.assertTrue(self.exists())
 
     def test_a_worktree_list_that_cannot_be_folded_keeps_the_branch(self):

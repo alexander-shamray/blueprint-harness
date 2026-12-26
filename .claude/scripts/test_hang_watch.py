@@ -468,6 +468,25 @@ class HungCommandTests(WatchCase):
         self.assertIn(EXECUTOR, {proc.pid for proc in table.ended})
         self.assertIn("wrote nothing", watch.ended)
 
+    def test_a_sleep_of_the_machine_counts_against_no_command_and_no_executor(self):
+        # A command five minutes old, idle on a wait of its own, as the machine sleeps for 51 minutes.
+        called, woke = NOW - 5 * 60, NOW + 52 * 60
+        self.write(call("toolu_s", "pytest", called), wrote=called)
+        table = Table(session(NOW - 3600) + [hw.Proc(SHELL, EXECUTOR, called + 1, 0.0, "bash")])
+        watch = self.watch(table)
+        self.steps(watch, table, NOW, 2)
+        watch.woke = woke
+        self.steps(watch, table, woke, hw.HANG_AFTER // 60)
+        self.assertEqual([], table.ended)
+        watch.step(woke + hw.HANG_AFTER)
+        self.assertEqual({SHELL}, {proc.pid for proc in table.ended}, "it is a hang once it stood its limit awake")
+        # Nor does the silence after a hang's end run on through the next sleep.
+        watch.woke = woke + hw.HANG_AFTER + 3600
+        watch.step(watch.woke + 60)
+        self.assertIsNone(watch.ended)
+        watch.step(watch.woke + hw.SILENT_AFTER)
+        self.assertIn("wrote nothing", watch.ended)
+
     def test_an_executor_whose_commands_hang_again_and_again_is_ended(self):
         # Each time it is told and goes on within the minute, and its next command hangs too.
         table = Table(session(NOW - 5 * 3600))
@@ -546,6 +565,14 @@ class OutlivedWaitTests(WatchCase):
                 self.assertEqual((command, 2400), (hang["command"], hang["seconds"]))
                 self.assertEqual("it was a background wait on checks, and every run of pull request #2771 had been "
                                  "over for 15 min", hang["followed"])
+
+    def test_a_wait_the_machine_slept_beside_is_judged_from_its_waking(self):
+        watch, table = self.waiting()
+        watch.woke = NOW - 60
+        watch.step(NOW)
+        self.assertEqual(([], []), (table.ended, self.asked))
+        watch.step(watch.woke + hw.CHECKS_OVER)
+        self.assertEqual({SHELL, TESTS}, {proc.pid for proc in table.ended})
 
     def test_a_wait_whose_runs_are_not_over_goes_on(self):
         watch, table = self.waiting(over=self.over(False))
@@ -829,6 +856,8 @@ class PosixEndTests(unittest.TestCase):
         ended = self.end(table, {SHELL: shell, TESTS: tests})
         self.assertEqual({SHELL, TESTS, 500}, {proc.pid for proc in ended})
         self.assertEqual({SHELL, TESTS, 500}, table.stopped)
+        # A parent killed first leaves init a stopped child, which macOS can answer with SIGHUP to its whole group.
+        self.assertEqual([500, TESTS, SHELL], table.killed)
         self.assertEqual({EXECUTOR}, set(table.procs))
 
     def test_the_sweep_takes_no_process_it_did_not_stop_the_parent_of(self):
@@ -853,9 +882,13 @@ class RealProcessTests(unittest.TestCase):
         # A parent that starts a child and both sleep, as a shell runs a command.
         code = ("import subprocess, sys, time; "
                 "subprocess.Popen([sys.executable, '-P', '-c', 'import time; time.sleep(120)']); time.sleep(120)")
-        child = subprocess.Popen([sys.executable, "-P", "-c", code])
+        # In a session of its own, as `RealCommandTests.executor`'s is. A hosted macOS runner shares this process's group,
+        # and macOS can send a group SIGHUP where an orphan in it ends while a process there stands stopped.
+        child = subprocess.Popen([sys.executable, "-P", "-c", code], start_new_session=True)
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
+        # Before the parent, which alone names it: left asleep, it holds this process's output open for two minutes more.
+        self.addCleanup(lambda: hw.end_tree(hw.descendants(hw.processes(), child.pid)))
         deadline = time.time() + 30
         while time.time() < deadline:
             tree = hw.descendants(hw.processes(), child.pid)
@@ -864,17 +897,26 @@ class RealProcessTests(unittest.TestCase):
             time.sleep(0.2)
         self.fail("the child's own child never appeared")
 
-    def test_a_tree_is_ended_whole(self):
-        child, tree = self.spawn()
-        ended = hw.end_tree(tree)
-        self.assertEqual(set(tree), {proc.pid for proc in ended})
-        child.wait(timeout=30)
+    def assert_gone(self, tree):
         deadline = time.time() + 10
         while time.time() < deadline and set(tree) & set(hw.processes()):
             time.sleep(0.2)
         live = hw.processes()
         self.assertFalse([pid for pid, proc in tree.items()
                           if pid in live and abs(live[pid].started - proc.started) <= hw.START_TOLERANCE])
+
+    def test_a_tree_is_ended_whole(self):
+        child, tree = self.spawn()
+        ended = hw.end_tree(tree)
+        self.assertEqual(set(tree), {proc.pid for proc in ended})
+        child.wait(timeout=30)
+        self.assert_gone(tree)
+
+    def test_the_cleanup_leaves_no_child_of_the_child_asleep(self):
+        case = RealProcessTests("spawn")
+        _, tree = case.spawn()
+        case.doCleanups()
+        self.assert_gone(tree)
 
     def test_a_pid_that_now_belongs_to_another_process_is_not_ended(self):
         # Recorded with another start time, the pid is another process's by now, and it is left running.
@@ -896,7 +938,8 @@ class RealCommandTests(unittest.TestCase):
 
     def executor(self, script, *args):
         child = subprocess.Popen([sys.executable, "-P", "-c", self.EXECUTOR, shutil.which("sh"), "-c", script, "sh",
-                                  *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                  *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
         self.addCleanup(child.wait)
         self.addCleanup(child.stdout.close)
         self.addCleanup(child.stdin.close)

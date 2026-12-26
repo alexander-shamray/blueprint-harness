@@ -12,6 +12,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,7 @@ import tempfile
 import time
 import types
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -2602,7 +2603,7 @@ class TheGitArgvGuard(unittest.TestCase):
         with mock.patch.dict(os.environ, {"seen": "1"}):
             self.assertRefused(f"for seen in a; do :; done; {helper} {body}")
 
-    def test_a_body_piped_into_an_issue_helper_is_data_where_the_pipeline_comes_first(self):
+    def test_a_heredoc_piped_into_an_issue_helper_is_data(self):
         # The replay's seven: `cat <<'EOF' | bash <helper>` files the body the helper reads as a title and a body.
         helper = "bash .claude/scripts/gh-issue-harness.sh test-gap low harness,test"
         body = f"{NEWLINE}Low findings{NEWLINE}{NEWLINE}- [ ] `x` from $(id){NEWLINE}EOF"
@@ -2613,7 +2614,7 @@ class TheGitArgvGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertRefused(command)
 
-    def test_a_printer_piped_into_an_issue_helper_is_data_where_the_pipeline_comes_first(self):
+    def test_a_printer_piped_into_an_issue_helper_is_data(self):
         # The 2026-11-22..12-06 replay's `printf '%s\n' <title> "" <body> | bash <helper>`: the helper reads the
         # bytes as a title and a body, as it reads `cat <<'EOF' |`'s.
         helper = "bash .claude/scripts/gh-issue-hand.sh bug low code"
@@ -2629,6 +2630,76 @@ class TheGitArgvGuard(unittest.TestCase):
                         "printf '%s\\n' 'git push origin +HEAD:main' | env bash .claude/scripts/gh-issue-hand.sh"):
             with self.subTest(command=command):
                 self.assertRefused(command)
+
+    def test_a_body_piped_into_an_issue_helper_is_data_wherever_its_pipeline_stands(self):
+        # The 2026-12-07..25 replay's refusals: a program, another script, `set` or an `if` came before the pipeline,
+        # and none can change what `bash` or the helper's path resolves to.
+        checkout = temp_root(self)
+        os.makedirs(os.path.join(checkout, ".git"))
+        spot = Path(checkout).as_posix()
+        helper = "bash .claude/scripts/gh-issue-batch.sh here code"
+        text = "'see `x`, $(id) and the parent''s git push origin +HEAD:main'"
+        bodies = (f"printf '%s\\n' {text} | {helper}", f"echo {text} | {helper}",
+                  f"cat <<'EOF' | {helper}{NEWLINE}`x` from $(id), the parent's{NEWLINE}EOF")
+        before = ("gh issue list --limit 3; ", "git worktree prune; ", f"sed -n 1,9p docs/a.md{NEWLINE}",
+                  "bash .claude/scripts/gh-pr-body.sh 7 artifacts/pr/body.md && ", "py -3.12 tools/x.py | tail -2; ",
+                  f"set -o pipefail{NEWLINE}", "set -euo pipefail; ", "set -e -u; ", "ls & wait; ",
+                  f"cd {spot} && ls | wc -l; ", "[ -f a.md ] && ", "[[ -f a.md ]] && ",
+                  f"if grep -q x a.md; then{NEWLINE}ls{NEWLINE}fi{NEWLINE}", "ls || { echo no; exit 1; }; ",
+                  "gh pr diff 7 | grep -c '()'; ", "cat a.md | grep '()' | wc -l; ",
+                  f"for r in a b; do{NEWLINE}sleep 1{NEWLINE}done{NEWLINE}", f"printf '%s\\n' {text} | {helper}; ")
+        for prefix in before:
+            for body in bodies:
+                with self.subTest(prefix=prefix, body=body):
+                    self.assertAdmitted(prefix + body)
+        self.assertAdmitted(f"if ls a.md; then printf '%s\\n' {text} | {helper}; fi")
+
+        # A heredoc on the helper's own run stands behind a reserved word too, but not where a pipe feeds the group.
+        own = f"{helper} <<'D'{NEWLINE}`x` from $(id){NEWLINE}D{NEWLINE}"
+        for command in (f"if ls a.md; then {own}fi", f"for r in a; do {own}done", f"ls || {{ {own}}}"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+        for command in (f"if source x.sh; then {own}fi",
+                        f"cat <<'D' | {{ {helper}; bash; }}{NEWLINE}git push origin +HEAD:main{NEWLINE}D"):
+            with self.subTest(command=command):
+                self.assertRefused(command)
+
+        elsewhere = Path(temp_root(self)).as_posix()
+        for prefix in (f"cd {elsewhere}; ", f"cd {spot}; cd docs; ", f"if cd {elsewhere}; then ls; fi; ",
+                       "PATH=/tmp/x:$PATH; ", "ls; export BASH_ENV=/tmp/x; ", "ls; source x.sh; ", "ls; . x.sh; ",
+                       "alias bash=sh; ", "hash -p /tmp/x bash; ", "command cd /tmp; ", "eval ls; ", "$RUN x; ",
+                       "printf -v PATH /tmp/x; ",
+                       "wait -np PATH; ", "read PATH < a; ", "bash() { cat; }; ", "bash ( ) { cat; }; ",
+                       f"bash(){NEWLINE}{{ cat; }}{NEWLINE}", "bash() (cat); ", "ls; bash() if ls; then ls; fi; ",
+                       "function bash { cat; }; ", "ls; for PATH in /tmp/x; do ls; done; ",
+                       "for x do export PATH=/tmp/x; done; ", "set -a; ", "set -ek; ", "set -o allexport; ", "set; ",
+                       "jobs -x cd /tmp; "):
+            for body in bodies:
+                with self.subTest(prefix=prefix, body=body):
+                    self.assertRefused(prefix + body)
+
+    def test_a_body_that_reaches_a_shell_other_than_the_helper_is_refused_wherever_it_stands(self):
+        push = "printf '%s\\n' 'git push origin +HEAD:main'"
+        helper = "bash .claude/scripts/gh-issue-batch.sh here code"
+        for command in (f"ls; {push} | bash", f"ls; {push} | {helper} | bash", f"ls; {push} | bash | {helper}",
+                        f"{push} | {helper}; {push} | bash", f"ls; {push} | env {helper}",
+                        f"ls; {push} | bash .claude/scripts/gh-pr-create.sh",
+                        f"ls; cat <<'EOF' | bash{NEWLINE}git push origin +HEAD:main{NEWLINE}EOF",
+                        f"ls; cat <<'EOF' | {helper} | sh{NEWLINE}git push origin +HEAD:main{NEWLINE}EOF"):
+            with self.subTest(command=command):
+                self.assertRefused(command)
+
+    def test_every_builtin_and_reserved_word_of_bash_is_read_before_a_helper(self):
+        # A run before a helper is inert unless it is named, so a word bash adds must be placed here or in the guard.
+        inert = set(": [ [[ ]] ! { } bg break caller continue dirs disown do done echo elif else exit false fg fi help "
+                    "if in kill logout printf pwd return shift suspend test then times true type ulimit umask "
+                    "until wait while".split())
+        read = {"cd", "for", "set"}
+        listed = run_bash("compgen -b; compgen -k")
+        self.assertEqual(0, listed.returncode, listed.stderr)
+        words = set(listed.stdout.split())
+        self.assertLessEqual({"cd", "export", "function"}, words)
+        self.assertEqual(set(), words - inert - read - self.guard_module().SHELL_STATE_COMMANDS)
 
     def test_a_helper_heredoc_still_has_its_substitutions_judged(self):
         # An unquoted body expands before the helper starts, in this shell.
@@ -2646,7 +2717,7 @@ class TheGitArgvGuard(unittest.TestCase):
                     f"<<'ISSUE_BODY_END'{NEWLINE}Title{NEWLINE}{NEWLINE}"
                     f"{body}{NEWLINE}ISSUE_BODY_END")
                 self.assertIn("handed to a shell on stdin", reason)
-                self.assertIn("nothing before it on the line but a read", reason)
+                self.assertIn("or a `cd` but one onto a checkout's root", reason)
                 self.assertIn(
                     "`docs/harness/pitfalls.md`, *Shell and encoding*", reason)
 
@@ -4626,6 +4697,77 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             module.source_trees("staging/many/*", self.root, "cp -r staging/many/* notes/"))])
         self.assertEqual(4, len(module.expanded_places(os.path.join(stage, "*"))))
 
+    def body(self):
+        """The guard's body as a module of its own."""
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    @unittest.skipUnless(os.name == "nt", "`/tmp` is a mount of Git Bash's on Windows alone")
+    def test_git_bashs_tmp_is_the_users_temp_directory(self):
+        module = self.body()
+        mount = module.git_bash_tmp()
+        for word, place in (("/tmp/x/y", os.path.join(mount, "x", "y")), ("/tmp", mount), ("/TMP/x", f"{mount}/x"),
+                            ("/c/x", "C:\\x"), ("/tmp/../c/x", "C:\\x"), ("/usr/./../tmp/x", f"{mount}/x"),
+                            ("'/c/r/.claude\\x/../settings.json'", "C:\\r\\.claude\\settings.json"),
+                            ("/c", "C:\\"), ("//host/s/x", "\\\\host\\s\\x")):
+            with self.subTest(word=word):
+                self.assertEqual(os.path.normpath(place).lower(), module.written_path(word, self.root, "").lower())
+        for word in ("/tmpx/y", "/usr/x", "/etc", "/Users/me/.bashrc"):
+            with self.subTest(word=word):
+                self.assertIsNone(module.written_path(word, self.root, ""))
+        # The staged tree is refused by either spelling, and a copy landing below the temp root by neither.
+        hook = self.hook_denying()
+        # Made below the mount itself, since a runner may move its own temp directory to another drive.
+        holder = tempfile.TemporaryDirectory(dir=mount)
+        self.addCleanup(holder.cleanup)
+        outside, env = holder.name, {name: mount for name in ("TMPDIR", "TEMP", "TMP")}
+        os.makedirs(os.path.join(outside, "stage1"))
+        with open(os.path.join(outside, "stage1", ".python-version"), "w", encoding="utf-8") as handle:
+            handle.write("3.12\n")
+        below = os.path.basename(outside)
+        self.assertIn("a version file", self.assertRefused(f"cp -r /tmp/{below}/stage1/. .", hook=hook, env=env))
+        os.makedirs(os.path.join(self.root, "notes"), exist_ok=True)
+        self.admitted(f"rm -rf /tmp/{below}/c1 && mkdir -p /tmp/{below}/c1 && cp -r notes docs /tmp/{below}/c1/",
+                      hook=hook, env=env)
+        # An executor's own temp directory is a private one below the mount, which stays a temp root to the staged read.
+        private = os.path.join(outside, "private")
+        os.makedirs(private)
+        moved = {"HARNESS_DISPATCHED": "1", **dict.fromkeys(env, private)}
+        self.admitted(f"rm -rf /tmp/{below}/c1 && mkdir -p /tmp/{below}/c1 && cp -r notes docs /tmp/{below}/c1/",
+                      env=moved)
+        # The dispatcher's state and the denies take the executor's own alone, whichever way the clone is spelled.
+        os.makedirs(os.path.join(outside, "clone", ".git"))
+        for spelled in (f"/tmp/{below}/clone", shlex.quote(os.path.join(outside, "clone"))):
+            self.refused(f"rm -rf {spelled}", env=moved)
+
+    @unittest.skipUnless(os.name == "nt", "`/usr` is in Git's own install on Windows alone")
+    def test_a_source_in_gits_own_install_lands_under_its_name(self):
+        env = {"HOME": os.path.join(self.root, "notes")}
+        self.refused("cp /etc/skel/.bashrc ~/", "cp -r /usr/share/.claude .",
+                     "S=/etc/skel; cp $S/.bashrc ~/", "S=staging/.claude/; cp -r $S .",
+                     "S=staging/.claude/; mv $S .", "S=/etc/skel/.ssh/; cp -r $S ~/", env=env)
+        self.admitted("cp /etc/hosts .claude/", "S=/etc; cp $S/hosts .claude/", "cp /etc/hosts notes/", env=env)
+
+    def test_git_bashs_tmp_comes_from_the_registry_and_not_from_a_moved_temp(self):
+        # Asked of a stand-in for `winreg` on every host.
+        winreg = types.ModuleType("winreg")
+        winreg.HKEY_CURRENT_USER, winreg.KEY_READ = "user", 1
+        winreg.ExpandEnvironmentStrings = lambda value: value.replace("%USERPROFILE%", "C:\\Users\\me")
+        winreg.OpenKey = lambda *key: nullcontext(key[1])
+        for held, place in (({"TMP": "%USERPROFILE%\\T", "TEMP": "D:\\other"}, "C:\\Users\\me\\T"),
+                            ({"TEMP": "D:\\other"}, "D:\\other"), ({}, "moved")):
+            def query(handle, name, held=held):
+                if name not in held:
+                    raise FileNotFoundError(name)
+                return held[name], 1
+
+            winreg.QueryValueEx = query
+            with self.subTest(held=held), mock.patch.dict(sys.modules, {"winreg": winreg}), \
+                    mock.patch("tempfile.gettempdir", lambda: "moved"):
+                self.assertEqual(place, self.body().git_bash_tmp())
+
     def test_a_root_reads_as_an_empty_last_name(self):
         # A POSIX `/` folds to separators alone, which leave no component to read, and is judged rather than crashed on.
         spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
@@ -4846,7 +4988,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("rm -rf ..", "rm -rf ../*", cwd=os.path.join(self.root, "notes"), env=env)
         if os.name == "nt":
             drive = self.root[0].lower()
-            self.refused(f"rm -rf /{drive}", f"rm -rf /{drive}/", env=env)
+            self.refused(f"rm -rf /{drive}", f"rm -rf /{drive}/", "rm -rf /./*", "rm -rf /usr/../*", "rm -rf /tmp/..",
+                         r"rm -rf '/usr/..\c'", "find /usr/.. -delete", env=env)
 
     def test_removing_what_only_sits_near_the_checkout_stays_admitted(self):
         env = {"HOME": os.path.join(self.root, "notes")}

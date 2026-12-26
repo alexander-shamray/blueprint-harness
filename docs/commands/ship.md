@@ -902,7 +902,9 @@ a conducted night leaves it to the pool, which counts it once over every
 night. Nothing that runs is stopped: what ends is not replaced. Two is a
 choice and not a measurement, since a stack's load is its repository's.
 Released, the seats are free at the next wake or watch, so `release` follows
-the check at once and not the session's end.
+the check at once and not the session's end. A run of `shard-harness-suite.py`
+on eight workers takes and frees the lock by itself, as a load run
+(`docs/harness-boundaries.md`, *The suite's shard runner*).
 
 **The lock names the stack, and only that name is ever taken down.** `take
 stack` makes a project name no one else can hold, `harness-heavy-` and twelve
@@ -1519,6 +1521,21 @@ absent fails the wait as any absent check does. Such a check alone is no list:
 an app may answer before the workflows have started. A check run a workflow
 posts itself under the Actions app is no job and is not listed.
 
+**Only a run whose head is in the repository itself is read.** GitHub lists the
+workflow runs of a commit whichever repository its head is in, and a fork's pull
+request runs under the same workflows and the same event. Read by the newest
+alone, anyone who opened a pull request from a fork at an open one's head commit
+replaced its runs with their own, held for approval with no job, and every
+unattended landing of that head stopped (#1462). The count that shows a listing
+whole is still taken over all of it. A fork's own pull request therefore has no
+run here and never reads green, and `gh-pr-merge.sh` lands none anyway.
+
+**Passing statuses alone are no list either.** On 2026-12-25 GitHub listed no
+run for a head whose build was still going, 0 of a count of 0, and the wait
+exited 0 on the gates' five statuses (blueprint-harness#1493). Such a reading is
+refused as a listing short of its count is: a watch reads again, and exits 4
+once a few in a row say the same. A red or a pending status still answers.
+
 **A stuck check is settled by its conclusion.** GitHub can leave a job
 unfinished for good after it is over. On 2026-12-14 one job of
 blueprint-backend's run 49251992665 kept `status: in_progress` beside
@@ -1665,6 +1682,11 @@ measurement: an executor holds a seat other work could use. Past it the
 hand-back's `reason` opens `network: `, by which the dispatcher tells it from a
 human's decision (`docs/commands/dispatch.md`, *A session the network ended*).
 
+**A read GitHub's hourly limit refused is an answer, and one that names its
+end.** Trying again within minutes only meets it again, so no try is made and
+no `network:` line printed: the helper exits 75, and the session waits once,
+for the reset (`docs/harness-boundaries.md`, *GitHub's hourly limit*).
+
 ## Step 6: the runner
 
 **A check the runner or the network failed says nothing about the change, so it
@@ -1686,7 +1708,11 @@ page shows it, or its opening and one last `*`, since `Run actions/checkout@…`
 carries a commit. The list is read from `origin/main`, so a pull request
 cannot name a step for itself. **A step not named counts as the change's.** What
 follows a cancelled step never ran, so it says nothing; a job no runner took has
-no steps and is the runner's.
+no steps and is the runner's. A runner that loses GitHub in the middle of a step
+leaves the job red with no step failed, that step `in_progress` and the rest
+`pending`, none with a conclusion (blueprint-harness#1535). The first of them is
+the one the job ended at, judged by the same names, so a test cut off so stays
+the change's.
 
 **One red of the change's own leaves the whole head alone.** It stays red
 whatever else is rerun, and a rerun would only delay the answer. So a red test
@@ -1709,7 +1735,7 @@ outage is rarely over in one. More would meet the fifteen minutes at which a
 night ends a wait whose runs are all over (`docs/commands/dispatch.md`, *A hung
 command*). Before a try the head and the runs are read again, so one started
 meanwhile is not doubled. Each is a comment on the flaky tests tracker, where
-one is open.
+one is open and the text names no private target.
 
 **A cause met three times in a day is an issue of its own.** The cause is the
 step the jobs ended at, and the count is the tracker's own rerun comments of the
@@ -2244,6 +2270,14 @@ lists under `own_words`, the private targets known from this checkout's config
 and the owner's list beside it (`docs/harness/working-rules.md`, *Issues and
 the task list*); a raw `gh issue create` or `gh issue comment` holds no
 such check, so the runbook sends every cross-repository text through them.
+Later a pull request's description and a commit message each carried such a
+name, where nothing looked (#1463). The same judge now reads the texts that
+`gh-pr-create.sh` and `gh-pr-body.sh` (4), `commit-form.sh` (1),
+`git-reword-pr.sh` (9) and `issue_decisions.py` (2) publish or pass, each
+refusing with the exit in brackets, one it already gave a text to be written
+again. The comments a rerun leaves on the flaky tests tracker are judged too,
+and a refused one is left out. No gate in CI holds the check, since its log
+would print the name.
 
 **The workspace is the worktree the session starts in**, and nothing new
 makes it so: the branch there is clean and holds nothing `origin/main` lacks,

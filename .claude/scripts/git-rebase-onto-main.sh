@@ -48,7 +48,7 @@ esac
 # `core.hooksPath` is exported before any git runs, so the sequencer inherits
 # it; the caller's own entries are kept.
 no_hooks=$(mktemp -d)
-trap 'rmdir "$no_hooks" 2>/dev/null || :' EXIT
+trap 'ended=$?; rmdir "$no_hooks" 2>/dev/null || :; limit_ends "$ended"' EXIT
 hook_entry="${GIT_CONFIG_COUNT:-0}"
 export "GIT_CONFIG_KEY_$hook_entry=core.hooksPath" \
   "GIT_CONFIG_VALUE_$hook_entry=$no_hooks" \
@@ -389,10 +389,11 @@ case "$mode" in
 
     # Every `rebase.*` key that changes the replay is spelled over, three of
     # them defensively (docs/harness-boundaries.md, *Grant inventory and push
-    # helpers*); `--merge` keeps the apply backend out.
+    # helpers*); `--merge` keeps the apply backend out. `--reapply-cherry-picks`
+    # keeps a commit whose twin `main` has reverted; one it holds still empties.
     before=$(git rev-parse HEAD)
     git rebase --merge --no-rebase-merges --no-update-refs --no-autosquash \
-      --no-fork-point --no-autostash "refs/remotes/origin/main" || stopped
+      --no-fork-point --no-autostash --reapply-cherry-picks "refs/remotes/origin/main" || stopped
     remember_replay "$(git rev-parse HEAD)" "$before"
     publish
     ;;

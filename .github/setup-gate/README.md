@@ -82,7 +82,8 @@ documents name, download pages included, and passes one that answers 2xx
 after its redirects; one that does not on two tries 30 seconds apart is
 dead. With `--file` it files each dead one as an issue titled for its URL,
 labelled `bug`, `low` and `documentation`, unless an open `documentation`
-issue already holds that title. `setup-links.yml` runs it every Monday, on
+issue the owner or the workflow token opened already holds that title.
+`setup-links.yml` runs it every Monday, on
 the runner `CI_RUNS_ON` names where a private target sets it, and only where
 the root holds `setup/manifest.json`.
 

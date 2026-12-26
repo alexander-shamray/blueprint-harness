@@ -42,7 +42,9 @@ tip=$(git rev-parse -q --verify "refs/heads/$branch^{commit}") ||
 # compared with the tip read above: a commit added after the merge is work no
 # merge holds, and a branch merged into anything but `main` has not landed.
 rows=$(bash "$(dirname "${BASH_SOURCE[0]}")/pr-for-branch.sh" "$branch") ||
-  { echo "cannot read the pull requests for $branch, so whether it landed is unknown; it is kept" >&2; exit 12; }
+  { # GitHub's hourly limit keeps its own code, which the child's trap has cleared the mark of.
+    [ "$?" -ne 75 ] || exit 75
+    echo "cannot read the pull requests for $branch, so whether it landed is unknown; it is kept" >&2; exit 12; }
 landed=$(printf '%s' "$rows" | jq --arg tip "$tip" \
   '[ .[] | select(.state == "MERGED" and .baseRefName == "main" and .headRefOid == $tip) ] | length') ||
   { echo "cannot read pr-for-branch.sh's answer for $branch, so whether it landed is unknown; it is kept" >&2

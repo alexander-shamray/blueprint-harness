@@ -1308,7 +1308,9 @@ class WhatCiHasPassedTests(TakenSyncCase):
         for number, conclusion, differs in runs:
             status = "completed" if conclusion else "in_progress"
             rows.append({"id": number, "run_number": number, "workflow_id": 1, "head_sha": head, "status": status,
-                         "event": "pull_request", "html_url": f"{self.URL}{number}", **differs})
+                         "event": "pull_request", "html_url": f"{self.URL}{number}",
+                         "repository": {"full_name": "acme/widgets"}, "head_repository": {"full_name": "acme/widgets"},
+                         **differs})
             self.gh.jobs[number] = [{"name": "suites", "head_sha": rows[-1]["head_sha"], "status": status,
                                      "conclusion": conclusion}]
         return rows
@@ -1399,6 +1401,15 @@ class WhatCiHasPassedTests(TakenSyncCase):
                 self.assertIn("== tools/test_ci.py: failed in ", out)
                 self.assertNotIn("skipped: ", out)
 
+    def test_a_fork_s_newer_run_at_the_head_does_not_replace_the_repository_s_own(self):
+        head = self.take_two()
+        for fork in ({"full_name": "mallory/widgets"}, None):
+            with self.subTest(fork=fork):
+                self.gh.runs = [self.ci(head, (41, "success", {}), (42, "failure", {"head_repository": fork}))]
+                code, out = self.local(head)
+                self.assertEqual(0, code, out)
+                self.assertIn(f"{self.URL}41", out)
+
     def test_a_job_of_another_commit_in_the_head_s_run_is_not_its_verdict(self):
         head = self.take_two()
         self.gh.runs = [self.ci(head, (41, "success", {}))]
@@ -1484,7 +1495,7 @@ class TheScriptPrintsWhatAnAnsiStreamCannot(unittest.TestCase):
             scripts = root / ".claude" / "scripts"
             scripts.mkdir(parents=True)
             here = Path(__file__).resolve().parent
-            for script in ("sync_pr.py", "dispatch_board.py"):
+            for script in ("sync_pr.py", "dispatch_board.py", "gh_limit.py"):
                 shutil.copy(here / script, scripts / script)
             (root / ".harness").mkdir()
             (root / ".harness" / "config.json").write_text(json.dumps({"local": ["tools/**"]}), encoding="utf-8")

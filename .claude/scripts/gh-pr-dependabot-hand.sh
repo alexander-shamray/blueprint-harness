@@ -12,4 +12,4 @@ dependabot_bind gh-pr-dependabot-hand.sh "$1" "$2" || exit "$?"
 
 body="Every file this changes is managed by alexander-shamray/blueprint-harness, so the bump is made there and reaches"
 body+=" this repository with a harness sync: alexander-shamray/blueprint-harness#$3."
-gh pr close "$1" --repo "$DEPENDABOT_REPO" --comment "$body"
+gh_once pr close "$1" --repo "$DEPENDABOT_REPO" --comment "$body"

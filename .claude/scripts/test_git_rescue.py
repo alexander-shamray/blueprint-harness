@@ -48,6 +48,10 @@ class TheRescueHelper(unittest.TestCase):
         """Dirty the tree, fire the hook, and return the one rescue ref it wrote."""
         (self.root / "crlf.txt").write_bytes(CRLF + b"three\r\n")
         (self.root / "new.txt").write_bytes(b"new\r\n")
+        return self.fire(command)
+
+    def fire(self, command):
+        """Fire the hook on `command` over the tree as it stands, and return the one rescue ref it wrote."""
         event = {"tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": command}}
         subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
                        encoding="utf-8", timeout=TIMEOUT, check=True,
@@ -93,6 +97,65 @@ class TheRescueHelper(unittest.TestCase):
                 # The tree it ran in is untouched, and the worktree holds no branch.
                 self.assertEqual("", git(self.root, "status", "--porcelain"))
                 self.assertEqual("", git(place, "branch", "--show-current"))
+
+    def dropped_stash(self, command="git stash drop"):
+        """Stash a tracked change and two untracked files, fire the hook, drop the entry, and return its ref."""
+        (self.root / "crlf.txt").write_bytes(CRLF + b"three\r\n")
+        (self.root / "new.txt").write_bytes(b"new\r\n")
+        (self.root / "sub").mkdir()
+        (self.root / "sub" / "deep.txt").write_bytes(b"deep\n")
+        git(self.root, "stash", "push", "-q", "-u")
+        ref = self.fire(command)
+        git(self.root, *command.split()[1:])
+        return ref
+
+    def test_restore_of_a_stash_brings_its_untracked_files_back_untracked(self):
+        for command in ("git stash drop", "git stash clear"):
+            for autocrlf in ("false", "true"):
+                with self.subTest(command=command, autocrlf=autocrlf):
+                    self.make(autocrlf)
+                    ref = self.dropped_stash(command)
+                    restored = self.helper("restore", ref)
+                    self.assertEqual(0, restored.returncode, restored.stderr)
+                    place = self.root / ".claude" / "worktrees" / ("rescue-" + ref.removeprefix("refs/rescue/"))
+                    self.assertEqual(CRLF + b"three\r\n", (place / "crlf.txt").read_bytes())
+                    self.assertTrue((place / "new.txt").is_file(), "the untracked file is not restored")
+                    self.assertEqual(b"new\r\n", (place / "new.txt").read_bytes())
+                    self.assertTrue((place / "sub" / "deep.txt").is_file())
+                    self.assertEqual({"?? new.txt", "?? sub/deep.txt"},
+                                     set(git(place, "status", "--porcelain", "-uall").splitlines()))
+                    self.assertEqual("", git(self.root, "status", "--porcelain"))
+
+    def test_show_of_a_stash_lists_its_untracked_files(self):
+        shown = self.helper("show", self.dropped_stash())
+        self.assertEqual(0, shown.returncode, shown.stderr)
+        for name in ("crlf.txt", "new.txt", "sub/deep.txt"):
+            self.assertIn(name, shown.stdout)
+
+    def test_a_stash_with_no_untracked_files_is_shown_and_restored(self):
+        (self.root / "crlf.txt").write_bytes(CRLF + b"three\r\n")
+        git(self.root, "stash", "push", "-q")
+        ref = self.fire("git stash drop")
+        for action in ("show", "restore"):
+            done = self.helper(action, ref)
+            self.assertEqual(0, done.returncode, done.stderr)
+            self.assertNotIn("untracked", done.stdout)
+
+    def test_a_saved_branch_whose_tip_has_three_parents_is_not_read_as_a_stash(self):
+        tree = git(self.root, "rev-parse", "HEAD^{tree}")
+        (self.root / "third.txt").write_bytes(b"third\n")
+        git(self.root, "add", "third.txt")
+        parents = [git(self.root, "rev-parse", "HEAD"), git(self.root, "commit-tree", tree, "-m", "second"),
+                   git(self.root, "commit-tree", git(self.root, "write-tree"), "-m", "third")]
+        git(self.root, "reset", "-q", "--hard")
+        tip = git(self.root, "commit-tree", tree, *(word for oid in parents for word in ("-p", oid)), "-m", "octopus")
+        git(self.root, "branch", "octopus", tip)
+        ref = self.fire("git branch -D octopus")
+        self.assertNotIn("untracked", self.helper("show", ref).stdout)
+        restored = self.helper("restore", ref)
+        self.assertEqual(0, restored.returncode, restored.stderr)
+        place = self.root / ".claude" / "worktrees" / ("rescue-" + ref.removeprefix("refs/rescue/"))
+        self.assertFalse((place / "third.txt").exists())
 
     def test_restore_from_a_linked_worktree_lands_under_the_main_checkout(self):
         ref = self.snapshot()

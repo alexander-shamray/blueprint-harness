@@ -431,7 +431,8 @@ class LinkTests(Tree):
         def runner(args, body=""):
             calls.append((args, body))
             if args[:2] == ["issue", "list"]:
-                return 0, json.dumps([{"title": setup_docs.DEAD.format(url="https://old/")}])
+                return 0, json.dumps([{"title": setup_docs.DEAD.format(url="https://old/"),
+                                       "author": {"login": "app/github-actions", "is_bot": True}}])
             return 0, "https://github.com/owner/repo/issues/9\n"
 
         dead = {"https://old/": ("HTTP 404", ["setup/manifest.json"]),
@@ -448,6 +449,23 @@ class LinkTests(Tree):
         self.assertIn("Severity: low.", body)
         # The body names no workflow: a run of `links --file` by hand files the same issue.
         self.assertNotIn("setup-links.yml", body)
+
+    def test_only_the_owners_or_the_workflows_issue_keeps_a_dead_url_from_being_filed(self) -> None:
+        title = setup_docs.DEAD.format(url="https://old/")
+        cases = (("owner", False, []), ("app/github-actions", True, []), ("app/github-actions", False, [title]),
+                 ("app/other", True, [title]), ("mallory", False, [title]))
+        # A run by hand has no `GH_REPO`, so the owner is asked of `gh`.
+        for repo in ("owner/repo", ""):
+            for login, is_bot, expected in cases:
+                def runner(args, body=""):
+                    if args[:2] == ["issue", "list"]:
+                        return 0, json.dumps([{"title": title, "author": {"login": login, "is_bot": is_bot}}])
+                    return 0, "owner\n"
+
+                with self.subTest(repo=repo, login=login, is_bot=is_bot), \
+                        mock.patch.dict("os.environ", {"GH_REPO": repo}):
+                    self.assertEqual((expected, ""),
+                                     setup_docs.file_dead({"https://old/": ("HTTP 404", ["x"])}, "", runner))
 
     def test_a_listing_that_fails_or_may_be_cut_files_nothing(self) -> None:
         dead = {"https://new/": ("HTTP 404", ["setup/manifest.json"])}
