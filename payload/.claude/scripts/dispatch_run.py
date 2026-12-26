@@ -4849,8 +4849,9 @@ def _awaited(root, state, tasks):
 
 
 def _answered_now(root, directory, state, tasks, listed, rows, body_source):
-    """The issues of `rows` the owner has settled since the last wake, which freed every one it found settled. A row's
-    text is read again only once the list says its issue changed."""
+    """The issues of `rows` the owner has settled since the last wake, which freed every one it found settled but a row
+    another session changed during its reads: a watch ends on that one too, so the next wake judges it. A row's text is
+    read again only once the list says its issue changed."""
     rows = [row for row in rows if row.number in listed]
     bodies = _bodies(replace(tasks, remaining=rows, in_progress=[]), directory, body_source, listed.updated)
     return set(_settled(root, state, tasks, bodies, listed))
