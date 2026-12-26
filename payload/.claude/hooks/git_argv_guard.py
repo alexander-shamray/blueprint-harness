@@ -1217,7 +1217,8 @@ class _Substitution:
 
     def closes(self, char, is_sum=lambda: True):
         """Whether `char`, unquoted, is the `)` that ends the substitution. `is_sum` tells whether a `((` is one."""
-        last, self.last, self.text = self.last, char, False
+        # The second `$` of `$$` opens nothing.
+        last, self.last, self.text = self.last, "" if char == self.last == "$" else char, False
         phase = self.open[-1][0]
         if char == "{" and last == "$":
             self.word = self.word[:9] + "'"
@@ -1287,6 +1288,11 @@ class _Substitution:
 SHELL_NUMBER = re.compile(r"\$(?:\\\n)*\$")
 SUBSTITUTION = re.compile(r"\$(?:\\\n)*\(")
 TICKED = re.compile(r"`(?:[^`\\]|\\.)*`", re.DOTALL)
+# What after a `${` makes it a function substitution.
+FUNCTION_BODY = re.compile(r"(?:\\\n)*[ \t\n|]")
+FUNCTION_SUBSTITUTION = (" ", "\t", "\n", "|")
+BRACED = re.compile(r"\$(?:\\\n)*\{")
+EXPANSION = re.compile(BRACED.pattern + r"(?:\\\n)*+(?![ \t\n|])")
 
 
 def _tick_end(nests):
@@ -1314,10 +1320,25 @@ def _is_sum(command, index, scans, until):
     return False
 
 
-def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
-    """Yield `(index, state, escaped)` per character of `command`; `data` is spans read as data.
-    A `$(…)` in double quotes opens a context of its own: its unquoted text is `"nested"`, and `nests` holds each one
-    open at the character yielded."""
+def _expansion(command):
+    """The unquoted `${…}` just opened, followed by the characters in it: over once its own brace has closed."""
+    inside = _Substitution(len(command))
+    inside.open.append(("brace", True))
+    return inside
+
+
+def _opens_expansion(command, index):
+    """Whether the `${` at `index` holds a parameter: Bash 5.3's `${ cmd; }` and `${| cmd; }` hold a command, where a
+    `#` does open a comment."""
+    return EXPANSION.match(command, index) is not None
+
+
+def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=(), inside=None):
+    """Yield `(index, state, escaped)` per character of `command`; `data` is spans read as data, and `inside` the
+    unquoted `${…}` that `start` stands in, where a `#` opens a comment only in a `$(…)`. A `$(…)` in double quotes
+    opens a context of its own: its unquoted text is `"nested"`, and `nests` holds each one open at the character
+    yielded."""
+
     # `data` is neither copied nor sorted: `heredoc_spans` appends to it while consuming the generator, and each span it
     # appends starts ahead of the cursor, so the order holds by construction.
     single = double = comment = False
@@ -1326,8 +1347,8 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
     ansi_c = dollar = False
     # Whether a `#` begins a word, tracked and not inferred from the character before, which cannot tell a separating
     # space from an escaped one: `git log --grep=foo\ #bar;git push origin +HEAD:main` runs the push.
-    at_word_start = True
-    index = start  # Read as unquoted and as beginning a word.
+    at_word_start = inside is None
+    index = start  # Read as unquoted, and as beginning a word where it is not inside a `${…}`.
     pending = False  # Whether this character is the one the backslash before it escapes.
     # A cursor rather than a search: this walk is monotonic, so the spans are
     # consumed in order, and a per-character search is quadratic in heredocs.
@@ -1335,11 +1356,17 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
     nests = [] if nests is None else nests
     scans = [64] if scans == () else scans
     ticks = []  # Each backtick open in one of `nests`: where it closes, and how many were open around it.
+    # Each `${` open in double quotes: how many `nests` are around it, and which quote of its own is open in it.
+    quoted = []
+    # Where the `$` just read stands, if it may open a `${`, as the second of `$$` may not.
+    sigil = None
     while index < len(command):
+        before, sigil = sigil, None
         if ticks and index >= ticks[-1][0]:
             del nests[ticks.pop()[1]:]
             single = double = comment = ansi_c = dollar = at_word_start = False
-            yield index, "nested", False
+            quoted = [entry for entry in quoted if entry[0] <= len(nests)]
+            yield index, "nested" if nests else "", False
             index += 1
             continue
         while cursor < len(data) and data[cursor][1] <= index:
@@ -1373,6 +1400,13 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
                 if char == "'":
                     single = ansi_c = False
             elif double:
+                own = quoted[-1] if quoted and quoted[-1][0] == len(nests) else None
+                if own and (own[1] == "'" or own[1] == "$'" and char != "\\"):
+                    # Bash pairs a single quote there although the whole is in double ones, and all in it is literal.
+                    own[1] = "" if char == "'" else own[1]
+                    yield index, "double", False
+                    index += 1
+                    continue
                 if char == "\\" and index + 1 < len(command):
                     # Both characters, because a consumer rebuilds text from
                     # these positions: yielding only the backslash would make
@@ -1396,25 +1430,34 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
                     index = end + 1
                     dollar = False
                     continue
-                if char == "`" and nests and (ticked := TICKED.match(command, index)):
+                if char == "`" and (ticked := TICKED.match(command, index)):
                     # Bash takes all up to the next live backtick first here too, so no quote before it ends this one.
                     for index in range(index, ticked.end()):
                         yield index, "double", False
                     index += 1
                     dollar = False
                     continue
-                if char == '"':
+                if char == "$" and before is None and _opens_expansion(command, index):
+                    quoted.append([len(nests), ""])
+                elif char == "}" and own and not own[1]:
+                    quoted.pop()
+                elif char == '"' and own:
+                    own[1] = "" if own[1] else '"'
+                elif char == "'" and own and not own[1]:
+                    own[1] = "'" if before is None else "$'"
+                elif char == '"':
                     double = False
             elif char == "\\" and index + 1 < len(command):
                 # An unquoted backslash escapes the next character, so that
                 # character is ordinary text — a space included, and an escaped
                 # space separates nothing.
-                if nests and command[index + 1] != "\n":
-                    nests[-1].quoted()
+                if (nests or inside) and command[index + 1] != "\n":
+                    (nests[-1] if nests else inside).quoted()
                 yield index, "nested" if nests else "", False
                 yield index + 1, "nested" if nests else "", True
                 # Bash removes a continuation whole, so a `#` after one begins a word where it would have before it.
                 at_word_start = at_word_start and command[index + 1] == "\n"
+                sigil = before if command[index + 1] == "\n" else None
                 index += 2
                 dollar = False
                 continue
@@ -1422,17 +1465,17 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
                 single = True
                 ansi_c = dollar
                 at_word_start = False
-                if nests:
-                    nests[-1].quoted()
+                if nests or inside:
+                    (nests[-1] if nests else inside).quoted()
             elif char == '"' and quotes:
                 double = True
                 at_word_start = False
-                if nests:
-                    nests[-1].quoted()
-            elif char == "`" and nests and (ticked := TICKED.match(command, index)):
+                if nests or inside:
+                    (nests[-1] if nests else inside).quoted()
+            elif char == "`" and (nests or inside) and (ticked := TICKED.match(command, index)):
                 # Bash takes all up to the next live backtick first, so a quote or a comment inside ends there too.
-                nests[-1].quoted()
-                yield index, "nested", False
+                (nests[-1] if nests else inside).quoted()
+                yield index, "nested" if nests else "", False
                 ticks.append((ticked.end() - 1, len(nests)))
                 nests.append(_Substitution(ticked.end() - 1))
                 at_word_start, dollar = True, False
@@ -1452,12 +1495,21 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
                     double, dollar = True, False
                     index += 1
                     continue
-                if nests and not nests[-1].comments():
+                if not nests:
+                    if inside:
+                        inside.closes(char, lambda: _is_sum(command, index, scans, None))
+                        if len(inside.open) == 1:
+                            inside = None
+                    elif char == "{" and before is not None and _opens_expansion(command, before):
+                        inside = _expansion(command)
+                reader = nests[-1] if nests else inside
+                if reader and not reader.comments():
                     at_word_start = False
         yield index, ("single" if single else "double" if double
                       else "comment" if comment else "nested" if nests else ""), pending
         pending = False
         dollar = char == "$" and not (single or double or comment)
+        sigil = index if char == "$" and before is None and not (single or comment) else None
         index += 1
 
 
@@ -1861,9 +1913,8 @@ def expansion_end(command, start):
     """
     if not command.startswith("$", start):
         return None
-    if command.startswith("${", start):
-        # A `#` straight after the brace is a length, and read afresh a comment.
-        close = _closing_brace(command, start + (3 if command.startswith("#", start + 2) else 2))
+    if opened := BRACED.match(command, start):
+        close = _closing_brace(command, opened.end())
         return None if close is None else close + 1
     if command[start + 1:start + 2] in ("@", "*", "!"):
         return start + 2
@@ -1928,7 +1979,7 @@ def without_substitutions(command):
             continue
         if char == "$" and command[index + 1:index + 2] not in ("'", '"'):
             end = expansion_end(command, index)
-            if end is None and command.startswith("${", index):
+            if end is None and BRACED.match(command, index):
                 # An unbalanced `${` ends the scan, as `$(` and a backtick do:
                 # rescanning from the next `${` is quadratic, and a hook that
                 # produces no output within its timeout is non-blocking.
@@ -1981,10 +2032,10 @@ def rewriting_expansions(command, replace):
             continue
         if char == "$" and command[index + 1:index + 2] not in ("'", '"'):
             end = expansion_end(command, index)
-            if end is None and command.startswith("${", index):
+            if end is None and BRACED.match(command, index):
                 break
             if end is not None:
-                written = replace(command[index:end])
+                written = replace(BRACED.sub("${", command[index:end], count=1))
                 out.append(command[index:end] if written is None else written)
                 index = end
                 continue
@@ -2529,8 +2580,7 @@ def substitutions(command, quotes=True):
             found.append(command[index + 2:end])
             index = end + 1
             continue
-        if command.startswith("${", index) and command[index + 2:index + 3] in (
-                " ", "\t", "\n", "|"):
+        if command.startswith("${", index) and command[index + 2:index + 3] in FUNCTION_SUBSTITUTION:
             # Bash 5.3's `${ cmd; }` and `${| cmd; }` run a command where every other
             # `${…}` runs nothing. Closed whether or not the host's bash supports it,
             # because an exemption resting on a version expires silently.
@@ -2566,11 +2616,16 @@ def substitutions(command, quotes=True):
 
 
 def _closing_brace(command, start):
-    """Index of the `}` closing a function substitution, or None.
+    """Index of the `}` closing the `${` before `start`, or None.
     Its own function, as what nests inside differs. Read over `command[start:]`:
     a body is re-parsed as a fresh line, so the outer quoting does not reach it
     (`docs/harness-boundaries.md`, *Git argv guard hook*).
     """
+    if not FUNCTION_BODY.match(command, start):
+        # The walk itself says where a parameter expansion ends: a brace in a `$(…)` it holds is no brace of its own.
+        inside = _expansion(command)
+        return next((index for index, _state, _escaped in _quoting(command, start=start, inside=inside)
+                     if len(inside.open) == 1), None)
     states = quote_states(command[start:])
     depth, index = 1, start
     while index < len(command):
