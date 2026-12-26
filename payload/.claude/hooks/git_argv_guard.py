@@ -3779,10 +3779,8 @@ def file_now(word, cwd, command):
 def scratch_landing(path):
     """Whether absolute `path`, resolved, is a `scratch_checkout` place, where a staged read is skipped.
 
-    A guard starts below the temp root outside the session's checkout only once the session stands there, so a version
-    file another run on the line lands there is an accepted residual; what is on disk when the hook runs is still read.
-    Git Bash's `/tmp` counts beside an executor's own temp directory, which is a private one below it; the denies and
-    the dispatcher's state take the executor's alone.
+    What another run on the line lands there is an accepted residual (docs/harness-boundaries.md, *The edit-target
+    guard*). Git Bash's `/tmp` counts too, being above an executor's own temp directory.
     """
     return path is not None and not elsewhere(path) and scratch_checkout(
         real_path(path), (git_bash_tmp(),) if os.name == "nt" else ())
