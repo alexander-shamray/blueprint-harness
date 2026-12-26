@@ -74,7 +74,7 @@ class TheRebaseRequest(StubbedGh, unittest.TestCase):
         # The body is the one thing Dependabot acts on, so it is a literal and not built from anything.
         code = [line for line in (SCRIPTS / REBASE).read_text(encoding="utf-8").splitlines()
                 if not line.lstrip().startswith("#")]
-        comments = [line for line in code if "gh pr comment" in line]
+        comments = [line for line in code if "gh_once pr comment" in line]
         self.assertEqual(1, len(comments), "one comment")
         self.assertTrue(comments[0].rstrip().endswith("--body '@dependabot rebase'"), comments[0])
 

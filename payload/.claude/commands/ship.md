@@ -43,13 +43,10 @@ checkout and removes the worktree, however the review ended.
 | CI is not green at step 6 | A merge onto a red `main` is not a judgement call; step 6 repairs the gates that judge this PR's own text or lines |
 | `CONFLICTING`, or the guard's 5, again on a head rebased onto the current `origin/main` | No branch update is left to try |
 
-- **A helper's exit 75, its line opening `limit until <time>`, is GitHub's
-  hourly limit and no stop, at any step**: no bad token, red check or lost
-  network, and no new sign-in is asked for. Run `py -3.12
-  .claude/scripts/gh_limit.py wait` in the background, `timeout` 7200000, then
-  the helper again; after a write, read first whether it was made. A wait on
-  checks sleeps through it by itself. (why: docs/harness-boundaries.md,
-  *GitHub's hourly limit*)
+- **Exit 75, `limit until <time>`, is GitHub's hourly limit, no stop and no bad
+  token**: run `py -3.12 .claude/scripts/gh_limit.py wait` in the background,
+  `timeout` 7200000, then the helper again, a write only where a read shows it
+  was not made. (why: docs/harness-boundaries.md, *GitHub's hourly limit*)
 - **A refused push stops the chain before any PR exists**: it has no exit
   code, only the harness's "has been denied" text; `/pr` reports it.
 - **A refused merge is the same stop at step 6**: the auto-mode classifier can

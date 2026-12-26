@@ -135,7 +135,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    | `ask <qid>` | A merge or a script question: call its helper, as step 5 says. Any other: send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the one the last Telegram message carried, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
    | `skip <step> <repo>: …` | Nothing; if the last nights merged none, tell Telegram |
    | `pool <step> <repo>: <k> to <m>`, `pairs <k> to <m>: …`, `stop <step> <repo>: …`, `mode <step> <repo>: …` | Nothing |
-   | `limit: tell the owner, once: …` | Tell Telegram what it says; the run waits by itself |
+   | `limit: …` | Tell Telegram |
    | `checks …: …` | On a change, tell Telegram; its `ci-runner.py` line is the owner's (why: tools/ci-runner/README.md, *The included minutes*) |
    | `none: <why>` | End the turn; where it waits on the owner alone, step 6's report first, once |
    | `add …`, `name …`, `unread …` | As step 1's table, and after an `add` run `wake` again; with `end`, what is named goes in step 6's summary, for a new run |

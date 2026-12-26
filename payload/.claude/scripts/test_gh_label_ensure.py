@@ -296,7 +296,7 @@ class LabelHelperHasNoFreeParameter(unittest.TestCase):
 
     def test_the_repository_is_resolved_rather_than_accepted(self):
         text = self.HELPER.read_text(encoding="utf-8")
-        self.assertIn("gh repo view --json nameWithOwner", text)
+        self.assertIn("gh_once repo view --json nameWithOwner", text)
         self.assertIn('--repo "$repo"', text)
 
     def test_the_vocabulary_is_the_labels_the_sweeps_apply(self):

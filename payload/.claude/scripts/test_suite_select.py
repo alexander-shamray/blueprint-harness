@@ -147,6 +147,7 @@ class WhatAChangeSelects(unittest.TestCase):
         chosen, why = self.select([".claude/scripts/leaf.sh"])
         self.assertIsNone(why)
         self.assertEqual({"test_leaf", "test_caller", "test_here_string_band", "test_step6_reads.EveryHelperOfStep6",
+                          "test_gh_limit.TheShellReadsTheSame",
                           "test_git_rebase_onto_main.TheArgumentGuardsEachHaveTheirOwnCase",
                           "test_pr_helpers.NoHelperNeedsBash4", "test_pick_python.NoOtherCopy"} | ANYWHERE, chosen)
 
