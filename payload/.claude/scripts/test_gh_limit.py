@@ -21,7 +21,9 @@ import dispatch_board
 import dispatch_run
 import gh_limit
 import hang_watch
+import issue_decisions
 import sync_pr
+import test_pr_checks_rerun
 from review_helpers import BASH, GH_STUB, SCRIPTS, setUpModule, temp_root  # noqa: F401
 from test_pr_checks import StubbedChecks, job
 
@@ -336,6 +338,27 @@ class AWatchWaitsForTheReset(StubbedChecks):
         self.assertIn("\nlimit until ", r.stderr)
 
 
+class ARerunTheLimitRefuses(test_pr_checks_rerun.ARerunThatTurnsGreen):
+    def test_it_is_asked_again_after_the_reset_and_is_no_red_of_the_changes(self):
+        stub = self.bin / "gh"
+        text = stub.read_text(encoding="utf-8").replace('  "run rerun") echo "$*" >> "$STUB_CALLS"\n', """  "run rerun")
+    echo "$*" >> "$STUB_CALLS"
+    if [ -e "$STUB_DIR/refusal" ]; then
+      sed "s/RESET/$(($(date +%s) + 1))/" "$STUB_DIR/refusal" >&2; rm "$STUB_DIR/refusal"; exit 1
+    fi
+""", 1)
+        stub.write_text(text, encoding="utf-8", newline="\n")
+        (self.bin / "refusal").write_text(debug(5000, "RESET", "403 Forbidden") + f"{LIMITED}\n", encoding="utf-8",
+                                          newline="\n")
+        self.green_after_one()
+        r = self.rerun([test_pr_checks_rerun.DOWNLOAD], GH_LIMIT_DIR=(self.bin / "limit").as_posix(),
+                       GH_LIMIT_SPREAD="0")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(2, len(self.started()))
+        self.assertIn("past the limit's reset, and goes on", r.stderr)
+        self.assertNotIn("refused to rerun", r.stderr)
+
+
 class PythonsCallersReadTheSame(Logged):
     def child(self, code, err, out=b""):
         return mock.patch.object(dispatch_board, "_run_bounded", return_value=(code, out, err.encode()))
@@ -361,6 +384,16 @@ class PythonsCallersReadTheSame(Logged):
             with self.assertRaisesRegex(sync_pr.Refusal, "limit until "):
                 sync_pr.read(["gh", "api", "x"])
         self.assertEqual(([], 2), (slept, ran.call_count))
+
+    def test_an_issues_decisions_are_read_through_it_too(self):
+        spent = debug(5000, self.reset, "403 Forbidden") + LIMITED
+        with mock.patch.object(issue_decisions, "path_which", lambda name: f"/bin/{name}"), \
+                mock.patch.object(issue_decisions.subprocess, "run",
+                                  return_value=subprocess.CompletedProcess([], 1, b"", spent.encode())) as ran:
+            with self.assertRaisesRegex(issue_decisions.GhFailure, "limit until "):
+                issue_decisions.gh("issue", "view", "7")
+        self.assertEqual("api", ran.call_args.kwargs["env"]["GH_DEBUG"])
+        self.assertEqual(1, len(self.lines()))
 
     def test_a_deps_night_calls_no_token_bad_and_waits_the_limit_out(self):
         self.assertIn("gh is not signed in", deps_run.preflight(lambda argv: argv[0] == "gh")[0])
