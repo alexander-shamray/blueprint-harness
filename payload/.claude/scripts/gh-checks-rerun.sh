@@ -20,11 +20,13 @@ RUNNER_STEPS='["Set up job", "Initialize containers"]'
 
 # `judged($named)` is one red job as `{name, conclusion, step}`, `step` the runner's it ended at, or null where the red
 # is the change's: a step of a job's own failed, or was the first that did not pass. What follows a cancelled step was
-# never run. A job no runner took holds no step.
+# never run. Where none failed, the job ended at the first step with no conclusion, which is how GitHub leaves the one a
+# lost runner was at. A job no runner took holds no step.
 RERUN_JUDGE='def failing: . == "failure" or . == "timed_out" or . == "cancelled";
   def runners($named): .name as $name
     | any($named[]; . as $one | if endswith("*") then $name | startswith($one[:-1]) else . == $name end);
-  def judged($named): [.steps[]?] as $steps | ([$steps[] | select(.conclusion // "" | failing)] | first) as $ended
+  def judged($named): [.steps[]?] as $steps
+    | ([$steps[] | select(.conclusion // "" | failing)] + [$steps[] | select(.conclusion == null)] | first) as $ended
     | {name, conclusion, step: (if ($steps | length) == 0 then "no runner took it"
         elif $ended != null and ($ended | runners($named))
              and all($steps[]; .conclusion != "failure" and .conclusion != "timed_out" or runners($named))
