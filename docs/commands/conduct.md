@@ -621,6 +621,10 @@ alone, 1 to 12; a single number is a range of one, which nothing moves.
 - **With no reading for 4 minutes the number goes to the lower end**, and
   `status` says that it is kept there.
 
+Each executor's tools are held to one seat's share of the processors, by the
+number as it stands when the executor starts (`docs/commands/dispatch.md`, *A
+share of the processors*).
+
 `readings.json` keeps the readings a move is judged by, about one in two
 minutes. Each move is a `pairs <k> to <m>: <why>` line in `journal.md` with its
 reading; `status` gives how many there were and the last, the report all.
@@ -1018,7 +1022,8 @@ as long.
 A child is started otherwise as `dispatch_run.py` starts an executor: its own
 temp directory, no `ANTHROPIC_API_KEY`, the settings' own permission mode, and
 the prompt on stdin. It does not carry `HARNESS_DISPATCHED`, which would
-refuse a dispatcher its own list. It takes the owner's
+refuse a dispatcher its own list, and `HARNESS_SEATS_FILE` names it the run's
+`state.json`, whose `pairs` its executors' share is reckoned by. It takes the owner's
 `~/.claude/headless-settings.json` with `--settings` where that file exists,
 and nothing more where it does not, as an executor does
 (`docs/commands/dispatch.md`, *Waking*), by `dispatch_run.py`'s own
