@@ -883,6 +883,8 @@ class RealProcessTests(unittest.TestCase):
         child = subprocess.Popen([sys.executable, "-P", "-c", code])
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
+        # Before the parent, which alone names it: left asleep, it holds this process's output open for two minutes more.
+        self.addCleanup(lambda: hw.end_tree(hw.descendants(hw.processes(), child.pid)))
         deadline = time.time() + 30
         while time.time() < deadline:
             tree = hw.descendants(hw.processes(), child.pid)
@@ -896,6 +898,17 @@ class RealProcessTests(unittest.TestCase):
         ended = hw.end_tree(tree)
         self.assertEqual(set(tree), {proc.pid for proc in ended})
         child.wait(timeout=30)
+        deadline = time.time() + 10
+        while time.time() < deadline and set(tree) & set(hw.processes()):
+            time.sleep(0.2)
+        live = hw.processes()
+        self.assertFalse([pid for pid, proc in tree.items()
+                          if pid in live and abs(live[pid].started - proc.started) <= hw.START_TOLERANCE])
+
+    def test_the_cleanup_leaves_no_child_of_the_child_asleep(self):
+        case = RealProcessTests("spawn")
+        _, tree = case.spawn()
+        case.doCleanups()
         deadline = time.time() + 10
         while time.time() < deadline and set(tree) & set(hw.processes()):
             time.sleep(0.2)
