@@ -224,16 +224,14 @@ def task_list_scenario(target):
 
 
 def main():
-    base = Path(tempfile.mkdtemp(prefix="game-day-"))
-    try:
-        target = apply_payload(base)
+    # Its cleanup clears the read-only bit git sets on an object; `rmtree` told to ignore errors left the tree over it.
+    with tempfile.TemporaryDirectory(prefix="game-day-") as base:
+        target = apply_payload(Path(base))
         findings, oks = [], []
         for scenario in (guard_scenarios, rescue_scenario, drift_scenario, task_list_scenario):
             found, passed = scenario(target)
             findings += found
             oks += passed
-    finally:
-        shutil.rmtree(base, ignore_errors=True)
     for line in oks:
         print(f"ok: {line}")
     for condition, reason in REASONS.items():
