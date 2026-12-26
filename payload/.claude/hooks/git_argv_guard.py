@@ -1212,8 +1212,9 @@ def _quoting(command, quotes=True, data=(), start=0):
                 # space separates nothing.
                 yield index, "", False
                 yield index + 1, "", True
+                # Bash removes a continuation whole, so a `#` after one begins a word where it would have before it.
+                at_word_start = at_word_start and command[index + 1] == "\n"
                 index += 2
-                at_word_start = False
                 dollar = False
                 continue
             elif char == "'" and quotes:
@@ -1238,6 +1239,32 @@ def _quoting(command, quotes=True, data=(), start=0):
         pending = False
         dollar = char == "$" and not (single or double or comment)
         index += 1
+
+
+# What can make a newline after it no end of its line.
+QUOTING = re.compile(r"[\\'\"]")
+LINE_ENDS = {}
+
+
+def _line_end(command, start):
+    """The newline that ends the line `start` stands on unquoted, past any quoted or continued over, or -1.
+
+    Each newline passed is remembered with the answer, so many heredocs on one continued line cost one scan.
+    """
+    newline = command.find("\n", start)
+    if newline == -1 or not QUOTING.search(command, start, newline):
+        return newline
+    if (command, newline) not in LINE_ENDS:
+        passed, end = [], -1
+        # `_quoting` tells a continuation from the backslash that ends a comment, which continues nothing.
+        for index, state, escaped in _quoting(command, start=start):
+            if command[index] == "\n":
+                passed.append(index)
+                if not state and not escaped:
+                    end = index
+                    break
+        LINE_ENDS.update(dict.fromkeys(((command, index) for index in passed), end))
+    return LINE_ENDS[command, newline]
 
 
 def _opened_body(command, index, pending):
@@ -1271,7 +1298,7 @@ def _opened_body(command, index, pending):
     # A body begins on the next line: everything between the introducer
     # and that newline is still command line, as the push in
     # `cat <<'A' ; git push origin +HEAD:main` is.
-    newline = command.find("\n", intro_end)
+    newline = _line_end(command, intro_end)
     if newline == -1:
         # An introducer with no line after it opens no body at all.
         return None
