@@ -11,6 +11,7 @@ import os
 import stat
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -295,6 +296,23 @@ class TheWorktreeClass(Fixture):
         name, oid = self.only_rescue("worktree-remove")
         self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"}, self.files_in(oid))
         self.assertIn(name, git(linked, "for-each-ref", "--format=%(refname)", "refs/rescue/"))
+
+    @unittest.skipUnless(os.name == "nt", "`/tmp` is a mount of Git Bash's on Windows alone")
+    def test_a_worktree_spelled_by_git_bashs_tmp_is_saved(self):
+        # Made below the mount itself, since a runner may move its own temp directory to another drive.
+        holder = tempfile.TemporaryDirectory(dir=load_hook().guard_body().git_bash_tmp())
+        self.addCleanup(holder.cleanup)
+        linked = Path(holder.name) / "wt"
+        git(self.root, "worktree", "add", "-q", "-b", "x", str(linked))
+        spelled = f"/tmp/{os.path.basename(holder.name)}/wt"
+        for command, klass in ((f"git worktree remove --force {spelled}", "worktree-remove"),
+                               (f"git -C {spelled} reset --hard", "reset-hard")):
+            with self.subTest(command=command):
+                self.dirty(linked)
+                self.fire(command)
+                name, oid = self.only_rescue(klass)
+                self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"}, self.files_in(oid))
+                git(self.root, "update-ref", "-d", name)
 
     def test_a_worktree_path_that_is_gone_writes_no_ref(self):
         stdout, _ = self.fire("git worktree remove .claude/worktrees/gone")

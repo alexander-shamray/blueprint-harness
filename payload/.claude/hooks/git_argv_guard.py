@@ -420,9 +420,7 @@ def moved_file(value, tail, path, cwd=None, whole=False):
     A relative value is from `cwd`. `whole` counts the directories holding it, short of the first
     that also holds the home and of the filesystem's root, as a move, a copy or a link puts them whole.
     """
-    if os.name == "nt":
-        value = DRIVE_SPELLING.sub(lambda match: match.group(1) + ":" + (
-            os.sep if match.end() == len(value) else ""), value)
+    value = windows_spelling(value)
     if not (os.path.isabs(value) or value.startswith(("/", "\\"))):
         value = os.path.join(cwd or os.getcwd(), value)
     target = os.path.normpath(os.path.join(os.path.abspath(value), *tail))
@@ -3377,6 +3375,44 @@ WORKTREE_BELOW = re.compile(r"(?i)^\.claude[\\/]worktrees[\\/][^\\/]+[\\/](.*)$"
 
 # Bash on Windows spells `C:\x` as `/c/x`, which `abspath` reads as `C:\c\x`.
 DRIVE_SPELLING = re.compile(r"^/([A-Za-z])(?=/|$)")
+# Its `/tmp` is a mount of its own, whose case it folds.
+TMP_SPELLING = re.compile(r"(?i)^/tmp(?=/|$)")
+# Any other `/name` is in Git's own install, not on the current drive as `abspath` reads it. The root itself and a glob
+# or brace of its names stay judged as the drive's root, so `rm -rf /*` is refused.
+GIT_BASH_ONLY = re.compile(r"^/[^/\\*?\[{]+(?=/|$)")
+
+
+@functools.lru_cache(maxsize=None)
+def git_bash_tmp():
+    """The directory Git Bash mounts as `/tmp`: the user's temp directory as the registry names it.
+
+    `tempfile.gettempdir()` alone would name an executor's private scratch, since `dispatch_run.py` moves `TEMP`; the
+    mount is made once for the user and does not follow it. It answers only where the registry names none.
+    """
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ) as handle:
+            for name in ("TMP", "TEMP"):
+                try:
+                    value = winreg.QueryValueEx(handle, name)[0]
+                except OSError:
+                    continue
+                if isinstance(value, str) and value.strip():
+                    return winreg.ExpandEnvironmentStrings(value.strip())
+    except (ImportError, OSError):
+        pass
+    return tempfile.gettempdir()
+
+
+def windows_spelling(path):
+    """`path` with Git Bash's `/c` or `/tmp` ahead of it spelled as Windows does; any other, and off Windows, as is."""
+    if os.name != "nt":
+        return path
+    if TMP_SPELLING.match(path):
+        return git_bash_tmp() + path[len("/tmp"):]
+    # `abspath("C:")` is that drive's working directory, not the drive.
+    return DRIVE_SPELLING.sub(lambda match: match.group(1) + ":" + (os.sep if match.end() == len(path) else ""), path)
+
 
 # What each verb writes: `destination` the last operand or a `-t` value, `every`
 # each operand, `in-place` the files under `-i`, and `of` the `of=` operand.
@@ -3653,10 +3689,7 @@ def written_path(word, cwd, command):
         literal = expanded_target(literal, command, word)
         if literal is None:
             return None
-    if os.name == "nt":
-        # `abspath("C:")` is that drive's working directory, not the drive.
-        literal = DRIVE_SPELLING.sub(lambda match: match.group(1) + ":" + (
-            os.sep if match.end() == len(literal) else ""), literal)
+    literal = windows_spelling(literal)
     if not (os.path.isabs(literal) or literal.startswith(("/", "\\"))):
         if cwd is None:
             return None
@@ -3664,6 +3697,8 @@ def written_path(word, cwd, command):
     if elsewhere(literal):
         # As spelled: `abspath` puts the cwd's drive before `\??\`, which Windows reads as the share all the same.
         return os.path.normpath(literal)
+    if os.name == "nt" and GIT_BASH_ONLY.match(literal):
+        return None
     return os.path.normpath(os.path.abspath(literal))
 
 
