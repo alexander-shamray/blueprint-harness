@@ -1283,6 +1283,12 @@ and nothing else.
   conda's or uv's, reads its own site-packages whatever `PYTHONNOUSERSITE`
   says, and the guards import only the standard library. The variable stays
   for any Python a guard starts, which the flag does not reach (#731).
+- **And none takes a module from beside the guards.** Each start takes `-P`
+  too, since Python puts a script's own directory first on its path, where a
+  `json.py` or a `json.pyc` would come before the standard library's (#1603).
+  The files the guards do load from there they load by path. The drift gate
+  refuses a tracked `json.pyc` there always, and a tracked `json.py` unless
+  the target's config makes it `local`.
 
 **Every other shell launcher takes this rule from
 `.claude/scripts/pick-python.sh` (#723).** `gate.sh` and through it `cbx`,
@@ -1552,6 +1558,12 @@ config when it chooses, and `test_render.py` holds the list off the base.
   left out, since git refuses to delete it, unless the line names `switch`,
   `checkout` or `worktree` and so may leave it first. A stash entry it cannot
   read saves every entry the same way.
+- **A worktree the line does not spell.** Where the path `git worktree
+  remove` is given is unread, as from a loop's variable or `xargs`, or is no
+  linked worktree's, as with a glob or the last components git also takes,
+  every linked worktree that is not clean is saved, each as a ref of its own.
+  A clean one costs two git calls. Past the budget below the removal is
+  refused, and the reason asks for the worktree by its path.
 - **What it saves.** For a working tree, a commit of everything tracked and
   untracked but not ignored, built through a temporary index that starts as
   a copy of the real one (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`,
@@ -1610,9 +1622,8 @@ config when it chooses, and `test_render.py` holds the list off the base.
   command that never runs. `git worktree add -B` and `git checkout -B`,
   which reset an existing branch, `git rebase`, `git commit --amend` and
   `git filter-branch` are not read; the reflog holds what they move until
-  it expires. A `git worktree remove` whose path the hook cannot read, from a
-  loop's variable or `xargs`, is admitted unsaved. A snapshot is as current as
-  the hook's run, so a write between the hook and the command is not in it.
+  it expires. A snapshot is as current as the hook's run, so a write between
+  the hook and the command is not in it.
 
 ## Git argv guard hook
 
@@ -2326,7 +2337,8 @@ unknown.
 writes only the index.** `git-stage-hunks.sh` is `git add -p` without its
 prompts: `--list <path>` numbers one tracked file's unstaged hunks, and
 `<path> <n>[,<n>...]` cuts those from `git diff` inside the script and stages
-them with `git apply --cached`. Before it, a session split a file's hunks by
+them with `git apply --cached`, each at the old-side line it names whichever
+hunks before it are left out. Before it, a session split a file's hunks by
 writing a patch to the scratchpad and applying it, a line Claude Code's
 worktree isolation check refused whenever a variable held the path or a loop
 walked the patches (`docs/harness/pitfalls.md`, its entry on git a worktree
@@ -2335,7 +2347,8 @@ starting `-`, a directory, an untracked, binary, added, deleted, retyped or
 unmerged file and a number past the last, and spells out each option a config
 could set to make the patch unreadable to `git apply` or refused by it. Its
 exit codes: 0 listed or staged; 2 usage; 3 a path it refuses; 4 a hunk number
-past the last; 5 `git apply` refused, with nothing staged.
+past the last; 5 `git apply` refused, or would have put a hunk at another
+line, with nothing staged.
 
 **A merged sync's branch goes from origin through a helper no setting grants.**
 `git push --delete` is granted nowhere, and `dispatch_board.py sync-drop`, which
@@ -3368,10 +3381,21 @@ than 64 words — names no directory it can read, so the copy, move or link is
 refused, a file's included, and the source is named outright (#761); a
 POSIX class in it is read as any character, as a written name's is. Both are
 read when the hook runs, before any of the line does, so a glob or a tree is
-not read at all where another run on the same line, a substitution or the
-line around a nested script included, may fill its directory first: one led
-by anything but a reader, a printer, a directory change, `mkdir` or a test, or
-redirected into a file. A copy counts, since a `config.toml` that is no
+not read at all where another run on the same line, a substitution or the line
+around a nested script included, may fill its directory first: one led by
+anything but a reader, a printer, a directory change, `mkdir`, a test,
+`sleep`, `wait`, `mktemp`, `set` without `-a`, or `sort` or a read-only git
+subcommand with no option that names a file or a program, or redirected into
+a file. An assignment to a variable that may name a program one of these
+runs, as `GIT_*`, `HOME` or `PS4`, counts too. A substitution
+counts by the runs it holds, so `$(pwd)` and `$((1+2))` count nothing, and a
+word built by one, leading a run, counts as any program. A run after the copy
+counts only where it may start before the copy ends or the copy may run again:
+the copy stands in a pipeline or behind a `&`, in a loop's body, or on a line
+that defines a function or starts a `coproc`; the line around a nested script
+is counted whole (#1472). `shopt` counts, since `dotglob` widens a `*` past
+what the guard lists.
+A copy counts, since a `config.toml` that is no
 version file where it lands is one once a glob copies it under `mise/`. `git
 clone <repo> /tmp/stage && cp /tmp/stage/* .`, a `tar x` before `cp -r`, and
 `mv a b && mv c d` where `c` is a directory are refused, and are admitted as
@@ -4110,9 +4134,10 @@ beside it. `python` will do where `py` is not installed.
 
 **It deals classes from a queue to parallel workers.** The unit is the class,
 since a class is what shares a fixture, and the count is the host's cores
-capped at the measured knee. A worker takes the next unit when it finishes the
-last, longest first, so a wrong guess at a class's cost costs that class rather
-than a whole worker.
+capped at the measured knee, and in a dispatched executor at its share of them
+(`docs/commands/dispatch.md`, *A share of the processors*). A worker takes the
+next unit when it finishes the last, longest first, so a wrong guess at a
+class's cost costs that class rather than a whole worker.
 
 **What a splitter may never do is stop placing a class.** Every worker green
 and one class never run is the most-repeated failure of

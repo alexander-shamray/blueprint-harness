@@ -271,6 +271,16 @@ class TheWorkingTreeClasses(Fixture):
         local = f"git -C {self.root.as_posix()} reset --hard"
         self.assertEqual(["reset-hard"], [job[1] for job in hook.read_jobs(guard, local, (str(self.root),))])
 
+    def test_a_quote_in_a_heredoc_message_hides_no_reset_behind_it(self):
+        # `git_argv_guard.py` read the message's quote as the end of the word the heredoc stands in.
+        hook = load_hook()
+        guard = hook.guard_body()
+        guard.EVENT_CWD = str(self.root)
+        for text in ('a 5" disk', 'a "quoted" word', "it's one", "it's two's"):
+            command = f"git commit -m \"$(cat <<'EOS'\n{text}\nEOS\n)\"\ngit reset --hard"
+            with self.subTest(command=command):
+                self.assertEqual(["reset-hard"], [job[1] for job in hook.read_jobs(guard, command, (str(self.root),))])
+
     def test_a_snapshot_past_its_budget_is_refused_not_cut_short(self):
         self.dirty()
         hook = load_hook()
@@ -317,6 +327,87 @@ class TheWorktreeClass(Fixture):
     def test_a_worktree_path_that_is_gone_writes_no_ref(self):
         stdout, _ = self.fire("git worktree remove .claude/worktrees/gone")
         self.assertEqual("", stdout)
+        self.assertEqual({}, self.rescues())
+
+    def linked(self, *names):
+        """A linked worktree for each of `names`, under `.claude/worktrees/`."""
+        places = [self.root / ".claude" / "worktrees" / name for name in names]
+        for name, place in zip(names, places):
+            git(self.root, "worktree", "add", "-q", "-b", name, str(place))
+        return places
+
+    def test_a_path_the_line_does_not_spell_saves_every_worktree_that_is_not_clean(self):
+        first, second, _ = self.linked("a", "b", "clean")
+        self.dirty()
+        self.dirty(first)
+        self.dirty(second)
+        (second / "second.txt").write_text("b\n", encoding="utf-8")
+        both = [{".gitignore", "tracked.txt", "untracked.txt"},
+                {".gitignore", "second.txt", "tracked.txt", "untracked.txt"}]
+        for command in ('for w in a b; do git worktree remove --force "$w"; done',
+                        # A `cd` leaves two directories the removal may run from, and each worktree is saved once.
+                        'cd .claude; for w in a b; do git worktree remove --force "$w"; done',
+                        "echo wt | xargs git worktree remove --force",
+                        "echo wt | xargs -I% git worktree remove --force %",
+                        'git worktree remove --force -- "$w"',
+                        "git worktree remove --force $(cat list)",
+                        "git worktree remove --force .claude/worktrees/?",
+                        # git takes a worktree's last path components for its path.
+                        "git worktree remove --force a"):
+            with self.subTest(command=command):
+                stdout, stderr = self.fire(command)
+                self.assertEqual("", stdout)
+                refs = self.rescues()
+                self.assertTrue(all("worktree-remove" in name for name in refs), refs)
+                self.assertEqual(both, sorted((self.files_in(oid) for oid in refs.values()), key=len))
+                self.assertNotIn("clean is saved as", stderr)
+                for name in refs:
+                    self.assertIn(name, stderr)
+                    git(self.root, "update-ref", "-d", name)
+
+    def test_a_worktree_the_line_names_is_saved_alone(self):
+        for place in self.linked("a", "b"):
+            self.dirty(place)
+        for command in ("git worktree remove --force .claude/worktrees/a",
+                        "git worktree remove --force -- .claude/worktrees/a"):
+            with self.subTest(command=command):
+                _, stderr = self.fire(command)
+                name, _ = self.only_rescue("worktree-remove")
+                self.assertRegex(stderr, r"worktrees[\\/]a is saved as")
+                git(self.root, "update-ref", "-d", name)
+
+    def test_a_worktree_registered_on_another_machine_is_never_opened(self):
+        place, = self.linked("a")
+        hook = load_hook()
+        guard = mock.Mock(elsewhere=mock.Mock(return_value=False))
+        common = str(self.root / ".git")
+        # git registers the resolved path, which macOS's temp directory is not.
+        self.assertEqual([os.path.realpath(place)],
+                         [os.path.realpath(path) for path in hook.linked_worktrees(guard, common)])
+        guard.elsewhere.return_value = True
+        with mock.patch.object(hook.os.path, "isdir", side_effect=[True]):
+            self.assertEqual([], hook.linked_worktrees(guard, common))
+
+    def test_an_unspelled_path_that_cannot_be_saved_is_refused_and_asked_for_by_name(self):
+        self.dirty(self.linked("a")[0])
+        for path, asked in (('"$w"', True), (".claude/worktrees/?", True), ("a", True),
+                            (".claude/worktrees/a", False)):
+            for failure in ("SnapshotError", "TimeoutExpired"):
+                with self.subTest(path=path, failure=failure):
+                    hook = load_hook()
+                    raised = hook.SnapshotError("past its time") if failure == "SnapshotError" else (
+                        subprocess.TimeoutExpired("git", 1))
+                    event = {"tool_name": "Bash", "cwd": str(self.root),
+                             "tool_input": {"command": f"git worktree remove --force {path}"}}
+                    stdin, out = mock.Mock(buffer=io.BytesIO(json.dumps(event).encode("utf-8"))), io.StringIO()
+                    with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.root)}), \
+                            mock.patch.object(hook, "tree_commit", side_effect=raised), \
+                            mock.patch.object(hook.sys, "stdin", stdin), redirect_stdout(out):
+                        self.assertEqual(0, hook.main())
+                    decision = json.loads(out.getvalue())["hookSpecificOutput"]
+                    self.assertEqual("deny", decision["permissionDecision"])
+                    said = "name the one to remove by its path" in decision["permissionDecisionReason"]
+                    self.assertEqual(asked, said, decision["permissionDecisionReason"])
         self.assertEqual({}, self.rescues())
 
 

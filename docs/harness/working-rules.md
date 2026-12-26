@@ -246,8 +246,12 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   this: in every attempt of each push run red since, the runner or the network
   alone made each job red, by the same rule; the newer commit contains theirs;
   and no job of the newer run is red and each job that was red is green there,
-  not skipped. A test that failed in any of them is never closed so, nor is an
-  issue the retry closed or left before. Three tries an issue are all
+  not skipped, with every step it left red or did not reach in success there: a
+  job passes too with its publish skipped by a path filter. A step past the
+  red one that is skipped on every run counts as not reached, so it leaves the
+  close to a person, and a job the red run skipped is not judged. A test that
+  failed in any of them is never closed so, nor is an issue the retry closed or
+  left before. Three tries an issue are all
   there are, so a red that stays is not hidden: the rerun and the close are then
   the owner's, as they are for any other green no try made. A session reruns no
   run of `main` on a night, since a second caller would spend the same tries
