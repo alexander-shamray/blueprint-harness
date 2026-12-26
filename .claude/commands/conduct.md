@@ -121,8 +121,8 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
       running there: never report it as on its way, say why, and plan that
       repository's next night for it.
 
-   After *stop*, `question add` each issue still unasked, for step 4 to send. Rewrite the plan if an answer changes the order.
-   (why: docs/commands/conduct.md, *Questions*)
+   After *stop*, `question add` each issue still unasked, for step 4 to send.
+   Rewrite the plan if an answer changes the order. (why: docs/commands/conduct.md, *Questions*)
 
 4. **Launch.** `wake` marks what it prints as started, so do every line:
 
