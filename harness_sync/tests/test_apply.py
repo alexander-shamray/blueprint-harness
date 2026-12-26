@@ -494,15 +494,15 @@ class ApplyTests(unittest.TestCase):
         self.config({**CONFIG, "local": ["docs/Testing.md"]})
         self.put(self.target, "docs/Testing.md", b"mine\n")
         self.put(self.payload, "docs/testing.md", b"theirs\n")
-        if (self.target / "docs/testing.md").exists():
-            with self.assertRaises(ApplyError) as ctx:
-                apply(self.payload, self.target, COMMIT)
-            self.assertIn("is local", str(ctx.exception))
-        else:
-            result = apply(self.payload, self.target, COMMIT)
-            self.assertNotIn("docs/testing.md", result.written)
-            self.assertFalse((self.target / "docs/testing.md").exists())
+        with self.assertRaises(ApplyError) as ctx:
+            apply(self.payload, self.target, COMMIT)
+        self.assertIn("docs/Testing.md is local", str(ctx.exception))
         self.assertEqual(b"mine\n", (self.target / "docs/Testing.md").read_bytes())
+        self.put(self.target, "docs/Testing.md", b"theirs\n")
+        result = apply(self.payload, self.target, COMMIT)
+        self.assertNotIn("docs/testing.md", result.written)
+        self.assertNotIn("docs/testing.md", self.manifest().files)
+        self.assertEqual(["Testing.md"], os.listdir(self.target / "docs"))
 
     def test_directory_of_empty_subdirectories_makes_way_for_a_file(self) -> None:
         self.put(self.payload, "z.md", b"z\n")

@@ -190,6 +190,106 @@ class DriftGate(unittest.TestCase):
     def _git(self, root: Path, *args: str) -> None:
         subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
+    def _track(self, tree: Tree, rel: str) -> None:
+        """Put `rel` in the tree and track it under exactly that spelling, which `git add` may fold on Windows."""
+        tree.put(rel, b"x\n")
+        blob = subprocess.run(["git", "-C", str(tree.root), "hash-object", "-w", "--stdin"], input=b"x\n", check=True,
+                              capture_output=True).stdout.decode().strip()
+        self._git(tree.root, "update-index", "--add", "--cacheinfo", f"100644,{blob},{rel}")
+
+    def test_force_added_bytecode_in_a_managed_directory_fails(self) -> None:
+        tree = Tree(self.tmp, local=(".claude/skills/mine/**",))
+        self._git(tree.root, "init", "-q")
+        tree.put(".gitignore", b"__pycache__/\n*.pyc\n")
+        planted = [".claude/hooks/__pycache__/git_argv_guard.cpython-312.pyc", ".claude/hooks/json.pyc",
+                   ".claude/scripts/__pycache__/notes.txt"]
+        for rel in (*planted, ".claude/skills/mine/__pycache__/x.pyc", "src/__pycache__/y.pyc"):
+            tree.put(rel, b"\0")
+        self.assertEqual(check(tree.root), [], "bytecode a test run left, ignored and untracked")
+        tree.put(".gitignore", b"")
+        self.assertEqual(check(tree.root), [], "and untracked but not ignored")
+        self._git(tree.root, "add", "-f", ".")
+        problems = check(tree.root)
+        self.assertEqual(len(problems), len(planted), problems)
+        for rel, problem in zip(planted, problems):
+            self.assertIn(f"{rel} is under a managed directory", problem)
+
+    def test_a_tracked_path_spelling_a_managed_one_in_another_case_fails(self) -> None:
+        # The first three lie beside the managed files on a disk that folds case, and the last is a file or link
+        # there in the place of their directory. A long s folds to `s` on macOS alone.
+        for rel, managed in ((".Claude/hooks/x.py", ".claude/hooks"), (".claude/Skills/a/SKILL.md", ".claude/skills"),
+                             (".github/Harness-Drift/x.py", ".github/harness-drift"),
+                             (".harness/Config.json", ".harness/config.json"),
+                             (".Harness/manifest.json/x", ".harness/manifest.json"),
+                             (".CLAUDE/settings.json", ".claude/settings.json"),
+                             (".claude/hook\u017f/x.py", ".claude/hooks"), ("docs/Rules.md", "docs/rules.md"),
+                             (".GitHub", ".github")):
+            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
+                # A local glob folds case, and is no way round the spelling.
+                tree = Tree(tmp, local=(".claude/hooks/x.py",))
+                tree.add("docs/rules.md", b"x\n")
+                tree.save_manifest()
+                self._git(tree.root, "init", "-q")
+                self.assertEqual(check(tree.root), [])
+                with contextlib.suppress(OSError):  # a disk that folds case may hold a file where a directory goes
+                    tree.put(rel, b"x\n")
+                self._git(tree.root, "update-index", "--add", "--cacheinfo", f"160000,{'a' * 40},{rel}")
+                with mock.patch.object(drift_gate.os.path, "lexists", return_value=True):
+                    problems = check(tree.root)
+                self.assertTrue(any(p.startswith(f"{rel} is tracked as another spelling of {managed}")
+                                    for p in problems), problems)
+
+    def test_a_tracked_path_in_a_case_of_its_own_outside_the_managed_ones_passes(self) -> None:
+        tree = Tree(self.tmp)
+        self._git(tree.root, "init", "-q")
+        for rel in ("SRC/App.py", "docs/Harness-Local.md", "docs/a~b.md", "docs/long-name~1.md"):
+            self._track(tree, rel)
+        self.assertEqual(check(tree.root), [])
+
+    def test_a_tracked_path_with_a_short_name_component_fails(self) -> None:
+        # `CLAUDE~1` is what Windows calls `.claude`, and a name's fifth clash takes a hash, so any may name one.
+        for rel in ("CLAUDE~1/hooks/x.py", ".claude/SETTIN~1.JSO", "docs/ha1b2c~1/x.md"):
+            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
+                tree = Tree(tmp)
+                self._git(tree.root, "init", "-q")
+                self._track(tree, rel)
+                problems = check(tree.root)
+                self.assertTrue(any(p.startswith(f"{rel} is tracked under a Windows short name") for p in problems),
+                                problems)
+
+    def test_a_tracked_settings_local_in_any_case_fails(self) -> None:
+        for rel in (".claude/settings.local.json", ".claude/Settings.Local.json", ".Claude/settings.local.JSON"):
+            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
+                tree = Tree(tmp, local=(".claude/settings.local.json",))
+                self._git(tree.root, "init", "-q")
+                tree.put(".gitignore", b"settings.local.json\n")
+                tree.put(".claude/settings.local.json", b"{}\n")
+                self.assertEqual(check(tree.root), [], "a session's own, ignored")
+                self._track(tree, rel)
+                problems = check(tree.root)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(f"{rel} is tracked, and Claude Code loads it", problems[0])
+
+    def test_a_tracked_name_that_is_not_utf_8_does_not_stand_the_listing_down(self) -> None:
+        # Where git's list went unread the gate walked instead, and the walk skips bytecode, tracked or not.
+        tree = Tree(self.tmp)
+        self._git(tree.root, "init", "-q")
+        tree.put(".claude/hooks/json.pyc", b"\0")
+        self._git(tree.root, "add", "-f", ".claude/hooks/json.pyc")
+        entry = b"160000 " + b"a" * 40 + b"\tsrc/\xff.txt\0"
+        subprocess.run(["git", "-C", str(tree.root), "-c", "core.protectNTFS=false", "update-index", "-z",
+                        "--index-info"], input=entry, check=True, capture_output=True)
+        problems = check(tree.root)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(".claude/hooks/json.pyc", problems[0])
+
+    def test_a_problem_naming_an_undecodable_path_is_printed(self) -> None:
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(drift_gate, "check", return_value=["docs/\udcff is x"]), contextlib.redirect_stdout(out):
+            self.assertEqual(main(["--root", self.tmp]), 1)
+        out.flush()
+        self.assertEqual(out.buffer.getvalue().splitlines(), [b"docs/\\udcff is x"])
+
     def test_an_ignored_file_under_a_managed_directory_passes_in_a_checkout(self) -> None:
         tree = Tree(self.tmp)
         self._git(tree.root, "init", "-q")
@@ -619,6 +719,23 @@ class AgainstThePayload(unittest.TestCase):
         del self.tree.files[rel]
         self.tree.save_manifest()
         self.assertEqual(check(self.tree.root, self.payload), [])
+
+    def test_a_changed_local_copy_in_another_case_fails(self) -> None:
+        # The payload's own spelling is absent on a disk that keeps case, and this copy is the one Windows would open.
+        for spelled in (".claude/skills/a/skill.md", ".claude/Skills/A/SKILL.md"):
+            with self.subTest(spelled=spelled), tempfile.TemporaryDirectory() as tmp, \
+                    tempfile.TemporaryDirectory() as harness:
+                tree = Tree(tmp, local=(".claude/skills/a/**",))
+                payload = tree.make_payload(Path(harness))
+                rel = ".claude/skills/a/SKILL.md"
+                del tree.files[rel]
+                shutil.rmtree(tree.root / ".claude/skills")
+                tree.save_manifest()
+                tree.put(spelled, b"one\ntwo\n")
+                self.assertEqual(check(tree.root, payload), [], "an identical copy")
+                tree.put(spelled, b"mine\n")
+                problems = check(tree.root, payload)
+                self.assertEqual([f"{spelled} is local but the payload manages it and the tree differs"], problems)
 
     def test_a_local_path_that_is_a_link_is_a_problem(self) -> None:
         rel = ".claude/skills/a/SKILL.md"

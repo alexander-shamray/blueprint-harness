@@ -21,6 +21,8 @@ BASE = ".harness/settings.base.json"
 RENDER = ".harness/render.py"
 MANIFEST = ".harness/manifest.json"
 CONFIG = ".harness/config.json"
+# A checkout's own settings, which Claude Code loads beside the managed ones.
+SETTINGS_LOCAL = ".claude/settings.local.json"
 # The directories whose every file is the harness's; a file there that no manifest line names is drift.
 MANAGED_DIRS = (
     ".claude/agents",
@@ -32,6 +34,8 @@ MANAGED_DIRS = (
     "docs/harness",
     ".github/harness-drift",
 )
+# A name as Windows shortens one, `CLAUDE~1` for `.claude`: up to eight characters, then up to three of a suffix.
+_SHORT_NAME = re.compile(r"(?=[^.]{3,8}(?:\.|$))[^.]+~[0-9]+(?:\.[^.]{1,3})?")
 # What the gate needs delivered to judge a target; excluded or local, the target is never checked again (copy of
 # harness_sync.apply, as is the hook-path rule below).
 GATE_FILES = (
@@ -87,6 +91,31 @@ def glob_match(glob: str, path: str) -> bool:
 def is_local(globs: list[str] | tuple[str, ...], path: str) -> bool:
     # Case-insensitive on every OS, as apply's deletion protection is: any filesystem may fold case.
     return any(glob_match(g.lower(), path.lower()) for g in globs)
+
+
+def spellings(root: Path, rel: str) -> list[str]:
+    """Each path in the tree that is `rel` once case folds, which a disk that folds it opens as `rel`.
+
+    A link is not entered: what follows it is spelled as `rel` has it, and so is a part whose directory cannot be
+    listed (copy of harness_sync.apply)."""
+    parts = rel.split("/")
+    done: list[str] = []
+    found = [""]
+    for at, part in enumerate(parts, 1):
+        ahead = []
+        for here in found:
+            try:
+                names = [name for name in os.listdir(root / here) if name.casefold() == part.casefold()]
+            except OSError:
+                names = [part]
+            for name in names:
+                path = f"{here}/{name}" if here else name
+                if (root / path).is_symlink() or (root / path).is_junction():
+                    done.append("/".join([path, *parts[at:]]))
+                else:
+                    ahead.append(path)
+        found = ahead
+    return sorted(done + found)
 
 
 def _matches(globs: list[str], path: str) -> bool:
@@ -186,8 +215,8 @@ def _git_executable(root: Path) -> str | None:
     return None
 
 
-def _git_listed(root: Path, directory: str) -> list[str] | None:
-    """What git would commit under `root/directory`, tracked or untracked but not ignored, relative to it.
+def _git_listed(root: Path) -> tuple[list[str], list[str]] | None:
+    """What git would commit: every tracked path, and under the managed directories the untracked but not ignored.
 
     An ignored file never reaches a pull request, so judging it fails a developer checkout CI passes. None when
     `root` is not the top of a git work tree, or no safe git can answer: the caller then walks the file system."""
@@ -200,34 +229,55 @@ def _git_listed(root: Path, directory: str) -> list[str] | None:
         ).stdout.decode("utf-8").strip()
         if not top or not os.path.samefile(top, root):
             return None
-        out = subprocess.run(
-            [git, "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", directory],
-            capture_output=True,
-            check=True,
-        ).stdout.decode("utf-8")
+        listed = []
+        for args in (["--cached"], ["--others", "--exclude-standard", "--", *MANAGED_DIRS]):
+            out = subprocess.run([git, "-C", str(root), "ls-files", "-z", *args], capture_output=True, check=True)
+            # Escaped, not refused: one name that is not UTF-8 would else send the whole tree to the walk.
+            names = out.stdout.decode("utf-8", "surrogateescape").split("\0")
+            listed.append(sorted({name.rstrip("/") for name in names if name}))
     except (OSError, ValueError, subprocess.CalledProcessError):
         return None
-    prefix = f"{directory}/"
-    paths = set()
-    for rel in out.split("\0"):
-        rel = rel.rstrip("/")
-        # A tracked file deleted from the work tree is the manifest check's to report, not an unlisted one.
-        if not rel.startswith(prefix) or not os.path.lexists(root / rel) or _skipped(rel):
-            continue
-        sub = rel[len(prefix):]
-        inner = (
-            [name for name in walk_files(root / rel) if ".git" not in name.split("/")]  # git's own, never committed
-            if (root / rel).is_dir() and not _is_link(root / rel)
-            else []
-        )
-        if inner:
-            # A nested repository or a submodule is one entry to git; its files are judged as the walk judged them,
-            # so a `local` glob such as `skill/**` still covers them.
-            paths.update(f"{sub}/{name}" for name in inner)
-        else:
-            # A file, a link, or a submodule CI checked out empty: still a path the pull request delivers.
-            paths.add(sub)
-    return sorted(paths)
+    return listed[0], listed[1]
+
+
+def _entries(root: Path, rel: str) -> list[str]:
+    """The files of one path git listed: itself, or a nested repository's own, which git lists as one entry."""
+    if not (root / rel).is_dir() or _is_link(root / rel):
+        return [rel]
+    # Judged as the walk judges them, so a `local` glob such as `skill/**` covers them; `.git` is never committed.
+    inner = [f"{rel}/{name}" for name in walk_files(root / rel) if ".git" not in name.split("/")]
+    # A submodule CI checked out empty is still a path the pull request delivers.
+    return inner or [rel]
+
+
+def _managed_names(files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+    """Each managed path by its folded form, and each directory above one by its own."""
+    managed: dict[str, str] = {}
+    for rel in (*MANAGED_DIRS, SETTINGS, MANIFEST, CONFIG, *files):
+        managed.setdefault(rel.casefold(), rel)
+    above: dict[str, str] = {}
+    for rel in managed.values():
+        while rel := rel.rpartition("/")[0]:
+            above.setdefault(rel.casefold(), rel)
+    return managed, above
+
+
+def _spelling_problem(rel: str, managed: dict[str, str], above: dict[str, str]) -> str | None:
+    """Why a tracked path may be opened as a managed file, or beside one, under a name no other check reads."""
+    if rel.casefold() == SETTINGS_LOCAL:
+        return f"{rel} is tracked, and Claude Code loads it as the checkout's own settings"
+    parts = rel.split("/")
+    if any(_SHORT_NAME.fullmatch(part) for part in parts):
+        return f"{rel} is tracked under a Windows short name, which may be a managed path's"
+    for end in range(1, len(parts) + 1):
+        prefix = "/".join(parts[:end])
+        name = managed.get(prefix.casefold())
+        # A file or a link in the place of a directory above the managed ones: as a directory it shadows nothing.
+        if name is None and end == len(parts):
+            name = above.get(prefix.casefold())
+        if name is not None and name != prefix:
+            return f"{rel} is tracked as another spelling of {name}, which a disk that folds case takes for it"
+    return None
 
 
 def _canonical_problem(rel: str) -> str | None:
@@ -383,19 +433,38 @@ def _check_listed(root: Path, files: dict[str, str], problems: list[str]) -> Non
 
 
 def _check_unlisted(root: Path, files: dict[str, str], local: list[str], problems: list[str]) -> None:
+    directories = []
     for directory in MANAGED_DIRS:
         problem = _link_problem(root, directory)
         if problem:
             problems.append(problem)
-            continue
-        base = root / directory
-        if not base.is_dir():
-            continue
-        listed = _git_listed(root, directory)
-        for sub in walk_files(base) if listed is None else listed:
-            rel = f"{directory}/{sub}"
-            if rel not in files and not is_local(local, rel):
-                problems.append(f"{rel} is under a managed directory but neither in the manifest nor local")
+        elif (root / directory).is_dir():
+            directories.append(directory)
+    prefixes = tuple(f"{directory}/" for directory in directories)
+    listed = _git_listed(root)
+    candidates: set[str] = set()
+    if listed is None:
+        for directory in directories:
+            candidates.update(f"{directory}/{sub}" for sub in walk_files(root / directory))
+    else:
+        tracked, untracked = listed
+        managed, above = _managed_names(files)
+        for rel in tracked:
+            problem = _spelling_problem(rel, managed, above)
+            # A tracked file deleted from the work tree is the manifest check's to report, not this one's.
+            if not (problem or rel.startswith(prefixes)) or not os.path.lexists(root / rel):
+                continue
+            if problem:
+                problems.append(problem)
+            else:
+                candidates.update(_entries(root, rel))
+        for rel in untracked:
+            # Bytecode a test run left is no drift; tracked, it is a file Python would load, and is judged above.
+            if rel.startswith(prefixes) and not _skipped(rel) and os.path.lexists(root / rel):
+                candidates.update(_entries(root, rel))
+    for rel in sorted(candidates):
+        if rel not in files and not is_local(local, rel):
+            problems.append(f"{rel} is under a managed directory but neither in the manifest nor local")
 
 
 def _check_required(files: dict[str, str], problems: list[str]) -> None:
@@ -444,7 +513,8 @@ def _check_payload(
             problems.append(f"cannot read payload file {rel}: {exc}")
             continue
         if is_local(local, rel):  # folded, as apply's write path matches; a differing local file would have refused
-            _check_local_copy(root, rel, digest, problems)
+            for spelled in spellings(root, rel):
+                _check_local_copy(root, spelled, digest, problems)
             continue
         expected[rel] = digest
     for rel, digest in sorted(expected.items()):
@@ -558,8 +628,10 @@ def main(argv: list[str] | None = None, *, render_module: types.ModuleType | Non
     parser.add_argument("--payload", type=Path, help="the harness payload/ at the commit the manifest names")
     args = parser.parse_args(argv)
     problems = check(args.root, args.payload, render_module)
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
     for problem in problems:
-        print(problem)
+        # A path may hold bytes that are no character, and a traceback in place of the line would name nothing.
+        print(problem.encode(encoding, "backslashreplace").decode(encoding))
     if problems:
         return 1
     print("harness-drift: clean")

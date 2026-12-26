@@ -87,6 +87,31 @@ def _first_match(globs: tuple[str, ...], path: str, *, ignore_case: bool = False
     return next((g for g in globs if glob_match(g, path)), None)
 
 
+def spellings(root: Path, rel: str) -> list[str]:
+    """Each path in the tree that is `rel` once case folds, which a disk that folds it opens as `rel`.
+
+    A link is not entered: what follows it is spelled as `rel` has it, and so is a part whose directory cannot be
+    listed."""
+    parts = rel.split("/")
+    done: list[str] = []
+    found = [""]
+    for at, part in enumerate(parts, 1):
+        ahead = []
+        for here in found:
+            try:
+                names = [name for name in os.listdir(root / here) if name.casefold() == part.casefold()]
+            except OSError:
+                names = [part]
+            for name in names:
+                path = f"{here}/{name}" if here else name
+                if (root / path).is_symlink() or (root / path).is_junction():
+                    done.append("/".join([path, *parts[at:]]))
+                else:
+                    ahead.append(path)
+        found = ahead
+    return sorted(done + found)
+
+
 def _command_paths(command: str) -> set[str]:
     """Paths one hook command names. A leading `./` is dropped. A bare `x.py` or `x.sh` is a path only after the
     first script path of its simple command, and is then that script's sibling: `hint-bound.sh <event>
@@ -262,8 +287,11 @@ def apply(
         glob = _first_match(cfg.local, rel, ignore_case=True)
         if glob is None:
             managed[rel] = data
-        elif (target / rel).is_file() and not _is_current(target / rel, data):
-            raise ApplyError(f"{rel} is local (matches {glob!r}) but the payload manages it and the target differs")
+            continue
+        for spelled in spellings(target, rel):
+            if (target / spelled).is_file() and not _is_current(target / spelled, data):
+                raise ApplyError(
+                    f"{spelled} is local (matches {glob!r}) but the payload manages it and the target differs")
 
     try:
         base = json.loads(contents[BASE].decode("utf-8"))

@@ -67,6 +67,19 @@ class DriftGateParity(unittest.TestCase):
                     apply_mod._first_match((glob,), path, ignore_case=True) is not None,
                 )
 
+    def test_the_spellings_of_a_path_agree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Docs/Sub").mkdir(parents=True)
+            (root / "Docs/Sub/A.md").write_bytes(b"x")
+            (root / "Docs/file").write_bytes(b"x")
+            cases = {"docs/sub/a.md": ["Docs/Sub/A.md"], "Docs/Sub/A.md": ["Docs/Sub/A.md"], "docs/sub/b.md": [],
+                     "none/a.md": [], "docs/file/x": ["Docs/file/x"]}
+            for rel, expected in cases.items():
+                with self.subTest(rel=rel):
+                    self.assertEqual(expected, self.gate.spellings(root, rel))
+                    self.assertEqual(expected, apply_mod.spellings(root, rel))
+
     def test_payload_comparison_agrees_with_what_apply_writes(self) -> None:
         """The gate's --payload rules are the ones apply used: a real apply of the real payload checks clean."""
         import json
