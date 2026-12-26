@@ -66,6 +66,33 @@ jobs:
         id: analyze
         with:
           category: /language:${{ matrix.language }}
+          # The step after the filter uploads, so a finished analysis is not uploaded whole here as well.
+          upload: failure-only
+
+      # The rule does not read `cache-mode`, which `main-red-guard.yml` sets to `read` for its own jobs and `ci.yml`'s
+      # called ones, so its results through that trigger are false, and an edit raises a dismissed one anew. One another
+      # trigger reaches too is kept. The gate in its place is `harness_sync/tests/test_main_red_guard.py`'s
+      # `test_no_job_of_the_guard_or_of_ci_can_save_a_cache`.
+      - name: Leave out what the guard's cache-mode answers
+        env:
+          SARIF: ${{ steps.analyze.outputs.sarif-output }}
+        run: |
+          set -euo pipefail
+          for file in "$SARIF"/*.sarif; do
+            jq '.runs[].results |= map(select((
+              .ruleId == "actions/cache-poisoning/poisonable-step" and
+              ([.relatedLocations[]? | select(.message.text == "workflow_dispatch")
+                | .physicalLocation.artifactLocation.uri] | unique) == [".github/workflows/main-red-guard.yml"]
+            ) | not))' "$file" > "$RUNNER_TEMP/kept.sarif"
+            echo "$(basename "$file"): $(jq '[.runs[].results[]] | length' "$file") results," \
+              "$(jq '[.runs[].results[]] | length' "$RUNNER_TEMP/kept.sarif") kept"
+            mv "$RUNNER_TEMP/kept.sarif" "$file"
+          done
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ steps.analyze.outputs.sarif-output }}
+          category: /language:${{ matrix.language }}
 
       # A release that changes which paths are read by default would leave the payload out with every check green, so
       # the database's own copy of the sources is held to the files git tracks.

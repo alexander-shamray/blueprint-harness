@@ -2,6 +2,7 @@
 was."""
 
 import fnmatch
+import json
 import os
 import re
 import shutil
@@ -15,11 +16,18 @@ from harness_sync.tests.test_main_red_job import ROOT, _jobs, _script
 
 CODEQL = ROOT / ".github" / "workflows" / "codeql.yml"
 WORKSPACE = "/home/runner/work/h/h"
+RULE = "actions/cache-poisoning/poisonable-step"
+GUARD, CI = ".github/workflows/main-red-guard.yml", ".github/workflows/ci.yml"
 
 
 def _tracked(*patterns: str, root: Path = ROOT) -> list[str]:
     done = subprocess.run(["git", "ls-files", "--", *patterns], cwd=root, capture_output=True, text=True, check=True)
     return done.stdout.splitlines()
+
+
+def _step(name: str) -> str:
+    """The `run` script of the analyze job's step of that name."""
+    return _script(_jobs(CODEQL)["analyze"].split(f"      - name: {name}\n", 1)[1])
 
 
 def _filter() -> list[str]:
@@ -80,6 +88,69 @@ class WhatItReads(unittest.TestCase):
         self.assertNotRegex(_jobs(CODEQL)["analyze"], r"(?m)^\s+(queries|query-filters|packs|paths-ignore):")
 
 
+def _result(rule: str = RULE, path: str = CI, triggers: tuple = (("workflow_dispatch", GUARD),)) -> dict:
+    """This rule's result as the analysis writes it: links to the ref and to each trigger, then a bare location."""
+    def at(uri: str) -> dict:
+        return {"physicalLocation": {"artifactLocation": {"uri": uri}}}
+    linked = (("inputs.ref", path), *triggers)
+    links = [{"id": n, **at(uri), "message": {"text": text}} for n, (text, uri) in enumerate(linked, 1)]
+    return {"ruleId": rule, "locations": [at(path)], "relatedLocations": [*links, at(path)]}
+
+
+class WhatIsLeftOut(unittest.TestCase):
+    """What the filter leaves out rests on the guard's `cache-mode: read`, which `test_main_red_guard.py` holds."""
+
+    def kept(self, *results: dict) -> list[dict]:
+        with tempfile.TemporaryDirectory() as temp:
+            sarif = Path(temp, "results", "actions.sarif")
+            sarif.parent.mkdir()
+            whole = {"version": "2.1.0", "runs": [{"tool": {}, "results": results}]}
+            sarif.write_text(json.dumps(whole), encoding="utf-8")
+            env = {**os.environ, "SARIF": sarif.parent.as_posix(), "RUNNER_TEMP": Path(temp).as_posix()}
+            done = subprocess.run([shutil.which("bash"), "-c", _step("Leave out what the guard's cache-mode answers")],
+                                  env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(0, done.returncode, done.stderr)
+            written = json.loads(sarif.read_text(encoding="utf-8"))
+            self.assertEqual(("2.1.0", {}), (written["version"], written["runs"][0]["tool"]))
+            return written["runs"][0]["results"]
+
+    def test_the_rule_through_the_guards_trigger_is_left_out(self) -> None:
+        self.assertEqual([], self.kept(_result(), _result(path=GUARD)))
+
+    def test_everything_else_is_kept(self) -> None:
+        unlinked = _result()
+        del unlinked["relatedLocations"]
+        cases = {
+            "another rule": _result(rule="actions/untrusted-checkout/high"),
+            "another workflow's trigger": _result(triggers=(("workflow_dispatch", CI),)),
+            "the guard's trigger and another's": _result(
+                triggers=(("workflow_dispatch", GUARD), ("workflow_dispatch", CI))),
+            "another event of the guard": _result(triggers=(("schedule", GUARD),)),
+            "the payload": _result(path="payload/x.yml", triggers=(("workflow_dispatch", f"payload/{GUARD}"),)),
+            "no linked trigger": unlinked,
+        }
+        for name, result in cases.items():
+            with self.subTest(name):
+                self.assertEqual([result], self.kept(_result(), result))
+
+    def test_no_sarif_file_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            env = {**os.environ, "SARIF": Path(temp).as_posix(), "RUNNER_TEMP": Path(temp).as_posix()}
+            done = subprocess.run([shutil.which("bash"), "-c", _step("Leave out what the guard's cache-mode answers")],
+                                  env=env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(0, done.returncode)
+
+    def test_the_filtered_file_is_the_one_uploaded(self) -> None:
+        job = _jobs(CODEQL)["analyze"].split("github/codeql-action/analyze@", 1)[1]
+        analyze, rest = job.split("- name: Leave out", 1)
+        upload = rest.split("github/codeql-action/upload-sarif@", 1)[1].split("- name:", 1)[0]
+        self.assertIn("upload: failure-only\n", analyze)
+        self.assertIn("sarif_file: ${{ steps.analyze.outputs.sarif-output }}\n", upload)
+        category = "category: /language:${{ matrix.language }}\n"
+        self.assertIn(category, analyze)
+        self.assertIn(category, upload)
+
+
 class TheLastStep(unittest.TestCase):
     def run_step(self, read: list[str], files: str = "*.py") -> subprocess.CompletedProcess[str]:
         """The step's result over a repository tracking `a.py` and `payload/.claude/b.py`, the database holding
@@ -98,7 +169,7 @@ class TheLastStep(unittest.TestCase):
                     archive.writestr(f"{WORKSPACE}/{path}".lstrip("/"), "x = 1\n")
             # A leading `/` in an argument or variable is a path Git Bash would rewrite for a Windows program; bash's
             # own expansions leave it, so the workspace is set inside the script.
-            script = f"GITHUB_WORKSPACE={WORKSPACE}\n" + _script(_jobs(CODEQL)["analyze"])
+            script = f"GITHUB_WORKSPACE={WORKSPACE}\n" + _step("The analysis read every file it is here for")
             env = {**os.environ, "DATABASE": Path(temp).as_posix(), "FILES": files,
                    "RUNNER_TEMP": Path(temp).as_posix()}
             return subprocess.run([bash, "-c", script], cwd=repo, env=env, capture_output=True, text=True, check=False)
