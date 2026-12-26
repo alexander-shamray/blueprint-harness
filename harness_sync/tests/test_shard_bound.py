@@ -4,6 +4,7 @@ can lose the log that would say which class hung."""
 import contextlib
 import importlib.util
 import io
+import itertools
 import os
 import subprocess
 import sys
@@ -108,6 +109,16 @@ class AWorkerThatCannotEndItselfIsEnded(unittest.TestCase):
         self.assertEqual([], codes)
         self.assertIsNotNone(worker.poll())
         self.assertIn("unit 0001.ids (b.Hangs)", said.getvalue())
+
+    def test_a_sleep_of_the_machine_ends_no_worker(self):
+        # Three looks, then done; the clock leaps a day between the first two.
+        worker = mock.Mock(**{"poll.side_effect": [None, None, None, 0], "wait.return_value": 0})
+        clock = itertools.chain([0.0, 0.0, 0.0], itertools.repeat(86400.0))
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(SHARD.time, "sleep"), mock.patch.object(SHARD.time, "monotonic", lambda: next(clock)):
+            names = SHARD.queue_units(Path(tmp), [["a.A.x"]])
+            self.assertEqual([0], SHARD.drain(Path(tmp), names, [worker], 0.0))
+        worker.kill.assert_not_called()
 
     def test_a_run_whose_workers_were_ended_fails_without_its_serial_tail(self):
         spawned = []
