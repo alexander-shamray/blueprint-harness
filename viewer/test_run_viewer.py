@@ -2352,6 +2352,10 @@ class AnswerTests(ServerCase):
         self.assertEqual("elsewhere", self.replies()[1]["given"]["Q1"])
 
 
+def scripts(page):
+    return "".join(re.findall(r'<script nonce="NONCE">(.*?)</script>', page, re.S))
+
+
 def rules(page):
     """The page's style sheet as [selector, declarations], a rule inside an at-rule like any other, without comments and strings."""
     sheet = re.search(r"<style[^>]*>(.*?)</style>", page, re.S)[1]
@@ -2435,11 +2439,15 @@ class PageTests(unittest.TestCase):
 
     def test_the_graph_draws_in_the_tokens_alone(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
-        script = "".join(re.findall(r"<script[^>]*>(.*?)</script>", page, re.S))
-        drawn = re.findall(r"\b(?:fillStyle|strokeStyle|shadowColor)\s*=\s*(.{4})", script)
-        self.assertGreater(len(drawn), 15)
-        # One assignment may go on into another.
-        self.assertEqual({"ink("}, set(drawn) - {"g.fi", "g.st"})
+        script = scripts(page)
+
+        def drawn(text):
+            """What each assignment begins with, one that another goes on into left out for that other."""
+            return re.findall(r"\b(?:fillStyle|strokeStyle|shadowColor)\s*=\s*+(?!g\.(?:fill|stroke)Style\s*=)(?=(.{4}))", text)
+
+        self.assertGreater(len(drawn(script)), 15)
+        self.assertEqual({"ink("}, set(drawn(script)))
+        self.assertEqual(['"tom'], drawn('g.strokeStyle = g.fillStyle = "tomato";'))
         self.assertEqual([], re.findall(r"""["'`](?:#(?:[0-9a-fA-F]{3,4}){1,2}|rgba?\(.*?|hsla?\(.*?)["'`]""", script))
         read = re.search(r"function ink\(name\).*?\[(\"bg\".*?)\]", script, re.S)[1]
         self.assertLessEqual(set(json.loads(f"[{read}]")), set(colours(page)))
@@ -2978,7 +2986,7 @@ process.stdout.write(JSON.stringify(given.map(([query, ...rounds]) => {
 class ScriptCase(unittest.TestCase):
     def drive(self, driver, given):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
-        script = "".join(re.findall(r'<script nonce="NONCE">(.*?)</script>', page, re.S))
+        script = scripts(page)
         with tempfile.TemporaryDirectory() as held:
             path = Path(held) / "page.js"
             path.write_text(DOCUMENT + script + driver, encoding="utf-8")
