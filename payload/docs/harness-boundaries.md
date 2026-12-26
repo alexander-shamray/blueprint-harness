@@ -1581,12 +1581,13 @@ config when it chooses, and `test_render.py` holds the list off the base.
 - **The ignored files a command deletes** (#1466). `git clean` with `-x` or
   `-X` and `git worktree remove` delete them, so the commit holds them too:
   for a clean, those `git clean -n` lists under the line's own options and
-  paths, and every one where a path or an `-e` pattern is unread; for a
-  worktree, all of them. Past 5000 files or 64 MB, which take about ten
-  seconds to add on a Windows laptop, the command is refused, naming the
-  directory that holds most: what can be made again is deleted by name first,
-  or spared from a clean by `-e`. `.claude/cache/codebase-index/` alone is
-  left out unsaid, since the harness builds it again. So an ignored `.env` or
+  paths, and every one where a path or an `-e` pattern is unread, comes from
+  `xargs` or is on another machine; for a worktree, all of them. Past 5000
+  files or 64 MB, which take about ten seconds to add on a Windows laptop,
+  the command is refused, naming the directory that holds most: what can be
+  made again is deleted by name first, or spared from a clean by `-e`.
+  `.claude/cache/codebase-index/` alone is left out unsaid, since the harness
+  builds it again. So an ignored `.env` or
   `.claude/settings.local.json` goes into the rescue ref, and with it into
   the weekly bundle, for as long as *Retention* keeps the ref.
 - **What a plain `git add -A` would pass by** (#1576). The index's own tree
@@ -1646,7 +1647,8 @@ config when it chooses, and `test_render.py` holds the list off the base.
 - **Residuals.** `git-worktree-remove.sh` runs git from inside a script,
   which the hook does not read, so the ignored files of a worktree it removes
   are in no copy; `/ship` and `/dispatch` run it once the branch has landed.
-  An option a variable carries, as in `git clean $flags`, is not read as `-x`.
+  An option a variable or `xargs` carries, as in `git clean $flags`, is not
+  read as `-x`.
   The hook runs for `Bash` alone: `guard-git-argv.py` refuses every
   `PowerShell` command that names git, so a snapshot there would precede a
   command that never runs. `git worktree add -B` and `git checkout -B`,
