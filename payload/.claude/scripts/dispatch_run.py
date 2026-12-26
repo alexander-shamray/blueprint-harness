@@ -123,9 +123,11 @@ TEMP_TRIES, TEMP_PAUSE = 4, 0.5
 # What a directory being removed is renamed to, so one that could not go whole is still known by its name.
 REMOVING = ".removing"
 # The directories the harness makes, or made in an earlier version, in the temp directory, each as `mkdtemp` finishes a
-# name. One another program could make too, as `fixture-` or a bare `tmp`, is left out, so those are never counted.
+# name. One another program could make too, as `fixture-`, `checkout-` or a bare `tmp`, is left out and never counted.
 LEFT_NAME = re.compile(r"(?:dispatch-[\w.-]+-\d{8}-\d{6}-[\w-]+|harness-shards|game-day(?:-test)?|"
-                       r"guard-(?:root|outside)|locality-(?:map|gate)|mutationrun|prlist-(?:repo|rebase|noop))"
+                       r"guard-(?:root|outside|decoy)|(?:batch|issue|label|owned|suppress)-stub|ghstub|"
+                       r"cbx(?:-[a-z0-9]+)+|destructive-(?:crlf|rescue|root)|hook-shells|pick-python|rescue-index|"
+                       r"launcher-(?:apos|mark|sourced|usersite)|conduct-watch|locality-(?:map|gate)|mutationrun|prlist-(?:repo|rebase|noop))"
                        r"-[a-z0-9_]{8}"
                        rf"(?:{re.escape(REMOVING)})*")
 # How many days nothing in one changed before it counts as left: past any night, whose folder its executors write to.

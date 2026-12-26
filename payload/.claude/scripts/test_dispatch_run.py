@@ -1228,7 +1228,7 @@ class LaunchTests(InRoot):
     def test_only_the_harnesss_own_old_folders_are_told_and_removed(self):
         ours = [self._left(name) for name in (
             f"dispatch-blueprint-admin-{RUN}-s12-abcd_123", "guard-root-abcd1234", "harness-shards-abcd1234",
-            f"dispatch-x-{RUN}-S1-abcd_123.removing")]
+            f"dispatch-x-{RUN}-S1-abcd_123.removing", "cbx-ps-py-mixed-abcd1234", "owned-stub-abcd1234")]
         others = [self._left(name) for name in (
             "tmpabcd1234", "fixture-abcd1234", "h1egexuq.qmu", "guard-root-notes", "my-guard-root-abcd1234",
             "guard-root-WXYZ1234", "dispatch-notes-abcd1234", "pip-unpack-abcd1234")]
@@ -1241,10 +1241,10 @@ class LaunchTests(InRoot):
         os.utime(self.root / "system-temp" / "mutationrun-abcd1234", (at, at))
         self.assertEqual(sorted(ours), [path for path, _ in dr.left_temp()])
         line = run_cli(["left-temp"])
-        self.assertIn("Older runs left 4 temporary folders, 2 MB, unchanged for 7 days", line)
+        self.assertIn("Older runs left 6 temporary folders, 4 MB, unchanged for 7 days", line)
         self.assertIn("left-temp --remove`", line)
         self.assertTrue(all(path.is_dir() for path in ours), "telling removes nothing")
-        self.assertIn("removed 4 temporary folders, 2 MB", run_cli(["left-temp", "--remove"]))
+        self.assertIn("removed 6 temporary folders, 4 MB", run_cli(["left-temp", "--remove"]))
         self.assertEqual([], [path.name for path in ours if path.exists()])
         self.assertTrue(all(path.is_dir() for path in (*others, young, busy)))
         self.assertIn("older runs left no temporary folder", run_cli(["left-temp"]))
