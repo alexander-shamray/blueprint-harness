@@ -21,10 +21,10 @@ import awake
 import conduct_watch
 import gh_limit
 from conduct_board import (CONDITIONS, ISSUE, add_question, additions, due_again, free_change, green_since, hang_lines,
-                           held_here, later, limit_due, listed_at, load, moment, new_step, night_run, night_text,
-                           open_night, opened, owe, place_new, plan, reached, read_repo, rebalance, red_due,
-                           red_unsettled, repository, run_dir, save, scope, stamp, stands, stopped, survey, unsettled,
-                           waking)
+                           held_here, later, left_ready_line, limit_due, listed_at, load, moment, new_step, night_run,
+                           night_text, open_night, opened, owe, place_new, plan, reached, read_repo, rebalance,
+                           red_due, red_unsettled, repository, run_dir, save, scope, stamp, stands, stopped, survey,
+                           unsettled, waking)
 from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
                             path_which)
 from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _hold_of, _remove_temp, executor_temp,
@@ -56,6 +56,8 @@ RESULT_LISTS = ("merged", "handbacks", "filed", "questions", "left")
 # night runs from its own checkout, so the text is the one contract between the two; the payload's
 # test_dispatch_run.py pins it there.
 ENDED_HUNG = "run ended it: "
+# What it writes beside a row in `left` that no launch reached, pinned by the same suite.
+LEFT_READY = "ready, not launched before the night ended"
 # Where a night's dispatch_run.py finds this run's seats, spelled as its SEATS_ENV; its suite pins that name as this one's
 # does, since the copy beside this file may be one no sync has brought up to date.
 SEATS_ENV = "HARNESS_SEATS_FILE"
@@ -871,11 +873,15 @@ def _absorb_night(directory, step, entry):
         lines.append(f"waits on a human: {_numbers(item['issue'] for item in night['questions'])}")
     if unproved:
         lines.append(f"not merged on GitHub: PR {_numbers(unproved)}")
+    if night["ended"] == "night-end":
+        ready = left_ready_line(directory, repo.name, [item["issue"] for item in night["left"]
+                                                       if item.get("why") == LEFT_READY])
+        lines += [ready] if ready else []
     return lines
 
 
 def absorb(directory, sid):
-    """Read what a step's process left and move the step on, in six lines at most."""
+    """Read what a step's process left and move the step on, in seven lines at most."""
     step, entry = _step(directory, sid)
     if _alive(entry):
         raise Refusal(f"{sid} is still running; start `run {sid}` again")

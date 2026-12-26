@@ -3601,6 +3601,28 @@ def _idle(directory, steps, questions):
     return lines if any(line.startswith(("plan: ", "add ", "news: ")) for line in lines) else [*lines, "end"]
 
 
+def held_behind(step, by_id):
+    """The steps a pending night waits on: a running night holds none, since `released` starts the next beside it."""
+    return [sid for sid in step["after"] if by_id[sid]["status"] != "done"
+            and (by_id[sid]["kind"], by_id[sid]["status"]) != ("run", "running")]
+
+
+def left_ready_line(directory, name, numbers):
+    """The line for the ready rows `numbers` that an ended night left in `name`, or None where a night there runs or may
+    start by itself, waits on the owner, or would be one more after nights that merged nothing."""
+    steps = plan(directory)
+    pending = [s for s in steps if (s["kind"], s["status"], s["repo"]) == ("run", "pending", name)]
+    if not numbers or stopped(directory) or name in running_nights(steps) or name in _spent(directory, steps):
+        return None
+    said = f"ready {name}: {len(numbers)} rows ({', '.join(f'#{n}' for n in numbers)}), "
+    if not pending:
+        return said + "no night planned there"
+    after = held_behind(pending[0], {s["id"]: s for s in steps})
+    if not after or set(_open(load(directory, "questions.json"))) & set(pending[0]["blocked_by"]):
+        return None
+    return said + f"its next night {pending[0]['id']} waits on {', '.join(after)}"
+
+
 def ready_lines(directory, steps, questions):
     """`ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` for each repository with rows a close
     freed, as the last survey or the listener's read them, no night running and its next planned night behind a step
@@ -3612,8 +3634,7 @@ def ready_lines(directory, steps, questions):
         pending = [s for s in steps if (s["kind"], s["status"], s["repo"]) == ("run", "pending", name)]
         if name in running or name in spent or not pending or waiting & set(pending[0]["blocked_by"]):
             continue
-        after = [sid for sid in pending[0]["after"] if by_id[sid]["status"] != "done"
-                 and (by_id[sid]["kind"], by_id[sid]["status"]) != ("run", "running")]
+        after = held_behind(pending[0], by_id)
         found = freed_rows(directory, steps, name) if after else []
         if found:
             lines.append(f"ready {name}: {len(found)} rows ({', '.join(f'#{n}' for n in found)}), its next night "

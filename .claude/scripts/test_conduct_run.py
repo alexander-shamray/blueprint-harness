@@ -112,7 +112,7 @@ class Runs(Workspace):
     def absorb(self, sid="s1"):
         code, said = self.helper("absorb", sid)
         self.assertEqual(0, code, said)
-        self.assertLessEqual(said.count("\n"), 5)
+        self.assertLessEqual(said.count("\n"), 6)
         return said.splitlines()
 
     def launched(self, *steps, pairs=6):
@@ -376,6 +376,34 @@ class WhatANightLeft(Runs):
         self.ends_with(ended="night-end")
         self.run_step()
         self.assertEqual("not merged on GitHub: PR #50", self.absorb()[-1])
+
+    def left_ready(self, *steps, **result):
+        """What `absorb` says of `s1`, which ended with two rows ready, beside one that waits."""
+        self.launched(step("s1"), *steps)
+        self.pulls[(BACKEND, 50)] = "MERGED"
+        self.ends_with(**{"ended": "night-end", "left": [
+            {"issue": 4, "why": cr.LEFT_READY}, {"issue": 5, "why": cr.LEFT_READY},
+            {"issue": 6, "why": "waits until 2099-01-01"}], **result})
+        self.run_step()
+        return self.absorb()
+
+    def test_a_night_that_ended_with_ready_rows_says_a_night_has_to_be_planned(self):
+        # Its last seat went to a load run, and its repository stood until the owner's order was read by hand.
+        self.assertEqual(f"ready {BACKEND}: 2 rows (#4, #5), no night planned there", self.left_ready()[-1])
+
+    def test_ready_rows_beside_a_night_behind_a_wait_name_the_wait(self):
+        lines = self.left_ready(wait("s2", after=["s1"]), step("s3", after=["s2"], trigger="the sync s2 waits on"))
+        self.assertEqual(f"ready {BACKEND}: 2 rows (#4, #5), its next night s3 waits on s2", lines[-1])
+
+    def test_ready_rows_that_no_night_is_to_be_planned_for_are_not_said(self):
+        for name, result in (("a limit", {"ended": "limit", "limit_reset": RESET}), ("a stop file", {"ended": "stopped"}),
+                             ("none ready", {"left": [{"issue": 6, "why": "paused: x"}]})):
+            with self.subTest(name):
+                self.assertNotIn("ready ", "\n".join(self.left_ready(**result)))
+                self.doCleanups()
+                self.setUp()
+        with self.subTest("nights that merged nothing"), mock.patch.object(cb, "_spent", return_value={BACKEND: ["s1"]}):
+            self.assertNotIn("ready ", "\n".join(self.left_ready()))
 
     def test_a_refused_read_leaves_the_step_to_be_absorbed_again(self):
         self.launched()
