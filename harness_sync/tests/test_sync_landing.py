@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -61,8 +61,6 @@ class GitHub:
             self.comment(args[args.index("--body") + 1])
         elif args[:3] == ["api", "-X", "DELETE"]:
             self.comments.remove(self._one(args[3]))
-        elif args[:3] == ["api", "-X", "PATCH"]:
-            self._one(args[3])["body"] = args[args.index("-f") + 1].removeprefix("body=")
         elif args[:2] == ["api", f"repos/{pr.HARNESS}/commits/main"]:
             return 0, f"{self.main}\n", ""
         elif args == ["workflow", "run", "sync.yml", "--repo", pr.HARNESS, "--ref", "main"]:
@@ -134,7 +132,7 @@ class LandingMark(unittest.TestCase):
 
     def test_a_refused_write_is_said_and_stops_nothing(self):
         self.github.refused = (("pr", "comment"),)
-        self.assertIn("#7 carries none", dr.start_landing(self.root, 7, OID))
+        self.assertIn("#7 may carry none", dr.start_landing(self.root, 7, OID))
         self.github.refused = ()
         dr.start_landing(self.root, 7, OID)
         self.github.refused = (("api", "-X", "DELETE"), ("workflow",))
@@ -149,13 +147,12 @@ class LandingMark(unittest.TestCase):
         self.assertIsNone(dr.start_landing(self.root, 7, OID))
         self.assertEqual([], dr.end_landing(self.root, self.entry()))
 
-    def test_the_mark_follows_the_head_the_landing_published_and_keeps_its_age(self):
+    def test_the_mark_follows_the_head_the_landing_published(self):
         git(self.root, "commit", "-q", "--allow-empty", "-m", "proved")
         proved = git(self.root, "rev-parse", "HEAD")
         published = f"refs/remotes/origin/{BRANCH}"
         git(self.root, "update-ref", published, proved)
         dr.start_landing(self.root, 7, proved)
-        made = self.github.comments[0]["createdAt"]
         clock = [0.0]
         with mock.patch.object(dr.time, "monotonic", lambda: clock[0]):
             step = dr._landing_follower(self.root, self.entry(oid=proved))
@@ -171,9 +168,14 @@ class LandingMark(unittest.TestCase):
             git(self.root, "update-ref", published, moved)
             step()  # Too soon after the last look.
             self.assertTrue(self.marked(proved))
-            look()
+            self.github.refused = (("pr", "comment"),)
+            clock[0] += dr.LANDING_STEP
+            self.assertRaises(db.Refusal, step)
+            self.assertTrue(self.marked(proved))
+            self.github.refused = ()
+            look()  # A refused move is tried again.
             self.assertTrue(self.marked(moved))
-            self.assertEqual([made], [c["createdAt"] for c in self.github.comments])
+            self.assertEqual(1, len(self.github.comments))
             # Another's push, fetched: the worktree is not at it, so the mark is not moved to it.
             git(self.root, "commit", "-q", "--allow-empty", "-m", "another's")
             foreign = git(self.root, "rev-parse", "HEAD")
@@ -182,6 +184,42 @@ class LandingMark(unittest.TestCase):
             look()
             self.assertFalse(self.marked(foreign))
         self.assertIsNone(dr._landing_follower(self.root, {"kind": "group"}))
+
+    def aged(self):
+        for comment in self.github.comments:
+            comment["createdAt"] = (datetime.now(timezone.utc) - pr.LANDING_ENDS).isoformat()
+
+    def test_a_live_landing_s_mark_is_made_afresh_before_it_ages_out(self):
+        self.assertLess(dr.LANDING_RENEW + dr.LANDING_STEP, pr.LANDING_ENDS.total_seconds())
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "proved")
+        proved = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "update-ref", f"refs/remotes/origin/{BRANCH}", proved)
+        dr.start_landing(self.root, 7, proved)
+        self.aged()
+        self.assertFalse(self.marked(proved))
+        clock = [0.0]
+        with mock.patch.object(dr.time, "monotonic", lambda: clock[0]):
+            step = dr._landing_follower(self.root, self.entry(oid=proved))
+            step()  # A relaunch's first look.
+            self.assertTrue(self.marked(proved))
+            self.aged()
+            clock[0] = dr.LANDING_RENEW - 1.0
+            step()
+            self.assertFalse(self.marked(proved))
+            clock[0] += dr.LANDING_STEP
+            step()
+            self.assertTrue(self.marked(proved))
+        self.assertEqual(1, len(self.github.comments))
+
+    def test_a_landing_waiting_for_the_window_keeps_its_mark(self):
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "proved")
+        proved = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "update-ref", f"refs/remotes/origin/{BRANCH}", proved)
+        self.state(status="window", oid=proved,
+                   resets_at=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat())
+        with mock.patch.object(dr, "SLEEP", lambda _: None):
+            self.assertIn("waited", dr.wait(self.root, RUN, "sync-7"))
+        self.assertTrue(self.marked(proved))
 
     def state(self, **fields):
         directory = self.root / "artifacts/dispatch" / RUN

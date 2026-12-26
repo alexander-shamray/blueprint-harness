@@ -3107,6 +3107,7 @@ def sync_launch(root, run, pr, branch, worktree, oid, red_source):
 LANDING = "<!-- harness-landing {} -->"
 LANDING_SAID = "A night is landing this sync. The sync workflow opens no newer one beside it until that ends."
 LANDING_STEP = 30  # seconds between two looks at whether a landing's rebase has moved its head
+LANDING_RENEW = 3600  # seconds a live landing keeps one mark, half of what pr.py's LANDING_ENDS allows
 
 
 def _landing_gh(root, *args, again=True):
@@ -3130,9 +3131,21 @@ def _landing_marks(root, pr):
         raise Refusal(f"the comments of #{pr} could not be read") from None
 
 
+def _delete_mark(root, mark):
+    _landing_gh(root, "api", "-X", "DELETE", f"repos/{{owner}}/{{repo}}/issues/comments/{mark}", again=False)
+
+
 def _clear_landing(root, pr):
     for mark in _landing_marks(root, pr):
-        _landing_gh(root, "api", "-X", "DELETE", f"repos/{{owner}}/{{repo}}/issues/comments/{mark}", again=False)
+        _delete_mark(root, mark)
+
+
+def _mark_landing(root, pr, oid):
+    # The new one first, so that no look of the sync's falls between two marks.
+    old = _landing_marks(root, pr)
+    _landing_gh(root, "pr", "comment", str(pr), "--body", f"{LANDING.format(oid)}\n{LANDING_SAID}", again=False)
+    for mark in old:
+        _delete_mark(root, mark)
 
 
 def _has_origin(root):
@@ -3148,10 +3161,9 @@ def start_landing(root, pr, oid):
     if not _has_origin(root):
         return None
     try:
-        _clear_landing(root, pr)
-        _landing_gh(root, "pr", "comment", str(pr), "--body", f"{LANDING.format(oid)}\n{LANDING_SAID}", again=False)
+        _mark_landing(root, pr, oid)
     except Refusal as error:
-        return f"landing mark: #{pr} carries none, so a newer sync may close it: {error}"
+        return f"landing mark: #{pr} may carry none, so a newer sync may close it: {error}"
     return None
 
 
@@ -3176,30 +3188,39 @@ def end_landing(root, entry):
 
 
 def _landing_follower(root, entry):
-    """A step that moves the mark to the head the landing's own rebase published, or None for a group that is no
-    sync. The comment is edited, not made again, so its two hours still count from the launch."""
+    """A step that marks the sync afresh as its session starts, once the landing's own rebase published another head,
+    and every LANDING_RENEW, so a live landing never ages out; or None for a group that is no sync."""
     if entry.get("kind") != "sync":
         return None
-    marked, looked = entry.get("oid"), time.monotonic()
+    marked = made = looked = None
 
     def step():
-        nonlocal marked, looked
-        if time.monotonic() - looked < LANDING_STEP:
+        nonlocal marked, made, looked
+        at = time.monotonic()
+        if looked is not None and at - looked < LANDING_STEP:
             return
-        looked = time.monotonic()
+        looked = at
         try:
             heads = git(Path(root) / entry["worktree"], "rev-parse", "HEAD",
                         f"refs/remotes/origin/{entry['branch']}").split()
         except Refusal:
             return
         # Another's push is on origin alone, and a replay not yet published is in the worktree alone.
-        if len(heads) != 2 or heads[0] != heads[1] or heads[0] == marked:
+        if len(heads) != 2 or heads[0] != heads[1] or (heads[0] == marked and at - made < LANDING_RENEW):
             return
-        marked = heads[0]
-        for mark in _landing_marks(root, entry["pr"]):
-            _landing_gh(root, "api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/issues/comments/{mark}",
-                        "-f", f"body={LANDING.format(marked)}\n{LANDING_SAID}")
+        _mark_landing(root, entry["pr"], heads[0])
+        # Only once it is made, so a refused one is tried again at the next look.
+        marked, made = heads[0], at
     return step
+
+
+def _follow_landing(landing):
+    """One step of the follower, whose failure is said and holds nothing up."""
+    try:
+        if landing:
+            landing()
+    except Exception as error:
+        print(f"landing mark: {type(error).__name__}: {error}", file=sys.stderr)
 
 
 # How many executors at once, over every night on the machine, hold the fast cores, and how many of those cores they
@@ -3450,11 +3471,7 @@ def _wait_watching(child, given, watch, held, landing=None):
         except Exception as error:
             # The watch is best effort; the session record it would hold up is not.
             print(f"hang watch: {type(error).__name__}: {error}", file=sys.stderr)
-        try:
-            if landing:
-                landing()
-        except Exception as error:
-            print(f"landing mark: {type(error).__name__}: {error}", file=sys.stderr)
+        _follow_landing(landing)
     if not done:
         raise Refusal("the executor's output could not be read")
     return done[0]
@@ -4853,6 +4870,7 @@ def _wait(root, run, gid):
     if entry.get("status") != "window" or resets is None:
         raise Refusal(f"{gid} is {entry.get('status') or 'not launched'}, not waiting on a window")
     total = left = window_wait(resets, now())
+    landing = _landing_follower(root, entry)
     # In steps, so the owner's stop file ends a five-hour wait within a minute; a reset already past still reads it.
     # A stop-group mark ends it too, and the `run` that follows refuses on it, so the group goes back at once.
     while True:
@@ -4863,6 +4881,7 @@ def _wait(root, run, gid):
             return f"{gid} was stopped mid-run: {stopped}"
         if left <= 0:
             break
+        _follow_landing(landing)
         step = min(60.0, left)
         SLEEP(step)
         left -= step
