@@ -86,6 +86,9 @@ class Clock:
     def monotonic(self):
         return self.at
 
+    def time(self):
+        return time.time()
+
     def sleep(self, seconds):
         self.slept.append(seconds)
         self.at += seconds
