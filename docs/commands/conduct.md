@@ -830,8 +830,10 @@ survey is a process of its own, `conduct_run.py survey`, which nobody else
 runs: the lock on the run's files keeps processes apart, not the threads of
 one. A night that could start ends the listener from either wait; a survey it
 leaves goes on by itself, and the next listener reads what it found. Three waits
-have no look in them: the read of what changed, a sync's dispatch and the rows
-given to new issues, each a few short requests.
+have no look in them. The read of what changed and a sync's dispatch are a few
+short requests each. The rows given to new issues list a repository's issues
+once for each, seconds as a rule and minutes where a repository is large or
+several issues are new.
 
 **`listener.log` says where a pass stood**, so a seat that stood idle is read
 from it and not inferred. A line, with its time, is written as each begins:
