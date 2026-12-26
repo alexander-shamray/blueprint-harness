@@ -472,6 +472,25 @@ class TheRunItselfRefuses(unittest.TestCase):
         self.assertEqual([], list(self.work.parent.glob(f"{self.work.name}*")))
         self.assertNotIn("the suites left", self.run_all(["0000", "0001"])[1])
 
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to rename a directory in use")
+    def test_a_log_an_orphan_holds_past_the_run_is_waited_for(self):
+        def spawn(args, _log, _temp):
+            self.work = Path(args[1])
+            (self.work / "done" / "0000.ids").write_bytes(b"")
+            held = open(self.work / "worker-9.log", "wb")
+            # Longer than an executor's folder is tried for.
+            release = threading.Timer(3, held.close)
+            release.start()
+            self.addCleanup(release.join)
+            return Worker(0)
+
+        err = io.StringIO()
+        with mock.patch.object(SHARD, "spawn", spawn), mock.patch.object(SHARD, "report"), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(0, SHARD.run_all([["a.A.x"]], [], 1))
+        self.assertEqual("", err.getvalue())
+        self.assertFalse(self.work.exists())
+
     def test_a_plan_that_drops_a_unit_runs_nothing(self):
         units, tail = SHARD.plan(found())
         with mock.patch.object(SHARD, "discovered", return_value=found()), \
