@@ -306,7 +306,7 @@ def resolve(repo: str, names: tuple[str, ...]) -> tuple[str, str]:
     """`owner/name` or `name` to the full name and the service, refusing a repository not in `names`."""
     name = repo.removeprefix(f"{OWNER}/")
     if name not in names:
-        raise Refused(f"{repo}: the private list gives it no runner; it gives one to {', '.join(names) or 'none'}")
+        raise Refused(f"{repo}: the private list gives it no runner; this takes {', '.join(names) or 'none'}")
     return f"{OWNER}/{name}", name
 
 
