@@ -512,8 +512,8 @@ Before its first pass the night checks that `gh` is signed in and `claude`
 starts. A failure is the whole report and exit 3, not a silent exit: a
 scheduled task has no terminal to fail in. GitHub's hourly limit is no such
 failure: the check it refuses is made again after the wait between two
-passes until the limit resets, as a pass it refuses is, and only a limit that outlasts the cutoff or
-the stop file is the report.
+passes until the limit resets, as a pass it refuses is, and only a limit that
+outlasts the cutoff or the stop file is the report.
 
 ## The background task limit
 
