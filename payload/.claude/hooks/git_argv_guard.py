@@ -1150,6 +1150,8 @@ class _Substitution:
         self.heredocs, self.until = [], until
         # What is open, innermost last: a paren, an array's, a sum's, a `${`, or how far a `case` has been read.
         self.open = [("(", False)]
+        # Whether the last `(` came straight after a `$`, `<` or `>`, where bash reads a second by its parens alone.
+        self.expands = until is None
         # The word being read, whether a reserved one may stand here, the character before, and the word before where
         # what follows it is no plain command's: `time`, `coproc`, `function`, or a `for`'s.
         self.word, self.command, self.last, self.lead = "", True, "(" if until is None else "", ""
@@ -1212,12 +1214,12 @@ class _Substitution:
                 self.open.pop()
             elif char == "(" and last != "" and last in "$<>":
                 self.open.append(("(", True))
-                self.word, self.command = "", True
+                self.word, self.command, self.expands = "", True, True
         elif phase == "sum" and char != ")":
             if char == "(":
                 self.open.append(("(" if last == "$" else "sum", True))
-                self.word, self.command = "", True
-        elif phase == "(" and char == last == "(" and is_sum():
+                self.word, self.command, self.expands = "", True, last == "$"
+        elif phase == "(" and char == last == "(" and (self.expands or is_sum()):
             # Bash reads what a `((` opens by its parens alone.
             self.open[-1:] = [("sum", self.open[-1][1]), ("sum", False)]
         elif char not in METACHARACTERS:
@@ -1231,6 +1233,7 @@ class _Substitution:
             if not glued:
                 self._end_word()
             self.open.append(("array" if last == "=" else "(", glued))
+            self.expands = last != "" and last in "$<>"
             self.word, self.command, self.lead = "", True, ""
         elif char == ")":
             if phase != "sum":
@@ -1266,18 +1269,16 @@ SUBSTITUTION = re.compile(r"\$(?:\\\n)*\(")
 TICKED = re.compile(r"`(?:[^`\\]|\\.)*`", re.DOTALL)
 
 
-def _joined_back(command, index):
-    """`index` moved back over the continuations that end there, which bash removes."""
-    while index >= 2 and command.startswith("\\\n", index - 2):
-        index -= 2
-    return index
+def _tick_end(nests):
+    """Where the outermost backtick open around `nests`' innermost ends, or None."""
+    return next((nest.until for nest in nests if nest.until is not None), None)
 
 
-def _is_sum(command, index, scans):
-    """Whether the `((` whose second paren is at `index` is a sum: always after a `$`, and else where `))` ends it, as
-    bash reads ahead to tell. `scans` is how many such reads are left, None inside one. One too many raises, since
-    either answer could hide text and a guard that raises refuses."""
-    if scans is None or command.endswith("$", 0, _joined_back(command, _joined_back(command, index) - 1)):
+def _is_sum(command, index, scans, until):
+    """Whether the `((` whose second paren is at `index` is a sum: only where `))` ends it, as bash reads ahead to tell,
+    and no further than the backtick at `until`. `scans` is how many such reads are left, None inside one. One too many
+    raises, since either answer could hide text and a guard that raises refuses."""
+    if scans is None:
         return True
     if scans[0] < 0:
         return False
@@ -1285,10 +1286,11 @@ def _is_sum(command, index, scans):
         raise RuntimeError("more `((` in one command than this guard reads ahead for")
     scans[0] -= 1
     nests = [_Substitution()]
-    for place, _state, _escaped in _quoting(command, start=index, nests=nests, scans=None):
+    for place, _state, _escaped in _quoting(command[:until], start=index, nests=nests, scans=None):
         if len(nests) == 1 and len(nests[0].open) == 1:
             return command.startswith(")", place + 1)
-    scans[0] = -1  # Nothing closes it, so nothing behind it does either, and bash runs none of it.
+    if until is None:
+        scans[0] = -1  # Nothing closes it, so nothing behind it does either, and bash runs none of it.
     return False
 
 
@@ -1417,7 +1419,7 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
                 continue
             else:
                 at_word_start = char in METACHARACTERS
-                if nests and nests[-1].closes(char, lambda: _is_sum(command, index, scans)):
+                if nests and nests[-1].closes(char, lambda: _is_sum(command, index, scans, _tick_end(nests))):
                     yield index, "nested", False
                     nests.pop()
                     double, dollar = True, False
@@ -1507,7 +1509,7 @@ def _nested_bodies(command, index, escaped, nests, sums):
     waiting = nests[-1].heredocs
     if waiting and not escaped and command[index] == "\n":
         nests[-1].heredocs, bodies, start = [], [], index + 1
-        until = next((nest.until for nest in nests if nest.until is not None), None)
+        until = _tick_end(nests)
         for opener, delimiter, dash, expands in waiting:
             end = _body_end(command, start, delimiter, dash)
             if until is not None and end is not None and end > until:
