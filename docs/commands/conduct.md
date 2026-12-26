@@ -581,16 +581,23 @@ nobody said, and the owner signed in anew. `state.json`'s `limit_told` keeps it
 to once a window. `status` has the reading, where the hour has one, and the
 first three that asked.
 
-**Heavy work is seats too.** An executor's whole Compose stack or load run
-takes one lock for the machine (`payload/docs/commands/ship.md`, *Step 2: a
-whole stack*), which counts as two seats beside the executor's own while it is
-held (#1358). The pool shares the run's number less those two, never under
-one. They come out of the nights' own numbers, the lightest night's first and
-under what it runs too, so what ends beside the work is not replaced and
-nothing that runs is stopped; the first pass after the release gives them
-back. The run's number itself does not move, and the two are not idle
-executors. `status` prints a `heavy work: …` line for the holder and for each
-session that waits, with why.
+**Heavy work is seats too.** An executor's whole Compose stack or load run takes
+one lock for the machine (`payload/docs/commands/ship.md`, *Step 2: a whole
+stack*), which counts as two seats beside the executor's own while it is held
+(#1358). The pool shares the run's number less those two, never under one. They
+come out of the nights' own numbers, the lightest night's first and under what
+it runs too, so what ends beside the work is not replaced and nothing that runs
+is stopped; the first pass after the release gives them back. A night they leave
+with none is `lent`, as under *A priority*, and has `lent_for_heavy` beside it,
+the time since when, where the pool run again with none of heavy work's seats
+taken would give it one. Such a night waits in its `watch` for the release, an
+hour from that time at most, and is not counted as ending until then: a load run
+of a few minutes had ended one with ready rows left, and its repository stood
+until a night was planned there (#1619). Each pass judges the reason again,
+since a priority can take the seat while the number stays at none; the time
+stays while the reason does. The run's number itself does not move, and the two
+are not idle executors. `status` prints a `heavy work: …` line for the holder
+and for each session that waits, with why.
 
 **A range.** On 2026-12-23 the owner changed the number by hand from 6 to 7, to
 8 and back to 6; eight overloaded the machine, and hours later three executors
@@ -750,11 +757,12 @@ weights order only the repositories not named, which are served after the last.
   number of none is `lent` in the night's own `state.json`, which its `wake` and
   `watch` read as no executor (`payload/docs/commands/dispatch.md`, *The
   conducted token*): what it runs goes to its end, a relaunch and a wait on a
-  limit included, and with nothing left running the night then ends. The next pass that finds the priority served
-  takes the mark away, and the raise wakes the night while an executor still
-  runs there. It is not the stop file, which is the owner's word and ends a
-  relaunch, a wait and the watch too. A checkout whose sync has not brought the
-  mark goes on with one executor until it has.
+  limit included, and with nothing left running the night then ends, but for one
+  lowered for heavy work alone (*Heavy work is seats too*). The next pass that
+  finds the priority served takes the mark away, and the raise wakes the night
+  while an executor still runs there. It is not the stop file, which is the
+  owner's word and ends a relaunch, a wait and the watch too. A checkout whose
+  sync has not brought the mark goes on with one executor until it has.
 - It is no barrier: an executor it cannot use goes on in the same pass, and
   nothing that runs is stopped for it. An overload, or GitHub's hourly limit,
   starts nothing, the priority's nights included, and heavy work's seats come out of its number

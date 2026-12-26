@@ -2289,6 +2289,70 @@ class TheMachine(Workspace):
         self.assertEqual(6, self.ceiling(backend) + self.ceiling(admin))
         self.assertNotIn("heavy work", "\n".join(self.status()))
 
+    def behind_the_priority(self, pairs):
+        """The state of a backend night with ready work and nothing running, behind a harness night that the owner put
+        first and that could start one more than it runs, once heavy work began over a run of `pairs`."""
+        self.start(pairs=4)
+        self.planned(step("s1", HARNESS), step("s2", BACKEND))
+        self.wake()
+        self.surveyed(HARNESS, 1)
+        self.surveyed(BACKEND, 21, 22)
+        self.dispatched("s1", HARNESS, 1, running=1)
+        backend = self.dispatched("s2", BACKEND, 1, running=0)
+        state = json.loads(backend.read_text(encoding="utf-8"))
+        self.put(backend, json.dumps({**state, "groups": {"L1": {"status": "merged", "rows": []}}}))
+        self.main("priority", HARNESS, "--by", "terminal", "--run", self.run_name)
+        self.main("pairs", str(pairs), "--by", "terminal", "--run", self.run_name)
+        self.heavy()
+        cb.rebalance(self.run_dir)
+        return backend
+
+    def kept(self, night, **fields):
+        """The night's state, once `fields` are over it."""
+        state = json.loads(night.read_text(encoding="utf-8"))
+        if fields:
+            self.put(night, json.dumps({**state, **fields}))
+        return {**state, **fields}
+
+    def test_a_night_lowered_to_none_for_heavy_work_alone_says_so_and_is_raised_at_the_release(self):
+        backend = self.behind_the_priority(pairs=4)
+        state = self.kept(backend, woke_pairs=0)
+        self.assertEqual((True, True), (state.get("lent"), "lent_for_heavy" in state))
+        # A later pass finds the same reason, and the wait counts from the first.
+        cb.rebalance(self.run_dir)
+        self.assertEqual(state["lent_for_heavy"], self.kept(backend)["lent_for_heavy"])
+        (heavy_work.HOME / "state.json").unlink()
+        cb.rebalance(self.run_dir)
+        state = self.kept(backend)
+        self.assertEqual((False, False), ("lent" in state, "lent_for_heavy" in state))
+        self.assertGreaterEqual(state["pairs"], 1)
+
+    def test_a_night_that_waited_past_the_locks_bound_is_ending_and_is_not_raised(self):
+        backend = self.behind_the_priority(pairs=4)
+        past = (cb.now() - timedelta(seconds=heavy_work.WAIT_LIMIT)).isoformat()
+        self.kept(backend, woke_pairs=0, lent_for_heavy=past)
+        (heavy_work.HOME / "state.json").unlink()
+        cb.rebalance(self.run_dir)
+        self.assertIs(True, self.kept(backend).get("lent"))
+
+    def test_a_night_lowered_for_the_priority_beside_heavy_work_does_not_wait_for_it(self):
+        backend = self.behind_the_priority(pairs=1)
+        state = self.kept(backend, woke_pairs=0)
+        self.assertEqual((True, False), (state.get("lent"), "lent_for_heavy" in state))
+        (heavy_work.HOME / "state.json").unlink()
+        self.main("priority", "none", "--by", "terminal", "--run", self.run_name)
+        cb.rebalance(self.run_dir)
+        self.assertIs(True, self.kept(backend).get("lent"), "it is ending, as before")
+
+    def test_a_reason_that_turns_from_heavy_work_to_the_priority_is_written_though_the_number_stays(self):
+        backend = self.behind_the_priority(pairs=4)
+        self.assertIn("lent_for_heavy", self.kept(backend))
+        (heavy_work.HOME / "state.json").unlink()
+        self.main("pairs", "1", "--by", "terminal", "--run", self.run_name)
+        cb.rebalance(self.run_dir)
+        state = self.kept(backend)
+        self.assertEqual((True, False), (state.get("lent"), "lent_for_heavy" in state))
+
     def test_beside_heavy_work_what_a_lowered_night_began_to_run_is_taken_off_the_raises(self):
         self.start(pairs=8)
         self.planned(step("s1"), step("s2", ADMIN))
