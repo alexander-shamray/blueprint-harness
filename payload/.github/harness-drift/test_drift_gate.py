@@ -433,6 +433,7 @@ class DriftGate(unittest.TestCase):
             "a runner step that is a star alone": {**CFG, "runner_steps": ["*"]},
             "local suites under a key nothing reads": {**CFG, "local_suites": {"jobs": {}}},
             "a job whose suites are not a list": {**CFG, "local_suites": {"ci": {"test": "a"}}},
+            "a battery floor that is no percent": {**CFG, "battery_floor": 101},
             "own words that are not a list": {**CFG, "own_words": "0" * 64},
         }
         for name, body in cases.items():
@@ -445,7 +446,8 @@ class DriftGate(unittest.TestCase):
             tree.write_json(".harness/config.json", {**CFG, "deps_hold": ["left-pad", "@types/node"],
                                                      "own_words": ["0" * 64], "shared_documents": ["docs/adr.md"],
                                                      "runner_steps": ["Run actions/checkout@*"],
-                                                     "local_suites": {"ci": {"test": ["a/**"]}, "alone": ["b"]}})
+                                                     "local_suites": {"ci": {"test": ["a/**"]}, "alone": ["b"]},
+                                                     "battery_floor": 40})
             self.assertEqual([p for p in check(tree.root) if p.startswith(".harness/config.json ")], [])
 
     def test_a_tampered_renderer_is_not_executed_without_a_payload(self) -> None:
