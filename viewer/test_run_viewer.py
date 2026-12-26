@@ -2352,7 +2352,111 @@ class AnswerTests(ServerCase):
         self.assertEqual("elsewhere", self.replies()[1]["given"]["Q1"])
 
 
+def rules(page):
+    """The page's style sheet as [selector, declarations], a rule inside an at-rule like any other, without comments and strings."""
+    sheet = re.search(r"<style[^>]*>(.*?)</style>", page, re.S)[1]
+    sheet = re.sub(r"/\*.*?\*/", "", re.sub(r'"[^"]*"', '""', sheet), flags=re.S)
+    return [[selector.strip(), [[part.strip() for part in each.split(":", 1)] for each in body.split(";") if each.strip()]]
+            for selector, body in re.findall(r"([^{};]*)\{([^{}]*)\}", sheet)]
+
+
+def tokens(page):
+    return {name: value for selector, body in rules(page) if selector == ":root" for name, value in body if name.startswith("--")}
+
+
+def colours(page):
+    """The tokens that are a colour, or another token that is one: [light, dark] by the name."""
+    held, found = tokens(page), {}
+    for name, value in held.items():
+        while alias := re.fullmatch(r"var\((--[\w-]+)\)", value):
+            value = held[alias[1]]
+        if both := re.fullmatch(r"light-dark\((#\w+), (#\w+)\)", value):
+            found[name[2:]] = list(both.groups())
+    return found
+
+
+# The words a declaration that can hold a colour has besides; any other may be the name of one.
+PLAIN = {"none", "solid", "dashed", "inset", "transparent", "currentColor", "inherit", "collapse", "repeating-linear-gradient",
+         "underline", "line-through"}
+
+
+def own_looks(page):
+    """Each declaration outside `:root` with a colour, a radius or a duration of its own, or a token nothing declares."""
+    held, found = tokens(page), []
+    for selector, body in rules(page):
+        for name, value in body:
+            bare = re.sub(r"var\(--[\w-]+\)", "", value)
+            words = re.findall(r"(?<![\w.-])[A-Za-z][\w-]*", bare)
+            wrong = [each for each in re.findall(r"var\((--[\w-]+)", value) if each not in held and each != "--side"]
+            if selector != ":root":
+                wrong += re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|(?:ok)?(?:lab|lch)|color|color-mix|light-dark)\(", bare)
+                wrong += re.findall(r"(?<![\w-])[\d.]+m?s\b", bare)
+                if name.startswith("--"):
+                    wrong.append(name)
+                if re.search(r"color|background|border|outline|shadow|fill|stroke|decoration", name) and name != "color-scheme" and "radius" not in name:
+                    wrong += set(words) - PLAIN
+                if "radius" in name:
+                    wrong += [each for each in value.split() if each != "0" and not re.fullmatch(r"var\(--round(-\w+)?\)", each)]
+            if wrong:
+                found.append((selector, name, value))
+    return found
+
+
+def times(rows, parts):
+    return [sum(a * b for a, b in zip(row, parts)) for row in rows]
+
+
+def light(ink):
+    ink = ink[1:] if len(ink) == 7 else "".join(2 * each for each in ink[1:])
+    parts = [int(ink[n:n + 2], 16) / 255 for n in (0, 2, 4)]
+    return [part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts]
+
+
+def contrast(one, other):
+    low, high = sorted(times([[0.2126, 0.7152, 0.0722]], light(ink))[0] for ink in (one, other))
+    return (high + 0.05) / (low + 0.05)
+
+
 class PageTests(unittest.TestCase):
+    def test_no_rule_holds_a_colour_a_radius_or_a_duration_of_its_own(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        self.assertGreater(len(rules(page)), 200)
+        self.assertEqual([], own_looks(page))
+        # Each of these is seen, in a rule by itself and inside an at-rule.
+        for bad in ("color: #fff", "background: rgb(1 2 3)", "border: 1px solid red", "border-left-color: tomato", "color: light-dark(#fff, #000)",
+                    "box-shadow: 0 1px 2px black", "background: color-mix(in srgb, var(--line) 45%, transparent)", "border-radius: 4px",
+                    "border-radius: var(--round) 3px 0 0", "border-top-left-radius: 50%", "transition: opacity 150ms", "animation: turn .2s",
+                    "color: var(--nothing)", "--mine: 4px", "text-decoration: underline wavy red"):
+            for rule in (f"#a {{ {bad}; }}", f"@media (max-width: 9px) {{ b {{ margin: 0; }} #a {{ {bad} }} }}"):
+                with self.subTest(rule):
+                    self.assertEqual(["#a"], [selector for selector, *_ in own_looks(page.replace("</style>", f"{rule}</style>"))])
+        for good in ("border-radius: 0 var(--round-l)", "color: inherit", "transition: opacity var(--quick)", "border: 0"):
+            self.assertEqual([], own_looks(page.replace("</style>", f"#a {{ {good} }}</style>")), good)
+
+    def test_the_graph_draws_in_the_tokens_alone(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        script = "".join(re.findall(r"<script[^>]*>(.*?)</script>", page, re.S))
+        drawn = re.findall(r"\b(?:fillStyle|strokeStyle|shadowColor)\s*=\s*(.{4})", script)
+        self.assertGreater(len(drawn), 15)
+        # One assignment may go on into another.
+        self.assertEqual({"ink("}, set(drawn) - {"g.fi", "g.st"})
+        self.assertEqual([], re.findall(r"""["'`](?:#(?:[0-9a-fA-F]{3,4}){1,2}|rgba?\(.*?|hsla?\(.*?)["'`]""", script))
+        read = re.search(r"function ink\(name\).*?\[(\"bg\".*?)\]", script, re.S)[1]
+        self.assertLessEqual(set(json.loads(f"[{read}]")), set(colours(page)))
+
+    def test_text_edges_and_signs_stand_out_on_every_surface_in_both_themes(self):
+        inks = colours((rv.HERE / "page.html").read_text(encoding="utf-8"))
+        surfaces = ("bg", "card", "over", "pick")
+        # A state is a sign on what is chosen, and text elsewhere, which the test after this one holds.
+        least = {4.5: [(ink, ground) for ink in ("text", "dim", "low", "medium", "high", "critical") for ground in surfaces]
+                 + [("text", "hit")] + [("accent", ground) for ground in ("bg", "card", "over")],
+                 3: [(ink, ground) for ink in ("edge", "focus", "accent", "run", "ok", "bad", "wait", "own", "rest", "track") for ground in surfaces]}
+        for theme in (0, 1):
+            for bound, pairs in least.items():
+                for ink, ground in pairs:
+                    with self.subTest(ink=ink, ground=ground, theme=("light", "dark")[theme]):
+                        self.assertGreaterEqual(contrast(inks[ink][theme], inks[ground][theme]), bound)
+
     def test_log_text_never_becomes_markup(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
         for way in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
@@ -2386,19 +2490,7 @@ class PageTests(unittest.TestCase):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
         table = re.search(r"const TASKS = \{(.*?)\};", page, re.S)[1]
         states = dict(re.findall(r'(\w+): \[".", "(\w+)"', table))
-        inks = {name: both for name, *both in re.findall(r"--(\w+): light-dark\((#\w+), (#\w+)\)", page)}
-
-        def light(ink):
-            ink = ink[1:] if len(ink) == 7 else "".join(2 * each for each in ink[1:])
-            parts = [int(ink[n:n + 2], 16) / 255 for n in (0, 2, 4)]
-            return [part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts]
-
-        def times(rows, parts):
-            return [sum(a * b for a, b in zip(row, parts)) for row in rows]
-
-        def contrast(one, other):
-            low, high = sorted(times([[0.2126, 0.7152, 0.0722]], light(ink))[0] for ink in (one, other))
-            return (high + 0.05) / (low + 0.05)
+        inks = colours(page)
 
         # Machado's matrices for full protanopia and deuteranopia, and the distance in OKLab.
         sights = {"full": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
