@@ -3376,10 +3376,21 @@ than 64 words — names no directory it can read, so the copy, move or link is
 refused, a file's included, and the source is named outright (#761); a
 POSIX class in it is read as any character, as a written name's is. Both are
 read when the hook runs, before any of the line does, so a glob or a tree is
-not read at all where another run on the same line, a substitution or the
-line around a nested script included, may fill its directory first: one led
-by anything but a reader, a printer, a directory change, `mkdir` or a test, or
-redirected into a file. A copy counts, since a `config.toml` that is no
+not read at all where another run on the same line, a substitution or the line
+around a nested script included, may fill its directory first: one led by
+anything but a reader, a printer, a directory change, `mkdir`, a test,
+`sleep`, `wait`, `mktemp`, `set` without `-a`, or `sort` or a read-only git
+subcommand with no option that names a file or a program, or redirected into
+a file. An assignment to a variable that may name a program one of these
+runs, as `GIT_*`, `HOME` or `PS4`, counts too. A substitution
+counts by the runs it holds, so `$(pwd)` and `$((1+2))` count nothing, and a
+word built by one, leading a run, counts as any program. A run after the copy
+counts only where it may start before the copy ends or the copy may run again:
+the copy stands in a pipeline or behind a `&`, in a loop's body, or on a line
+that defines a function or starts a `coproc`; the line around a nested script
+is counted whole (#1472). `shopt` counts, since `dotglob` widens a `*` past
+what the guard lists.
+A copy counts, since a `config.toml` that is no
 version file where it lands is one once a glob copies it under `mise/`. `git
 clone <repo> /tmp/stage && cp /tmp/stage/* .`, a `tar x` before `cp -r`, and
 `mv a b && mv c d` where `c` is a directory are refused, and are admitted as

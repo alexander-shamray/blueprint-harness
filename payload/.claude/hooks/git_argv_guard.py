@@ -3692,9 +3692,22 @@ DIRECTORY_WRAPPERS = frozenset({"builtin", "command"})
 # A glob is listed, and a copied tree read, when the hook runs, before any of the line does, so a run that writes
 # a file can fill that directory first: a `git clone`, a `tar x` or a script, and a copy or a redirection too, since a
 # `config.toml` that is no selector where it lands is one once a glob copies it under `mise/`. A run led by one of
-# these writes nothing, and neither does a loop's head or end, unless it is redirected into a file.
+# these writes nothing, and neither does a loop's head or end, unless it is redirected into a file. `shopt` is not
+# one: `dotglob` makes a later `*` match a `.python-version` this guard's listing leaves out.
 QUIET_COMMANDS = (READING_COMMANDS - {"git"}) | DATA_ONLY_COMMANDS | DIRECTORY_CHANGES | {
-    "mkdir", "test", "[", "[[", "done", "esac", "fi", "}"}
+    "mkdir", "test", "[", "[[", "done", "esac", "fi", "}",
+    "basename", "date", "dirname", "mktemp", "pwd", "set", "sleep", "wait"}
+# Git's subcommands that write no file of the tree, when no option names one (`quiet_git`).
+QUIET_GIT = frozenset({
+    "blame", "describe", "diff", "log", "ls-files", "ls-tree", "merge-base", "rev-list", "rev-parse", "show",
+    "show-ref", "status"})
+# What may expand to an option the word does not show: an unquoted value splits wherever it stands in the word.
+EXPANDING_OPTION = re.compile(r"[*?\[{]|-.*[*?\[{]|.*[$`]", re.DOTALL)
+# `set`'s options that change no later run's program: not `-a`, which exports what the line then assigns.
+SET_OPTION = re.compile(r"[-+][efux]*o?|pipefail|errexit|nounset|xtrace")
+# A variable that names, or whose directory's configuration names, a program git or `set -x` runs.
+PROGRAM_VARIABLE = re.compile(r"(?:GIT_\w*|PAGER|HOME|XDG_CONFIG_HOME|PS4)\+?=")
+SORT_OPTION = re.compile(r"-[bdfghiMnRruVz]+|-k[0-9.,bdfghiMnRrV]*")
 QUIET_HEADS = frozenset({"for", "select", "case"})
 # What `expanded_places` returns for a glob whose directory such a run may fill.
 STAGED = "staged"
@@ -3703,15 +3716,47 @@ STAGING_COUNTS = {}
 ENCLOSING = []
 
 
-def staging_runs(command):
-    """How many runs of `command` may write a file, as `run_stages` reads each, and each substitution, which runs
-    before the words around it are globbed, as one more."""
+def staging_counts(command, depth=0):
+    """How many of `command`'s runs may write a file, as `(anywhere, by run)`: each run with the substitutions its
+    words hold, and those no run holds, such as a heredoc body's, whose place on the line is not known."""
+    if depth > MAX_NESTING:
+        return 1, []
     if command not in STAGING_COUNTS:
-        # Each substitution, since an earlier one on the line runs before a later one globs.
-        count = sum(command.count(mark) for mark in ("$(", "<(", ">(")) + (command.count("`") + 1) // 2
-        count += sum(run_stages(*item) for item in raw_runs(performed_text(command)) if not isinstance(item, str))
-        STAGING_COUNTS[command] = count
+        text = performed_text(command)
+
+        def held(part, quotes=True):
+            return substitution_stages(part, depth, quotes)
+
+        items = [item for item in raw_runs(text) if not isinstance(item, str)]
+        within = [sum(map(held, (*words, *written))) for words, written in items]
+        runs = [run_stages(*item) + inner for item, inner in zip(items, within)]
+        bodies = sum(held(join_continuations(body, quotes=False), False)
+                     for body, quotes in expandable_regions(command) if not quotes)
+        STAGING_COUNTS[command] = max(0, held(text) - sum(within)) + bodies, runs
     return STAGING_COUNTS[command]
+
+
+def substitution_stages(text, depth, quotes=True):
+    """How many runs of the substitutions `text` holds may write a file; `$((...))` is arithmetic, and runs only what
+    it holds, where a backtick's or a `<(`'s `(...)` is a subshell."""
+    bodies = substitutions(text, quotes=quotes)
+    if bodies and depth > MAX_NESTING:
+        return 1
+    count = 0
+    for body in bodies:
+        if (body.startswith("(") and not re.search(r"['\"\\\n]", body) and _closing_paren(body, 1) == len(body) - 1
+                and text.count(f"$({body})") >= bodies.count(body)):
+            count += substitution_stages(body, depth + 1)
+        else:
+            anywhere, runs = staging_counts(body, depth + 1)
+            count += anywhere + sum(runs)
+    return count
+
+
+def staging_runs(command):
+    """How many runs of `command` may write a file, its substitutions' included."""
+    anywhere, runs = staging_counts(command)
+    return anywhere + sum(runs)
 
 
 def loops(command):
@@ -3722,25 +3767,92 @@ def loops(command):
 
 def run_stages(words, written=()):
     """Whether the run `words`, redirected by `written`, may write a file."""
-    literals = [target_literal(word) or "" for word in words]
-    lead = program_name(leading_command(literals)) if literals else ""
-    return bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS or any(
+    # A word a substitution builds may name any program; one that is an assignment leads nothing.
+    literals = [word if (literal := target_literal(word)) is None and ASSIGNMENT.match(word) else
+                "$(" if literal is None else literal for word in words]
+    command = leading_command(literals)
+    lead = program_name(command)
+    return bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS and not (
+        lead == "git" and quiet_git(literals) or lead == "sort" and quiet_sort(literals)) or (
+        lead == "set" and not all(map(SET_OPTION.fullmatch, literals[literals.index(command) + 1:]))) or any(
+        PROGRAM_VARIABLE.match(word) for word in literals) or any(
         (match := WRITING_REDIRECTION.match(text)) is not None and match.group("target").strip() not in (
             "", "-", "/dev/null") and not match.group("target").strip().isdigit() for text in written)
 
 
-# Whether the run `write_offence` is judging is one `run_stages` counts; `None` outside it, read as one that is.
+def quiet_git(literals):
+    """Whether the run `literals`, led by git, is a `QUIET_GIT` one that names no file to write: no assignment or
+    option before the subcommand but `-C`, no `--output` or its abbreviation, no word that may expand to one."""
+    rest = literals[literals.index(leading_command(literals)) + 1:]
+    if any(ASSIGNMENT.match(word) for word in literals[:len(literals) - len(rest)]):
+        return False
+    while rest[:1] == ["-C"]:
+        # An unquoted one may split into a subcommand, and the next word into its operand.
+        if len(rest) < 2 or re.search(r"[$`*?\[{]", rest[1]):
+            return False
+        rest = rest[2:]
+    return rest[:1] != [] and rest[0] in QUIET_GIT and not any(
+        EXPANDING_OPTION.match(word) or word.startswith("--o") and word != "--oneline" for word in rest)
+
+
+def quiet_sort(literals):
+    """Whether the run `literals`, led by `sort`, has no option but those known to name no file and no program."""
+    rest = literals[literals.index(leading_command(literals)) + 1:]
+    return not any(EXPANDING_OPTION.match(word) or word.startswith("-") and not SORT_OPTION.fullmatch(word)
+                   for word in rest)
+
+
+# Whether the run `write_offence` is judging is one `run_stages` counts, and which of the line's runs it is; `None`
+# outside it, read as one that is, with every other run before it.
 JUDGED_STAGES = None
+JUDGED_RUN = None
+# What ends a compound command, after which an operator applies to all of it.
+COMPOUND_ENDS = frozenset({"}", "done", "esac", "fi"})
 
 
 def line_staged(command):
     """Whether another run on the line `command` belongs to may fill a directory before the judged one reads it.
 
-    The judged run's own writes follow its globbing, but for a loop's next pass. Each script `ENCLOSING` holds around
-    a nested one is asked too: the run holding it is one of that line's own, so the line needs a second.
+    A later run counts only where `run_again_or_beside` holds, and the judged run's own writes only in a loop's body.
+    Each script `ENCLOSING` holds around a nested one is asked too, and needs a second run beside the one holding it.
     """
-    own = 0 if loops(command) else 1 if JUDGED_STAGES is None else int(JUDGED_STAGES)
-    return staging_runs(command) > own or any(map(around_staged, ENCLOSING[:-1]))
+    text = ENCLOSING[-1] if ENCLOSING else command
+    anywhere, runs = staging_counts(text)
+    looped, beside = (loops(text), True) if JUDGED_RUN is None else run_again_or_beside(text, JUDGED_RUN)
+    if not looped and not beside:
+        runs = runs[:JUDGED_RUN + 1]
+    own = 0 if looped else 1 if JUDGED_STAGES is None else int(JUDGED_STAGES)
+    return anywhere + sum(runs) > own or any(map(around_staged, ENCLOSING[:-1]))
+
+
+def run_again_or_beside(command, judged):
+    """`(looped, beside)` for run number `judged` of `command`: whether it may stand in a loop's body, and whether a run
+    after it may start before it ends, in a pipeline or behind a `&`, or before a call of the function it stands in."""
+    items = raw_runs(performed_text(command))
+    place = [index for index, item in enumerate(items) if not isinstance(item, str)][judged]
+    runs = [(index, item[0], [target_literal(word) for word in item[0]])
+            for index, item in enumerate(items) if not isinstance(item, str)]
+    # A run holding a subshell, as `while (...)` does, is read after the runs in it.
+    looped = any(LOOP_WORDS.intersection(literals) for index, words, literals in runs
+                 if index <= place or any(word.startswith("(") for word in words)) and any(
+        # A `for` takes a `{` body as well.
+        {"done", "}"}.intersection(literals) for index, _, literals in runs if index > place)
+    if any({"function", "coproc"}.intersection(literals) or any(re.search(r"\(\s*\)$", word) for word in words)
+           for _, words, literals in runs):
+        return looped, True
+    # A pipe takes in the judged run while its own pipeline is open, a `&` while its list is, and either again once a
+    # compound command that may hold it ends.
+    pipeline = listed = True
+    for item in items[place + 1:]:
+        if item == ")" or not isinstance(item, str) and COMPOUND_ENDS.intersection(map(target_literal, item[0])):
+            pipeline = listed = True
+        elif item in ("|", "|&") and pipeline or item == "&" and listed:
+            return looped, True
+        elif item in ("&&", "||"):
+            pipeline = False
+        elif item in (";", ";;", "\n", "&"):
+            pipeline = listed = False
+    return looped, False
 
 
 def around_staged(text):
@@ -4862,20 +4974,20 @@ def write_offence(command, starts):
     A relative target is judged from every directory `stances` says the
     shell may stand in, and from one nothing can read only an absolute target.
     """
-    global JUDGED_STAGES
+    global JUDGED_STAGES, JUDGED_RUN
     try:
         return _write_offence(command, starts)
     finally:
-        JUDGED_STAGES = None
+        JUDGED_STAGES = JUDGED_RUN = None
 
 
 def _write_offence(command, starts):
-    """`write_offence`'s body, which marks each run it judges in `JUDGED_STAGES`."""
-    global JUDGED_STAGES
+    """`write_offence`'s body, which marks each run it judges in `JUDGED_STAGES` and `JUDGED_RUN`."""
+    global JUDGED_STAGES, JUDGED_RUN
     # The whole budget is counted before any write is judged: each judgement reads the disk, so a count kept as the
     # judging went spent nearly the budget's whole time only to refuse.
     writes, extra = [], 0
-    for run, directories in stances(command, starts):
+    for number, (run, directories) in enumerate(stances(command, starts)):
         if run is None:
             break
         if not may_write(*run):
@@ -4883,9 +4995,9 @@ def _write_offence(command, starts):
         extra += len(directories) - 1
         if len(directories) > MAX_STANDINGS or extra > MAX_EXTRA_JUDGEMENTS:
             return TOO_MANY_STANDINGS
-        writes.append((run, directories))
-    for (words, written), directories in writes:
-        JUDGED_STAGES = run_stages(words, written)
+        writes.append((number, run, directories))
+    for number, (words, written), directories in writes:
+        JUDGED_STAGES, JUDGED_RUN = run_stages(words, written), number
         for cwd in directories:
             for text in written:
                 match = WRITING_REDIRECTION.match(text)
