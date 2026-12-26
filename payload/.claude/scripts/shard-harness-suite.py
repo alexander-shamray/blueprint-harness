@@ -137,6 +137,9 @@ UNMEASURED = 1.0
 
 # Every name a program a test starts may read its temp directory from.
 TEMP_NAMES = ("TMP", "TEMP", "TMPDIR")
+# The tries at removing the run's directory, half a second apart: a child of `test_hang_watch.RealProcessTests` sleeps
+# for 120 seconds past its killed parent, and on Windows it holds its worker's log open until then.
+HELD_TRIES = 260
 
 # How often the parent looks at the queue while its workers run, and how long it lets pass with no unit finished
 # before naming the units claimed and not finished. A stalled worker then names its classes while it stalls, rather
@@ -907,7 +910,7 @@ def run_all(units, tail, count, facts=None):
                 proc.wait()
         report(logs)
         tell_left(temp)
-        if not dispatch_run._remove_temp(work):
+        if not dispatch_run._remove_temp(work, tries=HELD_TRIES):
             print(f"shard-harness-suite.py: {work} is still in use, so it is left", file=sys.stderr)
 
     print("\nshard-harness-suite.py: every class that finished, slowest first, in seconds:")
