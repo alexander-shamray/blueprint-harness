@@ -1544,14 +1544,14 @@ config when it chooses, and `test_render.py` holds the list off the base.
   when the hook cannot read it, as with a variable or what `xargs` supplies; so
   `git checkout "$branch"` may save a tree it would not have lost, and
   `git checkout main` saves nothing.
-- **A branch the line does not spell.** A variable the line itself assigns
-  a literal value, once and ahead of any compound command, is read; any
-  other, a substitution, a glob, braces, `@{-1}` or what `xargs` supplies may
-  name any branch, so the tip of every local branch is saved, each as a ref
-  of its own. The one checked out is left out, since git refuses to delete
-  it, unless the line names `switch`, `checkout` or `worktree` and so may
-  leave it first. A stash entry it cannot read saves every entry the same
-  way.
+- **A branch the line does not spell.** A variable is read only where
+  `line_values` in `git_argv_guard.py` can fix its value from the line, as in
+  `b=feature; git branch -D "$b"`. Any other, a substitution, a glob, braces,
+  `@{-1}` or what `xargs` supplies may name any branch, so the tip of every
+  local branch is saved, each as a ref of its own. The one checked out is
+  left out, since git refuses to delete it, unless the line names `switch`,
+  `checkout` or `worktree` and so may leave it first. A stash entry it cannot
+  read saves every entry the same way.
 - **What it saves.** For a working tree, a commit of everything tracked and
   untracked but not ignored, built through a temporary index that starts as
   a copy of the real one (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`,
