@@ -130,18 +130,41 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Full history. The token clones and is not kept, so it is never in
-      # target/.git/config while setup-python and later steps run; open-pr's
-      # git calls get it from their own step's environment below.
-      - if: steps.token.outputs.present == 'true'
+      # Not actions/checkout, which prints every ref it fetches: this log is
+      # public and a private target's branches are not. Only main's tip comes, so
+      # no later step has another ref to print, and what git says of a failure is
+      # shown for a public target alone. The token is in this step's environment
+      # and never in target/.git/config, as in open-pr's step below.
+      - name: Fetch the target's main
+        if: steps.token.outputs.present == 'true'
         timeout-minutes: 2
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.target.outputs.repo }}
-          token: ${{ secrets.HARNESS_SYNC_TOKEN }}
-          path: target
-          fetch-depth: 0
-          persist-credentials: false
+        env:
+          GH_TOKEN: ${{ secrets.HARNESS_SYNC_TOKEN }}
+          TARGET: ${{ steps.target.outputs.repo }}
+          LABEL: ${{ matrix.target.label }}
+          INDEX: ${{ matrix.target.index }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          said="$RUNNER_TEMP/target-fetch"
+          fetch() {
+            git init -q -b main target &&
+              { git -C target remote get-url origin ||
+                git -C target remote add --no-tags -t main origin "https://github.com/$TARGET"; } &&
+              git -C target fetch -q --depth=1 origin &&
+              git -C target checkout -q -B main refs/remotes/origin/main
+          }
+          for try in 1 2 3; do
+            if fetch > "$said" 2>&1; then exit 0; fi
+            [ "$try" = 3 ] || sleep $((try * 5))
+          done
+          [ -n "$INDEX" ] || cat "$said"
+          echo "::error::main of $LABEL could not be fetched in three tries"
+          exit 1
 
       - if: steps.token.outputs.present == 'true'
         timeout-minutes: 2
@@ -159,6 +182,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.HARNESS_SYNC_TOKEN }}
           TARGET: ${{ steps.target.outputs.repo }}
+          LABEL: ${{ matrix.target.label }}
+          INDEX: ${{ matrix.target.index }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -170,8 +195,11 @@ jobs:
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
           commit="$(git rev-parse HEAD)"
+          # Errors quote paths, refs and config, so a private target's print as their kind alone.
+          private=()
+          [ -z "$INDEX" ] || private=(--private-label "$LABEL")
           python -E -s -m harness_sync open-pr --payload payload --harness . --target target \
-            --commit "$commit" --repo "$TARGET" --run-url "$RUN_URL"
+            --commit "$commit" --repo "$TARGET" --run-url "$RUN_URL" "${private[@]}"
 
       # The suites here read a private target's `config` in PRIVATE_TARGETS as its
       # config, and a change to it in the target touches nothing here. No workflow
