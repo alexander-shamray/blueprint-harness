@@ -825,7 +825,7 @@ def _absorb_night(directory, step, entry):
     counts = [end.usage.get(key, 0) for key in TOKEN_KEYS]
     earlier = entry.get("tokens") or [0, 0, 0.0]
     spent = [earlier[0] + sum(counts[:-1]), earlier[1] + counts[-1], earlier[2] + (end.cost_usd or 0.0)]
-    _note(directory, sid, tokens=spent)
+    _note(directory, sid, tokens=spent, ran=step["repo"])
     entry = {**entry, "tokens": spent}
     if night is None:
         if entry.get("settled"):

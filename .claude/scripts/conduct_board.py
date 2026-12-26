@@ -2041,12 +2041,11 @@ def _trigger_fault(step, known, launching=False):
     """Why a `run` would be an idle relaunch, or None. A repository's first needs a trigger that says so and no more;
     each later one, something that changed since every night before it: those run and, until it is `launching`, those
     planned. One whose night ran there and is `pending` again, as after a usage limit, goes on with it: that half may
-    have closed the very issue it names. `launched` is no proof of a run, and `tokens` is kept only after one."""
+    have closed the very issue it names. `launched` is no proof of a run; `ran` is kept only after one."""
     trigger = step.get("trigger")
     if not isinstance(trigger, str) or not trigger.strip():
         return f"{step['id']} is a run with no trigger"
-    entry = known.entries.get(step["id"], {})
-    if entry.get("tokens") and entry.get("repo") == step["repo"]:
+    if known.entries.get(step["id"], {}).get("ran") == step["repo"]:
         return None
     nights = [other for other in known.steps if (other["kind"], other["repo"]) == ("run", step["repo"])
               and not known.entries.get(other["id"], {}).get("skipped")]
@@ -2109,6 +2108,9 @@ def rewrite(directory, text):
             if (step["kind"] == "run" and step["id"] not in current and barred(step, spent, entries, questions)
                     and not waiting & set(step["blocked_by"]) & set(NAMED_QUESTION.findall(step["trigger"]))):
                 raise Refusal(f"{step['id']} is a night in {step['repo']}, and {spent_line(spent[step['repo']])}")
+        # A later step may take a dropped one's id, and has no night of its own to go on with.
+        if any([entries.get(sid, {}).pop("ran", None) for sid in current.keys() - by_id.keys()]):
+            save(directory, "children.json", entries)
         save(directory, "plan.json", steps)
     return len(steps)
 
@@ -3513,7 +3515,7 @@ def wake(directory):
 
 def _started(step, entries, **fields):
     step["status"] = "running"
-    kept = {key: value for key, value in entries.get(step["id"], {}).items() if key in ("deaths", "tokens")}
+    kept = {key: value for key, value in entries.get(step["id"], {}).items() if key in ("deaths", "tokens", "ran")}
     entries[step["id"]] = {"repo": step["repo"], "launched": stamp(), **kept, **fields}
 
 
