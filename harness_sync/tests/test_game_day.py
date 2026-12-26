@@ -61,7 +61,7 @@ class GameDayTests(unittest.TestCase):
 
     def test_a_rescue_hook_that_saves_nothing_or_decides_is_a_finding(self):
         # `sh -c` is how `fire` runs every hook, so a stubbed one is the rescue hook doing nothing, or refusing.
-        for answer, fragment in (((0, "", ""), "with 0 rescue refs, not one"),
+        for answer, fragment in (((0, "", ""), "with no rescue ref"),
                                  ((0, '{"hookSpecificOutput": {"permissionDecision": "deny"}}', ""), "decided")):
             with self.subTest(fragment=fragment), self._stubbed("-c", answer):
                 findings, oks = game_day.rescue_scenario(self.target)
