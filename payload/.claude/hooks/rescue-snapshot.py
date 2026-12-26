@@ -29,6 +29,8 @@ MAX_DEPTH = 8
 IGNORED_FILES, IGNORED_BYTES = 5000, 64 * 1024 * 1024
 # The code index the harness builds again by itself, larger than the bound in a big repository.
 REBUILT = ".claude/cache/codebase-index/"
+# What bash leaves alone in a word: quoted text and an escaped character.
+QUOTED = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.""", re.S)
 # A command none of whose words could name a class leaves before the argv reader loads, so `git status` costs two
 # searches. Loose on purpose: a false hit costs the reader, never a snapshot.
 GIT_WORD = re.compile(r"(?i)(?<![\w.-])git(?![\w-])")
@@ -213,7 +215,7 @@ def clean_reach(guard, words, literals, command):
             letters += "f" if len(name) > 2 and "--force".startswith(name) else ""
             continue
         if given:
-            patterns.append((value, value))
+            patterns.append((word, value))
         elif position < len(literals):
             patterns.append((words[position], literals[position]))
             position += 1
@@ -221,14 +223,19 @@ def clean_reach(guard, words, literals, command):
         return True, ()
     if not set(letters) & set("xX"):
         return False, ()
-    spared = [spelled(guard, pattern, command) for pattern in patterns]
+    spared = []
+    for word, literal in patterns:
+        # The first match of an unquoted glob is the pattern and the others are paths; on Windows, Git Bash hands git
+        # a leading `/` as a path below its own install, which spares nothing.
+        pattern = None if re.search(r"[*?[{]|^~", QUOTED.sub("", word)) else spelled(guard, (word, literal), command)
+        spared.append(None if guard.GRAMMAR.WINDOWS and (pattern or "").startswith("/") else pattern)
     paths = [spelled(guard, operand, command) for operand in operands]
     every = None in spared
     options = "-n" + "d" * ("d" in letters) + "f" * letters.count("f") + ("x" if every or "x" in letters else "X")
     # The shell rewrites braces and a leading `~` before git reads them, and git opens a share a pathspec names, also
     # behind magic such as `:(top)`, where the guard's own test does not look.
-    unread = any(path is None or "{" in path or path.startswith("~") or guard.elsewhere(path)
-                 or re.search(r"[\\/]{2}|\?\?", path) for path in paths)
+    unread = every or any(path is None or "{" in path or path.startswith("~") or guard.elsewhere(path)
+                          or re.search(r"[\\/]{2}|\?\?", path) for path in paths)
     return False, ((options, *(() if every else (f"--exclude={pattern}" for pattern in spared))),
                    () if unread else tuple(paths))
 
