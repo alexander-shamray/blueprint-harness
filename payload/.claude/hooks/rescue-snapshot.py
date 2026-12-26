@@ -43,6 +43,10 @@ CHECKOUT_VALUED = frozenset({"-b", "-B", "--orphan", "--conflict", "--pathspec-f
 SWITCH_VALUED = frozenset({"-c", "-C", "--create", "--force-create", "--orphan", "--conflict"})
 # What no branch name holds: a glob, braces the shell expands, or the `:` of pathspec magic.
 PATHSPEC = re.compile(r"[*?\[]|(?<!@)\{|^:")
+# What the shell or git makes another name of in a branch operand: a blank, a glob, braces, or `@{-1}`.
+RENAMED = re.compile(r"[\s*?\[{]")
+# A word that may leave the checked-out branch before the line deletes it, a helper's name among them.
+LEAVES = re.compile(r"\b(?:switch|checkout|worktree)\b")
 
 
 class SnapshotError(Exception):
@@ -169,6 +173,12 @@ def names_path(guard, word, literal, roots, command):
     return any(place is not None and not guard.elsewhere(place) and os.path.lexists(place) for place in places)
 
 
+def spelled(guard, operand, command):
+    """What the `(raw, literal)` `operand` names, by the variables `command` itself assigns, or `None` if unread."""
+    word, literal = operand
+    return guard.expanded_target(literal, command, word) if literal is not None and "$" in literal else literal
+
+
 def subcommand_jobs(guard, words, literals, cwd, extra, command):
     """What the git invocation `words`, after `git`, would lose, as `(kind, class, what)`."""
     sub, words, literals = literals[0], words[1:], literals[1:]
@@ -212,9 +222,10 @@ def subcommand_jobs(guard, words, literals, cwd, extra, command):
         if action == "clear":
             return [("stash", "stash-clear", cwd)]
         if action == "drop":
-            entry = operands[1][1] if len(operands) > 1 else "stash@{0}"
-            if entry is None:
-                return []
+            entries = [spelled(guard, operand, command) for operand in operands[1:]] or ["stash@{0}"]
+            if None in entries:
+                return [("stash", "stash-drop", cwd)]
+            entry = entries[0]
             return [("revision", "stash-drop", f"stash@{{{entry}}}" if entry.isdigit() else entry)]
         return []
     if sub == "worktree":
@@ -238,13 +249,15 @@ def subcommand_jobs(guard, words, literals, cwd, extra, command):
             klass = "branch-force"
         else:
             return []
-        names = [literal for _, literal in operands + after]
+        names = [spelled(guard, operand, command) for operand in operands + after]
         # A forced branch's second operand is its start point, which stays where it is; a copy's source stays too,
         # and its last operand is the target it overwrites.
         if klass == "branch-force":
             names = names[:1]
         elif klass == "branch-copy":
             names = names[-1:]
+        if any(name is None or RENAMED.search(name) for name in names):
+            return [("branches", klass, "refs/heads/")]
         return [("revision", klass, f"refs/heads/{name}") for name in names if name]
     if sub == "push":
         options, operands, after = split_arguments(words, literals, PUSH_VALUED)
@@ -287,9 +300,12 @@ def read_jobs(guard, command, starts, depth=0):
                 rest_words, rest = words[index + 1 + position:], literals[index + 1 + position:]
                 if here is None or not rest or rest[0] is None:
                     continue
-                # `xargs` hands git operands the line does not spell, so a checkout behind it has one unread.
-                if rest[0] == "checkout" and any(before is not None and guard.program_name(before) == "xargs"
-                                                 for before in literals[:index]):
+                # `xargs` hands git operands the line does not spell, so what is behind it has one unread.
+                if rest[0] in ("checkout", "stash", "branch") and any(
+                        before is not None and guard.program_name(before) == "xargs" for before in literals[:index]):
+                    # `-I` may put a branch first, where a forced one's target is, and a copy's target is last.
+                    if rest[0] == "branch":
+                        rest_words, rest = [rest_words[0], "", *rest_words[1:]], [rest[0], None, *rest[1:]]
                     rest_words, rest = [*rest_words, ""], [*rest, None]
                 for kind, klass, what in subcommand_jobs(guard, rest_words, rest, here, extra, performed):
                     options = () if kind == "tree" and klass == "worktree-remove" else extra
@@ -374,6 +390,11 @@ def targets(kind, what, place, extra, command, klass, project):
     if kind == "stash":
         listed = git(place, extra, "stash", "list", "--format=%H", check=False) or ""
         return [(place, extra, oid, f"stash entry {oid[:12]}") for oid in listed.split()]
+    if kind == "branches":
+        # git refuses to delete the branch checked out here, so it is saved only where the line may leave it first.
+        listed = git(place, extra, "for-each-ref", "--format=%(objectname) %(refname) %(HEAD)", what)
+        rows = [line.split() for line in listed.splitlines()]
+        return [(place, extra, row[0], row[1]) for row in rows if len(row) == 2 or LEAVES.search(command)]
     if kind == "current":
         branch = git(place, extra, "symbolic-ref", "--short", "-q", "HEAD", check=False)
         if not branch:
@@ -387,10 +408,10 @@ def targets(kind, what, place, extra, command, klass, project):
     return [(place, extra, oid, what)] if oid else []
 
 
-def prune(place, extra):
-    """Keep the newest `KEEP` rescue refs of the repository at `place` and delete the rest."""
+def prune(place, extra, stamp):
+    """Keep the newest `KEEP` rescue refs of the repository at `place`, and all of `stamp`'s; delete the rest."""
     names = sorted((git(place, extra, "for-each-ref", "--format=%(refname)", PREFIX) or "").split())
-    old = names[:-KEEP] if len(names) > KEEP else []
+    old = [name for name in names[:-KEEP] if not name.startswith(f"{PREFIX}{stamp}-")]
     if old:
         git(place, extra, "update-ref", "--stdin", stdin="".join(f"delete {name}\n" for name in old))
 
@@ -400,19 +421,26 @@ def save(jobs, command, project):
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%fZ")
     lines, used, repositories = [], set(), {}
     for kind, klass, what, place, extra in jobs:
-        for where, options, oid, label in targets(kind, what, place, extra, command, klass, project):
-            common = git(where, options, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        kept = targets(kind, what, place, extra, command, klass, project)
+        if not kept:
+            continue
+        # A job's targets share one place, so one git call writes them all, however many branches there are.
+        where, options = kept[0][:2]
+        common = git(where, options, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        created = []
+        for _, _, oid, label in kept:
             name, count = f"{PREFIX}{stamp}-{klass}", 1
             while (common, name) in used:
                 count += 1
                 name = f"{PREFIX}{stamp}-{klass}-{count}"
             used.add((common, name))
-            git(where, options, "update-ref", name, oid, "")
-            repositories.setdefault(common, (where, options))
+            created.append(f"create {name} {oid}\n")
             lines.append(f"rescue-snapshot: {label} is saved as {name}; "
                          f"`bash .claude/scripts/git-rescue.sh restore {name}` checks it out in a new worktree")
+        git(where, options, "update-ref", "--stdin", stdin="".join(created))
+        repositories.setdefault(common, (where, options))
     for where, options in repositories.values():
-        prune(where, options)
+        prune(where, options, stamp)
     return lines
 
 
