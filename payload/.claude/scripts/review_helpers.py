@@ -139,6 +139,14 @@ def setUpModule():
         )
 
 
+def limited(stub):
+    """The stub `gh` at `stub`, its listing of pull requests refused by GitHub's hourly limit."""
+    text = stub.read_text(encoding="utf-8").replace("\n", """
+[ "$1 $2" != "pr list" ] || { echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1; }
+""", 1)
+    stub.write_text(text, encoding="utf-8", newline="\n")
+
+
 def run_bash(script, subject="", **env_extra):
     """Run a bash fragment with the subject on stdin and everything else in env.
 
