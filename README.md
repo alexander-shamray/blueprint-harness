@@ -548,14 +548,16 @@ at once.
 Every colour, radius and duration is a token in the `:root` of the page's style
 sheet, as are the main steps of type and of space, and the graph draws from the
 same tokens. A skin is one block of those tokens and nothing else, and the
-density changes the step of space alone. A test fails on a rule with a colour, a radius or a duration of its
-own, and another computes from the tokens that text has a contrast of 4.5:1 and
-an edge or a sign 3:1 in every skin and both themes; in *Контраст* text has
-7:1. The sign of a state is a line icon drawn in the page itself, always beside
-its word. The header stays at the top as the page scrolls, grey blocks stand
-where the runs, the log and the graph will be until those are read, and what
-opens or changes moves for 150 to 200 ms, but not where the system asks for
-reduced motion.
+density changes the step of space alone. A test fails on a rule with a colour,
+a radius or a duration of its own, and another computes from the tokens that
+text has a contrast of 4.5:1 and an edge or a sign 3:1 in every skin and both
+themes; in *Контраст* text has 7:1. The sign of a state is a line icon drawn in
+the page itself. In the lists, the chips and the card its word is beside it; in
+the graph a mark, and a heading seen from afar, has the sign alone. The header
+stays at the top as the page scrolls, on a phone its first row alone, with the
+views and the menu; grey blocks stand where the runs, the log and the graph
+will be until those are read, and what opens or changes moves for 150 to 200
+ms, but not where the system asks for reduced motion.
 
 ![The journal, the graph and an open task of a made-up run in the skin Графит, wide and at 700 px](docs/images/viewer-skin-graphite-light.png)
 
