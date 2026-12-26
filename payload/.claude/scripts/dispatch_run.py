@@ -3413,6 +3413,7 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False, open
     _remove_stale(result)
     # A sync holds none; a description that passes over an issue of its group is refused before it is published.
     issues = _field(entry, gid, "issues", _numbers_list, [])
+    share = share_environment(load_state(directory))
     scratch = executor_temp(root, run, gid)
     # Parallel executors sharing the system temp directory ran each other's scratch scripts. The marker makes the
     # task-list helper refuse the executor's writes: the dispatcher is the list's one writer while it runs.
@@ -3426,7 +3427,7 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False, open
     env.update({"TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), DISPATCHED: "1",
                 NO_CWD_SEARCH: "1", **hang_watch.LIMITS, hang_watch.NOTICE_ENV: str(_notice(directory, gid)),
                 RESULT_ENV: result.resolve().as_posix(), SESSION_ENV: session,
-                **share_environment(load_state(directory))})
+                **share})
     if issues:
         env[DISPATCH_ISSUES] = " ".join(str(number) for number in sorted(set(issues)))
     started = now()
