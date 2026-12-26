@@ -2725,6 +2725,23 @@ class WakeTests(InRoot):
                                        "fix/b", ".claude/worktrees/b", db.date(2026, 11, 1))
         self.assertEqual("launch: C1", self.wake(moved)[-1])
 
+    def test_a_night_whose_last_executor_was_lent_launches_nothing_and_ends_with_what_it_runs(self):
+        a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
+        state = {"run": RUN, "pairs": 1, "lang": "en", "conducted": True, "lent": True, "groups": {}}
+        dr.save_state(state_dir(), state)
+        record(RUN, "S8", status="running")
+        said = "pool: the conductor gave this night's last executor to another repository, so nothing launches"
+        lines = self.wake(tasks_of(a1))
+        self.assertEqual(("launch: none", True, True), (lines[-1], "free slots: 0" in lines, said in lines))
+        self.assertEqual(0, dr.load_state(state_dir())["woke_pairs"])
+        self.assertIn("refused: pool: ", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
+        dr.save_state(state_dir(), state)
+        lines = self.wake(tasks_of(a1))
+        self.assertEqual(("end: held", True), (lines[-1], said in lines))
+        # The mark is a conductor's alone.
+        dr.save_state(state_dir(), {**state, "conducted": False})
+        self.assertEqual("launch: A1", self.wake(tasks_of(a1))[-1])
+
     def test_a_conducted_night_lowered_after_its_wake_moves_no_group_past_its_pairs(self):
         # The conductor lowered the night from 2 to 1 between the `wake` that named A1 and B1 and their moves.
         a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
@@ -4450,6 +4467,19 @@ class WatchTests(InRoot):
             dr.save_state(state_dir(), {**state, "pairs": 3})
         self.assertEqual("pairs: 2 to 3", self.watch(raised))
         self.assertEqual(1, len(self.slept))
+
+    def test_a_night_whose_last_executor_was_lent_watches_on_and_wakes_once_it_is_raised(self):
+        record(RUN, "S8", status="running")
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "conducted": True, "pairs": 1, "lent": True,
+                                    "woke_pairs": 0})
+
+        def raised(step):
+            if step == 3:
+                state = dr.load_state(state_dir())
+                state.pop("lent")
+                dr.save_state(state_dir(), {**state, "pairs": 3})
+        self.assertEqual("pairs: 0 to 3", self.watch(raised))
+        self.assertEqual(3, len(self.slept))
 
     def test_the_rebases_counted_are_those_onto_main_and_not_a_rewrite_of_messages(self):
         log = ("rebase (finish): returning to refs/heads/fix/a\nrebase (start): checkout refs/remotes/origin/main\n"
