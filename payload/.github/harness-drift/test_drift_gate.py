@@ -201,9 +201,10 @@ class DriftGate(unittest.TestCase):
         tree = Tree(self.tmp, local=(".claude/skills/mine/**",))
         self._git(tree.root, "init", "-q")
         tree.put(".gitignore", b"__pycache__/\n*.pyc\n")
+        # The last under a `local` glob, which would else be one config line that lets a guard's own bytecode in.
         planted = [".claude/hooks/__pycache__/git_argv_guard.cpython-312.pyc", ".claude/hooks/json.pyc",
-                   ".claude/scripts/__pycache__/notes.txt"]
-        for rel in (*planted, ".claude/skills/mine/__pycache__/x.pyc", "src/__pycache__/y.pyc"):
+                   ".claude/scripts/__pycache__/notes.txt", ".claude/skills/mine/__pycache__/x.pyc"]
+        for rel in (*planted, "src/__pycache__/y.pyc"):
             tree.put(rel, b"\0")
         self.assertEqual(check(tree.root), [], "bytecode a test run left, ignored and untracked")
         tree.put(".gitignore", b"")
@@ -212,7 +213,7 @@ class DriftGate(unittest.TestCase):
         problems = check(tree.root)
         self.assertEqual(len(problems), len(planted), problems)
         for rel, problem in zip(planted, problems):
-            self.assertIn(f"{rel} is under a managed directory", problem)
+            self.assertIn(f"{rel} is tracked bytecode under a managed directory", problem)
 
     def test_a_tracked_path_spelling_a_managed_one_in_another_case_fails(self) -> None:
         # The first three lie beside the managed files on a disk that folds case, and the last is a file or link
@@ -719,6 +720,14 @@ class AgainstThePayload(unittest.TestCase):
         del self.tree.files[rel]
         self.tree.save_manifest()
         self.assertEqual(check(self.tree.root, self.payload), [])
+
+    def test_an_excluded_payload_file_present_in_another_case_fails(self) -> None:
+        (self.payload / "docs").mkdir()
+        (self.payload / "docs/rules.md").write_bytes(b"x\n")
+        self.tree.write_json(".harness/config.json", {**CFG, "exclude": ["docs/rules.md"]})
+        self.assertEqual(check(self.tree.root, self.payload), [])
+        self.tree.put("docs/Rules.md", b"x\n")
+        self.assertEqual(["docs/Rules.md is excluded but exists in the tree"], check(self.tree.root, self.payload))
 
     def test_a_changed_local_copy_in_another_case_fails(self) -> None:
         # The payload's own spelling is absent on a disk that keeps case, and this copy is the one Windows would open.

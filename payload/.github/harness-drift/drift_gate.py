@@ -456,10 +456,13 @@ def _check_unlisted(root: Path, files: dict[str, str], local: list[str], problem
                 continue
             if problem:
                 problems.append(problem)
+            elif _skipped(rel):
+                # Whatever `local` says: a glob for `.claude/hooks/__pycache__/*` would else let a guard's body in.
+                problems.append(f"{rel} is tracked bytecode under a managed directory, which Python may load")
             else:
                 candidates.update(_entries(root, rel))
         for rel in untracked:
-            # Bytecode a test run left is no drift; tracked, it is a file Python would load, and is judged above.
+            # Bytecode a test run left is no drift; tracked, it is refused above.
             if rel.startswith(prefixes) and not _skipped(rel) and os.path.lexists(root / rel):
                 candidates.update(_entries(root, rel))
     for rel in sorted(candidates):
@@ -504,8 +507,9 @@ def _check_payload(
             continue
         if _matches(exclude, rel):
             # Exclude means not delivered, never replaced (spec 5.2); apply refuses this too.
-            if (root / rel).exists() or (root / rel).is_symlink():
-                problems.append(f"{rel} is excluded but exists in the tree")
+            for spelled in spellings(root, rel):
+                if (root / spelled).exists() or (root / spelled).is_symlink():
+                    problems.append(f"{spelled} is excluded but exists in the tree")
             continue
         try:
             digest = file_hash((payload / rel).read_bytes())
