@@ -96,7 +96,9 @@ steps of *Before a repository is opened*:
   the job ends with no step run and GitHub reports the runner lost. Failing the
   hook alone would not do: a step with `if: always()` runs after it. Where
   GitHub gives no clear answer in five tries, the job ends the same way, but
-  the container starts again.
+  the container starts again. A workflow's `env:` does not reach the hook: the
+  runner's source at the pinned version gives a hook its own and GitHub's
+  variables alone. An image moved to another version is checked again.
 - **Every hour**, Compose runs the same script as the container's health check,
   so an idle runner stops too. No clear answer changes nothing there but the
   container's health.
@@ -338,9 +340,10 @@ target the owner's list gives a runner.
   and closes the issue once the repository is private again. It cannot see
   whether the runner is still on, so it files after an `off` too, until the
   entry in the owner's list gives no runner. Then close the issue by hand.
-- **What it reads with**: `HARNESS_SYNC_TOKEN`, whose Actions read-only
-  permission covers it (`README.md`, *The sync workflow*). The issue is written
-  with the workflow's own token.
+- **What it reads with**: `HARNESS_SYNC_TOKEN`: the jobs by its Actions
+  read-only permission (`README.md`, *The sync workflow*), the visibility by
+  the Metadata one every such token has. The issue is written with the
+  workflow's own token.
 - **What it misses**: GitHub starts a schedule late or drops it, so a report
   can come hours into an outage. A target that cannot be read turns the run
   red and files nothing.

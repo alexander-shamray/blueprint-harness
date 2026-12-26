@@ -146,7 +146,8 @@ with and why, each line with its owner.
   need renewing or a system another slice (`docs/harness-boundaries.md`, *The
   suite's shard runner*).
 - `.github/workflows/runner-watch.yml` — the hourly look for a private
-  target's runner that takes no job (`tools/ci-runner/README.md`, *When it
+  target's runner that takes no job, or whose repository is no longer private
+  (`tools/ci-runner/README.md`, *When it
   goes offline*).
 
 ## The rendered root
@@ -1058,7 +1059,8 @@ secret, or print it. An environment secret reaches only a job that names the
 environment. `harness-sync` deploys from `main` alone, so only workflow code
 already on `main` gets the token. Three jobs name it: `sync`, `copies`, which
 opens the pull request for the copies under `targets/`, and the `watch` job of
-`runner-watch.yml`, which only reads each private target's jobs with it.
+`runner-watch.yml`, which only reads each private target's jobs and visibility
+with it.
 
 Inside the `sync` job the token is not kept after the checkout that uses it.
 Both checkouts set `persist-credentials: false`, so `target/.git/config` holds
