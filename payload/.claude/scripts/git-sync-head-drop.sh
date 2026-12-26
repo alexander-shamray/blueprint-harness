@@ -34,7 +34,9 @@ tip=$(printf '%s\n' "$listed" | tr -d '\r' | awk -v ref="$ref" '$2 == ref { prin
 # The rows are pr-for-branch.sh's, this repository's alone. A tip no merged row
 # holds is work no merge holds, and an open row is a sync still to be taken.
 rows=$(bash "$(dirname "${BASH_SOURCE[0]}")/pr-for-branch.sh" "$branch") ||
-  { echo "cannot read the pull requests for $branch, so whether it landed is unknown; it is kept" >&2; exit 12; }
+  { # GitHub's hourly limit keeps its own code, which the child's trap has cleared the mark of.
+    [ "$?" -ne 75 ] || exit 75
+    echo "cannot read the pull requests for $branch, so whether it landed is unknown; it is kept" >&2; exit 12; }
 landed=$(printf '%s' "$rows" | jq --arg tip "$tip" \
   'all(.[]; .state != "OPEN")
    and any(.[]; .state == "MERGED" and .baseRefName == "main" and .headRefOid == $tip)') ||
