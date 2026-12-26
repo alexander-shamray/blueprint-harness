@@ -313,8 +313,11 @@ check or a sync, a group stopped mid-run, a rest a night held at its part limit,
 a merge or a script the owner refused, and a mark that says nothing, which
 `status` names as `unsaid`. It stands as *Ответ нужен оркестратору*, and a
 hand-back that has had no answer for 30 minutes is shown there as late, and in
-the run's own part of the journal. Such a sync has the state on the graph alone,
-being no issue.
+the run's own part of the journal. One whose checks the conductor has had run
+again is shown as that instead, with the number of the try, while they run: that
+is its answer. The 30 minutes then count from the rerun's end, or from the rerun
+itself where GitHub does not say. A sync handed back has the state on the graph
+alone, being no issue.
 
 An open run leads with four numbers of issues, in the order of what can be acted
 on: ready, in work, standing and done, the first the heaviest and the last faint. *Ready* is what a
@@ -368,9 +371,9 @@ owner's included, but not one a run of `/deps` opens, and an older one a step of
 it went on with and has not been launched again since, an issue of two nights
 once. With no such run they are counted over the repository's own open nights.
 The conductor's are the sum over every repository it holds or such a night ran
-in, one with no open night included. `status` asks GitHub nothing, so it does
-not see that a row waits on the pull request of an open sync, nor an approval
-only a label tells.
+in, one with no open night included. For these `status` asks GitHub only whether
+a rerun of a hand-back's checks has ended, so it does not see that a row waits on
+the pull request of an open sync, nor an approval only a label tells.
 
 Where the task list cannot be read, only what runs and what is done has a
 number; there, and where the last reading from GitHub failed, a mark beside the
