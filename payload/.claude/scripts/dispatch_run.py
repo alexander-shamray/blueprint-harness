@@ -126,8 +126,9 @@ REMOVING = ".removing"
 # name. One another program could make too, as `fixture-`, `checkout-` or a bare `tmp`, is left out and never counted.
 LEFT_NAME = re.compile(r"(?:dispatch-[\w.-]+-\d{8}-\d{6}-[\w-]+|harness-shards|game-day(?:-test)?|"
                        r"guard-(?:root|outside|decoy)|(?:batch|issue|label|owned|suppress)-stub|ghstub|"
-                       r"cbx(?:-[a-z0-9]+)+|destructive-(?:crlf|rescue|root)|hook-shells|pick-python|rescue-index|(?:ignorescope|rootignore)|"
-                       r"launcher-(?:apos|mark|sourced|usersite)|conduct[ -]watch|locality-(?:map|gate)|mutationrun|prlist-(?:repo|rebase|noop))"
+                       r"cbx(?:-[a-z0-9]+)+|destructive-(?:crlf|rescue|root)|hook-shells|ignorescope|pick-python|"
+                       r"rescue-index|rootignore|launcher-(?:apos|mark|sourced|usersite)|conduct[ -]watch|"
+                       r"locality-(?:map|gate)|mutationrun|prlist-(?:repo|rebase|noop))"
                        r"-[a-z0-9_]{8}"
                        rf"(?:{re.escape(REMOVING)})*")
 # How many days nothing in one changed before it counts as left: past any night, whose folder its executors write to.
