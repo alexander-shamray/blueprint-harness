@@ -207,7 +207,7 @@ cut_off() {
   # A red job the file does not name may be any job's need. A called workflow's jobs stand under their caller, so a red one
   # cuts off each skipped beside it.
   doubts=$(awk -F'\t' '
-    $1 == "name" { known[$2] }
+    $1 == "name" { known[$2]; slashed[$2] = index($3, " / ") }
     $1 == "needs" { need[++many] = $2; from[many] = $3 }
     $1 == "own" { own[$2] }
     $1 == "red" && $2 ~ /^(failure|timed_out|cancelled)$/ { red[$3]; if (!($3 in known)) any = 1 }
@@ -223,7 +223,7 @@ cut_off() {
         if (!(job in red) && (job in own || !(any || job in below || !(job in known)))) continue
         if (!(job in listed)) print "gone\t" job
         many = split(substr(undone[job], 2), name, "\n")
-        for (i = 1; i <= many; i++) print "doubt\t" (index(name[i], " / ") ? name[i] : job)
+        for (i = 1; i <= many; i++) print "doubt\t" (index(name[i], " / ") && !slashed[job] ? name[i] : job)
       }
     }' <<<"$jobs"$'\n'"$(with_jobs "$jobs" "$rows" | sed 's/^/red\t/')"$'\n'"$(with_jobs "$jobs" "$5" | sed 's/^/green\t/')" |
     sort -u) || return 1
@@ -235,10 +235,12 @@ cut_off() {
     # Kept in the caller's `ran_before`, since each red run on the issue asks the same runs.
     [ -n "${ran_before[id]:-}" ] || ran_before[id]=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" --paginate \
       --jq '.jobs[] | "\(.conclusion)\t\(.name)"') || return 1
-    # Prints the doubts this run leaves: one it did as `did`, one it lists skipped as `seen`.
+    # Prints the doubts this run leaves: one it did as `did`, also where a matrix or a call added to its name, and one it
+    # lists skipped as `seen`.
     doubts=$(awk -F'\t' '
       $1 == "past" { if ($2 == "success") did[$3] = did[$4] = 1; else seen[$3] = seen[$4] = 1; next }
-      { print ($2 in did ? "did" : $2 in seen ? "seen" : $1) "\t" $2 }' \
+      { done = $2 in did; for (name in did) if (index(name, $2 " (") == 1 || index(name, $2 " / ") == 1) done = 1
+        print (done ? "did" : $2 in seen ? "seen" : $1) "\t" $2 }' \
       <<<"$(with_jobs "$jobs" "${ran_before[id]}" | sed 's/^/past\t/')"$'\n'"$doubts")
     doubt=$(awk -F'\t' '$1 == "did" { print $2; exit }' <<<"$doubts")
     [ -z "$doubt" ] || { cut=$doubt; return 0; }
