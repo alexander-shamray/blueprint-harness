@@ -1707,6 +1707,14 @@ class TheGitArgvGuard(unittest.TestCase):
                 self.assertIn(["git", "status"], [run[0][-2:] for run in guard.raw_runs(
                     guard.performed_text(line.replace("RUNS", "git status"))) if not isinstance(run, str)])
 
+        # So it is inside an expansion too. Bash runs that only from 5.3 on, so no control of these.
+        for line in (f"echo ${{x:-${{ date # it's{NEWLINE}}}}}; RUNS # '",
+                     f"echo ${{x:-${{ {{ date; }} # it's{NEWLINE}}}}}; RUNS # '",
+                     f'echo "${{x:-${{ date # it\'s{NEWLINE}}}}}"; RUNS # \'',
+                     f"echo $(echo ${{x:-${{ date # it's{NEWLINE}}}}}); RUNS # '"):
+            with self.subTest(line=line):
+                self.assertRefused(line.replace("RUNS", "git push origin +HEAD:main"))
+
         # A brace in a substitution an expansion holds does not close the expansion.
         for held in ("$({ :; })", "$(f() { :; })", "$(echo })", '"$({ :; })"', "`echo }`"):
             with self.subTest(held=held):
