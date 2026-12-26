@@ -3217,14 +3217,17 @@ That shape has never been typed here, and the alternative fails open on a
 wrapper nobody listed.
 
 **A shell handed a script file reads the pipe as that script's data**, and the
-guard takes it so only inside an `if`, a loop or a `case`: the shell counts for
-text from the innermost of those it stands in and for none from outside it.
-So `printf '%s\n' a b | while read f; do bash check.sh "$f"; done` passes, while
-a printer piped straight into `bash check.sh` stays refused, in a loop's body as
-well as alone. A `{ …; }` or a `( … )` is no such compound, so
-`… | { bash check.sh; }` is refused too. In a quoted substitution such a shell
-does not count at all. `bash -s check.sh`, `bash -` and `bash /dev/stdin` name
-no script file (`handed_a_file`).
+guard takes it so where the text comes from another compound: the shell counts
+only for text written in the same innermost `if`, loop or `case` as its own, or
+where neither stands in one. So `printf '%s\n' a b | while read f; do bash
+check.sh "$f"; done` passes, while a printer piped straight into `bash check.sh`
+stays refused, in a loop's body as well as alone. A `{ …; }` or a `( … )` is no
+such compound, so `… | { bash check.sh; }` is refused too. In a quoted
+substitution such a shell does not count for the pipe of the run around it; the
+substitution's own text is judged as a command of its own. `bash -s check.sh`,
+`bash -` and `bash /dev/stdin` name no script file (`handed_a_file`). An issue
+helper's run, as `helper_run` spells it, reads data from any pipe, behind runs
+that cannot change what it resolves to (`runs_inert`).
 
 ## Agent-type and push entries
 
