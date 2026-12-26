@@ -287,6 +287,10 @@ def read_jobs(guard, command, starts, depth=0):
                 rest_words, rest = words[index + 1 + position:], literals[index + 1 + position:]
                 if here is None or not rest or rest[0] is None:
                     continue
+                # `xargs` hands git operands the line does not spell, so a checkout behind it has one unread.
+                if rest[0] == "checkout" and any(before is not None and guard.program_name(before) == "xargs"
+                                                 for before in literals[:index]):
+                    rest_words, rest = [*rest_words, ""], [*rest, None]
                 for kind, klass, what in subcommand_jobs(guard, rest_words, rest, here, extra, performed):
                     options = () if kind == "tree" and klass == "worktree-remove" else extra
                     # A path on another machine is never opened before the prompt, not even to stat it.
