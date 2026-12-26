@@ -4121,9 +4121,9 @@ watchdog ended the run. The parent prints each unit as it reaches `done/`,
 with its classes' seconds, and after `QUIET` seconds with none finished
 names every claimed unit not yet finished, with its classes, whether it is
 still running or its worker died or refused it. It names a unit so once: on a
-loaded machine one that takes long is no news the second time. A worker reads no input, so
-a child that asks its stdin for an answer reads end of file; `git`'s own
-prompt opens the terminal or console instead, and is not covered.
+loaded machine one that takes long is no news the second time. A worker reads
+no input, so a child that asks its stdin for an answer reads end of file;
+`git`'s own prompt opens the terminal or console instead, and is not covered.
 
 **Two of its three tables are not about speed.** `SERIAL` holds the classes
 whose subject is elapsed time, `TOGETHER` the ones sharing the `secsweep-*`
@@ -4189,23 +4189,24 @@ among what it selects, and is never unplaced. Everything else falls back to the
 whole suite: a
 path in the reach that nothing places, a config key nothing names, a change to
 `review_helpers.py`, `local_commands.py`, the runner or the selector, a change
-that cannot be read, and no change at all. The fallback is the never-stop-placing rule again, and
-`test_suite_select.py` holds the table to the suites by reading them: each
-suite that lists a tree, in a spelling its pattern knows, must be named in
-`TREE_READERS`, and every selector must name a class that exists. The check is
-per class: a listing in a test class the table does not name fails it, unless
-the table names its module whole. Module-level code, and a class holding no
-test, is placed by the module or by any class of it that is a reader. The
-pattern reads a glob or directory listing off any ALL-CAPS module constant, off
-`root`, off `__file__` and a few attribute names, and `git ls-files`; a listing
-in a spelling it does not know, a lowercase or attribute name, passes it, and a
-script a suite runs over the checkout is named in the check's own table; any
-change to a suite selects the check. What one step misses, a caller's caller, a
-red that only the whole suite shows, is the price of the local run, and CI,
-where it runs the whole suite (`blueprint-harness`'s runs every class on three
-hosts), is what pays it; a target whose CI runs less pays less. A selection
-still goes through the plan's check against what it kept, and a module that
-fails to import runs in every selection.
+that cannot be read, and no change at all. The fallback is the
+never-stop-placing rule again, and `test_suite_select.py` holds the table to
+the suites by reading them: each suite that lists a tree, in a spelling its
+pattern knows, must be named in `TREE_READERS`, and every selector must name a
+class that exists. The check is per class: a listing in a test class the table
+does not name fails it, unless the table names its module whole. Module-level
+code, and a class holding no test, is placed by the module or by any class of
+it that is a reader. The pattern reads a glob or directory listing off any
+ALL-CAPS module constant, off `root`, off `__file__` and a few attribute names,
+and `git ls-files`; a listing in a spelling it does not know, a lowercase or
+attribute name, passes it, and a script a suite runs over the checkout is named
+in the check's own table; any change to a suite selects the check. What one
+step misses, a caller's caller, a red that only the whole suite shows, is the
+price of the local run, and CI, where it runs the whole suite
+(`blueprint-harness`'s runs every class on three hosts), is what pays it; a
+target whose CI runs less pays less. A selection still goes through the plan's
+check against what it kept, and a module that fails to import runs in every
+selection.
 
 **A change of `.harness/config.json` is placed by its keys.** Most suites name
 the file or something that reads it, so one line of `runner_steps` once
