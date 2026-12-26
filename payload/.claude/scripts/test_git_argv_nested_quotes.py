@@ -178,11 +178,14 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
         self.refused(f'echo "$((cat <<E | cat\n\'\nE\n)\n: # )\n)"; {PUSH}')
         # One whose substitution closed first has no body there.
         self.refused(f'echo "$(echo $(cat <<F)\n{PUSH}\nF\n)"')
-        # One that closed leaves nothing to the next, and a `!(` is a subshell on the line around it.
+        # One that closed leaves nothing to the next, a `!(` is a subshell on the line around it, a glob has no line.
         for command, left in (
                 ('echo "$(echo $(cat <<F) $(echo\nx\nF\n))"', 'echo "$(echo $(cat <<F) $(echo\nx\nF\n))"'),
                 ('echo "$(echo <(cat <<F) <(echo\nx\nF\n))"', 'echo "$(echo <(cat <<F) <(echo\nx\nF\n))"'),
-                ('echo "$(cat <<E; !(cat\nit\'s\nE\n)\n)"', 'echo "$(cat <<E; !(cat\n\n)\n)"')):
+                ('echo "$(cat <<E; !(cat\nit\'s\nE\n)\n)"', 'echo "$(cat <<E; !(cat\n\n)\n)"'),
+                *((text, text) for text in ('echo "$(cat <<E; [[ x == !(a\n$(x)\nE\n) ]])"',
+                                            'echo "$(cat <<E; [[ x == @(a\n$(x)\nE\n) ]])"',
+                                            'echo "$([[ x == !(a <<E\n$(x)\nE\n) ]])"'))):
             with self.subTest(command=command):
                 self.assertEqual(left, self.guard.strip_heredocs(command))
 
