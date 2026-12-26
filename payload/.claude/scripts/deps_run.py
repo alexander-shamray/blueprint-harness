@@ -547,6 +547,7 @@ class _Pass:
         self.changed = False
         self.red_lines = []
         self.main = None
+        self.shown = set()
         self.hold = ()
         self.managed, self.untold = frozenset(), {}
 
@@ -592,6 +593,8 @@ class _Pass:
         rerun = set(self.deps["rerun"])
         if self.main is None and not self.red_lines and pr["headRefOid"] in rerun and failed_checks(pr):
             self.main = self.tools.main_checks()
+            # One `main` showed before a merge and not after it is one the new commit's run has not listed yet.
+            self.main = {**dict.fromkeys(self.shown, "pending"), **self.main}
         return classify_pr(pr, self.main or {}, rerun, set(self.deps["asked"]), bool(self.red_lines))
 
     def only_managed(self, pr):
@@ -674,11 +677,13 @@ class _Pass:
         self.record(pr, state, "rerun", f"{done}: {line}" if line else done)
 
     def merges(self, prs):
-        """Merge each green pull request, one at a time, with a fresh list after every merge tried."""
+        """Merge each green pull request, one at a time, with a fresh list and `main` read anew after every merge
+        tried."""
         tried = set()
         while not self.dry:
             rows = [pr for pr in prs if pr["number"] not in tried]
-            pr = next((row for row in rows if self.state_of(row) == "green"), None)
+            # Every row, not up to the first green one: a red head's reading of `main` is due before the merge.
+            pr = next((row for row, state in [(row, self.state_of(row)) for row in rows] if state == "green"), None)
             if pr is None:
                 break
             tried.add(pr["number"])
@@ -689,6 +694,11 @@ class _Pass:
                 merged = self.write(pr, "green", "merge", self.tools.merge, "merged")
                 # A merge can move every other pull request, and a refused one says this list is already old.
                 prs = self.listed() if len(rows) > 1 else []
+                if prs:
+                    # `main` too, and after a failed merge as well, since one `gh` called failed may have landed.
+                    self.shown.update(self.main or ())
+                    self.main = None
+                    self.red_lines = list(self.tools.main_red())
                 if merged:
                     prs = self.settled(prs, tried)
         return [pr for pr in prs if pr["number"] not in tried]

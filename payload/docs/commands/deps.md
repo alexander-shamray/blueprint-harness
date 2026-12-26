@@ -105,6 +105,14 @@ that issue as a red check for the same reason: a pull request's own checks
 never rerun when `main` turns red, and a merge onto a red `main` buries
 the cause under another change.
 
+Whether `main` is red, and its checks, are read again after each merge the
+night tries, before the next pull request is judged (blueprint-harness#1585).
+A check `main` showed before the merge and does not after it is unsettled
+there, not green, since the new commit's run has not listed it yet: a head
+red on it waits for the next pass instead of going to a repair. One `main`
+showed at neither reading, as a gate that runs on pull requests alone, is the
+bump's own failure as before.
+
 A green major-version bump merges like any other. The owner asked for no
 human step, and the checks are the bar the owner's own merges used. A
 target that knows a question its checks cannot answer names the
