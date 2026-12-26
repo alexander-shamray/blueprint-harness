@@ -485,6 +485,15 @@ class TheIgnoredFilesACleanDeletes(Fixture):
             ("git clean -fdx {build,new}", every),
             ("git clean -fdx /nowhere/git/reads", every),
             ('git clean -fdx -e "$unknown"', every),
+            # Bash hands git the first match as the pattern and the others as paths, unless the glob is quoted.
+            ("git clean -fdx -e *.log", every),
+            ("git clean -fdx -e k*.log build", every),
+            ("git clean -fdx --exclude=*.log", every),
+            ("p='*.log'; git clean -fdx -e $p", every),
+            ("d='build new'; git clean -fdx $d", every),
+            ("git clean -fdxe '*.log'", {"build/out.o", "build/deep/n.o"}),
+            ('git clean -fdx --exclude="*.log"', {"build/out.o", "build/deep/n.o"}),
+            ("git clean -fdx -e \\*.log", {"build/out.o", "build/deep/n.o"}),
         ):
             with self.subTest(command=command):
                 self.assertEqual(held, self.saved(command))
@@ -504,6 +513,18 @@ class TheIgnoredFilesACleanDeletes(Fixture):
         for command in ("echo build | xargs git clean -fdx new", "echo build | xargs -I% git clean -fdx %"):
             with self.subTest(command=command):
                 self.assertEqual(set(self.FILES), self.saved(command))
+
+    def test_a_pattern_git_bash_rewrites_spares_nothing(self):
+        # `/build` reaches git on Windows as `C:/Program Files/Git/build`.
+        hook = load_hook()
+        guard = hook.guard_body()
+        guard.EVENT_CWD = str(self.root)
+        for pattern in ("-e /build", "-e/build", "-e '/build'", "--exclude=/build"):
+            for windows, reach in ((True, ("-ndfx",)), (False, ("-ndfx", "--exclude=/build"))):
+                with self.subTest(pattern=pattern, windows=windows), \
+                        mock.patch.object(guard.GRAMMAR, "WINDOWS", windows):
+                    jobs = hook.read_jobs(guard, f"git clean -fdx {pattern}", (str(self.root),))
+                    self.assertEqual([(reach, ())], [job[2] for job in jobs])
 
     def test_a_pathspec_on_another_machine_is_never_handed_to_git(self):
         # `git clean -n` would open the share before the prompt, so the listing takes every path instead.
