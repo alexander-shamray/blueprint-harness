@@ -856,6 +856,8 @@ class PosixEndTests(unittest.TestCase):
         ended = self.end(table, {SHELL: shell, TESTS: tests})
         self.assertEqual({SHELL, TESTS, 500}, {proc.pid for proc in ended})
         self.assertEqual({SHELL, TESTS, 500}, table.stopped)
+        # A parent killed first leaves init a stopped child, which macOS can answer with SIGHUP to its whole group.
+        self.assertEqual([500, TESTS, SHELL], table.killed)
         self.assertEqual({EXECUTOR}, set(table.procs))
 
     def test_the_sweep_takes_no_process_it_did_not_stop_the_parent_of(self):

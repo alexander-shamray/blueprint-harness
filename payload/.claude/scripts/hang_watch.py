@@ -330,8 +330,9 @@ def _signal(proc, number):
 
 def _end_posix(ordered, read):
     """Stop each process still the one recorded, then each child a stopped one started before it stopped, until a
-    read finds none; then kill them all. A stopped process starts nothing and keeps its children its own, where a
-    killed one's go to init, out of reach of any parent pid."""
+    read finds none; then kill them all, children first. A stopped process starts nothing and keeps its children its
+    own, where a killed one's go to init, out of reach of any parent pid. Killed first, it would hand init a child still
+    stopped, and macOS can answer that with SIGHUP to every process of its group, which may be this one's own."""
     now, stopped = read(), {}
     found = [proc for proc in ordered
              if proc.pid in now and abs(now[proc.pid].started - proc.started) <= START_TOLERANCE]
@@ -341,7 +342,7 @@ def _end_posix(ordered, read):
                  and proc.started >= stopped[proc.ppid].started - START_TOLERANCE]
         if not found:
             break
-    return [proc for proc in stopped.values() if _signal(proc, signal.SIGKILL)]
+    return [proc for proc in reversed(stopped.values()) if _signal(proc, signal.SIGKILL)]
 
 
 def end_tree(tree, read=processes):
