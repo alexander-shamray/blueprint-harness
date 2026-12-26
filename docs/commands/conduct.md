@@ -549,6 +549,19 @@ where a read fails, `status` says `machine: no reading, so no limit holds a
 start: <why>`, and the pool goes on by the run's number alone, which in a range
 is its lower end.
 
+The use is Windows' counter `Processor(_Total)\% Processor Time` over the whole
+reading (#1512). It was `GetSystemTimes` until the evening of 2026-12-25, when
+the run read 44 to 54 % in the minutes in which the counter and Hyper-V's own
+count of the physical processors stood at 76 to 100 %, Docker's virtual machine
+taking 30 to 60 % of them. Why is not known: on 2026-12-26, with no restart
+between, 26 samples of some three seconds took all three at once, the use at 32
+to 99 % and the virtual machine at up to 45 %, and the two sources were never
+more than one point apart, nor the counter and the physical processors more than
+about three. Neither did a process held to a few cores read otherwise. So the
+counter is the one known to have followed the processors both times, and the
+figure is not expected to rise by it. Where it cannot be read the use is
+`GetSystemTimes`', and `status` and the run viewer say so.
+
 **GitHub's hourly limit holds the nights back as an overload does** (#1503).
 From 95 % of it (`payload/docs/harness-boundaries.md`, *GitHub's hourly limit*)
 `wake` starts no night until the reset, prints `none: <steps> could start, but
@@ -631,6 +644,13 @@ median, 0 to 248, a process start 0.05 s at the median, 0.03 s to 0.13 s.
 | Processor's use | 60 % | none |
 | Threads waiting for it | 20 | 100 |
 | A process start | 0.15 s | 0.3 s |
+
+The bound of the use was looked at again for the counter (#1512) and stays at
+60 %. The log above is of `GetSystemTimes`, which read as the counter did in
+every sample that took both, so it gives no ground for another number. In those
+26 samples, over five minutes with the number at 4, the bound is what holds a
+climb more often than the other two: ten had room by the queue and the start,
+and seven of those were at 60 % or more. That is too short a span to move it by.
 
 The machine's temperature is no part of a reading: Windows gives it through a
 counter that not every machine has, and on this one the owner's own guard of
