@@ -16,7 +16,7 @@ import sys
 import tempfile
 import traceback
 import types
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 
 
 def path_grammar():
@@ -1212,8 +1212,9 @@ def _quoting(command, quotes=True, data=(), start=0):
                 # space separates nothing.
                 yield index, "", False
                 yield index + 1, "", True
+                # Bash removes a continuation whole, so a `#` after one begins a word where it would have before it.
+                at_word_start = at_word_start and command[index + 1] == "\n"
                 index += 2
-                at_word_start = False
                 dollar = False
                 continue
             elif char == "'" and quotes:
@@ -1238,6 +1239,32 @@ def _quoting(command, quotes=True, data=(), start=0):
         pending = False
         dollar = char == "$" and not (single or double or comment)
         index += 1
+
+
+# What can make a newline after it no end of its line.
+QUOTING = re.compile(r"[\\'\"]")
+LINE_ENDS = {}
+
+
+def _line_end(command, start):
+    """The newline that ends the line `start` stands on unquoted, past any quoted or continued over, or -1.
+
+    Each newline passed is remembered with the answer, so many heredocs on one continued line cost one scan.
+    """
+    newline = command.find("\n", start)
+    if newline == -1 or not QUOTING.search(command, start, newline):
+        return newline
+    if (command, newline) not in LINE_ENDS:
+        passed, end = [], -1
+        # `_quoting` tells a continuation from the backslash that ends a comment, which continues nothing.
+        for index, state, escaped in _quoting(command, start=start):
+            if command[index] == "\n":
+                passed.append(index)
+                if not state and not escaped:
+                    end = index
+                    break
+        LINE_ENDS.update(dict.fromkeys(((command, index) for index in passed), end))
+    return LINE_ENDS[command, newline]
 
 
 def _opened_body(command, index, pending):
@@ -1271,7 +1298,7 @@ def _opened_body(command, index, pending):
     # A body begins on the next line: everything between the introducer
     # and that newline is still command line, as the push in
     # `cat <<'A' ; git push origin +HEAD:main` is.
-    newline = command.find("\n", intro_end)
+    newline = _line_end(command, intro_end)
     if newline == -1:
         # An introducer with no line after it opens no body at all.
         return None
@@ -1902,28 +1929,55 @@ def join_continuations(command, quotes=True):
     return "".join(out)
 
 
+def carry_lines(command, data=(), end="\n"):
+    """`command`, character for character, with each newline bash reads past turned into a space, and others into `end`.
+
+    A line goes on after `|`, `|&`, `||`, `&&`, `(` and a `{` where a command stands, past blank lines, comments and
+    the `data` spans, as `_quoting` takes them. The `{` of `echo {` is a word, and `>|` and `>&` take a target.
+    """
+    out = list(command)
+    # Whether a newline here is read past, whether a command may start here, and the operator character just read.
+    carries, starts, mark = False, True, ""
+    for index, state, escaped in _quoting(command, data=data):
+        char = command[index]
+        if state in ("data", "comment"):
+            if carries:
+                out[index] = " "
+            continue
+        if not state and (char == "\\" and command[index + 1:index + 2] == "\n" or escaped and char == "\n"):
+            if carries:
+                out[index] = " "
+            continue
+        if state or escaped:
+            carries, starts, mark = False, False, ""
+        elif char == "\n":
+            out[index] = " " if carries else end
+            starts, mark = True, ""
+        elif char in " \t":
+            mark = ""
+        elif char == "|":
+            carries = starts = mark != ">"
+            mark = char if carries else ""
+        elif char == "&":
+            carries, starts = mark in ("&", "|"), mark not in ("<", ">")
+            mark = char if starts and not carries else ""
+        elif char in "(;":
+            carries, starts, mark = char == "(", True, ""
+        elif char in "<>":
+            carries, starts, mark = False, False, char
+        else:
+            carries = starts = char == "{" and starts and command[index + 1:index + 2] in (" ", "\t", "\n")
+            mark = ""
+    return "".join(out)
+
+
 def separate_lines(command):
-    """`command` with every unquoted newline turned into a `;`.
+    """`command` with every unquoted newline that ends a command turned into a `;`.
     `shlex` reads a newline as whitespace, so every line of a script would join
     the run before it and a push after an `echo` line would be exempt as data.
-    A newline in quotes, or after a backslash, is not a separator.
+    A newline in quotes, or after a backslash, is not a separator, nor is one `carry_lines` reads past.
     """
-    out, escaped = [], None
-    for index, in_quotes, in_comment in shell_positions(command):
-        char = command[index]
-        if index == escaped:
-            out.append(char)
-            escaped = None
-            continue
-        if char == "\\" and not in_quotes and not in_comment:
-            escaped = index + 1
-            out.append(char)
-            continue
-        if char == "\n" and not in_quotes and not in_comment:
-            out.append(";")
-        else:
-            out.append(char)
-    return "".join(out)
+    return carry_lines(command, end=";")
 
 
 # Redirection operators, longest first so that `>>` is never read as a `>`
@@ -2337,30 +2391,32 @@ def helper_run(run):
     return len(words) > 1 and words[0] in ("bash", "sh") and ISSUE_HELPER_PATH.fullmatch(words[1]) is not None
 
 
-def script_fed_pipelines(tokens):
-    """Each pipeline of `tokens` with a run that executes its stdin, as `(pipeline, those runs' positions)`.
+def runs_feeding_a_shell(tokens):
+    """The runs of `tokens` whose output reaches a run that executes its stdin, in order; `tokens` may be `marked`.
 
     An issue helper's run reads it as data wherever its pipeline stands, after runs `runs_inert` admits, as it reads a
     heredoc it is handed there."""
+    runs = piped_runs(token_parts(tokens))
+    words = [[unmarked(word) for word in run.words] for run in runs]
+    plain = [unmarked(token) for token in tokens]
     # The runs before are read only once a helper's is met, and each once, so a line without one pays nothing.
-    unread, inert, text = [], True, " ".join(tokens)
-    defined = None
-    for group in pipeline_groups(tokens):
-        shells = []
-        for position, run in enumerate(group):
-            if not reads_stdin_as_script(run):
-                continue
-            if helper_run(run):
-                if inert and unread:
-                    defined = defines_function(tokens) if defined is None else defined
-                    inert = not defined and runs_inert(unread, text)
-                    unread = []
-                if inert:
-                    continue
-            shells.append(position)
-        if shells:
-            yield group, shells
-        unread.extend(group)
+    text, defined, read, changing = " ".join(plain), None, 0, []
+
+    def is_data(index):
+        nonlocal defined, read
+        if not helper_run(words[index]):
+            return False
+        defined = defines_function(plain) if defined is None else defined
+        while read < index:
+            if not runs_inert([words[read]], text):
+                changing.append(read)
+            read += 1
+        # A stage before the pipe is a subshell, and changes nothing here.
+        stages = list(feeding_stages(runs[index].fed))
+        return not defined and all(any(start <= run < end for start, end in stages) for run in changing)
+
+    shells = [index for index in range(len(runs)) if reads_stdin_as_script(words[index]) and not is_data(index)]
+    return [words[index] for index in sorted(runs_before_the_pipe(runs, shells))]
 
 
 def reads_stdin_as_script(words):
@@ -2473,38 +2529,83 @@ def _neighbour(command, index, step, ordinary):
     return command[cursor] if cursor < len(command) and ordinary[cursor] else ""
 
 
-def forwards_to_evaluator(command, position, ordinary):
-    """Whether the run at `position` writes into a shell later in its pipeline.
-    A heredoc's bytes go downstream: `cat <<'EOF' | bash` runs the body. `||`
-    ends the walk and a `)` is stepped over. An issue helper's shell reads them
-    as data after what `helper_prefix_inert` admits, as its own heredoc does."""
-    first, index = _run_bounds(command, position, ordinary)
-    prefix = command[:first]
+def text_parts(command, ordinary, data=()):
+    """`command` as `piped_runs` reads it, each part at its own offset, with the spans of `data` left out.
+
+    A redirection's operator is a part with no text: it is in the run and is no word of it."""
+    bodies, index = dict(data), 0
     while index < len(command):
-        while index < len(command) and (
-                command[index] in " 	"
-                or (ordinary[index] and command[index] == ")")):
+        if bodies.get(index, index) > index:
+            index = bodies[index]
+        elif command[index] in " \t":
             index += 1
-        if not (index < len(command) and ordinary[index]
-                and command[index] == "|") or command.startswith("||", index):
+        elif command.startswith("\\\n", index) and ordinary[index]:
+            index += 2
+        elif _ends_run(command, index, ordinary):
+            operator = PIPE_OPERATOR.match(command, index).group()
+            if command[index] == "(" and _neighbour(command, index, -1, ordinary) in ("<", ">"):
+                operator = "<("
+            yield operator, True, index
+            index += 1 if operator == "<(" else len(operator)
+        elif command[index] in METACHARACTERS and _unescaped(command, index, ordinary):
+            yield None, False, index
+            index += 1
+        else:
+            start = index
+            while index < len(command) and index not in bodies and not (
+                    command[index] in METACHARACTERS and _unescaped(command, index, ordinary)):
+                index += 1
+            yield command[start:index].replace("\\\n", ""), False, start
+
+
+class HandedOn:
+    """Which runs of `command` hand their stdin to a shell that executes it, down a pipe or into a bracketed group.
+
+    An issue helper's shell reads it as data after what `helper_prefix_inert` admits, as its own heredoc does. `whole`
+    is `command` before `carry_lines`: with a body blanked and its opener left, a prefix's later lines would read as
+    that body."""
+
+    def __init__(self, command, ordinary, whole, data):
+        self.command, self.whole = command, whole
+        self.runs = piped_runs(text_parts(command, ordinary, data))
+        self.places = [run.place for run in self.runs]
+        self.shells = [index for index, run in enumerate(self.runs)
+                       if reads_stdin_as_script(run.words) and not self._is_data(index)]
+        self.fed = runs_before_the_pipe(self.runs, self.shells)
+
+    def _is_data(self, index):
+        run = self.runs[index]
+        if not helper_run(run.words):
             return False
-        index += 2 if command.startswith("|&", index) else 1
-        start = index
-        while index < len(command) and not _ends_run(command, index, ordinary):
-            index += 1
-        if (reads_stdin_as_script(_run_words(command, start, index, ordinary))
-                and not (ISSUE_HELPER_RUN.match(command, start) and helper_prefix_inert(prefix))):
-            return True
-    return False
+        stages = list(feeding_stages(run.fed))
+        if not stages:
+            return helper_prefix_inert(self.whole[:run.place])
+        # The outermost pipe's stages are subshells; what the group ran before the helper is not. An opener there has
+        # its body elsewhere, so a line after it would be read as that body.
+        start, end = stages[-1]
+        group = self.command[self.places[end]:run.place]
+        return ("<<" not in group and helper_prefix_inert(group)
+                and helper_prefix_inert(self.whole[:self.places[start]]))
+
+    def to_a_shell(self, position):
+        """Whether the run at `position`, or the group it is a redirection of, does."""
+        index = bisect_right(self.places, position) - 1
+        if index < 0:
+            return False
+        first = self.runs[index].group
+        if first is None:
+            return index in self.fed
+        shell = bisect_left(self.shells, first)
+        return index in self.fed or shell < len(self.shells) and self.shells[shell] < index
 
 
-def _helper_reads_stdin_as_data(command, start):
+def _helper_reads_stdin_as_data(command, start, whole):
     """Whether the run at `start` is a shell handed an issue helper as its script file.
 
     A shell handed a file reads stdin as data. Only this literal shape, after what `helper_prefix_inert` admits: an
     assignment, a wrapper or another `cd` before it runs the text or moves the path."""
     return (ISSUE_HELPER_RUN.match(command, RESERVED_PREFIX.match(command, start).end()) is not None
-            and helper_prefix_inert(command[:start]))
+            and helper_prefix_inert(whole[:start]))
 
 
 # The builtins and reserved words that can change what `bash` or an issue helper's path resolves to in a later run: they
@@ -2603,61 +2704,188 @@ def helper_prefix_inert(prefix):
     return not defines_function(tokens) and runs_inert(command_runs(tokens), prefix)
 
 
-def _consumes_as_script(command, position, ordinary):
-    """Whether the script at `position` is executed by its own run or a later
-    one in the same pipeline."""
+def _consumes_as_script(command, position, ordinary, whole, handed):
+    """Whether the script at `position` is executed by its own run or one `handed` says it reaches, `command` being
+    `whole` as `carry_lines` reads it."""
     start, end = _run_bounds(command, position, ordinary)
     return ((reads_stdin_as_script(_run_words(command, start, end, ordinary))
-             and not _helper_reads_stdin_as_data(command, start))
-            or forwards_to_evaluator(command, position, ordinary))
+             and not _helper_reads_stdin_as_data(command, start, whole))
+            or handed.to_a_shell(position))
 
 
-def pipeline_groups(tokens):
-    """`tokens` split into pipelines, each a list of the runs it joins.
-    A pipe is not an adjacency: a printer feeds a shell through any number of
-    stages. `command_runs` drops the boundary; this keeps it to tell runs apart.
-    """
-    groups, current, run = [], [], []
-    for token in tokens:
-        if not is_boundary(token):
-            run.append(token)
+# The operators a run of punctuation holds, longest first; `<(` and `>(` open a process substitution.
+PIPE_OPERATOR = re.compile(r"\|\||\|&|&&|[<>]\(|.", re.DOTALL)
+# What may stand before a group's bracket: a reserved word, or `time` with its options.
+BEFORE_A_GROUP = COMMAND_PREFIX_WORDS | {"time", "-p", "--"}
+# What `shlex` would read as an operator or a bracket, quoted or not, and the private characters `marked` holds one in.
+MARKS = {ord(char): 0x10FF00 + ord(char) for char in "();<>|&{}"}
+UNMARKS = {mark: char for char, mark in MARKS.items()}
+
+
+def marked(command):
+    """`command` with each quoted or escaped bracket and operator in a private character, so that a token which is one
+    is syntax: `shlex` gives `echo '}'` and a group's own `}` as the same token. `unmarked` undoes it, so a command
+    that holds one of those characters already raises, as one `shlex` cannot split does."""
+    if any(chr(mark) in command for mark in UNMARKS):
+        raise ValueError("a private character stands for syntax here")
+    out = list(command)
+    for index, state, escaped in _quoting(command):
+        if (state or escaped) and ord(command[index]) in MARKS:
+            out[index] = chr(MARKS[ord(command[index])])
+    return "".join(out)
+
+
+def unmarked(token):
+    """`token` as the command spells it."""
+    return token.translate(UNMARKS)
+
+
+def token_parts(tokens):
+    """`tokens` as `piped_runs` reads them, an operator glued to its neighbour split from it."""
+    for index, token in enumerate(tokens):
+        if is_boundary(token) and token not in ("{", "}"):
+            for operator in PIPE_OPERATOR.findall(token):
+                yield operator, True, index
+        else:
+            yield token, False, index
+
+
+class _Run:
+    """A command run: its words, where it starts, the stages that feed it and, where it is what follows a group's
+    closing bracket, that group's first run."""
+
+    __slots__ = ("words", "place", "fed", "group")
+
+    def __init__(self, place, group):
+        self.words, self.place, self.fed, self.group = [], place, None, group
+
+
+class _Bracket:
+    """An open bracket: the first run in it, the first of the pipeline and of the stage being read, what feeds it and,
+    for a substitution's, the run it is a word of."""
+
+    __slots__ = ("kind", "first", "pipeline", "stage", "outer", "run")
+
+    def __init__(self, kind, first, outer, run=None):
+        self.kind, self.first, self.pipeline, self.stage, self.outer = kind, first, first, first, outer
+        self.run = run
+
+    def fed(self):
+        """The runs before this stage's pipe, as `(first, past the last, what feeds the bracket)`."""
+        return (self.pipeline, self.stage, self.outer) if self.pipeline < self.stage else self.outer
+
+
+def piped_runs(parts):
+    """The runs of `parts`, `(text, is an operator, place)` each, every one with what feeds it.
+
+    A pipe is not an adjacency: a printer feeds a shell through any number of stages. A bracket's every run reads the
+    pipe before it, up to its own closing one, and hands on what it writes. After a substitution's the run around it
+    goes on, as in `echo $(cat) x | bash`; a `case`'s patterns close none."""
+    runs, open_brackets, run, group = [], [_Bracket("", 0, None)], None, None
+
+    def close(kinds):
+        # A bracket whose closing one was not known for it closes with the one around it, a `case` with its own alone.
+        depth = len(open_brackets) - 1
+        while depth and open_brackets[depth].kind not in kinds:
+            if open_brackets[depth].kind == "case":
+                return None
+            depth -= 1
+        if not depth:
+            return None
+        closed = open_brackets[depth]
+        del open_brackets[depth:]
+        return closed
+
+    for text, operator, place in parts:
+        bracket = open_brackets[-1]
+        words = run.words if run else []
+        leads = (all(word in BEFORE_A_GROUP for word in words)
+                 or len(words) < 3 and words[0] in ("function", "coproc"))
+        if not operator:
+            if text == "{" and leads:
+                open_brackets.append(_Bracket("{", len(runs), bracket.fed()))
+                run = group = None
+                continue
+            if text == "}" and (not words or words in (["fi"], ["done"], ["esac"])):
+                closed = close("{")
+                run, group = None, closed.first if closed else None
+                continue
+            if run is None:
+                run = _Run(place, group)
+                run.fed, group = bracket.fed(), None
+                runs.append(run)
+            if text is None:
+                continue
+            run.words.append(text)
+            if text == "case" and leads:
+                open_brackets.append(_Bracket("case", len(runs), bracket.fed()))
+            elif text == "esac" and not words[:-1] and bracket.kind == "case":
+                open_brackets.pop()
             continue
-        if run:
-            current.append(run)
-            run = []
-        if token in ("|", "|&"):
-            continue
-        if current:
-            groups.append(current)
-            current = []
-    if run:
-        current.append(run)
-    if current:
-        groups.append(current)
-    return groups
+        around, run, group = run, None, None
+        if text == "(" and leads:
+            open_brackets.append(_Bracket("(", len(runs), bracket.fed()))
+        elif text in ("(", "<(", ">("):
+            # A `case`'s pattern, a function's `()` and a `for ((` are words of nothing after them.
+            substituted = text != "(" or words[-1].endswith("$")
+            open_brackets.append(_Bracket("$(", len(runs), bracket.fed(), around if substituted else None))
+        elif text == ")" and bracket.kind != "case":
+            closed = close(("(", "$("))
+            if closed and closed.kind == "(":
+                group = closed.first
+            elif closed:
+                run = closed.run
+        elif text in ("|", "|&"):
+            bracket.stage = len(runs)
+        else:
+            bracket.pipeline = bracket.stage = len(runs)
+    return runs
 
 
-def unmodelled_printer(tokens):
-    """Whether a printer whose output this file cannot reproduce feeds a shell.
+def feeding_stages(fed):
+    """Each `(first, past the last)` span of runs in `fed`, the innermost pipe's first."""
+    while fed is not None:
+        first, past, fed = fed
+        yield first, past
+
+
+def runs_before_the_pipe(runs, shells):
+    """The indexes of the runs that feed one of `shells`, each bracket's feeders walked once."""
+    ends, seen = {}, set()
+    for shell in shells:
+        fed = runs[shell].fed
+        while fed is not None and id(fed) not in seen:
+            seen.add(id(fed))
+            first, past, fed = fed
+            ends[first] = max(past, ends.get(first, 0))
+    feeders, past = set(), 0
+    for index in range(len(runs)):
+        past = max(past, ends.get(index, 0))
+        if index < past:
+            feeders.add(index)
+    return feeders
+
+
+def unmodelled_printer(feeders):
+    """Whether a printer whose output this file cannot reproduce is among `feeders`, `runs_feeding_a_shell`'s.
     Its joined argv is not the bytes it writes, and the join is the safe-looking
     one (`printf 'git p%ssh …' u | bash`), so the case refuses; the plain forms
     reach `evaluated_scripts`. `docs/harness-boundaries.md`, *Git argv guard hook*."""
-    for group, shells in script_fed_pipelines(tokens):
-        for run in group[:max(shells)]:
-            # A run can be assignments and nothing else, for which
-            # `leading_command` answers `""`, which `list.index` would not
-            # find: `X=1 | bash` would crash the hook, and a crash is empty
-            # stdout, which `PreToolUse` treats as non-blocking.
-            command_word = leading_command(run)
-            if not command_word:
-                continue
-            name = program_name(command_word)
-            arguments = run[run.index(command_word) + 1:]
-            if name == "printf" and any("%" in element for element in arguments):
-                return True
-            if name == "echo" and any(element.startswith("-") and "e" in element
-                                      for element in arguments):
-                return True
+    for run in feeders:
+        # A run can be assignments and nothing else, for which
+        # `leading_command` answers `""`, which `list.index` would not
+        # find: `X=1 | bash` would crash the hook, and a crash is empty
+        # stdout, which `PreToolUse` treats as non-blocking.
+        command_word = leading_command(run)
+        if not command_word:
+            continue
+        name = program_name(command_word)
+        arguments = run[run.index(command_word) + 1:]
+        if name == "printf" and any("%" in element for element in arguments):
+            return True
+        if name == "echo" and any(element.startswith("-") and "e" in element
+                                  for element in arguments):
+            return True
     return False
 
 
@@ -2694,8 +2922,12 @@ def stdin_scripts(command):
     # body is `bash`'s, though the last introducer before it is `<<B`.
     # `heredoc_spans` names each span's own opener, so a `<<` it did not read as
     # one, a shift or an undecodable delimiter, holds no place here.
+    # The reader may stand on a line after the body: `cat <<'EOF' |`, the body, `bash`.
+    bodies = [(start, end) for start, end, _ in spans]
+    lines = carry_lines(command, bodies)
+    handed = HandedOn(lines, ordinary, command, bodies) if "<<" in command else None
     for (start, end, _expands), opener in zip(spans, openers):
-        if _consumes_as_script(command, opener, ordinary):
+        if _consumes_as_script(lines, opener, ordinary, command, handed):
             yield command[start:end]
 
     index = 0
@@ -2703,7 +2935,7 @@ def stdin_scripts(command):
         if not (ordinary[index] and command.startswith("<<<", index)):
             index += 1
             continue
-        consumed = _consumes_as_script(command, index, ordinary)
+        consumed = _consumes_as_script(lines, index, ordinary, command, handed)
         cursor = index + 3
         while cursor < len(command) and command[cursor] in " \t":
             cursor += 1
@@ -2757,8 +2989,8 @@ def substitution_fed_shells(command):
     return False
 
 
-def evaluated_scripts(tokens):
-    """Every token a shell evaluator in `tokens` will execute as a command.
+def evaluated_scripts(tokens, feeders=None):
+    """Every token a shell evaluator in `tokens` will execute as a command, `feeders` being `runs_feeding_a_shell`'s.
     `shlex` returns a quoted script as one data token, so the inner pass would
     find no `git`. A run led by `echo` is text. A script on disk is the residual;
     `stdin_scripts` reads a here-string or heredoc one.
@@ -2783,20 +3015,19 @@ def evaluated_scripts(tokens):
     # before it is where that text is written: `echo 'git push origin
     # +HEAD:main' | bash` runs the push. A printer's arguments are text under
     # `DATA_ONLY_COMMANDS` until a shell is on the other end of the pipe.
-    for group, shells in script_fed_pipelines(tokens):
-        for before in group[:max(shells)]:
-            command_word = leading_command(before)
-            if program_name(command_word) not in DATA_ONLY_COMMANDS:
-                continue
-            # Sliced past the command word rather than past the first token:
-            # with an assignment prefix the two differ, and `before[1:]` would
-            # hand the judgement a string beginning `echo`, which the
-            # data-only exemption waves through.
-            spoken = before[before.index(command_word) + 1:]
-            written = [element for element in spoken
-                       if not element.startswith("-")]
-            if written:
-                yield " ".join(written)
+    for before in runs_feeding_a_shell(tokens) if feeders is None else feeders:
+        command_word = leading_command(before)
+        if program_name(command_word) not in DATA_ONLY_COMMANDS:
+            continue
+        # Sliced past the command word rather than past the first token:
+        # with an assignment prefix the two differ, and `before[1:]` would
+        # hand the judgement a string beginning `echo`, which the
+        # data-only exemption waves through.
+        spoken = before[before.index(command_word) + 1:]
+        written = [element for element in spoken
+                   if not element.startswith("-")]
+        if written:
+            yield " ".join(written)
 
 
 # Commands whose arguments are text and never a command line. An allow-list, and
@@ -4860,13 +5091,14 @@ def _offence(command, depth, judged, reading, starts):
     # `shlex` resolves, on the string just checked.
     stripped = strip_dollar_quotes(resolved)
     try:
-        lexer = shlex.shlex(stripped, posix=True, punctuation_chars=True)
+        lexer = shlex.shlex(marked(stripped), posix=True, punctuation_chars=True)
         # Comments are already gone, and `shlex` would take a second, wider view
         # of them: its `commenters` fires mid-word, where bash's fires only at
         # the start of one (`strip_comments`).
         lexer.commenters = ""
         lexer.whitespace_split = True
-        tokens = list(lexer)
+        syntax = list(lexer)
+        tokens = [unmarked(token) for token in syntax]
     except ValueError:
         # Unparseable is refused below, whatever it is; the checks before that
         # only give the refusal a sharper reason.
@@ -4899,14 +5131,15 @@ def _offence(command, depth, judged, reading, starts):
             "Balance its quotes, or move a body into a quoted heredoc."
         )
 
-    if unmodelled_printer(tokens):
+    feeders = runs_feeding_a_shell(syntax)
+    if unmodelled_printer(feeders):
         return (
             "a printer whose output this guard cannot reproduce writes into a "
             "shell, so what that shell runs cannot be read; refusing rather "
             "than judging the arguments instead of the bytes."
         )
 
-    for script in evaluated_scripts(tokens):
+    for script in evaluated_scripts(tokens, feeders):
         refusal = too_many_standings() or offence(script, depth + 1, judged, starts=nested_starts())
         if refusal is not None:
             return f"inside a shell evaluator: {refusal}"

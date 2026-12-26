@@ -1681,6 +1681,87 @@ class TheGitArgvGuard(unittest.TestCase):
         # not a separator.
         self.assertAdmitted(f"git log --oneline \\{NEWLINE}--all")
 
+    def test_a_line_carried_on_after_an_operator_is_read_as_one(self):
+        # Bash reads past the newlines, comments and heredoc bodies after `|`, `|&`, `&&`, `||`, `(` and `{`, so a
+        # printer still feeds the shell on the next line.
+        push = "git push origin +HEAD:main"
+        for command in (
+            f"echo '{push}' |{NEWLINE}bash",
+            f"echo '{push}' |&{NEWLINE}bash",
+            f"echo '{push}' | # why{NEWLINE}{NEWLINE}  # more{NEWLINE}  bash",
+            f"echo '{push}' |{NEWLINE}cat |{NEWLINE}bash",
+            f"true &&{NEWLINE}echo '{push}' |{NEWLINE}bash",
+            f"false ||{NEWLINE}echo '{push}' |{NEWLINE}bash",
+            f"({NEWLINE}echo '{push}' |{NEWLINE}bash{NEWLINE})",
+            f"{{{NEWLINE}echo '{push}' |{NEWLINE}bash{NEWLINE}}}",
+            f"cat <<<'{push}' |{NEWLINE}bash",
+            f"cat <<'EOF' |{NEWLINE}{push}{NEWLINE}EOF{NEWLINE}bash",
+            f"cat <<'EOF' | # why{NEWLINE}{push}{NEWLINE}EOF{NEWLINE}{NEWLINE}cat |{NEWLINE}bash",
+            f"cat <<'EOF' | \\{NEWLINE}{NEWLINE}{push}{NEWLINE}EOF{NEWLINE}bash",
+        ):
+            with self.subTest(command=command):
+                self.assertIn("force push", self.assertRefused(command))
+
+        # An operator character that is data carries nothing on: the next line is a command of its own.
+        for command in (f"echo \\|{NEWLINE}{push}", f"echo '|'{NEWLINE}{push}", f"echo x &{NEWLINE}{push}",
+                        f"echo a \\&&{NEWLINE}{push}", f"echo {{{NEWLINE}{push}", f"echo x # |{NEWLINE}{push}"):
+            with self.subTest(command=command):
+                self.assertRefused(command)
+
+        # An issue helper's own input is data, but not after a line that redefines its shell, which the body blanked
+        # before it must not swallow.
+        helper = "bash .claude/scripts/gh-issue-hand.sh bug low code"
+        filed = f"{helper} <<'EOF'{NEWLINE}{push}{NEWLINE}EOF"
+        opened = f"cat <<'A' |{NEWLINE}A{NEWLINE}cat{NEWLINE}"
+        self.assertAdmitted(f"{opened}ls{NEWLINE}{filed}")
+        body = f"{NEWLINE}{push}{NEWLINE}EOF"
+        self.assertAdmitted(f"cat <<'EOF' |{body}{NEWLINE}{helper}")
+        for gap in (f"\\{NEWLINE}", f"\\{NEWLINE}  \\{NEWLINE}"):
+            with self.subTest(gap=gap):
+                self.assertAdmitted(f"cat <<'EOF' | {gap}{helper}{body}")
+                self.assertRefused(f"cat <<'EOF' | {gap}{helper} | bash{body}")
+        for tail in (filed, f"cat <<'EOF' | {helper}{NEWLINE}{push}{NEWLINE}EOF", f"cat <<<'{push}' | {helper}"):
+            with self.subTest(tail=tail):
+                self.assertRefused(f"{opened}alias bash=sh{NEWLINE}A{NEWLINE}{tail}")
+
+        # A body or a printer that ends before the shell's line stays data.
+        for command in (f"cat <<'EOF'{NEWLINE}{push}{NEWLINE}EOF{NEWLINE}bash --version",
+                        f"echo '{push}'{NEWLINE}bash --version", f"git log --oneline |{NEWLINE}head -5",
+                        f"git fetch origin &&{NEWLINE}git status --short ||{NEWLINE}echo no"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+
+    def test_a_heredocs_body_begins_after_the_continued_line(self):
+        # Bash joins `\\<newline>` before it looks for the body, so the next line is still the command's.
+        push = "git push origin +HEAD:main"
+        for command in (f"cat <<'EOF' | \\{NEWLINE}bash{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' | \\{NEWLINE}\\{NEWLINE}  bash{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' ; \\{NEWLINE}{push}{NEWLINE}x{NEWLINE}EOF",
+                        # A backslash that ends a comment continues nothing: the body is empty and the push runs.
+                        f"cat <<'EOF' # c \\{NEWLINE}EOF{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' \\{NEWLINE}# c \\{NEWLINE}EOF{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' \\{NEWLINE}\\{NEWLINE}# c \\{NEWLINE}EOF{NEWLINE}{push}{NEWLINE}EOF",
+                        # Nor does a quoted newline end the line, whatever its next line spells.
+                        f"cat <<'EOF' - 'a{NEWLINE}b' | bash{NEWLINE}{push}{NEWLINE}EOF",
+                        f'cat <<\'EOF\' - "a{NEWLINE}b" | bash{NEWLINE}{push}{NEWLINE}EOF',
+                        f"cat <<'EOF' - $'a{NEWLINE}b' | bash{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' - 'a{NEWLINE}EOF{NEWLINE}b'{NEWLINE}'{NEWLINE}EOF{NEWLINE}{push} #'"):
+            with self.subTest(command=command):
+                self.assertIn("force push", self.assertRefused(command))
+        for command in (f"cat <<'EOF' | \\{NEWLINE}head -1{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' # c \\{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' \\\\{NEWLINE}{push}{NEWLINE}EOF",
+                        f"cat <<'EOF' - 'a{NEWLINE}b'{NEWLINE}{push}{NEWLINE}EOF"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+        # Many on one continued line are each asked where it ends, and the scan for it is made once.
+        guard, many = self.guard_module(), 400
+        for line in (f"cat {'<<A ' * many}; \\{NEWLINE}true", f"cat {f'<<A {chr(92)}{NEWLINE}' * many}; true"):
+            guard.LINE_ENDS.clear()
+            with mock.patch.object(guard, "_quoting", wraps=guard._quoting) as scans:
+                self.assertEqual(many, len(guard.heredoc_spans(line + NEWLINE + f"A{NEWLINE}" * many)))
+            self.assertEqual(1, sum("start" in call.kwargs for call in scans.call_args_list))
+
     def test_a_comment_inside_a_substitution_hides_no_paren(self):
         # A substitution's body is a command list, so `#` opens a comment
         # inside it and a `)` in that comment closes nothing — extraction that
@@ -2792,6 +2873,105 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("cat <<EOF ; bash\nhello\nEOF")
         self.assertAdmitted("git commit -F - <<EOF\nmessage\nEOF")
         self.assertAdmitted("cat <<<'git log --oneline -5' | bash")
+
+    # Each bracket a group is opened with, and what its closing one needs before it.
+    GROUPS = (("(", ")"), ("( ", " )"), ("{ ", "; }"))
+
+    def fed_by_each_source(self, reader, text="git push origin +HEAD:main"):
+        """`reader` behind a pipe from a printer, a here-string and a heredoc, each carrying `text`."""
+        return (f"echo '{text}' | {reader}", f"cat <<<'{text}' | {reader}",
+                f"cat <<'EOF' | {reader}{NEWLINE}{text}{NEWLINE}EOF")
+
+    def test_a_shell_in_a_group_reads_the_pipe_before_it(self):
+        # `echo 'echo RAN' | (bash)` and `| { bash; }` both print RAN: every run of the group has the pipe on its stdin.
+        for opened, closed in self.GROUPS:
+            for inside in ("bash", "true; bash", "true && bash", "cat | bash", "echo '}' ')'; bash", "echo }; bash",
+                           "(true); bash", "{ true; }; bash", "grep '('; bash", "case a in a) true;; esac; bash",
+                           f"true; {{ {opened}bash{closed}; }}", "if true; then ls; fi; bash"):
+                for command in self.fed_by_each_source(opened + inside + closed):
+                    with self.subTest(command=command):
+                        self.assertRefused(command)
+            # What the shell runs is read, not refused for being fed.
+            for command in self.fed_by_each_source(f"{opened}bash{closed}", "git status"):
+                with self.subTest(command=command):
+                    self.assertAdmitted(command)
+            self.assertRefused(f"printf 'git p%ssh origin +HEAD:main' u | {opened}bash{closed}")
+            self.assertRefused(f"echo 'git push origin +HEAD:main' |{NEWLINE}{opened}{NEWLINE}bash{NEWLINE}{closed[-1]}")
+            self.assertRefused(f"cat <<'EOF' | {opened}{NEWLINE}git push origin +HEAD:main{NEWLINE}EOF{NEWLINE}"
+                               f"true{NEWLINE}bash{NEWLINE}{closed[-1]}")
+        self.assertRefused("echo 'git push origin +HEAD:main'|(bash)|cat")
+        self.assertRefused("echo 'git push origin +HEAD:main' | time { bash; }")
+        self.assertRefused("echo 'git push origin +HEAD:main' | time -p { bash; }")
+
+    def test_a_group_hands_its_pipe_on_only_up_to_its_own_closing_bracket(self):
+        for opened, closed in self.GROUPS:
+            for reader in (f"{opened}cat{closed}; bash x.sh", f"{opened}cat{closed} && (bash x.sh)",
+                           f"{opened}grep '}}' ')'{closed}; bash x.sh", "grep '(' '{'; bash x.sh",
+                           f"{opened}case a in a) cat;; esac{closed}; bash x.sh",
+                           "case a in a) cat;; esac; bash x.sh"):
+                for command in self.fed_by_each_source(reader):
+                    with self.subTest(command=command):
+                        self.assertAdmitted(command)
+
+    def test_a_group_before_a_pipe_or_a_redirection_hands_a_shell_its_text(self):
+        push = "git push origin +HEAD:main"
+        for opened, closed in self.GROUPS:
+            for command in (f"{opened}echo '{push}'{closed} | bash", f"{opened}echo '{push}'; ls{closed} | bash",
+                            f"echo '{push}' | {opened}cat; ls{closed} | bash",
+                            f"{opened}cat <<<'{push}'{closed} | bash",
+                            f"{opened}cat <<'EOF'{closed} | bash{NEWLINE}{push}{NEWLINE}EOF",
+                            f"{opened}true; bash{closed} <<<'{push}'",
+                            f"{opened}bash{closed} <<'EOF'{NEWLINE}{push}{NEWLINE}EOF"):
+                with self.subTest(command=command):
+                    self.assertRefused(command)
+            for command in (f"{opened}echo '{push}' | wc -l{closed}; bash x.sh",
+                            f"{opened}cat{closed} <<'EOF'; (bash x.sh){NEWLINE}{push}{NEWLINE}EOF"):
+                with self.subTest(command=command):
+                    self.assertAdmitted(command)
+
+    def test_a_substitution_in_a_pipeline_hands_its_text_on(self):
+        # `echo $(cat <<<'echo RAN') | bash` prints RAN, and so does `echo 'echo RAN' | cat $(bash)`.
+        push = "git push origin +HEAD:main"
+        for source in (f"echo '{push}'", f"cat <<<'{push}'", f"cat <<'EOF'{NEWLINE}{push}{NEWLINE}EOF{NEWLINE}"):
+            for command in (f"echo $({source}) | bash", f"cat <({source}) | bash", f"echo $({source}) x | cat | bash"):
+                with self.subTest(command=command):
+                    self.assertRefused(command)
+        for reader in ("cat $(bash)", "cat <(ls) | bash", "{ echo $(ls) }; bash; }", "{ f() { ls; }; bash; }",
+                       "{ function f { ls; }; bash; }", "{ coproc { ls; }; bash; }",
+                       "case a in a) bash;; esac", "case a in (b) ls;; (a) true; bash;; esac"):
+            for command in self.fed_by_each_source(reader):
+                with self.subTest(command=command):
+                    self.assertRefused(command)
+        # What follows a `case`'s pattern or a `for ((` is a run of its own.
+        for opened, closed in (("case a in (a)", ";; esac"), ("case a in a)", ";; esac"),
+                               ("for ((i=0;i<1;i++)) do", "; done"), ("(case a in esac;", ")")):
+            for command in (f"{opened} echo '{push}' | bash{closed}", f"{opened} printf 'git p%s' u | bash{closed}"):
+                with self.subTest(command=command):
+                    self.assertRefused(command)
+        for command in ("cat $(ls) | bash x.sh", "X=$(printf '%s' a | wc -c); echo $X | bash x.sh",
+                        f"f() {{ echo '{push}'; }}; bash x.sh", f"diff <(echo '{push}') b; bash x.sh",
+                        f"echo '{push}' | grep $(ls); bash x.sh"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+
+    def test_a_character_the_guard_marks_syntax_with_is_refused(self):
+        guard = self.guard_module()
+        for mark in guard.UNMARKS:
+            self.assertRefused(f"echo a{chr(mark)}b")
+        self.assertAdmitted("echo '\ue028' '('")
+
+    def test_an_issue_helper_in_a_group_reads_data_where_no_other_shell_shares_it(self):
+        helper = "bash .claude/scripts/gh-issue-hand.sh bug low code"
+        for opened, closed in self.GROUPS:
+            for inside, judge in ((helper, self.assertAdmitted), (f"true; {helper}", self.assertAdmitted),
+                                  (f"{helper}; bash", self.assertRefused), (f"bash; {helper}", self.assertRefused),
+                                  (f"{helper} | sh", self.assertRefused),
+                                  (f"cd /tmp; {helper}", self.assertRefused),
+                                  (f"export BASH_ENV=/dev/stdin; {helper}", self.assertRefused),
+                                  (f"bash() {{ cat; }}; {helper}", self.assertRefused)):
+                for command in self.fed_by_each_source(opened + inside + closed):
+                    with self.subTest(command=command):
+                        judge(command)
 
     def test_a_wrapper_in_front_of_a_shell_still_reads_stdin(self):
         # `echo '...' | command bash` and the `env` spelling run the
@@ -5251,6 +5431,25 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.admitted("cd nosuch && ls > .claude/settings.json",
                       "cd notes || exit 1; cd .. && ls > out.md",
                       "pushd -- notes && ls > settings.json", "echo x | > out.md")
+
+    def test_a_cd_carried_on_to_the_next_line_is_the_one_line(self):
+        self.admitted(f"cd notes &&{NEWLINE}ls > .claude/settings.json",
+                      f"cd notes && # why{NEWLINE}{NEWLINE}ls > .claude/settings.json",
+                      f"cd notes && {{{NEWLINE}ls > .claude/settings.json{NEWLINE}}}",
+                      f"cd notes && ({NEWLINE}ls > .claude/settings.json{NEWLINE})",
+                      f"cd .claude ||{NEWLINE}ls > settings.json")
+        self.refused(f"cd .claude &&{NEWLINE}ls > settings.json",
+                     f"cd .claude && {{{NEWLINE}ls > settings.json{NEWLINE}}}",
+                     f"cd notes ||{NEWLINE}ls > .claude/settings.json",
+                     f"cd notes |{NEWLINE}ls > .claude/settings.json",
+                     # Not carried on: a newline that ends the command, and one after a `{` or `|` that opens nothing.
+                     f"cd notes{NEWLINE}ls > .claude/settings.json",
+                     f"cd notes &{NEWLINE}ls > .claude/settings.json",
+                     f"echo {{{NEWLINE}rm .claude/settings.json",
+                     f"echo $(date) {{{NEWLINE}rm .claude/settings.json",
+                     f"echo x >|{{{NEWLINE}rm .claude/settings.json",
+                     f"echo x >& {{{NEWLINE}rm .claude/settings.json",
+                     f"echo \\|{NEWLINE}rm .claude/settings.json")
 
     def test_a_cd_nothing_can_read_leaves_a_relative_write_unjudged(self):
         self.admitted('cd "$dir" && ls > .claude/settings.json',
