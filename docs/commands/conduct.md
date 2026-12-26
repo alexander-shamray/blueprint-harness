@@ -1762,6 +1762,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
 | `red.json` | Since when each open red `main` is so and how often the session was told (*Waking*) |
 | `readings.json`, `stands.json` | The machine's readings since the last move of the pairs (*Budget*); what stands, since when and whether it was told (*Waking*) |
+| `slept.json` | Each sleep of the machine a process of the run found, from when to when (*Sleep*) |
 | `day.json` | The number of executors less heavy work's seats, those at work and why most of the idle ones are, over the last day, a record at each change and every ten minutes, for the run viewer's line on how long they stood idle |
 | `syncs.json`, `sync.json` | The syncs nights handed back to wait on a fix, and the last `sync.yml` dispatch: the commit, when and why (*Waking*) |
 | `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
@@ -1856,6 +1857,24 @@ once the owner has woken the machine, the next turn, which the listener's exit
 or their own message starts, says `stay:` rather than put it back to sleep,
 until a later limit's reset is a new case. `tasklist`, which reads the other
 sessions, is found on `PATH` alone, never in the checkout.
+
+**While something is at work the machine does not go to sleep by itself**,
+whatever `--sleep` says: that switch is of what happens once nothing is left
+to do. On 2026-12-26 a run started with `--sleep off` stood for 51 minutes in
+the middle of the night, put to sleep by Windows' idle timer (#1534). So
+`conduct_run.py run` holds `awake.py`'s request for as long as its night or
+its wait lasts, and `listen` for as long as the process of any step is alive,
+a night whose waiter is gone among them; what the request is, and its battery
+floor, is `docs/commands/dispatch.md`'s, *A machine that stays awake*. A run
+that only listens holds nothing, so one that waits on the owner lets the
+machine sleep.
+
+**A sleep that came all the same is told once and counted against nobody.**
+The first of those processes to find it keeps it in `slept.json` and writes
+`the machine slept 03:41 to 04:32` in the journal. What `stands` counts moves
+past it, so an executor silent for 20 minutes before is silent for 20 after,
+and so does the `until` a wait gives its condition; a date that is itself the
+condition does not move.
 
 The suspend is `system-sleep.sh`, reused as it is, under an exact grant with no
 `:*` for the reason `/ship`'s has none. A non-zero exit is told to the owner as

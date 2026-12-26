@@ -16,12 +16,14 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
+import awake
 import conduct_board as cb
 import conduct_run as cr
 import conduct_watch
 import dispatch_board as db
 import dispatch_run as dr
 import gh_limit
+from test_awake import HOLD, RELEASE, FakeKernel32
 from test_conduct_board import ADMIN, BACKEND, FRONTEND, HARNESS, NIGHT, Workspace, old_run, step, task_row, wait
 
 CHILD = 70
@@ -983,6 +985,133 @@ TIP, OLD = "a" * 40, "b" * 40
 
 def ago(hours):
     return (dr.now() - timedelta(hours=hours)).isoformat()
+
+
+class TheMachineIsKeptAwake(Runs):
+    listen = AListener.listen
+
+    def setUp(self):
+        super().setUp()
+        self.kernel32, self.at = FakeKernel32(), time.time()
+        real = awake.Awake
+        for where, name, value in ((awake, "CLOCK", lambda: self.at), (cr, "sync_due", lambda directory: None),
+                                   (cr, "_probe", lambda repo: {}),
+                                   (awake, "Awake", lambda **given: real(self.kernel32, **given))):
+            self.enterContext(mock.patch.object(where, name, value))
+
+    def slept_for(self, minutes):
+        """The machine sleeps for `minutes`; the words the journal has for it."""
+        start, self.at = self.at, self.at + minutes * 60
+        return "the machine slept {:%H:%M} to {:%H:%M}".format(*map(cr.datetime.fromtimestamp, (start, self.at)))
+
+    def told(self):
+        journal = self.run_dir / "journal.md"
+        return [line.split(" ", 2)[2] for line in journal.read_text(encoding="utf-8").splitlines() if " slept " in line]
+
+    def test_a_night_and_a_wait_hold_it_whatever_sleep_says_and_let_go_at_their_end(self):
+        self.start(6, "--sleep")
+        self.planned(step("s1"), wait("s2", cond="pr-merged", number=5))
+        self.wake()
+        for sid, ends in (("s1", self.meanwhile), ("s2", lambda: self.pulls.update({(BACKEND, 5): "MERGED"}))):
+            with self.subTest(sid=sid):
+                self.kernel32.asked.clear()
+
+                def meanwhile():
+                    self.assertEqual([HOLD], self.kernel32.asked)
+                    ends()
+                self.meanwhile = meanwhile
+                self.run_step(sid)
+                self.assertEqual([HOLD, RELEASE], self.kernel32.asked)
+
+    def test_a_waiter_that_crashes_lets_go_and_one_on_a_low_battery_holds_nothing(self):
+        self.launched()
+        self.stopped_waiter()
+        self.assertEqual([HOLD, RELEASE], self.kernel32.asked)
+        self.kernel32.asked.clear()
+        self.kernel32.line, self.kernel32.percent = 0, 5
+        self.stopped_waiter()
+        self.assertEqual([], self.kernel32.asked)
+
+    def test_the_listener_holds_it_only_while_a_step_is_at_work(self):
+        self.launched()
+        cr._note(self.run_dir, "s1", **cr._process(os.getpid()))
+        self.assertTrue(cr._busy(self.run_dir))
+        self.meanwhile = lambda: self.main("stop", "--run", self.run_name)
+        self.listen()
+        self.assertEqual([HOLD, RELEASE], self.kernel32.asked)
+        self.table.pop(os.getpid())
+        self.assertFalse(cr._busy(self.run_dir))
+
+    def test_a_sleep_is_told_once_by_the_waiter_and_the_listener_together(self):
+        self.launched(wait("s1", cond="pr-merged", number=5))
+        said, start = [], self.at
+
+        def slept():
+            if not said:
+                said.append(self.slept_for(51))
+            else:
+                self.pulls[(BACKEND, 5)] = "MERGED"
+        self.meanwhile = slept
+        self.run_step()
+        self.assertEqual(said, self.told())
+        # The listener's own last look was seconds before the waiter's, and its next one seconds after.
+        self.assertEqual(3090, cr._told_slept(self.run_dir, [(start - 10, self.at + 20)]))
+        self.assertEqual(said, self.told())
+        cr._told_slept(self.run_dir, [(self.at + 60, self.at + 660)])
+        self.assertEqual(2, len(self.told()))
+        self.assertEqual(2, len(cb.load(self.run_dir, "slept.json", list)))
+
+    def test_what_stands_is_not_counted_over_a_sleep_and_keeps_what_it_stood_before(self):
+        self.start()
+        at = cb.moment("2026-12-26T03:41:00+05:00")
+        ago = lambda minutes: (at - timedelta(minutes=minutes)).isoformat()  # noqa: E731
+        woken = (at + timedelta(minutes=53)).isoformat(timespec="milliseconds")
+        cb.save(self.run_dir, "stands.json", {
+            "s1 A1": {"since": ago(25), "looked": ago(20), "seen": ago(1), "told": False},
+            "load": {"since": None, "looked": woken, "seen": woken, "told": False}})
+        cr._told_slept(self.run_dir, [(at.timestamp(), at.timestamp() + 51 * 60)])
+        stands = cb.load(self.run_dir, "stands.json")
+        # Twenty minutes looked at before the sleep are twenty after it.
+        self.assertEqual([timedelta(minutes=31), timedelta(minutes=50)],
+                         [cb.moment(stands["s1 A1"][key]) - at for key in ("looked", "seen")])
+        self.assertEqual({"since": None, "looked": woken, "seen": woken, "told": False}, stands["load"])
+
+    def test_the_listener_tells_a_sleep_before_it_judges_what_stands(self):
+        self.start()
+        said, seen = [], []
+        self.meanwhile = lambda: said.append(self.slept_for(51))
+
+        def stands(directory):
+            if said:
+                seen.append(self.told())
+                return "stands: something"
+        with mock.patch.object(cr, "stands", stands), mock.patch.object(cr, "GLANCE", 60), \
+                mock.patch.object(cr, "HEED", 60), mock.patch.object(cr, "free_change", return_value=None):
+            self.assertEqual((0, "stands: something"), self.listen())
+        self.assertEqual([said[:1]], seen)
+
+    def test_a_waits_limit_moves_by_what_the_machine_slept(self):
+        clock = [dr.now()]
+        until = (clock[0] + timedelta(minutes=30)).isoformat()
+        self.launched(wait("s1", cond="pr-merged", number=5, until=until))
+
+        def meanwhile():
+            if len(self.slept) == 1:
+                self.slept_for(51)
+                clock[0] += timedelta(minutes=51)
+            else:
+                clock[0] += timedelta(minutes=10)
+        self.meanwhile = meanwhile
+        with mock.patch.object(cr, "now", lambda: clock[0]):
+            self.run_step()
+        # Thirty minutes awake, in tens, after the sleep.
+        self.assertEqual(4, len(self.slept))
+        self.assertEqual([f"s1 failed: pr-merged had not come by {until}"], self.absorb())
+
+    def test_a_sleep_that_cannot_be_kept_ends_no_wait(self):
+        self.launched()
+        with mock.patch.object(cr, "_tell_slept", side_effect=cr.Refusal("a lock is held")):
+            self.assertEqual(600, cr._told_slept(self.run_dir, [(0, 600)]))
 
 
 class TheSyncWorkflow(Runs):
