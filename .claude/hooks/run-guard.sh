@@ -15,6 +15,7 @@ PYTHONNOUSERSITE=1
 export PYTHONNOUSERSITE
 # And every start below takes `-S`, so none reads a site directory at all: an install under the home, pyenv's, conda's
 # or uv's, reads its own site-packages whatever the variable says, and the guards import only the standard library.
+# `-P` keeps the script's own directory off the path, where a `json.py` beside the guards would be theirs.
 
 [ "$#" -ge 1 ] ||
   { echo "usage: run-guard.sh <guard-git-argv.py|guard-sed-crlf.py|guard-edit-target.py|rescue-snapshot.py>..." >&2; exit 2; }
@@ -69,9 +70,9 @@ if [ -n "$first" ] && [ -d "$mark" ]; then
   # A remembered candidate runs as a child, through `run-guard.py`, and is believed only on a status it alone leaves.
   status=0
   case "$first" in
-    'py -3.12') py -3.12 -S "$dir/run-guard.py" "$@" || status=$? ;;
-    python3) python3 -S "$dir/run-guard.py" "$@" || status=$? ;;
-    python) python -S "$dir/run-guard.py" "$@" || status=$? ;;
+    'py -3.12') py -3.12 -S -P "$dir/run-guard.py" "$@" || status=$? ;;
+    python3) python3 -S -P "$dir/run-guard.py" "$@" || status=$? ;;
+    python) python -S -P "$dir/run-guard.py" "$@" || status=$? ;;
   esac
   case "$status" in
     91) trap - EXIT; exit 0 ;;
@@ -111,20 +112,20 @@ judge() {
 # alias. `py -3` takes a host with no 3.12 but a newer one; it is never remembered, nor is `python` after `python3`.
 probe='import sys; sys.exit(sys.version_info < (3, 12))'
 
-if command -v py >/dev/null 2>&1 && py -3.12 -S -c "$probe" >/dev/null 2>&1; then
+if command -v py >/dev/null 2>&1 && py -3.12 -S -P -c "$probe" >/dev/null 2>&1; then
   remember 'py -3.12'
-  judge py -3.12 -S
+  judge py -3.12 -S -P
 fi
-if command -v py >/dev/null 2>&1 && py -3 -S -c "$probe" >/dev/null 2>&1; then
-  judge py -3 -S
+if command -v py >/dev/null 2>&1 && py -3 -S -P -c "$probe" >/dev/null 2>&1; then
+  judge py -3 -S -P
 fi
-if command -v python3 >/dev/null 2>&1 && python3 -S -c "$probe" >/dev/null 2>&1; then
+if command -v python3 >/dev/null 2>&1 && python3 -S -P -c "$probe" >/dev/null 2>&1; then
   remember python3
-  judge python3 -S
+  judge python3 -S -P
 fi
-if command -v python >/dev/null 2>&1 && python -S -c "$probe" >/dev/null 2>&1; then
+if command -v python >/dev/null 2>&1 && python -S -P -c "$probe" >/dev/null 2>&1; then
   remember python
-  judge python -S
+  judge python -S -P
 fi
 echo "run-guard.sh: no Python 3.12 or newer found as py -3.12, py -3, python3 or python; refusing the call rather than running it unguarded" >&2
 exit 2

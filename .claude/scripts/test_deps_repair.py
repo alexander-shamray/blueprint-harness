@@ -1512,6 +1512,84 @@ class BesideDispatchAndResuming(Repairing):
         self.assertEqual(("limit", "not resumed: /dispatch run 20261203-220000 is open"),
                          (self.records()[CAUSE]["state"], self.records()[CAUSE]["why"]))
 
+    def test_a_repair_that_cannot_be_resumed_does_not_hold_the_night(self):
+        gone = (2, "", "refused: state.json is not JSON")
+        cases = (("running", {"opened": DISPATCH}, None, f"not resumed: /dispatch run {DISPATCH} is open"),
+                 ("account", {}, None, "held on the account the API refused"),
+                 ("running", {}, gone, f"night {{run}} was not resumed: {gone[2]}"))
+        for held in (None, "x"):
+            for status, more, answer, why in cases:
+                with self.subTest(held=held, status=status, more=more):
+                    self.setUp()
+                    self.unfinished(status, held=held)
+                    if held:
+                        state = dr.load_state(self.directory)
+                        repairs = state["deps"]["repairs"]
+                        repairs[f"held {held}"] = repairs.pop(CAUSE)
+                        dr.save_state(self.directory, state)
+                    row = pr(7, title="Bump x from 1 to 2") if held else red(7)
+                    tools = RepairTools([row], **({"hold": (held,)} if held else {}))
+                    if answer:
+                        tools.answers[(BOARD, "resume")] = [answer]
+                    more = more or {"resume": [self.run_name]}
+                    self.assertEqual("nothing left to move", self.loop(tools, **more))
+                    self.assertEqual([], tools.children)
+                    [record] = dr.load_state(self.directory)["deps"]["repairs"].values()
+                    self.assertEqual(("limit", why.format(run=self.run_name)), (record["state"], record["why"]))
+                    report = deps.write_report(self.root, self.run_name, []).read_text(encoding="utf-8")
+                    waiting = report.split("## Still waiting")[1].split("## ")[0]
+                    self.assertIn("- #7 ", waiting)
+
+    def test_a_claimed_merge_is_verified_though_its_night_was_not_resumed(self):
+        self.unfinished("merged-claimed")
+        state = dr.load_state(self.directory)
+        state["deps"]["repairs"][CAUSE]["state"] = "verify"
+        dr.save_state(self.directory, state)
+        tools = RepairTools([red(7)], [])
+        tools.answers[(BOARD, "resume")] = [(2, "", "refused: state.json was held by another writer")]
+        tools.answers[(BOARD, "verify")] = [(0, f"verified {MERGED}\n", "")]
+        self.assertEqual("nothing left to move", self.loop(tools, resume=[self.run_name]))
+        self.assertEqual("repaired", dr.load_state(self.directory)["deps"]["repairs"][CAUSE]["state"])
+
+    def test_a_night_that_resumes_a_stopped_one_takes_its_stop_file_away(self):
+        for line, ran in (("relaunch D1", "run"),
+                          ("wait D1: the window resets 2026-12-04T03:00:00+00:00, then relaunch", "wait")):
+            with self.subTest(line=line):
+                self.setUp()
+                self.unfinished("relaunch", reported=True)
+                stop, seen = self.directory / "STOP", []
+                stop.write_text("", encoding="utf-8")
+                tools = RepairTools([])
+                tools.answers[(BOARD, "resume")] = [(0, line + "\n", "")]
+                tools.result("D1: handed-back - x")
+                spawn = tools.spawn
+
+                def look(*argv):
+                    seen.append((argv[1], stop.exists()))
+                    child = spawn(*argv)
+                    child.code = 0
+                    return child
+                tools.spawn = look
+                self.assertEqual(0, self.night(tools)[0])
+                self.assertEqual((ran, False), seen[0])
+
+    def test_a_stop_file_stays_where_nothing_is_resumed(self):
+        for name, more, halted in (("the night's own", {}, False), ("the night has ended", {}, True),
+                                   ("an earlier night's, unread", {"resume": (2, "", "refused: x")}, False)):
+            with self.subTest(name):
+                self.setUp()
+                self.unfinished("relaunch")
+                earlier = self.run_name
+                stop = self.directory / "STOP"
+                stop.write_text("", encoding="utf-8")
+                if name != "the night's own":
+                    self.run_name = LATER
+                tools = RepairTools([])
+                tools.answers[(BOARD, "resume")] = [more.get("resume", (0, "", ""))]
+                self.repair = self.repairs(tools, resume=[earlier])
+                self.repair.attend(self.state_["deps"], lambda: None, lambda: halted)
+                self.assertTrue(stop.exists())
+
     def test_a_week_still_running_ends_the_night(self):
         self.resumed("wait D1: the week resets 2026-12-07T00:00:00+00:00")
         self.assertEqual("the usage limit (week)", self.repair.ended)

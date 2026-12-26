@@ -15,14 +15,23 @@ caught where it is made and not at the next sync.
   `local` globs in `.harness/config.json` do not cover. The managed
   directories are `.claude/agents`, `.claude/commands`, `.claude/hooks`,
   `.claude/scripts`, `.claude/skills`, `docs/commands`, `docs/harness`
-  and `.github/harness-drift`; `__pycache__/` and `*.pyc` are skipped. When
+  and `.github/harness-drift`. Untracked `__pycache__/` and `*.pyc` are
+  skipped; tracked bytecode is refused, `local` or not, since Python may load
+  it. When
   the root is the top of a git checkout and a git on `PATH`, outside the
   working directory and the root, can list it, the candidates are what git
   would commit there (`git ls-files --cached --others --exclude-standard`),
   so a file the checkout ignores, such as an installer's `.skill_version`,
   is never judged: it cannot reach a pull request. A nested repository or
   submodule is judged by its files, or as itself when it holds none.
-  Otherwise the gate walks the file system, and an ignored file is judged;
+  Otherwise the gate walks the file system, where an ignored file is judged,
+  bytecode is skipped, and the next refusal is not made;
+- in a git checkout, any tracked path that another machine may open as a
+  managed one, wherever it lies and whatever `local` says: one that is a
+  managed path or lies under one once case folds, while its spelling differs
+  (`.Claude/hooks/x.py`), a file or link so spelling a directory above one,
+  one with a component shaped as a Windows short name (`CLAUDE~1`), and
+  `.claude/settings.local.json` in any case, which Claude Code loads;
 - a `.claude/settings.json` that is not what `.harness/render.py` renders
   from `.harness/settings.base.json` plus the `settings` in
   `.harness/config.json`. The renderer runs only if its bytes match the
@@ -63,12 +72,13 @@ caught where it is made and not at the next sync.
 
 With `--payload`, it also refuses:
 
-- a payload file excluded by the config that exists in the tree;
+- a payload file excluded by the config that exists in the tree, in whatever
+  case;
 - a payload file, not excluded by the config, that the manifest does not list
   with the payload's hash. The exception is a `local` path whose file in the
   tree is absent or identical to the payload's, as apply allows;
-- a `local` path whose file differs from the payload's, which apply would
-  have refused;
+- a `local` path whose file differs from the payload's, in whatever case the
+  tree spells it, which apply would have refused;
 - a manifest entry other than `.claude/settings.json` that is not a payload
   file with an equal hash.
 
