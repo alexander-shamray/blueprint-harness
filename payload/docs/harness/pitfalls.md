@@ -229,6 +229,15 @@ when a step behaves unexpectedly.
   behind other runs (`docs/harness-boundaries.md`, *The suite's shard
   runner*); CI's own jobs are then the practical check, and the PR says the
   local run was not completed.
+- **A temp folder a killed run leaves is the owner's to remove.** `rmtree`
+  told to ignore errors stops at git's read-only objects on Windows, so take
+  a fixture's root from `tempfile.TemporaryDirectory`. The shard runner gives
+  its suites a temp directory inside its own, names what they left in it and
+  removes both; a night's goes once its result is read and nothing in it is
+  open. What a killed run left stays, and `dispatch_board.py left-temp` tells
+  its count and size, as the morning report does: only folders with the
+  harness's own names, in which nothing changed for seven days. The owner
+  removes them with `--remove`, and no session starts that unasked.
 
 ## Auto mode and probes
 
