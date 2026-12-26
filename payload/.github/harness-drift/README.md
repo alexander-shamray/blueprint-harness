@@ -16,7 +16,8 @@ caught where it is made and not at the next sync.
   directories are `.claude/agents`, `.claude/commands`, `.claude/hooks`,
   `.claude/scripts`, `.claude/skills`, `docs/commands`, `docs/harness`
   and `.github/harness-drift`. Untracked `__pycache__/` and `*.pyc` are
-  skipped; tracked bytecode is judged, since Python would load it. When
+  skipped; tracked bytecode is refused, `local` or not, since Python may load
+  it. When
   the root is the top of a git checkout and a git on `PATH`, outside the
   working directory and the root, can list it, the candidates are what git
   would commit there (`git ls-files --cached --others --exclude-standard`),
@@ -71,7 +72,8 @@ caught where it is made and not at the next sync.
 
 With `--payload`, it also refuses:
 
-- a payload file excluded by the config that exists in the tree;
+- a payload file excluded by the config that exists in the tree, in whatever
+  case;
 - a payload file, not excluded by the config, that the manifest does not list
   with the payload's hash. The exception is a `local` path whose file in the
   tree is absent or identical to the payload's, as apply allows;
