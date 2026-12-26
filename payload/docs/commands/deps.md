@@ -470,7 +470,7 @@ at `--pairs` executors, with no coordination between repositories; the
 chain takes `--pairs` and hands it to each night.
 
 The chain, and a night run alone, hold a system-required power request
-from the first pass to the last. The owner's machine suspends 120 seconds
+from the preflight to the last pass. The owner's machine suspends 120 seconds
 after a timer wake unless something asks otherwise, so without the request
 the night would be cut two minutes in. When the request is released, a
 machine nobody touched suspends again by that same timeout. On battery it is
@@ -478,8 +478,9 @@ let go under a floor (`docs/commands/dispatch.md`, *A machine that stays
 awake*). From before
 its first night to after its last, the chain keeps its pid and the moment
 it wrote them in each checkout's `artifacts/dispatch/chain.json`: a night
-records its own only after its preflight, so a reader between two nights
-would otherwise find nothing holding the machine. The night
+records its own only after its preflight, or as it first waits there, so
+a reader between two nights would otherwise find nothing holding the
+machine. The night
 never calls `system-sleep.sh`: it cannot tell an owner who sat down at
 05:50 from an empty room as well as Windows can.
 
@@ -498,7 +499,10 @@ moment, it reads nothing, writes its report and ends.
 
 Before its first pass the night checks that `gh` is signed in and `claude`
 starts. A failure is the whole report and exit 3, not a silent exit: a
-scheduled task has no terminal to fail in.
+scheduled task has no terminal to fail in. GitHub's hourly limit is no such
+failure: the check it refuses is made again after the wait between two
+passes until the limit resets, as a pass it refuses is, and only a limit that outlasts the cutoff or
+the stop file is the report.
 
 ## The background task limit
 
@@ -520,8 +524,8 @@ started.
 It is run again with `--until`, not `--cutoff`. Stopped just before 06:00
 and run again just after, a night given the time of day would read it as
 tomorrow's and merge through the owner's day, as a chain's second night
-would. So the night prints `night <run> --until <moment>` before its first
-pass, where a stopped task's output still holds it, and the session copies
+would. So the night prints `night <run> --until <moment>` before its
+preflight, where a stopped task's output still holds it, and the session copies
 the flag. Past that moment the night reads no pull request, ends what
 repairs it can and writes the report step 3 reads.
 
