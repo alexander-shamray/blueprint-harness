@@ -9,7 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from review_helpers import SCRIPTS, copy_template, fixture_template, setUpModule, run_bash as _run_bash  # noqa: F401
+from review_helpers import (SCRIPTS, copy_template, fixture_template, limited, setUpModule,  # noqa: F401
+                            run_bash as _run_bash)
 
 HELPER = SCRIPTS / "git-branch-drop.sh"
 OWNER = "acme/widgets"
@@ -60,9 +61,6 @@ class Fixture(unittest.TestCase):
             '  if [ -n "${STUB_MOVE:-}" ]; then\n'
             '    moved=$(git commit-tree -p "$STUB_MOVE" -m "landed during the read" "$STUB_MOVE^{tree}")\n'
             '    git update-ref "$STUB_MOVE" "$moved"\n'
-            '  fi\n'
-            '  if [ "${STUB_EXIT:-0}" = limit ]; then\n'
-            '    echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1\n'
             '  fi\n'
             '  printf "%s" "$STUB_ROWS"; exit "${STUB_EXIT:-0}"\n'
             'fi\n'
@@ -260,7 +258,8 @@ class TheHelperKeepsWhatHasNotLanded(Fixture):
         self.assertTrue(self.exists())
 
     def test_a_read_githubs_hourly_limit_refused_keeps_the_branch_and_the_limits_code(self):
-        result = self.helper(exit_code="limit")
+        limited(Path(self.bin, "gh"))
+        result = self.helper()
         self.assertEqual(75, result.returncode, result.stderr)
         self.assertIn("limit until ", result.stderr)
         self.assertTrue(self.exists())
