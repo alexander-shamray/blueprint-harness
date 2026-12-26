@@ -281,6 +281,56 @@ class TheLock(Machine):
         self.assertEqual(0, hw.seats())
 
 
+class TheLockBesideASession(Machine):
+    """`beside`: a run of the suites holds the lock as its own process, and goes on without it rather than wait."""
+
+    def test_it_holds_the_lock_while_the_block_runs_and_frees_it_after_a_failure_too(self):
+        with self.assertRaises(KeyError), hw.beside("the suites") as why:
+            self.assertIsNone(why)
+            self.assertEqual(hw.SEATS, hw.seats())
+            self.assertRegex(hw.lines()[0], "^heavy work: a load run, held by blueprint-admin 20261224-084938 L1, "
+                                            "the suites since ")
+            raise KeyError
+        self.assertIsNone(self.holder())
+        self.assertEqual([], self.downs)
+
+    def test_a_lock_held_elsewhere_or_a_loaded_machine_is_said_at_once_and_left_as_it_is(self):
+        project = self.raised()
+        self.as_session("two")
+        with hw.beside("the suites") as why:
+            self.assertIn("a whole stack is held by blueprint-admin 20261224-084938 L1", why)
+        self.assertEqual(project, self.holder()["project"])
+        self.as_session("one")
+        self.cli("release")
+        self.load = FULL
+        with hw.beside("the suites") as why:
+            self.assertIn("the machine is overloaded", why)
+            self.assertIsNone(self.holder())
+        self.assertEqual(0.0, self.clock)
+
+    def test_the_lock_its_own_session_holds_stands_for_it_and_outlives_it(self):
+        project = self.raised()
+        with hw.beside("the suites") as why:
+            self.assertIsNone(why)
+        self.assertEqual(project, self.holder()["project"])
+        self.assertEqual([], self.downs)
+
+    def test_a_run_no_session_started_holds_it_until_its_process_ends(self):
+        self.procs[900] = hang_watch.Proc(900, 1, 900.0, 0, "python.exe")
+        with mock.patch.object(hw.os, "getpid", lambda: 900), hw.beside("the suites") as why:
+            self.assertIsNone(why)
+            del self.procs[900]
+            self.assertEqual(0, hw.seats())
+
+    def test_a_process_or_a_state_nobody_can_read_is_why_not(self):
+        with mock.patch.object(hang_watch, "processes", dict), hw.beside("the suites") as why:
+            self.assertIn("this process cannot be read", why)
+        self.home.mkdir(exist_ok=True)
+        (self.home / "state.json").write_text("{", encoding="utf-8")
+        with hw.beside("the suites") as why:
+            self.assertIn("who holds the lock is unknown", why)
+
+
 class TheStack(Machine):
     """A stack goes by the name the lock gave it, and no other stack is ever touched."""
 
