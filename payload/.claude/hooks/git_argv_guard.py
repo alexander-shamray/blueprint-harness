@@ -1533,7 +1533,7 @@ def _nested_bodies(command, index, escaped, nests, sums):
         return bodies
     if not escaped and not nests[-1].text:
         sums.read(index)
-    if command.startswith("<<", index) and not sums.is_shift(index, 0):
+    if command.startswith("<<", index) and not sums.is_shift(index, 0, True):
         introducer = _introducer(command, index)
         if introducer is not None:
             waiting.append((index, *introducer[1:]))
@@ -1571,15 +1571,16 @@ def _closes_inside_backtick(command, index, end):
     return end is not None and command.find("`", index) > end
 
 
-def _sums_in_group(command, start):
-    """Whether each `(` of the group opening at `start` opens a sum, and its end."""
+def _sums_in_group(command, start, quoted=False):
+    """Whether each `(` of the group at `start` opens a sum, and its end; `quoted` is whether a quoted `$(…)` holds it."""
     # As bash decides a `((`: quotes are read, and a heredoc only where a `$(…)`
     # or a backtick runs commands. A sum closes on `))`: `((a) | b)` is two
     # subshells. One pass over a stack, because `_closing_paren` per sum is
     # quadratic and a timeout refuses an honest command.
     verdicts, stack, previous, end = {}, [], None, len(command)
     substitutions, doubled, ticked, unsettled = [], [], False, False
-    bodies, pending, hunting, nests = [], 0, True, []
+    bodies, pending, hunting = [], 0, True
+    nests = [_Substitution(len(command))] if quoted else []
     for index, state, escaped in _quoting(command, data=bodies, start=start, nests=nests):
         if state not in ("", "nested") or escaped or state and nests[-1].text:
             continue
@@ -1604,7 +1605,8 @@ def _sums_in_group(command, start):
             ticked = not ticked
         elif command.startswith("<<", index) and (ticked or substitutions):
             # `_line_end` reads from an unquoted opener, which one in a quoted substitution is not.
-            if state or not hunting or (not ticked and doubled and doubled[-1] > substitutions[-1]):
+            in_quotes = any(nest.until is None for nest in nests)
+            if in_quotes or not hunting or (not ticked and doubled and doubled[-1] > substitutions[-1]):
                 unsettled = True
                 continue
             body = _opened_body(command, index, pending)
@@ -1664,13 +1666,13 @@ class _Sums:
         elif char == "`":
             self.tick(index)
 
-    def is_shift(self, index, pending):
-        """Whether a `<<` at `index` is in a sum and opens no body."""
+    def is_shift(self, index, pending, quoted=False):
+        """Whether a `<<` at `index` is in a sum and opens no body; `quoted` as `_sums_in_group` takes it."""
         pairs, substitutions = self.pairs, self.substitutions
         while pairs:
             if pairs[-1] >= self.read_to:
                 first = pairs[bisect_left(pairs, self.read_to)]
-                verdicts, self.read_to = _sums_in_group(self.command, first)
+                verdicts, self.read_to = _sums_in_group(self.command, first, quoted)
                 self.verdicts.update(verdicts)
             # A read that did not see this paren is one a body's lone quote put
             # out of step, which is a syntax error in bash too. Reading a shift
