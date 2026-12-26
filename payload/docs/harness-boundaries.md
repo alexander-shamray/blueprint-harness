@@ -1558,6 +1558,12 @@ config when it chooses, and `test_render.py` holds the list off the base.
   left out, since git refuses to delete it, unless the line names `switch`,
   `checkout` or `worktree` and so may leave it first. A stash entry it cannot
   read saves every entry the same way.
+- **A worktree the line does not spell.** Where the path `git worktree
+  remove` is given is unread, as from a loop's variable or `xargs`, or is no
+  linked worktree's, as with a glob or the last components git also takes,
+  every linked worktree that is not clean is saved, each as a ref of its own.
+  A clean one costs two git calls. Past the budget below the removal is
+  refused, and the reason asks for the worktree by its path.
 - **What it saves.** For a working tree, a commit of everything tracked and
   untracked but not ignored, built through a temporary index that starts as
   a copy of the real one (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`,
@@ -1616,9 +1622,8 @@ config when it chooses, and `test_render.py` holds the list off the base.
   command that never runs. `git worktree add -B` and `git checkout -B`,
   which reset an existing branch, `git rebase`, `git commit --amend` and
   `git filter-branch` are not read; the reflog holds what they move until
-  it expires. A `git worktree remove` whose path the hook cannot read, from a
-  loop's variable or `xargs`, is admitted unsaved. A snapshot is as current as
-  the hook's run, so a write between the hook and the command is not in it.
+  it expires. A snapshot is as current as the hook's run, so a write between
+  the hook and the command is not in it.
 
 ## Git argv guard hook
 
