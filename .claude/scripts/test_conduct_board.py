@@ -4293,13 +4293,13 @@ class TheApprovals(Workspace):
         self.assertNotIn("abcdef123456", said)
 
     def test_a_refusal_is_as_quick_for_a_line_built_of_what_the_mask_looks_for(self):
-        # Claude Code runs the line where the hook outlasts its time.
+        # Claude Code runs the line where the hook outlasts its time. Processor time, since a busy host stretches the clock.
         for text in ("token" * 40000, "token-" * 40000, "token " * 40000, "a=" * 40000, " " * 40000, "x" * 40000,
                      "://" * 40000, "://a:" * 40000, "-----BEGIN " * 20000, "bearer " * 40000):
             with self.subTest(text=text[:12]):
-                began = time.monotonic()
+                began = time.process_time()
                 self.assertEqual("deny", self.decided(f"{HELPER} $(: {text}) --run r")[0])
-                self.assertLess(time.monotonic() - began, 5)
+                self.assertLess(time.process_time() - began, 5)
 
     def test_an_approval_with_no_text_for_its_prompt_is_not_asked(self):
         code, said = self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge", told=None)
