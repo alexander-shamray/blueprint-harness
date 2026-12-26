@@ -541,6 +541,9 @@ jobs:
         preview = "preview (${{ matrix.image }})"
         for name, case in {
             "on every push, behind the red job": {"red": (preview,), "green": (preview,), "before": (preview,)},
+            "on every push, beside a job of the same called workflow": {
+                "red": ("deploy",), "green": (("deploy / plan", "success"), "deploy / ${{ matrix.os }}"),
+                "before": (("deploy / plan", "success"), "deploy / ${{ matrix.os }}")},
             "behind no red job, though an earlier push ran it": {
                 "red": ("lint",), "green": ("lint",), "before": (("lint", "success"),)},
             "whatever its needs ended on, as a filing job is": {
