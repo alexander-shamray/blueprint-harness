@@ -86,11 +86,13 @@ class AShellInACompoundCommand(unittest.TestCase):
             reader = reader.replace("bash", 'bash scripts/check.sh "$f"')
             self.assertAdmitted(*fed(reader), f"printf '%s\\n' a b | {reader}")
         for reader in ('while read f; do bash "$f"; done', "while read f; do bash -x check.sh; done",
+                       "while read f; do bash +e check.sh; done",
                        "while read f; do timeout 5 bash check.sh 2>&1; done", "while read f; do (bash check.sh); done"):
             self.assertAdmitted(f"printf '%s\\n' a b | {reader}")
 
     def test_a_shell_with_no_script_file_is_not_taken_for_one_with(self):
-        for shell in ("bash -", "bash -x", "bash -s check.sh", "bash /dev/stdin", "bash 2>err.log"):
+        for shell in ("bash -", "bash -x", "bash -s check.sh", "bash /dev/stdin", "bash 2>err.log", "bash +x",
+                      "bash +B", "bash //dev/stdin"):
             self.assertRefused(*fed(f"while true; do {shell}; done"))
 
     def test_a_script_file_exempts_only_text_from_outside_the_compound(self):
