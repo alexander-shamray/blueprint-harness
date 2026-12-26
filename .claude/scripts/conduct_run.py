@@ -502,13 +502,73 @@ def _heard(directory):
     return f"answer: {', '.join(sent)}" if sent else f"ask: {', '.join(due)}" if due else None
 
 
+def _log(directory, said):
+    """A line in listener.log: when a pass began, what it waits in and what it moved. One that cannot be written is no
+    reason to stop listening."""
+    with contextlib.suppress(OSError), open(directory / "listener.log", "a", encoding="utf-8", newline="\n") as log:
+        log.write(f"{stamp()} {said}\n")
+
+
+def _share(directory):
+    """Share the seats by this machine's files alone, and return what ends the listener where a night could start, or
+    None. What the journal gained meanwhile is what moved, a `wake` of the same moment included."""
+    journal = directory / "journal.md"
+    before = journal.stat().st_size if journal.is_file() else 0
+    startable = rebalance(directory)
+    if journal.is_file() and journal.stat().st_size > before:
+        with open(journal, "rb") as kept:
+            kept.seek(before)
+            _log(directory, f"moved: {one_line(kept.read().decode('utf-8', errors='replace'), 400)}")
+    return f"start: {', '.join(startable)}" if startable else None
+
+
 def _glance(directory):
     """What this machine's files alone say the session is to be woken for, or None."""
     owe(directory)
-    if waking(directory):
-        return "news"
-    startable = rebalance(directory)
-    return f"start: {', '.join(startable)}" if startable else None
+    return "news" if waking(directory) else _share(directory)
+
+
+def _heed(directory, seconds):
+    """Wait `seconds`, looking each `HEED` of them for what the owner is owed an act on, and return it, or None."""
+    for left in range(seconds, 0, -HEED):
+        SLEEP(min(HEED, left))
+        with contextlib.suppress(Refusal, OSError):
+            if heard := _heard(directory):
+                return heard
+    return None
+
+
+def _settle(directory, names):
+    """Wait `SETTLE` seconds for what is filed together in `names`, sharing the seats each `GLANCE` of them, and return
+    what ends the listener meanwhile, or None. News does not: it is told with what the survey is to find."""
+    _log(directory, f"settle {SETTLE} s: {', '.join(names)}")
+    for left in range(SETTLE, 0, -GLANCE):
+        if heard := _heed(directory, min(GLANCE, left)):
+            return heard
+        with contextlib.suppress(Refusal, OSError):
+            if woke := _share(directory):
+                return woke
+    return None
+
+
+def _survey(directory, names):
+    """Survey `names` in a process of its own, sharing the seats each `GLANCE` until it ends, and return what ends the
+    listener meanwhile, or None. A process and no thread, since the run's lock is reentrant within one. The survey then
+    goes on by itself, and the next listener finds its news."""
+    _log(directory, f"survey: {', '.join(names)}")
+    child = SPAWN([sys.executable, str(Path(__file__).resolve()), "survey", *names, "--run", directory.name],
+                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=APART)
+    while True:
+        try:
+            _, err = child.communicate(timeout=GLANCE)
+            break
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(Refusal, OSError):
+                if woke := _share(directory):
+                    return woke
+    if child.returncode:
+        raise Refusal(f"the survey exited {child.returncode}: {one_line(err.decode('utf-8', errors='replace'), 400)}")
+    return None
 
 
 def _pause(directory, held):
@@ -522,11 +582,8 @@ def _pause(directory, held):
             woke = red_due(directory) or (_glance(directory) if at else None) or stands(directory)
             if woke:
                 return woke
-        for _ in range(max(1, GLANCE // HEED)):
-            SLEEP(min(HEED, GLANCE))
-            with contextlib.suppress(Refusal, OSError):
-                if heard := _heard(directory):
-                    return heard
+        if heard := _heed(directory, GLANCE):
+            return heard
     return None
 
 
@@ -544,16 +601,20 @@ def listen(directory):
     # A run with nothing at work lets the machine sleep, though it listens.
     with awake.Awake(wanted=lambda: _busy(directory)) as held:
         try:
-            return _listen(directory, held)
+            said = _listen(directory, held)
         finally:
             _told_slept(directory, held.look())
+    _log(directory, f"ended: {said}")
+    return said
 
 
 def _listen(directory, held):
+    """The passes of `listen`, until something ends it."""
     misses = 0
     while True:
         if stopped(directory) or opened() != directory.name:
             return "ended listen: the run is stopped or closed"
+        _log(directory, "pass")
         # From this machine's files alone, so a read GitHub does not answer holds back no hand-back.
         with contextlib.suppress(Refusal, OSError):
             owe(directory)
@@ -569,16 +630,23 @@ def _listen(directory, held):
                                         "start: GitHub's hourly limit holds nothing back any more")
         if woke:
             return woke
-        failed, startable, freed = None, [], None
+        # Before GitHub is read: an executor's end comes with a merge, so with a change to settle and survey. One that
+        # fails is made again below, where a failure counts.
+        with contextlib.suppress(Refusal, OSError):
+            if woke := _share(directory):
+                return woke
+        failed, start, freed = None, None, None
         try:
             stale = [] if limited else _stale(directory)
-            if stale:
-                SLEEP(SETTLE)
-                survey(directory, stale, told=False)
-        except Refusal as error:
+            woke = (_settle(directory, stale) or _survey(directory, stale)) if stale else None
+            if woke:
+                return woke
+        except (Refusal, OSError) as error:
             failed = error
         # A sync dispatched wakes the session at once, to plan the targets' waits for it; a night that could start
         # meanwhile is the next `wake`'s, which the session runs then.
+        if not limited:
+            _log(directory, "sync and rows")
         try:
             dispatched = None if limited else sync_due(directory)
         except (Refusal, OSError) as error:
@@ -595,20 +663,21 @@ def _listen(directory, held):
         # an issue the survey found ready. A night's ceiling is moved here; a night to start wakes the session, and
         # so does a free executor whose reason for idling changed.
         try:
-            startable = rebalance(directory)
-            freed = None if startable else free_change(directory)
+            start = _share(directory)
+            freed = None if start else free_change(directory)
         except (Refusal, OSError) as error:
             failed = error
         # A limit met in this pass is no failed read: the next one says so and waits.
         misses = misses + 1 if failed and not gh_limit.met() else 0
         # Before the limit, so a night that can start is never dropped with the pass that ends the listener.
-        if startable:
-            return f"start: {', '.join(startable)}"
+        if start:
+            return start
         # News first: the session reads `status`, and so the free reason, on every wake.
         if freed and not waking(directory):
             return freed
         if misses >= MISSES:
             return f"ended listen: could not read: {one_line(failed, 200)}"
+        _log(directory, "wait")
         woke = None if waking(directory) else _pause(directory, held)
         if woke:
             return woke
@@ -871,10 +940,12 @@ def resume(directory):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="conduct_run.py")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "absorb", "resume", "listen"):
+    for name in ("run", "absorb", "resume", "listen", "survey"):
         s = sub.add_parser(name)
         if name in ("run", "absorb"):
             s.add_argument("step")
+        if name == "survey":
+            s.add_argument("repos", nargs="+")
         s.add_argument("--run", dest="name", required=True)
     args = parser.parse_args(argv)
     try:
@@ -884,6 +955,10 @@ def main(argv=None):
             return 0
         if args.command == "listen":
             print(listen(directory))
+            return 0
+        if args.command == "survey":
+            # The listener's own, which tells the session nothing: `conduct_board.py survey` prints what it finds.
+            survey(directory, args.repos, told=False)
             return 0
         held_here(directory)
         print("\n".join(absorb(directory, args.step) if args.command == "absorb" else resume(directory)))
