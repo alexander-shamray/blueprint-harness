@@ -2,8 +2,7 @@
 # `git add -p` without its prompts, the index the only thing written: `--list <path>` numbers one tracked
 # file's unstaged hunks from 1, and `<path> <n>[,<n>...]` cuts those from `git diff` and stages them with
 # `git apply --cached`. Exits: 0 done; 2 usage; 3 a path refused (not one tracked file, or binary, unmerged,
-# added, deleted or retyped); 4 a hunk number past the last; 5 `git apply` refused, or would have put a hunk
-# at another line than its own; nothing was staged.
+# added, deleted or retyped); 4 a number past the last; 5 nothing staged, `git apply` refusing or misplacing it.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 export GIT_LITERAL_PATHSPECS=1
@@ -111,14 +110,14 @@ done
 # are left out, so only content is staged. Before the first `@@` a line is header; after it, a line
 # opening `@@` is always a hunk's, since a body line opens with a space, `+`, `-` or `\`. Git for
 # Windows' gawk drops a CRLF line's `\r` unless BINMODE says read and write bytes; other awks ignore it.
-# `git apply` looks for a hunk from its new-side start, which counts what the hunks before it add and drop:
-# the left-out ones' share is taken off, or an equal block nearer the wrong line is changed instead.
 awk -v BINMODE=3 -v wanted="$wanted" '
   function count(range) { return range ~ /,/ ? substr(range, index(range, ",") + 1) + 0 : 1 }
   /^@@ / {
     n++
     keep = index(wanted, "," n ",") > 0
     if (keep) {
+      # `git apply` searches from the new-side start, which counts the left-out hunks before this one too:
+      # with their share left in, an equal block nearer the wrong line is changed instead.
       start = substr($3, 2) + 0 - left_out
       sub(/ \+[0-9]+/, " +" start)
     } else left_out += count($3) - count($2)
