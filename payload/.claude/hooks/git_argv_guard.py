@@ -2941,6 +2941,10 @@ def piped_runs(parts):
             continue
         if text == "(" and bracket.pattern and not (words and words[-1].endswith("$")):
             continue
+        # `[[ $s == sh || $s == bash ]]` is one run, its operators and brackets the test's own.
+        tests = next((word for word in words if word not in COMMAND_PREFIX_WORDS), "") == "[[" and "]]" not in words
+        if tests and text in ("||", "&&", "|", "(", ")") and not (text == "(" and words[-1].endswith("$")):
+            continue
         around, run, group = run, None, None
         if text == "(" and leads:
             open_brackets.append(_Bracket("(", len(runs), bracket))
