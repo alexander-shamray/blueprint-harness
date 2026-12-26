@@ -166,6 +166,12 @@ def prepared(command, substitutions=None):
                 word_start = False
             index += 2
             continue
+        if carried := SUBSTITUTION.match(command, index):
+            # Carried into a shell's line from the one that handed it over, whose quotes are gone: this line's count.
+            out.append(f"$\x00{'Q' if quote else 'S'}{carried[1]}\x00")
+            index = carried.end()
+            word_start = False
+            continue
         if quote == '"' and command.startswith("$$", index):
             # The shell's own number, so the `(` in `"$$("` opens nothing.
             out.append("$$")
