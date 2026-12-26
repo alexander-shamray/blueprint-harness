@@ -406,13 +406,16 @@ def option_width(option, valued):
 
 def command_word(words):
     """The index of the word this simple command runs, past assignments, prefix words and wrappers' options."""
-    index = 0
+    index, assigns = 0, False
     while index < len(words):
         word = words[index]
-        # A bare substitution may expand to nothing, as in `env $(cat .env) sed …`; a quoted one is a word even then.
-        if ASSIGNMENT.match(word) or word in PREFIXES or word[2:3] == "S" and SUBSTITUTION.fullmatch(word):
+        # A bare substitution may expand to nothing, as in `env $(cat .env) sed …`; a quoted one is a word even then,
+        # but behind `env` that word may be an assignment.
+        if (ASSIGNMENT.match(word) or word in PREFIXES
+                or (assigns or word[2:3] == "S") and SUBSTITUTION.fullmatch(word)):
             index += 1
         elif word in WRAPPERS:
+            assigns = word == "env"
             index += 1
             while index < len(words) and words[index].startswith("-") and words[index] != "-":
                 option = words[index]

@@ -210,6 +210,9 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
         self.assertAdmitted("\"$(command -v echo)\" sed -i 's/one/uno/' crlf.txt")
         self.assertRefused("$(true) sed -i 's/one/uno/' crlf.txt", "crlf.txt")
         self.assertRefused("\"$(true)\"sed -i 's/one/uno/' crlf.txt", "crlf.txt")
+        # Behind `env` a quoted one may be an assignment, and the `sed` after it the command.
+        self.assertRefused("env \"$(grep ^LANG= .env)\" sed -i 's/one/uno/' crlf.txt", "crlf.txt")
+        self.assertAdmitted("env nice \"$(command -v echo)\" sed -i 's/one/uno/' crlf.txt")
 
     def test_a_substitution_quoted_for_a_shells_line_is_bare_inside_it(self):
         # The outer quotes are gone when the shell reads its line, so there the substitution may expand to nothing.
