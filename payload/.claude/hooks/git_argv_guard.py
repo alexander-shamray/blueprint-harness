@@ -1166,6 +1166,11 @@ class _Substitution:
         """Whether a `#` may open a comment here, as none does in a `${…}` or a sum."""
         return self.open[-1][0] not in ("brace", "sum")
 
+    def level(self):
+        """The place in `open` of the innermost substitution, whose own newline its heredocs wait for."""
+        return max(place for place, (phase, glued) in enumerate(self.open)
+                   if not place or glued and phase in ("(", "sum"))
+
     def _phase(self, phase):
         self.open[-1] = (phase, False)
 
@@ -1221,7 +1226,7 @@ class _Substitution:
                 self.text = True
         elif phase == "sum" and char != ")":
             if char == "(":
-                self.open.append(("(" if last == "$" else "sum", True))
+                self.open.append(("(" if last == "$" else "sum", last == "$"))
                 self.word, self.command, self.expands = "", True, last == "$"
         elif phase == "(" and char == last == "(" and (self.expands or is_sum()):
             # Bash reads what a `((` opens by its parens alone.
@@ -1518,9 +1523,11 @@ def _nested_bodies(command, index, escaped, nests, sums):
     In a quoted substitution a body waits for the line to end there: one that closes first opens none, and the lines
     after it stay commands. The last body's `end` is None where nothing closes it.
     """
-    waiting = nests[-1].heredocs
-    if waiting and not escaped and command[index] == "\n":
-        nests[-1].heredocs, bodies, start = [], [], index + 1
+    if nests[-1].heredocs and not escaped and command[index] == "\n":
+        level = nests[-1].level()
+        waiting = [opener for at, *opener in nests[-1].heredocs if at == level]
+        nests[-1].heredocs = [opener for opener in nests[-1].heredocs if opener[0] < level]
+        bodies, start = [], index + 1
         until = _tick_end(nests)
         for opener, delimiter, dash, expands in waiting:
             end = _body_end(command, start, delimiter, dash)
@@ -1536,7 +1543,7 @@ def _nested_bodies(command, index, escaped, nests, sums):
     if command.startswith("<<", index) and not sums.is_shift(index, 0, _tick_end(nests) or len(command)):
         introducer = _introducer(command, index)
         if introducer is not None:
-            waiting.append((index, *introducer[1:]))
+            nests[-1].heredocs.append((nests[-1].level(), index, *introducer[1:]))
     return ()
 
 
