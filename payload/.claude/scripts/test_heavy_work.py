@@ -4,6 +4,7 @@ No case starts a container: docker is a stand-in that keeps the lines it was giv
 """
 
 import contextlib
+import ctypes
 import io
 import json
 import os
@@ -102,6 +103,81 @@ class Machine(unittest.TestCase):
 
     def down_of(self, project):
         return ["/bin/docker", "compose", "-p", project, "down", "--volumes", "--remove-orphans"]
+
+
+class TheReading(unittest.TestCase):
+    """What `_sampled` makes of the counters, over a stand-in for the two libraries it calls."""
+
+    BUSY, QUEUE = r"\Processor(_Total)\% Processor Time", r"\System\Processor Queue Length"
+
+    def setUp(self):
+        self.missing, self.values, self.idle = None, {self.BUSY: 99, self.QUEUE: 112}, 56
+        self.names, self.collected, self.open, self.ticks = {}, {}, set(), 0
+        pdh = mock.Mock()
+        pdh.PdhOpenQueryW.side_effect = self.opens
+        pdh.PdhAddEnglishCounterW.side_effect = self.adds
+        pdh.PdhCollectQueryData.side_effect = self.collects
+        pdh.PdhGetFormattedCounterValue.side_effect = self.reads
+        pdh.PdhCloseQuery.side_effect = lambda query: self.open.remove(query.value)
+        kernel = mock.Mock()
+        kernel.GetSystemTimes.side_effect = self.times
+        for patch in (mock.patch.object(ctypes, "WinDLL", {"pdh": pdh, "kernel32": kernel}.get, create=True),
+                      mock.patch.object(hw, "git_bash", lambda: "C:/Git/bin/bash.exe"),
+                      mock.patch.object(hw, "run_bounded", lambda *_: (0, b"", b"")),
+                      mock.patch.object(hw, "SAMPLE_PAUSE", 0)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def opens(self, source, data, query):
+        query._obj.value = len(self.collected) + 1
+        self.open.add(query._obj.value)
+        self.collected[query._obj.value] = 0
+        return 0
+
+    def adds(self, query, name, data, counter):
+        if name == self.missing:
+            return 0xC0000BB8 - (1 << 32)
+        self.names[query.value] = name
+        counter._obj.value = query.value
+        return 0
+
+    def collects(self, query):
+        self.collected[query.value] += 1
+        return 0
+
+    def reads(self, counter, form, kind, value):
+        name = self.names[counter.value]
+        # A share of time is between two collections, and one alone has none.
+        if self.values[name] is None or name == self.BUSY and self.collected[counter.value] != 2:
+            return 0xC0000BC6 - (1 << 32)
+        value._obj.large = self.values[name]
+        return 0
+
+    def times(self, *times):
+        """Of each 100 ticks the processors were idle for `idle`, which the system's time holds."""
+        for each, share in zip(times, (self.idle, 80, 20)):
+            each._obj.dwLowDateTime = self.ticks * share
+        self.ticks += 1
+        return 1
+
+    def test_the_use_is_the_counters_over_the_whole_reading(self):
+        self.assertEqual({"use": 99, "queue": 112, "start": mock.ANY}, hw._sampled())
+        self.assertEqual(set(), self.open)
+
+    def test_without_the_counter_the_use_is_get_system_times_and_the_reading_says_so(self):
+        for missing, values, code in ((self.BUSY, {}, "0xc0000bb8"), (None, {self.BUSY: None}, "0xc0000bc6")):
+            with self.subTest(code=code):
+                self.missing, self.values = missing, {**self.values, **values}
+                self.assertEqual({"use": 44, "queue": 112, "start": mock.ANY,
+                                  "fallback": f"the processor's counters could not be read: PDH error {code}"},
+                                 hw._sampled())
+                self.assertEqual(set(), self.open)
+
+    def test_without_the_queue_there_is_no_reading(self):
+        self.missing = self.QUEUE
+        with self.assertRaisesRegex(OSError, "0xc0000bb8"):
+            hw._sampled()
+        self.assertEqual(set(), self.open)
 
 
 class TheLock(Machine):
