@@ -1512,6 +1512,34 @@ class BesideDispatchAndResuming(Repairing):
         self.assertEqual(("limit", "not resumed: /dispatch run 20261203-220000 is open"),
                          (self.records()[CAUSE]["state"], self.records()[CAUSE]["why"]))
 
+    def test_a_repair_that_cannot_be_resumed_does_not_hold_the_night(self):
+        gone = (2, "", "refused: state.json is not JSON")
+        cases = (("running", {"opened": DISPATCH}, None, f"not resumed: /dispatch run {DISPATCH} is open"),
+                 ("account", {}, None, "held on the account the API refused"),
+                 ("running", {}, gone, f"night {{run}} was not resumed: {gone[2]}"))
+        for held in (None, "x"):
+            for status, more, answer, why in cases:
+                with self.subTest(held=held, status=status, more=more):
+                    self.setUp()
+                    self.unfinished(status, held=held)
+                    if held:
+                        state = dr.load_state(self.directory)
+                        repairs = state["deps"]["repairs"]
+                        repairs[f"held {held}"] = repairs.pop(CAUSE)
+                        dr.save_state(self.directory, state)
+                    row = pr(7, title="Bump x from 1 to 2") if held else red(7)
+                    tools = RepairTools([row], **({"hold": (held,)} if held else {}))
+                    if answer:
+                        tools.answers[(BOARD, "resume")] = [answer]
+                    more = more or {"resume": [self.run_name]}
+                    self.assertEqual("nothing left to move", self.loop(tools, **more))
+                    self.assertEqual([], tools.children)
+                    [record] = dr.load_state(self.directory)["deps"]["repairs"].values()
+                    self.assertEqual(("limit", why.format(run=self.run_name)), (record["state"], record["why"]))
+                    report = deps.write_report(self.root, self.run_name, []).read_text(encoding="utf-8")
+                    waiting = report.split("## Still waiting")[1].split("## ")[0]
+                    self.assertIn("- #7 ", waiting)
+
     def test_a_week_still_running_ends_the_night(self):
         self.resumed("wait D1: the week resets 2026-12-07T00:00:00+00:00")
         self.assertEqual("the usage limit (week)", self.repair.ended)
