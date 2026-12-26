@@ -65,6 +65,13 @@ class GraphTests(base.Case):
             with self.subTest(groups):
                 self.assertEqual(state, self.nodes()["shop#2"]["state"])
 
+    def test_the_last_of_two_launches_in_one_night_decides(self):
+        # The group of the first launch is still recorded, and the one that waits was moved and has no launch of its own.
+        self.put(self.night / "state.json", {"run": base.RUN, "held_back": {}, "groups": {
+            "A1": {"keys": ["#2"], "status": "returned", "launched": "2025-12-31T00:00:00+00:00"},
+            "B1": {"keys": ["#2"], "status": "pending", "sent_back": self.sent}}})
+        self.assertEqual("waits", self.nodes()["shop#2"]["state"])
+
     def test_it_is_ready_once_the_night_says_the_wait_is_over(self):
         self.assertEqual(("ready", "ждёт свободного исполнителя"), self.shown("state", "why", back="no slot left", **self.sent))
 

@@ -997,16 +997,16 @@ class Runs:
             text = read_text(path)
             # Hundreds of nights are read at each poll and all but a few have ended, so what one held is kept.
             if self.nights.get(path, (None,))[0] is not text:
-                state, found = read_json(path), {}
+                state, found, waits = read_json(path), {}, []
                 groups = state.get("groups")
                 entries = [(g, e) for g, e in groups.items() if isinstance(e, dict)] if isinstance(groups, dict) else []
                 for gid, entry in sorted(entries, key=lambda each: str(each[1].get("launched") or "")):
                     keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
                     keys = [f"#{entry.get('pr')}"] if entry.get("kind") == "sync" else keys
                     found.update((key, (base / run, gid, entry)) for key in keys if isinstance(key, str))
-                waits = {key: task_graph.runner_wait(entry) for key, (_, _, entry) in found.items()}
+                    waits += [(task_graph.runner_wait(entry), key) for key in keys if isinstance(key, str)]
                 # A record with no launch to tell of spends no wait.
-                self.nights[path] = text, found, self._repairs(state), {key: wait for key, wait in waits.items() if wait[0]}
+                self.nights[path] = text, found, self._repairs(state), {key: wait for wait, key in sorted(waits) if wait[0]}
             held.update(self.nights[path][1])
             repairs.update(self.nights[path][2])
             runner.update(self.nights[path][3])
