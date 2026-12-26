@@ -591,7 +591,9 @@ class _Pass:
         if held_by(pr["title"], self.hold):
             return "held"
         rerun = set(self.deps["rerun"])
-        if self.main is None and not self.red_lines and pr["headRefOid"] in rerun and failed_checks(pr):
+        # A rerun still going counts, since it may fail just after a merge, with no reading from before it to go by.
+        unsettled = any(check["state"] not in GREEN_STATES for check in pr["checks"])
+        if self.main is None and not self.red_lines and pr["headRefOid"] in rerun and unsettled:
             self.main = self.tools.main_checks()
             # One `main` showed before a merge and not after it is one the new commit's run has not listed yet.
             self.main = {**dict.fromkeys(self.shown, "pending"), **self.main}

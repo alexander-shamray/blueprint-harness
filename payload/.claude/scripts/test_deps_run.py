@@ -812,11 +812,12 @@ class OnePass(unittest.TestCase):
         self.assertEqual([("merge", 7, OID)], tools.writes)
         self.assertEqual([(7, "merge", "merged"), (None, "report", "main-red-open.sh exited 2")], facts(events))
 
-    def after_a_merge(self, main, before="build"):
+    def after_a_merge(self, main, before="build", listed="failure"):
         """What a pass does with a red head already rerun, beside a merge that leaves `main` with these checks."""
         repaired, state = [], night_state()
         state["deps"]["rerun"].append(OTHER)
-        tools = FakeTools([pr(7), red(8, oid=OTHER)], [red(8, oid=OTHER)], main={before: "success"})
+        first = pr(8, oid=OTHER, checks=(("build", listed),))
+        tools = FakeTools([pr(7), first], [red(8, oid=OTHER)], main={before: "success"})
         tools.turns[7] = ([], main)
         deps.one_pass(state, tools, lambda run_pass, reds: repaired.extend(row["number"] for row in reds), False)
         self.assertEqual(2, tools.log.count("main-checks"))
@@ -828,6 +829,10 @@ class OnePass(unittest.TestCase):
         for main in ({"build": "pending"}, {"lint": "success"}, {}):
             with self.subTest(main=main):
                 self.assertEqual(([], waits), self.after_a_merge(main))
+
+    def test_a_head_whose_rerun_fails_only_after_the_merge_waits_too(self):
+        waits = [(8, "wait", "red, and one of its failed checks is not settled on main")]
+        self.assertEqual(([], waits), self.after_a_merge({}, listed="pending"))
 
     def test_a_red_head_after_a_merge_is_judged_by_main_s_new_checks(self):
         self.assertEqual(([8], []), self.after_a_merge({"build": "success"}))
