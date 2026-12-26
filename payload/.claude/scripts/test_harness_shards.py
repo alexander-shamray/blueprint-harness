@@ -422,11 +422,17 @@ class TheRunItselfRefuses(unittest.TestCase):
     """The checks where the plan becomes workers and the workers come back, driven through `run_all` and
     `discover_and_run` rather than called apart from them."""
 
-    def run_all(self, finish, code=0):
+    def run_all(self, finish, code=0, left=()):
         """`run_all` over two units whose workers exit <code>, having finished the units <finish> names."""
 
-        def spawn(args, _log):
+        def spawn(args, _log, temp):
             work = Path(args[1])
+            self.work = work
+            # What a class that was killed, or whose cleanup failed, leaves: git's objects are read-only.
+            for name in left:
+                (temp / name).mkdir()
+                (temp / name / "object").write_bytes(b"x")
+                (temp / name / "object").chmod(stat.S_IREAD)
             for name in finish:
                 (work / "done" / f"{name}.ids").write_bytes(b"")
             return Worker(code)
@@ -457,6 +463,14 @@ class TheRunItselfRefuses(unittest.TestCase):
         status, out, err = self.run_all(["0000", "0001"])
         self.assertEqual(0, status, err)
         self.assertIn("all green", out)
+
+    def test_what_the_suites_left_is_named_and_removed_with_the_runs_own_directory(self):
+        status, out, err = self.run_all(["0000", "0001"], left=["guard-root-aaaaaaaa", "tmpbbbbbbbb"])
+        self.assertEqual(0, status, err)
+        self.assertIn("the suites left 2 in their temp directory, removed with it: guard-root-aaaaaaaa, tmpbbbbbbbb",
+                      out)
+        self.assertEqual([], list(self.work.parent.glob(f"{self.work.name}*")))
+        self.assertNotIn("the suites left", self.run_all(["0000", "0001"])[1])
 
     def test_a_plan_that_drops_a_unit_runs_nothing(self):
         units, tail = SHARD.plan(found())
@@ -589,8 +603,13 @@ class EachUnitIsNamedWhileTheRunGoesOn(unittest.TestCase):
 
     def test_a_worker_reads_nothing_from_the_runners_console(self):
         with mock.patch.object(SHARD.subprocess, "Popen") as popen:
-            SHARD.spawn(["--queue", "w"], io.BytesIO())
+            SHARD.spawn(["--queue", "w"], io.BytesIO(), "w/t")
         self.assertIs(subprocess.DEVNULL, popen.call_args.kwargs["stdin"])
+
+    def test_a_workers_temp_directory_is_the_runs_own_and_nothing_else_of_its_environment_changes(self):
+        with mock.patch.object(SHARD.subprocess, "Popen") as popen:
+            SHARD.spawn(["--queue", "w"], io.BytesIO(), "w/t")
+        self.assertEqual({**os.environ, "TMP": "w/t", "TEMP": "w/t", "TMPDIR": "w/t"}, popen.call_args.kwargs["env"])
 
 
 class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
@@ -914,7 +933,7 @@ class EachRunIsRecorded(unittest.TestCase):
     def test_run_all_hands_back_every_class_time(self):
         facts = {}
 
-        def spawn(args, _log):
+        def spawn(args, _log, _temp):
             work = Path(args[1])
             (work / "done" / "0000.ids").write_bytes(b"")
             (work / "done" / "0000.ids.times").write_text("2.5\ta.A\n", encoding="utf-8")

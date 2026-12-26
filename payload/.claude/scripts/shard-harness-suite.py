@@ -12,7 +12,6 @@ import importlib
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import sys
@@ -32,6 +31,7 @@ ROOT = HERE.parents[2]
 if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
 
+import dispatch_run  # noqa: E402
 import harness_timings  # noqa: E402
 import suite_select  # noqa: E402
 
@@ -134,6 +134,9 @@ SERIAL_WORKERS = 4
 # a wrong guess costs a later turn in the queue, or a slice longer than its
 # share, until the file is next renewed, and nothing else.
 UNMEASURED = 1.0
+
+# Every name a program a test starts may read its temp directory from.
+TEMP_NAMES = ("TMP", "TEMP", "TMPDIR")
 
 # How often the parent looks at the queue while its workers run, and how long it lets pass with no unit finished
 # before naming the units claimed and not finished. A stalled worker then names its classes while it stalls, rather
@@ -410,15 +413,25 @@ def run_queue(work):
     return status
 
 
-def spawn(args, log):
+def spawn(args, log, temp):
     """One worker process, writing everything to one log, reading nothing.
 
-    The environment is this process's, unchanged, since anything set here would reach every process the tests spawn.
-    Its input is empty, not this process's console: a child that reads stdin for an answer reads end of file.
+    The environment is this process's but for the temp directory, `temp`: a killed class runs no cleanup, so what it made
+    has to lie where the run removes it. Its input is empty: a child that reads stdin for an answer reads end of file.
     """
     return subprocess.Popen([sys.executable, str(HERE), *args],
+                            env={**os.environ, **dict.fromkeys(TEMP_NAMES, str(temp))},
                             cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=log,
                             stderr=subprocess.STDOUT)
+
+
+def tell_left(temp):
+    """Name what the suites left in `temp`, which goes with it: a class that leaves something on a green run leaves it
+    in the user's own temp directory when it is run by hand."""
+    left = sorted(entry.name for entry in os.scandir(temp))
+    if left:
+        print(f"\nshard-harness-suite.py: the suites left {len(left)} in their temp directory, removed with it: "
+              f"{', '.join(left[:20])}{', …' if len(left) > 20 else ''}", flush=True)
 
 
 def classes_of(work, name):
@@ -849,6 +862,8 @@ def run_all(units, tail, count, facts=None):
     facts = {} if facts is None else facts
     work = Path(tempfile.mkdtemp(prefix="harness-shards-"))
     names = queue_units(work, units)
+    temp = work / "t"
+    temp.mkdir()
 
     logs = [(f"worker {n}", work / f"worker-{n}.log") for n in range(count)]
     if tail:
@@ -859,7 +874,7 @@ def run_all(units, tail, count, facts=None):
         with contextlib.ExitStack() as open_logs:
             for _, path in logs[:count]:
                 log = open_logs.enter_context(path.open("wb"))
-                running.append(spawn(["--queue", str(work)], log))
+                running.append(spawn(["--queue", str(work)], log, temp))
             codes.extend(drain(work, names, running, began))
 
         # The tail goes last and alone, which is what "serial" means here.
@@ -869,7 +884,7 @@ def run_all(units, tail, count, facts=None):
             print(f"shard-harness-suite.py: serial: {len(tail)} tests of "
                   f"{', '.join(dict.fromkeys(owner(test_id) for test_id in tail))}", flush=True)
             with logs[-1][1].open("wb") as log:
-                serial = spawn(["--ids", str(listing)], log)
+                serial = spawn(["--ids", str(listing)], log, temp)
                 running.append(serial)
                 try:
                     codes.append(serial.wait(timeout=STALL))
@@ -888,8 +903,12 @@ def run_all(units, tail, count, facts=None):
         for proc in running:
             if proc.poll() is None:
                 proc.terminate()
+                # Its open log would hold the whole directory on Windows.
+                proc.wait()
         report(logs)
-        shutil.rmtree(str(work), ignore_errors=True)
+        tell_left(temp)
+        if not dispatch_run._remove_temp(work):
+            print(f"shard-harness-suite.py: {work} is still in use, so it is left", file=sys.stderr)
 
     print("\nshard-harness-suite.py: every class that finished, slowest first, in seconds:")
     for seconds, cls in times:
