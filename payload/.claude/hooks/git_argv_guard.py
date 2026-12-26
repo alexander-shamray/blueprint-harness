@@ -3839,13 +3839,11 @@ def compound_words(words):
     for index, word in enumerate(words):
         if word in COMPOUND_SPELLINGS:
             found.append(COMPOUND_SPELLINGS[word])
-            if found[-1] == "case" and words[index + 3:index + 4] == ["esac"]:
-                # `case x in esac` is whole here.
-                found.append("esac")
-            if found[-1] in ("for", "case", "esac"):
+            if found[-1] in ("for", "case"):
                 break
         elif not (word.startswith("(") or word in COMMAND_PREFIX_WORDS | {"time"}
-                  or word in ("-p", "--") and words[index - 1] in ("time", "-p")):
+                  or word in ("-p", "--") and words[index - 1:index] == ["time"]
+                  or word == "--" and words[max(index - 2, 0):index] == ["time", "-p"]):
             break
     return found
 
@@ -3880,6 +3878,9 @@ def run_again_or_beside(command, judged):
     if any({"function", "coproc"}.intersection(map(target_literal, words))
            or any(re.search(r"\(\s*\)$", word) for word in words) for words in runs):
         return looped, True
+    # An `esac` inside a run, as in `case x in esac`, ends a `case` this pairing would leave open.
+    if any("esac" in item[0][1:] for item in items[place + 1:] if not isinstance(item, str)):
+        return True, True
     # A pipe takes in the judged run while its own pipeline is open, a `&` while its list is, and either again once a
     # compound command opened before it ends; what opens and closes after it is one command of its list.
     pipeline = listed = True
