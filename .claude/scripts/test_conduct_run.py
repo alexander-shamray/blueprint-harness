@@ -305,6 +305,20 @@ class WhatANightLeft(Runs):
         self.assertFalse(scratch.exists())
         self.assertNotIn("scratches", self.entry())
 
+    def test_a_folder_renamed_but_not_removed_and_one_launched_meanwhile_stay_recorded(self):
+        self.launched()
+        self.ends_with(ended="night-end")
+        self.run_step()
+        scratch, = map(Path, self.entry()["scratches"])
+
+        def renamed_only(path):
+            Path(path).rename(f"{path}.removing")
+            cr._note(self.run_dir, "s1", scratches=[str(scratch), "launched-meanwhile"])
+
+        with mock.patch.object(cr, "_remove_temp", renamed_only):
+            self.absorb()
+        self.assertEqual([str(scratch), "launched-meanwhile"], self.entry()["scratches"])
+
     def test_a_night_that_could_not_start_leaves_no_temp_directory(self):
         self.launched()
         with mock.patch.object(cr, "SPAWN", side_effect=OSError("no such program")):

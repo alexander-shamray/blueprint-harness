@@ -217,8 +217,13 @@ def _clear_scratches(directory):
         if entry.get("night_over") and _scratches(entry):
             for scratch in _scratches(entry):
                 _remove_temp(Path(scratch))
-            kept = [scratch for scratch in _scratches(entry) if Path(scratch).exists()]
-            _note(directory, sid, ("scratch", "scratches"), **({"scratches": kept} if kept else {}))
+            # One that could not go whole stays under the name `_remove_temp` gave it, and is tried again by its own.
+            gone = {scratch for scratch in _scratches(entry)
+                    if not Path(scratch).exists() and not Path(f"{scratch}.removing").exists()}
+            with state_lock(directory):
+                # Read again: the step may have been launched meanwhile, and its new folder is recorded here.
+                kept = [scratch for scratch in _scratches(load(directory, "children.json")[sid]) if scratch not in gone]
+                _note(directory, sid, ("scratch", "scratches"), **({"scratches": kept} if kept else {}))
 
 
 # A wait
