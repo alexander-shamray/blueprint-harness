@@ -613,6 +613,11 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
                                  weight={**weight, "test_tool.A": 50.0})
         self.assertEqual(["test_tool.A.x"], kept)
 
+    def test_the_bound_counts_a_serial_class_at_its_recorded_seconds(self):
+        with mock.patch.object(SHARD, "SERIAL", frozenset({"m.Alone"})), \
+                mock.patch.object(SHARD, "WEIGHT", {"m.Alone": 5.0}):
+            self.assertEqual(7.0, SHARD.seconds_of(["m.Alone.x", "m.Alone.y", "m.New.x", "m.New.y"]))
+
     def test_a_change_that_reaches_everything_is_bounded_too(self):
         kept, _, said = self.chosen(self.IDS, None, {"test_near"}, weight={"test_far.D": 30.0}, why="no suite names x")
         self.assertEqual(["test_near.B.x"], kept)
