@@ -74,8 +74,10 @@ class AShellInACompoundCommand(unittest.TestCase):
 
     def test_a_shell_in_a_case_clause_is_no_part_of_its_pattern(self):
         for reader in ("case a in (a) bash;; esac", "case a in b) ls;; (a) bash;; esac", "case a in a) (bash);; esac",
-                       "case a in a) ls; (bash);; esac"):
+                       "case a in a) ls; (bash);; esac", "case a in a) ls;\n(bash);; esac",
+                       "case a in a)\n\n(bash);; esac", "case a in a) ls\n\n\n(bash);; esac"):
             self.assertRefused(*fed(reader))
+        self.assertRefused(f"find . -exec ls {{}} \\;\n{PUSH}", f"ls;\n{PUSH}", f"ls\n\n{PUSH}")
 
     def test_a_shell_after_a_test_reads_the_pipe(self):
         for reader in ("while true; do [[ a == b || a == a ]] && bash; done", "{ [[ a && b ]] || bash; }",
@@ -124,6 +126,7 @@ class AShellInACompoundCommand(unittest.TestCase):
         for reader in ("while read s; do case $s in zsh) ls;; bash|sh) ls;; esac; done",
                        "while read s; do case $s in (bash|sh) ls;; esac; done",
                        "while read s; do case $s in zsh) ls;; (bash|sh) ls;; esac; done",
+                       "while read s; do case $s in\nzsh) ls\n;;\n(bash|sh) ls;; esac; done",
                        'while read s; do if [ "$s" = bash ]; then ls; fi; done',
                        "while read s; do if [[ $s == sh || $s == bash || $s == zsh ]]; then ls; fi; done",
                        "while read s; do [[ ( $s == sh || $s == bash ) && -n $s ]] && ls; done",

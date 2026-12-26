@@ -1951,8 +1951,9 @@ def carry_lines(command, data=(), end="\n"):
         if state or escaped:
             carries, starts, mark = False, False, ""
         elif char == "\n":
-            out[index] = " " if carries else end
-            starts, mark = True, ""
+            # `;` and a newline would make a `;;` between them, which ends a `case`'s clause.
+            out[index] = " " if carries or mark == end else end
+            starts, mark = True, out[index].strip()
         elif char in " \t":
             mark = ""
         elif char == "|":
@@ -1962,7 +1963,7 @@ def carry_lines(command, data=(), end="\n"):
             carries, starts = mark in ("&", "|"), mark not in ("<", ">")
             mark = char if starts and not carries else ""
         elif char in "(;":
-            carries, starts, mark = char == "(", True, ""
+            carries, starts, mark = char == "(", True, char
         elif char in "<>":
             carries, starts, mark = False, False, char
         else:
@@ -2798,7 +2799,7 @@ def _consumes_as_script(command, position, ordinary, whole, handed):
 
 
 # The operators a run of punctuation holds, longest first; `<(` and `>(` open a process substitution.
-PIPE_OPERATOR = re.compile(r"\|\||\|&|&&|[<>]\(|.", re.DOTALL)
+PIPE_OPERATOR = re.compile(r"\|\||\|&|&&|;;&|;[;&]|[<>]\(|.", re.DOTALL)
 # What may stand before a group's bracket: a reserved word, or `time` with its options.
 BEFORE_A_GROUP = COMMAND_PREFIX_WORDS | {"time", "-p", "--"}
 # What `shlex` would read as an operator or a bracket, quoted or not, and the private characters `marked` holds one in.
@@ -2891,7 +2892,6 @@ def piped_runs(parts):
     pipe before it, up to its own closing one, and hands on what it writes; an `if`, a loop and a `case` are brackets
     too. After a substitution's the run around it goes on, as in `echo $(cat) x | bash`."""
     runs, open_brackets, run, group = [], [_Bracket("", 0)], None, None
-    before = None
 
     def close(*kinds):
         # A bracket whose closing one was not known for it closes with the one around it, a `case` with its own alone.
@@ -2909,7 +2909,6 @@ def piped_runs(parts):
     for text, operator, place in parts:
         bracket = open_brackets[-1]
         words = run.words if run else []
-        ends_a_clause, before = before == ";" and text in (";", "&"), text if operator else None
         leads = (all(word in BEFORE_A_GROUP for word in words)
                  or len(words) < 3 and words[0] in ("function", "coproc"))
         if not operator:
@@ -2973,7 +2972,7 @@ def piped_runs(parts):
                     if pattern.bracket is bracket:
                         pattern.words.clear()
                 bracket.pattern = False
-            elif ends_a_clause and bracket.kind == "esac":
+            elif text in (";;", ";&", ";;&") and bracket.kind == "esac":
                 bracket.pattern = True
             bracket.pipeline = bracket.stage = len(runs)
     return runs
