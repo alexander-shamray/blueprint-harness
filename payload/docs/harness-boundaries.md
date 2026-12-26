@@ -1578,20 +1578,19 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `refs/remotes/<remote>/<branch>` a push replaces, which is the tip this
   checkout last fetched rather than the server's. Each is stored as
   `refs/rescue/<UTC stamp>-<class>`, and a clean tree writes no ref but as
-  *What a plain `git add -A` would pass by* says.
+  the next two entries say.
 - **The ignored files a command deletes** (#1466). `git clean` with `-x` or
   `-X` and `git worktree remove` delete them, so the commit holds them too:
   for a clean, those `git clean -n` lists under the line's own options and
   paths, and every one where a path is unread, comes from `xargs` or is on
   another machine, or an `-e` pattern is unread, an unquoted glob or, on
   Windows, opens with `/`, which Git Bash rewrites, so that it spares
-  nothing; for a worktree, all of them. Past 5000
-  files or 64 MB, which take about ten seconds to add on a Windows laptop,
-  the command is refused, naming the directory that holds most: what can be
-  made again is deleted by name first, or spared from a clean by `-e`.
-  `.claude/cache/codebase-index/` alone is left out unsaid, since the harness
-  builds it again. So an ignored `.env` or
-  `.claude/settings.local.json` goes into the rescue ref, and with it into
+  nothing; for a worktree, all of them. Past 5000 files or 64 MB, which take
+  about ten seconds to add on a Windows laptop, the command is refused,
+  naming the directory that holds most: what can be made again is deleted by
+  name first, or spared from a clean by `-e`. `.claude/cache/codebase-index/`
+  alone is left out unsaid, since the harness builds it again. So an ignored
+  `.env` or `.claude/settings.local.json` goes into the rescue ref, and with it into
   the weekly bundle, for as long as *Retention* keeps the ref.
 - **What a plain `git add -A` would pass by** (#1576). The index's own tree
   is a second ref where it differs from both the working tree and `HEAD`, so
