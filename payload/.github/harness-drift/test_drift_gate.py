@@ -215,6 +215,16 @@ class DriftGate(unittest.TestCase):
         for rel, problem in zip(planted, problems):
             self.assertIn(f"{rel} is tracked bytecode under a managed directory", problem)
 
+    def test_tracked_bytecode_in_another_case_fails_under_a_local_glob(self) -> None:
+        for rel in (".claude/hooks/__PYCACHE__/x.cpython-312.txt", ".claude/hooks/json.PYC"):
+            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
+                tree = Tree(tmp, local=(".claude/hooks/**",))
+                self._git(tree.root, "init", "-q")
+                self._track(tree, rel)
+                problems = check(tree.root)
+                self.assertEqual([f"{rel} is tracked bytecode under a managed directory, which Python may load"],
+                                 problems)
+
     def test_a_tracked_path_spelling_a_managed_one_in_another_case_fails(self) -> None:
         # The first three lie beside the managed files on a disk that folds case, and the last is a file or link
         # there in the place of their directory. A long s folds to `s` on macOS alone.
