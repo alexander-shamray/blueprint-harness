@@ -36,7 +36,7 @@ spec.loader.exec_module(r)
 r.ROOT, r.ROOTS, r.CLASS_BOUND = pathlib.Path(sys.argv[2]), ((".", "test_*.py"),), 3.0
 r.SERIAL = frozenset(filter(None, [sys.argv[3]]))
 r.POLL = 0.1
-def spawn(args, log):
+def spawn(args, log, _temp):
     return r.subprocess.Popen([sys.executable, *sys.argv[:4], *args], cwd=r.ROOT,
                               stdin=r.subprocess.DEVNULL, stdout=log, stderr=r.subprocess.STDOUT)
 r.spawn = spawn
@@ -122,7 +122,7 @@ class AWorkerThatCannotEndItselfIsEnded(unittest.TestCase):
 
     def test_a_run_whose_workers_were_ended_fails_without_its_serial_tail(self):
         spawned = []
-        with mock.patch.object(SHARD, "spawn", lambda args, _log: spawned.append(args) or mock.Mock()), \
+        with mock.patch.object(SHARD, "spawn", lambda args, _log, _temp: spawned.append(args) or mock.Mock()), \
                 mock.patch.object(SHARD, "drain", return_value=[]), mock.patch.object(SHARD, "report"), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(1, SHARD.run_all([["a.A.x"]], ["b.Serial.x"], 1))
