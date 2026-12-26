@@ -1692,6 +1692,21 @@ class WriteTests(unittest.TestCase):
         self.assertEqual([], db.to_place(self.read(), {1700, 1681, 1682}))
         self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
 
+    def test_a_dependency_beside_the_mark_is_printed_and_kept_by_a_placement_that_names_none(self):
+        self.start()
+        for cell, said, kept in ((f"{db.UNPLACED}; #1681", "; depends on #1681", "#1681"),
+                                 (f"OWNER; {db.UNPLACED}; #1681", "; depends on OWNER; #1681", "OWNER; #1681"),
+                                 (f"{db.UNPLACED}; same files", "; depends on none; same files", "OWNER; same files"),
+                                 (db.UNPLACED, "", "OWNER")):
+            with self.subTest(cell=cell):
+                self.write(FIXTURE)
+                self.filed()
+                self.write(self.read().replace(f"| {db.UNPLACED} |", f"| {cell} |"))
+                self.assertEqual([f"#1700: unplaced as U1{said}"], db.to_place(self.read(), {1700, 1681, 1682}))
+                self.assertEqual((0, ""), self.cli("place", "1", "Z1", "1700"))
+                row = next(r for r in db.parse_tasks(self.read()).remaining if r.number == 1700)
+                self.assertEqual(("Z1", kept), (row.group, row.cells[db.DEPENDS]))
+
     def test_a_row_another_session_placed_first_is_refused_and_kept(self):
         # The set was printed while the row was unplaced; a day session's regrouping landed before the night's place.
         self.start()

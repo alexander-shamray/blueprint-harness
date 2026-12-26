@@ -148,7 +148,8 @@ own call, such as `tasks done --run`, read from its `state.json`.
   regrouping replaces it: a running `/dispatch` night's `tasks place` after
   an exit, or the next step 0. Grouping is a judgement, so the helper never
   makes it, and of the rules above it refuses only a group spanning a wave
-  or a model. The order is the regrouping's to keep:
+  or a model. `to-place` prints that dependency, and a `tasks place` given
+  none keeps it. The order is the regrouping's to keep:
   the helper puts a row it adds after its group or wave, and a *Paused* row
   last.
 

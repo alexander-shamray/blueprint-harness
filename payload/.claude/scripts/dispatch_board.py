@@ -1345,7 +1345,8 @@ def place(text, wave, group, issue, task=None, labels=None, depends=None, model=
     """Add a filed issue's row to Remaining. Anything the caller leaves out is the cautious value: the row
     waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open and a
     human must see, whose row is marked whatever the caller gave: True under --berserk, as for `return_to_remaining`.
-    An unplaced row is replaced, keeping an omitted task, labels and conflicts, and its model in a new group."""
+    An unplaced row is replaced, keeping an omitted task, labels, conflicts and dependency, and its model in a new
+    group."""
     _known_form(depends or "OWNER", "depends")
     tasks = parse_tasks(text)
     key = f"#{issue}"
@@ -1357,8 +1358,12 @@ def place(text, wave, group, issue, task=None, labels=None, depends=None, model=
         _remove(lines, "Remaining", {key})
         tasks = parse_tasks("\n".join(lines))
     existing = next((g for g in groups(tasks) if g.id == group), None)
+    if not depends:
+        depends = _beside_mark(old) if old else "none"
+        if _judged(depends).casefold() == "none":
+            depends = _beside("OWNER", depends)
     cells = (str(wave), group, str(issue), task or (old.cells[TASK] if old else "Filed by /dispatch; read the issue"),
-             labels or (old.cells[LABELS] if old else "code"), depends or "OWNER",
+             labels or (old.cells[LABELS] if old else "code"), depends,
              model or (existing.model if existing else old.cells[MODEL] if old else "Opus"),
              conflicts or (old.cells[CONFLICTS] if old else "none"))
     if sent_back is not None:
@@ -1667,9 +1672,15 @@ def unplaced(tasks):
     return [r for r in tasks.remaining if r.number is not None and UNPLACED in r.cells[DEPENDS]]
 
 
+def _beside_mark(row):
+    """What an unplaced row depends on beside its mark, or `none`."""
+    return _unmarked(row.cells[DEPENDS], re.escape(UNPLACED))
+
+
 def to_place(text, open_issues, holds=None, scope=("", None)):
     """One line per issue a night places after an exit, by number: each open one with no row, and each row a filing
-    helper left unplaced but for a closed issue's, which an issue filed after `open_issues` was read keeps. One with no
+    helper left unplaced but for a closed issue's, which an issue filed after `open_issues` was read keeps, with what it
+    depends on already, which the night's own cell would replace unseen. One with no
     row that `holds` names prints held, with the groups it waits on, so it never launches ahead of the merge it builds
     on. One `HEAVY` rows of `scope`, (slug, {slug: Tasks}) from `scope_lists`, wait on is flagged for splitting."""
     tasks = parse_tasks(text)
@@ -1678,7 +1689,11 @@ def to_place(text, open_issues, holds=None, scope=("", None)):
     holds = holds or {}
     found = {n: f"#{n}: held until {', '.join(holds[n])} exit" if n in holds else f"#{n}: no row"
              for n in set(open_issues) - {r.number for r in _rows(tasks)}}
-    found.update({r.number: f"#{r.number}: unplaced as {r.group}" for r in unplaced(tasks) if r.number not in closed})
+    for r in unplaced(tasks):
+        if r.number not in closed:
+            depends = _beside_mark(r)
+            waits = f"; depends on {depends}" if depends != "none" else ""
+            found[r.number] = f"#{r.number}: unplaced as {r.group}{waits}"
     slug, lists = scope
     weights = Weights({**(lists or {}), slug: tasks}, {(slug, number) for number in found})
     for number in found:
