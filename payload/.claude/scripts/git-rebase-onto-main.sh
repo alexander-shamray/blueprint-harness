@@ -48,7 +48,7 @@ esac
 # `core.hooksPath` is exported before any git runs, so the sequencer inherits
 # it; the caller's own entries are kept.
 no_hooks=$(mktemp -d)
-trap 'rmdir "$no_hooks" 2>/dev/null || :' EXIT
+trap 'ended=$?; rmdir "$no_hooks" 2>/dev/null || :; limit_ends "$ended"' EXIT
 hook_entry="${GIT_CONFIG_COUNT:-0}"
 export "GIT_CONFIG_KEY_$hook_entry=core.hooksPath" \
   "GIT_CONFIG_VALUE_$hook_entry=$no_hooks" \
