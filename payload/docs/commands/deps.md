@@ -368,7 +368,11 @@ the stop file, and one already running is left to finish, the report
 waiting for its exit, for two hours at most: an executor that hangs must
 not hold the machine awake for good, and the next night reads what it
 left. A window's wait still pending at the night's end is ended, and its
-repair resumes the next night.
+repair resumes the next night. That night removes the stop file it finds in
+the run it resumes: the file ended the night it was written for, and left
+there it would refuse the relaunch. A stopped night that died before its
+report is the same night when run again, so its stop file holds: it writes
+the report, and the next night resumes the repair.
 
 **What stands two nights is told.** *Needs a human* is a heading in a file
 nobody opens. So each night, before its report, keeps under `stood` in its
