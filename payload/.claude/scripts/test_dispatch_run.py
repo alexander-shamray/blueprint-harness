@@ -1228,7 +1228,7 @@ class LaunchTests(InRoot):
     def test_only_the_harnesss_own_old_folders_are_told_and_removed(self):
         ours = [self._left(name) for name in (
             f"dispatch-blueprint-admin-{RUN}-s12-abcd_123", "guard-root-abcd1234", "harness-shards-abcd1234",
-            f"dispatch-x-{RUN}-S1-abcd_123.removing", "cbx-ps-py-mixed-abcd1234", "owned-stub-abcd1234")]
+            f"dispatch-x-{RUN}-S1-abcd_123.removing", "cbx-ps-py-mixed-abcd1234", "rootignore-abcd1234")]
         others = [self._left(name) for name in (
             "tmpabcd1234", "fixture-abcd1234", "h1egexuq.qmu", "guard-root-notes", "my-guard-root-abcd1234",
             "guard-root-WXYZ1234", "dispatch-notes-abcd1234", "pip-unpack-abcd1234")]
