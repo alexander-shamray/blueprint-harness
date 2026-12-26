@@ -4,6 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ход задач</title>
+<script nonce="NONCE">
+"use strict";
+// The theme is put on here, before the page is first painted, so that none opens in another one. It is a field of the
+// page's one record, and the one field that every open tab follows.
+const VERSION = 1, THEMES = ["system", "light", "dark"];
+// None where there is no record, or none this page can read a theme from.
+function keptTheme() {
+  try { const kept = JSON.parse(localStorage.getItem("viewer")); return kept?.v === VERSION && THEMES.includes(kept.theme) ? kept.theme : null; } catch { return null; }
+}
+let theme = "system";
+function wear(name) { theme = name; if (name === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = name; }
+wear(keptTheme() ?? theme);
+</script>
 <style nonce="NONCE">
 :root { color-scheme: light dark;
   /* The surfaces by their height: the page, what lies on it, and what floats over both. */
@@ -20,6 +33,7 @@
   /* Radii, spaces in steps of 4 px, sizes of type, and how long a movement takes. */
   --round-s: 4px; --round: 6px; --round-l: 8px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px;
   --type-s: 12px; --type: 14px; --type-l: 16px; --type-xl: 22px; --quick: 150ms; --slow: 200ms; }
+:root[data-theme="light"] { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: grid;
   grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, max(560px, 45vw)), 100vw - 320px) 7px minmax(0, 1fr);
@@ -46,6 +60,9 @@ header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s2) var
 #seek { display: flex; align-items: center; gap: 6px; flex: 0 1 320px; min-width: 0; } #look { flex: 1; min-width: 0; } #look:hover { border-color: var(--edge); }
 kbd { padding: 0 6px; border-radius: var(--round-s); background: var(--bg); color: var(--dim); font: var(--type-s) ui-monospace, Consolas, monospace; }
 #state { margin-left: auto; font-variant-numeric: tabular-nums; } #pool:not([hidden]) ~ #mine::before { content: "·"; display: inline-block; margin: 0 6px; color: var(--dim); font-weight: normal; }
+/* Its place is put on it as it opens, from the button and this width. */
+#theme { position: fixed; inset: auto; width: 180px; margin: 0; padding: var(--s2) var(--s3); border: 1px solid var(--edge); border-radius: var(--round); background: var(--over); box-shadow: var(--shadow); color: var(--text); }
+#theme label { display: block; padding: var(--s1) 0; cursor: pointer; }
 h1 { font-size: var(--type-l); margin: 0; } h2 { font-size: 13px; margin: 14px 0 var(--s1); } h2 small { font-weight: normal; }
 #runs { container-type: inline-size; }
 /* The head of a run and of a repository's card: the name over what is in no number, and the numbers in columns as wide in
@@ -186,6 +203,8 @@ mark { background: var(--hit); color: var(--text); }
   <span id="seek"><input id="look" type="search" maxlength="300" placeholder="Поиск во всех журналах" aria-label="Поиск во всех журналах" aria-keyshortcuts="/"><kbd title="Открыть поиск: клавиша /">/</kbd></span>
   <span role="status"><button id="data" type="button" aria-controls="sources" hidden></button></span><span id="lost" class="wait" role="status"></span>
   <span id="state"><button id="pool" class="plain" type="button" hidden></button><button id="mine" class="plain own" type="button" hidden></button></span>
+  <button id="themes" type="button" popovertarget="theme"></button>
+  <div id="theme" popover role="radiogroup" aria-label="Тема"><label><input type="radio" name="theme" value="system"> как в системе</label><label><input type="radio" name="theme" value="light"> светлая</label><label><input type="radio" name="theme" value="dark"> тёмная</label></div>
   <ul id="sources" aria-label="Откуда данные" hidden></ul></header>
 <details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"></div></details>
 <nav id="list" aria-label="Запуски и задачи">
@@ -289,9 +308,9 @@ const quiet = (at, marked = true) => { if (!at) return null;
 const FINISHED = ["done", "verified"];
 
 // Where the reader was: one record, written once a change has settled and read as the page opens and never after, so that
-// another tab's does not move this one. Its fields here are what a page with no record opens with. A change of what one of
+// another tab's does not move this one, but for the theme. Its fields here are what a page with no record opens with. A change of what one of
 // them means takes the next `v`, and a record of another is dropped.
-const NEW = { v: 1, page: "log", side: 0, resources: true, help: false, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
+const NEW = { v: VERSION, page: "log", side: 0, resources: true, help: false, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
   chain: "", task: "", bumped: "", find: "", cam: null, run: "", stand: "", agent: "", session: "", read: null, kind: "", search: "",
   follow: true, all: false, archive: false, unfolded: [], seen: [], drafts: {}, list: 0, look: "", lookrepo: "", lookrun: "", lookkind: "", lookdays: "7" };
 const LOOKS = ["look", "lookrepo", "lookrun", "lookkind", "lookdays"];
@@ -309,9 +328,11 @@ function recall() {
 }
 const mem = recall();
 let saving = 0;
-function write() {
+// The theme kept wins over this tab's own, which another may have changed a moment ago; `next` is what this tab's reader has just chosen.
+function write(next = null) {
   clearTimeout(saving); saving = 0;
-  const now = { v: NEW.v, page: place(), side: mem.side, resources: $("resources").open, help: !$("how").hidden, flat: level, off: [...off], gone: [...gone],
+  dress(next ?? keptTheme() ?? theme);
+  const now = { v: NEW.v, theme, page: place(), side: mem.side, resources: $("resources").open, help: !$("how").hidden, flat: level, off: [...off], gone: [...gone],
     only, synced, chain: chain ?? "", task: picked ?? "", bumped: bumped ?? "", find: $("find").value, cam: snap(),
     run: chosen?.key ?? "", stand: chosen ? "" : standing?.key ?? mem.stand, kind: $("kind").value, search: $("search").value,
     // Until a journal is open, what was kept of one is still to be used.
@@ -320,12 +341,16 @@ function write() {
     ...Object.fromEntries(LOOKS.map(name => [name, $(name).value || mem[name]])) };
   try { localStorage.setItem("viewer", JSON.stringify(now)); for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
 }
-const save = () => { clearTimeout(saving); saving = setTimeout(write, 300); };
+const save = () => { clearTimeout(saving); saving = setTimeout(() => write(), 300); };
 // Whatever a reader does to the page is one of these. A scroll and a fold are also what the page does to itself as new
 // data comes, which in a tab nobody is in is no reason to write over the record of the one in use.
 for (const name of ["click", "change", "input", "keyup", "pointerup", "wheel", "scroll", "toggle"])
   addEventListener(name, () => { if (!["scroll", "toggle"].includes(name) || document.hasFocus()) save(); }, true);
 addEventListener("pagehide", () => { if (saving) write(); });
+// Another tab's choice is taken at once, and by a page that was put away as it comes back. A record with no theme to read
+// changes none.
+const heed = () => dress(keptTheme() ?? theme);
+addEventListener("storage", e => { if (e.key === "viewer") heed(); }); addEventListener("pageshow", e => { if (e.persisted) heed(); });
 
 // The page, the task and the run stand in the address. What it names wins over the record, an empty name being none, and
 // what it leaves out is as it was.
@@ -2180,7 +2205,7 @@ $("look").oninput = () => { if (place() === "search") lookSoon(); else if ($("lo
 $("look").onkeydown = e => { if (e.key !== "Enter" || e.isComposing) return; if (place() === "search") lookSoon(0); else turnTo("search"); };
 // By its place too, since another layout has another sign on it.
 addEventListener("keydown", e => {
-  if (e.key !== "/" && (e.code !== "Slash" || e.shiftKey) || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.("input:not([type=checkbox]), select, textarea")) return;
+  if (e.key !== "/" && (e.code !== "Slash" || e.shiftKey) || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.("input:not([type=checkbox], [type=radio]), select, textarea")) return;
   e.preventDefault(); if (place() === "search") $("look").focus(); else turnTo("search"); $("look").select();
 });
 $("lookrepo").onchange = () => { $("lookrun").value = ""; lookSoon(0); };
@@ -2237,10 +2262,18 @@ space.onkeydown = e => {
   if (!cam || !by && !near) return;
   e.preventDefault(); if (by) { if (level) { shift(cam, -400 * by[0] / cam.first, 400 * by[1] / -cam.first); placed(); } else turn3(...by); redraw(); } else zoom(near);
 };
-addEventListener("keydown", e => { if (e.key !== "Escape") return; if (hinted) hush(); else if (showing() && (picked || bumped)) pick(null); });
+// The menu of the header. Its own Escape closes it and lets go of no task.
+const themed = $("theme").querySelectorAll("input"), menuOpen = () => $("theme").matches(":popover-open");
+const beside = () => { const { right, bottom } = $("themes").getBoundingClientRect(); $("theme").style.left = `${Math.max(8, right - 180)}px`; $("theme").style.top = `${bottom + 4}px`; };
+const repaint = () => { inks = null; redraw(); };
+function dress(name) { if (name !== theme) { wear(name); repaint(); } for (const each of themed) each.checked = each.value === name; }
+for (const each of themed) each.onchange = () => write(each.value);
+$("theme").onbeforetoggle = e => { if (e.newState === "open") { hush(); beside(); } };
+icon("themes", "◐", "Оформление"); dress(theme);
+addEventListener("keydown", e => { if (e.key !== "Escape") return; if (menuOpen()) $("theme").hidePopover(); else if (hinted) hush(); else if (showing() && (picked || bumped)) pick(null); });
 for (const name of ["keydown", "keyup"]) addEventListener(name, e => { if (e.key === "Shift" && !drag) grip(!level && e.shiftKey); });
-addEventListener("resize", () => { redraw(); if (!$("found").hidden) beneath(); });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { inks = null; redraw(); });
+addEventListener("resize", () => { redraw(); if (!$("found").hidden) beneath(); if (menuOpen()) beside(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
 // Back, forward, or an address typed over this one.
 addEventListener("popstate", () => {
   const { page, task, run } = named(); go("replaceState");

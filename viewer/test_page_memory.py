@@ -197,6 +197,10 @@ const rough = view => view && { ...view, by: view.by.map(Math.round), dist: Math
 const camera = () => rough(win.snap());
 const top = box => Math.round($(box).scrollTop);
 const run = async (name = "A1") => { $(`[data-key$="/${name}"]`).click(); await until(() => entries().length >= 150, "the log"); };
+// The theme by its choice in the menu, and all that shows which is on.
+const wears = name => $(`#theme [value=${name}]`).click(), menu = () => $("#theme").matches(":popover-open");
+const worn = () => [$("#theme :checked").value, doc.documentElement.dataset.theme ?? null, win.getComputedStyle(doc.body).backgroundColor];
+const GROUND = { light: "rgb(250, 250, 250)", dark: "rgb(22, 24, 28)" }, dressed = name => [name, name, GROUND[name]];
 const moved = async () => { await toGraph(); wheel($("#space")); key($("#space"), "ArrowLeft"); await pause(60); };
 """ % POLL
 
@@ -214,6 +218,7 @@ const KEPT = {
   "#view button": { set: toGraph, read: () => [showing(), pressed()] },
   "#runs .task, #past .task": { set: () => run("A2"), read: () => [chosen(), part("run")] },
   "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
+  "#theme input": { set: () => { $("#themes").click(); wears("dark"); }, read: worn },
   "#data": { set: () => $("#data").click(), read: () => [$("#data").getAttribute("aria-expanded"), $("#sources").offsetHeight > 0] },
   "#yours h2 button": { set: () => $("#yours h2 button").click(), read: () => [$("#yours h2 button").getAttribute("aria-expanded"), $("#yours h2").textContent, $$("#yours .job").length] },
   "#yours .job .name": { set: () => { $("#yours h2 button").click(); $("#yours .job .name").click(); }, read: () => $$("#yours .job").map(li => li.textContent) },
@@ -253,7 +258,7 @@ const KEPT = {
 };
 // Each chip of the filters is a control of its own.
 const FILTERS = "#states button, #islands button";
-const PASSED = { "a": "leads out of the page", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
+const PASSED = { "a": "leads out of the page", "#themes": "opens the menu, which closes by itself", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
 const CONTROL = "button, input, select, textarea, summary, a, canvas, [tabindex], [contenteditable]";
 const unnamed = () => $$(CONTROL).filter(e => ![...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].some(names => e.matches(names)));
 """
@@ -588,6 +593,43 @@ cases["another tab moves nothing here"] = async () => {
   await until(() => other.contentDocument.querySelector("#islands .chip"), "the other"); [win, doc] = [other.contentWindow, other.contentDocument]; await ready();
   key($("#space"), "ArrowUp"); $("#states button").click(); win.write(); [win, doc] = first; await pause(3 * POLL); same([win.snap(), boxes()[0]], [was, true], "this one"); other.remove();
 };
+cases["theme: each of the three is put on at once, and the system's is the system's"] = async () => {
+  await open(); const own = GROUND[win.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"]; same(worn(), ["system", null, own], "at first");
+  for (const name of ["light", "dark"]) { wears(name); same([worn(), JSON.parse(localStorage.viewer).theme], [dressed(name), name], name); }
+  wears("system"); same([worn(), JSON.parse(localStorage.viewer).theme], [["system", null, own], "system"], "the system's again");
+};
+cases["theme: it is put on by the head, before there is anything to paint"] = async () => {
+  await open("/", { theme: "dark" }); same(worn(), dressed("dark"), "kept");
+  const page = new DOMParser().parseFromString(await (await fetch("/")).text(), "text/html"), script = page.head.querySelector("script");
+  same([/^wear\(/m.test(script.textContent), script.async || script.defer || script.type], [true, ""], "a script of the head that the page waits for");
+};
+cases["theme: a record that has none, or another's, is the system's"] = async () => {
+  for (const record of [{ theme: "sepia" }, { theme: 5 }, {}, { v: 9, theme: "dark" }, "no JSON"]) { await open("/", record); same(worn().slice(0, 2), ["system", null], JSON.stringify(record)); }
+};
+cases["theme: every open tab takes it, both ways, and a tab that has not yet heard of it does not put its own back"] = async () => {
+  await open("/", { theme: "light" }); await toGraph(); const first = [win, doc], other = document.createElement("iframe"); document.body.append(other); other.src = "/#log";
+  try {
+    await until(() => other.contentDocument.querySelector("#theme :checked"), "the other"); const second = [other.contentWindow, other.contentDocument], as = tab => { [win, doc] = tab; };
+    const drawn = []; const { fillText } = first[0].CanvasRenderingContext2D.prototype; first[0].CanvasRenderingContext2D.prototype.fillText = function (...all) { drawn.push(this.fillStyle); return fillText.apply(this, all); };
+    as(second); same(worn(), dressed("light"), "the other at first"); wears("dark"); as(first); await until(() => worn()[1] === "dark", "the theme here"); same([worn(), place()], [dressed("dark"), "graph"], "all of it here");
+    await until(() => drawn.includes("#e4e6ea"), "the graph in the dark"); same(drawn.includes("#1c1f24"), false, "the graph in the light");
+    wears("light"); as(second); await until(() => worn()[1] === "light", "the theme there"); same(worn(), dressed("light"), "all of it there");
+    // The record says another before the event of it has come.
+    localStorage.setItem("viewer", JSON.stringify({ ...JSON.parse(localStorage.viewer), theme: "dark" })); win.write(); same([worn(), JSON.parse(localStorage.viewer).theme], [dressed("dark"), "dark"], "a write that comes first");
+    as(first); await until(() => worn()[1] === "dark", "the theme here again"); localStorage.setItem("viewer", "another's"); await pause(100); same(worn(), dressed("dark"), "a record that does not read");
+  } finally { [win, doc] = first; other.remove(); }
+};
+cases["theme: with storage off or full it is this tab's until it closes"] = async () => {
+  for (const how of ["off", "full"]) { await open(`/?${how}`); wears("dark"); same(worn(), dressed("dark"), how); await pause(400); same(worn(), dressed("dark"), `${how}, after the page has written`); }
+};
+cases["theme: the menu opens under its button, in the window at any width, and its Escape lets go of no task"] = async () => {
+  try { for (const width of [1500, 700, 360]) {
+    frame.style.width = `${width}px`; await open("/#graph"); pick("shop#1"); await pause(60); $("#themes").focus(); same([$("#hint").textContent, $("#themes").ariaLabel], ["Оформление", "Оформление"], "its name");
+    $("#themes").click(); const [box, own] = ["#theme", "#themes"].map(each => $(each).getBoundingClientRect()); same([menu(), $("#hint").hidden], [true, true], "open");
+    same([box.left >= 0, box.right <= win.innerWidth, Math.round(box.top - own.bottom), box.left < own.right && box.right > own.left], [true, true, 4, true], `at ${width}`);
+    key(doc.activeElement, "Escape"); await pause(60); same([menu(), part("task")], [false, "shop#1"], "Escape closes it alone"); key(doc.body, "Escape"); await pause(60); same(part("task"), "", "and then the task");
+  } } finally { frame.style.width = ""; }
+};
 cases["a tab nobody is in leaves the record to the one in use"] = async () => {
   await open(); await toGraph(); pick("shop#1"); await pause(400); doc.hasFocus = () => false; localStorage.setItem("viewer", "another's");
   await post("/given", { graph: { ...given.graph, nodes: [] } }); await until(() => part("task") === "", "the task gone");
@@ -694,7 +736,8 @@ RUNNER = r"""
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
 PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30), "looks": ('name => /^kept: #(look|hits)/.test(name)', 6),
-         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search|owner|head): /.test(name)', 30),
+         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search|owner|head|theme): /.test(name)', 30),
+         "theme": ('name => name.startsWith("theme: ")', 6),
          "owner": ('name => /^(owner|head): /.test(name)', 5),
          "filters": ('name => /^kept: filter .$/.test(name)', 10), "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
 
@@ -765,6 +808,9 @@ class MemoryTests(unittest.TestCase):
 
     def test_what_waits_for_the_owner_is_a_line_that_opens_and_the_heads_line_up(self):
         self.hold("owner")
+
+    def test_the_theme_is_chosen_in_the_menu_and_held_in_every_tab(self):
+        self.hold("theme")
 
     def test_the_rules_the_memory_goes_by(self):
         self.hold("rules")
