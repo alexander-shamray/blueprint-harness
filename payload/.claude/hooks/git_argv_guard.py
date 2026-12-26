@@ -2415,7 +2415,9 @@ def runs_feeding_a_shell(tokens):
         stages = list(feeding_stages(runs[index].fed))
         return not defined and all(any(start <= run < end for start, end in stages) for run in changing)
 
-    shells = [index for index in range(len(runs)) if reads_stdin_as_script(words[index]) and not is_data(index)]
+    # Live syntax alone: a quoted bracket is one again, and a single-quoted `$` or backtick stays marked.
+    shells = shells_of(runs, words, is_data,
+                       lambda index: any(substitutes_a_shell(word.translate(QUOTED), False) for word in runs[index].words))
     return [words[index] for index in sorted(runs_before_the_pipe(runs, shells))]
 
 
@@ -2426,6 +2428,9 @@ def reads_stdin_as_script(words):
     and `evaluated_scripts` judges that channel at any position already.
     """
     body = [word for word in words if not ASSIGNMENT.match(word)]
+    # `if grep bash`, in a loop or after a pipe, is `grep`'s run.
+    while body and body[0] in COMMAND_PREFIX_WORDS:
+        del body[0]
 
     # A wrapper in front of a shell, `command bash` or `env bash`, still runs
     # the push, so the shell is looked for anywhere in the run, and the
@@ -2437,7 +2442,10 @@ def reads_stdin_as_script(words):
     # A reader takes a shell's name as a pattern or a file; `git` is no reader
     # here, since `bisect run` executes its operand. A printer that formats,
     # piped into any other run that reads its stdin as a script, is refused.
-    if program_name(body[0]) in READING_COMMANDS - {"git"}:
+    if program_name(body[0]) in READING_COMMANDS - {"git"} or body[0] in RUNS_NO_WORD:
+        return False
+    # `for s in bash sh` lists words; `for x do bash` runs one.
+    if body[0] in ("for", "select") and body[2:3] == ["in"]:
         return False
     for position, word in enumerate(body):
         if program_name(word) not in EVALUATORS:
@@ -2448,6 +2456,65 @@ def reads_stdin_as_script(words):
         if not any(SCRIPT_FLAG.match(element) for element in body[position + 1:]):
             return True
     return False
+
+
+# What a test, a `read` or a `case` holds is compared or named, never run.
+RUNS_NO_WORD = frozenset({"[", "[[", "case", "read", "test"})
+# Options of a shell that leave the next word its script file; `-s` and `-` read stdin.
+FILE_KEEPING_OPTION = re.compile(r"-[eunvx]+")
+# No script file: an option, a redirection's descriptor, a stream, or a word a substitution goes on.
+NO_SCRIPT_FILE = re.compile(r"-.*|[0-9]+|/(?:dev|proc)/.*|.*\$", re.DOTALL)
+
+
+def handed_a_file(words):
+    """Whether the first shell in `words` is handed a script file, so that its stdin is that script's data."""
+    names = [program_name(word) in EVALUATORS for word in words]
+    if True not in names:
+        return False
+    for word in words[names.index(True) + 1:]:
+        if not FILE_KEEPING_OPTION.fullmatch(word):
+            return NO_SCRIPT_FILE.fullmatch(re.sub(r"[\\'\"]", "", word)) is None
+    return False
+
+
+def substitutes_a_shell(word, quotes=True):
+    """Whether a substitution inside `word` holds a shell that executes the stdin it shares with the word's run.
+
+    An unquoted one's brackets reach `piped_runs`; a quoted one is a single word there."""
+    if "$(" not in word and "`" not in word:
+        return False
+    for body in substitutions(word, quotes=quotes):
+        data = [(start, end) for start, end, _ in heredoc_spans(body)]
+        ordinary = [False] * len(body)
+        for index, in_quotes, in_comment in shell_positions(body, data):
+            ordinary[index] = not in_quotes and not in_comment
+        for run in piped_runs(text_parts(body, ordinary, data)):
+            if (reads_stdin_as_script(run.words) and not handed_a_file(run.argv())
+                    or any(substitutes_a_shell(inner) for inner in run.words)):
+                return True
+    return False
+
+
+# The key of a shell that executes whatever reaches it, beside the compound commands `shells_of` files others under.
+ANY = "any"
+
+
+def shells_of(runs, words, is_data, substitutes):
+    """The indexes of `runs` that execute their stdin, by whose text counts: `ANY`, or the innermost `if`, loop or
+    `case` a shell handed a script file stands in, only the runs of which feed it.
+
+    `printf '%s\\n' a b | while read f; do bash check.sh "$f"; done` is ordinary, and `check.sh` reads the pipe as
+    data; `printf … | bash check.sh` alone stays refused."""
+    shells = {}
+    for index, run in enumerate(runs):
+        if substitutes(index):
+            key = ANY
+        elif not reads_stdin_as_script(words[index]) or is_data(index):
+            continue
+        else:
+            key = run.bracket.compound if handed_a_file(run.argv(words[index])) else ANY
+        shells.setdefault(key, []).append(index)
+    return shells
 
 
 def _run_words(command, start, end, ordinary):
@@ -2533,6 +2600,9 @@ def text_parts(command, ordinary, data=()):
     """`command` as `piped_runs` reads it, each part at its own offset, with the spans of `data` left out.
 
     A redirection's operator is a part with no text: it is in the run and is no word of it."""
+    def tick(at):
+        return command[at] == "`" and _unescaped(command, at, ordinary)
+
     bodies, index = dict(data), 0
     while index < len(command):
         if bodies.get(index, index) > index:
@@ -2547,19 +2617,22 @@ def text_parts(command, ordinary, data=()):
                 operator = "<("
             yield operator, True, index
             index += 1 if operator == "<(" else len(operator)
+        elif tick(index):
+            yield "`", True, index
+            index += 1
         elif command[index] in METACHARACTERS and _unescaped(command, index, ordinary):
             yield None, False, index
             index += 1
         else:
             start = index
-            while index < len(command) and index not in bodies and not (
+            while index < len(command) and index not in bodies and not tick(index) and not (
                     command[index] in METACHARACTERS and _unescaped(command, index, ordinary)):
                 index += 1
             yield command[start:index].replace("\\\n", ""), False, start
 
 
 class HandedOn:
-    """Which runs of `command` hand their stdin to a shell that executes it, down a pipe or into a bracketed group.
+    """Which runs of `command` hand their stdin to a shell that executes it, down a pipe or into a group or a compound.
 
     An issue helper's shell reads it as data after what `helper_prefix_inert` admits, as its own heredoc does. `whole`
     is `command` before `carry_lines`: with a body blanked and its opener left, a prefix's later lines would read as
@@ -2569,8 +2642,8 @@ class HandedOn:
         self.command, self.whole = command, whole
         self.runs = piped_runs(text_parts(command, ordinary, data))
         self.places = [run.place for run in self.runs]
-        self.shells = [index for index, run in enumerate(self.runs)
-                       if reads_stdin_as_script(run.words) and not self._is_data(index)]
+        self.shells = shells_of(self.runs, [run.words for run in self.runs], self._is_data,
+                                lambda index: any(map(substitutes_a_shell, self.runs[index].words)))
         self.fed = runs_before_the_pipe(self.runs, self.shells)
 
     def _is_data(self, index):
@@ -2595,8 +2668,14 @@ class HandedOn:
         first = self.runs[index].group
         if first is None:
             return index in self.fed
-        shell = bisect_left(self.shells, first)
-        return index in self.fed or shell < len(self.shells) and self.shells[shell] < index
+        if index in self.fed:
+            return True
+        for key in (ANY, self.runs[index].bracket.compound):
+            shells = self.shells.get(key, ())
+            shell = bisect_left(shells, first)
+            if shell < len(shells) and shells[shell] < index:
+                return True
+        return False
 
 
 def _helper_reads_stdin_as_data(command, start, whole):
@@ -2719,7 +2798,11 @@ PIPE_OPERATOR = re.compile(r"\|\||\|&|&&|[<>]\(|.", re.DOTALL)
 BEFORE_A_GROUP = COMMAND_PREFIX_WORDS | {"time", "-p", "--"}
 # What `shlex` would read as an operator or a bracket, quoted or not, and the private characters `marked` holds one in.
 MARKS = {ord(char): 0x10FF00 + ord(char) for char in "();<>|&{}"}
-UNMARKS = {mark: char for char, mark in MARKS.items()}
+QUOTED = {mark: char for char, mark in MARKS.items()}
+# A `$` or a backtick bash takes literally, and a backtick outside quotes, which is a bracket.
+LITERALS = {ord(char): 0x10FF00 + ord(char) for char in "$`"}
+TICK = chr(0x10FF80)
+UNMARKS = QUOTED | {mark: char for char, mark in LITERALS.items()} | {ord(TICK): "`"}
 
 
 def marked(command):
@@ -2732,6 +2815,10 @@ def marked(command):
     for index, state, escaped in _quoting(command):
         if (state or escaped) and ord(command[index]) in MARKS:
             out[index] = chr(MARKS[ord(command[index])])
+        elif (state == "single" or escaped) and ord(command[index]) in LITERALS:
+            out[index] = chr(LITERALS[ord(command[index])])
+        elif command[index] == "`" and not state:
+            out[index] = TICK
     return "".join(out)
 
 
@@ -2746,29 +2833,44 @@ def token_parts(tokens):
         if is_boundary(token) and token not in ("{", "}"):
             for operator in PIPE_OPERATOR.findall(token):
                 yield operator, True, index
+        elif TICK in token:
+            for part in re.split(f"({TICK})", token):
+                if part:
+                    yield ("`", True, index) if part == TICK else (part, False, index)
         else:
             yield token, False, index
 
 
+# The words that open a compound command, each with the one that closes it.
+COMPOUNDS = {"if": "fi", "case": "esac", "for": "done", "select": "done", "until": "done", "while": "done"}
+
+
 class _Run:
-    """A command run: its words, where it starts, the stages that feed it and, where it is what follows a group's
-    closing bracket, that group's first run."""
+    """A command run: its words, how many stand before a redirection, where it starts, the bracket it is in, the
+    stages that feed it and, where it is what follows a group's closing bracket, that group's first run."""
 
-    __slots__ = ("words", "place", "fed", "group")
+    __slots__ = ("words", "redirected", "place", "bracket", "fed", "group")
 
-    def __init__(self, place, group):
-        self.words, self.place, self.fed, self.group = [], place, None, group
+    def __init__(self, place, bracket, group):
+        self.words, self.redirected, self.place, self.group = [], None, place, group
+        self.bracket, self.fed = bracket, bracket.fed()
+
+    def argv(self, words=None):
+        """The run's words, or `words` in their place, up to its first redirection, whose target is none of them."""
+        return (self.words if words is None else words)[:self.redirected]
 
 
 class _Bracket:
-    """An open bracket: the first run in it, the first of the pipeline and of the stage being read, what feeds it and,
-    for a substitution's, the run it is a word of."""
+    """An open bracket, `kind` being a compound command's closing word: the first run in it, the first of the pipeline
+    and of the stage being read, what feeds it, the innermost compound command it is or is in and, for a
+    substitution's, the run it is a word of."""
 
-    __slots__ = ("kind", "first", "pipeline", "stage", "outer", "run")
+    __slots__ = ("kind", "first", "pipeline", "stage", "outer", "compound", "run")
 
-    def __init__(self, kind, first, outer, run=None):
-        self.kind, self.first, self.pipeline, self.stage, self.outer = kind, first, first, first, outer
-        self.run = run
+    def __init__(self, kind, first, around=None, run=None):
+        self.kind, self.first, self.pipeline, self.stage, self.run = kind, first, first, first, run
+        self.outer = around.fed() if around else None
+        self.compound = self if kind in COMPOUNDS.values() else around.compound if around else None
 
     def fed(self):
         """The runs before this stage's pipe, as `(first, past the last, what feeds the bracket)`."""
@@ -2779,15 +2881,15 @@ def piped_runs(parts):
     """The runs of `parts`, `(text, is an operator, place)` each, every one with what feeds it.
 
     A pipe is not an adjacency: a printer feeds a shell through any number of stages. A bracket's every run reads the
-    pipe before it, up to its own closing one, and hands on what it writes. After a substitution's the run around it
-    goes on, as in `echo $(cat) x | bash`; a `case`'s patterns close none."""
-    runs, open_brackets, run, group = [], [_Bracket("", 0, None)], None, None
+    pipe before it, up to its own closing one, and hands on what it writes; an `if`, a loop and a `case` are brackets
+    too. After a substitution's the run around it goes on, as in `echo $(cat) x | bash`."""
+    runs, open_brackets, run, group = [], [_Bracket("", 0)], None, None
 
-    def close(kinds):
+    def close(*kinds):
         # A bracket whose closing one was not known for it closes with the one around it, a `case` with its own alone.
         depth = len(open_brackets) - 1
         while depth and open_brackets[depth].kind not in kinds:
-            if open_brackets[depth].kind == "case":
+            if open_brackets[depth].kind == "esac":
                 return None
             depth -= 1
         if not depth:
@@ -2803,34 +2905,46 @@ def piped_runs(parts):
                  or len(words) < 3 and words[0] in ("function", "coproc"))
         if not operator:
             if text == "{" and leads:
-                open_brackets.append(_Bracket("{", len(runs), bracket.fed()))
+                open_brackets.append(_Bracket("{", len(runs), bracket))
                 run = group = None
                 continue
-            if text == "}" and (not words or words in (["fi"], ["done"], ["esac"])):
-                closed = close("{")
-                run, group = None, closed.first if closed else None
-                continue
+            # `case a in esac` has its closing word in the header, a run of the bracket around.
+            ends = not words or text == "esac" and words[-1] == "in" and run.bracket is not bracket
+            if text == "}" and not words or text in COMPOUNDS.values() and ends:
+                closed = close("{" if text == "}" else text)
+                if closed or text == "}":
+                    run, group = None, closed.first if closed else None
+                    continue
             if run is None:
-                run = _Run(place, group)
-                run.fed, group = bracket.fed(), None
+                run, group = _Run(place, bracket, group), None
                 runs.append(run)
             if text is None:
+                if run.redirected is None:
+                    run.redirected = len(run.words)
                 continue
             run.words.append(text)
             if text == "case" and leads:
-                open_brackets.append(_Bracket("case", len(runs), bracket.fed()))
-            elif text == "esac" and not words[:-1] and bracket.kind == "case":
-                open_brackets.pop()
+                open_brackets.append(_Bracket("esac", len(runs), bracket))
+            elif text in COMPOUNDS and leads:
+                # The word shares its run with the condition's first command.
+                run.bracket = _Bracket(COMPOUNDS[text], len(runs) - 1, bracket)
+                open_brackets.append(run.bracket)
             continue
         around, run, group = run, None, None
         if text == "(" and leads:
-            open_brackets.append(_Bracket("(", len(runs), bracket.fed()))
+            open_brackets.append(_Bracket("(", len(runs), bracket))
         elif text in ("(", "<(", ">("):
             # A `case`'s pattern, a function's `()` and a `for ((` are words of nothing after them.
             substituted = text != "(" or words[-1].endswith("$")
-            open_brackets.append(_Bracket("$(", len(runs), bracket.fed(), around if substituted else None))
-        elif text == ")" and bracket.kind != "case":
-            closed = close(("(", "$("))
+            open_brackets.append(_Bracket("$(", len(runs), bracket, around if substituted else None))
+        elif text == "`":
+            closed = close("`") if any(opened.kind == "`" for opened in open_brackets) else None
+            if closed:
+                run = closed.run
+            else:
+                open_brackets.append(_Bracket("`", len(runs), bracket, around))
+        elif text == ")" and bracket.kind != "esac":
+            closed = close("(", "$(")
             if closed and closed.kind == "(":
                 group = closed.first
             elif closed:
@@ -2838,6 +2952,11 @@ def piped_runs(parts):
         elif text in ("|", "|&"):
             bracket.stage = len(runs)
         else:
+            if text == ")":
+                # The runs before a pattern's `)` are the pattern, and name no command.
+                for pattern in runs[bracket.pipeline:]:
+                    if pattern.bracket is bracket:
+                        pattern.words.clear()
             bracket.pipeline = bracket.stage = len(runs)
     return runs
 
@@ -2850,18 +2969,21 @@ def feeding_stages(fed):
 
 
 def runs_before_the_pipe(runs, shells):
-    """The indexes of the runs that feed one of `shells`, each bracket's feeders walked once."""
+    """The indexes of the runs that feed one of `shells`, `shells_of`'s, each bracket's feeders walked once a key."""
     ends, seen = {}, set()
-    for shell in shells:
-        fed = runs[shell].fed
-        while fed is not None and id(fed) not in seen:
-            seen.add(id(fed))
-            first, past, fed = fed
-            ends[first] = max(past, ends.get(first, 0))
-    feeders, past = set(), 0
-    for index in range(len(runs)):
-        past = max(past, ends.get(index, 0))
-        if index < past:
+    for key, indexes in shells.items():
+        for shell in indexes:
+            fed = runs[shell].fed
+            while fed is not None and (key, id(fed)) not in seen:
+                seen.add((key, id(fed)))
+                first, past, fed = fed
+                spans = ends.setdefault(first, {})
+                spans[key] = max(past, spans.get(key, 0))
+    feeders, reach = set(), {}
+    for index, run in enumerate(runs):
+        for key, past in ends.get(index, {}).items():
+            reach[key] = max(past, reach.get(key, 0))
+        if index < max(reach.get(ANY, 0), reach.get(run.bracket.compound, 0)):
             feeders.add(index)
     return feeders
 
