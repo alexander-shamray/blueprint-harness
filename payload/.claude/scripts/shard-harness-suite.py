@@ -283,8 +283,7 @@ def settle_streams():
     """Write UTF-8 to a log file, whatever the code page says.
 
     A worker's streams are a file and the parent's often a pipe, which on Windows makes them the ANSI code page. An
-    inherited `PYTHONIOENCODING` would reach every `bash`, `git` and hook the tests spawn, whose unaided behaviour is
-    the subject.
+    inherited `PYTHONIOENCODING` would reach every process the tests spawn, whose unaided behaviour is the subject.
     """
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
