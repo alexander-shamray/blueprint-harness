@@ -3888,6 +3888,9 @@ def run_again_or_beside(command, judged):
                     continue
                 if word in COMPOUND_ENDS:
                     if not close_compound(opened, word):
+                        # It closes something other than what was read as open last, so the reading is out of step.
+                        if opened:
+                            return True, True
                         pipeline = listed = True
                         around = around or word == ")"
                         # Its opener was not seen.
