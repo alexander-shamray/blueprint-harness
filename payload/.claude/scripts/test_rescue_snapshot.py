@@ -378,18 +378,26 @@ class TheWorktreeClass(Fixture):
         with mock.patch.object(hook.os.path, "isdir", side_effect=[True]):
             self.assertEqual([], hook.linked_worktrees(guard, common))
 
-    def test_an_unread_path_that_cannot_be_saved_in_time_is_refused_and_asked_for_by_name(self):
+    def test_an_unspelled_path_that_cannot_be_saved_is_refused_and_asked_for_by_name(self):
         self.dirty(self.linked("a")[0])
-        hook = load_hook()
-        event = {"tool_name": "Bash", "cwd": str(self.root),
-                 "tool_input": {"command": 'git worktree remove --force "$w"'}}
-        out = io.StringIO()
-        with mock.patch.object(hook, "BUDGET", 0), redirect_stdout(out), \
-                mock.patch.object(hook.sys, "stdin", mock.Mock(buffer=io.BytesIO(json.dumps(event).encode("utf-8")))):
-            self.assertEqual(0, hook.main())
-        decision = json.loads(out.getvalue())["hookSpecificOutput"]
-        self.assertEqual("deny", decision["permissionDecision"])
-        self.assertIn("Name the worktree to remove by its path", decision["permissionDecisionReason"])
+        for path, asked in (('"$w"', True), (".claude/worktrees/?", True), ("a", True),
+                            (".claude/worktrees/a", False)):
+            for failure in ("SnapshotError", "TimeoutExpired"):
+                with self.subTest(path=path, failure=failure):
+                    hook = load_hook()
+                    raised = hook.SnapshotError("past its time") if failure == "SnapshotError" else (
+                        subprocess.TimeoutExpired("git", 1))
+                    event = {"tool_name": "Bash", "cwd": str(self.root),
+                             "tool_input": {"command": f"git worktree remove --force {path}"}}
+                    stdin, out = mock.Mock(buffer=io.BytesIO(json.dumps(event).encode("utf-8"))), io.StringIO()
+                    with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.root)}), \
+                            mock.patch.object(hook, "tree_commit", side_effect=raised), \
+                            mock.patch.object(hook.sys, "stdin", stdin), redirect_stdout(out):
+                        self.assertEqual(0, hook.main())
+                    decision = json.loads(out.getvalue())["hookSpecificOutput"]
+                    self.assertEqual("deny", decision["permissionDecision"])
+                    said = "name the one to remove by its path" in decision["permissionDecisionReason"]
+                    self.assertEqual(asked, said, decision["permissionDecisionReason"])
         self.assertEqual({}, self.rescues())
 
 
