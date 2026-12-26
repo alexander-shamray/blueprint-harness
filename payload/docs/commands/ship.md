@@ -1699,7 +1699,11 @@ page shows it, or its opening and one last `*`, since `Run actions/checkout@…`
 carries a commit. The list is read from `origin/main`, so a pull request
 cannot name a step for itself. **A step not named counts as the change's.** What
 follows a cancelled step never ran, so it says nothing; a job no runner took has
-no steps and is the runner's.
+no steps and is the runner's. A runner that loses GitHub in the middle of a step
+leaves the job red with no step failed, that step `in_progress` and the rest
+`pending`, none with a conclusion (blueprint-harness#1535). The first of them is
+the one the job ended at, judged by the same names, so a test cut off so stays
+the change's.
 
 **One red of the change's own leaves the whole head alone.** It stays red
 whatever else is rerun, and a rerun would only delay the answer. So a red test
