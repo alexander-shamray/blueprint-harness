@@ -1133,6 +1133,18 @@ never a question, since the hand-back itself is asked as any other is
 for another reason, is the report's alone: the owner is told only where it
 cost a group.
 
+**A night that ended with ready rows says that one has to be planned.** Nothing
+on GitHub changes with such an end, so no `news` names it, and on 2026-12-26 a
+repository with five ready rows stood until its night was planned by hand
+(#1619). So where a night came to its own end, by no stop file and no limit,
+and its `left` holds rows it could have launched, `absorb` ends on `ready
+<repo>: <n> rows (#<n>, …), no night planned there`, or on `wake`'s own words
+for a next night behind a step (*News*). It says nothing where a night there may
+start by itself or waits on the owner's answer, or where the last ones merged
+nothing (*No idle relaunch*). The trigger is one of the rows, which *Ready work
+is a reason enough* lets through after a night that merged; a plan refused for
+it leaves the rows until something changes.
+
 ### A red check outside the change
 
 A night hands back a pull request whose check is red. `/ship` reruns only a head

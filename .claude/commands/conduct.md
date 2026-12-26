@@ -171,26 +171,26 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      owner's is answered as a `held` line is; then step 4.
    - **The listener ended on `red …` or `stands: …`**: look into it, tell
      Telegram of an overload or a hung executor, never ending one, then step 4.
-   - **The listener ended** otherwise: `news`, one line per issue that changed
-     in the scope since it was last read, `new`, `changed` or `closed`, with its
-     class, and one per hand-back of a running night, `handed back`, with its
-     pull request and why.
+   - **The listener ended** otherwise: `news`, one line per issue changed
+     since the last read, `new`, `changed` or `closed`, with its class,
+     and a running night's `handed back`, with its pull request and why.
      A `ready` one in a repository with no night ahead is a night: plan a
      `run` whose `trigger` names `<repo>#<n>`. An `owner` or `paused` one is a
      question, below, which the next `wake` sends. A `closed` one may free what
      waited on it. `listening already` and `ended listen: …` say why no news
-     came; the second goes to Telegram while the run is open, and once
-     `report` has closed it neither that nor `news` is run.
+     came; the second goes to Telegram while the run is open; after `report`
+     neither runs.
      (why: docs/commands/conduct.md, *News*)
    - **A task ended otherwise**: `conduct_run.py absorb <step>`, whose first
      line says where the step stands. `relaunch`: start its task again.
      `pending`, `done` or `failed`: the helper has moved it. Say in Telegram
-     what needs the owner, a night of theirs that holds a step among it. A
+     what needs the owner, a night of theirs holding a step among it. A
      `hung and handed back` line goes to Telegram too, in `--lang`, through
      `reply`: a notice, never a question (why: docs/commands/conduct.md,
-     *What a night returns*). After
-     a night, `survey --repos <repo>` reads what it changed, the harness's
-     `filed` issues included; then `scope look`, as step 1.
+     *What a night returns*). After a night, `survey --repos <repo>` reads
+     its changes, the harness's `filed` issues included; then `scope look`,
+     as step 1; then `ready <repo>: …` is a night, as `news`'s `ready` is,
+     ahead of any `<step>` it names.
    - **The owner asks for another number of executors**, 1 to 12: `pairs <n>
      --by terminal|telegram`, then step 4. `pairs <min>-<max>` is a range,
      never widened unasked. A lower one stops no night. So too, each with
