@@ -865,7 +865,8 @@ def machine_line(read):
         return "machine: not read yet"
     if "why" in read:
         return f"machine: no reading, so no limit holds a start: {read['why']}"
-    return (f"machine: processor {read['use']} %, {read['queue']} threads waiting for it, a process start "
+    by = f" by GetSystemTimes, perhaps without a virtual machine's use ({read['fallback']})" if "fallback" in read else ""
+    return (f"machine: processor {read['use']} %{by}, {read['queue']} threads waiting for it, a process start "
             f"{read['start']:.2f} s, at {read['at']}" + (", overloaded: nothing more is started" if overload(read)
                                                          else ""))
 

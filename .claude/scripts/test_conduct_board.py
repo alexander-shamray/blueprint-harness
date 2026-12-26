@@ -2091,6 +2091,14 @@ class TheMachine(Workspace):
                           "limits": cb.OVERLOADED},
                          cb.machine_facts({"machine": self.SLOW}))
 
+    def test_status_says_where_the_processors_use_is_not_the_counters(self):
+        read = {**EASY, "at": "12:00"}
+        self.assertEqual("machine: processor 60 %, 5 threads waiting for it, a process start 0.06 s, at 12:00",
+                         cb.machine_line(read))
+        self.assertEqual("machine: processor 60 % by GetSystemTimes, perhaps without a virtual machine's use "
+                         "(PDH error 0x1), 5 threads waiting for it, a process start 0.06 s, at 12:00",
+                         cb.machine_line({**read, "fallback": "PDH error 0x1"}))
+
     def test_no_night_starts_past_a_limit_and_the_listener_names_it_once_the_load_has_passed(self):
         self.start()
         self.planned(step("s1"))
@@ -2243,7 +2251,7 @@ class TheMachine(Workspace):
     def test_this_machine_gives_a_reading_and_a_read_that_fails_is_none(self):
         with mock.patch.object(heavy_work, "SAMPLES", 2), mock.patch.object(heavy_work, "SAMPLE_PAUSE", 0.05):
             read = MACHINE()
-            self.assertEqual({"at", "use", "queue", "start"}, set(read), read)
+            self.assertEqual({"at", "use", "queue", "start"}, set(read) - {"fallback"}, read)
             self.assertTrue(0 <= read["use"] <= 100 and read["queue"] >= 0 and read["start"] > 0, read)
             with mock.patch.object(heavy_work, "git_bash", side_effect=cb.Refusal("no Git bash")):
                 self.assertEqual("no Git bash", MACHINE()["why"])
