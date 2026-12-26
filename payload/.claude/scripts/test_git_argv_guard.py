@@ -4746,7 +4746,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     def test_a_source_in_gits_own_install_lands_under_its_name(self):
         env = {"HOME": os.path.join(self.root, "notes")}
         self.refused("cp /etc/skel/.bashrc ~/", "cp -r /usr/share/.claude .",
-                     "S=/etc/skel; cp $S/.bashrc ~/", env=env)
+                     "S=/etc/skel; cp $S/.bashrc ~/", "S=staging/.claude/; cp -r $S .",
+                     "S=staging/.claude/; mv $S .", "S=/etc/skel/.ssh/; cp -r $S ~/", env=env)
         self.admitted("cp /etc/hosts .claude/", "S=/etc; cp $S/hosts .claude/", "cp /etc/hosts notes/", env=env)
 
     def test_git_bashs_tmp_comes_from_the_registry_and_not_from_a_moved_temp(self):
