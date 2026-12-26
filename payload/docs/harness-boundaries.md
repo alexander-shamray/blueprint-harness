@@ -1544,6 +1544,13 @@ config when it chooses, and `test_render.py` holds the list off the base.
   when the hook cannot read it, as with a variable or what `xargs` supplies; so
   `git checkout "$branch"` may save a tree it would not have lost, and
   `git checkout main` saves nothing.
+- **A branch the line does not spell.** A variable the line itself assigns
+  once is read; any other, a substitution, a glob, braces, `@{-1}` or what
+  `xargs` supplies may name any branch, so the tip of every local branch is
+  saved, each as a ref of its own. The one checked out is left out, since git
+  refuses to delete it, unless the line names `switch`, `checkout` or
+  `worktree` and so may leave it first. A stash entry it cannot read saves
+  every entry the same way.
 - **What it saves.** For a working tree, a commit of everything tracked and
   untracked but not ignored, built through a temporary index that starts as
   a copy of the real one (`GIT_INDEX_FILE`, `git add -A`, `git write-tree`,
@@ -1576,7 +1583,8 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `-C`, `--git-dir`, `--work-tree` or the worktree removed, is never
   opened at all, as criterion 4 of *The guards' threat model* requires.
 - **Retention.** The newest 200 `refs/rescue/*` of a repository are kept,
-  and older ones are deleted in the same run. The weekly bundle of every
+  with every one the run itself wrote, and older ones are deleted in the same
+  run. The weekly bundle of every
   repository takes `--all`, so they reach the off-machine copy.
 - **What it costs.** A command with no word naming git, or none naming one
   of the subcommands above, leaves before the argv reader loads, so
@@ -1600,8 +1608,9 @@ config when it chooses, and `test_render.py` holds the list off the base.
   command that never runs. `git worktree add -B` and `git checkout -B`,
   which reset an existing branch, `git rebase`, `git commit --amend` and
   `git filter-branch` are not read; the reflog holds what they move until
-  it expires. A snapshot is as current as the hook's run, so a write between
-  the hook and the command is not in it.
+  it expires. A `git worktree remove` whose path the hook cannot read, from a
+  loop's variable or `xargs`, is admitted unsaved. A snapshot is as current as
+  the hook's run, so a write between the hook and the command is not in it.
 
 ## Git argv guard hook
 

@@ -339,6 +339,59 @@ class TheRefClasses(Fixture):
                     self.assertIn(name, stderr)
                     git(self.root, "update-ref", "-d", name)
 
+    def test_a_branch_the_line_does_not_spell_saves_every_branch_but_the_one_checked_out(self):
+        for command, klass in (
+            ("git branch --merged | xargs git branch -D", "branch-delete"),
+            ("echo feature | xargs -I% git branch -D %", "branch-delete"),
+            ("echo other | xargs -I% git branch -f % main", "branch-force"),
+            ('for b in feature; do git branch -D "$b"; done', "branch-delete"),
+            ("git branch -D $(git branch --merged)", "branch-delete"),
+            ("git branch -D {feature,other}", "branch-delete"),
+            ("git branch -D @{-1}", "branch-delete"),
+            ('git branch -D other "$b"', "branch-delete"),
+            ('git branch -f "$b" main', "branch-force"),
+            ('git branch -C feature "$b"', "branch-copy"),
+        ):
+            with self.subTest(command=command):
+                stdout, stderr = self.fire(command)
+                self.assertEqual("", stdout)
+                refs = self.rescues()
+                self.assertTrue(all(klass in name for name in refs), refs)
+                self.assertEqual(sorted([self.tip, self.base]), sorted(refs.values()))
+                for branch in ("feature", "other"):
+                    self.assertIn(f"refs/heads/{branch} is saved as", stderr)
+                for name in refs:
+                    git(self.root, "update-ref", "-d", name)
+
+    def test_the_branch_checked_out_is_saved_too_where_the_line_may_leave_it(self):
+        git(self.root, "checkout", "-q", "feature")
+        for command in ('b=$(git branch --show-current); git switch main; git branch -D "$b"',
+                        'git checkout main && git branch -D "$b"'):
+            with self.subTest(command=command):
+                _, stderr = self.fire(command)
+                self.assertIn("refs/heads/feature is saved as", stderr)
+
+    def test_a_branch_the_line_assigns_itself_saves_that_tip_alone(self):
+        self.fire('B=other; git branch -D "$B"')
+        _, oid = self.only_rescue("branch-delete")
+        self.assertEqual(self.base, oid)
+
+    def test_an_unread_start_point_saves_only_the_branch_it_moves(self):
+        self.fire('git branch -f other "$start"')
+        _, oid = self.only_rescue("branch-force")
+        self.assertEqual(self.base, oid)
+
+    def test_every_tip_of_one_run_outlives_the_retention(self):
+        # More branches than the newest 200 the hook keeps, and one older ref, which goes.
+        names = [f"refs/heads/many-{n}" for n in range(205)]
+        old = "refs/rescue/20200101T000000.000000Z-clean"
+        subprocess.run(["git", "-C", str(self.root), "update-ref", "--stdin"], check=True, timeout=TIMEOUT,
+                       input="".join(f"create {name} {self.base}\n" for name in [*names, old]).encode("utf-8"))
+        self.fire('git branch -D "$b"')
+        refs = self.rescues()
+        self.assertEqual(207, len(refs))
+        self.assertNotIn(old, refs)
+
     def test_each_push_form_saves_the_remote_tracking_tip_it_replaces(self):
         git(self.root, "remote", "add", "origin", str(self.root.parent / "nowhere.git"))
         git(self.root, "update-ref", "refs/remotes/origin/feature", self.base)
@@ -386,6 +439,10 @@ class TheRefClasses(Fixture):
             ("git stash drop stash@{1}", "stash-drop", [entries[1]]),
             ("git stash drop 1", "stash-drop", [entries[1]]),
             ("git stash clear", "stash-clear", entries),
+            # An entry the line does not spell may be any of them.
+            ('git stash drop "$s"', "stash-drop", entries),
+            ("echo 1 | xargs git stash drop", "stash-drop", entries),
+            ("git stash drop stash@{$n}", "stash-drop", entries),
         ):
             with self.subTest(command=command):
                 self.fire(command)
