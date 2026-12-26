@@ -16,8 +16,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
-import awake
 import conduct_board as cb
+import awake
 import conduct_run as cr
 import conduct_watch
 import dispatch_board as db
@@ -989,6 +989,21 @@ def ago(hours):
 
 class TheMachineIsKeptAwake(Runs):
     listen = AListener.listen
+
+    def test_the_conductor_starts_before_a_sync_has_rendered_what_only_the_payload_has(self):
+        real, root = Path(cr.__file__).resolve().parents[2], self.parent / "bare"
+        bare, unsynced = root / ".claude" / "scripts", (awake, gh_limit)
+        copies = {bare / path.name: path for path in (real / ".claude" / "scripts").glob("*.py")}
+        copies.update({root / "harness_sync" / path.name: path for path in (real / "harness_sync").glob("*.py")})
+        for module in unsynced:
+            name = Path(module.__file__).name
+            copies.pop(bare / name, None)
+            copies[root / "payload" / ".claude" / "scripts" / name] = Path(module.__file__)
+        for to, path in copies.items():
+            self.put(to, path.read_text(encoding="utf-8"))
+        said = subprocess.run([sys.executable, str(bare / "conduct_run.py"), "--help"], capture_output=True, text=True,
+                              timeout=60)
+        self.assertEqual(0, said.returncode, said.stderr)
 
     def setUp(self):
         super().setUp()
