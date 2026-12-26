@@ -4230,10 +4230,11 @@ suites that are a changed file or are named for one, whatever they cost, then,
 the shortest first while they fit, those that name a changed file or key or list
 its tree, and every suite outside that the change reached. The rest is printed
 as left to CI. The whole-suite fallback is cut the same way, but for a change
-that cannot be read and for no change at all, which name nothing to be near. So a green `--selective` run past the bound says less
-than one under it, and its own lines say which it was; the ruleset's required
-checks are what a pull request waits for, and `shard-harness-suite.py` with no
-argument runs everything here.
+that cannot be read and for no change at all, which name nothing to be near. So
+a green `--selective` run past the bound says less than one under it, and its
+own lines say which it was; the ruleset's required checks are what a pull
+request waits for, and `shard-harness-suite.py` with no argument runs
+everything here.
 
 **The seconds are measured, in `suite-seconds.json` beside the runner**: what
 each class took on Windows, macOS and Linux in the last green push run to
