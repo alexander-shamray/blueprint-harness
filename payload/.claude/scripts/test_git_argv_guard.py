@@ -2907,7 +2907,8 @@ class TheGitArgvGuard(unittest.TestCase):
         for opened, closed in self.GROUPS:
             for reader in (f"{opened}cat{closed}; bash x.sh", f"{opened}cat{closed} && (bash x.sh)",
                            f"{opened}grep '}}' ')'{closed}; bash x.sh", "grep '(' '{'; bash x.sh",
-                           f"{opened}case a in a) cat;; esac{closed}; bash x.sh"):
+                           f"{opened}case a in a) cat;; esac{closed}; bash x.sh",
+                           "case a in a) cat;; esac; bash x.sh"):
                 for command in self.fed_by_each_source(reader):
                     with self.subTest(command=command):
                         self.assertAdmitted(command)
@@ -2936,7 +2937,8 @@ class TheGitArgvGuard(unittest.TestCase):
                 with self.subTest(command=command):
                     self.assertRefused(command)
         for reader in ("cat $(bash)", "cat <(ls) | bash", "{ echo $(ls) }; bash; }", "{ f() { ls; }; bash; }",
-                       "{ function f { ls; }; bash; }", "{ coproc { ls; }; bash; }"):
+                       "{ function f { ls; }; bash; }", "{ coproc { ls; }; bash; }",
+                       "case a in a) bash;; esac", "case a in (b) ls;; (a) true; bash;; esac"):
             for command in self.fed_by_each_source(reader):
                 with self.subTest(command=command):
                     self.assertRefused(command)
