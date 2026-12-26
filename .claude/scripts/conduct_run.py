@@ -244,12 +244,14 @@ def _wait(directory, step):
     limit = moment(cond.get("until")) if CONDITIONS[cond["type"]] != "until" else None
     _note(directory, sid, ("outcome", "opened"), **_process(os.getpid()))
     while True:
-        outcome, seen = None, {}
+        outcome, seen, unmet = None, {}, {}
         if stopped(directory):
             outcome = "the run is stopped"
         elif cond["type"] not in FROM_GITHUB or not gh_limit.held():
             try:
                 outcome, misses = condition(repo, cond), 0
+                # What tells a condition that came from one that had held all along, so a pass that read none says none.
+                unmet = {"unmet": stamp()}
             except Refusal as error:
                 # A read GitHub's hourly limit refused is made again once it has reset, however long that takes.
                 misses += not gh_limit.met()
@@ -264,8 +266,7 @@ def _wait(directory, step):
         if outcome:
             _note(directory, sid, ("pid", "started"), outcome=outcome, ended=stamp(), **seen)
             return
-        # What tells a condition that came from one that had held all along.
-        _note(directory, sid, unmet=stamp())
+        _note(directory, sid, **unmet)
         SLEEP(POLL * gh_limit.pace())
 
 

@@ -3202,10 +3202,9 @@ def skip_idle(directory, steps, entries, questions):
                 spent_line(spent[step["repo"]]) if barred(step, spent, entries, questions) else "nothing its trigger names changed"))
 
 
-def limit_untold():
+def limit_untold(reset):
     """`limit: …`, what the owner is told of GitHub's hourly limit while it is spent: why, until when, and that nothing
     is asked of them; else None."""
-    reset = gh_limit.met()
     if reset is None:
         return None
     most = ", ".join(f"{who} {count}" for who, count in gh_limit.askers()[:3])
@@ -3213,17 +3212,20 @@ def limit_untold():
             + (f", asked most by {most}" if most else "") + "; the run goes on by itself then, and no new sign-in is needed")
 
 
-def limit_due(directory):
+def limit_due(directory, reset=None):
     """`limit_untold`'s line where no wake has said it yet in the window that is spent."""
-    return None if load(directory, "state.json").get("limit_told", 0) > time.time() else limit_untold()
+    told = load(directory, "state.json").get("limit_told", 0) > time.time()
+    return None if told else limit_untold(reset or gh_limit.met())
 
 
 def note_limit(directory, held):
     """`limit_due`'s line, told from now on, and whether the limit `held` this pass back, for the listener to wake the
     session once it holds no more."""
+    # Read once: a window may end between two reads.
+    reset = gh_limit.met()
     with state_lock(directory):
-        line, state = limit_due(directory), load(directory, "state.json")
-        kept = {**state, "limit_held": bool(held), **({"limit_told": gh_limit.met()} if line else {})}
+        line, state = limit_due(directory, reset) if reset else None, load(directory, "state.json")
+        kept = {**state, "limit_held": bool(held), **({"limit_told": reset} if line else {})}
         if line or kept["limit_held"] != state.get("limit_held", False):
             save(directory, "state.json", kept)
     return [line] if line else []
@@ -3749,7 +3751,7 @@ def status_lines(directory):
              + f", {prompts_line(directory)}, {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine")),
              tasks_line(found, uncounted), *(yours_lines(yours) if yours else []), *heavy_work.lines(),
-             weekly_limit.line(ROOT), gh_limit.line(), *minutes_line(directory)]
+             weekly_limit.line(ROOT), *([gh_limit.line()] if gh_limit.reading() else []), *minutes_line(directory)]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     # The report lists every move: a run makes many, and each wake reads this.
