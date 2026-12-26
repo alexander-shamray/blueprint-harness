@@ -450,7 +450,7 @@ def linked_worktrees(guard, project):
 
 
 def worktree_targets(guard, what, place, extra, command, klass, project, saved):
-    """The targets of a `git worktree remove` of `what`: that worktree, or each that is not clean if it is none.
+    """The targets of a `git worktree remove` of `what`: that worktree, or each not `at_rest` if it is none.
 
     `None` is a path unread; git also takes a worktree's last path components, a glob or braces reach here as spelled.
     `saved` holds the worktrees earlier jobs of this run saved, since a `cd` on the line gives one job a directory."""
@@ -465,8 +465,9 @@ def worktree_targets(guard, what, place, extra, command, klass, project, saved):
     except (SnapshotError, OSError, subprocess.SubprocessError) as failure:
         if named:
             raise
-        raise SnapshotError(f"{failure}. The line names no linked worktree by its path, so each one that is not clean "
-                            "had to be saved; name the one to remove by its path, and it alone is") from failure
+        raise SnapshotError(f"{failure}. The line names no linked worktree by its path, so each one that is not clean, "
+                            "or is detached or holds a marked file or a nested repository, had to be saved; name the "
+                            "one to remove by its path, and it alone is") from failure
 
 
 def at_rest(path):
@@ -479,7 +480,7 @@ def at_rest(path):
 
 
 def worktree_snapshots(paths, named, command, klass, project, saved):
-    """The targets of the worktrees at `paths`; unless they are `named`, a clean one is passed by unsnapshotted."""
+    """The targets of the worktrees at `paths`; unless they are `named`, one `at_rest` is passed by."""
     kept = []
     for path in paths:
         if path in saved or common_dir(path, ()) != project:
