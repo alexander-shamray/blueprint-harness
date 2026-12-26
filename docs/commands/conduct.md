@@ -550,10 +550,10 @@ start: <why>`, and the pool goes on by the run's number alone, which in a range
 is its lower end.
 
 The use is Windows' counter `Processor(_Total)\% Processor Time` over the whole
-reading (#1512). It was `GetSystemTimes` until the evening of 2026-12-25, when
-the run read 44 to 54 % in the minutes in which the counter and Hyper-V's own
-count of the physical processors stood at 76 to 100 %, Docker's virtual machine
-taking 30 to 60 % of them. Why is not known: on 2026-12-26, with no restart
+reading (#1512), and was `GetSystemTimes` before. On the evening of 2026-12-25
+the run read 44 to 54 % by it in the minutes in which the counter and Hyper-V's
+own count of the physical processors stood at 76 to 100 %, Docker's virtual
+machine taking 30 to 60 % of them. Why is not known: on 2026-12-26, with no restart
 between, 26 samples of some three seconds took all three at once, the use at 32
 to 99 % and the virtual machine at up to 45 %, and the two sources were never
 more than one point apart, nor the counter and the physical processors more than
