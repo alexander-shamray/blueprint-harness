@@ -5,6 +5,7 @@ import json
 import os
 import random
 import sqlite3
+import subprocess
 import time
 import unittest
 from contextlib import closing
@@ -47,6 +48,80 @@ class IndexCase(Case):
     def rows(self, asked):
         with closing(sqlite3.connect(self.path)) as db:
             return db.execute(asked).fetchall()
+
+
+class OwnTests(IndexCase):
+    """Who may read what the viewer keeps."""
+
+    def readers(self, path):
+        """The accounts a file or a folder lets in, or its mode."""
+        if os.name != "nt":
+            return oct(path.stat().st_mode & 0o777)
+        # The first line begins with the path, and each is one account's but the last, a count.
+        said = subprocess.run([r"C:\Windows\System32\icacls.exe", str(path)], capture_output=True, check=True).stdout
+        return [line.replace(os.fsencode(str(path)), b"").strip().partition(b":(")[0].lower()
+                for line in said.splitlines() if b":(" in line]
+
+    def alone(self, *paths):
+        me = subprocess.run([r"C:\Windows\System32\whoami.exe"], capture_output=True, check=True).stdout.strip().lower() \
+            if os.name == "nt" else None
+        for path in paths:
+            with self.subTest(path.name):
+                self.assertEqual([me] if me else "0o700" if path.is_dir() else "0o600", self.readers(path))
+
+    def test_the_index_and_what_lies_beside_it_are_the_owners_alone(self):
+        folder = self.path.parent
+        self.put(folder / "usage-history.json", "{}")
+        self.put(self.path, "an index of before")
+        if os.name == "nt":
+            subprocess.run([r"C:\Windows\System32\icacls.exe", str(self.root), "/grant", "*S-1-5-11:(OI)(CI)M"],
+                           capture_output=True, check=True)
+        else:
+            folder.chmod(0o755)
+            self.path.chmod(0o644)
+        self.assertGreater(len(self.readers(self.path)), 1)
+        seen = []
+
+        def look():
+            if not seen:
+                seen.extend(folder.iterdir())
+                self.alone(folder, *seen)
+        self.index.refresh(self.journal("a", said("the red panel")), look)
+        self.assertLessEqual({"search.db", "search.db-wal", "search.db-shm", "usage-history.json"}, {path.name for path in seen})
+        self.assertEqual(1, len(self.found("panel")))
+        rv.key_of(self.root)
+        self.alone(folder, *folder.iterdir())
+
+    def test_a_key_that_others_could_have_written_is_made_again(self):
+        path = self.path.parent / "key"
+        self.put(path, "k" * 43)
+        path.parent.chmod(0o755)
+        # The pass over the journals may be the first to come there.
+        self.index.refresh({})
+        self.assertFalse(path.exists())
+        made = rv.key_of(self.root)
+        self.assertNotEqual("k" * 43, made)
+        self.assertEqual(made, rv.key_of(self.root))
+
+    @unittest.skipUnless(os.name == "nt", "an access list")
+    def test_rights_of_a_files_own_go_and_those_of_the_folders_own_are_refused(self):
+        folder = self.path.parent
+        self.put(self.path, "")
+
+        def let_in(path):
+            subprocess.run([r"C:\Windows\System32\icacls.exe", str(path), "/grant", "*S-1-5-11:R"], capture_output=True,
+                           check=True)
+        let_in(self.path)
+        si.own(folder)
+        self.alone(folder, self.path)
+        let_in(folder)
+        with self.assertRaisesRegex(OSError, "lets in others"):
+            si.own(folder)
+
+    def test_an_index_whose_folder_cannot_be_kept_is_not_written(self):
+        with mock.patch.object(si, "own", side_effect=OSError("on purpose")), self.assertRaises(OSError):
+            self.index.refresh(self.journal("a", said("the red panel")))
+        self.assertFalse(self.path.exists())
 
 
 class PassTests(IndexCase):

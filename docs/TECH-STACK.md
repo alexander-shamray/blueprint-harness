@@ -93,10 +93,10 @@ a set of scripts, hooks, prompts and workflows that other repositories run.
   channel, and the watchdog calls the Bot API itself, since it speaks when no
   session is left ([`conduct.md`](commands/conduct.md), *Telegram*;
   [`conduct_watch.py`](../.claude/scripts/conduct_watch.py)).
-- **HTTP on the loopback address** for the run viewer, with a Content Security
-  Policy and a check of the host name asked for; its one write, the owner's
-  answer, also takes the page's own origin and a token
-  ([`run_viewer.py`](../viewer/run_viewer.py)).
+- **HTTP on the loopback address** for the run viewer, with a key kept in a
+  `SameSite=Strict` cookie, a Content Security Policy and a check of the host
+  name asked for; its one write, the owner's answer, also takes the page's own
+  origin and a token ([`run_viewer.py`](../viewer/run_viewer.py)).
 
 ## Data and messaging
 

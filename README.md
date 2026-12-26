@@ -639,22 +639,33 @@ From the main checkout:
 py -3.12 viewer/run_viewer.py
 ```
 
-Then open `http://127.0.0.1:5310`. It reads the run directories, the task
-lists, the conductor's own state, the sessions' transcripts, the open
-pull requests, that label, the issues changed today and the usage reading, and
-keeps its own files under `artifacts/viewer/`: `usage-history.json` and `search.db`, the
-index of the search over every journal, below. The first keeps the week's
-reading at most once an hour, for two weeks, for the pace above, and beside
-those the newest reading of each window, the five hours' included, with what
-each session wrote last, rewritten when it changes. `conduct_board.py status` prints the same limits and writes
+Then open the link it prints. **The link holds a key, and nothing is answered
+without it**: a browser is given a cookie for it, so it needs the link once and
+from then on `http://127.0.0.1:5310` alone, after a restart too. `--link` prints
+the link again and starts nothing, with `--port` where the server has another.
+The key is made at the first start and kept in `artifacts/viewer/key`; with that
+file deleted and the server started again, every browser needs the new link. A
+browser gives a cookie to every port of `127.0.0.1`, so open a server you do not
+trust under `localhost` or in another profile.
+
+It reads the run directories, the task lists, the conductor's own state, the
+sessions' transcripts, the open pull requests, that label, the issues changed
+today and the usage reading, and keeps its own files under `artifacts/viewer/`,
+which it makes the owner's account alone able to read: the key,
+`usage-history.json` and `search.db`, the index of the search over every
+journal, below. The second keeps the week's reading at most once an hour, for
+two weeks, for the pace above, and beside those the newest reading of each
+window, the five hours' included, with what each session wrote last, rewritten
+when it changes. `conduct_board.py status` prints the same limits and writes
 that newest reading too; the hourly ones are the viewer's alone. The one thing
 it writes elsewhere is an answer of the owner's, a file in the open conductor
 run's `inbox/`; a stop goes through Telegram or the terminal. A log can hold a
-secret a command printed, so the server listens on this machine alone, refuses
-a request made under another host name, and sends no header that lets another
-site read it. It takes an answer only from its own page: by its `Origin`, a
-JSON type and a token made at its start, so a page left open over a restart is
-to be reloaded first.
+secret a command printed, so the server listens on this machine alone, asks
+every request for the key, refuses one made under another host name and, under
+`/api/`, one a browser says another site made, before any work, and sends no
+header that lets another site read it. It takes an answer only from its own
+page: by the key, its `Origin`, a JSON type and a token made at its start, so a
+page left open over a restart is to be reloaded first.
 
 ### What a search finds
 
