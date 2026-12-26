@@ -85,13 +85,13 @@ Beyond `docs/harness-boundaries.md`'s own, three:
   and Material pins with every package they pull in, hash-locked, moves the
   same way, compiled again as that directory's `README.md`, *The site*, says.
 - **An answer from the run viewer does not prove the owner gave it.** Any
-  process of this user, a night's executor included, can read the page's token
-  and send one, or write the inbox file itself. What bounds it is that the
-  helper tells each such answer in Telegram before it records it, and that no
-  approval of a script or a merge and no work labelled `agent-skip` is given
-  there (`docs/commands/conduct.md`, *An answer from the run viewer*). An
-  answer forged and then overlooked in the chat is accepted: such a process
-  could already run the conductor's helpers under this user.
+  process of this user, a night's executor included, can read the viewer's key
+  and the page's token and send one, or write the inbox file itself. What
+  bounds it is that the helper tells each such answer in Telegram before it
+  records it, and that no approval of a script or a merge and no work labelled
+  `agent-skip` is given there (`docs/commands/conduct.md`, *An answer from the
+  run viewer*). An answer forged and then overlooked in the chat is accepted:
+  such a process could already run the conductor's helpers under this user.
 
 ## Review examples
 

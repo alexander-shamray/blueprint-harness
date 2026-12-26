@@ -117,24 +117,27 @@ STORAGE = {"late": 'const answer = window.fetch; window.fetch = async path => { 
 WATCH = """onerror = said => { fetch("/done", { method: "POST", body: JSON.stringify({ "the suite's script": said, "": "" }) }); };"""
 
 
+KEY = "k" * 43
+
+
 def handler(runs, port, script, done):
-    class Handler(rv.handler(runs, port)):
+    class Handler(rv.handler(runs, port, KEY)):
         def send_header(self, name, value):
             super().send_header(name, value.replace("frame-ancestors 'none'", "frame-ancestors 'self'"))
 
-        def _send(self, status, kind, body, policy="default-src 'none'"):
+        def _send(self, status, kind, body, policy="default-src 'none'", keep=False):
             if kind == "text/html" and self.path != "/suite":
                 text = body.decode().replace("5000)", f"{POLL})").replace("wait = 5000", f"wait = {POLL}")
                 broken = STORAGE.get(self.path.partition("?")[2])
                 body = (text.replace('">\n"use strict";', f'">\n"use strict";\n{broken}', 1) if broken else text).encode()
-            super()._send(status, kind, body, policy)
+            super()._send(status, kind, body, policy, keep)
 
         def do_GET(self):
             if self.path != "/suite":
                 return super().do_GET()
             page = ('<!doctype html><meta charset="utf-8"><style>body { margin: 0 } iframe { border: 0; width: 1500px; height: 850px }'
                     f"</style><iframe></iframe><script>{WATCH}</script><script>(() => {{{script}}})();</script>")
-            return self._send(200, "text/html", page.encode(), "default-src 'self' 'unsafe-inline'")
+            return self._send(200, "text/html", page.encode(), "default-src 'self' 'unsafe-inline'", keep=True)
 
         def do_POST(self):
             value = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -403,6 +406,10 @@ cases["back returns to the task, the run and the page"] = async () => {
 cases["one click that turns the page and opens a log is one step"] = async () => {
   await open("/#graph&task=shop%231"); const start = history.length; button("#card", "Журнал").click(); await pause(60);
   same([history.length - start, showing(), part("run")], [1, false, `shop/${RUN}/A2`], "the step");
+};
+cases["the link with the key leads to the page, and the key is not left in the address"] = async () => {
+  await open(`/?key=${KEY}`); await until(() => win.location.search === "", "the page's own address");
+  same([win.location.pathname, doc.cookie, $$("#runs h2").length > 0], ["/", "", true], "the page");
 };
 cases["a link wins over the record, and what it leaves out is as it was"] = async () => {
   const record = { page: "log", off: ["tracking", "waits"], task: "shed#1", search: "line", run: `shop/${RUN}/A1` };
@@ -694,7 +701,7 @@ PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30),
 
 def browse(only):
     """What the cases `only` lets through have found, by name: nothing, or what is wrong."""
-    done, held, names = {}, tempfile.mkdtemp(), {"RUN": RUN, "ARCHIVED": ARCHIVED, "OLD": OLD, "given": given()}
+    done, held, names = {}, tempfile.mkdtemp(), {"RUN": RUN, "ARCHIVED": ARCHIVED, "OLD": OLD, "KEY": KEY, "given": given()}
     server = rv.Server(("127.0.0.1", 0), None)
     port = server.server_address[1]
     told = "".join(f"const {name} = {json.dumps(value)};" for name, value in names.items()).replace("</", "<\\/")

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import time
 import zlib
 from dataclasses import astuple, dataclass, field
@@ -150,6 +151,49 @@ def similar(db, word, most, in_time=lambda: None):
 
 # The file
 
+def own(folder):
+    """Make `folder` with what it holds the owner's alone to read, or raise OSError. Where it was not so, others could
+    have written the viewer's key there, and it goes."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        was = folder.stat()
+        folder.chmod(0o700)
+        if was.st_uid != os.getuid() or was.st_mode & 0o077:
+            (folder / "key").unlink(missing_ok=True)
+        for path in folder.iterdir():
+            # SQLite lets go of its own files as it closes.
+            with contextlib.suppress(FileNotFoundError):
+                path.chmod(0o600)
+        return
+    # A mode says nothing of who reads a file on Windows. What the folder holds takes its rights from it.
+    tools = Path(os.environ["SystemRoot"]) / "System32"
+
+    def run(tool, *given):
+        try:
+            done = subprocess.run([str(tools / tool), *given], stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+                                  creationflags=subprocess.CREATE_NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            raise OSError(f"{tool} did not end over {folder}") from None
+        if done.returncode:
+            raise OSError(f"{tool} ended with {done.returncode} over {folder}")
+        return done.stdout.decode("oem", "replace")
+    user = re.search(r'"([^"]+)","(S-1-[\d-]+)"', run("whoami.exe", "/user", "/fo", "csv", "/nh"))
+    if not user:
+        raise OSError("whoami.exe names no user")
+
+    def alone():
+        rights = [line.strip() for line in run("icacls.exe", str(folder)).splitlines() if ":(" in line]
+        return len(rights) == 1 and rights[0].casefold().endswith(f" {user[1]}:(OI)(CI)(F)".casefold())
+    if alone():
+        return
+    run("icacls.exe", str(folder), "/inheritance:r", "/grant:r", f"*{user[2]}:(OI)(CI)F", "/q")
+    (folder / "key").unlink(missing_ok=True)
+    if any(folder.iterdir()):
+        run("icacls.exe", str(folder / "*"), "/reset", "/q")
+    if not alone():
+        raise OSError(f"{folder} lets in others by rights of its own, which icacls /reset takes away")
+
+
 def connect(path):
     db = sqlite3.connect(path, timeout=30, isolation_level=None)
     try:
@@ -211,10 +255,14 @@ class Index:
 
     def __init__(self, path, entries, bound=BOUND):
         self.path, self.entries, self.bound, self.pieces = Path(path), entries, bound, 0
+        self.owned = False
 
     def refresh(self, journals, wait=lambda: None):
         """One pass over `journals`, {file: Journal}: what was added to each since the last one is read, the newest file
         first, and what is gone is let go of. `wait` is called before each step."""
+        if not self.owned:
+            own(self.path.parent)
+            self.owned = True
         try:
             self._pass(journals, wait)
         except sqlite3.DatabaseError as error:
@@ -233,7 +281,8 @@ class Index:
                 stat = os.stat(file)
                 if stat.st_mtime * 1000 >= cutoff:
                     sizes[str(file)] = stat.st_mtime, stat.st_size
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        # SQLite gives the files beside it the rights of this one.
+        os.close(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600))
         with contextlib.closing(connect(self.path)) as db:
             self._make(db)
             self._forget(db, journals, sizes)

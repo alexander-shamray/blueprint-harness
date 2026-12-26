@@ -1,6 +1,6 @@
 """A local page that follows /conduct and /dispatch runs by their logs.
 
-Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>], then open the address it prints.
+Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>] [--link], then open the link it prints.
 It reads runs, task lists, transcripts and GitHub, and writes artifacts/viewer/ and the owner's answers, to a run's inbox.
 """
 
@@ -16,6 +16,7 @@ import shlex
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections import Counter
@@ -39,6 +40,9 @@ from heavy_work import machine, overload  # noqa: E402
 from viewer import search_index, task_graph  # noqa: E402
 
 PORT = 5310
+# The key every request shows, as `key_of` makes it, and for how many seconds a browser keeps it: the longest it may.
+KEY = re.compile(r"[\w-]{43}", re.ASCII)
+KEY_KEPT = 400 * 24 * 60 * 60
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
 # An issue as a hand-back names it, with its repository or without, and the word that makes it a pull request's number.
@@ -1509,8 +1513,41 @@ class Runs:
 
 # The page
 
-def handler(runs, port):
+def key_of(root):
+    """The key of the viewer over `root`, made where there is none. Its file is the owner's alone to read, and stays over
+    a restart, so that a browser is given the link once. One found where others could write is not taken."""
+    folder = root / "artifacts" / "viewer"
+    path = folder / "key"
+    search_index.own(folder)
+    with contextlib.suppress(FileNotFoundError, UnicodeDecodeError):
+        if KEY.fullmatch(key := path.read_text(encoding="utf-8")):
+            return key
+    key, (opened, made) = secrets.token_urlsafe(32), tempfile.mkstemp(dir=folder)
+    with open(opened, "w", encoding="utf-8") as handle:
+        handle.write(key)
+    os.replace(made, path)
+    return key
+
+
+def link(port, key):
+    return f"http://127.0.0.1:{port}/?key={key}"
+
+
+def same(given, secret):
+    return hmac.compare_digest(given.encode("utf-8", "replace"), secret.encode())
+
+
+NO_KEY = "этот браузер не показал ключ: откройте ссылку, которую печатает py -3.12 viewer/run_viewer.py --link"
+# What a browser with no key yet is given at the page's address, and what the link gives for the key. The step to the page
+# is this document's own, since a cookie for this site alone is not sent after a redirect that another site began.
+DOOR = '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Запуски</title>{}</html>'
+ENTER = DOOR.format('<meta http-equiv="refresh" content="0;url=/"><a href="/">Открыть</a>').encode()
+
+
+def handler(runs, port, key):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    # A cookie goes to every port of a name, so its own name says whose it is.
+    cookie = f"viewer-{port}"
     # Another site's page cannot read it. Any process of this user can, so it does not prove who sent an answer:
     # docs/commands/conduct.md, *An answer from the run viewer*.
     token = secrets.token_urlsafe(32)
@@ -1521,7 +1558,12 @@ def handler(runs, port):
         def log_message(self, *args):
             pass
 
-        def _send(self, status, kind, body, policy="default-src 'none'"):
+        def _keyed(self):
+            """Whether the request shows the key in its cookie. Other ports' cookies come with it, in any shape."""
+            pairs = (part.strip().partition("=") for line in self.headers.get_all("Cookie", ()) for part in line.split(";"))
+            return any(name == cookie and same(value, key) for name, _, value in pairs)
+
+        def _send(self, status, kind, body, policy="default-src 'none'", keep=False):
             self.send_response(status)
             for name, value in (("Content-Type", f"{kind}; charset=utf-8"), ("Content-Length", str(len(body))),
                                 ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
@@ -1529,6 +1571,8 @@ def handler(runs, port):
                                 ("Content-Security-Policy", f"{policy}; frame-ancestors 'none'; base-uri 'none'; "
                                                             "form-action 'none'")):
                 self.send_header(name, value)
+            if keep:
+                self.send_header("Set-Cookie", f"{cookie}={key}; Path=/; Max-Age={KEY_KEPT}; HttpOnly; SameSite=Strict")
             self.end_headers()
             self.wfile.write(body)
 
@@ -1540,14 +1584,22 @@ def handler(runs, port):
             if self.headers.get("Host") not in hosts:
                 return self._json(403, {"error": "чужой адрес"})
             url = urlsplit(self.path)
-            query = {key: values[0] for key, values in parse_qs(url.query).items()}
+            query = {name: values[0] for name, values in parse_qs(url.query).items()}
             try:
+                if url.path.startswith("/api/") and self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+                    return self._json(403, {"error": "чужой сайт"})
+                if url.path == "/" and same(query.get("key", ""), key):
+                    return self._send(200, "text/html", ENTER, keep=True)
+                if not self._keyed():
+                    if url.path == "/":
+                        return self._send(403, "text/html", DOOR.format(f"<p>{NO_KEY}</p>").encode())
+                    return self._json(403, {"error": NO_KEY})
                 if url.path == "/":
                     nonce = secrets.token_urlsafe(16)
                     page = (HERE / "page.html").read_text(encoding="utf-8").replace("NONCE", nonce).replace(
                         "ANSWER-TOKEN", token)
                     return self._send(200, "text/html", page.encode(), f"default-src 'none'; connect-src 'self'; "
-                                      f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'")
+                                      f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'", keep=True)
                 if url.path == "/api/runs":
                     return self._json(200, runs.overview(*(50, True) if query.get("all") else (5,)))
                 if url.path == "/api/graph":
@@ -1571,9 +1623,11 @@ def handler(runs, port):
             host, given = self.headers.get("Host"), self.headers.get("X-Viewer-Token") or ""
             if host not in hosts or self.headers.get("Origin") != f"http://{host}":
                 raise NotTaken(403, "чужой адрес")
+            if not self._keyed():
+                raise NotTaken(403, NO_KEY)
             if self.headers.get_content_type() != "application/json":
                 raise NotTaken(415, "ответ принимается только как JSON")
-            if not hmac.compare_digest(given.encode("utf-8", "replace"), token.encode()):
+            if not same(given, token):
                 raise NotTaken(403, "страница открыта до перезапуска сервера: обновите её, текст сохранится")
             if size is None or size > SENT_LIMIT:
                 raise NotTaken(413, "ответ слишком длинный")
@@ -1630,7 +1684,12 @@ def fill(root):
 
 def serve(root, port, projects=PROJECTS, filler=lambda: None):
     server = Server(("127.0.0.1", port), None)
-    server.RequestHandlerClass = handler(Runs(root, projects, filler=filler), server.server_address[1])
+    try:
+        server.key = key_of(root)
+    except BaseException:
+        server.server_close()
+        raise
+    server.RequestHandlerClass = handler(Runs(root, projects, filler=filler), server.server_address[1], server.key)
     return server
 
 
@@ -1638,6 +1697,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--root", type=Path, default=HERE.parent, help="blueprint-harness's main checkout")
+    parser.add_argument("--link", action="store_true", help="print the link that opens the page, and end")
     parser.add_argument("--fill", action="store_true", help="fill the search's index until the input ends, which the "
                                                             "viewer starts by itself")
     args = parser.parse_args(argv)
@@ -1645,13 +1705,15 @@ def main(argv=None):
         parser.error(f"{args.root} holds no .harness/conduct.json")
     if args.fill:
         return fill(args.root)
+    if args.link:
+        return print(link(args.port, key_of(args.root)))
     filler = Filler(args.root)
     try:
         server = serve(args.root, args.port, filler=filler)
     except OSError as error:
-        parser.error(f"port {args.port} is not free: {error}")
+        parser.error(f"port {args.port} is not free, or its key cannot be kept: {error}")
     filler()
-    print(f"http://127.0.0.1:{server.server_address[1]}", flush=True)
+    print(link(server.server_address[1], server.key), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

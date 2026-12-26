@@ -1,5 +1,7 @@
+import contextlib
 import http.client
 import hashlib
+import io
 import json
 import os
 import re
@@ -2064,12 +2066,16 @@ class ServerCase(Case):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.port = self.server.server_address[1]
+        self.port, self.key = self.server.server_address[1], self.server.key
+        self.cookie = f"viewer-{self.port}={self.key}"
 
-    def get(self, path, host=None):
+    def get(self, path, host=None, **headers):
+        """What is answered to a browser that has the key, but for the `headers` given, None being none."""
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         self.addCleanup(connection.close)
-        connection.request("GET", path, headers={"Host": host or f"127.0.0.1:{self.port}"})
+        sent = {"Host": host or f"127.0.0.1:{self.port}", "Cookie": self.cookie,
+                **{name.replace("_", "-"): value for name, value in headers.items()}}
+        connection.request("GET", path, headers={name: value for name, value in sent.items() if value is not None})
         answer = connection.getresponse()
         return answer, answer.read().decode()
 
@@ -2107,6 +2113,90 @@ class ServerTests(ServerCase):
         self.assertEqual((404, ["error"]), (answer.status, list(json.loads(text))))
 
 
+class KeyTests(ServerCase):
+    ROUTES = ("/", "/api/runs", "/api/graph", "/api/search?q=a", f"/api/log?repo=shop&run={RUN}&group=A1", "/none")
+
+    def setUp(self):
+        super().setUp()
+        # Whatever a request without the key set going would be seen here.
+        self.worked = []
+        for name in ("overview", "graph", "search", "log", "answer"):
+            work = mock.patch.object(rv.Runs, name, lambda runs, *given, name=name, **how: self.worked.append(name) or {})
+            work.start()
+            self.addCleanup(work.stop)
+
+    def refused(self, path, **headers):
+        answer, text = self.get(path, **headers)
+        self.assertEqual((403, None, []), (answer.status, answer.headers["Set-Cookie"], self.worked), path)
+        self.assertNotIn(self.key, text)
+        self.assertNotIn("const TOKEN", text)
+        return text
+
+    def test_no_route_answers_without_the_key(self):
+        for path in self.ROUTES:
+            for cookie in (None, "", f"viewer-{self.port}=", f"viewer-{self.port}={'x' * 43}", f"viewer-1={self.key}",
+                           f"other={self.key}", self.key, 'a="b; {}[]=; =;'):
+                with self.subTest(path, cookie=cookie):
+                    self.assertIn("--link", self.refused(path, Cookie=cookie))
+
+    def test_every_route_answers_with_the_key_among_other_cookies(self):
+        for path in self.ROUTES:
+            for cookie in (self.cookie, f'a="b{{; viewer-{self.port}=old; {self.cookie}; c'):
+                with self.subTest(path, cookie=cookie):
+                    self.assertEqual(404 if path == "/none" else 200, self.get(path, Cookie=cookie)[0].status)
+        self.assertEqual(["overview", "graph", "search", "log"], list(dict.fromkeys(self.worked)))
+
+    def test_the_link_gives_the_key_to_the_browser_and_leads_to_the_page(self):
+        path = rv.link(self.port, self.key).partition(str(self.port))[2]
+        # A link opened from another site gives the cookie as well.
+        answer, text = self.get(path, Cookie=None, Sec_Fetch_Site="cross-site")
+        kept, *about = answer.headers["Set-Cookie"].split("; ")
+        self.assertEqual((200, self.cookie), (answer.status, kept))
+        self.assertEqual({"Path=/", f"Max-Age={rv.KEY_KEPT}", "HttpOnly", "SameSite=Strict"}, set(about))
+        self.assertIn('content="0;url=/"', text)
+        for secret in (self.key, "const TOKEN"):
+            self.assertNotIn(secret, text)
+        answer, text = self.get("/", Cookie=kept)
+        self.assertRegex(text, r'const TOKEN = "[\w-]{43}";')
+        self.assertTrue(answer.headers["Set-Cookie"].startswith(self.cookie))
+
+    def test_a_wrong_key_in_the_link_and_a_right_one_elsewhere_open_nothing(self):
+        for path in ("/?key=", "/?key=" + "x" * 43, "/?key=%D1%8F", f"/?key={self.key}x", f"/api/runs?key={self.key}",
+                     f"/none?key={self.key}"):
+            self.refused(path, Cookie=None)
+        self.refused(f"/?key={self.key}", host=f"evil.example:{self.port}")
+
+    def test_the_api_does_no_work_for_another_site(self):
+        for path in self.ROUTES[1:5]:
+            for site in ("cross-site", "same-site", "none", ""):
+                with self.subTest(path, site=site):
+                    self.refused(path, Sec_Fetch_Site=site)
+            self.assertEqual(200, self.get(path, Sec_Fetch_Site="same-origin")[0].status)
+            self.worked.clear()
+
+    def test_the_key_outlives_the_server_and_one_that_is_no_key_is_made_again(self):
+        path = self.root / "artifacts" / "viewer" / "key"
+        self.assertEqual(self.key, path.read_text(encoding="utf-8"))
+        self.assertEqual(self.key, rv.key_of(self.root))
+        for spoiled in ("", self.key[:-1], "я" * 43, self.key + "\n"):
+            path.write_bytes(spoiled.encode())
+            made = rv.key_of(self.root)
+            self.assertRegex(made, r"\A[\w-]{43}\Z")
+            self.assertEqual((made, False), (path.read_text(encoding="utf-8"), made in (self.key, spoiled)))
+        self.assertEqual(["key"], [each.name for each in path.parent.iterdir()])
+
+    def test_the_link_is_printed_without_a_server(self):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            rv.main(["--root", str(self.root), "--port", "5999", "--link"])
+        self.assertEqual(f"http://127.0.0.1:5999/?key={self.key}\n", said.getvalue())
+
+    def test_no_server_starts_whose_key_cannot_be_kept(self):
+        with mock.patch.object(rv.search_index, "own", side_effect=OSError("on purpose")), \
+                contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+            rv.main(["--root", str(self.root), "--port", "0"])
+        self.assertIn("on purpose", said.getvalue())
+
+
 class AnswerTests(ServerCase):
     """An answer the page sends, over a run with two questions, a merge to approve and an issue nobody asked about."""
 
@@ -2134,7 +2224,7 @@ class AnswerTests(ServerCase):
     def post(self, to="Q1", text="Первый", until="", run=RUN, body=None, path="/api/answer", **headers):
         body = json.dumps({"run": run, "to": to, "text": text, "until": until}).encode() if body is None else body
         origin = f"http://127.0.0.1:{self.port}"
-        sent = {"Origin": origin, "Content-Type": "application/json", "X-Viewer-Token": self.token,
+        sent = {"Origin": origin, "Content-Type": "application/json", "X-Viewer-Token": self.token, "Cookie": self.cookie,
                 **{name.replace("_", "-"): value for name, value in headers.items()}}
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         self.addCleanup(connection.close)
@@ -2177,12 +2267,14 @@ class AnswerTests(ServerCase):
                 ("the origin null", 403, {"Origin": "null"}),
                 ("another port", 403, {"Origin": "http://127.0.0.1:1"}),
                 ("a rebound host", 403, {"Host": f"evil.example:{self.port}", "Origin": f"http://evil.example:{self.port}"}),
+                ("no key", 403, {"Cookie": None}), ("another key", 403, {"Cookie": f"viewer-{self.port}={'x' * 43}"}),
                 ("no token", 403, {"X_Viewer_Token": None}), ("another token", 403, {"X_Viewer_Token": "x" * 43}),
                 ("a form", 415, {"Content_Type": "application/x-www-form-urlencoded"}),
                 ("plain text", 415, {"Content_Type": "text/plain"})):
             with self.subTest(name):
                 self.assertEqual((status, []), (self.post(**headers)[0], self.inbox()))
         self.assertEqual((404, []), (self.post(path="/api/runs")[0], self.inbox()))
+        self.assertEqual((403, []), (self.post(path="/api/runs", Cookie=None)[0], self.inbox()))
 
     def test_an_answer_too_long_empty_or_out_of_shape_writes_nothing(self):
         self.refused(400, "длиннее 500", text="я" * 501)

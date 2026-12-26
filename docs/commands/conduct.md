@@ -1352,19 +1352,20 @@ An answer given in another way in the meantime wins: the page then says so, and
 `question answer` without `--by viewer` prints that it left the page's aside.
 
 **The first write of a server that only read** is taken under these conditions,
-each checked before the inbox is touched: the page's own `Host` and `Origin`, a
-JSON content type, a token made as the server starts and given to the page
-alone, and a body of at most 8 KB. Another site's page can send none of them
-together: it cannot set the header without a preflight the server never
-answers, nor read the token. The text is data. It goes into a file, is shown as
-text, is bounded by the 500 characters `question answer` takes, and is on no
-command line.
+each checked before the inbox is touched: the page's own `Host` and `Origin`,
+the viewer's key, which only the owner's account can read (`README.md`, *The
+run viewer*), a JSON content type, a token made as the server starts and given
+only to a page whose request showed the key, and a body of at most 8 KB.
+Another site's page can send none of them together: it cannot set the header
+without a preflight the server never answers, nor read the token. The text is
+data. It goes into a file, is shown as text, is bounded by the 500 characters
+`question answer` takes, and is on no command line.
 
 **The token does not prove that the owner answered**, and nothing on this
-machine does: each process of this user reads the page, a night's executor
-included. Such a process could already run the helpers and write the run's
-files, so the inbox grants it nothing new, but it makes an answer in the
-owner's name easy. Three things bound that:
+machine does: each process of this user can read the key and with it the page,
+a night's executor included. Such a process could already run the helpers and
+write the run's files, so the inbox grants it nothing new, but it makes an
+answer in the owner's name easy. Three things bound that:
 
 1. **Every answer from the page is told in Telegram, by the helper and not by
    the session.** `question answer --by viewer` and `question postpone` send its
