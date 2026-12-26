@@ -103,6 +103,9 @@ seen = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.buffer.read
                           if name.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"],
         "limits": {name: os.environ.get(name) for name in ("BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS")},
         "notice": os.environ.get("HARNESS_HANG_NOTICE"), "issues": os.environ.get("HARNESS_DISPATCH_ISSUES"),
+        "share": {name: os.environ.get(name) for name in ("HARNESS_PROCESSORS", "DOTNET_PROCESSOR_COUNT",
+                                                          "VITEST_MAX_WORKERS")},
+        "seats": os.environ.get("HARNESS_SEATS_FILE"),
         "result": os.environ.get("HARNESS_RESULT"), "session": os.environ.get("HARNESS_EXECUTOR_SESSION")}
 with open(os.path.join(here, "seen.json"), "w", encoding="utf-8") as handle:
     json.dump(seen, handle)
@@ -1383,6 +1386,88 @@ def child_mask():
     done = subprocess.run([sys.executable, "-P", "-c", MASK_NOW], capture_output=True, encoding="utf-8",
                           check=True)
     return int(done.stdout)
+
+
+class ShareTests(InRoot):
+    """What part of the processors an executor's tools are given (docs/commands/dispatch.md, *A share of the
+    processors*)."""
+
+    def share(self, processors, held, seats=None, pairs=3):
+        """The three variables a launch gives, on `processors` of which the executor may run on `held`."""
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        state = dr.load_state(state_dir())
+        dr.save_state(state_dir(), {**state, "pairs": pairs})
+        (state_dir() / "S1.pid").unlink(missing_ok=True)
+        given = {"DOTNET_PROCESSOR_COUNT": "99", "VITEST_MAX_WORKERS": "99", "HARNESS_PROCESSORS": "99"}
+        with mock.patch.dict(os.environ, given), mock.patch.object(dr.os, "cpu_count", return_value=processors), \
+                mock.patch.object(dr, "held_processors", return_value=held):
+            os.environ.pop("HARNESS_SEATS_FILE", None)
+            if seats is not None:
+                os.environ["HARNESS_SEATS_FILE"] = str(seats)
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
+        self.assertIsNone(seen["seats"], "an executor starts no night")
+        return seen["share"]
+
+    def all_at(self, share):
+        return dict.fromkeys(("HARNESS_PROCESSORS", "DOTNET_PROCESSOR_COUNT", "VITEST_MAX_WORKERS"), share)
+
+    def test_the_share_is_the_processors_over_the_seats_and_no_less_than_two(self):
+        for seats, processors, held, expected in (
+                (1, 24, 24, 24), (4, 24, 24, 6), (8, 24, 24, 3), (12, 24, 24, 2),
+                (4, 4, 4, 2), (8, 2, 2, 2), (4, 1, 1, 1),
+                # Held to eight by the fast cores, which .NET would no longer count once it is given a number.
+                (1, 24, 8, 8), (4, 24, 8, 6)):
+            with self.subTest(seats=seats, processors=processors, held=held):
+                self.assertEqual(expected, dr.processor_share(seats, processors, held))
+
+    def test_a_launch_gives_every_tool_the_nights_share_over_what_it_inherited(self):
+        # In decimal: .NET read `10` as ten and passed over `C` and `0x10`.
+        self.assertEqual(self.all_at("12"), self.share(24, 24, pairs=2))
+
+    def test_a_conducted_night_shares_by_the_runs_seats_as_they_are_at_the_launch(self):
+        seats = self.root / "conduct.json"
+        for pairs, expected in ((4, "6"), (8, "3")):
+            seats.write_text(json.dumps({"pairs": pairs}), encoding="utf-8")
+            with self.subTest(pairs=pairs):
+                self.assertEqual(self.all_at(expected), self.share(24, 24, seats, pairs=1))
+
+    def test_seats_that_cannot_be_read_leave_the_nights_own(self):
+        seats = self.root / "conduct.json"
+        for text in (None, "{", "[]", '{"pairs": 0}', '{"pairs": "4"}', "{}"):
+            if text is not None:
+                seats.write_text(text, encoding="utf-8")
+            with self.subTest(text=text):
+                self.assertEqual(self.all_at("8"), self.share(24, 24, seats))
+
+    def test_the_processors_held_are_the_affinitys(self):
+        code = (f"import sys\nsys.path.insert(0, {str(Path(dr.__file__).parent)!r})\n"
+                "import dispatch_run as dr\nprint(dr.held_processors())")
+        if hasattr(os, "sched_getaffinity"):
+            hold = f"import os\nos.sched_setaffinity(0, {{{min(os.sched_getaffinity(0))}}})\n"
+        elif os.name == "nt":
+            hold = ("import ctypes\nk = ctypes.WinDLL('kernel32')\nk.GetCurrentProcess.restype = ctypes.c_void_p\n"
+                    "k.SetProcessAffinityMask.argtypes = (ctypes.c_void_p, ctypes.c_size_t)\n"
+                    "own, whole = ctypes.c_size_t(), ctypes.c_size_t()\n"
+                    "k.GetProcessAffinityMask.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)\n"
+                    "k.GetProcessAffinityMask(k.GetCurrentProcess(), ctypes.byref(own), ctypes.byref(whole))\n"
+                    "assert k.SetProcessAffinityMask(k.GetCurrentProcess(), own.value & -own.value)\n")
+        else:
+            self.assertEqual(os.cpu_count(), dr.held_processors())
+            return
+        ran = subprocess.run([sys.executable, "-P", "-c", hold + code], capture_output=True, text=True,
+                             encoding="utf-8", timeout=60)
+        self.assertEqual("1", ran.stdout.strip(), ran.stderr)
+
+    def test_a_session_no_dispatcher_started_is_given_nothing(self):
+        # Only the executor's own environment carries the names: not the dispatcher's, and not a state with no seats.
+        with mock.patch.dict(os.environ):
+            for name in (dr.SHARE_ENV, *dr.SHARE_TOOLS, dr.SEATS_ENV):
+                os.environ.pop(name, None)
+            before = dict(os.environ)
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+            self.assertEqual(before, dict(os.environ))
+            self.assertEqual({}, dr.share_environment({}))
 
 
 class FastCoreTests(InRoot):
