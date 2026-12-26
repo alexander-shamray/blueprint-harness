@@ -3,88 +3,135 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e2127">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1b1e23">
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Ход задач</title>
 <script nonce="NONCE">
 "use strict";
-// The theme is put on here, before the page is first painted, so that none opens in another one. It is a field of the
-// page's one record, and the one field that every open tab follows.
-const VERSION = 1, THEMES = ["system", "light", "dark"];
-// None where there is no record, or none this page can read a theme from.
-function keptTheme() {
-  try { const kept = JSON.parse(localStorage.getItem("viewer")); return kept?.v === VERSION && THEMES.includes(kept.theme) ? kept.theme : null; } catch { return null; }
+// What the page wears is put on here, before it is first painted, so that none opens in another dress. It is three fields of
+// the page's one record, and the only ones that every open tab follows. The first of each is what a new page has.
+const VERSION = 1, WARDROBE = { theme: ["system", "light", "dark"], skin: ["graphite", "midnight", "paper", "contrast"], density: ["roomy", "tight"] };
+// Those of the three that a record this page can read has.
+function stored() {
+  try { const all = JSON.parse(localStorage.getItem("viewer")); return all?.v !== VERSION ? {} : Object.fromEntries(Object.keys(WARDROBE).filter(name => WARDROBE[name].includes(all[name])).map(name => [name, all[name]])); } catch { return {}; }
 }
-let theme = "system";
+let worn = Object.fromEntries(Object.entries(WARDROBE).map(([name, all]) => [name, all[0]]));
 // The bar of the phone's system over the page follows the theme chosen here, as the page does.
 const barred = [...document.querySelectorAll('[name="theme-color"]')].map((bar, at) => [bar, bar.media, ["light", "dark"][at]]);
-function wear(name) { theme = name; for (const [bar, media, of] of barred) bar.media = name === "system" ? media : name === of ? "all" : "not all"; if (name === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = name; }
-wear(keptTheme() ?? theme);
+function wear(next) {
+  worn = { ...worn, ...next };
+  for (const [bar, media, of] of barred) bar.media = worn.theme === "system" ? media : worn.theme === of ? "all" : "not all";
+  for (const name in WARDROBE) if (worn[name] === WARDROBE[name][0]) delete document.documentElement.dataset[name]; else document.documentElement.dataset[name] = worn[name];
+}
+wear(stored());
 </script>
 <style nonce="NONCE">
-:root { color-scheme: light dark;
-  /* The surfaces by their height: the page, what lies on it, and what floats over both. */
-  --bg: light-dark(#fafafa, #16181c); --card: light-dark(#fff, #1e2127); --over: var(--card); --shadow: none;
-  --pick: light-dark(#e6effc, #263449); --hit: light-dark(#ffe28a, #6b5200);
+:root { color-scheme: light dark; }
+/* The skin a page opens with, Графит. Each of the others is a block of the same tokens and nothing else, and says what it has
+   otherwise; a swatch of the menu wears its skin as the page does. */
+:root, [data-skin] {
+  /* The surfaces by their height: the page, what lies on it, and what floats over both; and the shadow of each of the last two. */
+  --bg: light-dark(#f1f3f6, #121417); --card: light-dark(#fff, #1b1e23); --over: light-dark(#fff, #24282f);
+  --lift: 0 1px 3px light-dark(#1c1f2429, #00000066); --shadow: 0 8px 28px light-dark(#1c1f2438, #000000a6);
+  --pick: light-dark(#e2ebfc, #22304a); --hit: light-dark(#ffe28a, #6b5200);
   /* The text of two strengths; a line parts two places, and an edge is what a control is known by. */
   --text: light-dark(#1c1f24, #e4e6ea); --dim: light-dark(#5f6773, #9aa3b0);
-  --line: light-dark(#d9dce1, #343941); --hair: color-mix(in srgb, var(--line) 45%, transparent); --edge: light-dark(#7f8691, #757e8d);
+  --line: light-dark(#d9dde3, #343941); --hair: color-mix(in srgb, var(--line) 55%, transparent); --edge: light-dark(#7f8691, #757e8d);
   --accent: var(--run); --focus: var(--accent);
   /* The states of a task, and the severities. */
-  --run: light-dark(#3a5ac7, #4686fa); --ok: light-dark(#0f8165, #66fdbf); --bad: light-dark(#8f0913, #fd4560); --wait: light-dark(#995e01, #fbac03);
+  --run: light-dark(#3a5ac7, #5290f8); --ok: light-dark(#037c61, #66fdbf); --bad: light-dark(#8f0913, #ff505f); --wait: light-dark(#995e01, #fbac03);
   --own: light-dark(#671572, #e0acfd); --rest: light-dark(#5f6773, #9aa3b0); --track: light-dark(#6b6459, #a89f90);
-  --critical: light-dark(#003b4a, #c2f4ff); --high: light-dark(#00586c, #7ddff2); --medium: light-dark(#147188, #4cb3c9); --low: light-dark(#28748a, #63b0c8);
-  /* Radii, spaces in steps of 4 px, sizes of type, and how long a movement takes. */
-  --round-s: 4px; --round: 6px; --round-l: 8px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px;
+  --critical: light-dark(#003b4a, #c2f4ff); --high: light-dark(#00586c, #7ddff2); --medium: light-dark(#147188, #4cb3c9); --low: light-dark(#257186, #63b0c8);
+  /* Radii, spaces in steps, sizes of type, and how long a movement takes. */
+  --round-s: 6px; --round: 8px; --round-l: 12px; --s1: var(--step); --s2: calc(2 * var(--step)); --s3: calc(3 * var(--step)); --s4: calc(4 * var(--step));
   --type-s: 12px; --type: 14px; --type-l: 16px; --type-xl: 22px; --quick: 150ms; --slow: 200ms; }
+/* Полночь: near black, for a screen whose black is no light at all. */
+[data-skin="midnight"] {
+  --bg: light-dark(#e9edf6, #000); --card: light-dark(#f8faff, #0c0e13); --over: light-dark(#fff, #161922); --pick: light-dark(#d9e4fb, #14244a); --hit: light-dark(#ffe08a, #5c4700);
+  --lift: 0 0 0 1px light-dark(#141a2a14, #ffffff14);
+  --text: light-dark(#141a2a, #e4e6ea); --dim: light-dark(#565f75, #9aa3b0); --line: light-dark(#cfd7e8, #262b36); --edge: light-dark(#6f7a94, #757e8d);
+  --run: light-dark(#325fd5, #4686fa); --ok: light-dark(#21775c, #66fdbf); --bad: light-dark(#880b18, #fd4560); --wait: light-dark(#955a00, #fbac03);
+  --own: light-dark(#690c79, #e0acfd); --rest: light-dark(#565f75, #9aa3b0); --track: light-dark(#6c5e4e, #a89f90);
+  --critical: light-dark(#013a49, #c2f4ff); --high: light-dark(#0c566c, #7ddff2); --medium: light-dark(#10617a, #4cb3c9); --low: light-dark(#1f6a8c, #63b0c8); }
+/* Бумага: warm, a sheet by day and a lamp by night. */
+[data-skin="paper"] {
+  --bg: light-dark(#f3ecdd, #1b1712); --card: light-dark(#fdf9ef, #26211a); --over: light-dark(#fffdf7, #312b22); --pick: light-dark(#eee0bf, #40351f); --hit: light-dark(#ffd97a, #6e5200);
+  --lift: 0 1px 3px light-dark(#2b241a2e, #00000059); --shadow: 0 8px 28px light-dark(#2b241a40, #00000099);
+  --text: light-dark(#2b241a, #efe6d5); --dim: light-dark(#6b5f4d, #b3a68f); --line: light-dark(#e0d5bd, #463d30); --edge: light-dark(#8a7a62, #8f836e);
+  --run: light-dark(#3c5bcb, #6890ff); --ok: light-dark(#29775d, #66fdbf); --bad: light-dark(#880d1f, #fe5964); --wait: light-dark(#9a5503, #fbac03);
+  --own: light-dark(#661275, #e0acfd); --rest: light-dark(#6b5f4d, #b3a68f); --track: light-dark(#825936, #a3a08c);
+  --critical: light-dark(#053a44, #c2f4ff); --high: light-dark(#1a566a, #7ddff2); --medium: light-dark(#10697e, #4cb3c9); --low: light-dark(#296b82, #63b0c8);
+  --round-s: 3px; --round: 5px; --round-l: 8px; }
+/* Контраст: every text at 7:1 at least, and an edge where the others have a shadow. */
+[data-skin="contrast"] {
+  --bg: light-dark(#fff, #000); --card: light-dark(#fff, #000); --over: light-dark(#fff, #0d0d0d); --pick: light-dark(#e6eeff, #1a2a50); --hit: light-dark(#ffe600, #5a4500);
+  --lift: 0 0 0 1px var(--edge); --shadow: 0 0 0 1px var(--edge);
+  --text: light-dark(#000, #fff); --dim: light-dark(#424242, #c3cad4); --line: light-dark(#8a8f98, #6b7280); --edge: light-dark(#52535c, #a4acb8);
+  --run: light-dark(#1a41c1, #599eff); --ok: light-dark(#026051, #66fdbf); --bad: light-dark(#6a0010, #f2777d); --wait: light-dark(#7d4808, #fbac03);
+  --own: light-dark(#4c0060, #e0acfd); --rest: light-dark(#424242, #c3cad4); --track: light-dark(#5e4a2e, #a89f90);
+  --critical: light-dark(#062c37, #c2f4ff); --high: light-dark(#004a5e, #7ddff2); --medium: light-dark(#0d4f70, #61c8c7); --low: light-dark(#0a5078, #7ccdcb); }
+/* The density is the step every space is made of. */
+:root { --step: 4px; } :root[data-density="tight"] { --step: 3px; }
 :root[data-theme="light"] { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); display: grid;
   grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, max(560px, 45vw)), 100vw - 320px) 7px minmax(0, 1fr);
   background: var(--bg); color: var(--text); font: var(--type)/1.45 system-ui, sans-serif; }
 /* What is folded is as wide as its words, and so is the frame a keyboard's focus draws round it. */
-#resources { grid-column: 1 / -1; padding: 6px var(--s4); border-bottom: 1px solid var(--line); background: var(--card); max-height: 45vh; overflow: auto; }
+#resources { grid-column: 1 / -1; padding: var(--s2) var(--s4); max-height: 45vh; overflow: auto; }
 #resources summary { width: fit-content; max-width: 100%; cursor: pointer; } #resources[open] #strip { display: none; } #strip { font-variant-numeric: tabular-nums; }
 /* Closed cards are of one height; one that is opened makes its own row higher and no other. */
-#rows { display: grid; grid: auto-flow 1fr / repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 10px; max-width: 1400px; margin: var(--s2) 0 var(--s1); }
+#rows { display: grid; grid: auto-flow 1fr / repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--s3); max-width: 1400px; margin: var(--s2) 0 var(--s1); }
 #rows:has([aria-expanded="true"]) { grid-auto-rows: auto; } #rows > :only-child { max-width: 345px; }
-.res { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3); border-radius: var(--round-l); background: var(--bg); font-size: 13px; overflow-wrap: anywhere; }
+.res { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3); border-radius: var(--round-l); background: var(--card); box-shadow: var(--lift); font-size: 13px; overflow-wrap: anywhere; }
 .cap { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); white-space: nowrap; } .cap b { font-weight: 600; } .cap small { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .sign { display: inline-block; width: 1.4em; text-align: center; }
 .fig { font-size: 20px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; } .old :is(.fig, .shown) { color: var(--dim); }
 .fill { height: 8px; border-radius: var(--round-s); overflow: hidden; background: var(--line); } .fill span { display: block; height: 100%; background: currentColor; } .fill.unread { background: none; } .res .dim { font-size: inherit; }
 .rest-of { margin: 0; padding: 0; list-style: none; } .rest-of li { margin-top: var(--s1); }
-.plain { padding: 0; border: 0; background: none; text-align: left; } .cap .plain::after { content: " ▾"; color: var(--dim); } .cap .plain[aria-expanded="true"]::after { content: " ▴"; }
+.plain { padding: 0; border: 0; background: none; text-align: left; }
+/* One stroke tells what opens and what is open. */
+:is(.cap .plain, button.num .line, #yours h2 button)::after { content: ""; display: inline-block; width: .4em; height: .4em; margin: 0 .15em .2em .45em; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+:is(.cap .plain[aria-expanded="true"], button.num[aria-expanded="true"] .line, #yours h2 button[aria-expanded="true"])::after { margin-bottom: -.05em; rotate: 225deg; }
 .plain:hover { text-decoration: underline; } :where(header, #resources) button { cursor: pointer; }
-header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; padding: 10px var(--s4);
-  border-bottom: 1px solid var(--line); background: var(--card); }
-#red { flex: 1 0 100%; color: var(--bad); font-weight: 600; overflow-wrap: anywhere; } #red a { color: inherit; }
+/* The head stays over what scrolls under it. */
+header { grid-column: 1 / -1; position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; padding: var(--s3) var(--s4);
+  background: var(--card); box-shadow: var(--lift); } #top, #rest { display: contents; } #themes { order: 1; padding-inline: var(--s2); } #sources { order: 2; }
+#red { order: -1; flex: 1 0 100%; color: var(--bad); font-weight: 600; overflow-wrap: anywhere; } #red a { color: inherit; }
 #sources { flex: 1 0 100%; max-height: 40vh; overflow: auto; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 #view { display: flex; } #view button { border-radius: 0; } #view :first-child { border-radius: var(--round) 0 0 var(--round); } #view :last-child { border-radius: 0 var(--round) var(--round) 0; border-left: 0; }
-#view button:hover { background: var(--pick); } #view button[aria-pressed="true"] { background: var(--dim); border-color: var(--dim); color: var(--bg); }
-#seek { display: flex; align-items: center; gap: 6px; flex: 0 1 320px; min-width: 0; } #look { flex: 1; min-width: 0; } #look:hover { border-color: var(--edge); }
+#view button:hover { background: var(--pick); } #view button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+#seek { display: flex; align-items: center; gap: var(--s2); flex: 0 1 320px; min-width: 0; } #look { flex: 1; min-width: 0; } #look:hover { border-color: var(--accent); }
 kbd { padding: 0 6px; border-radius: var(--round-s); background: var(--bg); color: var(--dim); font: var(--type-s) ui-monospace, Consolas, monospace; }
-#state { margin-left: auto; font-variant-numeric: tabular-nums; } #pool:not([hidden]) ~ #mine::before { content: "·"; display: inline-block; margin: 0 6px; color: var(--dim); font-weight: normal; }
+#state { margin-left: auto; font-variant-numeric: tabular-nums; } #pool:not([hidden]) ~ #mine::before { content: "·"; display: inline-block; margin: 0 var(--s2); color: var(--dim); font-weight: normal; }
 /* Its place is put on it as it opens, from the button and this width. */
-#theme { position: fixed; inset: auto; width: 180px; margin: 0; padding: var(--s2) var(--s3); border: 1px solid var(--edge); border-radius: var(--round); background: var(--over); box-shadow: var(--shadow); color: var(--text); }
-#theme label { display: block; padding: var(--s1) 0; cursor: pointer; }
-h1 { font-size: var(--type-l); margin: 0; } h2 { font-size: 13px; margin: 14px 0 var(--s1); } h2 small { font-weight: normal; }
+#theme { max-height: calc(100dvh - 72px); overflow: auto; position: fixed; inset: auto; width: 240px; margin: 0; padding: var(--s1) var(--s4) var(--s3); border: 1px solid var(--edge); border-radius: var(--round); background: var(--over); box-shadow: var(--shadow); color: var(--text); }
+#theme label { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) 0; cursor: pointer; } #theme h2 { color: var(--dim); font-size: var(--type-s); } #theme input { margin: 0; }
+/* A skin as it is in the theme that is on: its page, its card with a word on it, and its accent. */
+.swatch { display: flex; align-items: center; gap: var(--s1); width: 64px; height: 24px; margin-left: auto; padding: 3px var(--s1); border: 1px solid var(--edge); border-radius: var(--round-s); background: var(--bg); color: var(--text); font-size: 11px; line-height: 16px; }
+.swatch::before { content: "Аа"; flex: 1; border-radius: var(--round-s); background: var(--card); box-shadow: var(--lift); text-align: center; } .swatch::after { content: ""; width: 12px; height: 12px; border-radius: var(--round-s); background: var(--accent); }
+/* A sign is drawn, in one stroke and in the colour of its words. */
+.icon { width: 1.15em; height: 1.15em; vertical-align: -.2em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* The place of what is still being read. */
+.bones { display: grid; gap: var(--s2); padding: var(--s2) 0; } .bones span { height: 44px; border-radius: var(--round); background: var(--line); opacity: .55; } .bones span:last-child { width: 60%; }
+#blank { position: absolute; inset: 0; grid-template-columns: 1fr 1fr; padding: var(--s4); } #blank span { width: auto; height: auto; border-radius: var(--round-l); }
+h1 { font-size: var(--type-l); margin: 0; } h2 { font-size: 13px; margin: var(--s3) 0 var(--s1); } h2 small { font-weight: normal; }
 #runs { container-type: inline-size; }
 /* The head of a run and of a repository's card: the name over what is in no number, and the numbers in columns as wide in
    every head, so that they line up. Where they have no room beside the name they stand under it, and the day's under them. */
-.head { display: grid; gap: 2px var(--s4); } .total > .head { margin-top: 10px; padding: 0 11px; } #past .head { margin: 14px 0 var(--s1); padding: 0; } #past h2 { font-size: 13px; } #past h2 small { white-space: normal; } .head > * { min-width: 0; }
+.head { display: grid; gap: 2px var(--s4); } .total > .head { margin-top: 10px; padding: 0 var(--s3); } #past .head { margin: 14px 0 var(--s1); padding: 0; } #past h2 { font-size: 13px; } #past h2 small { white-space: normal; } .head > * { min-width: 0; }
 .head h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); margin: 0; font-size: var(--type-l); overflow-wrap: anywhere; } .head h2 small { white-space: nowrap; }
 .aside { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.figures { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 -8px; } .figures:has(.day) { padding-bottom: 20px; }
+.figures { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 -8px 0 0; } .figures:has(.day) { padding-bottom: 20px; }
 .num { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-content: start; align-items: baseline; gap: 0 var(--s1); padding: 2px 0; border: 0; border-radius: var(--round); background: none; color: var(--dim); font-size: 11px; text-align: left; white-space: nowrap; }
 .num b { color: var(--text); font-size: var(--type-xl); font-weight: 500; line-height: 1.2; } .num .line { grid-area: 2 / 1 / auto / -1; } .num small { font-size: inherit; } .num, .chip b { font-variant-numeric: tabular-nums; }
 /* What can start now leads by its weight, and what is done asks for nothing. */
 .num.lead b { font-weight: 800; } .num.quiet b { color: var(--dim); font-weight: normal; } .crew { grid-area: 1 / 2; } .crew::before { content: "· "; }
 /* Letters wider than these, or longer counts, are cut and widen nothing: the tooltip has them whole. */
 .day { position: absolute; left: 0; bottom: 0; max-width: 100%; } .day, .day > span { overflow: hidden; text-overflow: ellipsis; } .day .came::before { content: "· "; }
-button.num { cursor: pointer; } button.num:hover { background: var(--pick); } button.num .line::after { content: "▾"; margin-left: 2px; } button.num[aria-expanded="true"] .line::after { content: "▴"; }
+button.num { cursor: pointer; } button.num:hover { background: var(--pick); }
 button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 -2px var(--accent); }
 /* The narrowest window has two scrollbars beside the longest word. */
-@container (max-width: 345px) { .figures { margin: 0 -10px 0 -6px; } .num .line { letter-spacing: -.3px; } }
+@container (max-width: 345px) { .figures { margin: 0 calc(-1 * var(--s3)) 0 0; } .num .line { letter-spacing: -.3px; } }
 @container (min-width: 520px) {
   .figures { grid-template-columns: repeat(4, minmax(0, 1fr)) 150px; margin: 0 -2px; } .figures:has(.day) { padding-bottom: 0; } .num { padding: 2px; } .num.quiet { grid-column: 4 / -1; grid-template-columns: subgrid; } .num.quiet .line { grid-column: 1; }
   .day { position: static; grid-area: 1 / 2 / 3; align-self: end; display: grid; line-height: 1.5; } .day .came::before { content: none; }
@@ -93,7 +140,7 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
   .head { grid-template-columns: minmax(0, 1fr) max-content; } .head > h2 { flex-wrap: nowrap; overflow: hidden; align-self: end; white-space: nowrap; } .head h2 small { overflow: hidden; text-overflow: ellipsis; }
   .head > .aside { grid-row: 2; } .head > .figures { grid-area: 1 / 2 / 3; grid-template-columns: repeat(4, 92px) 150px; }
 }
-.shares { display: flex; gap: 1px; height: 8px; margin: 6px 0; border-radius: var(--round-s); overflow: hidden; } .shares span { flex-basis: 0; min-width: 3px; background: currentColor; }
+.shares { display: flex; gap: 1px; height: 8px; margin: var(--s2) 0; border-radius: var(--round-s); overflow: hidden; } .shares span { flex-basis: 0; min-width: 3px; background: currentColor; }
 /* These have one colour, so their pieces are told apart by a hatching. */
 .shares [data-part="answered"] { background: repeating-linear-gradient(135deg, currentColor 0 4px, var(--bg) 4px 6px); }
 .shares [data-part="date"] { background: repeating-linear-gradient(90deg, currentColor 0 2px, var(--bg) 2px 4px); }
@@ -101,14 +148,14 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
 .shares [data-part="main"] { background: repeating-linear-gradient(45deg, currentColor 0 2px, var(--bg) 2px 6px); }
 .shares [data-part="conductor"] { background: repeating-linear-gradient(0deg, currentColor 0 1px, var(--bg) 1px 3px); }
 .shares [data-part="unplaced"] { background: repeating-linear-gradient(90deg, currentColor 0 1px, var(--bg) 1px 6px); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s2) 0; }
 .chip { padding: 1px var(--s2); border-color: var(--edge); font-size: var(--type-s); cursor: pointer; } .chip:is(.own, .bad) { border-color: currentColor; }
 .chip[aria-expanded="true"] { background: var(--dim); border-color: var(--dim); color: var(--bg); } .chip[aria-expanded="true"] span { color: inherit; }
 .chip.own[aria-expanded="true"] { background: var(--own); border-color: var(--own); } .chip.bad[aria-expanded="true"] { background: var(--bad); border-color: var(--bad); }
-.repo { margin-top: var(--s3); padding: var(--s2) 10px; border: 1px solid var(--line); border-radius: var(--round-l); }
+.repo { margin-top: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--round-l); background: var(--card); box-shadow: var(--lift); }
 /* A list of tasks: a row each, in columns all of them share; where it is narrow the title goes under the number. */
 .tasks { container-type: inline-size; margin: 0 0 var(--s2); font-size: 13px; overflow-wrap: anywhere; } .tasks a { color: var(--accent); }
-.tally { display: flex; flex-wrap: wrap; gap: 0 5px; color: var(--dim); font-size: var(--type-s); } .tally button { color: inherit; } .tally button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; }
+.tally { display: flex; flex-wrap: wrap; gap: 0 var(--s1); color: var(--dim); font-size: var(--type-s); } .tally button { color: inherit; } .tally button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; }
 .jobs { display: grid; grid-template-columns: repeat(3, max-content) minmax(0, 1fr); gap: 3px var(--s2); margin: var(--s1) 0; padding: 0; list-style: none; }
 .jobs > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; } .jobs > .cause { display: block; margin-top: var(--s1); color: var(--dim); font-size: var(--type-s); }
 .jobs.led { grid-template-columns: repeat(3, max-content) minmax(0, 1fr) max-content; } .jobs.timed.led { grid-template-columns: repeat(3, max-content) minmax(0, 1fr) repeat(2, max-content); } .job > .age { grid-column: -2; }
@@ -122,24 +169,25 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
 .grade.critical { background: var(--critical); border-color: var(--critical); color: var(--bg); } .grade.high { background: var(--high); border-color: var(--high); color: var(--bg); }
 .grade.medium { color: var(--medium); } .grade.low { color: var(--low); } .kind { flex: none; width: 1.2em; color: var(--dim); text-align: center; } .top .kind:empty { display: none; }
 /* What waits for the owner is one line over the runs until it is opened, and what is asked now stands under it. */
-#mine { font-weight: 600; } #yours { margin-top: var(--s3); padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--own); border-radius: var(--round); background: var(--card); } #yours:focus { outline: none; }
-#yours h2 { margin: 0; } #yours h2 button { width: 100%; } #yours h2 button::after { content: " ▾"; } #yours h2 button[aria-expanded="true"]::after { content: " ▴"; } #yours .tasks { margin: var(--s1) 0 0; } #yours .asked .name { color: var(--own); font-weight: 600; }
+#mine { font-weight: 600; } #yours { margin-top: var(--s3); padding: var(--s2) var(--s3); border-left: 3px solid var(--own); border-radius: var(--round); background: var(--card); box-shadow: var(--lift); } #yours:focus { outline: none; }
+#yours h2 { margin: 0; } #yours h2 button { width: 100%; } #yours .tasks { margin: var(--s1) 0 0; } #yours .asked .name { color: var(--own); font-weight: 600; }
 /* A last column says how long a row has waited; where it is narrow it stays beside the number. */
 .jobs.timed { grid-template-columns: repeat(3, max-content) minmax(0, 1fr) max-content; } .age { color: var(--dim); font-size: var(--type-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @container (max-width: 420px) { .jobs.timed, .jobs.timed.led { grid-template-columns: repeat(2, max-content) minmax(0, 1fr) max-content; } .job > .age { grid-area: 1 / 4; } }
 .owed { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s1); } .owed code { flex: 1; min-width: 0; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--round-s); background: var(--bg); font: var(--type-s) ui-monospace, Consolas, monospace; user-select: all; }
-.reply { display: grid; gap: 6px; margin-top: 6px; } .reply :is(.choice, .act) { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; } .reply .choice small { flex: 1 1 160px; } .reply :is(button, label) { cursor: pointer; } .reply button:disabled { cursor: default; opacity: .6; }
-.reply textarea { box-sizing: border-box; width: 100%; min-height: 4.5em; resize: vertical; } .given { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: baseline; margin-top: 6px; } .given > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.reply { display: grid; gap: var(--s2); margin-top: var(--s2); } .reply :is(.choice, .act) { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; } .reply .choice small { flex: 1 1 160px; } .reply :is(button, label) { cursor: pointer; } .reply button:disabled { cursor: default; opacity: .6; }
+.reply textarea { box-sizing: border-box; width: 100%; min-height: 4.5em; resize: vertical; } .given { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: baseline; margin-top: var(--s2); } .given > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 nav { overflow: auto; padding: 0 var(--s3) var(--s4); }
-#split { border-left: 1px solid var(--line); cursor: col-resize; touch-action: none; user-select: none; }
+#split { cursor: col-resize; touch-action: none; user-select: none; }
 #split:is(:hover, :active, :focus-visible) { background: var(--accent); }
 #archive { margin-top: var(--s4); border-top: 1px solid var(--line); padding-top: var(--s2); }
 nav summary { cursor: pointer; } #archive > summary { font-weight: 600; } #archive > label { display: block; margin-top: var(--s2); }
-main { display: flex; flex-direction: column; min-height: 0; }
-button, input, select, textarea { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
+main { display: flex; flex-direction: column; min-height: 0; margin: var(--s3) var(--s3) var(--s3) var(--s1); border-radius: var(--round-l); background: var(--card); box-shadow: var(--lift); }
+button, input, select, textarea { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--edge);
   border-radius: var(--round); padding: var(--s1) var(--s2); }
+button:where(:hover:not(:disabled)) { background: var(--pick); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.task, .hit { display: block; width: 100%; text-align: left; margin: var(--s1) 0; padding: 6px 10px; cursor: pointer; }
+.task, .hit { display: block; width: 100%; text-align: left; margin: var(--s1) 0; padding: var(--s2) var(--s3); border-color: transparent; cursor: pointer; } .hit { box-shadow: var(--lift); }
 .task[aria-current="true"] { background: var(--pick); border-color: var(--accent); }
 .task:disabled { cursor: default; }
 .top { display: flex; gap: var(--s2); } .top b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
@@ -150,9 +198,9 @@ button, input, select, textarea { font: inherit; color: inherit; background: var
 .run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
 .own { color: var(--own); } .rest { color: var(--rest); } .track { color: var(--track); }
 #bar { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: var(--s2) var(--s3);
-  border-bottom: 1px solid var(--line); } #search { flex: 1; min-width: 140px; }
+  border-bottom: 1px solid var(--hair); } #search { flex: 1; min-width: 140px; }
 #log { flex: 1; overflow: auto; overflow-anchor: none; padding: var(--s2) var(--s3); }
-.entry { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s2); padding: 3px 0;
+.entry { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s2); padding: var(--s1) 0;
   border-bottom: 1px solid var(--hair); }
 .entry pre { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--type-s)/1.45 ui-monospace, Consolas, monospace; }
 .entry summary { cursor: pointer; overflow-wrap: anywhere; } .say { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -160,18 +208,17 @@ button, input, select, textarea { font: inherit; color: inherit; background: var
 .say :is(h3, h4, h5, h6) { font-size: 15px; } .say :is(ul, ol) { padding-left: 22px; } .say a { color: var(--accent); }
 .say blockquote { padding-left: 10px; border-left: 3px solid var(--line); color: var(--dim); }
 .say table { display: block; overflow-x: auto; border-collapse: collapse; } .say hr { border: 0; border-top: 1px solid var(--line); }
-.say :is(th, td) { border: 1px solid var(--line); padding: 3px var(--s2); text-align: left; overflow-wrap: normal; }
-.say :is(code, pre) { background: var(--card); border: 1px solid var(--line); border-radius: var(--round-s); }
-.say code { padding: 0 var(--s1); font: var(--type-s) ui-monospace, Consolas, monospace; } .say pre { padding: 6px var(--s2); }
+.say :is(th, td) { border: 1px solid var(--line); padding: var(--s1) var(--s2); text-align: left; overflow-wrap: normal; }
+.say :is(code, pre) { background: var(--bg); border: 1px solid var(--hair); border-radius: var(--round-s); }
+.say code { padding: 0 var(--s1); font: var(--type-s) ui-monospace, Consolas, monospace; } .say pre { padding: var(--s2) var(--s2); }
 .entry.at { outline: 2px solid var(--accent); outline-offset: -1px; }
 [hidden] { display: none !important; }
 #lookup { grid-column: 1 / -1; min-height: 0; display: flex; flex-direction: column; } #hits { flex: 1; overflow: auto; padding: 0 var(--s4) var(--s4); }
-#where { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); } #where select { max-width: 100%; }
+#where { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: center; padding: var(--s2) var(--s4); } #where select { max-width: 100%; }
 #hits .hit > span:last-child { overflow-wrap: anywhere; }
 #graph { grid-column: 1 / -1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
-#sift { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: var(--s2) var(--s3);
-  border-bottom: 1px solid var(--line); min-width: 0; max-height: 40vh; overflow: auto; }
-#sift > span { display: flex; flex-wrap: wrap; gap: var(--s1) 6px; align-items: center; } #sift > #states { flex: 1 0 100%; }
+#sift { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: center; padding: var(--s2) var(--s3); min-width: 0; max-height: 40vh; overflow: auto; }
+#sift > span { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; } #sift > #states { flex: 1 0 100%; }
 /* A chip of a filter is as the journal's while it lets its tasks through; let go, it recedes. The new alone are asked for. */
 .chip[aria-pressed="false"]:not(.sole) { border-style: dashed; color: var(--dim); text-decoration: line-through; } .chip[aria-pressed="false"]:not(.sole) span { color: inherit; }
 .chip.sole[aria-pressed="true"] { background: var(--dim); border-color: var(--dim); color: var(--bg); } .chip.sole[aria-pressed="true"] span { color: inherit; }
@@ -182,7 +229,7 @@ mark { background: var(--hit); color: var(--text); }
 #found { position: fixed; z-index: 2; overflow: auto; width: min(560px, 100vw - 16px); padding: var(--s1); background: var(--over); box-shadow: var(--shadow); border: 1px solid var(--edge); border-radius: var(--round); }
 #found small { display: block; padding: 2px var(--s2); } #found small:empty { display: none; } #finds { margin: 0; padding: 0; list-style: none; }
 #finds li { padding: var(--s1) var(--s2); border-radius: var(--round-s); cursor: pointer; overflow-wrap: anywhere; } #finds li:is(:hover, [aria-selected="true"]) { background: var(--pick); }
-#foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s1) 24px; padding: 6px var(--s3); border-top: 1px solid var(--line);
+#foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); padding: var(--s2) var(--s3);
   max-height: 30vh; overflow: auto; font-size: var(--type-s); }
 #scene { container-type: size; position: relative; min-width: 0; overflow: hidden; }
 #space { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: pan-x pan-y; }
@@ -192,24 +239,32 @@ mark { background: var(--hit); color: var(--text); }
 #views button { pointer-events: auto; width: 32px; height: 32px; padding: 0; font-size: 17px; line-height: 1; cursor: pointer; }
 #how { position: absolute; right: 48px; bottom: 8px; width: min(420px, 100% - 56px); max-height: calc(100% - 16px); overflow: auto; padding: var(--s2) var(--s3); background: var(--over); box-shadow: var(--shadow);
   border: 1px solid var(--edge); border-radius: var(--round); font-size: var(--type-s); } @container (max-height: 227px) { #how { right: 84px; width: min(420px, 100% - 92px); } } @container (max-height: 119px) { #how { right: 120px; width: min(420px, 100% - 128px); } }
-#how p { margin: 0 0 6px; } #how ul { margin: 0; padding-left: 18px; }
+#how p { margin: 0 0 var(--s2); } #how ul { margin: 0; padding-left: 18px; }
 #hint { position: fixed; z-index: 3; pointer-events: none; max-width: min(320px, 100vw - 8px); padding: var(--s1) var(--s2); background: var(--over); box-shadow: var(--shadow); border: 1px solid var(--edge); border-radius: var(--round); font-size: var(--type-s); }
 #tip { position: absolute; pointer-events: none; max-width: 320px; padding: var(--s1) var(--s2); background: var(--over); box-shadow: var(--shadow);
-  border: 1px solid var(--line); border-radius: var(--round); font-size: var(--type-s); }
-#card { width: 340px; overflow: auto; padding: var(--s3) var(--s4); border-left: 1px solid var(--line); overflow-wrap: anywhere; }
+  border: 1px solid var(--edge); border-radius: var(--round); font-size: var(--type-s); }
+#card { width: 340px; overflow: auto; margin: 0 var(--s3) var(--s3) 0; padding: var(--s3) var(--s4); border-radius: var(--round-l); background: var(--card); box-shadow: var(--lift); overflow-wrap: anywhere; }
 #card h2 { font-size: 15px; margin-top: 0; } #card ul { margin: 0; padding-left: 18px; } #card a { color: var(--accent); }
 #card li button { padding: 0; border: 0; background: none; color: var(--accent); text-align: left; vertical-align: top; cursor: pointer; }
 @media (max-width: 760px) { body { grid: auto auto 40vh minmax(0, 1fr) / minmax(0, 1fr); } #resources { max-height: 35vh; }
-  nav { padding: 0 6px var(--s4); border-bottom: 1px solid var(--line); } #split { display: none; }
+  nav { padding: 0 var(--s2) var(--s4); } main { margin: 0 var(--s2) var(--s2); } #split { display: none; }
   #lookup { grid-row: 3 / -1; }
-  #graph { grid-row: 3 / -1; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); } #card { width: auto; max-height: 30vh; border-left: 0; border-top: 1px solid var(--line); } }
+  #graph { grid-row: 3 / -1; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); } #card { width: auto; max-height: 30vh; margin: var(--s2); } }
 /* A foldable that is opened has room for the list beside the journal. */
 @media (min-width: 600px) and (max-width: 760px) { body { grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, 46vw), 100vw - 320px) 7px minmax(0, 1fr); }
-  nav { border-bottom: 0; } #split { display: block; } }
+  main { margin: var(--s2) var(--s2) var(--s2) 0; } #split { display: block; } }
 /* A phone scrolls the page, and what is long has a height of its own within it. */
-@media (max-width: 599px) { body { height: auto; min-height: 100vh; min-height: 100dvh; grid: auto auto auto auto / minmax(0, 1fr); } #resources, #sources, #sift, #foot, #card { max-height: none; }
+@media (max-width: 599px) { html { scroll-padding-top: calc(env(safe-area-inset-top) + 68px); } body { display: block; height: auto; min-height: 100vh; min-height: 100dvh; } #resources, #sources, #sift, #foot, #card { max-height: none; }
   nav { max-height: 60vh; max-height: 60dvh; } main, #lookup { height: 88vh; height: 88dvh; } #scene { height: 72vh; height: 72dvh; } #seek, #search { flex: 1 1 100%; } kbd { display: none; }
-  #themes { margin-left: auto; } #themes ~ #sources, #seek, header > [role="status"], #state { order: 1; } }
+  /* The name, the pages and the menu alone stay, or the head would take a third of the screen. */
+  header { display: contents; } #top, #rest { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; padding: var(--s2) var(--s4); background: var(--card); } #themes { margin-left: auto; }
+  #top { position: sticky; top: 0; z-index: 1; margin-top: calc(-1 * env(safe-area-inset-top)); padding-top: calc(env(safe-area-inset-top) + var(--s2)); box-shadow: var(--lift); } }
+/* Short, and none for a reader who asked for none: what is opened unrolls, and a number that has changed drops in. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(#theme:popover-open, #how, #found, [data-opened]), :is(#resources, #archive)[open] > :not(summary) { animation: unroll var(--quick) ease-out; } .changed { display: inline-block; animation: drop var(--slow) ease-out; }
+}
+@keyframes unroll { from { opacity: 0; clip-path: inset(0 -40px 100%); } to { clip-path: inset(0 -40px -40px); } }
+@keyframes drop { from { opacity: 0; translate: 0 -40%; } }
 /* What a finger is to meet is 44 px each way at least. */
 @media (pointer: coarse) {
   button, input:not([type="checkbox"], [type="radio"]), select, summary, #finds li { min-width: 44px; min-height: 44px; } summary { padding-block: 12px; }
@@ -223,18 +278,23 @@ mark { background: var(--hit); color: var(--text); }
 </style>
 </head>
 <body>
-<header><div id="red" role="alert" hidden></div><h1>Ход задач</h1>
-  <div id="view" role="group" aria-label="Что открыто"><button id="tolog" type="button">Журнал</button><button id="tograph" type="button">Граф</button></div>
-  <span id="seek"><input id="look" type="search" maxlength="300" placeholder="Поиск во всех журналах" aria-label="Поиск во всех журналах" aria-keyshortcuts="/"><kbd title="Открыть поиск: клавиша /">/</kbd></span>
-  <span role="status"><button id="data" type="button" aria-controls="sources" hidden></button></span><span id="lost" class="wait" role="status"></span>
-  <span id="state"><button id="pool" class="plain" type="button" hidden></button><button id="mine" class="plain own" type="button" hidden></button></span>
-  <button id="themes" type="button" popovertarget="theme"></button>
-  <div id="theme" popover role="radiogroup" aria-label="Тема"><label><input type="radio" name="theme" value="system"> как в системе</label><label><input type="radio" name="theme" value="light"> светлая</label><label><input type="radio" name="theme" value="dark"> тёмная</label></div>
-  <ul id="sources" aria-label="Откуда данные" hidden></ul></header>
-<details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"></div></details>
+<header>
+  <div id="top"><h1>Ход задач</h1>
+    <div id="view" role="group" aria-label="Что открыто"><button id="tolog" type="button">Журнал</button><button id="tograph" type="button">Граф</button></div>
+    <button id="themes" type="button" popovertarget="theme"></button>
+    <div id="theme" popover role="group" aria-label="Оформление">
+      <h2 id="oftheme">Тема</h2><div role="radiogroup" aria-labelledby="oftheme"><label><input type="radio" name="theme" value="system"> как в системе</label><label><input type="radio" name="theme" value="light"> светлая</label><label><input type="radio" name="theme" value="dark"> тёмная</label></div>
+      <h2 id="ofskin">Скин</h2><div role="radiogroup" aria-labelledby="ofskin"><label><input type="radio" name="skin" value="graphite"> Графит<span class="swatch" data-skin="graphite" aria-hidden="true"></span></label><label><input type="radio" name="skin" value="midnight"> Полночь<span class="swatch" data-skin="midnight" aria-hidden="true"></span></label><label><input type="radio" name="skin" value="paper"> Бумага<span class="swatch" data-skin="paper" aria-hidden="true"></span></label><label><input type="radio" name="skin" value="contrast"> Контраст<span class="swatch" data-skin="contrast" aria-hidden="true"></span></label></div>
+      <h2 id="ofdensity">Плотность</h2><div role="radiogroup" aria-labelledby="ofdensity"><label><input type="radio" name="density" value="roomy"> просторно</label><label><input type="radio" name="density" value="tight"> плотно</label></div></div></div>
+  <div id="rest"><div id="red" role="alert" hidden></div>
+    <span id="seek"><input id="look" type="search" maxlength="300" placeholder="Поиск во всех журналах" aria-label="Поиск во всех журналах" aria-keyshortcuts="/"><kbd title="Открыть поиск: клавиша /">/</kbd></span>
+    <span role="status"><button id="data" type="button" aria-controls="sources" hidden></button></span><span id="lost" class="wait" role="status"></span>
+    <span id="state"><button id="pool" class="plain" type="button" hidden></button><button id="mine" class="plain own" type="button" hidden></button></span>
+    <ul id="sources" aria-label="Откуда данные" hidden></ul></div></header>
+<details id="resources"><summary><b>Ресурсы</b> <span id="strip"></span></summary><div id="rows"><div class="bones" aria-hidden="true"><span></span><span></span></div></div></details>
 <nav id="list" aria-label="Запуски и задачи">
   <section id="yours" tabindex="-1" hidden></section>
-  <div id="runs"></div>
+  <div id="runs"><div class="bones" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
   <details id="archive"><summary>Архив <small id="pastcount"></small></summary>
     <label><input type="checkbox" id="all"> и более старые запуски</label><div id="past"></div></details>
 </nav>
@@ -250,7 +310,7 @@ mark { background: var(--hit); color: var(--text); }
     <label><input type="checkbox" id="follow" checked> следить за новым</label><span id="count" class="dim"></span><small id="alike" role="status"></small>
     <span id="ways" class="traced"></span>
   </div>
-  <div id="log" tabindex="0" aria-label="Журнал"><p class="dim">Запуски ещё читаются.</p></div>
+  <div id="log" tabindex="0" aria-label="Журнал"><p class="dim">Запуски ещё читаются.</p><div class="bones" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
 </main>
 <section id="lookup" aria-label="Поиск по всем журналам" hidden>
   <div id="where">
@@ -273,7 +333,7 @@ mark { background: var(--hit); color: var(--text); }
     <div id="found" hidden><small id="foundsaid" role="status"></small><ul id="finds" role="listbox" aria-label="Найденные задачи"></ul></div>
   </div>
   <div id="scene"><canvas id="space" tabindex="0" aria-label="Граф задач: стрелки поворачивают или двигают, плюс и минус приближают, Esc снимает выбор"></canvas>
-    <div id="tip" hidden></div><div id="how" hidden></div>
+    <div id="blank" class="bones" aria-hidden="true"><span></span><span></span><span></span><span></span></div><div id="tip" hidden></div><div id="how" hidden></div>
     <div id="views" role="group" aria-label="Камера"><button id="centre" type="button"></button><button id="home" type="button"></button><button id="flat" type="button"></button>
       <button id="near" type="button"></button><button id="far" type="button"></button><button id="help" type="button" aria-controls="how"></button></div></div>
   <aside id="card" aria-label="Выбранная задача" aria-live="polite"></aside>
@@ -289,6 +349,25 @@ const $ = id => document.getElementById(id);
 // can hold any markup.
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls;
   if (text != null) e.textContent = text; return e; };
+// How each sign is drawn, on a square of 16 by 16 and in one stroke. The page writes a sign as its character, and this is the one
+// place that knows its shape; one that is not here is shown as it is written.
+const ICONS = { "▸": "M5.5 3.5v9l7-4.5z", "●": "M1.5 8.5h3l2-5 3 9 2-4h3", "?": "M5.2 6a2.8 2.8 0 1 1 4.2 2.4C8.4 9 8 9.5 8 10.5M8 13.3v.1", "✗": "M4 4l8 8M12 4l-8 8", "✓": "M3 8.5l3.5 3.5 6.5-7.5",
+  "◆": "M8 2l6 6-6 6-6-6z", "⛓": "M6.5 9.5l3-3M7.5 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M8.5 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1", "◷": "M8 2a6 6 0 1 0 0 12A6 6 0 1 0 8 2M8 4.5V8l2.5 1.5",
+  "▤": "M3.5 2h6l3 3v9h-9zM6 8h4M6 11h4", "⚑": "M4 14.5V2.5h8.5l-2.5 3 2.5 3H4", "◌": "M6.4 2.2a6 6 0 0 1 3.2 0M12.8 4.4a6 6 0 0 1 1.2 3M13.3 10.8a6 6 0 0 1-2.3 2.4M8 14a6 6 0 0 1-3-.8M2.7 10.8a6 6 0 0 1-.7-3.2M3.2 4.4a6 6 0 0 1 .8-.8",
+  "‖": "M5.5 3v10M10.5 3v10", "◎": "M8 2a6 6 0 1 0 0 12A6 6 0 1 0 8 2M8 5.8a2.2 2.2 0 1 0 0 4.4A2.2 2.2 0 1 0 8 5.8", "○": "M8 3a5 5 0 1 0 0 10A5 5 0 1 0 8 3", "↩": "M6 3L2.5 6.5 6 10M2.5 6.5H10a3.5 3.5 0 0 1 0 7H7",
+  "↷": "M10 3l3.5 3.5L10 10M13.5 6.5H6a3.5 3.5 0 0 0 0 7h3", "⏳": "M4 2h8M4 14h8M5 2v2.5L8 8l3-3.5V2M5 14v-2.5L8 8l3 3.5V14", "⊘": "M8 2a6 6 0 1 0 0 12A6 6 0 1 0 8 2M3.8 3.8l8.4 8.4", "☑": "M13.5 8v5.5h-11v-11H10M5.5 7.5L8 10l5.5-6.5",
+  "…": "M3 8h.1M8 8h.1M13 8h.1", "•": "M8 6.5a1.5 1.5 0 1 0 0 3A1.5 1.5 0 1 0 8 6.5", "■": "M3 3h10v10H3z", "⇡": "M8 10V2.5M4.5 6L8 2.5 11.5 6M3 13.5h10", "⚠": "M8 2.2L14.5 13.5h-13zM8 6.5v3M8 11.5v.1", "⟳": "M13 8a5 5 0 1 1-1.5-3.5L13 6M13 2.5V6H9.5",
+  "⛨": "M8 1.8l5.5 2v4c0 3-2.3 5.2-5.5 6.4-3.2-1.2-5.5-3.4-5.5-6.4v-4z", "✱": "M8 2.5v11M3.2 5.2l9.6 5.6M12.8 5.2l-9.6 5.6", "∅": "M8 3a5 5 0 1 0 0 10A5 5 0 1 0 8 3M13.5 2.5l-11 11", "+": "M8 3v10M3 8h10", "−": "M3 8h10", "¶": "M12.5 2.5H6.5a3 3 0 0 0 0 6H8M8 2.5v11M11 2.5v11",
+  "◂": "M10.5 3.5v9L3.5 8z", "◈": "M8 1.8l5.5 3v6.4l-5.5 3-5.5-3V4.8zM2.5 4.8l5.5 3 5.5-3M8 7.8v6.4", "▱": "M5 4h9.5L11 12H1.5z", "⛶": "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10", "⌂": "M2 8l6-5.5L14 8M4 6.5v7h8v-7", "◐": "M8 2a6 6 0 1 0 0 12A6 6 0 1 0 8 2M8 2v12M8 5l3.7-1.7M8 8.5l5.9-1M8 12l4.5-2" };
+// The same words with their signs drawn. A sign is one that stands by itself; its character stays in it as its description.
+const signed = text => text.split(/(?<=^|\s)(\S)(?=\s|$)/).filter(Boolean).map(part => {
+  if (!ICONS[part]) return part;
+  const [svg, says, path] = ["svg", "desc", "path"].map(tag => document.createElementNS("http://www.w3.org/2000/svg", tag));
+  svg.setAttribute("class", "icon"); svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); says.textContent = part; path.setAttribute("d", ICONS[part]);
+  svg.append(says, path); return svg; });
+const sketch = (tag, cls, text) => { const e = el(tag, cls); e.append(...signed(text)); return e; };
+// What stands where something is still being read.
+const bones = n => { const e = el("div", "bones"); e.ariaHidden = "true"; e.append(...Array.from({ length: n }, () => el("span"))); return e; };
 // The one table of a task's states: a sign, a colour, its name after one and after any other number, and what it means. The
 // journal's numbers and chips, the graph's filters, marks and islands, and the card read it, so none of them can name or show
 // a state otherwise, and no name of one is written elsewhere in the page. What asks for a hand comes right after what is in work.
@@ -330,12 +409,12 @@ const spent = (from, to) => from ? lasting(Math.round(((to ? new Date(to) : new 
 const QUIET = 15;
 const quiet = (at, marked = true) => { if (!at) return null;
   const late = marked && Math.round((Date.now() - at * 1e3) / 6e4) >= QUIET;
-  const e = el("span", late ? "wait" : "dim", `${late ? "⚠ " : ""}ответ ${spent(at * 1e3)} назад`);
+  const e = sketch("span", late ? "wait" : "dim", `${late ? "⚠ " : ""}ответ ${spent(at * 1e3)} назад`);
   e.title = "Когда задача последний раз что-то записала в свой журнал"; return e; };
 const FINISHED = ["done", "verified"];
 
 // Where the reader was: one record, written once a change has settled and read as the page opens and never after, so that
-// another tab's does not move this one, but for the theme. Its fields here are what a page with no record opens with. A change of what one of
+// another tab's does not move this one, but for what it wears. Its fields here are what a page with no record opens with. A change of what one of
 // them means takes the next `v`, and a record of another is dropped.
 const NEW = { v: VERSION, page: "log", side: 0, resources: true, help: false, flat: false, off: ["tracking"], gone: [], only: false, synced: true,
   chain: "", task: "", bumped: "", find: "", cam: null, run: "", stand: "", agent: "", session: "", read: null, kind: "", search: "",
@@ -354,20 +433,21 @@ function recall() {
   return found;
 }
 const mem = recall();
-// `owed` is a theme chosen here that storage has not taken: it holds in this tab until a write goes through or another tab's comes.
+// `owed` is what was chosen to wear here that storage has not taken: it holds in this tab until a write goes through or another tab's comes.
 let saving = 0, owed = null;
-// The theme kept wins over this tab's own, which another may have changed a moment ago; `next` is what this tab's reader has just chosen.
-function write(next = owed) {
+// What is kept wins over what this tab wears, which another may have changed a moment ago; `next` is what this tab's reader has just chosen.
+function write(next) {
   clearTimeout(saving); saving = 0;
-  dress(next ?? keptTheme() ?? theme);
-  const now = { v: NEW.v, theme, page: place(), side: mem.side, resources: $("resources").open, help: !$("how").hidden, flat: level, off: [...off], gone: [...gone],
+  const due = next || owed ? { ...owed, ...next } : null;
+  dress({ ...stored(), ...due });
+  const now = { v: NEW.v, ...worn, page: place(), side: mem.side, resources: $("resources").open, help: !$("how").hidden, flat: level, off: [...off], gone: [...gone],
     only, synced, chain: chain ?? "", task: picked ?? "", bumped: bumped ?? "", find: $("find").value, cam: snap(),
     run: chosen?.key ?? "", stand: chosen ? "" : standing?.key ?? mem.stand, kind: $("kind").value, search: $("search").value,
     // Until a journal is open, what was kept of one is still to be used.
     ...reading() ? { agent: $("agent").value || "", session, read: readAt ?? spot(), follow: $("follow").checked } : { agent: mem.agent, session: mem.session, read: mem.read, follow: mem.follow },
     all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-200), seen: seenYours, drafts, list: listAt ?? $("list").scrollTop,
     ...Object.fromEntries(LOOKS.map(name => [name, $(name).value || mem[name]])) };
-  owed = next;
+  owed = due;
   try { localStorage.setItem("viewer", JSON.stringify(now)); owed = null; for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
 }
 const save = () => { clearTimeout(saving); saving = setTimeout(() => write(), 300); };
@@ -377,8 +457,8 @@ for (const name of ["click", "change", "input", "keyup", "pointerup", "wheel", "
   addEventListener(name, () => { if (!["scroll", "toggle"].includes(name) || document.hasFocus()) save(); }, true);
 addEventListener("pagehide", () => { if (saving) write(); });
 // Another tab's choice is taken at once, and by a page that was put away as it comes back,
-// unless it is owed a choice of its own. A record with no theme to read changes none.
-const heed = () => dress(owed ?? keptTheme() ?? theme);
+// unless it is owed a choice of its own. What a record does not name stays as it is.
+const heed = () => dress({ ...stored(), ...owed });
 addEventListener("storage", e => { if (e.key !== "viewer") return; owed = null; heed(); }); addEventListener("pageshow", e => { if (e.persisted) heed(); });
 
 // The page, the task and the run stand in the address. What it names wins over the record, an empty name being none, and
@@ -440,7 +520,7 @@ function task(key, query, parts, hasLog) {
   b.dataset.key = key; b.disabled = !hasLog; b.setAttribute("aria-current", String(chosen?.key === key));
   const top = el("span", "top");
   const name = el("b", "", parts.title); name.title = parts.title;
-  top.append(el("span", parts.cls, parts.icon), ...parts.marks ?? [], name, el("span", "dim", parts.time));
+  top.append(sketch("span", parts.cls, parts.icon), ...parts.marks ?? [], name, el("span", "dim", parts.time));
   if (parts.quiet) top.append(parts.quiet);
   b.append(top, el("span", "dim", parts.info));
   if (parts.last) b.append(el("span", "dim last", parts.last));
@@ -460,9 +540,9 @@ function pullsOf(ids, key) {
   if (!all.length) return [];
   const box = el("span", "pulls"), older = all.slice(0, -1), known = told.find(each => "known" in each)?.known, own = `pulls/${key}`;
   const one = p => {
-    const [icon, cls, word, says] = PULLS[p.state] ?? PULLS[""], a = leads(`PR #${p.number} `, p.url), sign = el("span", cls, `${icon} ${word}`);
+    const [icon, cls, word, says] = PULLS[p.state] ?? PULLS[""], a = leads(`PR #${p.number} `, p.url), sign = sketch("span", cls, `${icon} ${word}`);
     a.append(sign); a.title = [says, p.title, p.now && "Работа идёт в нём сейчас"].filter(Boolean).join("\n"); a.dataset.key = `${own}/${p.number}`;
-    return p.now ? [a, el("b", "run", " ◂ текущий")] : [a]; };
+    return p.now ? [a, sketch("b", "run", " ◂ текущий")] : [a]; };
   const row = pulls => pulls.flatMap((p, at) => at ? [" · ", ...one(p)] : one(p));
   if (older.length) {
     const more = el("button", "plain", `ещё ${older.length}`), rest = el("span");
@@ -509,10 +589,10 @@ function folded(key, rows, name = `Готово: ${rows.length}`) {
 
 function stepLine(s) {
   const [icon, cls, word] = state(s.status), what = WAITS[s.cond?.type]?.(s);
-  if (!what) return el("div", cls, `${icon} ${s.id} ${s.repo || ""} ${KINDS[s.kind] || ""} — ${word}`);
-  if (s.status !== "running") return el("div", cls, `${icon} ${s.id} ожидание ${what} — ${word}`);
+  if (!what) return sketch("div", cls, `${icon} ${s.id} ${s.repo || ""} ${KINDS[s.kind] || ""} — ${word}`);
+  if (s.status !== "running") return sketch("div", cls, `${icon} ${s.id} ожидание ${what} — ${word}`);
   const limit = s.cond.until && !["date", "limit-reset"].includes(s.cond.type) ? ` (не дольше ${until(s.cond)})` : "";
-  return el("div", "wait", `⏳ ${s.id} ждёт ${what}${limit}`);
+  return sketch("div", "wait", `⏳ ${s.id} ждёт ${what}${limit}`);
 }
 
 // The server has one state for all that waits, and the part of what stands says for what.
@@ -525,7 +605,7 @@ const BUMPS = ["⇡", "dim", "обновления от Dependabot", "число
 const capital = text => text[0].toUpperCase() + text.slice(1), titled = ([sign, cls, one, many, means]) => [sign, cls, one, capital(many), means];
 // A chip of either page: a sign, a name and how many. What it means is its tooltip.
 function chip([sign, cls, , name, means], count, loud = false) {
-  const b = el("button", loud ? `chip ${cls}` : "chip"), mark = el("span", cls, sign);
+  const b = el("button", loud ? `chip ${cls}` : "chip"), mark = sketch("span", cls, sign);
   b.type = "button"; mark.ariaHidden = "true"; b.append(...sign ? [mark, " "] : [], `${name} `, el("b", "", String(count)));
   return means ? hint(b, means) : b;
 }
@@ -547,7 +627,7 @@ function hint(e, text, attribute = "aria-description") {
   if (hinted === e) say();
   return e;
 }
-const icon = (id, sign, name) => { $(id).textContent = sign; hint($(id), name, "aria-label"); };
+const icon = (id, sign, name) => { $(id).replaceChildren(...signed(sign)); hint($(id), name, "aria-label"); };
 
 // The four numbers of a run, a repository and a closed run, of which a far island has the first three, in the order of what can be acted on: the sign, its
 // colour, and the word after one and after any other number. A server started before the page was changed sends none, and a
@@ -572,12 +652,12 @@ const ABOUT = { ready: () => "Задачи, которые свободный а
 const balance = more => more ? `За день задач стало ${more > 0 ? "больше" : "меньше"} на ${Math.abs(more)}` : "За день заведено столько же, сколько закончено";
 const unread = names => `Сторонние и заведённые сегодня не прочитаны: ${names.join(", ")}`;
 const numbered = counts => summed(counts).filter(({ n }) => n != null);
-const figure = ({ name, sign, cls, n, word, beside, about, untold }, tag = "span") => { const cell = el(tag, `num${{ ready: " lead", done: " quiet" }[name] ?? ""}`), mark = el("span", cls, sign);
+const figure = ({ name, sign, cls, n, word, beside, about, untold }, tag = "span") => { const cell = el(tag, `num${{ ready: " lead", done: " quiet" }[name] ?? ""}`), mark = sketch("span", cls, sign);
   // One that is not known keeps its place in the row.
   if (n == null) return cell;
   const line = el("span", "line"), day = el("small", "day"), said = beside.map(([kind, text]) => el(name === "done" ? "span" : "small", kind, text));
   mark.ariaHidden = "true"; line.append(mark, ` ${word}`); cell.append(el("b", "", String(n)), " ", line);
-  if (untold) { const lack = el("span", "wait", "⚠"); lack.setAttribute("role", "img"); lack.setAttribute("aria-label", unread(untold)); if (said.length) said.at(-1).append(" ", lack); else said.push(lack); }
+  if (untold) { const lack = sketch("span", "wait", "⚠"); lack.setAttribute("role", "img"); lack.setAttribute("aria-label", unread(untold)); if (said.length) said.at(-1).append(" ", lack); else said.push(lack); }
   if (name === "done") { if (said.length) { day.append(...said.flatMap((part, at) => at ? [" ", part] : [part])); cell.append(" ", day); } } else cell.append(...said.flatMap(part => [" ", part]));
   cell.title = about; return cell; };
 // The state each part of what stands is of, where the two are not called alike. The server gives the parts the most first.
@@ -597,7 +677,7 @@ const graded = t => [GRADES[gradeOf(t)]?.[1], SORTS[t.kind]?.[1]].filter(Boolean
 // The badge and the sign of the kind of these tasks, by the gravest of them; of several, the tooltip names each one's own.
 function marksOf(tasks) {
   if (!tasks?.length) return [];
-  const [top] = [...tasks].sort(graver), sort = SORTS[top.kind], badge = el("span", `grade ${gradeOf(top)}`, GRADES[gradeOf(top)][0]), kind = el("span", "kind", sort?.[0] ?? "");
+  const [top] = [...tasks].sort(graver), sort = SORTS[top.kind], badge = el("span", `grade ${gradeOf(top)}`, GRADES[gradeOf(top)][0]), kind = sketch("span", "kind", sort?.[0] ?? "");
   const says = (e, text) => { e.title = text; e.setAttribute("role", "img"); e.setAttribute("aria-label", text); };
   says(badge, tasks.length > 1 ? tasks.map(t => `${t.id}: ${graded(t)}`).join("\n") : GRADES[gradeOf(top)][1]);
   if (sort) says(kind, sort[1]);
@@ -645,12 +725,13 @@ function taskList(key, ids, about, { order, bare } = {}) {
 }
 // How long the conductor has let one of its own stand, once that is too long, or that it has had the checks run again.
 const again = r => `проверка идёт повторно, попытка ${r.try} из ${r.of}`;
-const lateFor = t => t.rerun ? [" ", el("span", "run", again(t.rerun))] : t.late ? [" ", el("span", "bad", `⚠ без ответа ${spent(t.since)}`)] : [];
+const lateFor = t => t.rerun ? [" ", el("span", "run", again(t.rerun))] : t.late ? [" ", sketch("span", "bad", `⚠ без ответа ${spent(t.since)}`)] : [];
 const resumes = t => `Вернуть в работу, когда: ${t.resume}`;
-// A button that shows and hides `box`, filled as it opens. What was opened is kept by key, as a fold is.
+// A button that shows and hides `box`, filled as it opens. What was opened is kept by key, as a fold is, and only what a
+// reader opened moves: the box that new data brings in its place does not.
 function opens(button, key, box, fill) {
   const show = () => { const on = unfolded.has(key); button.setAttribute("aria-expanded", String(on)); box.hidden = !on; box.replaceChildren(...on ? fill() : []); };
-  button.type = "button"; button.dataset.key = key; button.onclick = () => { unfolded[unfolded.has(key) ? "delete" : "add"](key); show(); };
+  button.type = "button"; button.dataset.key = key; button.onclick = () => { unfolded[unfolded.has(key) ? "delete" : "add"](key); box.dataset.opened = ""; show(); };
   show();
 }
 // The head of a run or a repository's card, one for both: the name, `since`, [its words, its tooltip], and, while it is open,
@@ -664,14 +745,17 @@ function headOf(name, [words, tip], counts, key, about) {
   if (aside) { const line = el("small", "aside", aside); line.title = aside; head.append(line); }
   head.append(row); return [head, ...boxes];
 }
+// The number of each figure as it was last shown, for one that has changed to be seen to.
+const shownOnce = new Map();
 // The numbers, each of which opens the tasks it counts; that of the done has what was filed today for a second list.
 function summary(counts, key, about = {}) {
   const boxes = [], cells = summed(counts).map(one => {
-    const own = `sum/${key}/${one.name}`, ids = { ready: counts?.able, running: counts?.busy, done: counts?.past }[one.name], standing = one.name === "standing", filed = one.name === "done" && counts?.filed?.length ? counts.filed : null;
-    if (one.n == null || !filed && !(one.n && (standing ? counts.parts : ids?.length))) return figure(one);
+    const own = `sum/${key}/${one.name}`, ids = { ready: counts?.able, running: counts?.busy, done: counts?.past }[one.name], standing = one.name === "standing",
+      told = cell => { if (one.n != null) { if ((shownOnce.get(own) ?? one.n) !== one.n) cell.firstChild.className = "changed"; shownOnce.set(own, one.n); } return cell; }, filed = one.name === "done" && counts?.filed?.length ? counts.filed : null;
+    if (one.n == null || !filed && !(one.n && (standing ? counts.parts : ids?.length))) return told(figure(one));
     const cell = figure(one, "button"), box = el("div", standing ? "reasons" : "parts");
     opens(cell, own, box, () => standing ? shares(counts.parts, key, about) : [...ids?.length ? [taskList(own, ids, about)] : [],
-      ...filed ? [el("div", "filed", `Заведены сегодня: ${filed.length}`), taskList(`${own}/filed`, filed, about)] : []]); boxes.push(box); return cell; });
+      ...filed ? [el("div", "filed", `Заведены сегодня: ${filed.length}`), taskList(`${own}/filed`, filed, about)] : []]); boxes.push(box); return told(cell); });
   const aside = Object.entries(ASIDE).filter(([name]) => counts[name]).map(([name, word]) => `${word} ${counts[name]}`).join(" · ");
   return { cells, aside, boxes };
 }
@@ -679,7 +763,7 @@ function summary(counts, key, about = {}) {
 function lacking(counts) {
   const lacks = [counts?.unread && `списка задач: ${counts.unread.join(", ")}`, counts?.blind && `pull request'ов: ${counts.blind.join(", ")}`].filter(Boolean);
   if (!lacks.length) return [];
-  const mark = el("span", "wait lack", " ⚠"); mark.title = `Числа без ${lacks.join("; без ")}`;
+  const mark = sketch("span", "wait lack", " ⚠"); mark.title = `Числа без ${lacks.join("; без ")}`;
   mark.setAttribute("role", "img"); mark.setAttribute("aria-label", mark.title);
   return [mark];
 }
@@ -854,7 +938,7 @@ function conductPart(c, about, back = []) {
     title: "Оркестратор", time: "", info: c.log ? "журнал оркестратора" : "журнала нет",
     quiet: quiet(c.activity, false) }, c.log));
   const late = c.open ? back.filter(b => b.late) : [];
-  if (late.length) box.append(el("p", "bad", `⚠ Оркестратор долго не отвечает: ${late.map(b => `${b.repo}#${b.number} (${b.minutes} мин)`).join(", ")}`));
+  if (late.length) box.append(sketch("p", "bad", `⚠ Оркестратор долго не отвечает: ${late.map(b => `${b.repo}#${b.number} (${b.minutes} мин)`).join(", ")}`));
   if (c.open) box.append(...back.filter(b => b.rerun).map(b => el("p", "run", `${b.repo}#${b.number}: ${again(b.rerun)}`)));
   // The conductor's own plan, last what is over: a failed night or wait a later night has made good is, under its own mark.
   const order = ["run", "bad", "wait", "dim"], over = s => FINISHED.includes(s.status) || s.superseded;
@@ -917,7 +1001,7 @@ function aged(at) {
 }
 function resource({ key, name, level = "", figure = "нет данных", used = null, of = 100, at = null, said = [], hint = "", colon = false }) {
   const age = aged(at), card = el("section", age ? "res old" : "res"), cap = el("div", "cap"), title = el("span"), [line, ...rest] = said.filter(Boolean);
-  const head = rest.length ? el("button", "plain") : el("span"), sign = () => { const mark = el("span", `sign ${level}`, SIGNS[level]); mark.ariaHidden = "true"; return mark; };
+  const head = rest.length ? el("button", "plain") : el("span"), sign = () => { const mark = sketch("span", `sign ${level}`, SIGNS[level]); mark.ariaHidden = "true"; return mark; };
   // One with no reading keeps the bar's place empty, since an empty bar would read as nothing used.
   const bar = el("div", `fill ${used == null ? "unread" : level || "run"}`), words = el("div", level || "dim"), more = el("ul", "dim rest-of");
   card.dataset.row = key; head.append(el("b", "", name)); title.append(head, ...SIGNS[level] ? [sign()] : []); cap.append(title, el("small", "", age));
@@ -1071,7 +1155,7 @@ function showSources() {
   button.hidden = !all.length; if (!all.length) { $("sources").hidden = true; return; }
   button.textContent = bad.length ? `прочитано не всё: ${bad.length}` : "данные свежие"; button.className = bad.length ? "wait" : "dim";
   opens(button, "sources", $("sources"), () => [...bad, ...all.filter(s => !s.wrong)].map(({ name, at, wrong, note }) => { const li = el("li", wrong ? "" : "dim");
-    li.append(el("span", wrong ? "wait" : "ok", wrong ? "⚠" : "✓"), ` ${name}: ${[wrong || note, at ? `прочитано ${spent(at)} назад` : !wrong && !note && "читается при каждом ответе"].filter(Boolean).join(", ")}`); return li; }));
+    li.append(sketch("span", wrong ? "wait" : "ok", wrong ? "⚠" : "✓"), ` ${name}: ${[wrong || note, at ? `прочитано ${spent(at)} назад` : !wrong && !note && "читается при каждом ответе"].filter(Boolean).join(", ")}`); return li; }));
 }
 const breaks = (name, wrong = "") => { if ((broken[name] ?? "") !== wrong) { broken[name] = wrong; showSources(); } };
 
@@ -1079,7 +1163,7 @@ const breaks = (name, wrong = "") => { if ((broken[name] ?? "") !== wrong) { bro
 function showRed(red = []) {
   $("red").hidden = !red.length;
   $("red").replaceChildren(...red.map(({ id, title, url, ready }) => { const line = el("div"), text = `${id} ${title}`;
-    line.append("✗ main красный: ", url ? leads(text, url) : text, ` — держит готовых задач: ${ready}`); return line; }));
+    line.append(...signed("✗ main красный: "), url ? leads(text, url) : text, ` — держит готовых задач: ${ready}`); return line; }));
 }
 
 // The panel takes its height from the first answer. A graph laid out before that would have its room taken from under it, and
@@ -1363,9 +1447,9 @@ function entryRow(e) {
     const cls = { tool: "run", error: "bad" }[e.kind] || "dim";
     if (e.text && (e.title || e.text !== first)) {
       body = el("details"); const s = el("summary");
-      s.append(el("span", cls, `${name} `), first); body.append(s, e.kind === "prompt" ? shown("say", e.text) : el("pre", "", e.text));
+      s.append(sketch("span", cls, `${name} `), first); body.append(s, e.kind === "prompt" ? shown("say", e.text) : el("pre", "", e.text));
       body.open = e.kind === "error";
-    } else { body = el("div"); body.append(el("span", cls, `${name} `), first || "пусто"); }
+    } else { body = el("div"); body.append(sketch("span", cls, `${name} `), first || "пусто"); }
   }
   row.append(el("span", "dim", clock(e.at)), body);
   drawnRows.set(row, findable(text, spoken));
@@ -1421,6 +1505,8 @@ async function log() {
     const query = new URLSearchParams({ ...reading().query, from: cursor, session, agent: $("agent").value });
     const got = await ask(`/api/log?${query}`);
     if (mine !== turn) return;
+    // What stood in place of the log goes with the first answer.
+    if (!cursor) $("log").replaceChildren();
     // Nothing of a log that starts over is being read yet, but for one the page was opened again on.
     if (got.reset) { met = 0; $("log").replaceChildren(); anew(); pull = ""; if (session !== got.session) readAt = null; $("follow").checked = !readAt; }
     if (guest && guest !== got.agent) lose("run", GUEST);
@@ -1491,7 +1577,7 @@ function leave() {
 }
 function empty() {
   clearTimeout(timer); turn++; $("agent").replaceChildren(); $("count").textContent = ""; anew();
-  $("log").replaceChildren(el("p", "dim", latest ? "Журналов ещё нет." : "Запуски ещё читаются."));
+  $("log").replaceChildren(el("p", "dim", latest ? "Журналов ещё нет." : "Запуски ещё читаются."), ...latest ? [] : [bones(6)]);
 }
 // The journal for a reader who has chosen none: the open conductor's, else the newest run's. A run with no conductor, or none
 // whose session is there, has its last task's.
@@ -1515,7 +1601,7 @@ function stand() {
   if (!next) { empty(); return; }
   const kept = next.key === mem.stand ? mem : {}; mem.stand = ""; unroll(kept);
 }
-function restart(from = "") { [cursor, session, full] = [0, from, false]; $("log").replaceChildren(); $("count").textContent = ""; anew(); log(); }
+function restart(from = "") { [cursor, session, full] = [0, from, false]; $("log").replaceChildren(bones(6)); $("count").textContent = ""; anew(); log(); }
 // With what is `kept` of a log it is opened again as it was: its agent, and the place in it while the session is the same.
 function choose(next, kept = {}) {
   chosen = next; standing = null; mem.stand = ""; missed = 0; sought = widened = false; lose("run"); go("pushState");
@@ -1711,10 +1797,16 @@ const heading = (r, far) => [...r.error ? [[UNREAD[0], lack(r)]] : !far ? [[`з�
   ...r.syncs ? [[`${SYNC[0]} ${r.syncs}`, SYNC[1]]] : [], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD[1], lack(r)]] : []];
 // A mark smaller than SIGNED has no sign in it, and an island whose waiting tasks have none is too far to be read.
 const SIGNED = 5, afar = s => RADIUS.tasks * s < SIGNED;
+// A text of the scene as the sign it opens with, if any, and the rest.
+const parted = text => ICONS[text[0]] && text[1] === " " ? [text[0], text.slice(2)] : ["", text];
+// A sign drawn on the scene in the colour that is set, with its middle at a point.
+function stamp(g, sign, x, y, size, width = 1.8) {
+  g.save(); g.translate(x - size / 2, y - size / 2); g.scale(size / 16, size / 16); g.lineWidth = width; g.lineCap = g.lineJoin = "round"; g.stroke(new Path2D(ICONS[sign])); g.restore();
+}
 // These texts in a line or two no wider than the room, each with its place, or nothing where they have no room.
-function flow(g, texts, room, apart) {
+function flow(g, texts, room, apart, size) {
   let x = 0, row = 0;
-  const all = texts.map(each => { const wide = g.measureText(each[0]).width; if (x && x + wide > room) { x = 0; row++; }
+  const all = texts.map(each => { const [sign, rest] = parted(each[0]), wide = (sign ? size * 1.3 : 0) + g.measureText(rest).width; if (x && x + wide > room) { x = 0; row++; }
     const at = { each, x, row, wide }; x += wide + apart; return at; });
   return row > 1 || all.some(at => at.wide > room) ? null : all;
 }
@@ -1966,8 +2058,7 @@ function draw() {
     g.globalAlpha = 1; g.fillStyle = ink("bg"); body(r); g.fill();
     g.globalAlpha = root ? strength(step) : 1; g.fillStyle = g.strokeStyle = ink(color);
     if (pale) { g.lineWidth = 1.25; g.stroke(); } else g.fill();
-    if (r >= SIGNED) { g.font = `700 ${Math.round(r * 1.25)}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle";
-      g.fillStyle = ink(pale ? color : "bg"); g.fillText(mark, p.x, p.y + 1); }
+    if (r >= SIGNED) { g.strokeStyle = ink(pale ? color : "bg"); stamp(g, mark, p.x, p.y, r * 1.3, 2); }
     // What is new wears a dot, and what depends on the chosen task its steps from it; neither touches the state's colour.
     if (t.new) { g.fillStyle = ink("bg"); disc(p.x + r * 0.8, p.y - r * 0.8, Math.max(2.5, r * 0.36) + 1.5); g.fill();
       g.fillStyle = ink(FRESH[1]); disc(p.x + r * 0.8, p.y - r * 0.8, Math.max(2.5, r * 0.36)); g.fill(); }
@@ -1988,7 +2079,7 @@ function draw() {
     let told = [], at = null;
     g.font = `600 ${small}px ${FONT}`;
     for (const texts of [heading(r, afar(s)), heading(r), []]) {
-      told = flow(g, texts, room, small * 0.7); if (!told) continue;
+      told = flow(g, texts, room, small * 0.7, small); if (!told) continue;
       const whole = Math.max(wide, ...told.map(({ x, wide }) => x + wide)), deep = told.length ? (told.at(-1).row + 1) * leading : 0, frame = (x, y) => [x, y, x + whole, y + high + deep];
       const own = rest && frame(rest.x, rest.y), over = frame(top.x - whole / 2, top.y - high - deep - 3);
       at = own && free(own) ? own : over[0] >= 0 && over[1] >= 0 && over[2] <= size[0] && free(over) ? over : texts.length ? null : own ?? over; if (at) break;
@@ -1998,7 +2089,9 @@ function draw() {
     g.font = `600 ${small}px ${FONT}`;
     for (const { each: [text, color, lists], x, row, wide } of told) { const left = at[0] + x, y = at[1] + high + row * leading;
       if (lists) badges.push({ name, box: [left - 3, y - 2, left + wide + 3, y + leading + 2] });
-      g.fillStyle = ink(color); g.strokeText(text, left, y + small); g.fillText(text, left, y + small); }
+      const [sign, words] = parted(text), from = left + (sign ? small * 1.3 : 0);
+      if (sign) { stamp(g, sign, left + small / 2, y + small * 0.65, small, 6); g.strokeStyle = ink(color); stamp(g, sign, left + small / 2, y + small * 0.65, small); g.strokeStyle = ink("card"); }
+      g.fillStyle = ink(color); g.strokeText(words, from, y + small); g.fillText(words, from, y + small); }
   }
   const close = lens() / cam.dist > 1.5 * cam.first, order = Object.keys(TASKS), first = p => p.t.id === picked ? -2 : p.t.id === over ? -1 : depth(p.t.id) ?? 99;
   const named = shown.filter(p => first(p) < 99 || !root && (LOUD.includes(p.t.state) || close));
@@ -2066,17 +2159,17 @@ function card() {
   if (!t) { box.replaceChildren(el("p", "dim", "Щёлкните по задаче: загорится всё, что от неё зависит.")); return; }
   const [mark, color, word] = TASKS[t.state], link = (text, act) => { const b = el("button", "", text); b.type = "button"; b.onclick = act; return b; };
   const named = id => { const other = tasks.get(id), li = el("li"), [sign, cls, is] = TASKS[other.state];
-    li.append(link(`${other.repo === t.repo ? "" : other.repo}${other.number ? `#${other.number}` : ""} ${other.title}`, () => pick(id)), el("small", cls, ` ${sign} ${is}`)); return li; };
+    li.append(link(`${other.repo === t.repo ? "" : other.repo}${other.number ? `#${other.number}` : ""} ${other.title}`, () => pick(id)), sketch("small", cls, ` ${sign} ${is}`)); return li; };
   const list = (title, ids) => { if (!ids.length) return []; const ul = el("ul"); ul.append(...ids.map(named)); return [el("h2", "", title), ul]; };
-  const rows = [el("h2", "", `${t.repo}${t.number ? `#${t.number}` : ""} ${t.title}`), el("p", color, `${mark} ${word}`)];
-  if (t.new) rows.push(el("p", FRESH[1], t.outside ? `${FRESH[0]} Новая: её ещё нет в списке задач` : `${FRESH[0]} Новая: ни одна ночь её ещё не брала`));
+  const rows = [el("h2", "", `${t.repo}${t.number ? `#${t.number}` : ""} ${t.title}`), sketch("p", color, `${mark} ${word}`)];
+  if (t.new) rows.push(sketch("p", FRESH[1], t.outside ? `${FRESH[0]} Новая: её ещё нет в списке задач` : `${FRESH[0]} Новая: ни одна ночь её ещё не брала`));
   if (t.note) rows.push(el("p", "", t.note));
   if (t.why) { const why = el("p", "", t.why); why.append(...lateFor(t)); rows.push(why); }
   if (t.resume) rows.push(el("p", "", resumes(t)));
   if (t.cause) rows.push(el("p", "dim", `Почему отложена: ${t.cause}`));
   if (t.reason) rows.push(el("p", "bad", t.reason));
   if (t.last) rows.push(el("p", "dim", t.last));
-  if (t.cycle) rows.push(el("p", "bad", "⟳ Ошибка в списке: задача через другие ждёт саму себя"));
+  if (t.cycle) rows.push(sketch("p", "bad", "⟳ Ошибка в списке: задача через другие ждёт саму себя"));
   rows.push(el("p", "dim", [t.severity, t.group && `группа ${t.group}`].filter(Boolean).join(" · ")));
   const ways = el("p");
   if (t.url && !(t.sync && traced[t.id])) ways.append(leads(t.sync ? "Pull request на GitHub" : "Задача на GitHub", t.url), " ");
@@ -2123,11 +2216,11 @@ $("reset").onclick = () => { off.clear(); off.add("tracking"); gone.clear(); onl
 
 // A repository with nothing to draw takes a line under the scene and no island.
 function bare() {
-  const rows = isles.filter(r => !gone.has(r.name) && !plan.isles.has(r.name)).map(r => r.error ? el("span", lack(r), `${r.name}: ${UNREAD[0]}`)
+  const rows = isles.filter(r => !gone.has(r.name) && !plan.isles.has(r.name)).map(r => r.error ? sketch("span", lack(r), `${r.name}: ${UNREAD[0]}`)
     : el("span", "dim", `${r.name}: ${Object.keys(r.counts).length || r.syncs ? "все задачи скрыты фильтрами" : "открытых задач нет"}`));
   for (const r of isles) if (!gone.has(r.name)) {
-    if (r.unread && !plan.isles.has(r.name)) rows.push(el("span", lack(r), `${r.name}: ${UNREAD[1]}`));
-    if (r.bumps?.length && !plan.isles.has(r.name)) { const b = el("button", "", `${r.name}: ${BUMPS[0]} ${r.bumps.length}`); b.type = "button"; b.onclick = () => list(r.name); rows.push(b); }
+    if (r.unread && !plan.isles.has(r.name)) rows.push(sketch("span", lack(r), `${r.name}: ${UNREAD[1]}`));
+    if (r.bumps?.length && !plan.isles.has(r.name)) { const b = sketch("button", "", `${r.name}: ${BUMPS[0]} ${r.bumps.length}`); b.type = "button"; b.onclick = () => list(r.name); rows.push(b); }
   }
   $("foot").replaceChildren(...rows); $("foot").hidden = !rows.length;
   const out = [...tasks.values()].filter(t => !listedNow(t)).length;
@@ -2146,6 +2239,7 @@ function take(all) {
   if (!kept(picked)) picked = null;
   if (!kept(chain)) chain = null;
   for (const t of all.nodes) owners.set(t.id, t.repo);
+  $("blank").hidden = true;
   if (names !== isles.map(r => r.name).join()) boxes(); else dials.forEach(sync => sync());
   Object.assign(traced, all.links);
   const said = lexicon(); targets = all.nodes.map(({ id, title }) => { const pulls = (traced[id]?.pulls ?? []).map(p => `PR #${p.number}`); return findable([`${id} ${title}`, ...pulls].join(" "), said, { id, title, pulls }); });
@@ -2291,7 +2385,7 @@ function showHits({ groups, cut, full }, text) {
       const b = el("button", "hit"), [cls, word] = ENTRY[hit.kind] || ENTRY.say, said = el("span"); let from = 0;
       for (const [start, end] of quest.marks(hit.text)) { said.append(hit.text.slice(from, start), el("mark", "", hit.text.slice(start, end))); from = end; }
       said.append(hit.text.slice(from));
-      b.append(el("span", "dim", `${day(hit.at)} `), ...hit.agent ? [el("span", "dim", `агент: ${hit.about} `)] : [], ...word ? [el("span", cls, `${word} `)] : [], said);
+      b.append(el("span", "dim", `${day(hit.at)} `), ...hit.agent ? [el("span", "dim", `агент: ${hit.about} `)] : [], ...word ? [sketch("span", cls, `${word} `)] : [], said);
       b.onclick = () => openHit(g, hit); box.append(b);
     }
     if (g.more) box.append(el("p", "dim", "в этом журнале есть ещё"));
@@ -2318,7 +2412,7 @@ $("centre").onclick = centre;
 // The flat view is the same layout seen straight on, with nothing nearer or farther, so it does not turn.
 const lie = () => { if (level) icon("flat", "◈", "Объёмный вид"); else icon("flat", "▱", "Плоский вид");
   const ways = el("ul"); ways.append(...[`${BUMPS[0]} — ${BUMPS[3]}`, "→ — от задачи к той, что её ждёт; пунктир — между репозиториями",
-    "···▸ — от задачи идущей группы к той, которая начнётся не раньше, чем эта группа закончит"].map(text => el("li", "", text)));
+    "···▸ — от задачи идущей группы к той, которая начнётся не раньше, чем эта группа закончит"].map(text => sketch("li", "", text)));
   $("how").replaceChildren(el("p", "", `Левая кнопка двигает граф, ${level ? "" : "правая или Shift вращает, "}колесо приближает, двойной щелчок по пустому месту показывает весь граф. На сенсорном экране граф двигают и приближают двумя пальцами.`), ways); };
 icon("centre", "⛶", "Весь граф, без смены поворота"); icon("home", "⌂", "Исходный вид"); icon("near", "+", "Ближе"); icon("far", "−", "Дальше"); icon("help", "?", "Как двигать граф и что значат линии");
 const explain = on => { $("how").hidden = !on; $("help").setAttribute("aria-expanded", String(on)); };
@@ -2381,12 +2475,18 @@ space.onkeydown = e => {
 };
 // The menu of the header. Its own Escape closes it and lets go of no task.
 const themed = $("theme").querySelectorAll("input"), menuOpen = () => $("theme").matches(":popover-open");
-const beside = () => { const { right, bottom } = $("themes").getBoundingClientRect(); $("theme").style.left = `${Math.max(8, right - 180)}px`; $("theme").style.top = `${bottom + 4}px`; };
+const beside = () => { const { right, bottom } = $("themes").getBoundingClientRect(); $("theme").style.left = `${Math.max(8, right - 240)}px`; $("theme").style.top = `${bottom + 4}px`; };
 const repaint = () => { inks = null; redraw(); };
-function dress(name) { if (name !== theme) { wear(name); repaint(); } for (const each of themed) each.checked = each.value === name; }
-for (const each of themed) each.onchange = () => write(each.value);
+function dress(next) {
+  const was = Object.values(worn).join(); wear(next); if (was !== Object.values(worn).join()) repaint();
+  for (const each of themed) each.checked = each.value === worn[each.name];
+  // The bar over the page has the colour of the head in either theme.
+  const tints = getComputedStyle(document.documentElement).getPropertyValue("--card").match(/#\w+/g) ?? [];
+  barred.forEach(([bar], at) => { if (tints[at]) bar.content = tints[at]; });
+}
+for (const each of themed) each.onchange = () => write({ [each.name]: each.value });
 $("theme").onbeforetoggle = e => { if (e.newState === "open") { hush(); beside(); } };
-icon("themes", "◐", "Оформление"); dress(theme);
+icon("themes", "◐", "Оформление"); dress(worn);
 addEventListener("keydown", e => { if (e.key !== "Escape") return; if (menuOpen()) $("theme").hidePopover(); else if (hinted) hush(); else if (showing() && (picked || bumped)) pick(null); });
 for (const name of ["keydown", "keyup"]) addEventListener(name, e => { if (e.key === "Shift" && !drag) grip(!level && e.shiftKey); });
 addEventListener("resize", () => { redraw(); if (!$("found").hidden) beneath(); if (menuOpen()) beside(); });
