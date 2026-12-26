@@ -371,7 +371,9 @@ class TheWorktreeClass(Fixture):
         hook = load_hook()
         guard = mock.Mock(elsewhere=mock.Mock(return_value=False))
         common = str(self.root / ".git")
-        self.assertEqual([str(place)], hook.linked_worktrees(guard, common))
+        # git registers the resolved path, which macOS's temp directory is not.
+        self.assertEqual([os.path.realpath(place)],
+                         [os.path.realpath(path) for path in hook.linked_worktrees(guard, common)])
         guard.elsewhere.return_value = True
         with mock.patch.object(hook.os.path, "isdir", side_effect=[True]):
             self.assertEqual([], hook.linked_worktrees(guard, common))
