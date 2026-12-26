@@ -159,6 +159,54 @@ class Staging(Fixture):
         self.assertEqual(wanted, self.index("two.txt"))
 
 
+def blocks(above=(), edited=None):
+    """Four equal blocks of eight lines, `above` before them, line 4 of block `edited` rewritten."""
+    block = [b"block line %d\n" % n for n in range(1, 9)]
+    copies = [list(block) for _ in range(4)]
+    if edited is not None:
+        copies[edited - 1][3] = b"edited\n"
+    return b"".join([*above, *(line for copy in copies for line in copy)])
+
+
+ADDED = [b"added %d\n" % n for n in range(1, 7)]
+
+
+class EqualBlocks(Fixture):
+    """A hunk whose context matches in four places, so only its line number says which one it changes."""
+
+    def commit_then_edit(self, committed, edited):
+        (self.work / "two.txt").write_bytes(committed)
+        self.git("commit", "-qm", "blocks", "--", "two.txt")
+        (self.work / "two.txt").write_bytes(edited)
+        self.assertIn("\n2: @@ ", self.helper("--list", "two.txt").stdout)
+
+    def test_a_hunk_below_a_left_out_addition_stays_in_its_block(self):
+        self.commit_then_edit(blocks(), blocks(ADDED, edited=2))
+        result = self.helper("two.txt", "2")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(blocks(edited=2), self.index("two.txt"))
+
+    def test_a_hunk_below_a_left_out_removal_stays_in_its_block(self):
+        self.commit_then_edit(blocks(ADDED), blocks(edited=3))
+        result = self.helper("two.txt", "2")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(blocks(ADDED, edited=3), self.index("two.txt"))
+
+    def test_an_index_moved_after_the_diff_is_refused_not_matched_elsewhere(self):
+        # A `git` that puts six lines above the blocks in the index just before the first `git apply`.
+        self.commit_then_edit(blocks(), blocks(ADDED, edited=2))
+        (self.work / "moved").write_bytes(blocks(ADDED))
+        moved = self.git("hash-object", "-w", "moved").decode().strip()
+        result = run_bash(
+            'cd "$W"\ngit() {\n  case " $* " in\n    *" apply "*)\n'
+            '      command git update-index --cacheinfo "100644,$MOVED,two.txt" ;;\n  esac\n'
+            '  command git "$@"\n}\nexport -f git\nbash "$H" two.txt 2',
+            W=self.work.as_posix(), H=HELPER.as_posix(), MOVED=moved, **QUIET)
+        self.assertEqual(5, result.returncode, result.stderr)
+        self.assertIn("nothing was staged", result.stderr)
+        self.assertEqual(blocks(ADDED), self.index("two.txt"))
+
+
 class Refusals(Fixture):
 
     def refused(self, code, *args, says):

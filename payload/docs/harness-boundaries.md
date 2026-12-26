@@ -2326,7 +2326,8 @@ unknown.
 writes only the index.** `git-stage-hunks.sh` is `git add -p` without its
 prompts: `--list <path>` numbers one tracked file's unstaged hunks, and
 `<path> <n>[,<n>...]` cuts those from `git diff` inside the script and stages
-them with `git apply --cached`. Before it, a session split a file's hunks by
+them with `git apply --cached`, each at the old-side line it names whichever
+hunks before it are left out. Before it, a session split a file's hunks by
 writing a patch to the scratchpad and applying it, a line Claude Code's
 worktree isolation check refused whenever a variable held the path or a loop
 walked the patches (`docs/harness/pitfalls.md`, its entry on git a worktree
@@ -2335,7 +2336,8 @@ starting `-`, a directory, an untracked, binary, added, deleted, retyped or
 unmerged file and a number past the last, and spells out each option a config
 could set to make the patch unreadable to `git apply` or refused by it. Its
 exit codes: 0 listed or staged; 2 usage; 3 a path it refuses; 4 a hunk number
-past the last; 5 `git apply` refused, with nothing staged.
+past the last; 5 `git apply` refused, or would have put a hunk at another
+line, with nothing staged.
 
 **A merged sync's branch goes from origin through a helper no setting grants.**
 `git push --delete` is granted nowhere, and `dispatch_board.py sync-drop`, which
