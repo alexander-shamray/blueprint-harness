@@ -1972,9 +1972,12 @@ def _same_issues(before, after):
                           "tasks sync and reconcile do that from GitHub")
 
 
-def rewrite_day(live, rebuilt):
-    """A session's regrouping of the list, refused unless each issue's row stays in its section and In progress is
-    as it was: a rewrite re-cuts waves, groups and cells, and only `settle` and `reconcile` add, move or delete."""
+def rewrite_day(live, read, rebuilt):
+    """A session's regrouping of the list, refused unless it starts from the list as it is, each issue's row stays in
+    its section and In progress is as it was: a rewrite re-cuts waves, groups and cells, and only `settle` and
+    `reconcile` add, move or delete."""
+    if live != read:
+        raise Refusal("the task list changed since the --read copy was taken; copy it again and regroup from that")
     cr = _cr(_lines(live))
     rebuilt = rebuilt.replace("\r\n", "\n").replace("\n", cr + "\n")
     before, after = parse_tasks(live), parse_tasks(rebuilt)
@@ -2077,11 +2080,10 @@ def _whole_list(args, path, issues_source, merged_source, owned_source, sections
         print("replaced the text above the sections" if wrote else "the list already opens on the preamble")
         return
     if args.action == "rewrite":
-        try:
-            source = _read(args.source)
-        except OSError as error:
-            raise Refusal(f"could not read {args.source}: {error}") from None
-        wrote = _swap(path, lambda text: rewrite_day(text, source))
+        if args.read is None:
+            raise Refusal("tasks rewrite without --run takes --read, the copy of the list the new one was made from")
+        read, source = _read_or_refuse(args.read), _read_or_refuse(args.source)
+        wrote = _swap(path, lambda text: rewrite_day(text, read, source))
         print("rewrote the list" if wrote else "the rewrite matches the list; nothing written")
         return
     # Its runs' state.json files are dispatch_run's, which imports this module, so it is reached at call time.
@@ -3007,6 +3009,8 @@ def _parser():
         s.add_argument("--today")
         if action == "rewrite":
             s.add_argument("--from", dest="source", required=True)
+            # What the new list was made from; under a run that is the copy `board` kept.
+            s.add_argument("--read", metavar="COPY")
         elif action == "place":
             s.add_argument("spec", nargs="+")
         elif action == "split":
@@ -3124,6 +3128,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
                               "handbacks.json")
             if not args.tasks:
                 raise Refusal(f"tasks {args.action} --run takes --tasks")
+            if getattr(args, "read", None) is not None:
+                raise Refusal(f"tasks rewrite --run starts from the {READ_COPY} its board kept, not --read")
             _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         else:
             return dispatch_run.command(args, today, bodies_from, open_from, branch_from, weekly_source, owned_from,
