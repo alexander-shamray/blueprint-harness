@@ -408,8 +408,19 @@ def worktree_targets(guard, what, place, extra, command, klass, project, saved):
     named = [path for path in linked if what is not None and folded(path) == folded(what)]
     if not named and (not os.path.isdir(place) or common_dir(place, extra) != project):
         return []
+    try:
+        return worktree_snapshots(named or linked, bool(named), command, klass, project, saved)
+    except (SnapshotError, OSError, subprocess.SubprocessError) as failure:
+        if named:
+            raise
+        raise SnapshotError(f"{failure}. The line names no linked worktree by its path, so each one that is not clean "
+                            "had to be saved; name the one to remove by its path, and it alone is") from failure
+
+
+def worktree_snapshots(paths, named, command, klass, project, saved):
+    """The targets of the worktrees at `paths`; unless they are `named`, a clean one is passed by unsnapshotted."""
     kept = []
-    for path in named or linked:
+    for path in paths:
         if path in saved or common_dir(path, ()) != project:
             continue
         # One call passes a clean worktree by, where a snapshot takes six; no lock, so its index stays as it is.
@@ -531,11 +542,8 @@ def main():
         project = common_dir(os.environ.get("CLAUDE_PROJECT_DIR") or cwd, ())
         lines = save(guard, jobs, command, project)
     except (SnapshotError, OSError, subprocess.SubprocessError) as failure:
-        unread = any(kind == "worktree" and what is None for kind, _, what, _, _ in jobs)
-        remedy = "Name the worktree to remove by its path, so that it alone is saved" if unread else (
-            "Commit or copy the work, or free the repository")
         return refuse(f"this command would lose work the rescue hook could not save first, so it is refused: "
-                      f"{failure}. {remedy}, then run it again "
+                      f"{failure}. Commit or copy the work, or free the repository, then run it again "
                       f"(docs/harness-boundaries.md, *The rescue hook*).")
     for line in lines:
         print(line, file=sys.stderr)
