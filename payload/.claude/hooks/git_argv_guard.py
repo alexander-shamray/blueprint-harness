@@ -1376,6 +1376,13 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
                     index = end + 1
                     dollar = False
                     continue
+                if char == "`" and nests and (ticked := TICKED.match(command, index)):
+                    # Bash takes all up to the next live backtick first here too, so no quote before it ends this one.
+                    for index in range(index, ticked.end()):
+                        yield index, "double", False
+                    index += 1
+                    dollar = False
+                    continue
                 if char == '"':
                     double = False
             elif char == "\\" and index + 1 < len(command):
