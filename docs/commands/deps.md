@@ -105,6 +105,14 @@ that issue as a red check for the same reason: a pull request's own checks
 never rerun when `main` turns red, and a merge onto a red `main` buries
 the cause under another change.
 
+Whether `main` is red, and its checks, are read again after each merge the
+night tries, before the next pull request is judged (blueprint-harness#1585).
+A check `main` showed before the merge and does not after it is unsettled
+there, not green, since the new commit's run has not listed it yet: a head
+red on it waits for the next pass instead of going to a repair. One `main`
+showed at neither reading, as a gate that runs on pull requests alone, is the
+bump's own failure as before.
+
 A green major-version bump merges like any other. The owner asked for no
 human step, and the checks are the bar the owner's own merges used. A
 target that knows a question its checks cannot answer names the
@@ -360,7 +368,11 @@ the stop file, and one already running is left to finish, the report
 waiting for its exit, for two hours at most: an executor that hangs must
 not hold the machine awake for good, and the next night reads what it
 left. A window's wait still pending at the night's end is ended, and its
-repair resumes the next night.
+repair resumes the next night. That night removes the stop file it finds in
+the run it resumes: the file ended the night it was written for, and left
+there it would refuse the relaunch. A stopped night that died before its
+report is the same night when run again, so its stop file holds: it writes
+the report, and the next night resumes the repair.
 
 **What stands two nights is told.** *Needs a human* is a heading in a file
 nobody opens. So each night, before its report, keeps under `stood` in its
@@ -451,6 +463,15 @@ and leaves the lift to the owner's own `resume`. A line the night cannot act
 on, a worktree that is gone among them, is reported with the `tasks back` that
 ends its row.
 
+A repair the night could not resume, beside an open `/dispatch`, on a refused
+account or because `resume` did not answer, is reported under *Still waiting*
+and is not waited for: nothing this night does will move it, so waiting would
+hold the machine, and the chain's next checkout, to the cutoff. A later
+night that finds the account still refused lists the pull request under
+*Needs a human* instead, since only the owner lifts that hold. One
+exception: where `resume` did not answer a night run again, a merge its own
+notes already hold as claimed is still verified.
+
 ## Power and the schedule
 
 Nothing in a repository schedules the night; a Windows Task Scheduler task
@@ -462,7 +483,7 @@ at `--pairs` executors, with no coordination between repositories; the
 chain takes `--pairs` and hands it to each night.
 
 The chain, and a night run alone, hold a system-required power request
-from the first pass to the last. The owner's machine suspends 120 seconds
+from the preflight to the last pass. The owner's machine suspends 120 seconds
 after a timer wake unless something asks otherwise, so without the request
 the night would be cut two minutes in. When the request is released, a
 machine nobody touched suspends again by that same timeout. On battery it is
@@ -470,8 +491,9 @@ let go under a floor (`docs/commands/dispatch.md`, *A machine that stays
 awake*). From before
 its first night to after its last, the chain keeps its pid and the moment
 it wrote them in each checkout's `artifacts/dispatch/chain.json`: a night
-records its own only after its preflight, so a reader between two nights
-would otherwise find nothing holding the machine. The night
+records its own only after its preflight, or as it first waits there, so
+a reader between two nights would otherwise find nothing holding the
+machine. The night
 never calls `system-sleep.sh`: it cannot tell an owner who sat down at
 05:50 from an empty room as well as Windows can.
 
@@ -490,7 +512,10 @@ moment, it reads nothing, writes its report and ends.
 
 Before its first pass the night checks that `gh` is signed in and `claude`
 starts. A failure is the whole report and exit 3, not a silent exit: a
-scheduled task has no terminal to fail in.
+scheduled task has no terminal to fail in. GitHub's hourly limit is no such
+failure: the check it refuses is made again after the wait between two
+passes until the limit resets, as a pass it refuses is, and only a limit that
+outlasts the cutoff or the stop file is the report.
 
 ## The background task limit
 
@@ -512,8 +537,8 @@ started.
 It is run again with `--until`, not `--cutoff`. Stopped just before 06:00
 and run again just after, a night given the time of day would read it as
 tomorrow's and merge through the owner's day, as a chain's second night
-would. So the night prints `night <run> --until <moment>` before its first
-pass, where a stopped task's output still holds it, and the session copies
+would. So the night prints `night <run> --until <moment>` before its
+preflight, where a stopped task's output still holds it, and the session copies
 the flag. Past that moment the night reads no pull request, ends what
 repairs it can and writes the report step 3 reads.
 

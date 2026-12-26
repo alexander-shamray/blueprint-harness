@@ -1186,6 +1186,25 @@ crashed executor is relaunched and a wait on a limit goes on, since what the
 night runs is to reach its end, and the `watch` stays, so `pairs: 0 to <m>`
 wakes the night once the conductor takes the mark off.
 
+**A night with no seat for heavy work alone waits for the release.** On
+2026-12-26 a load run took two seats for a few minutes, the lightest night
+went to none as its last executor ended, and it ended on `end: held` with ready
+rows left; a new night had to be planned for them (blueprint-harness#1619). So
+the conductor writes `lent_for_heavy` beside `lent`, the time since when heavy
+work alone is why. While a row is ready, `wake` then prints `launch: none`
+under a `pool:` line that says until when it waits, and the `watch` goes on
+with nothing running until `pairs: 0 to <m>`. The wait is an hour from that
+time at most: the lock states no longest hold, so the bound is `WAIT_LIMIT` of
+`heavy_work.py`, the longest a session itself waits for the lock. Past it, or
+once the reason turns to the priority, the watch exits on `watched <s> s: this
+night waits no longer for heavy work`, and the `wake` after it ends the night
+as above; a stop file ends the watch on a `watched <s> s: …` line too, since no
+executor's exit would bring that `wake`. A `wake` that ends the night for
+another reason, no ready row or the week, records `woke_end`, and neither the
+watch nor the conductor waits after it. `tasks move` names the reason beside
+the number it refuses by, so that a seat that comes back can be told from one
+given away.
+
 **`result --run <run>` writes the night as data**, to `<run>/result.json`,
 because `report.md` is prose in `--lang`. Every night writes it, conducted or
 not, as step 3's last act, and `start` removes it from a run it resumes, so a
@@ -1614,9 +1633,58 @@ where any of the calls fails, `run` starts the executor as it did.
 **Heavy work holds seats of its own.** A whole Compose stack or a load run
 takes one lock for the machine, which counts as two more seats while it is
 held: `wake` and `watch` read the night's `pairs` less those, never under one,
-and a conducted night leaves them to its conductor. `run` takes down the stack
+and a conducted night leaves them to its conductor, waiting for the release
+where they were its last (*The conducted token*). `run` takes down the stack
 its executor left once the session has exited, and `wake` one whose `run` died
 too (`docs/commands/ship.md`, *Step 2: a whole stack*).
+
+## A share of the processors
+
+Every executor ran its repository's tests as if it were alone: on 2026-12-26
+three of them on 24 logical processors held 12 test hosts, the processors were
+full with 133 threads waiting, and the run fell from 8 seats to 5
+(blueprint-harness#1611). So `run` gives each executor one seat's part of the
+machine, the logical processors over the seats, no less than two and no
+more than the processors its `run` is held to (*Cores*). The seats are the
+night's `pairs`, or those of the `/conduct` run that started it, read from the
+`state.json` `HARNESS_SEATS_FILE` names, since a conducted night's own are a
+part of them. The share is read as `run` starts the executor and stays with it
+when the seats move. A session no dispatcher started has none.
+
+| Tool | How the share reaches it |
+|---|---|
+| `shard-harness-suite.py` | `HARNESS_PROCESSORS`, which only lowers its own count |
+| `dotnet test` | `DOTNET_PROCESSOR_COUNT`, a decimal number that .NET takes as `Environment.ProcessorCount` over any affinity. Microsoft.Testing.Platform runs that many hosts by default, and xUnit that many threads in each |
+| `dotnet build` | `-maxcpucount:<n>`, which `/ship` step 2 has the session write: MSBuild documents no variable for it, and SDK 10.0.302 started 24 nodes with `DOTNET_PROCESSOR_COUNT` at 3 |
+| Vitest | `VITEST_MAX_WORKERS`, which also overrides a `maxWorkers` in the target's configuration |
+| Playwright | nothing: it documents `--workers` and `workers` alone, and both frontends' configurations hold it to one worker |
+
+Hosts and threads are each held to the share and not their product, so a
+.NET suite of many projects can still have the square of the share at work.
+A command line that names its own count wins over a variable.
+
+**What was measured is that the share costs little, not that it is faster.**
+On 2026-12-26, inside one executor's eight processors with other nights at
+work, ten test projects of blueprint-backend that need no container ran as
+three suites at once. The time is when the last of the three ended, in two
+passes:
+
+| Bound | Last end | Processor time |
+|---|---|---|
+| none | 65.8 s, 62.1 s | 294 s, 281 s |
+| 4 | 68.5 s, 60.3 s | 295 s, 278 s |
+| 3 | 72.2 s, 66.0 s | 282 s, 266 s |
+| 2 | 66.3 s, 74.3 s | 260 s, 287 s |
+
+One bound's two passes differ by up to 8 s, as much as the bounds do, so no
+bound is shown to end the three soonest. One part in as many as there are seats
+is therefore chosen by its rule, that the seats together ask for the machine
+once, and not by this table. Building the same projects took 60 to 70 s and
+383 to 445 s of processor time over three runs with no bound, and over four
+with the variable alone, at 2 and at 3; one run with `-maxcpucount:3` beside it
+took 51 s and 249 s. The comparison on the whole machine with nothing else at
+work, and an evening's seats and closed issues with the share and without it,
+are still to be taken.
 
 ## A machine that stays awake
 

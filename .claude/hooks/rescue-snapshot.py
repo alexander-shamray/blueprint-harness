@@ -229,11 +229,11 @@ def subcommand_jobs(guard, words, literals, cwd, extra, command):
             return [("revision", "stash-drop", f"stash@{{{entry}}}" if entry.isdigit() else entry)]
         return []
     if sub == "worktree":
-        options, operands, _ = split_arguments(words, literals)
-        if len(operands) < 2 or operands[0][1] != "remove":
+        _, operands, after = split_arguments(words, literals)
+        if not operands or operands[0][1] != "remove":
             return []
-        place = guard.written_path(operands[1][0], cwd, command)
-        return [("tree", "worktree-remove", place)] if place is not None else []
+        places = [guard.written_path(word, cwd, command) for word, _ in operands[1:] + after]
+        return [("worktree", "worktree-remove", place) for place in ([None] if None in places else places)]
     if sub == "branch":
         options, operands, after = split_arguments(words, literals, BRANCH_VALUED)
         if "--delete" in options or short_letter(options, "dD"):
@@ -301,19 +301,19 @@ def read_jobs(guard, command, starts, depth=0):
                 if here is None or not rest or rest[0] is None:
                     continue
                 # `xargs` hands git operands the line does not spell, so what is behind it has one unread.
-                if rest[0] in ("checkout", "stash", "branch") and any(
+                if rest[0] in ("checkout", "stash", "branch", "worktree") and any(
                         before is not None and guard.program_name(before) == "xargs" for before in literals[:index]):
                     # `-I` may put a branch first, where a forced one's target is, and a copy's target is last.
                     if rest[0] == "branch":
                         rest_words, rest = [rest_words[0], "", *rest_words[1:]], [rest[0], None, *rest[1:]]
                     rest_words, rest = [*rest_words, ""], [*rest, None]
                 for kind, klass, what in subcommand_jobs(guard, rest_words, rest, here, extra, performed):
-                    options = () if kind == "tree" and klass == "worktree-remove" else extra
                     # A path on another machine is never opened before the prompt, not even to stat it.
-                    paths = [here, *(option.partition("=")[2] for option in options), *([what] if kind == "tree"
-                                                                                       else [])]
+                    paths = [here, *(option.partition("=")[2] for option in extra)]
+                    if kind in ("tree", "worktree") and what is not None:
+                        paths.append(what)
                     if not any(guard.elsewhere(path) for path in paths):
-                        jobs.append((kind, klass, what, here, options))
+                        jobs.append((kind, klass, what, here, extra))
     if depth < MAX_DEPTH:
         scripts = list(guard.evaluated_scripts(tokens_of(guard, performed)))
         if scripts:
@@ -332,41 +332,93 @@ def git(place, extra, *arguments, env=None, stdin=None, check=True):
         raise SnapshotError(f"the snapshot ran past its {BUDGET} seconds")
     done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", place, *extra, *arguments],
                           capture_output=True, timeout=left,
-                          input=stdin.encode("utf-8") if stdin is not None else None,
+                          input=stdin.encode("utf-8", "surrogateescape") if stdin is not None else None,
                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
     if done.returncode != 0:
         if check:
             reason = done.stderr.decode("utf-8", "replace").strip()[-400:]
             raise SnapshotError(f"`git {' '.join(arguments)}` in {place} failed: {reason}")
         return None
-    return done.stdout.decode("utf-8", "replace").strip()
+    # A name that is not UTF-8 goes back to git, by `--stdin`, as the bytes it came in.
+    return done.stdout.decode("utf-8", "surrogateescape").strip()
 
 
-def tree_commit(place, extra, klass, command):
-    """A commit of everything tracked and untracked but not ignored under `place`, or `None` if nothing differs."""
+def index_marks(top, extra, env=None):
+    """`(skipped, assumed, nested)`: the index's paths present on disk that are marked `skip-worktree`, those marked
+    `assume-unchanged`, and those that are a nested repository, whose files no tree of this one holds."""
+    skipped, assumed, nested = [], [], []
+    for entry in (git(top, extra, "ls-files", "-s", "-v", "-z", env=env, check=False) or "").split("\0"):
+        fields, _, path = entry.partition("\t")
+        tag, _, rest = fields.partition(" ")
+        if rest.startswith("160000 "):
+            if os.path.lexists(os.path.join(top, path, ".git")):
+                nested.append(path)
+        # A sparse checkout marks what it leaves off the disk, and unmarked that would be saved as deleted.
+        elif tag and (tag.islower() or tag == "S") and os.path.lexists(os.path.join(top, path)):
+            if tag in "Ss":
+                skipped.append(path)
+            if tag.islower():
+                assumed.append(path)
+    return skipped, assumed, nested
+
+
+def unheld_head(top, extra, head):
+    """Whether `HEAD` is detached at `head` and no branch, remote-tracking ref, tag or stash holds it."""
+    # A rescue ref is not counted: it ages out, and the worktree `git-rescue.sh restore` made may outlive it.
+    return (git(top, extra, "symbolic-ref", "-q", "HEAD", check=False) is None
+            and not git(top, extra, "for-each-ref", "--count=1", "--contains", head, "--format=%(refname)",
+                        "refs/heads", "refs/remotes", "refs/tags", "refs/stash"))
+
+
+def tree_commits(place, extra, klass, command):
+    """The `(oid, what)` of each commit that holds what `place` has at stake, or `(None, what)` for a line to print.
+
+    The working tree, tracked and untracked but not ignored, is one commit and the index another where it differs from
+    both that and `HEAD`; a worktree about to go, with neither, still leaves a detached `HEAD` no ref holds."""
     if not os.path.isdir(place) or git(place, extra, "rev-parse", "--show-toplevel", check=False) is None:
-        return None
+        return []
     git_dir = git(place, extra, "rev-parse", "--absolute-git-dir")
     top = git(place, extra, "rev-parse", "--show-toplevel")
     head = git(place, extra, "rev-parse", "--verify", "-q", "HEAD^{commit}", check=False)
+    staged = None
     with tempfile.TemporaryDirectory(prefix="rescue-index-") as scratch:
         index = os.path.join(scratch, "index")
         real = os.path.join(git_dir, "index")
-        # The real index's stat data spares hashing every unchanged file; one git cannot read, a split index's
-        # among them, is dropped for an empty one.
-        if os.path.isfile(real):
-            shutil.copyfile(real, index)
         env = {"GIT_INDEX_FILE": index}
-        if git(top, extra, "add", "-A", env=env, check=False) is None:
+        # The real index's stat data spares hashing every unchanged file; one git cannot read is dropped for an
+        # empty one. It keeps its time, by which git tells an edit made in the tick of the last `git add`.
+        if os.path.isfile(real):
+            taken = os.stat(real)
+            shutil.copyfile(real, index)
+            os.utime(index, ns=(taken.st_atime_ns, taken.st_mtime_ns))
+            # An index in conflict has no tree.
+            staged = git(top, extra, "write-tree", env=env, check=False)
+            skipped, assumed, _ = index_marks(top, extra, env)
+            for flag, paths in (("--no-skip-worktree", skipped), ("--no-assume-unchanged", assumed)):
+                if paths:
+                    git(top, extra, "update-index", flag, "-z", "--stdin", env=env,
+                        stdin="".join(f"{path}\0" for path in paths))
+        # `--sparse`, or git refuses a file outside the sparse checkout.
+        if git(top, extra, "add", "-A", "--sparse", env=env, check=False) is None:
             if os.path.exists(index):
                 os.remove(index)
-            git(top, extra, "add", "-A", env=env)
+            git(top, extra, "add", "-A", "--sparse", env=env)
         tree = git(top, extra, "write-tree", env=env)
-    if head is not None and tree == git(top, extra, "rev-parse", f"{head}^{{tree}}"):
-        return None
-    message = f"rescue: {klass} in {top}\n\nbefore: {command[:2000]}\n"
+        nested = index_marks(top, extra, env)[2]
+    base = (git(top, extra, "rev-parse", f"{head}^{{tree}}") if head is not None
+            else git(top, extra, "hash-object", "-t", "tree", "--stdin", stdin=""))
     parents = ("-p", head) if head is not None else ()
-    return git(top, extra, "commit-tree", tree, *parents, "-m", message, env=IDENTITY)
+    without = f"the files of the nested repositories in {top} are in no copy: {', '.join(nested)}" if nested else ""
+    kept = []
+    for saved, what in ((tree, f"the working tree of {top}"), (staged, f"the index of {top}")):
+        if saved in (None, base) or (saved == tree and kept):
+            continue
+        message = f"rescue: {klass}, {what}\n\nbefore: {command[:2000]}\n" + (f"\n{without}\n" if without else "")
+        # On stdin, since a command line is bounded and a repository may nest many.
+        kept.append((git(top, extra, "commit-tree", saved, *parents, "-F", "-", env=IDENTITY, stdin=message), what))
+    if not kept and klass == "worktree-remove" and head is not None and unheld_head(top, extra, head):
+        kept.append((head, f"the detached `HEAD` of {top}"))
+    return [*kept, (None, without)] if without else kept
 
 
 def common_dir(place, extra):
@@ -375,16 +427,80 @@ def common_dir(place, extra):
     return os.path.normcase(os.path.realpath(common)) if common else None
 
 
+def folded(path):
+    """`path` as two spellings of one directory compare equal."""
+    return os.path.normcase(os.path.realpath(path))
+
+
+def linked_worktrees(guard, project):
+    """The directory of each linked worktree of the repository whose common git directory is `project`."""
+    # Read from the registrations, since `git worktree list` stats every path, and one may be on another machine.
+    registrations, found = os.path.join(project, "worktrees"), []
+    for name in sorted(os.listdir(registrations)) if os.path.isdir(registrations) else []:
+        try:
+            with open(os.path.join(registrations, name, "gitdir"), encoding="utf-8") as handle:
+                written = handle.read().strip()
+        except (OSError, UnicodeDecodeError):
+            continue
+        # `worktree.useRelativePaths` writes the path relative to the registration.
+        path = os.path.dirname(os.path.normpath(os.path.join(registrations, name, written)))
+        if not guard.elsewhere(path) and os.path.isdir(path):
+            found.append(path)
+    return found
+
+
+def worktree_targets(guard, what, place, extra, command, klass, project, saved):
+    """The targets of a `git worktree remove` of `what`: that worktree, or each not `at_rest` if it is none.
+
+    `None` is a path unread; git also takes a worktree's last path components, a glob or braces reach here as spelled.
+    `saved` holds the worktrees earlier jobs of this run saved, since a `cd` on the line gives one job a directory."""
+    if project is None:
+        return []
+    linked = linked_worktrees(guard, project)
+    named = [path for path in linked if what is not None and folded(path) == folded(what)]
+    if not named and (not os.path.isdir(place) or common_dir(place, extra) != project):
+        return []
+    try:
+        return worktree_snapshots(named or linked, bool(named), command, klass, project, saved)
+    except (SnapshotError, OSError, subprocess.SubprocessError) as failure:
+        if named:
+            raise
+        raise SnapshotError(f"{failure}. The line names no linked worktree by its path, so each one that is not clean, "
+                            "or is detached or holds a marked file or a nested repository, had to be saved; name the "
+                            "one to remove by its path, and it alone is") from failure
+
+
+def at_rest(path):
+    """Whether the worktree at `path` is on a branch and clean, with no file git was told to pass by and none nested."""
+    # Two calls pass it by, where a snapshot takes a dozen; no lock, so its index stays as it is.
+    status = git(path, (), "status", "--porcelain=v2", "--branch", "--untracked-files=normal",
+                 env={"GIT_OPTIONAL_LOCKS": "0"}).splitlines()
+    return (all(line.startswith("# ") for line in status) and "# branch.head (detached)" not in status
+            and not any(index_marks(path, ())))
+
+
+def worktree_snapshots(paths, named, command, klass, project, saved):
+    """The targets of the worktrees at `paths`; unless they are `named`, one `at_rest` is passed by."""
+    kept = []
+    for path in paths:
+        if path in saved or common_dir(path, ()) != project:
+            continue
+        if not named and at_rest(path):
+            continue
+        saved.add(path)
+        kept.extend((path, (), oid, label) for oid, label in tree_commits(path, (), klass, command))
+    return kept
+
+
 def targets(kind, what, place, extra, command, klass, project):
-    """The `(place, extra, oid, what)` each job leaves to keep, in the project's own repository alone.
+    """The `(place, extra, oid, what)` each job leaves to keep, in the project's own repository alone; no oid, a line.
 
     Another repository's config and attributes can name programs `git add` runs, and this runs before the prompt."""
     where = what if kind == "tree" else place
     if not os.path.isdir(where) or project is None or common_dir(where, extra) != project:
         return []
     if kind == "tree":
-        oid = tree_commit(what, extra, klass, command)
-        return [(what, extra, oid, f"the working tree of {what}")] if oid else []
+        return [(what, extra, oid, label) for oid, label in tree_commits(what, extra, klass, command)]
     if git(place, extra, "rev-parse", "--git-dir", check=False) is None:
         return []
     if kind == "stash":
@@ -419,19 +535,25 @@ def prune(place, extra):
         git(place, extra, "update-ref", "--stdin", stdin="".join(f"delete {name}\n" for name in old))
 
 
-def save(jobs, command, project):
+def save(guard, jobs, command, project):
     """Write a rescue ref for each job's work at stake; the lines naming them."""
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%fZ")
-    lines, used, repositories = [], set(), {}
+    lines, used, repositories, saved = [], set(), {}, set()
     for kind, klass, what, place, extra in jobs:
-        kept = targets(kind, what, place, extra, command, klass, project)
+        if kind == "worktree":
+            kept = worktree_targets(guard, what, place, extra, command, klass, project, saved)
+        else:
+            kept = targets(kind, what, place, extra, command, klass, project)
         if not kept:
             continue
-        # A job's targets share one place, so one git call writes them all, however many branches there are.
+        # A job's targets share one repository, so one git call writes them all, however many branches there are.
         where, options = kept[0][:2]
         common = git(where, options, "rev-parse", "--path-format=absolute", "--git-common-dir")
         created = []
         for _, _, oid, label in kept:
+            if oid is None:
+                lines.append(f"rescue-snapshot: {label}")
+                continue
             name, count = f"{PREFIX}{stamp}-{klass}", 1
             while (common, name) in used:
                 count += 1
@@ -440,6 +562,8 @@ def save(jobs, command, project):
             created.append(f"create {name} {oid}\n")
             lines.append(f"rescue-snapshot: {label} is saved as {name}; "
                          f"`bash .claude/scripts/git-rescue.sh restore {name}` checks it out in a new worktree")
+        if not created:
+            continue
         git(where, options, "update-ref", "--stdin", stdin="".join(created))
         repositories.setdefault(common, (where, options))
     for where, options in repositories.values():
@@ -478,7 +602,7 @@ def main():
     DEADLINE[0] = time.monotonic() + BUDGET
     try:
         project = common_dir(os.environ.get("CLAUDE_PROJECT_DIR") or cwd, ())
-        lines = save(jobs, command, project)
+        lines = save(guard, jobs, command, project)
     except (SnapshotError, OSError, subprocess.SubprocessError) as failure:
         return refuse(f"this command would lose work the rescue hook could not save first, so it is refused: "
                       f"{failure}. Commit or copy the work, or free the repository, then run it again "

@@ -151,7 +151,7 @@ class TheWorkingTreeClasses(Fixture):
         index = self.root / ".git" / "index"
         before = index.read_bytes()
         self.fire("git reset --hard")
-        self.only_rescue("reset-hard")
+        self.assertEqual(2, len(self.rescues()))
         self.assertEqual(before, index.read_bytes())
         self.assertEqual("M  tracked.txt", git(self.root, "status", "--short", "--untracked-files=no"))
 
@@ -271,6 +271,16 @@ class TheWorkingTreeClasses(Fixture):
         local = f"git -C {self.root.as_posix()} reset --hard"
         self.assertEqual(["reset-hard"], [job[1] for job in hook.read_jobs(guard, local, (str(self.root),))])
 
+    def test_a_quote_in_a_heredoc_message_hides_no_reset_behind_it(self):
+        # `git_argv_guard.py` read the message's quote as the end of the word the heredoc stands in.
+        hook = load_hook()
+        guard = hook.guard_body()
+        guard.EVENT_CWD = str(self.root)
+        for text in ('a 5" disk', 'a "quoted" word', "it's one", "it's two's"):
+            command = f"git commit -m \"$(cat <<'EOS'\n{text}\nEOS\n)\"\ngit reset --hard"
+            with self.subTest(command=command):
+                self.assertEqual(["reset-hard"], [job[1] for job in hook.read_jobs(guard, command, (str(self.root),))])
+
     def test_a_snapshot_past_its_budget_is_refused_not_cut_short(self):
         self.dirty()
         hook = load_hook()
@@ -283,6 +293,143 @@ class TheWorkingTreeClasses(Fixture):
         self.dirty()
         stdout, _ = self.fire("git reset --hard", tool="PowerShell")
         self.assertEqual("", stdout)
+        self.assertEqual({}, self.rescues())
+
+
+class WhatACopyHolds(Fixture):
+    """What `git add -A` over a copy of the index would pass by, and a copy still holds or names."""
+
+    def shown(self, ref, path="tracked.txt"):
+        return git(self.root, "show", f"{ref}:{path}")
+
+    def nested(self, place, name="nested"):
+        """A repository with a commit of its own, inside the one at `place`."""
+        inner = place / name
+        inner.mkdir()
+        git(inner, "init", "-q")
+        (inner / "inner.txt").write_text("inner\n", encoding="utf-8")
+        git(inner, "add", "-A")
+        git(inner, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "inner")
+
+    def test_a_staged_version_is_saved_beside_the_working_one(self):
+        (self.root / "tracked.txt").write_text("staged\n", encoding="utf-8")
+        git(self.root, "add", "tracked.txt")
+        (self.root / "tracked.txt").write_text("working\n", encoding="utf-8")
+        _, stderr = self.fire("git reset --hard")
+        first, second = sorted(self.rescues())
+        self.assertEqual(["working", "staged"], [self.shown(first), self.shown(second)])
+        self.assertRegex(stderr, f"the working tree of .* is saved as {first};")
+        self.assertRegex(stderr, f"the index of .* is saved as {second};")
+        self.assertEqual(self.base, git(self.root, "rev-parse", f"{second}^"))
+
+    def test_a_staged_version_put_back_in_the_working_tree_is_saved(self):
+        (self.root / "tracked.txt").write_text("staged\n", encoding="utf-8")
+        git(self.root, "add", "tracked.txt")
+        (self.root / "tracked.txt").write_text("one\n", encoding="utf-8")
+        self.fire("git reset --hard")
+        name, _ = self.only_rescue("reset-hard")
+        self.assertEqual("staged", self.shown(name))
+
+    def test_an_index_that_is_the_working_tree_is_not_saved_twice(self):
+        self.dirty()
+        git(self.root, "add", "-A")
+        self.fire("git reset --hard")
+        self.only_rescue("reset-hard")
+
+    def test_a_split_index_is_read_and_saved(self):
+        (self.root / "tracked.txt").write_text("staged\n", encoding="utf-8")
+        git(self.root, "add", "tracked.txt")
+        git(self.root, "update-index", "--split-index")
+        (self.root / "tracked.txt").write_text("one\n", encoding="utf-8")
+        self.fire("git reset --hard")
+        name, _ = self.only_rescue("reset-hard")
+        self.assertEqual("staged", self.shown(name))
+
+    def test_an_index_in_conflict_does_not_stop_the_working_tree_from_being_saved(self):
+        git(self.root, "checkout", "-q", "-b", "side")
+        for branch, text in (("side", "side\n"), ("main", "main\n")):
+            git(self.root, "checkout", "-q", branch)
+            (self.root / "tracked.txt").write_text(text, encoding="utf-8")
+            git(self.root, "commit", "-q", "-am", branch)
+        git(self.root, "merge", "side", check=False)
+        self.fire("git reset --hard")
+        name, _ = self.only_rescue("reset-hard")
+        self.assertIn("<<<<<<<", self.shown(name))
+
+    def test_a_changed_file_marked_to_be_passed_by_is_saved(self):
+        for flags in (["--skip-worktree"], ["--assume-unchanged"], ["--skip-worktree", "--assume-unchanged"]):
+            with self.subTest(flags=flags):
+                for flag in flags:
+                    git(self.root, "update-index", flag, "tracked.txt")
+                (self.root / "tracked.txt").write_text("marked\n", encoding="utf-8")
+                before = (self.root / ".git" / "index").read_bytes()
+                self.fire("git reset --hard")
+                name, _ = self.only_rescue("reset-hard")
+                self.assertEqual("marked", self.shown(name))
+                self.assertEqual(before, (self.root / ".git" / "index").read_bytes())
+                git(self.root, "update-ref", "-d", name)
+                for flag in flags:
+                    git(self.root, "update-index", flag.replace("--", "--no-", 1), "tracked.txt")
+
+    def test_what_a_sparse_checkout_leaves_off_the_disk_is_not_saved_as_deleted(self):
+        for name in ("kept", "left"):
+            (self.root / name).mkdir()
+            (self.root / name / "file.txt").write_text("one\n", encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "two")
+        git(self.root, "sparse-checkout", "set", "--cone", "kept")
+        self.assertFalse((self.root / "left").exists())
+        self.fire("git reset --hard")
+        self.assertEqual({}, self.rescues())
+        # An untracked file outside the sparse checkout, which `git add` refuses unasked.
+        (self.root / "left").mkdir()
+        (self.root / "left" / "new.txt").write_text("new\n", encoding="utf-8")
+        stdout, _ = self.fire("git clean -fd")
+        self.assertEqual("", stdout)
+        name, _ = self.only_rescue("clean")
+        self.assertEqual({".gitignore", "tracked.txt", "kept/file.txt", "left/file.txt", "left/new.txt"},
+                         self.files_in(name))
+
+    def test_an_edit_in_the_tick_of_the_last_add_is_saved(self):
+        tracked, index, tick = self.root / "tracked.txt", self.root / ".git" / "index", (1700000000 * 10 ** 9,) * 2
+        # Else the time of the inode, which no call sets, tells the edit.
+        git(self.root, "config", "core.trustctime", "false")
+        os.utime(tracked, ns=tick)
+        git(self.root, "add", "tracked.txt")
+        with open(tracked, "r+b") as handle:
+            handle.write(b"two\n")
+        os.utime(tracked, ns=tick)
+        os.utime(index, ns=tick)
+        self.fire("git reset --hard")
+        name, _ = self.only_rescue("reset-hard")
+        self.assertEqual("two", self.shown(name))
+
+    def test_the_nested_repositories_are_named_in_the_line_and_in_the_commit(self):
+        self.dirty()
+        self.nested(self.root)
+        _, stderr = self.fire("git clean -ffd")
+        name, _ = self.only_rescue("clean")
+        for text in (stderr, git(self.root, "show", "-s", "--format=%B", name)):
+            self.assertRegex(text, r"the files of the nested repositories in .* are in no copy: nested\n?")
+
+    def test_a_nested_repository_is_named_where_nothing_else_is_at_stake(self):
+        self.nested(self.root)
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "a link")
+        (self.root / "nested" / "inner.txt").write_text("changed\n", encoding="utf-8")
+        stdout, stderr = self.fire("git clean -ffd")
+        self.assertEqual("", stdout)
+        self.assertIn("are in no copy: nested", stderr)
+        self.assertEqual({}, self.rescues())
+
+    def test_a_nested_repository_with_no_commit_refuses_the_command(self):
+        (self.root / "nested").mkdir()
+        git(self.root / "nested", "init", "-q")
+        (self.root / "nested" / "inner.txt").write_text("inner\n", encoding="utf-8")
+        stdout, _ = self.fire("git clean -ffd")
+        decision = json.loads(stdout)["hookSpecificOutput"]
+        self.assertEqual("deny", decision["permissionDecision"])
+        self.assertIn("nested", decision["permissionDecisionReason"])
         self.assertEqual({}, self.rescues())
 
 
@@ -317,6 +464,118 @@ class TheWorktreeClass(Fixture):
     def test_a_worktree_path_that_is_gone_writes_no_ref(self):
         stdout, _ = self.fire("git worktree remove .claude/worktrees/gone")
         self.assertEqual("", stdout)
+        self.assertEqual({}, self.rescues())
+
+    def linked(self, *names):
+        """A linked worktree for each of `names`, under `.claude/worktrees/`."""
+        places = [self.root / ".claude" / "worktrees" / name for name in names]
+        for name, place in zip(names, places):
+            git(self.root, "worktree", "add", "-q", "-b", name, str(place))
+        return places
+
+    def test_a_path_the_line_does_not_spell_saves_every_worktree_that_is_not_clean(self):
+        first, second, _ = self.linked("a", "b", "clean")
+        self.dirty()
+        self.dirty(first)
+        self.dirty(second)
+        (second / "second.txt").write_text("b\n", encoding="utf-8")
+        both = [{".gitignore", "tracked.txt", "untracked.txt"},
+                {".gitignore", "second.txt", "tracked.txt", "untracked.txt"}]
+        for command in ('for w in a b; do git worktree remove --force "$w"; done',
+                        # A `cd` leaves two directories the removal may run from, and each worktree is saved once.
+                        'cd .claude; for w in a b; do git worktree remove --force "$w"; done',
+                        "echo wt | xargs git worktree remove --force",
+                        "echo wt | xargs -I% git worktree remove --force %",
+                        'git worktree remove --force -- "$w"',
+                        "git worktree remove --force $(cat list)",
+                        "git worktree remove --force .claude/worktrees/?",
+                        # git takes a worktree's last path components for its path.
+                        "git worktree remove --force a"):
+            with self.subTest(command=command):
+                stdout, stderr = self.fire(command)
+                self.assertEqual("", stdout)
+                refs = self.rescues()
+                self.assertTrue(all("worktree-remove" in name for name in refs), refs)
+                self.assertEqual(both, sorted((self.files_in(oid) for oid in refs.values()), key=len))
+                self.assertNotIn("clean is saved as", stderr)
+                for name in refs:
+                    self.assertIn(name, stderr)
+                    git(self.root, "update-ref", "-d", name)
+
+    def test_a_worktree_the_line_names_is_saved_alone(self):
+        for place in self.linked("a", "b"):
+            self.dirty(place)
+        for command in ("git worktree remove --force .claude/worktrees/a",
+                        "git worktree remove --force -- .claude/worktrees/a"):
+            with self.subTest(command=command):
+                _, stderr = self.fire(command)
+                name, _ = self.only_rescue("worktree-remove")
+                self.assertRegex(stderr, r"worktrees[\\/]a is saved as")
+                git(self.root, "update-ref", "-d", name)
+
+    def test_a_detached_head_no_ref_holds_is_saved_where_its_worktree_goes(self):
+        place, = self.linked("a")
+        git(place, "checkout", "-q", "--detach")
+        git(place, "commit", "-q", "--allow-empty", "-m", "held by no branch")
+        tip = git(place, "rev-parse", "HEAD")
+        # A rescue ref ages out, so one at the tip does not count as holding it.
+        git(self.root, "update-ref", "refs/rescue/20200101T000000.000000Z-clean", tip)
+        for path in (".claude/worktrees/a", '"$w"'):
+            with self.subTest(path=path):
+                _, stderr = self.fire(f"git worktree remove {path}")
+                self.assertIn("the detached `HEAD` of", stderr)
+                saved = {name: oid for name, oid in self.rescues().items() if name.endswith("-worktree-remove")}
+                self.assertEqual([tip], list(saved.values()))
+                git(self.root, "update-ref", "-d", *saved)
+        git(self.root, "update-ref", "-d", "refs/rescue/20200101T000000.000000Z-clean")
+        for holder in ("refs/heads/b", "refs/tags/t", "refs/remotes/origin/b"):
+            with self.subTest(holder=holder):
+                git(self.root, "update-ref", holder, tip)
+                self.fire("git worktree remove .claude/worktrees/a")
+                self.assertEqual({}, self.rescues())
+                git(self.root, "update-ref", "-d", holder)
+
+    def test_an_unspelled_worktree_status_calls_clean_is_saved_for_a_marked_file(self):
+        place, _ = self.linked("a", "clean")
+        git(place, "update-index", "--skip-worktree", "tracked.txt")
+        (place / "tracked.txt").write_text("marked\n", encoding="utf-8")
+        self.assertEqual("", git(place, "status", "--porcelain"))
+        self.fire('git worktree remove "$w"')
+        name, _ = self.only_rescue("worktree-remove")
+        self.assertEqual("marked", git(self.root, "show", f"{name}:tracked.txt"))
+
+    def test_a_worktree_registered_on_another_machine_is_never_opened(self):
+        place, = self.linked("a")
+        hook = load_hook()
+        guard = mock.Mock(elsewhere=mock.Mock(return_value=False))
+        common = str(self.root / ".git")
+        # git registers the resolved path, which macOS's temp directory is not.
+        self.assertEqual([os.path.realpath(place)],
+                         [os.path.realpath(path) for path in hook.linked_worktrees(guard, common)])
+        guard.elsewhere.return_value = True
+        with mock.patch.object(hook.os.path, "isdir", side_effect=[True]):
+            self.assertEqual([], hook.linked_worktrees(guard, common))
+
+    def test_an_unspelled_path_that_cannot_be_saved_is_refused_and_asked_for_by_name(self):
+        self.dirty(self.linked("a")[0])
+        for path, asked in (('"$w"', True), (".claude/worktrees/?", True), ("a", True),
+                            (".claude/worktrees/a", False)):
+            for failure in ("SnapshotError", "TimeoutExpired"):
+                with self.subTest(path=path, failure=failure):
+                    hook = load_hook()
+                    raised = hook.SnapshotError("past its time") if failure == "SnapshotError" else (
+                        subprocess.TimeoutExpired("git", 1))
+                    event = {"tool_name": "Bash", "cwd": str(self.root),
+                             "tool_input": {"command": f"git worktree remove --force {path}"}}
+                    stdin, out = mock.Mock(buffer=io.BytesIO(json.dumps(event).encode("utf-8"))), io.StringIO()
+                    with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.root)}), \
+                            mock.patch.object(hook, "tree_commits", side_effect=raised), \
+                            mock.patch.object(hook.sys, "stdin", stdin), redirect_stdout(out):
+                        self.assertEqual(0, hook.main())
+                    decision = json.loads(out.getvalue())["hookSpecificOutput"]
+                    self.assertEqual("deny", decision["permissionDecision"])
+                    said = "name the one to remove by its path" in decision["permissionDecisionReason"]
+                    self.assertEqual(asked, said, decision["permissionDecisionReason"])
         self.assertEqual({}, self.rescues())
 
 
