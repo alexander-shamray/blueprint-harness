@@ -1914,10 +1914,11 @@ machine sleep.
 
 **A sleep that came all the same is told once and counted against nobody.**
 The first of those processes to find it keeps it in `slept.json` and writes
-`the machine slept 03:41 to 04:32` in the journal. What `stands` counts moves
-past it, so an executor silent for 20 minutes before is silent for 20 after,
-and so does the `until` a wait gives its condition; a date that is itself the
-condition does not move.
+`the machine slept 03:41 to 04:32` in the journal, and `status` prints every
+sleep kept in one such line, with the day of one before today. What `stands`
+counts moves past it, so an executor silent for 20 minutes before is silent
+for 20 after, and so does the `until` a wait gives its condition; a date that
+is itself the condition does not move.
 
 The suspend is `system-sleep.sh`, reused as it is, under an exact grant with no
 `:*` for the reason `/ship`'s has none. A non-zero exit is told to the owner as

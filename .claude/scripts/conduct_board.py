@@ -3921,6 +3921,13 @@ def tasks_line(found, why):
     return f"tasks: {'; '.join(said)}"
 
 
+def slept_lines(directory):
+    """One line of every sleep of the machine the run kept, in the journal's words, with the day of one before today."""
+    kept = [(moment(each["from"]), moment(each["to"])) for each in load(directory, "slept.json", list)]
+    said = [f"{start:%H:%M}" if start.date() == now().date() else f"{start:%Y-%m-%d %H:%M}" for start, _ in kept]
+    return [f"the machine slept {'; '.join(f'{at} to {end:%H:%M}' for at, (_, end) in zip(said, kept))}"] if kept else []
+
+
 def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
@@ -3930,7 +3937,7 @@ def status_lines(directory):
              + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
              + f", {prompts_line(directory)}, {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine")),
-             *priority_lines(directory),
+             *slept_lines(directory), *priority_lines(directory),
              tasks_line(found, uncounted), *(yours_lines(yours) if yours else []), *heavy_work.lines(),
              weekly_limit.line(ROOT), *([gh_limit.line()] if gh_limit.reading() else []), *minutes_line(directory)]
     if pairs_changes(directory):
