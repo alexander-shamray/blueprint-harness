@@ -2432,7 +2432,7 @@ class Night:
     ceiling: int
     live: int
     boarded: bool = True
-    # Its stop file is there, or it woke with nothing running and a ceiling of none, so it launches nothing more.
+    # Its stop file is there, or it is lent, its last wake read a ceiling of none and nothing runs there now.
     ending: bool = False
 
     @property
