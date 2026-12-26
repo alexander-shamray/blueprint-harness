@@ -41,6 +41,13 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNotNone(self.guard.offence(command))
 
+    def reads_past(self, body):
+        """The state is asserted too: a push is refused as unreadable where it is wrong, and a reset is not."""
+        command = f'echo "$({body})"; {PUSH}; echo ")"'
+        self.refused(command)
+        with self.subTest(command=command):
+            self.assertEqual("", self.guard.quote_states(command)[command.index(PUSH)])
+
     def test_a_quote_in_a_message_refuses_nothing(self):
         for text in self.TEXTS:
             self.admitted(message(text), message(text) + "\ngit status", message(text) + " && git log -1")
@@ -72,13 +79,31 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
             self.refused(f'echo "$({body})"; {PUSH}; echo "esac)"', f'echo "$({body})"\n{PUSH}\n: ")"')
 
     def test_a_paren_in_braces_is_text(self):
-        # Asserted on the states too: the push is refused as unreadable where they are wrong, and a reset is not.
         for body in ("echo ${x#(}", "echo ${x%)}", "echo ${x:-${y:-(}}", "echo ${x:-$(echo a)(}", "echo ${x:-'}'(}",
                      "echo ${x:- #(}", "echo ${x:-<(echo })}"):
-            command = f'echo "$({body})"; {PUSH}; echo ")"'
-            self.refused(command)
-            with self.subTest(command=command):
-                self.assertEqual("", self.guard.quote_states(command)[command.index(PUSH)])
+            self.reads_past(body)
+
+    def test_a_sum_is_read_by_its_parens_alone(self):
+        for body in ("(1 #))", "( 1 # 2 ))", "echo $(( 2 # 3 ))", "((case a in 1)); echo", "(case a in 1))",
+                     "(case in 1))", "echo $((case))"):
+            self.reads_past(body)
+
+    def test_backticks_end_before_what_is_read_inside_them(self):
+        for body in ("echo `echo #`", "echo `echo # it's`", "echo `echo a # b` c", "echo `echo # (`",
+                     "echo `# \\` '`",
+                     "echo `case a in a) echo 1;; esac`", "echo `echo \\\\`"):
+            self.reads_past(body)
+        self.refused(f'echo "$(echo `{PUSH}`)"', f'echo "$(echo `echo; {PUSH}`)"', f'echo "$(`{PUSH} #`)"',
+                     f'echo "$(echo `echo "$({PUSH})"`)"', f'echo "$(echo `case a in a) {PUSH};; esac`)"',
+                     f'echo "$(echo "$(echo `cat <<E\nit\'s\nE\n{PUSH}`)")"')
+        self.admitted(f'echo "$(echo `cat <<\'E\'\n{PUSH}\nE\n`)"', 'echo "$(echo `echo "it\'s"`)" && git status')
+
+    def test_the_words_a_case_may_follow(self):
+        case = 'case a in a) echo "it\'s";; esac'
+        for body in (f"time {case}", f"time -p -- {case}", f"coproc {case}", f"coproc N {{ {case}; }}",
+                     f"function f {{ {case}; }}", f"for x do {case}; done", f"for x in 1; do {case}; done",
+                     "for case in a b; do echo $case; done", "function case { :; }", "echo time case a in"):
+            self.reads_past(body)
 
     def test_what_opens_no_context(self):
         # `$$` is the shell's own number, and the paren after it is text.
@@ -86,7 +111,7 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
                      f'echo "$$("\n{PUSH}\necho ")"', f'echo "$\\\n$("\n{PUSH}\necho ")"')
 
     def test_a_body_that_its_substitution_closes_before_is_none(self):
-        # Bash 5.2 takes the lines after for its body and others need not, so they are judged as the commands they may be.
+        # Bash 5.2 takes the lines after for its body and others need not, so they are judged as commands.
         self.refused(f'echo "$(cat <<EOF)"\n{PUSH}\nEOF')
 
     def test_a_sum_in_the_quotes_opens_no_body(self):
@@ -121,8 +146,8 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
         self.assertNotIn("RAN", run_bash(text).stdout.splitlines())
 
     def test_the_scan_stays_linear(self):
-        for unit in ('"$(cat <<E\n', message('a 5" x') + "\n", '"$(echo "', '"$(case a in a) ', "$(", 'cat <<A "$(cat <<B\n',
-                     '"$((`cat <<E ', "cat <<A \"$(cat <<B\nit's\nB\n)\"\nA\n"):
+        for unit in ('"$(cat <<E\n', message('a 5" x') + "\n", '"$(echo "', '"$(case a in a) ', "$(",
+                     'cat <<A "$(cat <<B\n', '"$((`cat <<E ', "cat <<A \"$(cat <<B\nit's\nB\n)\"\nA\n"):
             with self.subTest(unit=unit):
                 started = time.process_time()
                 self.guard.heredoc_spans(unit * (40_000 // len(unit)))
