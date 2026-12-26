@@ -205,7 +205,8 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
 
     def test_bash_agrees_on_what_runs(self):
         # The control of the rows above: `echo RAN` stands where the push does.
-
+        if int(run_bash("echo ${BASH_VERSINFO[0]}").stdout) < 4:
+            self.skipTest("bash 3.2, macOS's own, counts the quotes and parens of a body in a quoted substitution")
         ran = [message(text).replace("git commit -m", ":") + "\necho RAN" for text in self.TEXTS] + [
             "cat <<EOF \"$(case a in a) echo \"it's\";; esac)\"\nEOF\necho RAN\n#'",
             'echo "$$("\necho RAN\necho ")"', 'echo "$(echo case x in y)"; echo RAN; echo "esac)"',
