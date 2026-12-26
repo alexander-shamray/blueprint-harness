@@ -107,8 +107,12 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
 .tally { display: flex; flex-wrap: wrap; gap: 0 5px; color: var(--dim); font-size: var(--type-s); } .tally button { color: inherit; } .tally button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; }
 .jobs { display: grid; grid-template-columns: repeat(3, max-content) minmax(0, 1fr); gap: 3px var(--s2); margin: var(--s1) 0; padding: 0; list-style: none; }
 .jobs > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; } .jobs > .cause { display: block; margin-top: var(--s1); color: var(--dim); font-size: var(--type-s); }
+.jobs.led { grid-template-columns: repeat(3, max-content) minmax(0, 1fr) max-content; } .jobs.timed.led { grid-template-columns: repeat(3, max-content) minmax(0, 1fr) repeat(2, max-content); } .job > .age { grid-column: -2; }
+.pulls { white-space: nowrap; font-size: var(--type-s); } .pulls .plain { color: var(--dim); } .pulls:has([aria-expanded="true"]), .traced .pulls { white-space: normal; } .traced, .job > .pulls:has([aria-expanded="true"]) { overflow-wrap: anywhere; } .job > .pulls:has([aria-expanded="true"]) { grid-column: 4 / -1; }
+.traced { font-size: var(--type-s); } .traced a { color: var(--accent); } .traced a, .pulls a { white-space: nowrap; } .led-by { margin: -2px 10px 6px; } #ways:empty { display: none; }
 .job > .more { grid-column: 4 / -1; } .job > .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .job > .name[aria-expanded="true"] { white-space: normal; }
-@container (max-width: 420px) { .jobs { grid-template-columns: repeat(2, max-content) minmax(0, 1fr); } .job > :is(.name, .more) { grid-column: 1 / -1; } }
+@container (max-width: 420px) { .jobs { grid-template-columns: repeat(2, max-content) minmax(0, 1fr); } .job > :is(.name, .more, .pulls) { grid-column: 1 / -1 !important; }
+  .jobs.led { grid-template-columns: repeat(2, max-content) minmax(0, 1fr); } }
 /* Filled for what matters most and an outline for the rest; its word says which. */
 .grade { flex: none; align-self: start; padding: 0 6px; border: 1px solid; border-radius: var(--round-s); font-size: 11px; font-weight: 600; line-height: 1.4; text-align: center; white-space: nowrap; color: var(--dim); }
 .grade.critical { background: var(--critical); border-color: var(--critical); color: var(--bg); } .grade.high { background: var(--high); border-color: var(--high); color: var(--bg); }
@@ -118,7 +122,7 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
 #yours h2 { margin: 0; } #yours h2 button { width: 100%; } #yours h2 button::after { content: " ▾"; } #yours h2 button[aria-expanded="true"]::after { content: " ▴"; } #yours .tasks { margin: var(--s1) 0 0; } #yours .asked .name { color: var(--own); font-weight: 600; }
 /* A last column says how long a row has waited; where it is narrow it stays beside the number. */
 .jobs.timed { grid-template-columns: repeat(3, max-content) minmax(0, 1fr) max-content; } .age { color: var(--dim); font-size: var(--type-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
-@container (max-width: 420px) { .jobs.timed { grid-template-columns: repeat(2, max-content) minmax(0, 1fr) max-content; } .job > .age { grid-area: 1 / 4; } }
+@container (max-width: 420px) { .jobs.timed, .jobs.timed.led { grid-template-columns: repeat(2, max-content) minmax(0, 1fr) max-content; } .job > .age { grid-area: 1 / 4; } }
 .owed { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s1); } .owed code { flex: 1; min-width: 0; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--round-s); background: var(--bg); font: var(--type-s) ui-monospace, Consolas, monospace; user-select: all; }
 .reply { display: grid; gap: 6px; margin-top: 6px; } .reply :is(.choice, .act) { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; } .reply .choice small { flex: 1 1 160px; } .reply :is(button, label) { cursor: pointer; } .reply button:disabled { cursor: default; opacity: .6; }
 .reply textarea { box-sizing: border-box; width: 100%; min-height: 4.5em; resize: vertical; } .given { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: baseline; margin-top: 6px; } .given > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
@@ -223,6 +227,7 @@ mark { background: var(--hit); color: var(--text); }
       <option value="tool">команды</option><option value="error">ошибки</option></select>
     <input id="search" type="search" placeholder="Поиск в журнале" aria-label="Поиск в журнале">
     <label><input type="checkbox" id="follow" checked> следить за новым</label><span id="count" class="dim"></span><small id="alike" role="status"></small>
+    <span id="ways" class="traced"></span>
   </div>
   <div id="log" tabindex="0" aria-label="Журнал"><p class="dim">Запуски ещё читаются.</p></div>
 </main>
@@ -405,17 +410,52 @@ function task(key, query, parts, hasLog) {
   return b;
 }
 
+// The issue and the pull requests of each task, by its id, as the server's answers have told them: every address is its.
+const traced = {};
+const PULLS = { open: ["○", "run", "открыт", "Открыт"], red: ["✗", "bad", "CI красный", "Открыт, проверки не прошли"], merged: ["✓", "ok", "слит", "Слит в main"], closed: ["⊘", "dim", "не слит", "Закрыт без слияния"],
+  "": ["…", "dim", "неизвестен", "GitHub ещё не сказал, что с ним"] };
+// The pull requests of these tasks: the newest, and at a press of the button after it the older ones before it, so that
+// all stand in the order they were opened. Tasks with none have nothing here.
+function pullsOf(ids, key) {
+  const told = ids.map(id => traced[id]).filter(Boolean), all = [...new Map(told.flatMap(each => each.pulls).map(p => [p.url, p])).values()].sort((a, b) => a.number - b.number);
+  if (!all.length) return [];
+  const box = el("span", "pulls"), older = all.slice(0, -1), known = told.find(each => "known" in each)?.known, own = `pulls/${key}`;
+  const one = p => {
+    const [icon, cls, word, says] = PULLS[p.state] ?? PULLS[""], a = leads(`PR #${p.number} `, p.url), sign = el("span", cls, `${icon} ${word}`);
+    a.append(sign); a.title = [says, p.title, p.now && "Работа идёт в нём сейчас"].filter(Boolean).join("\n"); a.dataset.key = `${own}/${p.number}`;
+    return p.now ? [a, el("b", "run", " ◂ текущий")] : [a]; };
+  const row = pulls => pulls.flatMap((p, at) => at ? [" · ", ...one(p)] : one(p));
+  if (older.length) {
+    const more = el("button", "plain", `ещё ${older.length}`), rest = el("span");
+    opens(more, own, rest, () => [...row(older), " · "]); box.append(rest, ...one(all.at(-1)), " ", more);
+  } else box.append(...one(all[0]));
+  if (known) { const age = el("small", "dim", ` на ${day(known)}`); age.title = "GitHub не отвечает: показано то, что он сказал в последний раз"; box.append(age); }
+  return [box];
+}
+// Each of these tasks with the link to its issue, unless it is a sync, which has none, and its pull requests after it.
+function waysOf(ids, key) {
+  return ids.filter(id => traced[id]).flatMap((id, at) => {
+    const { url } = traced[id], issue = url ? leads(id.slice(id.indexOf("#")), url) : null, pulls = pullsOf([id], `${key}/${id}`);
+    if (issue) { issue.title = `Задача ${id} на GitHub`; issue.dataset.key = `issue/${key}/${id}`; }
+    return [...at ? [" · "] : [], ...issue ? [issue] : [], ...issue && pulls.length ? [" "] : [], ...pulls]; });
+}
+const tasksOf = (n, g) => (g.sync ? [g.pr] : g.issues || []).map(number => `${n.repo}#${number}`);
+
 const groupState = g => g.status === "running" && g.alive === false ? ["✗", "bad", "процесс не найден"] : state(g.status);
 
 function groupTask(n, g) {
   const [icon, cls, word] = groupState(g);
-  const over = g.status !== "running";
+  const over = g.status !== "running", ids = tasksOf(n, g), key = `${n.repo}/${n.run}/${g.id}`, led = ids.length && ids.every(id => traced[id]);
   const info = [g.waits ? `${word} ${g.waits}` : word,
-    (g.issues || []).map(i => `#${i}`).join(" "), g.pr && `PR #${g.pr}`, g.rounds && `ревью: ${g.rounds}`, g.tokens && `${(g.tokens / 1e6).toFixed(1)} млн токенов`, g.model]
+    ...led ? [] : [(g.issues || []).map(i => `#${i}`).join(" "), g.pr && `PR #${g.pr}`], g.rounds && `ревью: ${g.rounds}`, g.tokens && `${(g.tokens / 1e6).toFixed(1)} млн токенов`, g.model]
     .filter(Boolean).join(" · ");
-  return task(`${n.repo}/${n.run}/${g.id}`, { repo: n.repo, run: n.run, group: g.id }, { icon, cls, info,
+  const row = task(key, { repo: n.repo, run: n.run, group: g.id }, { icon, cls, info,
     title: g.title, time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason, marks: marksOf(g.tasks),
     quiet: quiet(g.activity) }, g.log);
+  if (!led) return row;
+  // Beside the row and not in it: a button holds no link, and a click on one opens no journal.
+  const box = el("div"), ways = el("div", "traced led-by"); ways.append(...waysOf(ids, key)); box.append(row, ways);
+  return box;
 }
 
 // Rows under one line, what is finished under its number. The list is drawn again and again, so what was opened is kept by key.
@@ -530,13 +570,14 @@ const FIRST = 10;
 function taskList(key, ids, about, { order, bare } = {}) {
   const parted = id => { const at = id.search(/[# ]/); return at < 0 ? ["", id] : [id.slice(0, at), id.slice(at).trim()]; }, placed = t => order ? order.indexOf(t.why) : 0;
   const all = ids.map(id => ({ id, ...about[id] })).sort((a, b) => placed(a) - placed(b) || graver(a, b)), several = new Set(all.map(t => parted(t.id)[0])).size > 1;
+  const traces = t => (t.tasks?.map(each => each.id) ?? [t.id]).filter(id => traced[id]?.pulls.length);
   const why = t => t.why ?? "", shared = !order && all.every(t => why(t) === why(all[0])), present = Object.keys(GRADES).filter(name => all.some(t => gradeOf(t) === name));
-  const box = el("div", "tasks"), tally = el("div", "tally"), rows = el("ul", order ? "jobs timed" : "jobs"), more = el("button", "plain dim"), only = name => `${key}/only/${name}`;
+  const box = el("div", "tasks"), tally = el("div", "tally"), rows = el("ul", [order ? "jobs timed" : "jobs", all.some(t => about[t.id] && traces(t).length) && "led"].filter(Boolean).join(" ")), more = el("button", "plain dim"), only = name => `${key}/only/${name}`;
   const row = t => {
     const li = el("li", "job"), [home, number] = parted(t.ref ?? t.id), repo = home || t.repo, where = el("span"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
     if (repo && (several || order)) where.append(el("small", "", repo), " ");
     where.append(t.url ? leads(number, t.url) : !home || number.startsWith("#") ? number : "без номера");
-    const rest = el(t.fill ? "div" : "small", "more"); opens(name, own, rest, t.fill ?? (() => [[graded(t), t.resume && resumes(t)].filter(Boolean).join(" · ")])); li.append(...t.apart ? [el("span"), el("span")] : marksOf(t.tasks ?? [t]), where, name);
+    const rest = el(t.fill ? "div" : "small", "more"); opens(name, own, rest, t.fill ?? (() => [[graded(t), t.resume && resumes(t)].filter(Boolean).join(" · ")])); li.append(...t.apart ? [el("span"), el("span")] : marksOf(t.tasks ?? [t]), where, name, ...pullsOf(traces(t), own));
     if (order) { const age = el("span", "age", t.age); age.title = t.from ?? ""; li.append(age); }
     // Opened, the title is whole where it stands.
     hint(name, t.title || t.id); const say = name.onfocus, act = name.onclick;
@@ -632,8 +673,10 @@ function askedOf(item, tasks, desk) {
   const name = item.question || !item.title ? item.title : item.what, held = item.held ?? [], about = el("small");
   const holds = held.length ? [`держит ${held.length} ${plural(held.length, "задачу", "задачи", "задач")}: `, ...held.flatMap((id, at) => {
     const t = tasks[id], one = t?.url ? leads(id, t.url) : el("span", "", id); if (t?.title) one.title = t.title; return [at ? ", " : "", one]; })] : [];
-  const parts = [[(item.tasks ?? []).length === 1 && graded(item.tasks[0])], [item.pr && leads(`PR #${item.pr.number}`, item.pr.url)], [item.question], [item.day ? `ждёт до ${since(item.day)}` : item.since && `с ${since(item.since)}`],
-    holds, [item.steps && `держит ${item.steps} ${plural(item.steps, "шаг", "шага", "шагов")} запуска`]].filter(([first]) => first);
+  // The row has the links of one task, and of several which pull request is whose is told here.
+  const several = (item.tasks ?? []).length > 1 && item.tasks.map(t => t.id);
+  const parts = [[(item.tasks ?? []).length === 1 && graded(item.tasks[0])], [item.pr && !(item.tasks ?? []).some(t => traced[t.id]?.pulls.some(p => p.url === item.pr.url)) && leads(`PR #${item.pr.number}`, item.pr.url)], several && waysOf(several, `asked/${item.id}`), [item.question], [item.day ? `ждёт до ${since(item.day)}` : item.since && `с ${since(item.since)}`],
+    holds, [item.steps && `держит ${item.steps} ${plural(item.steps, "шаг", "шага", "шагов")} запуска`]].filter(part => part && part[0]);
   about.append(...parts.flatMap((part, at) => at ? [" · ", ...part] : part));
   const lines = [...name ? [el("div", "", name)] : [], about];
   if (item.command) {
@@ -1003,7 +1046,7 @@ const panelled = new Promise(done => { panelDrawn = done; });
 async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
-    latest = all;
+    latest = all; Object.assign(traced, all.links);
     const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
       drawn = text;
@@ -1029,7 +1072,7 @@ async function runs() {
       if (reveal()) sought = widened = false;
       else if (!$("all").checked) $("all").checked = widened = true;
     }
-    settleList();
+    settleList(); showWays();
     // The server answers as if a file were empty when it meets it half-written, so one answer without the task is not enough.
     missed = away() ? missed + 1 : 0;
     if (missed > 1) {
@@ -1384,6 +1427,16 @@ function settleLog() {
 }
 function settleList() { if (listAt == null || place() !== "log" || !drawn) return; $("list").scrollTop = listAt; listAt = null; }
 
+// The issue and the pull requests of the task whose journal is open.
+function showWays() {
+  const { repo, run, group } = reading()?.query ?? {}, n = latest?.nights.find(each => each.repo === repo && each.run === run), g = n?.groups.find(each => each.id === group);
+  const said = JSON.stringify([group, g && tasksOf(n, g).map(id => traced[id])]);
+  if ($("ways").dataset.said === said) return;
+  const held = document.activeElement?.dataset?.key;
+  $("ways").dataset.said = said; $("ways").replaceChildren(...g ? waysOf(tasksOf(n, g), "journal") : []);
+  if (held) document.querySelector(`#ways [data-key="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+}
+
 // The log goes with its task: one the list no longer holds, or holds under a closed fold, is not what is being looked at.
 const buttons = () => [...document.querySelectorAll(".task")].filter(b => b.dataset.key === chosen?.key);
 const away = () => chosen && !buttons().some(b => !b.closest("details:not([open])"));
@@ -1391,7 +1444,7 @@ function leave() {
   buttons().forEach(b => b.setAttribute("aria-current", "false"));
   // An answer still on its way finds another turn and is dropped.
   clearTimeout(timer); turn++; chosen = readAt = null; sought = widened = false; go("replaceState");
-  empty(); stand();
+  empty(); stand(); showWays();
 }
 function empty() {
   clearTimeout(timer); turn++; $("agent").replaceChildren(); $("count").textContent = ""; anew();
@@ -1429,7 +1482,7 @@ function choose(next, kept = {}) {
 function unroll(kept) {
   listed = ""; guest = kept.agent || ""; readAt = kept.follow ? null : kept.read ?? null;
   $("agent").replaceChildren(new Option(whose(), ""), ...guest ? [new Option(`агент: ${guest}`, guest)] : []); $("agent").value = guest;
-  restart(kept.session);
+  restart(kept.session); showWays();
 }
 // The log of a run known by its key alone. Its line may be under a closed fold, or among the older runs, and is brought out.
 function seek(key, kept) {
@@ -1983,7 +2036,8 @@ function card() {
   if (t.cycle) rows.push(el("p", "bad", "⟳ Ошибка в списке: задача через другие ждёт саму себя"));
   rows.push(el("p", "dim", [t.severity, t.group && `группа ${t.group}`].filter(Boolean).join(" · ")));
   const ways = el("p");
-  if (t.url) ways.append(leads(t.sync ? "Pull request на GitHub" : "Задача на GitHub", t.url), " ");
+  if (t.url && !(t.sync && traced[t.id])) ways.append(leads(t.sync ? "Pull request на GitHub" : "Задача на GitHub", t.url), " ");
+  for (const pulls of pullsOf([t.id], "card")) { const line = el("p", "traced"); line.append(pulls); rows.push(line); }
   // A finished night is in the archive, and past the newest few only on demand; the log goes with its line there.
   if (t.log) ways.append(link("Журнал", () => { const { repo, run, group, past } = t.log; if (past) $("archive").open = $("all").checked = true; turnTo("log"); seek(`${repo}/${run}/${group}`); }), " ");
   ways.append(link(chain === t.id ? "Показать все задачи" : "Только её цепочка", () => { chain = chain === t.id ? null : t.id; sieve(); card(); }));
@@ -1992,7 +2046,9 @@ function card() {
   rows.push(...list("Держит", direct), ...list("Ждут, пока закончит её группа", [...tasks.values()].filter(each => holders(each).includes(t.id)).map(each => each.id)));
   if (levels.length) rows.push(el("p", "", `Зависят от неё: ${levels.length} — ` + [...new Set(levels)].sort((a, b) => a - b)
     .map(l => `уровень ${l}: ${levels.filter(x => x === l).length}`).join(", ")));
+  const held = document.activeElement?.dataset?.key;
   box.replaceChildren(...rows.filter(row => row.textContent));
+  if (held) document.querySelector(`#card [data-key="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
 }
 
 // What a filter changes is laid out anew. A chosen task it hides is let go, or all that is left would stay as faint as
@@ -2048,7 +2104,8 @@ function take(all) {
   if (!kept(chain)) chain = null;
   for (const t of all.nodes) owners.set(t.id, t.repo);
   if (names !== isles.map(r => r.name).join()) boxes(); else dials.forEach(sync => sync());
-  const said = lexicon(); targets = all.nodes.map(({ id, title }) => findable(`${id} ${title}`, said, { id, title }));
+  Object.assign(traced, all.links);
+  const said = lexicon(); targets = all.nodes.map(({ id, title }) => { const pulls = (traced[id]?.pulls ?? []).map(p => `PR #${p.number}`); return findable([`${id} ${title}`, ...pulls].join(" "), said, { id, title, pulls }); });
   if (finder.owes() || !$("found").hidden) finder.soon(0);
   const t = tasks.get(picked);
   if (t && !listedNow(t)) { if (linked) admit(t); else { lose("task", `Задачу ${picked} скрыли фильтры`); picked = null; } dials.forEach(sync => sync()); }
@@ -2065,8 +2122,9 @@ const finder = searcher($("find"), () => targets, found => {
   if (!found.terms.length) { shut(); return; }
   const best = found.best(), shown = best.slice(0, LISTED);
   $("foundsaid").textContent = [!best.length && "ничего не найдено", found.said(), best.length > LISTED && `показаны ${LISTED} из ${best.length}`].filter(Boolean).join(" · ");
-  $("finds").replaceChildren(...shown.map(({ id, title }, n) => {
-    const li = el("li"), text = `${id} ${title}`; let from = 0;
+  $("finds").replaceChildren(...shown.map(({ id, title, pulls }, n) => {
+    // A pull request is on the line where it is what was searched for.
+    const li = el("li"), met = pulls.filter(pull => found.marks(pull).some(([start, end]) => /\d/.test(pull.slice(start, end)))), text = [`${id} ${title}`, ...met].join(" · "); let from = 0;
     li.id = `find-${n}`; li.role = "option"; li.dataset.id = id; li.onclick = () => settleOn(id);
     for (const [start, end] of found.marks(text)) { li.append(text.slice(from, start), el("mark", "", text.slice(start, end))); from = end; }
     li.append(text.slice(from)); return li; }));
