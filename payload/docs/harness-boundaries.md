@@ -4137,6 +4137,13 @@ from its `local_commands.py`, whose `SERIAL_CLASSES` and `TOGETHER_CLASSES`
 the runner adds to these tables: a managed table cannot name it, since a name
 that does not resolve fails in every other target.
 
+**What the suites leave goes with the run.** A class that is killed never
+reaches its cleanup, so the workers' `TMP`, `TEMP` and `TMPDIR` name a
+directory inside the run's own, which is removed once the run ends. What was
+left in it is named first, since a suite run by hand still leaves it. A runner
+that is itself killed leaves its one `harness-shards-` folder, which
+`dispatch_board.py left-temp` tells (`docs/commands/dispatch.md`).
+
 **One run at a time, per user.** A run takes a lock in a directory named for
 the user in their temp directory before it discovers anything, and a second
 run, from another session, worktree or target, waits and says so. Two at once

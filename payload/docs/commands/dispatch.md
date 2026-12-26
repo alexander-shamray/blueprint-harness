@@ -1277,7 +1277,13 @@ executors that shared the system's one ran each other's scratch scripts
 user could plant. It stays outside every checkout, because
 `refresh-index.py`'s worker runs from it and the guards admit a mutation
 proof's scratch checkout only under it; `run` removes it, best effort, once
-the executor exits or fails to start (blueprint-harness#205). After an
+the executor exits or fails to start (blueprint-harness#205): whole, with
+git's read-only objects, or not at all while Windows finds something in it
+open. What a killed run leaves is told by `dispatch_board.py left-temp` and in
+the report's *Left in the backlog*, by count and size: only folders under the
+harness's own names in which nothing changed for seven days. `left-temp
+--remove` is the owner's to start, and an executor is refused
+(blueprint-harness#1544). After an
 executor it then runs `git worktree prune`, as best effort: a `git worktree
 add` the session made under that directory has lost its target, and would stay
 listed until something pruned it.
