@@ -326,7 +326,9 @@ class ANewerGreenPushRunCloses(Simulated):
         {"name": "Pull the images", "conclusion": "cancelled"}, {"name": "Run the suite", "conclusion": "skipped"}]}
     TEST = {"name": "unit", "conclusion": "failure", "steps": [
         {"name": "Set up job", "conclusion": "success"}, {"name": "Run the suite", "conclusion": "failure"}]}
-    GREEN = [{"name": name, "conclusion": "success", "steps": []} for name in ("smoke (published images)", "unit")]
+    GREEN = [{"name": name, "conclusion": "success", "steps": [
+        {"name": step, "conclusion": "success"} for step in ("Set up job", "Pull the images", "Run the suite")]}
+        for name in ("smoke (published images)", "unit")]
     FILING = {"name": "main-red", "conclusion": "skipped", "steps": []}
     AGAIN = "Red again at bbb222 on attempt 2: https://github.com/o/r/actions/runs/45"
 
@@ -377,6 +379,48 @@ class ANewerGreenPushRunCloses(Simulated):
                                             "Commented by .github/main-red/retry.sh."]}}.items():
             with self.subTest(name):
                 self.assert_nothing_done(self.look(**more))
+
+    def publish(self, conclusion: str, **steps: str | None) -> dict:
+        """A job that publishes an image where its filter says so, each step ended as given and the others in success."""
+        names = {"setup": "Set up job", "scan": "Scan", "pull": "Pull the base", "push": "Push the image",
+                 "logs": "Keep the logs"}
+        return {"name": "publish", "conclusion": conclusion, "steps": [
+            {"name": name, "conclusion": steps.get(key, "success")} for key, name in names.items()]}
+
+    def test_a_green_job_that_skipped_what_the_red_one_left_undone_closes_nothing(self) -> None:
+        red = self.publish("failure", pull="failure", push="skipped")
+        lost = self.publish("failure", pull=None, push=None, logs=None)
+        no_setup = {**red, "steps": [{"name": "Set up job", "conclusion": "failure"}]}
+        no_push = self.publish("success", push="skipped")
+        renamed = self.publish("success")
+        renamed["steps"][3] = {"name": "Push the images", "conclusion": "success"}
+        for name, jobs in {"the step never reached": ([red], no_push),
+                           "the red step": ([red], self.publish("success", pull="skipped")),
+                           "a step of another name": ([red], renamed),
+                           "a step the lost runner left": ([lost], no_push),
+                           "a job red before its steps": ([no_setup], no_push),
+                           "a job no runner took": ([{**red, "steps": []}], no_push),
+                           "beside a red job done over": ([self.PULL, red], no_push)}.items():
+            with self.subTest(name):
+                left = self.look(red=jobs[0], green=[*self.GREEN, jobs[1], self.FILING])
+                self.assert_nothing_done(left)
+                self.assertIn("`publish` of run 41", left["out"])
+
+    def test_a_green_job_that_did_what_the_red_one_left_undone_closes(self) -> None:
+        red = self.publish("failure", scan="skipped", pull="failure", push="skipped")
+        for name, jobs in {"every step": (red, self.publish("success")),
+                           "but one the red job skipped before": (red, self.publish("success", scan="skipped")),
+                           "but one the red job did after": (red, self.publish("success", logs="skipped")),
+                           "of a job no runner took": ({**red, "steps": []}, self.publish("success"))}.items():
+            with self.subTest(name):
+                left = self.look(red=[jobs[0]], green=[jobs[1], self.FILING])
+                self.assertIn("Cause: ", left["closed"], left["out"])
+
+    def test_an_earlier_attempts_red_job_is_held_to_its_own_steps(self) -> None:
+        red = self.publish("failure", pull="failure", push="skipped")
+        left = self.look(red=[self.PULL], earlier_jobs={"41": [red]},
+                         green=[*self.GREEN, self.publish("success", push="skipped")])
+        self.assert_nothing_done(left)
 
     def test_a_scheduled_runs_issue_is_not_closed_by_another_run(self) -> None:
         nightly = [run(50, "success", 1, "def456", event="schedule"), run(event="schedule")]
