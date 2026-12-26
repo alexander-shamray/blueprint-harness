@@ -34,7 +34,7 @@ its first line.
 | Normalisation, residuals and the sweeps | Unicode and per-directory traits, the deny matcher's case folding, the .. admission, out-of-tree residual, how the sweeps share worktrees, and their slice lists and ref. |
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
 | Headless dispatched sessions | Unattended `claude -p` executors, what holds them, why no grant was added, and the night's residuals: a refusal read in the morning, and the weekly stop. |
-| The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, the heavy-work lock a run on eight workers holds, its `--selective` run and the bound on it, its `--slice` parts and the time each run records. |
+| The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, the heavy-work lock a run on eight workers holds, the bound on a class, its `--selective` run and the bound on it, its `--slice` parts and the time each run records. |
 | The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, why only a cleanly read merge commit may skip, and the one exception, a leg `main` has already proved. |
 | Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, the drift gate that holds them, and the gates' accepted accident-only scope. |
 
@@ -4124,6 +4124,29 @@ still running or its worker died or refused it. It names a unit so once: on a
 loaded machine one that takes long is no news the second time. A worker reads
 no input, so a child that asks its stdin for an answer reads end of file;
 `git`'s own prompt opens the terminal or console instead, and is not covered.
+
+**A class that outlives a bound ends its worker, and the run fails naming it.**
+A CI job that runs to its own limit can lose its log, and with it the only word
+on which class hung (blueprint-harness#1560). So each worker arms a timer before
+its discovery and before each class: `CLASS_BOUND`, 10 minutes on GitHub Actions
+and an hour elsewhere, since a healthy class has taken 32 minutes on a loaded
+laptop. When it fires the worker prints the line every thread stood on and
+exits; the other workers finish the queue, and the run is red over the unit that
+never finished. The timer is `faulthandler`'s, which needs no Python to run and
+so ends a C call that never returns, and a thread a second behind it covers a
+suite that cancels that timer. A worker that cannot end itself, as one a signal
+stopped, is ended by the parent once no unit has finished for `STALL`, twice the
+bound; the serial tail is then left out, and a tail that itself runs that long
+is ended too. One look at the queue counts for at most a minute of the parent's
+wait there, so a laptop's sleep ends no worker. What a hung class had started is
+not ended with it, and on a developer's machine stays. The parent's own
+discovery, which imports every suite before a worker starts, has no bound, and
+what a worker printed reaches the job's log only once the run ends. So a CI job
+whose limit ends it in this runner's step points at that discovery, or at what
+ended the hosted runner itself. A class can do that: the macOS runner shares its
+process group with the suite, and where a process stands stopped in a group, an
+orphan's exit there can bring the whole group SIGHUP. So a case that stops
+processes starts them in a session of their own.
 
 **Two of its three tables are not about speed.** `SERIAL` holds the classes
 whose subject is elapsed time, `TOGETHER` the ones sharing the `secsweep-*`
