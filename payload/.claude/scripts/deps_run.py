@@ -1259,7 +1259,8 @@ class Repairs:
         state, issue = record.get("state"), record.get("issue")
         record["prs"] = sorted({*record.get("prs", []), *(pr["number"] for pr in prs)})
         why = record.get("why") or ""
-        told = {"limit": ("wait", why), runs.YIELDED: (LEAVE, why),
+        # A pass that finds `limit` finds a repair this night did not resume, and never will.
+        told = {"limit": (LEAVE, why), runs.YIELDED: (LEAVE, why),
                 "failed": ("report", f"repair failed (#{issue}): {why}")}
         for pr in prs:
             if state in ACTIVE:
@@ -1362,7 +1363,7 @@ class Repairs:
             return LEAVE, f"prepared, and #{issue} asks the owner"
         if state == "repaired":
             return LEAVE, f"landed by #{issue}"
-        return {"limit": "wait", runs.YIELDED: LEAVE}.get(state, "report"), f"#{issue}: {why}"
+        return LEAVE if state in ("limit", runs.YIELDED) else "report", f"#{issue}: {why}"
 
     def _filed(self, run_pass, word, number, found, issues, ledger):
         """Causes an issue already names: fixed, so each pull request is asked once to rebase; another's to repair;
@@ -1762,8 +1763,11 @@ class Repairs:
             return mine
         code, out, err = self._board("resume", run)
         if code:
-            self.notes.setdefault("repair_notes", []).append(
-                f"night {run} was not resumed: {_last_line(err or out)}")
+            why = f"night {run} was not resumed: {_last_line(err or out)}"
+            self.notes.setdefault("repair_notes", []).append(why)
+            for cause in mine:
+                if self.records[cause].get("state") in ACTIVE:
+                    self.records[cause].update(state="limit", why=why)
             return mine
         saved = (state.get("deps") or {}).get("repairs") or {}
         named = set()
