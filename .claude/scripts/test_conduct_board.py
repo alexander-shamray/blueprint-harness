@@ -2339,6 +2339,13 @@ class TheMachine(Workspace):
         state = self.kept(backend)
         self.assertEqual((False, False), ("lent" in state, "lent_for_heavy" in state))
 
+    def test_a_night_its_last_wake_ended_does_not_wait_for_heavy_work(self):
+        backend = self.behind_the_priority(pairs=4)
+        self.kept(backend, woke_pairs=0, woke_end=True)
+        (heavy_work.HOME / "state.json").unlink()
+        cb.rebalance(self.run_dir)
+        self.assertIs(True, self.kept(backend).get("lent"))
+
     def test_a_night_that_waited_past_the_locks_bound_is_ending_and_is_not_raised(self):
         backend = self.behind_the_priority(pairs=4)
         past = (cb.now() - timedelta(seconds=heavy_work.WAIT_LIMIT)).isoformat()

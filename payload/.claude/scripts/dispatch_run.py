@@ -5095,8 +5095,9 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
                 return f"watched {waited:.0f} s: the last wake was refused"
             # Heavy work that ends gives its seats back, which reads as the raise it is.
             pairs = shared_pairs(state)
-            heavy = heavy_wait(state) is not None
-            waits = not running and (heavy or (lowest == 0 if waits is None else waits))
+            heavy = heavy_wait(state) is not None and state.get("woke_end") is not True
+            waits = not running and state.get("woke_end") is not True and (
+                heavy or (lowest == 0 if waits is None else waits))
             if stop:
                 return f"watched {waited:.0f} s: the stop file is there" if waits else "stop file: yes"
             if not running and refused_at is None and not heavy:
@@ -5177,12 +5178,19 @@ def _still_standing(directory, state, why):
 
 def wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source, owned_source,
          red_source):
-    """What the night does next. One refused is marked `woke_refused`, so the next watch wakes the night again."""
+    """What the night does next. One refused is marked `woke_refused`, so the next watch wakes the night again, and one
+    that ends the night `woke_end`, so that no watch waits for heavy work after it."""
     # An executor whose `run` died with it has nobody else to take its stack down.
     _end_heavy(lambda work: work.sweep())
     try:
-        return _wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source,
-                     owned_source, red_source)
+        out = _wake(root, run, tasks_path, today, body_source, open_source, branch_source, weekly_source,
+                    owned_source, red_source)
+        directory, ends = run_dir(root, run), out[-1].startswith("end: ")
+        with state_lock(directory):
+            state = load_state(directory)
+            if (state.get("woke_end") is True) != ends:
+                save_state(directory, {**state, "woke_end": ends})
+        return out
     except Refusal:
         directory = run_dir(root, run)
         # The wake's own refusal is the one to print, a state nobody can read included.
