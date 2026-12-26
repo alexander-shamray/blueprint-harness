@@ -381,6 +381,8 @@ def read_jobs(guard, command, starts, depth=0):
     """Each `(kind, class, what, cwd, extra)` the git commands in `command`, run from `starts`, would lose."""
     jobs = []
     performed = guard.performed_text(command)
+    # A function's body runs where it is called, so a line defining one is read from everywhere it stands.
+    anywhere = guard.standing_in(performed, starts) if guard.defines_function(tokens_of(guard, performed)) else ()
     for run, directories in guard.stances(performed, starts):
         if run is None:
             break
@@ -392,7 +394,7 @@ def read_jobs(guard, command, starts, depth=0):
         for index, literal in enumerate(literals):
             if literal is None or guard.program_name(literal) != "git":
                 continue
-            for cwd in directories:
+            for cwd in anywhere or directories:
                 for at in range(index):
                     if cwd is not None and literals[at] is not None and guard.program_name(literals[at]) == "env":
                         cwd = guard.env_directory(words, literals, at, cwd, performed)[0]
