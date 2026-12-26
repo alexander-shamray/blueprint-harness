@@ -812,8 +812,6 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
     if SENT_BACK in cell:
         return SENT_BACK
     depends = _without_owner(cell) if berserk else cell
-    if UNPLACED in depends:
-        return "unplaced: no session has chosen its wave and group"
     parts = _split_depends(depends)
     if not parts or not _is_form(parts[0][0]) or any(_unread_part(part) for part, judged in parts if judged):
         # Never judged here; `reconcile` names such a cell, and step 0 mends it.
@@ -848,6 +846,9 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
                 return f"depends on open {repo}#{number}"
             if state != "CLOSED":
                 return f"depends on {repo}#{number}, which could not be read: {state}"
+    # After the rest, since /conduct and /deps take this answer for a row a night may place and start now.
+    if UNPLACED in depends:
+        return UNPLACED
     # Here as well as at `launch`, which runs after the fork and `tasks move`: its refusal leaves an empty worktree.
     return model_problem(row.cells[MODEL])
 
@@ -1716,12 +1717,13 @@ def _cells_for(section, issue, tasks, cells, old=None, owned=frozenset()):
     # A group never spans a wave, so a row joining one already in Remaining takes its wave unless the caller names one.
     wave = cells.get("wave") or (str(existing.wave) if existing else str(kept.wave) if kept
                                  else str(max(waves, default=1)))
-    # A group the helper made up is no session's placement, so the row waits until one regroups it.
+    # A group the helper made up is no session's placement, so the row waits until one regroups it, whatever else it
+    # depends on: only a group the caller chose ends that wait.
     before = kept.cells[DEPENDS] if kept else "none"
-    if cells.get("group"):
-        # The caller chose a group, so the row no longer waits for a session to choose one.
-        before = _unmarked(before, re.escape(UNPLACED))
-    depends = cells.get("depends") or (UNPLACED if fresh else before)
+    waits = not cells.get("group") and (fresh or UNPLACED in before)
+    depends = cells.get("depends") or (before if waits else _unmarked(before, re.escape(UNPLACED)))
+    if waits and UNPLACED not in depends:
+        depends = _beside(UNPLACED, depends)
     if "question" in issue.labels and not OWNER.search(depends):
         depends = _beside("OWNER", depends)
     model = cells.get("model") or (existing.model if existing else None) or (kept.cells[MODEL] if kept else None)
@@ -1759,6 +1761,8 @@ def _rewrite_cells(text, row, issue, cells, owned):
     was = [f"{name} was {old!r}" for name, old, now in zip(columns, row.cells, new) if old != now]
     asks = ("; it is labelled question, so its Depends on keeps OWNER"
             if "question" in issue.labels and "depends" in cells and not OWNER.search(cells["depends"]) else "")
+    if section == "Remaining" and "depends" in cells and UNPLACED in new[DEPENDS] and UNPLACED not in cells["depends"]:
+        asks += "; no --group is given, so it stays unplaced"
     if not was:
         return None, f"{row.key} is already in {section} with those cells{asks}"
     if section == "Paused" or list(row.cells[:TASK_AT[section] - 1]) == new[:TASK_AT[section] - 1]:

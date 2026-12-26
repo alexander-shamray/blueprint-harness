@@ -143,11 +143,12 @@ own call, such as `tasks done --run`, read from its `state.json`.
   CI), `Sonnet` where a gate, a test or a mutation proof catches it.
 - **Unplaced.** A row the helper adds with no wave and group the caller
   chose goes to the last wave under a fresh `U<k>` group with *Depends on*
-  `unplaced: no session has chosen its wave and group`, which the board
-  holds until a regrouping replaces it: a running `/dispatch` night's
-  `tasks place` after an exit, or the next step 0. Grouping is a judgement,
-  so the helper never makes it, and of the rules above it refuses only a
-  group spanning a wave or a model. The order is the regrouping's to keep:
+  `unplaced: no session has chosen its wave and group`, before any
+  dependency the caller gave or the row had, which the board holds until a
+  regrouping replaces it: a running `/dispatch` night's `tasks place` after
+  an exit, or the next step 0. Grouping is a judgement, so the helper never
+  makes it, and of the rules above it refuses only a group spanning a wave
+  or a model. The order is the regrouping's to keep:
   the helper puts a row it adds after its group or wave, and a *Paused* row
   last.
 
@@ -188,9 +189,10 @@ another session changed it in between.
   `--group`, `--depends`, `--model` and `--conflicts` in *Remaining* and
   *Tracking*, `--task`, `--why` and `--resume` in *Paused*. A cell the
   section has no column for is refused, and so is a `--depends` in none of
-  the forms above; *Labels* becomes GitHub's, a `--group`
-  ends an unplaced row's wait, and a `question` keeps its `OWNER`. With no
-  cell it moves a row by its labels and counts a low findings batch's items.
+  the forms above; *Labels* becomes GitHub's, only a `--group` ends an
+  unplaced row's wait, a `--depends` alone standing beside its mark, and a
+  `question` keeps its `OWNER`. With no cell it moves a row by its labels
+  and counts a low findings batch's items.
 - **`tasks reconcile`** reads every issue through `gh-issue-list.sh` and
   each owed row's branch through `pr-for-branch.sh`, and applies every
   rule above at once outside *In progress*: rows of closed issues deleted,
