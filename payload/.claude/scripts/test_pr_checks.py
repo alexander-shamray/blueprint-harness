@@ -214,6 +214,9 @@ class TheChecksComeFromTheJobs(StubbedChecks):
     def test_a_forks_run_alone_is_no_check_and_never_green(self):
         r = self.checks(runs=[run(head="mallory/widgets")])
         self.assertEqual((8, []), (r.returncode, self.rows(r)), r.stderr)
+        r = self.checks(runs=[run(head="mallory/widgets")], statuses=[{"context": "commit-gate", "state": "success"}])
+        self.assertEqual((4, []), (r.returncode, self.rows(r)), r.stderr)
+        self.assertIn(f"no workflow run of {SHA} in acme/widgets itself is listed", r.stderr)
 
     def test_a_forks_run_still_counts_toward_the_listings_whole(self):
         runs = [run(1), run(2, number=2, head="mallory/widgets")]
@@ -243,7 +246,7 @@ class StatusesAloneAreNeverAGreenHead(StubbedChecks):
                 (self.bin / "passes").unlink(missing_ok=True)
                 r = self.checks(*args, runs=[], jobs={}, statuses=self.GREEN, PR_CHECKS_FAILED_READS="3")
                 self.assertEqual((4, ""), (r.returncode, r.stdout), r.stderr)
-                self.assertIn(f"no workflow run of {SHA} is listed", r.stderr)
+                self.assertIn(f"no workflow run of {SHA} in acme/widgets itself is listed", r.stderr)
                 self.assertEqual(reads, self.passes())
 
     def test_a_watch_reads_again_until_the_runs_are_listed(self):

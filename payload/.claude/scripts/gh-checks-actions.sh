@@ -60,9 +60,9 @@ ROLLUP_NEWEST='def rollup_run: type == "object" and .__typename == "CheckRun" an
 
 # `actions_reading <repo> <oid>`: every check of the commit as `[{name, state, key, what, stuck}]` on stdout, sorted by
 # name, in pr-dependabot-list.sh's vocabulary; or a non-zero return with one line on stderr: 3 a read that did not
-# arrive as the JSON expected or jobs short of their count, 4 the workflow runs short of GitHub's count, or none listed
-# beside statuses that all pass. A stuck check is `pending` here: `key` and `what` name its job and run, so a caller
-# that reads again can count it.
+# arrive as the JSON expected or jobs short of their count, 4 the workflow runs short of GitHub's count, or none of the
+# repository's own listed beside statuses that all pass. A stuck check is `pending` here: `key` and `what` name its job
+# and run, so a caller that reads again can count it.
 actions_reading() {
   local repo="$1" oid="$2" runs kept cut id jobs one status from_status all=""
   runs=$(gh_read api "repos/$repo/actions/runs?head_sha=$oid&per_page=100" --paginate) ||
@@ -119,7 +119,7 @@ actions_reading() {
   # GitHub can list 0 of 0 runs for a head whose jobs still run, so passing statuses alone would call it green.
   if [ -z "$all" ] && [ "$(printf '%s\n' "$from_status" | jq "$ACTIONS_KNOWN"'
        length > 0 and all(.[]; .state | passing)' | tr -d '\r')" = true ]; then
-    echo "no workflow run of $oid is listed, though its statuses all pass, so the listing may be cut" >&2
+    echo "no workflow run of $oid in $repo itself is listed, though its statuses all pass, so the listing may be cut" >&2
     return 4
   fi
   printf '%s%s\n' "$all" "$from_status" | jq -s 'add | sort_by(.name)'
