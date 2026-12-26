@@ -76,10 +76,10 @@ WRAPPERS = {
 SHELLS = {"bash", "sh", "bash.exe", "sh.exe"}
 # Stands for a heredoc body in the line `prepared` returns: a NUL, which no bash command line can carry.
 BODY = "\x00"
-# Stands for a `$(…)` inside the word `prepared` leaves around it, as `$<NUL>S<n><NUL>`: the `$` keeps an
-# operand holding one unplaceable, and the closing NUL keeps a digit glued after it out of the number. Numbered
-# across every line judged, so one carried into a shell's line names nothing there.
-SUBSTITUTION = re.compile("\\$\x00S(\\d+)\x00")
+# Stands for a `$(…)` inside the word `prepared` leaves around it, as `$<NUL>S<n><NUL>`, or `Q` for one in quotes: the
+# `$` keeps an operand holding one unplaceable, and the closing NUL keeps a digit glued after it out of the number.
+# Numbered across every line judged, so one carried into a shell's line names nothing there.
+SUBSTITUTION = re.compile("\\$\x00[SQ](\\d+)\x00")
 LIFTED = itertools.count()
 # How deep substitutions nest before the rest is read as a subshell that ends the word, as before they were lifted.
 LIFT_DEPTH = 16
@@ -177,7 +177,7 @@ def prepared(command, substitutions=None):
                 and (end := shell_reader()._closing_paren(scanned, index + 2)) is not None):
             number = next(LIFTED)
             substitutions[number] = command[index + 2:end]
-            out.append(f"$\x00S{number}\x00")
+            out.append(f"$\x00{'Q' if quote else 'S'}{number}\x00")
             index = end + 1
             word_start = False
             continue
@@ -403,8 +403,8 @@ def command_word(words):
     index = 0
     while index < len(words):
         word = words[index]
-        # A lifted substitution may expand to nothing, as in `env $(cat .env) sed …`.
-        if ASSIGNMENT.match(word) or word in PREFIXES or SUBSTITUTION.fullmatch(word):
+        # A bare substitution may expand to nothing, as in `env $(cat .env) sed …`; a quoted one is a word even then.
+        if ASSIGNMENT.match(word) or word in PREFIXES or word[2:3] == "S" and SUBSTITUTION.fullmatch(word):
             index += 1
         elif word in WRAPPERS:
             index += 1
