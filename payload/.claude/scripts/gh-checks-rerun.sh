@@ -200,14 +200,19 @@ cause_issue() {
 }
 
 # `rerun_track <repo> <pr> <oid> <try> <red>`: the rerun as a comment on the target's flaky tests tracker, as the
-# conductor's reruns are. A target with none, or a comment that fails, costs the rerun nothing.
+# conductor's reruns are. A target with none, or a comment that fails or is refused, costs the rerun nothing.
 rerun_track() {
-  local number
+  local number text
   number=$(flaky_tracker "$1") || number=""
   [ -n "$number" ] || { echo "no flaky tests tracker is open to write the rerun on" >&2; return 0; }
-  gh_write issue comment "$number" --repo "$1" --body "Rerun $4 of $RERUN_TRIES for pull request #$2 at ${3:0:7}, by \`/ship\`: each failure below is the runner's or the network's, by the steps GitHub records.
+  text="Rerun $4 of $RERUN_TRIES for pull request #$2 at ${3:0:7}, by \`/ship\`: each failure below is the runner's or the network's, by the steps GitHub records.
 
-$(rerun_said "$5" | sed 's/^/- /')" > /dev/null || echo "the rerun is not on the flaky tests tracker, #$number" >&2
+$(rerun_said "$5" | sed 's/^/- /')"
+  # Sourced here, since what else sources this file publishes nothing.
+  . "$(dirname "${BASH_SOURCE[0]}")/private-names.sh"
+  names_no_private "$1" "$text" &&
+    gh_write issue comment "$number" --repo "$1" --body "$text" > /dev/null ||
+    echo "the rerun is not on the flaky tests tracker, #$number" >&2
 }
 
 # `rerun_runner <repo> <pr> <oid> <checks> <seconds left>`: a red head answered. 0 is read it again: a run of it still

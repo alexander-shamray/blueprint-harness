@@ -181,7 +181,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       ```
 
       Exit 2 is a refused shape or a private target's name: reword the
-      line, keeping its meaning, and record again; exit 3 is a failed `gh` call, named in the report.
+      line, keeping its meaning, and record again; exit 3 is a failed `gh`
+      call, named in the report.
    4. Act on what the answers decide, in the same step: `issue_decisions.py
       unblock <n> question` or `paused` where they unblock it; where it needs
       no work, write the decision to `<dir>/interview/<n>-close.txt` and run

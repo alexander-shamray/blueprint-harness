@@ -49,6 +49,7 @@ class PrBodyHelper(unittest.TestCase):
         stub = self.dir / "bin" / "gh"
         stub.write_text(GH_STUB + textwrap.dedent(f"""\
             case "$1 $2 $*" in
+              "repo view "*visibility*) echo PRIVATE ;;
               "repo view "*) echo 'acme/widgets' ;;
               "pr view "*"--json body"*) cat {(record + '/live')!r} ;;
               "pr view "*) printf '{row}\\n' ;;
@@ -87,7 +88,7 @@ class PrBodyHelper(unittest.TestCase):
         for rel in (".claude/scripts", ".github/closure-gate"):
             (self.repo / rel).mkdir(parents=True)
         for name in ("gh-pr-body.sh", "published-text.sh", "pick-python.sh", "git-pr-rewrite.sh", "gh-read-bound.sh",
-                     "git-push-url.sh", "pr_body_rows.py"):
+                     "git-push-url.sh", "pr_body_rows.py", "private-names.sh"):
             (self.repo / ".claude" / "scripts" / name).write_bytes((SCRIPTS / name).read_bytes())
         gate = SCRIPTS.parents[1] / ".github" / "closure-gate" / "closure_gate.py"
         (self.repo / ".github" / "closure-gate" / gate.name).write_bytes(gate.read_bytes())

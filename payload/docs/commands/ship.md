@@ -1726,7 +1726,7 @@ outage is rarely over in one. More would meet the fifteen minutes at which a
 night ends a wait whose runs are all over (`docs/commands/dispatch.md`, *A hung
 command*). Before a try the head and the runs are read again, so one started
 meanwhile is not doubled. Each is a comment on the flaky tests tracker, where
-one is open.
+one is open and the text names no private target.
 
 **A cause met three times in a day is an issue of its own.** The cause is the
 step the jobs ended at, and the count is the tracker's own rerun comments of the
@@ -2261,6 +2261,14 @@ lists under `own_words`, the private targets known from this checkout's config
 and the owner's list beside it (`docs/harness/working-rules.md`, *Issues and
 the task list*); a raw `gh issue create` or `gh issue comment` holds no
 such check, so the runbook sends every cross-repository text through them.
+Later a pull request's description and a commit message each carried such a
+name, where nothing looked (#1463). The same judge now reads the texts that
+`gh-pr-create.sh` and `gh-pr-body.sh` (4), `commit-form.sh` (1),
+`git-reword-pr.sh` (9) and `issue_decisions.py` (2) publish or pass, each
+refusing with the exit in brackets, one it already gave a text to be written
+again. The comments a rerun leaves on the flaky tests tracker are judged too,
+and a refused one is left out. No gate in CI holds the check, since its log
+would print the name.
 
 **The workspace is the worktree the session starts in**, and nothing new
 makes it so: the branch there is clean and holds nothing `origin/main` lacks,
