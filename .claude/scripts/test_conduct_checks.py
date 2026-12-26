@@ -14,10 +14,11 @@ from unittest import mock
 
 import conduct_board as cb
 import conduct_checks as cc
+import conduct_run
 from review_helpers import BASH
 from test_conduct_board import ADMIN, BACKEND, Workspace, task_row
 from test_pr_checks import REFUSAL, SHA
-from test_pr_checks_rerun import DOWNLOAD, RED_TEST, Reruns, red_run
+from test_pr_checks_rerun import DOWNLOAD, RED_TEST, Reruns, ended, red_run, step
 
 HEAD, MOVED = "a" * 40, "b" * 40
 CRASHED = "container mssql-1 exited (139) before it was healthy"
@@ -75,6 +76,10 @@ class Checks(Workspace):
             return json.dumps({"total_count": len(self.runs), "workflow_runs": self.runs})
         if argv[:2] == ("run", "view"):
             self.assertEqual("--log-failed", argv[-1])
+            if self.logs[int(argv[2])] is None:
+                with mock.patch.object(conduct_run, "path_which", lambda _: "gh"), \
+                        mock.patch.object(conduct_run, "_child", lambda *_: (1, "", "log not found: 160327358490\n")):
+                    return conduct_run._gh(repo, *argv)
             return self.logs[int(argv[2])]
         if argv[:2] == ("issue", "list"):
             return json.dumps(self.trackers)
@@ -196,6 +201,17 @@ class ARerun(Checks):
         self.assertEqual(0, self.rerun("100 workflow-lint cancelled at `Install the tools`")[0])
         self.assertEqual([("run", "rerun", "100", "--repo", f"o/{BACKEND}", "--failed"),
                           ("run", "rerun", "100", "--repo", f"o/{BACKEND}")], self.writes[:2])
+
+    def test_a_job_whose_log_never_reached_github_is_judged_by_its_steps(self):
+        self.logs[100] = None
+        self.steps = 0, "gates abandoned at `Post the verdict`, https://x/1\n", ""
+        self.assertEqual("run 100 ci, attempt 1: rerun: gates abandoned at `Post the verdict`, https://x/1",
+                         self.helper("read")[1].splitlines()[1])
+        self.assertEqual(0, self.rerun("100 gates abandoned at `Post the verdict`")[0])
+        self.assertEqual(["100"], self.reran())
+        self.writes = []
+        self.steps = 1, "", "the red is the change's to answer: unit is failure at a step of its own\n"
+        self.refused("run 100 is a night's to fix: unit is failure at a step of its own", f"100 {CRASHED}")
 
     def test_a_cancelled_job_main_has_mended_or_the_change_broke_is_never_rerun(self):
         self.cancelled()
@@ -330,6 +346,23 @@ class TheJudge(Reruns):
         code, out, err = self.judge(2)
         self.assertEqual((1, ""), (code, out))
         self.assertIn("the red is the change's to answer: unit is failure at a step of its own", err)
+
+    def test_a_job_its_runner_abandoned_is_the_runners_and_one_with_a_failed_step_or_an_end_is_not(self):
+        # As GitHub records a runner that went to sleep: the step it was at has no end, and what follows never began.
+        begun = [{**step(name), "completed_at": "2026-12-25T22:41:35Z"} for name in ("Set up job", "Run the suite")]
+        left = [{**step("Say how it went", None), "status": "in_progress", "completed_at": None},
+                {**step("Post Run actions/checkout@34e1", None), "status": "pending", "completed_at": None}]
+        failed = {**begun[1], "conclusion": "failure"}
+        for name, steps, said in (("abandoned", begun + left, "gates abandoned at `Say how it went`, https://"),
+                                  ("a step of its own failed", [begun[0], failed, *left], None),
+                                  ("every step ended", begun, None)):
+            with self.subTest(name):
+                self.rerun([ended("gates", "failure", steps)], flag="--watch")
+                code, out, err = self.judge(1)
+                self.assertEqual(0 if said else 1, code, err)
+                self.assertIn(said or "gates is failure at a step of its own", out if said else err)
+        self.rerun([ended("gates", "failure", begun + left), RED_TEST], flag="--watch")
+        self.assertEqual(1, self.judge(1)[0], "another job of the run failed at a step of its own")
 
 
 if __name__ == "__main__":
