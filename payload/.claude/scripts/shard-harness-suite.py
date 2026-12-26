@@ -283,7 +283,8 @@ def settle_streams():
     """Write UTF-8 to a log file, whatever the code page says.
 
     A worker's streams are a file and the parent's often a pipe, which on Windows makes them the ANSI code page. An
-    inherited `PYTHONIOENCODING` would reach every `bash`, `git` and hook the tests spawn, whose unaided behaviour is the subject.
+    inherited `PYTHONIOENCODING` would reach every `bash`, `git` and hook the tests spawn, whose unaided behaviour is
+    the subject.
     """
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -728,8 +729,8 @@ def selection(found):
     print(f"shard-harness-suite.py: --selective: {len(paths)} changed path(s) reach {reached}, {len(kept)} of "
           f"{len(found)} tests and {len(beside)} suite(s) outside, {total:.0f} recorded seconds, past the {BOUND:.0f} "
           f"a local run takes. It runs what is nearest the change, {len(run)} tests: "
-          f"{', '.join(sorted(names)) or 'none'}\nshard-harness-suite.py: left to CI, which runs them all, whole or in part: "
-          f"{', '.join(left)}", flush=True)
+          f"{', '.join(sorted(names)) or 'none'}\n"
+          f"shard-harness-suite.py: left to CI, which runs them all, whole or in part: {', '.join(left)}", flush=True)
     return [test_id for test_id in kept if test_id in run], [suite for suite in beside if suite in names]
 
 
