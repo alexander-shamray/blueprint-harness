@@ -2,7 +2,8 @@
 # `git add -p` without its prompts, the index the only thing written: `--list <path>` numbers one tracked
 # file's unstaged hunks from 1, and `<path> <n>[,<n>...]` cuts those from `git diff` and stages them with
 # `git apply --cached`. Exits: 0 done; 2 usage; 3 a path refused (not one tracked file, or binary, unmerged,
-# added, deleted or retyped); 4 a hunk number past the last; 5 `git apply` refused, and nothing was staged.
+# added, deleted or retyped); 4 a hunk number past the last; 5 `git apply` refused, or would have put a hunk
+# at another line than its own; nothing was staged.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 export GIT_LITERAL_PATHSPECS=1
@@ -110,15 +111,36 @@ done
 # are left out, so only content is staged. Before the first `@@` a line is header; after it, a line
 # opening `@@` is always a hunk's, since a body line opens with a space, `+`, `-` or `\`. Git for
 # Windows' gawk drops a CRLF line's `\r` unless BINMODE says read and write bytes; other awks ignore it.
+# `git apply` looks for a hunk from its new-side start, which counts what the hunks before it add and drop:
+# the left-out ones' share is taken off, or an equal block nearer the wrong line is changed instead.
 awk -v BINMODE=3 -v wanted="$wanted" '
-  /^@@ / { n++; keep = index(wanted, "," n ",") > 0 }
+  function count(range) { return range ~ /,/ ? substr(range, index(range, ",") + 1) + 0 : 1 }
+  /^@@ / {
+    n++
+    keep = index(wanted, "," n ",") > 0
+    if (keep) {
+      start = substr($3, 2) + 0 - left_out
+      sub(/ \+[0-9]+/, " +" start)
+    } else left_out += count($3) - count($2)
+  }
   n == 0 { if (/^(diff --git |--- |\+\+\+ )/) print; next }
   keep { print }
 ' "$work/diff" >"$work/patch"
 
 # A config's `apply.whitespace=error` would refuse a hunk with trailing blanks.
-if ! git -c apply.whitespace=nowarn -c apply.ignoreWhitespace=false \
-  apply --cached --recount <"$work/patch"; then
+apply=(git -c apply.whitespace=nowarn -c apply.ignoreWhitespace=false apply --cached --recount)
+# Each hunk's line is exact, so an offset `--verbose` reports means the index moved since the diff was read.
+if ! LC_ALL=C "${apply[@]}" --check --verbose <"$work/patch" 2>"$work/check"; then
+  cat "$work/check" >&2
+  echo "refused: git apply could not stage hunk(s) $numbers of $file; nothing was staged" >&2
+  exit 5
+fi
+if grep -Eq '^Hunk #[0-9]+ succeeded at .*offset' "$work/check"; then
+  cat "$work/check" >&2
+  echo "refused: hunk(s) $numbers of $file would land at another line than --list names; nothing was staged" >&2
+  exit 5
+fi
+if ! "${apply[@]}" <"$work/patch"; then
   echo "refused: git apply could not stage hunk(s) $numbers of $file; nothing was staged" >&2
   exit 5
 fi
