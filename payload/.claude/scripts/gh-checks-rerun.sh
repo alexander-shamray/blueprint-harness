@@ -40,15 +40,15 @@ runner_steps() {
   jq -nc --argjson own "$RUNNER_STEPS" --argjson named "${named:-[]}" '$own + $named'
 }
 
-# `head_runs <repo> <oid>`: each run of the commit as `{id, name, url, path, called, attempt, state, ended, kept}`,
-# `kept` the newest of its workflow and event, the one that answers for it.
+# `head_runs <repo> <oid>`: each run of the commit whose head is in the repository itself, as `{id, name, url, path,
+# called, attempt, state, ended, kept}`, `kept` the newest of its workflow and event, the one that answers for it.
 head_runs() {
   local runs
   runs=$(gh_read api "repos/$1/actions/runs?head_sha=$2&per_page=100" --paginate) ||
     { echo "cannot read the workflow runs of $2" >&2; return 3; }
-  printf '%s\n' "$runs" | jq -cs "$ACTIONS_KNOWN"'
+  printf '%s\n' "$runs" | jq -cs --arg repo "$1" "$ACTIONS_KNOWN$ACTIONS_OWN"'
     if length == 0 or .[0].total_count != ([.[].workflow_runs[]] | length) then error("cut") else . end
-    | [.[].workflow_runs[]] | group_by([.workflow_id, .event])
+    | [.[].workflow_runs[] | select(own($repo))] | group_by([.workflow_id, .event])
     | map((max_by(.run_number) | .id) as $newest | .[]
           | {id, name: (.name // "workflow"), url: (.html_url // ""), path: (.path // "" | split("@")[0]),
              called: [.referenced_workflows[]?.path | tostring | split("@")[0]], attempt: (.run_attempt // 1),

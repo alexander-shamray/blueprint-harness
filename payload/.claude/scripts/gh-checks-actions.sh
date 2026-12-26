@@ -17,6 +17,10 @@ ACTIONS_KNOWN='def known: if . == "success" or . == "skipped" or . == "neutral" 
   def settled: if .status != "completed" or (.conclusion // "") == "" then "pending" else .conclusion end | known;
   def passing: . == "success" or . == "skipped" or . == "neutral";'
 
+# Whether a workflow run's head is in `$repo` itself. A fork's pull request at the same commit runs under the same
+# workflow and event, so it would answer for this repository's own; a deleted fork's run names no repository.
+ACTIONS_OWN='def own($repo): (.head_repository.full_name // "" | ascii_downcase) == ($repo | ascii_downcase);'
+
 # A stuck job is one GitHub leaves unsettled though it is over: it holds a conclusion or a `completed_at`, or its run
 # has completed. `stuck($run)` is null for any other, and else `{as, why}`: `as` the conclusion it may be counted as,
 # a failing one as it stands and a passing one only once its run completed and passed too, or null where nothing says
@@ -67,12 +71,13 @@ actions_reading() {
   # newest run alone, which is the one GitHub requires. A caller that sets DUPLICATES_YIELD takes the newest that was
   # not cancelled instead, where there is one: the Dependabot reads, which ask GitHub for a CLEAN merge state too. A
   # cancelled run newer than that one is a `duplicate`, of which only the failed and the unsettled jobs count.
-  kept=$(printf '%s\n' "$runs" | jq -s --arg yield "${DUPLICATES_YIELD:-}" "$ACTIONS_KNOWN"'
+  kept=$(printf '%s\n' "$runs" | jq -s --arg yield "${DUPLICATES_YIELD:-}" --arg repo "$repo" \
+           "$ACTIONS_KNOWN$ACTIONS_OWN"'
     if length == 0 or any(.[]; type != "object" or (.total_count | type) != "number"
                                or (.workflow_runs | type) != "array")
     then error("shape") else . end
     | { total: .[0].total_count, seen: ([.[].workflow_runs[]] | length),
-        runs: ([.[].workflow_runs[]] | group_by([.workflow_id, .event])
+        runs: ([.[].workflow_runs[] | select(own($repo))] | group_by([.workflow_id, .event])
                | map(max_by([($yield != "" and settled != "cancelled"), .run_number]) as $kept
                      | ($kept | .duplicate = false),
                        (.[] | select(.run_number > $kept.run_number) | .duplicate = true))

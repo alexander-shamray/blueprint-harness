@@ -195,6 +195,15 @@ class TheRunnersRedIsRerun(ARerunThatTurnsGreen):
         self.assertEqual((1, []), (r.returncode, self.started()), r.stderr)
 
 
+class AForksRunAtTheSameHead(ARerunThatTurnsGreen):
+    def test_a_forks_newer_run_neither_hides_the_runners_red_nor_is_rerun(self):
+        fork = red_run(run_id=2, number=2, conclusion="action_required", head="mallory/widgets")
+        self.after(1, [red_run(2, "success"), fork], {1: [GREEN]})
+        r = self.rerun({1: [DOWNLOAD], 2: []}, runs=[red_run(), fork])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(["run rerun 1 --repo acme/widgets --failed"], self.started())
+
+
 class ARerunIsWrittenDownAndHeldToItsOwnRun(ARerunThatTurnsGreen):
     """What the tracker is told of a rerun, and what a rerun may not touch."""
 
