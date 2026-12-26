@@ -880,7 +880,9 @@ class RealProcessTests(unittest.TestCase):
         # A parent that starts a child and both sleep, as a shell runs a command.
         code = ("import subprocess, sys, time; "
                 "subprocess.Popen([sys.executable, '-P', '-c', 'import time; time.sleep(120)']); time.sleep(120)")
-        child = subprocess.Popen([sys.executable, "-P", "-c", code])
+        # In a session of its own, as `RealCommandTests.executor`'s is. A hosted macOS runner shares this process's group,
+        # and macOS can send a group SIGHUP where an orphan in it ends while a process there stands stopped (#1560).
+        child = subprocess.Popen([sys.executable, "-P", "-c", code], start_new_session=True)
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
         # Before the parent, which alone names it: left asleep, it holds this process's output open for two minutes more.
@@ -934,7 +936,8 @@ class RealCommandTests(unittest.TestCase):
 
     def executor(self, script, *args):
         child = subprocess.Popen([sys.executable, "-P", "-c", self.EXECUTOR, shutil.which("sh"), "-c", script, "sh",
-                                  *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                  *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
         self.addCleanup(child.wait)
         self.addCleanup(child.stdout.close)
         self.addCleanup(child.stdin.close)
