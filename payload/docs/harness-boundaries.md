@@ -4118,9 +4118,10 @@ beside it. `python` will do where `py` is not installed.
 
 **It deals classes from a queue to parallel workers.** The unit is the class,
 since a class is what shares a fixture, and the count is the host's cores
-capped at the measured knee. A worker takes the next unit when it finishes the
-last, longest first, so a wrong guess at a class's cost costs that class rather
-than a whole worker.
+capped at the measured knee, and in a dispatched executor at its share of them
+(`docs/commands/dispatch.md`, *A share of the processors*). A worker takes the
+next unit when it finishes the last, longest first, so a wrong guess at a
+class's cost costs that class rather than a whole worker.
 
 **What a splitter may never do is stop placing a class.** Every worker green
 and one class never run is the most-repeated failure of

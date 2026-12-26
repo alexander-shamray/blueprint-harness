@@ -146,8 +146,16 @@ class ThePlacementIsDerivedFromDiscovery(unittest.TestCase):
                                 (None, 1), (0, 1)):
             with self.subTest(cores=cores):
                 with mock.patch.object(SHARD.os, "cpu_count",
-                                       return_value=cores):
+                                       return_value=cores), mock.patch.dict(os.environ):
+                    os.environ.pop("HARNESS_PROCESSORS", None)
                     self.assertEqual(expected, SHARD.workers())
+
+    def test_an_executors_share_bounds_the_workers_and_never_raises_them(self):
+        for share, cores, expected in (("4", 24, 4), ("2", 24, 2), ("24", 24, SHARD.CAP), ("4", 2, 2), ("0", 24, 1),
+                                       ("", 24, SHARD.CAP), ("half", 24, SHARD.CAP)):
+            with self.subTest(share=share, cores=cores), mock.patch.object(SHARD.os, "cpu_count", return_value=cores), \
+                    mock.patch.dict(os.environ, {"HARNESS_PROCESSORS": share}):
+                self.assertEqual(expected, SHARD.workers())
 
 
 class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
@@ -782,7 +790,9 @@ class AFullRunHoldsTheHeavyWorkLock(unittest.TestCase):
 
         ids = [f"m.C{n}.x" for n in range(20)]
         with mock.patch.object(heavy_work, "beside", beside), mock.patch.object(SHARD, "run_all", run_all), \
-                mock.patch.object(SHARD.os, "cpu_count", return_value=cores), contextlib.redirect_stdout(out):
+                mock.patch.object(SHARD.os, "cpu_count", return_value=cores), contextlib.redirect_stdout(out), \
+                mock.patch.dict(os.environ):
+            os.environ.pop("HARNESS_PROCESSORS", None)
             self.assertEqual(0, SHARD.run_found(ids, {}))
         return *during[0], bool(held), out.getvalue()
 

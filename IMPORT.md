@@ -207,6 +207,11 @@ A shape those names cannot see, such as a C# sample, rests on review.
 - `docs/harness-boundaries.md#Msbuild.rsp` — a build file named as the subject
   of the deny matcher's case measurement (#316), a record of what was run. Its
   lower-case `b` is what passes the gate, so this entry is the reason it stays.
+- `docs/commands/dispatch.md#Microsoft.Testing.Platform` and
+  `docs/commands/dispatch.md#-maxcpucount:<n>` — two rows of the table that
+  says how an executor's share of the processors reaches each tool. The
+  dispatcher sets the variables in every target, and a tool a target does not
+  run reads nothing.
 - Test fixtures that use a `dotnet` command line as a sample string
   (`test_git_argv_guard.py`, `test_index_search_hint.py`,
   `test_watch_session.py`, `test_cbx.py`) — data, right in any
