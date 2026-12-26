@@ -1231,6 +1231,85 @@ class GraphTests(Case):
         self.survey()
         self.assertEqual((None, {}), tuple(self.runs.graph()["repos"][1][k] for k in ("error", "counts")))
 
+    def told(self, repo="shop", why="", **pulls):
+        """What GitHub tells of the pull requests: each is named `p<number>` and given its state, then what it closes."""
+        found = {int(name[1:]): {"title": f"T{name[1:]}", "state": state, "issues": closes} for name, (state, *closes) in pulls.items()}
+        self.pulls[f"own/{repo}"] = {"sync": None, "bumps": [], "pulls": found, "at": "2026-01-02T00:00:00+00:00"}, why
+
+    def links(self):
+        """{task: (its issue's address, [(number, state, whether it is worked on now)])} as the graph is sent."""
+        return {key: (link["url"], [(p["number"], p["state"], "now" in p) for p in link["pulls"]])
+                for key, link in self.runs.graph()["links"].items()}
+
+    def test_a_task_has_its_issue_and_all_its_pull_requests_in_the_order_they_were_opened(self):
+        self.tasks(*(self.row(n) for n in (1, 2, 3)))
+        self.told(p30=("red", 3), p5=("closed", 3), p12=("merged", 3, 2))
+        home = "https://github.com/own/shop"
+        self.assertEqual({"shop#1": (f"{home}/issues/1", []), "shop#2": (f"{home}/issues/2", [(12, "merged", False)]),
+                          "shop#3": (f"{home}/issues/3", [(5, "closed", False), (12, "merged", False), (30, "red", False)])}, self.links())
+        self.assertEqual([f"{home}/pull/{n}" for n in (5, 12, 30)], [p["url"] for p in self.runs.graph()["links"]["shop#3"]["pulls"]])
+
+    def test_the_groups_of_all_nights_tell_theirs_with_no_answer_from_github(self):
+        self.tasks(self.row(1), self.row(2))
+        self.held("#1", "#2", run="20250101-010101", status="done", pr=4)
+        self.held("#1", run="20250102-010101", status="returned", pr=6, decisions=["merged #5 from fix/a", 7])
+        self.held("#1", run="20250103-010101", status="returned", pr=None)
+        self.put(self.night.parent / "20250103-010101" / "A1.json", {"pr": 8})
+        for why, known in (("HTTP 502", {}), ("", {})):
+            self.pulls["own/shop"] = {}, why
+            with self.subTest(why):
+                self.assertEqual([(4, "merged", False), (5, "merged", False), (6, "", False), (8, "", False)], self.links()["shop#1"][1])
+                self.assertEqual([(4, "merged", False)], self.links()["shop#2"][1])
+                self.assertEqual(known, {k: v for k, v in self.runs.graph()["links"]["shop#1"].items() if k == "known"})
+        # One that a night has merged and GitHub does not know so is as GitHub says.
+        self.told(p4=("closed",))
+        self.assertEqual((4, "closed", False), self.links()["shop#1"][1][0])
+
+    def test_when_github_last_told_is_with_the_links_only_while_it_does_not(self):
+        self.tasks(self.row(1))
+        for why, known in (("", None), ("HTTP 502", "2026-01-02T00:00:00+00:00")):
+            self.told(why=why, p5=("open", 1))
+            with self.subTest(why):
+                link = self.runs.graph()["links"]["shop#1"]
+                self.assertEqual((known, 5), (link.get("known"), link["pulls"][0]["number"]))
+
+    def test_the_pull_request_a_live_executor_works_on_is_marked(self):
+        self.held("#1", status="running", session_id=None, pr=None)
+        self.tasks(("In progress", "| A1 | 1 | T | b | s |"))
+        self.put(self.night / "A1.pid", f"{os.getpid()}\n")
+        self.working({"type": "pr-link", "prNumber": 9})
+        self.told(p5=("merged", 1))
+        self.assertEqual([(5, "merged", False), (9, "", True)], self.links()["shop#1"][1])
+        # Once it is merged the next part has none yet.
+        self.told(p5=("merged", 1), p9=("merged", 1))
+        self.assertEqual([(5, "merged", False), (9, "merged", False)], self.links()["shop#1"][1])
+
+    def test_a_sync_is_its_pull_request_alone(self):
+        self.synced()
+        self.assertEqual({"shop#90": (None, [(90, "", False)])}, self.links())
+        # Its group is among the finished ones once the graph has it no more.
+        self.synced(status="done")
+        link = self.runs.overview(5)["links"]["shop#90"]
+        self.assertEqual((None, [90]), (link["url"], [pull["number"] for pull in link["pulls"]]))
+
+    def test_an_address_is_made_of_a_known_repository_and_a_number_alone(self):
+        self.tasks(self.row(1), self.row("owed (not filed)", group="B9"))
+        self.told(p5=("open", 1))
+        # What GitHub or a log says is not a part of any address, whatever it holds.
+        self.pulls["own/shop"][0]["pulls"][5].update(title="javascript:alert(1)", url="https://example.test")
+        self.assertEqual(["shop#1"], list(self.runs.graph()["links"]))
+        self.assertEqual("https://github.com/own/shop/pull/5", self.runs.graph()["links"]["shop#1"]["pulls"][0]["url"])
+        self.assertEqual({}, self.runs._links(["yard#1", "shop#0", "shop#1x", "shop#", "shop#-1", "shop"]))
+        self.put(self.root.parent / "shop" / ".harness" / "config.json", {"repo": "", "task_list": "shop.md"})
+        self.assertEqual({}, self.links())
+
+    def test_the_runs_answer_has_the_links_of_its_tasks_and_of_the_nights_groups(self):
+        self.tasks(self.row(1))
+        self.held("#7", status="done", pr=4)
+        self.told(p5=("open", 1))
+        links = self.runs.overview(5)["links"]
+        self.assertEqual([4], [p["number"] for p in links["shop#7"]["pulls"]])
+
     def synced(self, number=90, repo="shop", bumps=(), **entry):
         """An open sync of the repository, and with `entry` the night that held it."""
         self.pulls[f"own/{repo}"] = {"sync": {"number": number, "commit": "abc1234", "behind": 3}, "bumps": list(bumps)}, ""
@@ -1971,7 +2050,8 @@ class PullsTests(unittest.TestCase):
                     self.assertEqual(at, rv.begun(root))
 
     def rows(self, *rows, issues=()):
-        with mock.patch.object(rv.sync_pr, "read_json", side_effect=[list(rows), issues]), mock.patch.object(rv, "behind", return_value=4):
+        with mock.patch.object(rv.sync_pr, "read_json", side_effect=[list(rows), issues]), mock.patch.object(rv, "behind", return_value=4), \
+                mock.patch.object(rv, "linked_pulls", return_value={}):
             return rv.open_pulls(Path("harness"), Path("shop"), "own/shop")
 
     def pull(self, number, head="chore/harness-sync-abc1234", **fields):
@@ -1982,11 +2062,11 @@ class PullsTests(unittest.TestCase):
         found = self.rows(self.pull(5), self.pull(9, "chore/harness-sync-def5678"), self.pull(7), self.pull(11, "fix/a"),
                           self.pull(12, isCrossRepository=True), self.pull(13, body="no footer"))
         self.assertEqual({"sync": {"number": 9, "commit": "def5678", "behind": 4}, "bumps": [], "approved": [],
-                          "labels": {}, "today": self.TODAY}, found)
+                          "labels": {}, "today": self.TODAY, "pulls": {}}, found)
 
     def test_dependabots_are_told_by_their_author(self):
         found = self.rows(self.pull(5, "dependabot/a", author={"login": "app/dependabot"}), self.pull(6, "dependabot/b"))
-        self.assertEqual({"sync": None, "bumps": [{"number": 5, "title": "T5"}], "approved": [], "labels": {}, "today": self.TODAY}, found)
+        self.assertEqual({"sync": None, "bumps": [{"number": 5, "title": "T5"}], "approved": [], "labels": {}, "today": self.TODAY, "pulls": {}}, found)
 
     def test_an_approved_pull_request_is_told_by_its_issues_label(self):
         issues = [{"number": 4, "labels": [{"name": "agent-merge-ok"}, {"name": "high"}]}, {"number": 5, "labels": []}]
@@ -2001,6 +2081,60 @@ class PullsTests(unittest.TestCase):
         for rows in ([{"title": "no number"}], [self.pull(n) for n in range(1, 201)]):
             with self.subTest(len(rows)), self.assertRaises(rv.sync_pr.Refusal):
                 self.rows(*rows)
+
+    @staticmethod
+    def page(*changed, red=(), after=None):
+        """An answer to `rv.LINKED`: each changed one as (number, state, when, what it closes)."""
+        return {"data": {"repository": {
+            "open": {"nodes": [{"number": number, "commits": {"nodes": [{"commit": {"statusCheckRollup": state and {"state": state}}}]}}
+                               for number, state in red]},
+            "changed": {"pageInfo": {"hasNextPage": after is not None, "endCursor": after}, "nodes": [
+                {"number": number, "title": f"T{number}", "state": state, "updatedAt": at, "closingIssuesReferences": {"nodes": [
+                    {"number": issue, "repository": {"nameWithOwner": home}} for home, issue in closes]}}
+                for number, state, at, closes in changed]}}}}
+
+    def linked(self, known, *pages):
+        with mock.patch.object(rv.sync_pr, "read_json", side_effect=list(pages)) as read:
+            found = rv.linked_pulls("own/shop", known)
+        self.assertEqual(len(pages), read.call_count)
+        return found, [call.args[0] for call in read.call_args_list]
+
+    def test_each_pull_request_has_its_state_and_the_issues_of_its_own_repository_it_closes(self):
+        found, _ = self.linked({}, self.page(
+            (5, "OPEN", "5", [("Own/Shop", 1), ("own/shed", 2)]), (4, "OPEN", "4", []), (6, "OPEN", "4", []), (7, "OPEN", "4", []),
+            (3, "MERGED", "3", [("own/shop", 1), ("own/shop", 2)]), (2, "CLOSED", "2", []),
+            red=((5, "FAILURE"), (4, "PENDING"), (6, "ERROR"), (7, None))))
+        self.assertEqual({5: ("red", [1]), 4: ("open", []), 6: ("red", []), 7: ("open", []), 3: ("merged", [1, 2]), 2: ("closed", [])},
+                         {number: (each["state"], each["issues"]) for number, each in found.items()})
+
+    def test_all_pages_are_read_once_and_then_only_what_has_changed(self):
+        known = {}
+        _, (first, second) = self.linked(known, self.page((3, "OPEN", "2026-03", []), after="next"),
+                                         self.page((3, "CLOSED", "2026-03", []), (1, "MERGED", "2026-01", [])))
+        self.assertEqual((False, True), ("after=next" in first, "after=next" in second))
+        # Pages moved while they were read, and the first telling of a pull request is the newer one.
+        self.assertEqual({3: "open", 1: "merged"}, {number: each["state"] for number, each in known.items()})
+        found, _ = self.linked(known, self.page((3, "MERGED", "2026-04", []), (1, "MERGED", "2026-01", []), after="older"))
+        self.assertEqual({3: "merged", 1: "merged"}, {number: each["state"] for number, each in found.items()})
+
+    def test_a_walk_that_broke_is_refused_and_leaves_what_was_known(self):
+        known = {1: {"title": "T1", "state": "merged", "updated": "2026-01", "issues": []}}
+        was = json.dumps(known)
+        cut = self.page((9, "OPEN", "2026-09", []), after="next")
+        for pages in ([{"data": {"repository": None}}], [{"errors": []}], [[]], [cut, {"data": None}], [cut, rv.sync_pr.Refusal("HTTP 502")]):
+            with self.subTest(str(pages[-1])), self.assertRaises(rv.sync_pr.Refusal):
+                self.linked(known, *pages)
+            self.assertEqual(was, json.dumps(known))
+
+    def test_what_is_known_of_one_repository_is_kept_from_one_reading_to_the_next_apart_from_anothers(self):
+        seen = []
+        with mock.patch.object(rv.sync_pr, "read_json", return_value=[]), \
+                mock.patch.object(rv, "linked_pulls", side_effect=lambda slug, known: seen.append((slug, known)) or {}):
+            read = rv.Pulls().read
+            for name in ("shop", "shop", "shed"):
+                read(Path("harness"), Path(name), f"own/{name}")
+        self.assertIs(seen[0][1], seen[1][1])
+        self.assertIsNot(seen[0][1], seen[2][1])
 
     @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_how_far_a_repository_is_behind_counts_the_payloads_commits(self):

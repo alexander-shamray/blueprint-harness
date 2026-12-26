@@ -33,8 +33,8 @@ import gh_limit  # noqa: E402
 import sync_pr  # noqa: E402
 from conduct_board import MERGE_OK, RERUNS, TRIES, later as launched_after  # noqa: E402
 from dispatch_board import DEPENDS, Group, OpenIssues, Refusal, _blocker, _rows, group_claim, parse_tasks  # noqa: E402
-from dispatch_run import (ACTIVE, HANDBACKS, HANDED, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME, TOKEN_KEYS,  # noqa: E402
-                          HANDOFF_SCRIPT, _created, _held_why, _parts, _sha256, _superseded, alive, project_slug)
+from dispatch_run import (ACTIVE, HANDBACKS, HANDED, MERGED_FROM, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME,  # noqa: E402
+                          TOKEN_KEYS, HANDOFF_SCRIPT, _created, _held_why, _parts, _sha256, _superseded, alive, project_slug)
 from harness_sync import private, weekly_limit  # noqa: E402
 from heavy_work import machine, overload  # noqa: E402
 from viewer import search_index, task_graph  # noqa: E402
@@ -256,10 +256,53 @@ def moved(slug, start=None):
             "since": None if start is None else before + sum(each["at"] >= utc(start) for each in filed)}
 
 
-def open_pulls(root, path, slug):
+# A repository's pull requests as the links of its tasks tell of them. A check that ends does not touch a pull request's
+# `updatedAt`, so the open ones are asked for beside the latest changed.
+LINKED = """query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) {
+  open: pullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+    nodes { number commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } }
+  changed: pullRequests(first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    pageInfo { hasNextPage endCursor }
+    nodes { number title state updatedAt
+      closingIssuesReferences(first: 20) { nodes { number repository { nameWithOwner } } } } } } }"""
+
+
+def linked_pulls(slug, known):
+    """{number: {"title", "state", "issues"}} of every pull request of a repository: `state` is "open", "red" for an open
+    one whose checks failed, "merged" or "closed", `issues` those of the repository it closes. `known` keeps each as last
+    read, so that only the first reading takes them all. Raises `sync_pr.Refusal`."""
+    owner, name = slug.split("/")
+    newest, found, red, after = max((each["updated"] for each in known.values()), default=""), {}, set(), None
+    try:
+        while True:
+            read = sync_pr.read_json(["gh", "api", "graphql", "-f", f"query={LINKED}", "-f", f"owner={owner}", "-f",
+                                      f"name={name}", *(["-f", f"after={after}"] if after else [])])["data"]["repository"]
+            red |= {int(pull["number"]) for pull in read["open"]["nodes"] for last in pull["commits"]["nodes"]
+                    if (last["commit"]["statusCheckRollup"] or {}).get("state") in ("FAILURE", "ERROR")}
+            for pull in read["changed"]["nodes"]:
+                closes = [int(issue["number"]) for issue in pull["closingIssuesReferences"]["nodes"]
+                          if issue["repository"]["nameWithOwner"].lower() == slug.lower()]
+                # Pages shift as pull requests change between them, so the first telling is the newer one.
+                found.setdefault(int(pull["number"]), {"title": str(pull["title"]), "state": str(pull["state"]).lower(),
+                                                       "updated": str(pull["updatedAt"]), "issues": closes})
+            page, last = read["changed"]["pageInfo"], read["changed"]["nodes"][-1:]
+            if not page["hasNextPage"] or not last or last[0]["updatedAt"] < newest:
+                break
+            after = str(page["endCursor"])
+    except (LookupError, TypeError, ValueError, AttributeError):
+        raise sync_pr.Refusal("gh api graphql returned no list of pull requests") from None
+    # Only a walk that reached what was known is kept: a gap left by a broken one would never be read again.
+    known.update(found)
+    return {number: {"title": pull["title"], "issues": pull["issues"],
+                     "state": "red" if pull["state"] == "open" and number in red else pull["state"]}
+            for number, pull in known.items()}
+
+
+def open_pulls(root, path, slug, known=None):
     """What the graph shows of a repository's open pull requests into `main`: {"sync": the newest sync's number, commit
     and how far the repository is behind, or None, "bumps": Dependabot's, "approved": the issues whose pull request the
-    owner has approved, by the label that says so, "labels": {open issue: its labels}, "today": `moved`}. Raises `sync_pr.Refusal`."""
+    owner has approved, by the label that says so, "labels": {open issue: its labels}, "today": `moved`, "pulls":
+    `linked_pulls`, whose `known` this repository keeps in `known`}. Raises `sync_pr.Refusal`."""
     rows = sync_pr.read_json(["gh", "pr", "list", "--repo", slug, "--state", "open", "--base", "main", "--limit",
                               sync_pr.LIST_LIMIT, "--json", "number,title,headRefName,isCrossRepository,body,author"])
     if not isinstance(rows, list) or not all(isinstance(row, dict) and type(row.get("number")) is int for row in rows):
@@ -281,7 +324,8 @@ def open_pulls(root, path, slug):
                                 "behind": behind(root, path)},
             "bumps": [{"number": row["number"], "title": str(row.get("title"))} for row in rows
                       if isinstance(row.get("author"), dict) and row["author"].get("login") == "app/dependabot"],
-            "approved": [number for number, names in labels.items() if MERGE_OK in names], "labels": labels, "today": moved(slug, begun(root))}
+            "approved": [number for number, names in labels.items() if MERGE_OK in names], "labels": labels, "today": moved(slug, begun(root)),
+            "pulls": linked_pulls(slug, {} if known is None else known.setdefault(slug, {}))}
 
 
 def rerun_end(_root, _path, asked):
@@ -328,8 +372,9 @@ class Pulls:
     """The repositories' open pull requests, read behind the page's back, so that no answer waits for GitHub. Another
     `read` is asked of what it takes in the slug's place."""
 
-    def __init__(self, read=open_pulls):
-        self.read, self.kept, self.lock, self.slots = read, {}, threading.Lock(), threading.Semaphore(PULLS_AT_ONCE)
+    def __init__(self, read=None):
+        self.read = read or functools.partial(open_pulls, known={})
+        self.kept, self.lock, self.slots = {}, threading.Lock(), threading.Semaphore(PULLS_AT_ONCE)
 
     def of(self, root, path, slug):
         """(what the last reading that worked gave and when, `at`, {} before the first; why the last one did not work, or "")."""
@@ -528,6 +573,19 @@ def scoped(state):
     return {name for name in state["repos"] if isinstance(name, str)} if isinstance(state.get("repos"), list) else set()
 
 
+def asked_of(yours):
+    """The tasks what waits for the owner is about."""
+    items = yours["now"] + yours["dated"]
+    return ({item["id"] for item in items} | {task["id"] for item in items for task in item["tasks"]} | set(yours["unsaid"])
+            | {f"{each['repo']}#{each['number']}" for each in yours["conductor"]})
+
+
+def held_syncs(held):
+    """The pull requests of the syncs `Runs._held` holds."""
+    return {int(key[1:]) for key, (_, _, entry) in held.items()
+            if entry.get("kind") == "sync" and re.fullmatch(r"#[1-9][0-9]*", key, re.ASCII)}
+
+
 def ended_today(at):
     """Whether an executor's session ended since this day's local midnight."""
     try:
@@ -541,7 +599,7 @@ class Runs:
         self.root, self.projects, self.progress = Path(root).resolve(), Path(projects), Progress()
         self.filler = filler
         self.pulls, self.reruns = pulls or Pulls(), reruns or Pulls(rerun_end)
-        self.nights, self.pooled, self.claims = {}, {}, {}
+        self.nights, self.pooled, self.claims, self.linked = {}, {}, {}, {}
         self.answering = threading.Lock()
 
     def repos(self):
@@ -944,10 +1002,13 @@ class Runs:
         # With nothing open, nothing waits on a red `main`.
         red = [each for repo in lists()[0].values() for each in repo["red"]] if any(
             run["open"] for run in (*conducts, *nights)) else []
+        links = self._links(tasks.keys() | asked_of(lists()[2]) | {
+            f"{night['repo']}#{number}" for night in nights for group in night["groups"]
+            for number in ([group["pr"]] if group["sync"] else group["issues"])})
         weekly_limit.record(self.root)
         limits = weekly_limit.limits(self.root)
         return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True), "tasks": tasks,
-                "yours": lists()[2], "red": red, "limits": [*limits, *api_limit()],
+                "links": links, "yours": lists()[2], "red": red, "limits": [*limits, *api_limit()],
                 "sources": self._sources(lists()[0].values(), next((run for run in conducts if run["open"]), None), limits)}
 
     def _scope(self):
@@ -990,14 +1051,15 @@ class Runs:
     def _held(self, path):
         """({issue key: (night's directory, group, record)} of the newest night that held each issue in a group, a sync
         by its pull request's number; {pull request: the issue the newest /deps night repairs or holds it under}; {issue
-        key: `task_graph.runner_wait` of its last launch})."""
-        base, held, repairs, runner = path / "artifacts" / "dispatch", {}, {}, {}
+        key: `task_graph.runner_wait` of its last launch}; {issue key: {pull request a group of any night made for it:
+        whether the group's record has it merged}})."""
+        base, held, repairs, runner, made = path / "artifacts" / "dispatch", {}, {}, {}, {}
         for run in reversed(self._names(base)):
             path = base / run / "state.json"
             text = read_text(path)
             # Hundreds of nights are read at each poll and all but a few have ended, so what one held is kept.
             if self.nights.get(path, (None,))[0] is not text:
-                state, found, waits = read_json(path), {}, []
+                state, found, waits, pulls = read_json(path), {}, [], {}
                 groups = state.get("groups")
                 entries = [(g, e) for g, e in groups.items() if isinstance(e, dict)] if isinstance(groups, dict) else []
                 for gid, entry in sorted(entries, key=lambda each: str(each[1].get("launched") or "")):
@@ -1005,12 +1067,71 @@ class Runs:
                     keys = [f"#{entry.get('pr')}"] if entry.get("kind") == "sync" else keys
                     found.update((key, (base / run, gid, entry)) for key in keys if isinstance(key, str))
                     waits += [(task_graph.runner_wait(entry), key) for key in keys if isinstance(key, str)]
+                    for key in keys if entry.get("kind") != "sync" else ():
+                        if isinstance(key, str):
+                            pulls.setdefault(key, {}).update(self._made(base / run, gid, entry))
                 # A record with no launch to tell of spends no wait.
-                self.nights[path] = text, found, self._repairs(state), {key: wait for wait, key in sorted(waits) if wait[0]}
+                self.nights[path] = text, found, self._repairs(state), {key: wait for wait, key in sorted(waits) if wait[0]}, pulls
             held.update(self.nights[path][1])
             repairs.update(self.nights[path][2])
             runner.update(self.nights[path][3])
-        return held, repairs, runner
+            for key, pulls in self.nights[path][4].items():
+                known = made.setdefault(key, {})
+                known.update((pr, merged or known.get(pr, False)) for pr, merged in pulls.items())
+        return held, repairs, runner, made
+
+    def _made(self, directory, gid, entry):
+        """{pull request a group made: whether its record has it merged}; an executor's own file names one its night's
+        record does not have yet."""
+        pr = entry.get("pr") or read_json(directory / f"{gid}.json").get("pr")
+        decisions = entry.get("decisions") if isinstance(entry.get("decisions"), list) else []
+        merged = [MERGED_FROM.fullmatch(" ".join(line.split())) for line in decisions if isinstance(line, str)]
+        return ({pr: self._ended(entry) in FINISHED} if type(pr) is int else {}) | {int(m[1]): True for m in merged if m}
+
+    def _links(self, ids):
+        """{task: {"url": its issue's, None for a sync, "pulls": its pull requests in the order they were opened, "now" on
+        the one a live executor works on}} of each task of `ids` whose repository on GitHub is known. An address is made
+        of that repository and a number alone, a state is "" where neither GitHub nor a group's record tells it, and "known" is
+        when GitHub last told, where it does not now."""
+        links = {}
+        for key in ids:
+            name, _, number = key.rpartition("#")
+            slug, made, told, now, syncs, known = self.linked.get(name, (None, {}, {}, {}, (), {}))
+            if slug is None or not re.fullmatch(r"[1-9][0-9]*", number, re.ASCII):
+                continue
+            number, home = int(number), f"https://github.com/{slug}"
+            pulls = {number: False} if number in syncs else made.get(number, {})
+            links[key] = {"url": None if number in syncs else f"{home}/issues/{number}", "pulls": [
+                {"number": pr, "url": f"{home}/pull/{pr}", "title": told.get(pr, {}).get("title", ""),
+                 "state": told[pr]["state"] if pr in told else "merged" if pulls[pr] else "",
+                 # The next part of a group's work has no pull request until it opens one.
+                 **({"now": True} if now.get(number) == pr and told.get(pr, {}).get("state") not in ("merged", "closed")
+                    else {})} for pr in sorted(pulls)], **known}
+        return links
+
+    def _link(self, path, slug, held, made, pulls, sync, unread):
+        """What `_links` makes one repository's links of: its place on GitHub, {issue: {pull request: whether a record has
+        it merged}} by the groups' records and by GitHub, what GitHub tells of each, {issue: the pull request worked on
+        now} and the syncs, the open one `sync` among them, whose number is their pull request's own; {"known": when
+        GitHub last told} where it does not now, `unread`."""
+        told, known = pulls.get("pulls", {}), {"known": pulls["at"]} if unread and pulls.get("at") else {}
+        pulls, now, syncs = {}, {}, held_syncs(held) | ({sync.number} if sync else set())
+        for key, each in made.items():
+            if re.fullmatch(r"#[1-9][0-9]*", key, re.ASCII):
+                pulls.setdefault(int(key[1:]), {}).update(each)
+        for pr, each in told.items():
+            for issue in each["issues"]:
+                pulls.setdefault(issue, {}).setdefault(pr, False)
+        for key, (directory, gid, entry) in held.items():
+            if not re.fullmatch(r"#[1-9][0-9]*", key, re.ASCII) or not self._working(directory, gid, entry):
+                continue
+            file = self.transcript(path, directory, gid, entry)
+            # A group that went on to another part has the last one's in its record, and its own in its transcript alone.
+            pr = file and self.progress.of(file)["pr"] or entry.get("pr")
+            if type(pr) is int:
+                now[int(key[1:])] = pr
+                pulls.setdefault(int(key[1:]), {}).setdefault(pr, False)
+        return slug, pulls, told, now, syncs, known
 
     @staticmethod
     def _repairs(state):
@@ -1321,15 +1442,17 @@ class Runs:
 
     def _graph(self):
         survey, questions, turned, repos, read_at = self._survey(), self._asked(), self._turned(), [], {}
+        linked = {}
         for name, path in self.repos().items():
             config, read = read_json(path / ".harness" / "config.json"), survey.get(name, {})
-            held, repairs, runner = self._held(path)
+            held, repairs, runner, made = self._held(path)
             slug, file = config.get("repo"), path.parent / str(config.get("task_list"))
             slug = slug if isinstance(slug, str) and SLUG.fullmatch(slug) else None
             pulls, unread = self.pulls.of(self.root, path, slug) if slug else ({}, "")
             read_at[name] = pulls.get("at")
             today = pulls.get("today")
             sync = self._sync(path, self._left_sync(path, held) if self.pulls is Unasked else pulls.get("sync"), held)
+            linked[name] = self._link(path, slug, held, made, pulls, sync, unread)
             tasks, said = self._tasks(path), {f"#{issue['number']}": issue["number"] for issue in read.get("issues", ())}
             # A row's work can land after the survey that still calls its issue open.
             finished = {number for key, number in said.items() if key in held
@@ -1362,6 +1485,8 @@ class Runs:
         for repo in graph["repos"]:
             repo.update(asked=read_at[repo["name"]], outside=repo["name"] not in scope)
         self._reran(graph, {repo.name: repo for repo in repos})
+        self.linked = linked
+        graph["links"] = self._links({node["id"] for node in graph["nodes"]} | asked_of(graph["yours"]))
         return graph
 
     def _reran(self, graph, repos):
