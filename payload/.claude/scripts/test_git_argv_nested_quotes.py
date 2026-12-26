@@ -87,6 +87,9 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
         for body in ("(1 #))", "( 1 # 2 ))", "echo $(( 2 # 3 ))", "((case a in 1)); echo", "(case a in 1))",
                      "(case in 1))", "echo $((case))"):
             self.reads_past(body)
+        # Two subshells, where a comment and a `case` are read.
+        for body in ("((echo a) # )\n)", "((case a in a) echo 1;; esac) )", "((echo a) | (cat # )\n))"):
+            self.reads_past(body)
 
     def test_backticks_end_before_what_is_read_inside_them(self):
         for body in ("echo `echo #`", "echo `echo # it's`", "echo `echo a # b` c", "echo `echo # (`",
@@ -96,6 +99,8 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
         self.refused(f'echo "$(echo `{PUSH}`)"', f'echo "$(echo `echo; {PUSH}`)"', f'echo "$(`{PUSH} #`)"',
                      f'echo "$(echo `echo "$({PUSH})"`)"', f'echo "$(echo `case a in a) {PUSH};; esac`)"',
                      f'echo "$(echo "$(echo `cat <<E\nit\'s\nE\n{PUSH}`)")"')
+        self.refused(f'echo "$(`(echo a # <<\'E\'\n{PUSH}\nE\n)`)"',
+                     f'echo "$(echo `echo "$(cat <<\'E\'\na\n)"`\n{PUSH}\nE\n)"')
         self.admitted(f'echo "$(echo `cat <<\'E\'\n{PUSH}\nE\n`)"', 'echo "$(echo `echo "it\'s"`)" && git status')
 
     def test_the_words_a_case_may_follow(self):
@@ -147,7 +152,8 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
 
     def test_the_scan_stays_linear(self):
         for unit in ('"$(cat <<E\n', message('a 5" x') + "\n", '"$(echo "', '"$(case a in a) ', "$(",
-                     'cat <<A "$(cat <<B\n', '"$((`cat <<E ', "cat <<A \"$(cat <<B\nit's\nB\n)\"\nA\n"):
+                     'cat <<A "$(cat <<B\n', '"$((`cat <<E ', "cat <<A \"$(cat <<B\nit's\nB\n)\"\nA\n",
+                     '"$( ((', '"$(`((a) )` ', '"$(( `cat <<E\n` '):
             with self.subTest(unit=unit):
                 started = time.process_time()
                 self.guard.heredoc_spans(unit * (40_000 // len(unit)))
