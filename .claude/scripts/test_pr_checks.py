@@ -54,9 +54,10 @@ echo "unexpected gh call: $*" >&2; exit 9
 """
 
 
-def run(run_id=1, workflow=10, event="pull_request", number=1, status="completed", conclusion="success", name="Gates"):
+def run(run_id=1, workflow=10, event="pull_request", number=1, status="completed", conclusion="success", name="Gates",
+        head="acme/widgets"):
     return {"id": run_id, "workflow_id": workflow, "event": event, "run_number": number, "status": status,
-            "conclusion": conclusion, "name": name}
+            "conclusion": conclusion, "name": name, "head_repository": head and {"full_name": head}}
 
 
 def job(name="harness-drift", status="completed", conclusion="success", job_id=100, completed_at=None):
@@ -66,7 +67,8 @@ def job(name="harness-drift", status="completed", conclusion="success", job_id=1
 # What GitHub answered on 2026-12-14 for blueprint-backend's run 49251992665 and its job `changes`, and still answers
 # for that run's first attempt: the run completed at 14:25 (+05:00) and the job was left `in_progress` for good.
 RECORDED_RUN = {"id": 49251992665, "workflow_id": 328463087, "event": "pull_request", "run_number": 6745,
-                "name": "CI", "status": "completed", "conclusion": "success"}
+                "name": "CI", "status": "completed", "conclusion": "success",
+                "head_repository": {"full_name": "acme/widgets"}}
 RECORDED_JOB = {"id": 151524286499, "run_id": 49251992665, "run_attempt": 1, "name": "changes",
                 "status": "in_progress", "conclusion": "success", "created_at": "2026-12-14T09:14:26Z",
                 "started_at": "2026-12-14T09:14:29Z", "completed_at": "2026-12-14T09:14:36Z"}
@@ -194,6 +196,33 @@ class TheChecksComeFromTheJobs(StubbedChecks):
         self.assertEqual([("closure-gate", "success")], self.rows(r))
         self.assertNotIn("actions/runs/1/jobs", self.called())
 
+    def test_a_forks_run_at_the_same_commit_never_answers_for_the_repositorys_own(self):
+        # A stranger's pull request at this head: a newer run of the same workflow and event, waiting for approval.
+        for fork in ("mallory/widgets", "acme/widgets-fork", None):
+            with self.subTest(fork=fork):
+                r = self.checks(runs=[run(1, number=1), run(2, number=2, conclusion="action_required", head=fork)],
+                                jobs={1: [job()], 2: []})
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertEqual([("harness-drift", "success")], self.rows(r))
+                self.assertNotIn("actions/runs/2/jobs", self.called())
+
+    def test_the_repositorys_own_run_is_known_whatever_the_case_of_its_name(self):
+        r = self.checks(runs=[run(head="Acme/Widgets")])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual([("harness-drift", "success")], self.rows(r))
+
+    def test_a_forks_run_alone_is_no_check_and_never_green(self):
+        r = self.checks(runs=[run(head="mallory/widgets")])
+        self.assertEqual((8, []), (r.returncode, self.rows(r)), r.stderr)
+        r = self.checks(runs=[run(head="mallory/widgets")], statuses=[{"context": "commit-gate", "state": "success"}])
+        self.assertEqual((4, []), (r.returncode, self.rows(r)), r.stderr)
+        self.assertIn(f"no workflow run of {SHA} in acme/widgets itself is listed", r.stderr)
+
+    def test_a_forks_run_still_counts_toward_the_listings_whole(self):
+        runs = [run(1), run(2, number=2, head="mallory/widgets")]
+        self.assertEqual(0, self.checks(runs=page("workflow_runs", runs, total=2)).returncode)
+        self.assertEqual(4, self.checks(runs=page("workflow_runs", runs, total=3)).returncode)
+
     def test_two_workflows_on_one_head_are_both_read(self):
         r = self.checks(runs=[run(1, workflow=10), run(2, workflow=20, name="CI")],
                         jobs={1: [job("harness-drift")], 2: [job("build", conclusion="failure")]})
@@ -204,6 +233,35 @@ class TheChecksComeFromTheJobs(StubbedChecks):
         r = self.checks(statuses=[{"context": "licence/cla", "state": "failure"}])
         self.assertEqual(1, r.returncode, r.stderr)
         self.assertIn(("licence/cla", "failure"), self.rows(r))
+
+
+class StatusesAloneAreNeverAGreenHead(StubbedChecks):
+    """GitHub listed no run of a head whose build still ran, and the gates' statuses alone ended the watch as green."""
+
+    GREEN = [{"context": name, "state": "success"} for name in ("closure-gate", "commit-gate")]
+
+    def test_no_run_beside_green_statuses_is_a_refused_reading(self):
+        for args, reads in (((), 1), (("--watch",), 3), (("--rerun",), 3)):
+            with self.subTest(args=args):
+                (self.bin / "passes").unlink(missing_ok=True)
+                r = self.checks(*args, runs=[], jobs={}, statuses=self.GREEN, PR_CHECKS_FAILED_READS="3")
+                self.assertEqual((4, ""), (r.returncode, r.stdout), r.stderr)
+                self.assertIn(f"no workflow run of {SHA} in acme/widgets itself is listed", r.stderr)
+                self.assertEqual(reads, self.passes())
+
+    def test_a_watch_reads_again_until_the_runs_are_listed(self):
+        self.put("RUNS.1", page("workflow_runs", []))
+        r = self.checks("--watch", jobs={1: [job("build")]}, statuses=self.GREEN)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn(("build", "success"), self.rows(r))
+        self.assertEqual(2, self.passes())
+
+    def test_a_status_that_is_red_or_pending_is_still_the_answer(self):
+        for state, code in (("failure", 1), ("pending", 8)):
+            with self.subTest(state=state):
+                r = self.checks(runs=[], jobs={}, statuses=[*self.GREEN, {"context": "licence/cla", "state": state}])
+                self.assertEqual(code, r.returncode, r.stderr)
+                self.assertIn(("licence/cla", state), self.rows(r))
 
 
 class AnotherAppsCheckCountsWhereItCanBeRead(StubbedChecks):

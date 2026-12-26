@@ -770,7 +770,10 @@ stays where it is and *Left in the backlog* names it. Such a row takes a group
 of its own, so it holds no owner's row back: after the `board` that first shows
 it at the rebuild, and at the night's placement, which has no `board` before
 it, for every issue but those an executor filed, since any other may be a
-stranger's.
+stranger's. `board` and `wake` make no claim of a stranger's group, whose
+line in `board` ends `no claim read`: a body written to be slow once cost each
+of them 50 seconds (blueprint-harness#1464). The readers of a claim take one
+bounded pass over a body, whoever wrote it.
 
 When the night starts the owner is told how to stop it, that no other
 session may write the task list, and how to watch an executor: `wake` and
@@ -1045,6 +1048,10 @@ to prose was skipped: one night read both answers, printed no `unanswered`
 line, and still ended with both rows held (blueprint-harness#1064). It mends
 every cell the ready test reads: *Labels* still says `question` after the label
 is lifted on GitHub, and that holds the row by itself.
+It reads GitHub on a first copy of the list, which takes seconds, and frees on
+a copy read again after it. A row it would have freed, still in *Remaining* but
+changed by another session in between, is printed `held #<n>` and left to the
+next lift (blueprint-harness#1474).
 
 A decision may also be on a row that waits on another issue, which no mark on
 the row says: one conductor recorded that a wait was over, and the night
@@ -1059,10 +1066,14 @@ needs no such reading: `tasks reconcile` has taken it off by then
 (`docs/harness/task-list.md`, *The events and their calls*).
 
 Every `wake` of a conducted night runs the same release over the list before
-it chooses, and prints `freed #<n>` for each row it frees: the conductor
-records an answer whenever the owner gives one, and an answer recorded once
-step 0.5 had run would otherwise wait for the repository's next night, which
-cannot start while this one runs (blueprint-harness#1076).
+it chooses, and prints `freed #<n>` for each row it frees, or `held #<n>`, left
+to the next `wake`, for one another session changed during its reads
+(blueprint-harness#1567). Such a row is not ready, so the same `wake` can end
+on `end: drained`: the dispatcher wakes once more first, or the night would end
+before anything judged the row. The conductor records an answer whenever the
+owner gives one, and an answer recorded once step 0.5 had run would otherwise
+wait for the repository's next night, which cannot start while this one runs
+(blueprint-harness#1076).
 
 A row in `state.json`'s `placed` is freed by a `wake` on one condition more: a
 group of this run launched an executor on its issue, the last group to hold it
@@ -1165,6 +1176,16 @@ while the machine is overloaded, when what is moved still launches. A
 night the owner started holds its number, and `tasks move` counts nothing
 there.
 
+**`lent` in `state.json` is a number of none.** Where the owner put another
+repository first, the conductor gives it this night's last executor too, and a
+number under one is refused by a checkout older than the mark, so it writes
+`lent` beside a `pairs` of one. `wake` then has no free slot and says so in a
+`pool:` line, `tasks move` refuses every group, and with nothing left running
+the night ends on `end: held` or `end: drained`. It is not the stop file: a
+crashed executor is relaunched and a wait on a limit goes on, since what the
+night runs is to reach its end, and the `watch` stays, so `pairs: 0 to <m>`
+wakes the night once the conductor takes the mark off.
+
 **`result --run <run>` writes the night as data**, to `<run>/result.json`,
 because `report.md` is prose in `--lang`. Every night writes it, conducted or
 not, as step 3's last act, and `start` removes it from a run it resumes, so a
@@ -1264,7 +1285,13 @@ executors that shared the system's one ran each other's scratch scripts
 user could plant. It stays outside every checkout, because
 `refresh-index.py`'s worker runs from it and the guards admit a mutation
 proof's scratch checkout only under it; `run` removes it, best effort, once
-the executor exits or fails to start (blueprint-harness#205). After an
+the executor exits or fails to start (blueprint-harness#205): whole, with
+git's read-only objects, or not at all while Windows finds something in it
+open. What a killed run leaves is told by `dispatch_board.py left-temp` and in
+the report's *Left in the backlog*, by count and size: only folders under the
+harness's own names in which nothing changed for seven days. `left-temp
+--remove` is the owner's to start, and an executor is refused
+(blueprint-harness#1544). After an
 executor it then runs `git worktree prune`, as best effort: a `git worktree
 add` the session made under that directory has lost its target, and would stay
 listed until something pruned it.
@@ -1590,6 +1617,30 @@ held: `wake` and `watch` read the night's `pairs` less those, never under one,
 and a conducted night leaves them to its conductor. `run` takes down the stack
 its executor left once the session has exited, and `wake` one whose `run` died
 too (`docs/commands/ship.md`, *Step 2: a whole stack*).
+
+## A machine that stays awake
+
+Windows puts a machine to sleep by an idle timer that counts from the owner's
+last key, whatever runs. On 2026-12-26 it did so four hours into a night, and
+four executors, a listener and a dated wait stood for 51 minutes
+(blueprint-harness#1534). So the process that runs a night asks Windows not
+to, by `awake.py`: `run` while its executor works, `wait` until a window's
+reset, `deps_run.py` over a `/deps` night or chain, and the conductor's own.
+The request (`SetThreadExecutionState`) is the process's own, no setting is
+written, and Windows drops it when the process ends, a crash included. It
+stops the idle sleep alone: a lid closed, a sleep the owner asks for and
+`system-sleep.sh` go through.
+
+**On battery it is let go under a floor**, so a forgotten run does not drain
+it: 30 percent, or the `battery_floor` of `.harness/config.json`. It is looked
+at every 15 seconds, so a night whose cable is pulled lets go when it gets
+there, and holds again once there is power.
+
+**A sleep that came all the same counts against nobody.** Two looks more than
+two minutes further apart than they should be mean the machine slept. `run`
+then counts a command's stand, a session's silence and an idle processor from
+the waking at the earliest: an executor that waited five minutes when the
+machine slept for an hour is not hung.
 
 ## A hung command
 

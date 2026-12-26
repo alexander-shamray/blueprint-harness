@@ -20,11 +20,13 @@ RUNNER_STEPS='["Set up job", "Initialize containers"]'
 
 # `judged($named)` is one red job as `{name, conclusion, step}`, `step` the runner's it ended at, or null where the red
 # is the change's: a step of a job's own failed, or was the first that did not pass. What follows a cancelled step was
-# never run. A job no runner took holds no step.
+# never run. Where none failed, the job ended at the first step with no conclusion, which is how GitHub leaves the one a
+# lost runner was at. A job no runner took holds no step.
 RERUN_JUDGE='def failing: . == "failure" or . == "timed_out" or . == "cancelled";
   def runners($named): .name as $name
     | any($named[]; . as $one | if endswith("*") then $name | startswith($one[:-1]) else . == $name end);
-  def judged($named): [.steps[]?] as $steps | ([$steps[] | select(.conclusion // "" | failing)] | first) as $ended
+  def judged($named): [.steps[]?] as $steps
+    | ([$steps[] | select(.conclusion // "" | failing)] + [$steps[] | select(.conclusion == null)] | first) as $ended
     | {name, conclusion, step: (if ($steps | length) == 0 then "no runner took it"
         elif $ended != null and ($ended | runners($named))
              and all($steps[]; .conclusion != "failure" and .conclusion != "timed_out" or runners($named))
@@ -38,15 +40,15 @@ runner_steps() {
   jq -nc --argjson own "$RUNNER_STEPS" --argjson named "${named:-[]}" '$own + $named'
 }
 
-# `head_runs <repo> <oid>`: each run of the commit as `{id, name, url, path, called, attempt, state, ended, kept}`,
-# `kept` the newest of its workflow and event, the one that answers for it.
+# `head_runs <repo> <oid>`: each run of the commit whose head is in the repository itself, as `{id, name, url, path,
+# called, attempt, state, ended, kept}`, `kept` the newest of its workflow and event, the one that answers for it.
 head_runs() {
   local runs
   runs=$(gh_read api "repos/$1/actions/runs?head_sha=$2&per_page=100" --paginate) ||
     { echo "cannot read the workflow runs of $2" >&2; return 3; }
-  printf '%s\n' "$runs" | jq -cs "$ACTIONS_KNOWN"'
+  printf '%s\n' "$runs" | jq -cs --arg repo "$1" "$ACTIONS_KNOWN$ACTIONS_OWN"'
     if length == 0 or .[0].total_count != ([.[].workflow_runs[]] | length) then error("cut") else . end
-    | [.[].workflow_runs[]] | group_by([.workflow_id, .event])
+    | [.[].workflow_runs[] | select(own($repo))] | group_by([.workflow_id, .event])
     | map((max_by(.run_number) | .id) as $newest | .[]
           | {id, name: (.name // "workflow"), url: (.html_url // ""), path: (.path // "" | split("@")[0]),
              called: [.referenced_workflows[]?.path | tostring | split("@")[0]], attempt: (.run_attempt // 1),
@@ -198,19 +200,25 @@ cause_issue() {
 }
 
 # `rerun_track <repo> <pr> <oid> <try> <red>`: the rerun as a comment on the target's flaky tests tracker, as the
-# conductor's reruns are. A target with none, or a comment that fails, costs the rerun nothing.
+# conductor's reruns are. A target with none, or a comment that fails or is refused, costs the rerun nothing.
 rerun_track() {
-  local number
+  local number text
   number=$(flaky_tracker "$1") || number=""
   [ -n "$number" ] || { echo "no flaky tests tracker is open to write the rerun on" >&2; return 0; }
-  gh_write issue comment "$number" --repo "$1" --body "Rerun $4 of $RERUN_TRIES for pull request #$2 at ${3:0:7}, by \`/ship\`: each failure below is the runner's or the network's, by the steps GitHub records.
+  text="Rerun $4 of $RERUN_TRIES for pull request #$2 at ${3:0:7}, by \`/ship\`: each failure below is the runner's or the network's, by the steps GitHub records.
 
-$(rerun_said "$5" | sed 's/^/- /')" > /dev/null || echo "the rerun is not on the flaky tests tracker, #$number" >&2
+$(rerun_said "$5" | sed 's/^/- /')"
+  # Sourced here, since what else sources this file publishes nothing.
+  . "$(dirname "${BASH_SOURCE[0]}")/private-names.sh"
+  names_no_private "$1" "$text" &&
+    gh_write issue comment "$number" --repo "$1" --body "$text" > /dev/null ||
+    echo "the rerun is not on the flaky tests tracker, #$number" >&2
 }
 
 # `rerun_runner <repo> <pr> <oid> <checks> <seconds left>`: a red head answered. 0 is read it again: a run of it still
 # goes, or its failed jobs were started once more. 1 is a red of the change's, or a rerun GitHub refused; 9 the runner's
-# past its tries, on a line opening `runner:`; 8 no time left for the pause, or a head that moved; 3 a failed read.
+# past its tries, on a line opening `runner:`; 8 no time left for the pause, or a head that moved; 3 a failed read, or a
+# rerun GitHub's hourly limit refused.
 rerun_runner() {
   local repo="$1" pr="$2" oid="$3" left="$5" runs red tries pause wait again id state reran="" pauses cause rc=0
   runs=$(head_runs "$repo" "$oid") || return 3
@@ -245,6 +253,8 @@ rerun_runner() {
     if gh_write run rerun "$id" --repo "$repo" --failed > /dev/null; then reran+=" $id"
     # One whose answer was lost may have started, which the next reading shows.
     elif [ "$NETWORK_DROPPED" -eq 1 ]; then reran+=" $id"
+    # GitHub's hourly limit refuses the next one too, and the watch asks again once it has reset.
+    elif [ -e "$LIMIT_MARK" ]; then rc=3; break
     elif [ "$state" = cancelled ] && gh_write run rerun "$id" --repo "$repo" > /dev/null; then reran+=" $id"
     else rc=1; echo "GitHub refused to rerun run $id" >&2; fi
   done < <(printf '%s\n' "$red" | jq -r '.[] | "\(.id) \(.state)"' | tr -d '\r')

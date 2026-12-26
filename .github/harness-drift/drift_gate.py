@@ -44,7 +44,7 @@ GATE_FILES = (
 )
 # The config's keys, as harness_sync.config takes them; `manifests` is read past, as it is there.
 _TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words",
-             "shared_documents", "runner_steps", "local_suites")
+             "shared_documents", "runner_steps", "local_suites", "battery_floor")
 _HOOK_TOKEN = re.compile(
     r"(?<![\w$.-])(?P<path>[\w.-]+(?:/[\w.-]+)+)"
     r"|(?<![\w$./-])(?P<bare>[\w-][\w.-]*\.(?:py|sh))(?![\w/.-])"
@@ -324,6 +324,10 @@ def config_problems(raw: object) -> list[str]:
             isinstance(g, str) and "\\" not in g and not g.startswith("/") for g in globs)
             for globs in (*jobs.values(), suites.get("alone", []))):
         problems.append(f"{CONFIG} 'local_suites' names suites by lists of relative POSIX globs")
+    least = raw.get("battery_floor", 0)
+    # awake.py reads it as a percent; a bool is an int to Python.
+    if type(least) is not int or not 0 <= least <= 100:
+        problems.append(f"{CONFIG} 'battery_floor' must be a whole percent, 0 to 100")
     words = raw.get("own_words", [])
     # Each is a digest, so a copy of the config made by mistake spells no word; the harness's own leaves the list out.
     if not isinstance(words, list) or not all(

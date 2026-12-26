@@ -86,6 +86,7 @@ class APullRequestToOpen(unittest.TestCase):
         record = self.dir.as_posix()
         gh = self.stub / "gh"
         gh.write_text(GH_STUB + textwrap.dedent(f"""\
+            case "$*" in *visibility*) echo visibility >> {(record + '/calls')!r}; echo PRIVATE; exit 0 ;; esac
             echo "$1 $2" >> {(record + '/calls')!r}
             case "$1 $2" in
               "repo view") echo 'acme/widgets'; exit 0 ;;
@@ -224,7 +225,7 @@ class WhatTheCreateSendsAndWhoJudgesIt(APullRequestToOpen):
         out = self.run_helper("../" + TITLE, "../" + BODY, cwd=self.repo / "sub")
         self.assertEqual(0, out.returncode, out.stderr)
         self.assertIn("/pull/7", out.stdout)
-        self.assertEqual(["repo view", "pr create"], self.gh_calls())
+        self.assertEqual(["repo view", "visibility", "pr create"], self.gh_calls())
         argv = (self.dir / "argv").read_text(encoding="utf-8").splitlines()
         self.assertEqual(["pr", "create", "--repo", "acme/widgets", "--base", "main", "--head", "feat/x",
                           "--title", "fix(harness): read `guard.py`", "--body-file", BODY], argv)
@@ -296,7 +297,7 @@ class WhatTheCreateSendsAndWhoJudgesIt(APullRequestToOpen):
         self.calls.unlink()
         out = self.run_helper(TITLE, BODY)
         self.assertEqual(0, out.returncode, out.stderr)
-        self.assertEqual(["repo view", "pr create"], self.gh_calls())
+        self.assertEqual(["repo view", "visibility", "pr create"], self.gh_calls())
 
     def test_the_gate_is_handed_the_branchs_own_paths_wherever_it_is_called_from(self):
         self.base_gate()
@@ -358,7 +359,7 @@ class WhatTheCreateSendsAndWhoJudgesIt(APullRequestToOpen):
         # The helpers copied out of the tree have no gate beside them, which has judged nothing and is no pass.
         alone = self.dir / "a" / "b" / "scripts"
         alone.mkdir(parents=True)
-        for name in ("gh-pr-create.sh", "published-text.sh", "pick-python.sh", "gh-read-bound.sh"):
+        for name in ("gh-pr-create.sh", "published-text.sh", "pick-python.sh", "gh-read-bound.sh", "private-names.sh"):
             (alone / name).write_bytes((SCRIPTS / name).read_bytes())
         out = self.run_helper(TITLE, BODY, helper=alone / "gh-pr-create.sh")
         self.assertEqual(3, out.returncode, "a text that could not be judged is not one a new text answers")

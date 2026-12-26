@@ -131,9 +131,9 @@ class TheDependabotMerge(ADependabotMerge):
     def test_the_helper_never_takes_admin(self):
         text = (SCRIPTS / HELPER).read_text(encoding="utf-8")
         code = [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-        merges = [line for line in code if "gh pr merge" in line]
+        merges = [line for line in code if "gh_once pr merge" in line]
         self.assertEqual(1, len(merges), "one endpoint, one merge")
-        self.assertEqual(["--rebase"], re.findall(r"gh pr merge (--merge|--squash|--rebase)", merges[0]))
+        self.assertEqual(["--rebase"], re.findall(r"gh_once pr merge (--merge|--squash|--rebase)", merges[0]))
         self.assertIn('--match-head-commit "$oid"', merges[0])
         self.assertNotIn("--admin", " ".join(code))
         self.assertNotIn("--auto", " ".join(code))

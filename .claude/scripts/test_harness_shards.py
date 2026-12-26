@@ -422,11 +422,17 @@ class TheRunItselfRefuses(unittest.TestCase):
     """The checks where the plan becomes workers and the workers come back, driven through `run_all` and
     `discover_and_run` rather than called apart from them."""
 
-    def run_all(self, finish, code=0):
+    def run_all(self, finish, code=0, left=()):
         """`run_all` over two units whose workers exit <code>, having finished the units <finish> names."""
 
-        def spawn(args, _log):
+        def spawn(args, _log, temp):
             work = Path(args[1])
+            self.work = work
+            # What a class that was killed, or whose cleanup failed, leaves: git's objects are read-only.
+            for name in left:
+                (temp / name).mkdir()
+                (temp / name / "object").write_bytes(b"x")
+                (temp / name / "object").chmod(stat.S_IREAD)
             for name in finish:
                 (work / "done" / f"{name}.ids").write_bytes(b"")
             return Worker(code)
@@ -457,6 +463,33 @@ class TheRunItselfRefuses(unittest.TestCase):
         status, out, err = self.run_all(["0000", "0001"])
         self.assertEqual(0, status, err)
         self.assertIn("all green", out)
+
+    def test_what_the_suites_left_is_named_and_removed_with_the_runs_own_directory(self):
+        status, out, err = self.run_all(["0000", "0001"], left=["guard-root-aaaaaaaa", "tmpbbbbbbbb"])
+        self.assertEqual(0, status, err)
+        self.assertIn("the suites left 2 in their temp directory, removed with it: guard-root-aaaaaaaa, tmpbbbbbbbb",
+                      out)
+        self.assertEqual([], list(self.work.parent.glob(f"{self.work.name}*")))
+        self.assertNotIn("the suites left", self.run_all(["0000", "0001"])[1])
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to rename a directory in use")
+    def test_a_log_an_orphan_holds_past_the_run_is_waited_for(self):
+        def spawn(args, _log, _temp):
+            self.work = Path(args[1])
+            (self.work / "done" / "0000.ids").write_bytes(b"")
+            held = open(self.work / "worker-9.log", "wb")
+            # Longer than an executor's folder is tried for.
+            release = threading.Timer(3, held.close)
+            release.start()
+            self.addCleanup(release.join)
+            return Worker(0)
+
+        err = io.StringIO()
+        with mock.patch.object(SHARD, "spawn", spawn), mock.patch.object(SHARD, "report"), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(0, SHARD.run_all([["a.A.x"]], [], 1))
+        self.assertEqual("", err.getvalue())
+        self.assertFalse(self.work.exists())
 
     def test_a_plan_that_drops_a_unit_runs_nothing(self):
         units, tail = SHARD.plan(found())
@@ -545,6 +578,39 @@ class EachUnitIsNamedWhileTheRunGoesOn(unittest.TestCase):
         self.assertIn("claimed and not finished: unit 0001.ids (b.Hangs, c.Too)", out)
         self.assertNotIn("0000.ids", out)
 
+    def test_a_unit_slow_through_several_quiet_spells_is_named_once(self):
+        def workers(work):
+            (work / "taken" / "0000.ids").write_bytes(b"")
+            turns = iter(range(9))
+            return [Stalling(9, lambda: next(turns) == 5 and (work / "taken" / "0001.ids").write_bytes(b""))]
+
+        with mock.patch.object(SHARD.time, "monotonic", side_effect=itertools.count(0, 100)):
+            _, out = self.drain([["a.Slow.x"], ["b.Later.x"]], workers)
+        self.assertEqual([1, 1], [out.count("(a.Slow)"), out.count("(b.Later)")], out)
+        self.assertEqual(2, out.count("no unit finished"), out)
+
+    def test_a_unit_told_as_slow_is_named_again_where_the_run_ends_it(self):
+        class Endless(Stalling):
+            ended = False
+
+            def poll(self):
+                return 1 if self.ended else None
+
+            def kill(self):
+                self.ended = True
+
+        def workers(work):
+            (work / "taken" / "0000.ids").write_bytes(b"")
+            return [Endless(0)]
+
+        with mock.patch.object(SHARD.time, "monotonic", side_effect=itertools.count(0, 100)), \
+                mock.patch.object(SHARD, "STALL", 5 * SHARD.LOOK):
+            codes, out = self.drain([["a.Hangs.x"]], workers)
+        self.assertEqual([], codes)
+        told, ended = [line for line in out.splitlines() if "(a.Hangs)" in line]
+        self.assertIn("no unit finished in 60s", told)
+        self.assertIn(f"no unit finished in {5 * SHARD.LOOK:.0f}s", ended)
+
     def test_a_unit_that_finishes_before_the_last_poll_is_still_printed(self):
         def workers(work):
             (work / "done" / "0000.ids").write_bytes(b"")
@@ -556,8 +622,13 @@ class EachUnitIsNamedWhileTheRunGoesOn(unittest.TestCase):
 
     def test_a_worker_reads_nothing_from_the_runners_console(self):
         with mock.patch.object(SHARD.subprocess, "Popen") as popen:
-            SHARD.spawn(["--queue", "w"], io.BytesIO())
+            SHARD.spawn(["--queue", "w"], io.BytesIO(), "w/t")
         self.assertIs(subprocess.DEVNULL, popen.call_args.kwargs["stdin"])
+
+    def test_a_workers_temp_directory_is_the_runs_own_and_nothing_else_of_its_environment_changes(self):
+        with mock.patch.object(SHARD.subprocess, "Popen") as popen:
+            SHARD.spawn(["--queue", "w"], io.BytesIO(), "w/t")
+        self.assertEqual({**os.environ, "TMP": "w/t", "TEMP": "w/t", "TMPDIR": "w/t"}, popen.call_args.kwargs["env"])
 
 
 class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
@@ -566,8 +637,94 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
     def selection(self, paths):
         out = io.StringIO()
         with mock.patch.object(SHARD.suite_select, "changed", return_value=paths), contextlib.redirect_stdout(out):
-            kept = SHARD.selection(found())
+            kept, outside = SHARD.selection(found())
+        self.assertEqual([], outside)
         return kept, out.getvalue()
+
+    def chosen(self, ids, selectors, near, paths=(".claude/scripts/tool.py",), placed=None, sources=None,
+               weight=None, why=None):
+        """What `selection` keeps of `ids` where the selector answers `selectors`, `near` the closest of them."""
+        out, select = io.StringIO(), SHARD.suite_select
+        with mock.patch.object(select, "changed", return_value=list(paths)), \
+                mock.patch.object(select, "outside_suites", return_value=sources or {}), \
+                mock.patch.object(select, "outside", return_value=placed or {}), \
+                mock.patch.object(select, "select", return_value=(selectors, why)), \
+                mock.patch.object(select, "near", return_value=near), \
+                mock.patch.object(SHARD, "WEIGHT", weight or {}), mock.patch.object(SHARD, "BOUND", 10.0), \
+                contextlib.redirect_stdout(out):
+            return *SHARD.selection(ids), out.getvalue()
+
+    IDS = ["test_tool.A.x", "test_near.B.x", "test_long.C.x", "test_far.D.x", "test_else.E.x"]
+    REACHED = {"test_tool", "test_near", "test_long", "test_far"}
+
+    def test_a_selection_under_the_bound_runs_whole(self):
+        kept, outside, said = self.chosen(self.IDS, self.REACHED, {"test_tool"}, weight={"test_far.D": 7.0})
+        self.assertEqual((self.IDS[:4], []), (kept, outside))
+        self.assertNotIn("left to CI", said)
+
+    def test_a_selection_past_the_bound_runs_the_nearest_and_names_what_ci_has_to_run(self):
+        # The suite named for the changed file runs whatever it costs, and a near one too long for the rest is left.
+        weight = {"test_tool.A": 8.0, "test_near.B": 2.0, "test_long.C": 9.0}
+        kept, outside, said = self.chosen(self.IDS, self.REACHED, {"test_tool", "test_near", "test_long"},
+                                          weight=weight)
+        self.assertEqual((["test_tool.A.x", "test_near.B.x"], []), (kept, outside))
+        self.assertIn("left to CI, which runs them all, whole or in part: test_long, test_far\n", said)
+        kept, _, _ = self.chosen(self.IDS, self.REACHED, {"test_tool", "test_near"},
+                                 weight={**weight, "test_tool.A": 50.0})
+        self.assertEqual(["test_tool.A.x"], kept)
+
+    def test_the_bound_counts_a_serial_class_at_its_recorded_seconds(self):
+        with mock.patch.object(SHARD, "SERIAL", frozenset({"m.Alone"})), \
+                mock.patch.object(SHARD, "WEIGHT", {"m.Alone": 5.0}):
+            self.assertEqual(7.0, SHARD.seconds_of(["m.Alone.x", "m.Alone.y", "m.New.x", "m.New.y"]))
+
+    def test_a_change_that_reaches_everything_is_bounded_too(self):
+        kept, _, said = self.chosen(self.IDS, None, {"test_near"}, weight={"test_far.D": 30.0}, why="no suite names x")
+        self.assertEqual(["test_near.B.x"], kept)
+        self.assertIn("the whole suite (no suite names x)", said)
+        self.assertIn("left to CI, which runs them all, whole or in part: test_tool, test_long, test_far, test_else\n",
+                      said)
+
+    def test_a_module_that_failed_to_import_runs_past_the_bound(self):
+        broken = "unittest.loader._FailedTest.test_c"
+        kept, _, _ = self.chosen([*self.IDS, broken], self.REACHED, set(), weight={"test_far.D": 30.0})
+        self.assertEqual([broken], kept)
+
+    def test_the_suites_outside_run_beside_what_is_kept_and_count_in_the_bound(self):
+        page = {"paths": ("viewer/page.html",),
+                "placed": {"viewer/page.html": {"viewer/test_a.py", "viewer/test_b.py"}}}
+        cases = "    def test_x(self):\n"
+        kept, outside, said = self.chosen(self.IDS, {"test_near"}, set(), **page,
+                                          sources={"viewer/test_a.py": cases, "viewer/test_b.py": cases * 3})
+        self.assertEqual((["test_near.B.x"], ["viewer/test_a.py", "viewer/test_b.py"]), (kept, outside))
+        self.assertIn("CI runs them all: test_near, viewer/test_a.py, viewer/test_b.py\n", said)
+        kept, outside, said = self.chosen(self.IDS, {"test_near"}, {"test_near"}, **page,
+                                          sources={"viewer/test_a.py": cases, "viewer/test_b.py": cases * 30})
+        self.assertEqual((["test_near.B.x"], ["viewer/test_a.py"]), (kept, outside))
+        self.assertIn("whole or in part: viewer/test_b.py\n", said)
+
+    def test_what_an_outside_suite_prints_is_no_error_on_a_narrow_code_page(self):
+        # The parent prints those suites' text itself, and a file or a pipe is the ANSI code page's on Windows.
+        child = ("import runpy, sys\nsys.argv = [sys.argv[1], '--no-such']\n"
+                 "try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\n"
+                 "except SystemExit:\n    print('\\u2192\\ufffd')\n")
+        out = subprocess.run([sys.executable, "-P", "-c", child, str(RUNNER)], capture_output=True, timeout=120,
+                             env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        self.assertEqual("\u2192\ufffd", out.stdout.decode("utf-8").strip(), out.stderr)
+
+    def test_suites_outside_run_where_nothing_inside_does_and_their_red_is_the_runs(self):
+        import sync_pr
+        for inside, failed, expected in (([], [], 0), ([], ["viewer/test_a.py"], 1), (["test_near.B.x"], [], 0)):
+            with self.subTest(inside=inside, failed=failed), \
+                    mock.patch.object(SHARD, "discovered", return_value=found()), \
+                    mock.patch.object(SHARD, "selection", return_value=(inside, ["viewer/test_a.py"])), \
+                    mock.patch.object(SHARD, "run_all", return_value=0) as run_all, \
+                    mock.patch.object(sync_pr, "suite_rules", return_value=({}, ["viewer/**"])), \
+                    mock.patch.object(sync_pr, "run_suites", return_value=failed) as ran, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(expected, SHARD.discover_and_run(selective=True))
+            ran.assert_called_once_with(["viewer/test_a.py"], ["viewer/**"])
+            self.assertEqual(bool(inside), run_all.called)
 
     def test_a_helper_keeps_its_own_suite_and_drops_the_unrelated(self):
         kept, said = self.selection([".claude/scripts/git-branch-drop.sh"])
@@ -576,7 +733,8 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         self.assertNotIn("test_refresh_index", modules)
         self.assertLess(len(kept), len(found()))
         self.assertTrue(set(kept) <= set(found()))
-        self.assertIn("CI runs them all", said)
+        # Under the bound or past it, by what this system records.
+        self.assertRegex(said, "CI(, which)? runs them all")
 
     def test_a_change_it_cannot_read_keeps_the_whole_suite(self):
         kept, said = self.selection(None)
@@ -586,7 +744,7 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
     def test_a_selection_of_nothing_runs_nothing_and_says_so(self):
         out = io.StringIO()
         with mock.patch.object(SHARD, "discovered", return_value=found()), \
-                mock.patch.object(SHARD, "selection", return_value=[]), \
+                mock.patch.object(SHARD, "selection", return_value=([], [])), \
                 mock.patch.object(SHARD, "run_all") as run_all, contextlib.redirect_stdout(out):
             status = SHARD.discover_and_run(selective=True)
         self.assertEqual(0, status)
@@ -597,12 +755,45 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         kept = [test_id for test_id in found() if test_id.startswith("test_harness_timings.")]
         units, tail = SHARD.plan(kept)
         with mock.patch.object(SHARD, "discovered", return_value=found()), \
-                mock.patch.object(SHARD, "selection", return_value=kept), \
+                mock.patch.object(SHARD, "selection", return_value=(kept, [])), \
                 mock.patch.object(SHARD, "plan", return_value=(units[:-1], tail)), \
                 mock.patch.object(SHARD, "run_all") as run_all, \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(2, SHARD.discover_and_run(selective=True))
         run_all.assert_not_called()
+
+
+class AFullRunHoldsTheHeavyWorkLock(unittest.TestCase):
+
+    def run_found(self, cores, why=None):
+        """(the workers the run took, whether the lock was held as it ran and after, what it said)"""
+        import heavy_work
+        held, during, out = [], [], io.StringIO()
+
+        @contextlib.contextmanager
+        def beside(_what):
+            held.append(True)
+            yield why
+            held.pop()
+
+        def run_all(_units, _tail, count, _facts):
+            during.append((count, bool(held)))
+            return 0
+
+        ids = [f"m.C{n}.x" for n in range(20)]
+        with mock.patch.object(heavy_work, "beside", beside), mock.patch.object(SHARD, "run_all", run_all), \
+                mock.patch.object(SHARD.os, "cpu_count", return_value=cores), contextlib.redirect_stdout(out):
+            self.assertEqual(0, SHARD.run_found(ids, {}))
+        return *during[0], bool(held), out.getvalue()
+
+    def test_eight_workers_hold_it_while_they_run_and_fewer_never_ask(self):
+        self.assertEqual((SHARD.CAP, True, False), self.run_found(24)[:3])
+        self.assertEqual((4, False, False), self.run_found(4)[:3])
+
+    def test_without_it_the_run_goes_on_over_fewer_workers_and_says_why(self):
+        count, _, _, said = self.run_found(24, "a whole stack is held by another")
+        self.assertEqual(SHARD.FEWER, count)
+        self.assertIn("4 workers rather than 8: a whole stack is held by another", said)
 
 
 class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
@@ -617,7 +808,9 @@ class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
             handed.extend([i for unit in units for i in unit] + tail)
             return 0
 
+        # Not the machine's own lock, which the run this case is part of holds.
         with mock.patch.object(SHARD, "discovered", return_value=list(found_ids or found())), \
+                mock.patch.object(SHARD, "heavy", contextlib.nullcontext), \
                 mock.patch.object(SHARD, "run_all", side_effect=run_all), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
             status = SHARD.discover_and_run(part=part)
@@ -759,7 +952,7 @@ class EachRunIsRecorded(unittest.TestCase):
     def test_run_all_hands_back_every_class_time(self):
         facts = {}
 
-        def spawn(args, _log):
+        def spawn(args, _log, _temp):
             work = Path(args[1])
             (work / "done" / "0000.ids").write_bytes(b"")
             (work / "done" / "0000.ids.times").write_text("2.5\ta.A\n", encoding="utf-8")

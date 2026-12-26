@@ -182,7 +182,8 @@ class TheRefusals(Reworded):
 
 class TheFormIsReadBeforeAPush(Reworded):
     def form(self, *args):
-        return sh(f'cd "$WORK"\nbash "$HELPER" {" ".join(args)}', WORK=self.work, HELPER=str(FORM))
+        return sh(f'cd "$WORK"\nbash "$HELPER" {" ".join(args)}', WORK=self.work, HELPER=str(FORM), GH_ROW=ROW,
+                  PATH=self.shim + os.pathsep + os.environ["PATH"])
 
     def test_an_unpublished_subject_outside_the_form_is_named_and_no_trailer_is_asked_for(self):
         self.git("checkout", "-q", "-b", "feat/y", "main")

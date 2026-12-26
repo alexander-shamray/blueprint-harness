@@ -90,7 +90,9 @@ class Fixture(unittest.TestCase):
         stub = tempfile.TemporaryDirectory()
         self.addCleanup(stub.cleanup)
         shim = stub.name
-        Path(shim, "gh").write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$GH_ROW"\n', encoding="utf-8")
+        # A private repository takes any message, so no case reads this machine's list of private targets.
+        Path(shim, "gh").write_text('#!/usr/bin/env bash\ncase "$*" in *visibility*) echo PRIVATE ;; "repo view"*) echo o/r ;;'
+                                    ' *) printf "%s\\n" "$GH_ROW" ;; esac\n', encoding="utf-8")
         os.chmod(Path(shim, "gh"), 0o755)
         self.shim = shim
 

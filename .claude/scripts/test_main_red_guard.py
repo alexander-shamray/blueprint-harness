@@ -24,6 +24,10 @@ STUB = (
     # The first line of a queue of answers, taken off it, with no process started.
     'take() { local rest; { IFS= read -r line || :; IFS= read -r -d "" rest || :; } < "$STUB_DIR/$1"\n'
     '  printf "%s" "$rest" > "$STUB_DIR/$1"; }\n'
+    # A refusal by GitHub's hourly limit, which resets a second later, as gh logs it.
+    'spent() { printf "%s\\n" "* Request at x" "< HTTP/2.0 403 Forbidden" "< X-Ratelimit-Limit: 5000" '
+    '"< X-Ratelimit-Remaining: 0" "< X-Ratelimit-Reset: $(($(date +%s) + 1))" "< X-Ratelimit-Resource: core" '
+    '"< X-Ratelimit-Used: 5000" "" "* Request took 1s" "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; }\n'
     'case "$1 $2" in\n'
     '  "workflow list") [ -z "${STUB_LIST_FAIL:-}" ] || exit 1\n'
     '    printf "%s\\n" "${STUB_WORKFLOWS-.github/workflows/main-red-guard.yml active}" ;;\n'
@@ -33,18 +37,25 @@ STUB = (
     '    for a; do case "$a" in nonce=*) printf "%s" "${a#nonce=}" > "$STUB_DIR/nonce" ;; esac; done\n'
     '    take starts; [ "$line" != lost ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; } ;;\n'
     '  "run list") read -r nonce < "$STUB_DIR/nonce"; take lists; line=${line:-${STUB_LAST_LIST-found}}\n'
-    '    [ "$line" != fail ] || exit 1\n'
+    '    printf "%s\\n" "$line" > "$STUB_DIR/listed"; [ "$line" != fail ] || exit 1\n'
     '    if [ "$line" = none ]; then echo "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"}]"\n'
     '    else printf "[{\\"databaseId\\":8,\\"displayTitle\\":\\"other (x)\\"},'
     '{\\"databaseId\\":9,\\"displayTitle\\":\\"main-red-guard (%s)\\"}]\\n" "$nonce"; fi ;;\n'
     '  "run view") case "$*" in *"--json jobs"*)\n'
     '      take drops; [ "${line:-${STUB_JOBS_DROP:-}}" != drop ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
+    '      [ "$line" != limited ] || spent\n'
     '      [ "$line" != refuse ] || { echo "HTTP 403: Forbidden" >&2; exit 1; }\n'
     '      [ -z "${STUB_JOBS_FAIL:-}" ] || exit 1\n'
     '      src=jobs; [ ! -s "$STUB_DIR/later" ] || [ "$(grep -c "^workflow run" "$STUB_DIR/calls")" -lt 2 ] || src=later\n'
     '      for a; do f=$a; done; read -r rows < "$STUB_DIR/$src"; printf "%s" "$rows" | jq -r "$f"; exit ;; esac\n'
     '    take states; line=${line:-${STUB_LAST-completed|success|https://run/9}}\n'
-    '    [ "$line" != fail ] || exit 1; echo "$line" ;;\n'
+    '    [ "$line" != limited ] || spent; [ "$line" != fail ] || exit 1; echo "$line" ;;\n'
+    # The second listing answers as the first just did, unless a case sets it apart.
+    '  "api repos/{owner}/{repo}/actions/workflows/main-red-guard.yml/runs?per_page=100")\n'
+    '    read -r nonce < "$STUB_DIR/nonce"; read -r line < "$STUB_DIR/listed"; line=${STUB_SECOND_LIST:-$line}\n'
+    '    [ "$line" != fail ] || exit 1; [ "$line" != none ] || nonce=x; for a; do f=$a; done\n'
+    '    printf "{\\"workflow_runs\\":[{\\"id\\":9,\\"event\\":\\"%s\\",\\"display_title\\":\\"guard (%s)\\"}]}"'
+    ' "${STUB_EVENT:-workflow_dispatch}" "$nonce" | jq -r "$f" ;;\n'
     '  "api repos/{owner}/{repo}/actions/jobs/21/logs") [ -z "${STUB_LOG_FAIL:-}" ] || exit 1\n'
     '    [ -z "${STUB_LOG_DROP:-}" ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
     '    if [ -f "$STUB_DIR/log" ]; then command cat "$STUB_DIR/log"; else printf "%s\\n" "$STUB_LOG"; fi ;;\n'
@@ -288,6 +299,24 @@ class AReadOrStartThatFailsIsMadeAgain(GuardRun):
                 self.assertEqual(len(states), self.reads("run view"))
                 self.assertEqual(1, len(self.dispatched()))
 
+    def limited(self, **more):
+        return self.run_helper("12", OID, GH_LIMIT_DIR=(self.dir / "limit").as_posix(), GH_LIMIT_SPREAD="0", **more)
+
+    def test_a_read_githubs_limit_refused_is_made_again_after_the_reset_and_is_no_miss(self) -> None:
+        result = self.limited(states=("limited",) * 6 + ("completed|success|u",))
+        self.assertEqual((0, 1), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertEqual(6, result.stderr.count("past the limit's reset, and goes on"))
+
+    def test_a_red_whose_reason_the_limit_hid_is_read_again_and_not_called_red(self) -> None:
+        result = self.limited(drops=("limited",), STUB_LAST=RED[0], STUB_LOG=ASKS)
+        self.assertEqual((5, 1), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertNotIn("so it stays red", result.stderr)
+
+    def test_a_reset_past_the_guards_own_limit_ends_with_the_limits_code(self) -> None:
+        result = self.limited(states=("limited",), MAIN_RED_GUARD_LIMIT="-1")
+        self.assertEqual(75, result.returncode, result.stderr)
+        self.assertRegex(result.stderr, "(?m)^limit until ")
+
     def test_a_run_no_read_answers_for_cannot_say(self) -> None:
         result = self.run_helper("12", OID, STUB_LAST="fail")
         self.assertEqual(2, result.returncode)
@@ -315,9 +344,9 @@ class AReadOrStartThatFailsIsMadeAgain(GuardRun):
 
     def test_a_failed_read_stays_inside_each_loops_bound(self) -> None:
         # The list first, so that each count holds one run's reads alone.
-        result = self.run_helper("12", OID, STUB_LAST_LIST="fail", MAIN_RED_GUARD_FIND="2")
+        result = self.run_helper("12", OID, STUB_LAST_LIST="fail", MAIN_RED_GUARD_FIND="2", MAIN_RED_GUARD_LIMIT="0")
         self.assertEqual(2, result.returncode)
-        self.assertIn("after 2 reads", result.stderr)
+        self.assertIn("after 2 passes", result.stderr)
         self.assertEqual(2, self.reads("run list"))
         result = self.run_helper("12", OID, STUB_LAST="fail", MAIN_RED_GUARD_LIMIT="0")
         self.assertEqual(2, result.returncode)
@@ -325,10 +354,50 @@ class AReadOrStartThatFailsIsMadeAgain(GuardRun):
         self.assertEqual(1, self.reads("run view"))
 
     def test_a_run_it_cannot_find_is_not_taken_for_another(self) -> None:
-        result = self.run_helper("12", OID, STUB_LAST_LIST="none", MAIN_RED_GUARD_FIND="2")
+        result = self.run_helper("12", OID, STUB_LAST_LIST="none", MAIN_RED_GUARD_FIND="2", MAIN_RED_GUARD_LIMIT="0")
         self.assertEqual(2, result.returncode)
         self.assertEqual(2, sum(call.startswith("run list") for call in self.calls()))
         self.assertFalse(any(call.startswith("run view") for call in self.calls()))
+
+    def test_a_run_listed_only_after_the_tenth_read_ends_on_its_own_verdict(self) -> None:
+        # GitHub listed one seven minutes after its start was answered, past the ten passes the helper then made.
+        for state, code in (("completed|success|https://run/9", 0), ("completed|failure|https://run/9", 3)):
+            with self.subTest(state=state):
+                (self.dir / "calls").unlink(missing_ok=True)
+                result = self.run_helper("12", OID, lists=("none",) * 12, states=(state,))
+                self.assertEqual((code, 1), (result.returncode, len(self.dispatched())), result.stderr)
+                self.assertIn("https://run/9", result.stdout)
+                self.assertEqual(13, self.reads("run list"))
+
+    def test_a_run_the_first_listing_never_names_is_found_by_the_second(self) -> None:
+        for first in ("none", "fail"):
+            with self.subTest(first=first):
+                (self.dir / "calls").unlink(missing_ok=True)
+                result = self.run_helper("12", OID, STUB_LAST_LIST=first, STUB_SECOND_LIST="found")
+                self.assertEqual((0, 1), (result.returncode, self.reads("run list")), result.stderr)
+
+    def test_a_run_of_another_event_named_for_the_nonce_is_not_the_guards(self) -> None:
+        result = self.run_helper("12", OID, STUB_LAST_LIST="none", STUB_SECOND_LIST="found", STUB_EVENT="pull_request",
+                                 MAIN_RED_GUARD_FIND="2", MAIN_RED_GUARD_LIMIT="0")
+        self.assertEqual((2, 0), (result.returncode, self.reads("run view")), result.stdout)
+        self.assertIn("after 2 passes", result.stderr)
+
+    def test_a_pass_one_listing_answered_is_no_missed_read(self) -> None:
+        result = self.run_helper("12", OID, lists=("none",) * 8, STUB_SECOND_LIST="fail")
+        self.assertEqual((0, 9), (result.returncode, self.reads("run list")), result.stderr)
+
+    def test_a_run_never_listed_is_looked_for_until_the_limit(self) -> None:
+        result = self.run_helper("12", OID, STUB_LAST_LIST="none", MAIN_RED_GUARD_FIND="1", MAIN_RED_GUARD_INTERVAL="1",
+                                 MAIN_RED_GUARD_LIMIT="20")
+        self.assertEqual((2, 1), (result.returncode, len(self.dispatched())), result.stderr)
+        self.assertRegex(result.stderr, "no run of main-red-guard.yml named for [0-9-]+ after ([2-9]|[12][0-9]) passes")
+
+    def test_the_search_for_the_run_is_inside_its_limit(self) -> None:
+        # Found as the limit ends, a run still going is read once and not waited for again.
+        result = self.run_helper("12", OID, lists=("none",) * 2, STUB_LAST="in_progress||u", MAIN_RED_GUARD_FIND="5",
+                                 MAIN_RED_GUARD_INTERVAL="1", MAIN_RED_GUARD_LIMIT="2")
+        self.assertEqual((2, 1), (result.returncode, self.reads("run view")), result.stderr)
+        self.assertIn("still in_progress after 2 s", result.stderr)
 
     def test_a_target_without_the_workflow_has_nothing_to_guard(self) -> None:
         for listed in (".github/workflows/ci.yml active", ".github/workflows/main-red-guard.yml disabled_manually"):

@@ -206,16 +206,17 @@ result instead, and report it as it actually came out.
 ## Steps
 
 With `Write`, put the title, one line, in `artifacts/pr/title.txt` and the
-body in `artifacts/pr/body.md`; a heredoc mangles the wrapping. Then:
+body in `artifacts/pr/body.md`, never a heredoc. Then:
 
 ```bash
 bash .claude/scripts/gh-pr-create.sh artifacts/pr/title.txt artifacts/pr/body.md
 ```
 
-The helper refuses a body whose `Closes` row and closing lines name different
-issues or whose rows the target's locality gate refuses, fixes the repository,
-head and base, keeps the title, whose backticked names double quotes would
-run, off the command line, and removes both files once the PR is open
+The helper refuses a body whose `Closes` row and closing lines differ or whose
+rows the target's locality gate refuses, and a private target's name in a
+public repository, fixes the repository, head and base, keeps the title, whose
+backticked names double quotes would run, off the command line, and removes
+both files once the PR is open
 (`docs/harness-boundaries.md`, *Grant inventory and push helpers*).
 
 Then stamp the number the helper printed on the branch's commits,

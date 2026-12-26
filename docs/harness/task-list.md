@@ -143,11 +143,13 @@ own call, such as `tasks done --run`, read from its `state.json`.
   CI), `Sonnet` where a gate, a test or a mutation proof catches it.
 - **Unplaced.** A row the helper adds with no wave and group the caller
   chose goes to the last wave under a fresh `U<k>` group with *Depends on*
-  `unplaced: no session has chosen its wave and group`, which the board
-  holds until a regrouping replaces it: a running `/dispatch` night's
-  `tasks place` after an exit, or the next step 0. Grouping is a judgement,
-  so the helper never makes it, and of the rules above it refuses only a
-  group spanning a wave or a model. The order is the regrouping's to keep:
+  `unplaced: no session has chosen its wave and group`, before any
+  dependency the caller gave or the row had, which the board holds until a
+  regrouping replaces it: a running `/dispatch` night's `tasks place` after
+  an exit, or the next step 0. Grouping is a judgement, so the helper never
+  makes it, and of the rules above it refuses only a group spanning a wave
+  or a model. `to-place` prints that dependency, and a `tasks place` given
+  none keeps it. The order is the regrouping's to keep:
   the helper puts a row it adds after its group or wave, and a *Paused* row
   last.
 
@@ -168,7 +170,8 @@ Every event in `docs/harness/working-rules.md`'s list is one call. Each
 takes no path and no run: the list is the one `.harness/config.json`
 names. A write that would leave a list `board` refuses is refused whole;
 each reads the file again before replacing it, and starts over when
-another session changed it in between.
+another session changed it in between, but for a regrouping, which is
+refused then.
 
 | Event | Call |
 |---|---|
@@ -181,16 +184,17 @@ another session changed it in between.
 | An issue is closed, reopened, paused or unpaused, or its `tracking` label changes | `tasks sync <n>`; `issue_decisions.py` runs it after `close` and `unblock` |
 | Any doubt about the whole list | `tasks reconcile` |
 | One row's cell is wrong | `tasks sync <n>` with that cell, such as `--depends none` |
-| A regrouping | `tasks rewrite --from <file>` |
+| A regrouping | `tasks rewrite --from <file> --read <copy>` |
 
 - **`tasks sync <n>` with a cell given** writes it on a row already in its
   section and prints what each changed cell was: `--task`, `--wave`,
   `--group`, `--depends`, `--model` and `--conflicts` in *Remaining* and
   *Tracking*, `--task`, `--why` and `--resume` in *Paused*. A cell the
   section has no column for is refused, and so is a `--depends` in none of
-  the forms above; *Labels* becomes GitHub's, a `--group`
-  ends an unplaced row's wait, and a `question` keeps its `OWNER`. With no
-  cell it moves a row by its labels and counts a low findings batch's items.
+  the forms above; *Labels* becomes GitHub's, only a `--group` ends an
+  unplaced row's wait, a `--depends` alone standing beside its mark, and a
+  `question` keeps its `OWNER`. With no cell it moves a row by its labels
+  and counts a low findings batch's items.
 - **`tasks reconcile`** reads every issue through `gh-issue-list.sh` and
   each owed row's branch through `pr-for-branch.sh`, and applies every
   rule above at once outside *In progress*: rows of closed issues deleted,
@@ -230,8 +234,12 @@ another session changed it in between.
   issue's row is still in its section, and unless every *Depends on* in
   *Remaining* and *Tracking* is in one of the forms above, an old one
   included: a rewrite re-cuts waves, groups and
-  cells, and adds, drops or rewords only owed rows. `/dispatch`'s own
-  `rewrite --run` holds the same line.
+  cells, and adds, drops or rewords only owed rows. The session copies the
+  list with `cp`, makes the new one from that copy and gives the copy as
+  `--read`: a list that is no longer byte for byte the copy is refused, since
+  the write would undo what another session changed in between (#1579), and
+  the regrouping is made again from a new copy. `/dispatch`'s own
+  `rewrite --run` holds the same line, its copy the one `board --run` kept.
 - **A sync pull request gets no row.** It has no issue, `/dispatch` reads it
   from `sync_pr.py list`, and it lives for minutes; `/ship sync #<n>` writes
   nothing to the list.

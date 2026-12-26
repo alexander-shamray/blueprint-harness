@@ -20,6 +20,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
+import gh_limit
+
 SECTIONS = ("In progress", "Remaining", "Tracking", "Paused")
 WAVE_COLUMNS = ("Wave", "Group", "#", "Task", "Labels", "Depends on", "Model", "Parallel with / conflicts")
 HEADERS = {
@@ -290,9 +292,7 @@ def groups(tasks):
 def _normalise(token):
     token = token.strip().lstrip("(['\"<").rstrip(".,;:)]>'\"").replace("\\", "/").lower()
     token = re.sub(r":\d+(?:-\d+)?$", "", token)
-    while token.startswith("./"):
-        token = token[2:]
-    return token.rstrip("/")
+    return re.sub(r"^(?:\./)+", "", token).rstrip("/")
 
 
 def _raise(error):
@@ -345,13 +345,20 @@ def extract_paths(text):
     return frozenset(found)
 
 
+# An issue's body is anyone's text, up to 65,536 characters of it, so each reader below makes one bounded pass over it.
+# A path is parted at its first `SEGMENT_CAP` segments, and past them claims whole alone; a span gives its code names
+# from its first `SPAN_CAP` characters, and its paths from all of it.
+SEGMENT_CAP = 32
+SPAN_CAP = 2000
+
+
 def _bare_paths(text):
     for raw in BARE_PATH.findall(text):
         path = _normalise(raw)
         parts = path.split("/")
         # The match is greedy across a slash, so `README.md/client.ts` names two files: at each segment ending in a
         # known type, what lies before and after it claims too, or either file would drop out of the claim.
-        for end in range(1, len(parts)):
+        for end in range(1, min(len(parts), SEGMENT_CAP + 1)):
             if KNOWN_FILE.search(parts[end - 1]):
                 yield from (side for side in ("/".join(parts[:end]), "/".join(parts[end:]))
                             if side and not PRODUCT.fullmatch(side))
@@ -383,11 +390,12 @@ def _directories(parent):
         return {}
 
 
-def _may_lie_under(path, name, top):
+def _may_lie_under(path, name, top, below):
     """Whether `path` may be a file or directory under the top-level directory `name`: it starts there, or starts at
-    no top-level directory and so is partial, or starts at one `name` has a copy of, as `payload/docs` is of `docs`."""
+    no top-level directory and so is partial, or starts at one `name` has a copy of, as `payload/docs` is of `docs`.
+    `below` gives the directories in `name`."""
     first = path.split("/", 1)[0]
-    return first == name or first not in top or first in _directories(top[name])
+    return first == name or first not in top or first in below(name)
 
 
 def issue_paths(task, body):
@@ -395,11 +403,13 @@ def issue_paths(task, body):
     lie under it says where the work lies, not that it reaches everything there, so it claims nothing by itself; with
     no such path it is all the issue says of that tree, and claims whole. Each text a `TEXT_BREAK` joined is judged
     alone, so an edit that adds a path drops no directory an earlier text claimed."""
-    top, found = _directories(ROOT), set()
+    top, found, named = _directories(ROOT), set(), extract_paths(task)
+    # Each directory is read once, however many paths the body names beside it.
+    below = functools.cache(lambda name: _directories(top[name]))
     for text in body.split(TEXT_BREAK):
-        paths = extract_paths(task) | extract_paths(text)
+        paths = named | extract_paths(text)
         wide = paths & top.keys()
-        found |= paths - {name for name in wide if any(_may_lie_under(p, name, top) for p in paths - wide)}
+        found |= paths - {name for name in wide if any(_may_lie_under(p, name, top, below) for p in paths - wide)}
     return frozenset(found)
 
 
@@ -443,15 +453,19 @@ def _numbers(text):
 
 # A name in backticks that only code has: called, or spelled with an underscore or a capital inside.
 CODE_NAME = re.compile(r"(?:\w+\.)*([A-Za-z_]\w*)(\(\))?")
-ARGUMENTS = re.compile(r"\((?:[^()]|\(\))*\)")
 MIGRATION = re.compile(r"\bmigrations?\b|\bchange(?:log|set)s?\b", re.IGNORECASE)
 
 
 def _bare_calls(span):
-    """`span` with each call's arguments cut, a nested call's from the inside out."""
-    while (cut := ARGUMENTS.sub("()", span)) != span:
-        span = cut
-    return span
+    """`span` with each call's arguments cut, the calls nested in them included, in one pass."""
+    kept, opened = [], []
+    for piece in re.split(r"([()])", span):
+        if piece == "(":
+            opened.append(len(kept))
+        elif piece == ")" and opened:
+            del kept[opened.pop() + 1:]
+        kept.append(piece)
+    return "".join(kept)
 
 
 def code_names(text):
@@ -460,7 +474,8 @@ def code_names(text):
     found, migrates = set(), MIGRATION.search(text)
     for block in BLOCK_BREAK.split(FENCE_LINE.sub("", text)):
         # A call's arguments go first, since a space between two would part its name from its brackets.
-        for piece in (piece for span in re.findall(r"`([^`]+)`", block) for piece in _bare_calls(span).split()):
+        for piece in (piece for span in re.findall(r"`([^`]+)`", block)
+                      for piece in _bare_calls(span[:SPAN_CAP]).split()):
             match = CODE_NAME.fullmatch(piece.strip(".,;:"))
             if match is None or KNOWN_FILE.search(match[0]):
                 continue
@@ -797,8 +812,6 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
     if SENT_BACK in cell:
         return SENT_BACK
     depends = _without_owner(cell) if berserk else cell
-    if UNPLACED in depends:
-        return "unplaced: no session has chosen its wave and group"
     parts = _split_depends(depends)
     if not parts or not _is_form(parts[0][0]) or any(_unread_part(part) for part, judged in parts if judged):
         # Never judged here; `reconcile` names such a cell, and step 0 mends it.
@@ -833,6 +846,9 @@ def _blocker(row, open_issues, today, berserk=False, restored=None):
                 return f"depends on open {repo}#{number}"
             if state != "CLOSED":
                 return f"depends on {repo}#{number}, which could not be read: {state}"
+    # After the rest, since /conduct and /deps take this answer for a row a night may place and start now.
+    if UNPLACED in depends:
+        return UNPLACED
     # Here as well as at `launch`, which runs after the fork and `tasks move`: its refusal leaves an empty worktree.
     return model_problem(row.cells[MODEL])
 
@@ -1307,11 +1323,30 @@ def lift(text, numbers):
     return "\n".join(lines)
 
 
+def settled_lines(tasks, numbers):
+    """Each Remaining row of `numbers` as {number: line}, the line its answer was read for."""
+    return {row.number: row.line for row in tasks.remaining if row.number in numbers}
+
+
+def lift_settled(text, settled, judge):
+    """(`text` with each Remaining row of `settled` freed as `lift` frees it, a line said for each). `text` is the list
+    read again after the GitHub reads the answers took, and `settled` is `settled_lines` of the copy read before them.
+    A row whose line changed in between may hold a mark made after the answer, so it is left to `judge`."""
+    rows = [row for row in parse_tasks(text).remaining if row.number in settled]
+    freed = [row.number for row in rows if row.line == settled[row.number]]
+    result = _checked(lift(text, set(freed)), text)
+    shown = {row.number: row.cells[DEPENDS] for row in parse_tasks(result).remaining}
+    return result, ([f"freed #{n}: depends on {shown[n]}" for n in freed]
+                    + [f"held #{row.number}: its row changed while its answer was read; the next {judge} judges it"
+                       for row in rows if row.number not in freed])
+
+
 def place(text, wave, group, issue, task=None, labels=None, depends=None, model=None, conflicts=None, sent_back=None):
     """Add a filed issue's row to Remaining. Anything the caller leaves out is the cautious value: the row
     waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open and a
     human must see, whose row is marked whatever the caller gave: True under --berserk, as for `return_to_remaining`.
-    An unplaced row is replaced, keeping an omitted task, labels and conflicts, and its model in a new group."""
+    An unplaced row is replaced, keeping an omitted task, labels, conflicts and dependency, and its model in a new
+    group."""
     _known_form(depends or "OWNER", "depends")
     tasks = parse_tasks(text)
     key = f"#{issue}"
@@ -1323,8 +1358,12 @@ def place(text, wave, group, issue, task=None, labels=None, depends=None, model=
         _remove(lines, "Remaining", {key})
         tasks = parse_tasks("\n".join(lines))
     existing = next((g for g in groups(tasks) if g.id == group), None)
+    if not depends:
+        depends = _beside_mark(old) if old else "none"
+        if _judged(depends).casefold() == "none":
+            depends = _beside("OWNER", depends)
     cells = (str(wave), group, str(issue), task or (old.cells[TASK] if old else "Filed by /dispatch; read the issue"),
-             labels or (old.cells[LABELS] if old else "code"), depends or "OWNER",
+             labels or (old.cells[LABELS] if old else "code"), depends,
              model or (existing.model if existing else old.cells[MODEL] if old else "Opus"),
              conflicts or (old.cells[CONFLICTS] if old else "none"))
     if sent_back is not None:
@@ -1633,9 +1672,15 @@ def unplaced(tasks):
     return [r for r in tasks.remaining if r.number is not None and UNPLACED in r.cells[DEPENDS]]
 
 
+def _beside_mark(row):
+    """What an unplaced row depends on beside its mark, or `none`."""
+    return _unmarked(row.cells[DEPENDS], re.escape(UNPLACED))
+
+
 def to_place(text, open_issues, holds=None, scope=("", None)):
     """One line per issue a night places after an exit, by number: each open one with no row, and each row a filing
-    helper left unplaced but for a closed issue's, which an issue filed after `open_issues` was read keeps. One with no
+    helper left unplaced but for a closed issue's, which an issue filed after `open_issues` was read keeps, with what it
+    depends on already, which the night's own cell would replace unseen. One with no
     row that `holds` names prints held, with the groups it waits on, so it never launches ahead of the merge it builds
     on. One `HEAVY` rows of `scope`, (slug, {slug: Tasks}) from `scope_lists`, wait on is flagged for splitting."""
     tasks = parse_tasks(text)
@@ -1644,7 +1689,11 @@ def to_place(text, open_issues, holds=None, scope=("", None)):
     holds = holds or {}
     found = {n: f"#{n}: held until {', '.join(holds[n])} exit" if n in holds else f"#{n}: no row"
              for n in set(open_issues) - {r.number for r in _rows(tasks)}}
-    found.update({r.number: f"#{r.number}: unplaced as {r.group}" for r in unplaced(tasks) if r.number not in closed})
+    for r in unplaced(tasks):
+        if r.number not in closed:
+            depends = _beside_mark(r)
+            waits = f"; depends on {depends}" if depends != "none" else ""
+            found[r.number] = f"#{r.number}: unplaced as {r.group}{waits}"
     slug, lists = scope
     weights = Weights({**(lists or {}), slug: tasks}, {(slug, number) for number in found})
     for number in found:
@@ -1683,12 +1732,13 @@ def _cells_for(section, issue, tasks, cells, old=None, owned=frozenset()):
     # A group never spans a wave, so a row joining one already in Remaining takes its wave unless the caller names one.
     wave = cells.get("wave") or (str(existing.wave) if existing else str(kept.wave) if kept
                                  else str(max(waves, default=1)))
-    # A group the helper made up is no session's placement, so the row waits until one regroups it.
+    # A group the helper made up is no session's placement, so the row waits until one regroups it, whatever else it
+    # depends on: only a group the caller chose ends that wait.
     before = kept.cells[DEPENDS] if kept else "none"
-    if cells.get("group"):
-        # The caller chose a group, so the row no longer waits for a session to choose one.
-        before = _unmarked(before, re.escape(UNPLACED))
-    depends = cells.get("depends") or (UNPLACED if fresh else before)
+    waits = not cells.get("group") and (fresh or UNPLACED in before)
+    depends = cells.get("depends") or (before if waits else _unmarked(before, re.escape(UNPLACED)))
+    if waits and UNPLACED not in depends:
+        depends = _beside(UNPLACED, depends)
     if "question" in issue.labels and not OWNER.search(depends):
         depends = _beside("OWNER", depends)
     model = cells.get("model") or (existing.model if existing else None) or (kept.cells[MODEL] if kept else None)
@@ -1726,6 +1776,8 @@ def _rewrite_cells(text, row, issue, cells, owned):
     was = [f"{name} was {old!r}" for name, old, now in zip(columns, row.cells, new) if old != now]
     asks = ("; it is labelled question, so its Depends on keeps OWNER"
             if "question" in issue.labels and "depends" in cells and not OWNER.search(cells["depends"]) else "")
+    if section == "Remaining" and "depends" in cells and UNPLACED in new[DEPENDS] and UNPLACED not in cells["depends"]:
+        asks += "; no --group is given, so it stays unplaced"
     if not was:
         return None, f"{row.key} is already in {section} with those cells{asks}"
     if section == "Paused" or list(row.cells[:TASK_AT[section] - 1]) == new[:TASK_AT[section] - 1]:
@@ -1939,9 +1991,12 @@ def _same_issues(before, after):
                           "tasks sync and reconcile do that from GitHub")
 
 
-def rewrite_day(live, rebuilt):
-    """A session's regrouping of the list, refused unless each issue's row stays in its section and In progress is
-    as it was: a rewrite re-cuts waves, groups and cells, and only `settle` and `reconcile` add, move or delete."""
+def rewrite_day(live, read, rebuilt):
+    """A session's regrouping of the list, refused unless it starts from the list as it is, each issue's row stays in
+    its section and In progress is as it was: a rewrite re-cuts waves, groups and cells, and only `settle` and
+    `reconcile` add, move or delete."""
+    if live != read:
+        raise Refusal("the task list changed since the --read copy was taken; copy it again and regroup from that")
     cr = _cr(_lines(live))
     rebuilt = rebuilt.replace("\r\n", "\n").replace("\n", cr + "\n")
     before, after = parse_tasks(live), parse_tasks(rebuilt)
@@ -2044,11 +2099,12 @@ def _whole_list(args, path, issues_source, merged_source, owned_source, sections
         print("replaced the text above the sections" if wrote else "the list already opens on the preamble")
         return
     if args.action == "rewrite":
-        try:
-            source = _read(args.source)
-        except OSError as error:
-            raise Refusal(f"could not read {args.source}: {error}") from None
-        wrote = _swap(path, lambda text: rewrite_day(text, source))
+        if args.read is None:
+            raise Refusal("tasks rewrite without --run takes --read, the copy of the list the new one was made from")
+        read, source = _read_or_refuse(args.read), _read_or_refuse(args.source)
+        if Path(args.read).resolve() == path.resolve():
+            raise Refusal(f"{args.read} is the list itself; --read takes the copy the new one was made from")
+        wrote = _swap(path, lambda text: rewrite_day(text, read, source))
         print("rewrote the list" if wrote else "the rewrite matches the list; nothing written")
         return
     # Its runs' state.json files are dispatch_run's, which imports this module, so it is reached at call time.
@@ -2288,6 +2344,13 @@ def _held(tasks, bodies, branch_source, narrow=None, current=None):
     return claims
 
 
+def _resume_held(gid, resume, why):
+    """`board`'s line for a group that goes on where it stopped, `resume` its (line, worktree), and is not ready."""
+    line, worktree = resume
+    held_by = {"approved": "approval", "green": "green", "yielded": "yield"}.get(line.split()[0], "resume")
+    return f"{held_by} held {worktree}: {gid} is not ready: {why}"
+
+
 def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozenset(), berserk=False,
           kept=frozenset(), *, owned, resumed=None, restored=None, held_bodies=None, narrow=None, running=None,
           yielded=None, mode="economy", waiting=None):
@@ -2301,6 +2364,12 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
     out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
     ready_map = ready_groups(groups(tasks), owned, open_issues, today, berserk, kept, restored, resumed, mode, waiting)
     for group in groups(tasks):
+        # A stranger's group never launches, so nothing is read from the text of its issues.
+        if strangers(group, owned):
+            out.append(f"{group.id} | wave {group.wave} | not ready: {ready_map[group.id][1]} | no claim read")
+            if group.id in resumed:
+                ready_resumed.append(_resume_held(group.id, resumed[group.id], ready_map[group.id][1]))
+            continue
         # `yielded`: the paths a group that gave its seat up claims beside its texts, as `wake` reads it.
         claim = group_claim(group, bodies, (yielded or {}).get(group.id, frozenset()), group.id in (yielded or {}))
         ok, why = ready_map[group.id]
@@ -2320,9 +2389,7 @@ def board(text, today, bodies, open_issues, branch_source=lambda _branch: frozen
                 and group.rows[0].number not in getattr(open_issues, "batches", ())):
             lows.setdefault((group.wave, group.model), []).append(group.id)
         if group.id in resumed:
-            line, worktree = resumed[group.id]
-            held_by = {"approved": "approval", "green": "green", "yielded": "yield"}.get(lifting, "resume")
-            ready_resumed.append(line if ok else f"{held_by} held {worktree}: {group.id} is not ready: {why}")
+            ready_resumed.append(resumed[group.id][0] if ok else _resume_held(group.id, resumed[group.id], why))
     batches = [f"low batch: {', '.join(ids)} are each one ready low in wave {wave} on {model}"
                for (wave, model), ids in lows.items() if len(ids) > 1]
     return (out or ["no groups in Remaining"]) + batches + ready_resumed
@@ -2384,6 +2451,18 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
     # Filed before the list is read for its write, since a filing takes as long as GitHub does.
     parts = (split_issue(args.root, args.run, _issue(args.issue), args.tasks, today, bodies_from, open_from, owned_from,
                          branch_from) if args.action == "split" else [])
+    settled, notes = {}, []
+    if args.action == "lift":
+        # Step 0.5's release, made here so a dispatcher that skips reading an answer cannot leave its row held.
+        if state.get("conducted") is not True:
+            raise Refusal("tasks lift frees what a conductor's answers settle, and this run is not --conducted")
+        # Every GitHub read is made on a first copy of the list, since another session may write it meanwhile.
+        text = _read(args.tasks)
+        tasks, listed = parse_tasks(text), OpenIssues.of(open_from())
+        bodies = _bodies(tasks, directory, bodies_from, listed.updated)
+        freed, kept = answered(args.root, tasks, bodies, listed)
+        settled = settled_lines(tasks, freed)
+        notes = kept + still_blocked(parse_tasks(lift(text, set(freed))), bodies, listed, today, owned_from)
 
     def update(text):
         if args.action == "split":
@@ -2397,20 +2476,11 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
             except OSError as error:
                 raise Refusal(f"could not read {args.source}: {error}") from None
             return rewrite(text, _read(copy) if copy.is_file() else None, source)
-        tasks = parse_tasks(text)
         if args.action == "lift":
-            # Step 0.5's release, made here so a dispatcher that skips reading an answer cannot leave its row held.
-            if state.get("conducted") is not True:
-                raise Refusal("tasks lift frees what a conductor's answers settle, and this run is not --conducted")
-            listed = OpenIssues.of(open_from())
-            bodies = _bodies(tasks, directory, bodies_from, listed.updated)
-            freed, kept = answered(args.root, tasks, bodies, listed)
-            result = _checked(lift(text, set(freed)), text)
-            shown = {r.number: r.cells[DEPENDS] for r in parse_tasks(result).remaining}
-            after.extend(functools.partial(print, said) for said in
-                         [f"freed #{n}: depends on {shown[n]}" for n in freed] + kept
-                         + still_blocked(parse_tasks(result), bodies, listed, today, owned_from))
+            result, told = lift_settled(text, settled, "tasks lift")
+            after.extend(functools.partial(print, said) for said in told + notes)
             return result
+        tasks = parse_tasks(text)
         if args.action == "place":
             # The placed issue has no row yet, or an unplaced one no group ever moved, so no sent-back group held it.
             reason = reused(state, args.group, [f"#{args.issue}"])
@@ -2501,9 +2571,11 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
 
     # The file is read here, at the moment of the write, so another session's edit since `board` is kept. A move's
     # record is written first and undone if the list write is refused, so neither is left without the other.
-    text = update(_read(args.tasks))
+    before = _read(args.tasks)
+    text = update(before)
     try:
-        _write(args.tasks, text)
+        if text != before:
+            _write(args.tasks, text)
     except Refusal as refused:
         failed = []
         for step in undo:
@@ -2665,6 +2737,15 @@ def _end_tree(process, job):
 
 
 def run_bounded(argv, cwd, timeout, env=None, stdin=None):
+    """`_run_bounded`, whose every call of gh notes what its answers say of GitHub's hourly limit, and exits
+    `gh_limit.CODE` with the limit's own line where that refused it."""
+    if not gh_limit.is_gh(argv):
+        return _run_bounded(argv, cwd, timeout, env, stdin)
+    env = {**(os.environ if env is None else env), "GH_DEBUG": "api"}
+    return gh_limit.answered(*_run_bounded(argv, cwd, timeout, env, stdin))
+
+
+def _run_bounded(argv, cwd, timeout, env, stdin):
     """(code, stdout, stderr) as bytes, or subprocess.TimeoutExpired once `timeout` has passed and the child's tree is
     ended. `subprocess.run`'s own timeout kills the direct child and then, on Windows, waits with no limit for pipes a
     grandchild still holds, so the wait after the kill is bounded here too (docs/harness/pitfalls.md)."""
@@ -2715,8 +2796,9 @@ def _read_github(argv, cwd, ok=(0,), child=None):
 
 
 def _failed(code, out, err, text):
-    """The refusal for a read that failed: GitHubDown where GitHub's side failed it, a plain Refusal otherwise."""
-    return (GitHubDown if code == 124 or GITHUB_DOWN.search(f"{err}\n{out}") else Refusal)(text)
+    """The refusal for a read that failed: GitHubDown where GitHub's side failed it, its hourly limit included, a plain
+    Refusal otherwise."""
+    return (GitHubDown if code in (124, gh_limit.CODE) or GITHUB_DOWN.search(f"{err}\n{out}") else Refusal)(text)
 
 
 def helper(root, script, *args):
@@ -2948,6 +3030,8 @@ def _parser():
         s.add_argument("--today")
         if action == "rewrite":
             s.add_argument("--from", dest="source", required=True)
+            # What the new list was made from; under a run that is the copy `board` kept.
+            s.add_argument("--read", metavar="COPY")
         elif action == "place":
             s.add_argument("spec", nargs="+")
         elif action == "split":
@@ -3065,6 +3149,8 @@ def main(argv=None, body_source=None, open_source=None, branch_source=None, week
                               "handbacks.json")
             if not args.tasks:
                 raise Refusal(f"tasks {args.action} --run takes --tasks")
+            if getattr(args, "read", None) is not None:
+                raise Refusal(f"tasks rewrite --run starts from the {READ_COPY} its board kept, not --read")
             _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         else:
             return dispatch_run.command(args, today, bodies_from, open_from, branch_from, weekly_source, owned_from,
