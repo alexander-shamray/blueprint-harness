@@ -2985,6 +2985,10 @@ class EventTests(unittest.TestCase):
         code, out = self.cli("rewrite", "--from", str(source), "--read", str(self.dir / "absent.md"))
         self.assertEqual((2, FIXTURE), (code, self.read()))
         self.assertIn("could not read", out)
+        # The list itself always equals the list, so naming it would let any earlier change be undone.
+        code, out = self.cli("rewrite", "--from", str(source), "--read", str(self.path))
+        self.assertEqual((2, FIXTURE), (code, self.read()))
+        self.assertIn("is the list itself", out)
         # Under a run the base is the copy `board` kept, so a second one is refused rather than ignored.
         code, out = self.cli("rewrite", "--tasks", str(self.path), "--root", str(self.dir), "--run", RUN,
                              "--from", str(source), "--read", str(self.path))
