@@ -28,9 +28,15 @@ TRACKER = "flaky tests tracker"
 SCRIPTS = Path(__file__).resolve().parent
 # `red_of` of the library /ship's own reruns judge by, asked of one run: its red jobs' lines where each ended at a step of
 # the runner's, exit 1 with why on stderr where one is the change's. Run in the pull request's checkout, whose config
-# names the steps that only fetch, by this checkout's copy, since another may be behind a sync.
+# names the steps that only fetch, by this checkout's copy, since another may be behind a sync. A job with no failed step
+# whose last has no end is the runner's here too: it was abandoned at the first step that has none.
 JUDGE = """set -euo pipefail
 for part in gh-read-bound gh-checks-actions gh-checks-rerun; do . "$1/$part.sh"; done
+RERUN_JUDGE+='def by_steps($named): judged($named);
+  def judged($named): [.steps[]?] as $steps | by_steps($named)
+    | if .step == null and ($steps | length) > 0 and all($steps[]; .conclusion // "" | failing | not)
+         and ($steps[-1] | has("completed_at") and .completed_at == null)
+      then .conclusion = "abandoned" | .step = ([$steps[] | select(.completed_at == null)][0].name) else . end;'
 runs=$(head_runs "$2" "$4")
 one=$(printf '%s\\n' "$runs" | jq -c --argjson id "$5" 'map(select(.id == $id))')
 red=$(red_of "$2" "$3" "$4" "$one" '[]') || exit "$?"
@@ -97,14 +103,21 @@ def _flat(text):
 
 def _log(repo, run):
     """The failed jobs' log, or a refusal: a failure nobody can read is not shown to lie anywhere."""
-    log = COLOUR.sub("", _gh(repo, "run", "view", str(run["id"]), "--repo", repo.slug, "--log-failed"))
+    try:
+        log = COLOUR.sub("", _gh(repo, "run", "view", str(run["id"]), "--repo", repo.slug, "--log-failed"))
+    except Refusal as error:
+        # What gh ends on for a job whose log never reached GitHub.
+        if ": log not found: " not in str(error):
+            raise
+        log = ""
     if not log.strip():
         raise NoLog(f"run {run['id']} has no log of a failed job")
     return log
 
 
 class NoLog(Refusal):
-    """A red run with no log of a failed job, as a cancelled job leaves it: its steps are what there is to read."""
+    """A red run with no log of a failed job, as a cancelled or an abandoned job leaves it: its steps are what there is to
+    read."""
 
 
 def _steps(repo, pr, head, run):
