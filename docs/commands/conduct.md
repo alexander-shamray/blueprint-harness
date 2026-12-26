@@ -556,8 +556,9 @@ alone and wakes the session once the limit holds nothing back; from 80 % it
 pauses twice as long. A refused read is no miss of its own or of a wait's. Where
 the limit is spent, the next `wake` prints one `limit: …` line for the owner: who
 asked most, until when, and that no new sign-in is needed, which on 2026-12-25
-nobody said, and the owner signed in anew. `state.json`'s `limit_told` keeps it to once
-a window. `status` always has the reading and the first three that asked.
+nobody said, and the owner signed in anew. `state.json`'s `limit_told` keeps it
+to once a window. `status` has the reading, where the hour has one, and the
+first three that asked.
 
 **Heavy work is seats too.** An executor's whole Compose stack or load run
 takes one lock for the machine (`payload/docs/commands/ship.md`, *Step 2: a
