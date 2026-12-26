@@ -456,6 +456,25 @@ class WhatANightLeft(Runs):
         steps = self.steps()
         moved = {**steps["s1"], "repo": ADMIN, "trigger": "more of it"}
         self.assertIn("s1's trigger names nothing that changed", self.plan(moved, steps["s2"], steps["s3"])[1])
+        # Launched there for a change and sent back before it ran, it has still run only in the first.
+        self.ended("s2")
+        self.ended("s3")
+        entries = cb.load(self.run_dir, "children.json")
+        cb._started(dict(moved), entries)
+        cb.save(self.run_dir, "children.json", entries)
+        steps = self.steps()
+        self.assertIn("s1's trigger names nothing that changed", self.plan(moved, steps["s2"], steps["s3"])[1])
+
+    def test_a_new_night_under_a_dropped_ones_id_is_judged(self):
+        self.second_night_on_ready_work()
+        self.ends_with(ended="limit", limit_reset=RESET, merged=[])
+        self.run_step("s2")
+        self.absorb("s2")
+        scratches = self.entry("s2").get("scratches")
+        self.planned(self.steps()["s1"])
+        self.assertEqual(scratches, self.entry("s2").get("scratches"))
+        self.assertIn("s2's trigger names nothing that changed",
+                      self.plan(self.steps()["s1"], step("s2", trigger="more of it"))[1])
 
     def test_a_dispatcher_the_limit_ended_waits_too(self):
         self.launched()
