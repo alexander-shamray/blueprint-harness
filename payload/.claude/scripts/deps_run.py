@@ -1766,7 +1766,8 @@ class Repairs:
             why = f"night {run} was not resumed: {_last_line(err or out)}"
             self.notes.setdefault("repair_notes", []).append(why)
             for cause in mine:
-                if self.records[cause].get("state") in ACTIVE:
+                # Not `verify`: a claimed merge is asked about again without a `resume`.
+                if self.records[cause].get("state") in ("running", "waiting"):
                     self.records[cause].update(state="limit", why=why)
             return mine
         if run != self.run and not self.halted():

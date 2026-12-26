@@ -1540,6 +1540,17 @@ class BesideDispatchAndResuming(Repairing):
                     waiting = report.split("## Still waiting")[1].split("## ")[0]
                     self.assertIn("- #7 ", waiting)
 
+    def test_a_claimed_merge_is_verified_though_its_night_was_not_resumed(self):
+        self.unfinished("merged-claimed")
+        state = dr.load_state(self.directory)
+        state["deps"]["repairs"][CAUSE]["state"] = "verify"
+        dr.save_state(self.directory, state)
+        tools = RepairTools([red(7)], [])
+        tools.answers[(BOARD, "resume")] = [(2, "", "refused: state.json was held by another writer")]
+        tools.answers[(BOARD, "verify")] = [(0, f"verified {MERGED}\n", "")]
+        self.assertEqual("nothing left to move", self.loop(tools, resume=[self.run_name]))
+        self.assertEqual("repaired", dr.load_state(self.directory)["deps"]["repairs"][CAUSE]["state"])
+
     def test_a_night_that_resumes_a_stopped_one_takes_its_stop_file_away(self):
         for line, ran in (("relaunch D1", "run"),
                           ("wait D1: the window resets 2026-12-04T03:00:00+00:00, then relaunch", "wait")):
