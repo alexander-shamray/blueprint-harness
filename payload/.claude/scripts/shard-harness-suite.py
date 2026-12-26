@@ -145,6 +145,8 @@ QUIET = 300.0
 CLASS_BOUND = 600.0 if os.environ.get("GITHUB_ACTIONS") == "true" else 3600.0
 # How long with no unit finished before the parent ends the workers itself, since a stopped one cannot.
 STALL = 2 * CLASS_BOUND
+# The most one look counts towards it: the clock runs on through a laptop's sleep, in which nothing could finish.
+LOOK = 60.0
 
 # Eight workers was the knee: sixteen bought twenty-five seconds and produced
 # failures. The host's own core count caps it below that.
@@ -457,11 +459,13 @@ def drain(work, names, running, began, poll=None, quiet=None, stall=None):
     quiet = QUIET if quiet is None else quiet
     stall = STALL if stall is None else stall
     seen, last = set(), time.monotonic()
-    moved = last
+    looked, stood = last, 0.0
     while any(proc.poll() is None for proc in running):
+        now = time.monotonic()
+        looked, stood = now, stood + min(now - looked, LOOK)
         if announce(work, names, seen, began):
-            last = moved = time.monotonic()
-        elif time.monotonic() - moved >= stall:
+            last, stood = time.monotonic(), 0.0
+        elif stood >= stall:
             still_running(work, names, stall)
             print("shard-harness-suite.py: ending every worker still running", flush=True)
             for proc in running:
