@@ -4228,7 +4228,7 @@ quarter of the whole suite on Windows; an unmeasured class, and a suite outside,
 costs a second a test. Past it the run keeps what is nearest the change: the
 suites that are a changed file or are named for one, whatever they cost, then,
 the shortest first while they fit, those that name a changed file or key or list
-its tree. The rest is printed as left to CI. The whole-suite fallback is cut the
+its tree, and every suite outside that the change reached. The rest is printed as left to CI. The whole-suite fallback is cut the
 same way, but for a change that cannot be read and for no change at all, which
 name nothing to be near. So a green `--selective` run past the bound says less
 than one under it, and its own lines say which it was; the ruleset's required
