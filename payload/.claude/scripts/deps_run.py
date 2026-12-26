@@ -18,6 +18,7 @@ from pathlib import Path
 import dispatch_board as board
 import dispatch_run as runs
 import gh_limit
+from awake import Awake
 from dispatch_board import Refusal
 
 # The read helpers print a check as one of eleven words: these ten and `pending`.
@@ -152,12 +153,9 @@ def read_managed(root) -> frozenset:
     return frozenset(files)
 
 
-# A run, the preflight, the power request and the chain.
+# A run, the preflight and the chain.
 
 CUTOFF = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
-# ES_CONTINUOUS alone clears a request; with ES_SYSTEM_REQUIRED it holds the system out of sleep, display or not.
-ES_CONTINUOUS = 0x80000000
-ES_SYSTEM_REQUIRED = 0x00000001
 PREFLIGHT = ((("gh", "auth", "status"), "gh is not signed in"), (("claude", "--version"), "claude does not start"))
 # A chain's pid and the moment it wrote them, in each of its checkouts, from before its first night to after its last.
 CHAIN = Path("artifacts") / "dispatch" / "chain.json"
@@ -227,29 +225,6 @@ def preflight(run_command) -> list[str]:
             limited = code == gh_limit.CODE and gh_limit.held()
             problems.append(f"`{' '.join(argv)}` exited {code}: {limited or meaning}")
     return problems
-
-
-class Awake:
-    """Holds a system-required power request, so a machine a timer woke does not suspend under the night.
-
-    Windows only, since the request is its API; elsewhere entering and leaving ask nothing.
-    """
-
-    def __init__(self, kernel32=None):
-        self.kernel32 = kernel32
-
-    def __enter__(self):
-        if self.kernel32 is None and os.name == "nt":
-            import ctypes
-            self.kernel32 = ctypes.windll.kernel32
-        if self.kernel32 is not None:
-            self.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
-        return self
-
-    def __exit__(self, *raised):
-        if self.kernel32 is not None:
-            self.kernel32.SetThreadExecutionState(ES_CONTINUOUS)
-        return False
 
 
 def chain(checkouts: list[str], run_child, kernel32=None) -> int:

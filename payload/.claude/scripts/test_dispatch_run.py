@@ -23,6 +23,7 @@ from unittest import mock
 import dispatch_board as db
 import dispatch_run as dr
 import heavy_work
+from test_awake import HOLD, RELEASE, FakeKernel32
 from test_dispatch_board import FIXTURE, OWNED, NO_BRANCH, REMAINING_ROWS, line, stub, tasks_of
 from test_link_skips import skip_only_without_links
 
@@ -1063,6 +1064,22 @@ class LaunchTests(InRoot):
         result.parent.mkdir(parents=True, exist_ok=True)
         result.write_text("{}", encoding="utf-8")
         self.assertTrue(given["done"](), "the watch reads the result where the executor writes it")
+
+    def test_an_executor_at_work_keeps_the_machine_awake_and_its_watch_hears_of_a_sleep(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        kernel32, given, clock, real = FakeKernel32(), [], [1000.0], dr.awake.Awake
+
+        class Watched(dr.hang_watch.Watch):
+            def step(self, current):
+                given.append((list(kernel32.asked), self.woke))
+                clock[0] = 4060.0
+
+        with mock.patch.object(dr.hang_watch, "Watch", Watched), mock.patch.object(dr, "HANG_STEP", 0.01), \
+                mock.patch.object(dr.awake, "CLOCK", lambda: clock[0]), \
+                mock.patch.object(dr.awake, "Awake", lambda: real(kernel32)):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        self.assertEqual([([HOLD], 0.0), ([HOLD], 4060.0)], given[:2])
+        self.assertEqual([HOLD, RELEASE], kernel32.asked)
 
     def test_the_watch_asks_whether_a_pull_requests_runs_are_over(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
@@ -3307,6 +3324,16 @@ class WakeTests(InRoot):
                 created = {str(dead): pid_time - 60, str(live): pid_time + 1}
                 with mock.patch.object(dr, "_created", lambda path: created[str(path)]):
                     self.assertIn(f"transcript S9: {live}", self.wake())
+
+    def test_the_window_wait_keeps_the_machine_awake(self):
+        kernel32, seen, real = FakeKernel32(), [], dr.awake.Awake
+        record(RUN, "S1", status="window", resets_at=(NOW - timedelta(seconds=30)).isoformat())
+        with mock.patch.object(dr, "SLEEP", lambda _: seen.append(list(kernel32.asked))), \
+                mock.patch.object(dr, "window_wait", return_value=60.0), \
+                mock.patch.object(dr.awake, "Awake", lambda: real(kernel32)):
+            self.assertIn("waited", run_cli(["wait", RUN, "S1"]))
+        self.assertEqual([[HOLD]], seen)
+        self.assertEqual([HOLD, RELEASE], kernel32.asked)
 
     def test_the_window_wait_is_capped_and_a_past_reset_returns_at_once(self):
         slept = []

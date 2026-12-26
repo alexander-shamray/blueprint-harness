@@ -634,6 +634,9 @@ class Watch:
         # Every process read under the executor at any step, by pid: one that has exited still names its parent.
         self.lineage = {}
         self.last_end = self.judged = None
+        # When the machine last woke from a sleep, set by the caller: nothing could move in one, so every silence and
+        # stand is counted from there at the earliest.
+        self.woke = 0.0
 
     def _idle(self, key, current, procs, measured):
         """Whether the processes in `measured` used under IDLE_SHARE of a core since a reading at least IDLE_SPAN old,
@@ -642,7 +645,8 @@ class Watch:
         exits, and read a working build as idle. One that started and exited between them is in the total alone."""
         reading = dict(measured)
         total = self.account and self.account.spent(procs, measured)
-        samples = [sample for sample in self.samples.get(key, []) if current - sample[0] <= IDLE_SPAN * 2]
+        samples = [sample for sample in self.samples.get(key, [])
+                   if current - sample[0] <= IDLE_SPAN * 2 and sample[0] >= self.woke]
         samples.append((current, reading, total))
         self.samples[key] = samples
         start = max((at for at, sample in enumerate(samples) if current - sample[0] >= IDLE_SPAN), default=None)
@@ -687,7 +691,7 @@ class Watch:
         self.judged = current
         files = session_files(transcript)
         wrote = last_write(files) or 0.0
-        silent = current - wrote
+        silent = current - max(wrote, self.woke)
         # The result is asked last: a turn still going costs no read of it.
         if silent >= LINGER_GRACE and self.done is not None and turn_ended(transcript) and self.done():
             if end_tree(descendants(procs, self.executor), self.read):
@@ -699,11 +703,11 @@ class Watch:
         if self.last_end is not None and wrote > self.last_end:
             # It went on: a later silence is a wait of its own, judged as any other.
             self.last_end = None
-        if self.last_end is not None and current - self.last_end >= SILENT_AFTER:
+        if self.last_end is not None and current - max(self.last_end, self.woke) >= SILENT_AFTER:
             if self._end_executor(procs, f"it wrote nothing for {SILENT_AFTER // 60} min after its hung command "
                                          "was ended"):
                 return
-        quiet = current - wrote >= QUIET
+        quiet = silent >= QUIET
         transcripts = [path for path in files if path.suffix == ".jsonl"]
         calls = [call for path in transcripts for call in standing_calls(path)]
         recorded = {hang["id"] for hang in self.hangs}
@@ -724,7 +728,7 @@ class Watch:
                 standing = [call for call in calls if call.message == message and call.id not in recorded]
                 hung = running(group, standing, command_tree(procs, self.executor, standing, calls))
                 limit = max(limit_for(call.command) for call in hung)
-                if current - hung[-1].started < limit or not quiet or not idle:
+                if current - max(hung[-1].started, self.woke) < limit or not quiet or not idle:
                     continue
                 self._hung(procs, hung, tree, current)
                 if self.ended:
@@ -749,7 +753,7 @@ class Watch:
             return
         pending, tree = found[0]
         named = checks_waited(pending.command)
-        if named and current - pending.started >= CHECKS_OVER and self.over(named, current - CHECKS_OVER):
+        if named and current - max(pending.started, self.woke) >= CHECKS_OVER and self.over(named, current - CHECKS_OVER):
             self._hung(procs, [pending], tree, current, "it was a background wait on checks, and every run of "
                        f"pull request #{named} had been over for {CHECKS_OVER // 60} min")
 
