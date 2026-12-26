@@ -407,7 +407,8 @@ class WhatANightLeft(Runs):
         self.assertEqual({"type": "limit-reset", "number": None, "until": RESET}, steps["s2"]["cond"])
         self.assertEqual(["wait s2 limit-reset"], self.wake())
 
-    def test_a_night_a_limit_stopped_halfway_goes_on_though_its_trigger_is_closed(self):
+    def second_night_on_ready_work(self):
+        """`s1` merged and ended, and `s2` launched there for an issue it left ready."""
         self.issue(BACKEND, 5)
         self.tasks(BACKEND, task_row(5))
         self.launched()
@@ -418,6 +419,9 @@ class WhatANightLeft(Runs):
         self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
         self.planned(self.steps()["s1"], step("s2", after=["s1"], trigger=f"{BACKEND}#5 is ready"))
         self.assertEqual([f"launch s2 {BACKEND} --pairs 1"], self.wake())
+
+    def test_a_night_a_limit_stopped_halfway_goes_on_though_its_trigger_is_closed(self):
+        self.second_night_on_ready_work()
         self.ends_with(ended="limit", limit_reset=RESET, merged=[])
         self.run_step("s2")
         self.assertIn("s2 pending: a limit, s3 waits", self.absorb("s2")[0])
@@ -431,6 +435,27 @@ class WhatANightLeft(Runs):
         self.assertEqual(["wait s3 limit-reset"], self.wake())
         self.ended("s3")
         self.assertEqual([f"launch s2 {BACKEND} --pairs 1"], self.wake())
+
+    def test_a_night_that_never_ran_is_judged_again(self):
+        self.second_night_on_ready_work()
+        self.night(conducted=False, report=False, name="20991201-100000")
+        self.run_step("s2")
+        self.assertIn("which no conductor started; s3 waits", self.absorb("s2")[0])
+        self.issue(BACKEND, 5, is_open=False)
+        self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+        self.assertEqual(["wait s3 dispatch-run-closed"], self.wake())
+        self.ended("s3")
+        self.assertIn(f"skip s2 {BACKEND}: nothing its trigger names changed", self.wake())
+
+    def test_a_stopped_night_moved_to_another_repository_is_judged_there(self):
+        self.launched(step("s1"), step("s2", ADMIN))
+        self.pulls[(ADMIN, 50)] = "MERGED"
+        self.ends_with(ended="limit", limit_reset=RESET, merged=[])
+        self.run_step()
+        self.absorb()
+        steps = self.steps()
+        moved = {**steps["s1"], "repo": ADMIN, "trigger": "more of it"}
+        self.assertIn("s1's trigger names nothing that changed", self.plan(moved, steps["s2"], steps["s3"])[1])
 
     def test_a_dispatcher_the_limit_ended_waits_too(self):
         self.launched()

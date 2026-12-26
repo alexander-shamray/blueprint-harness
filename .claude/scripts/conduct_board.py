@@ -2040,12 +2040,13 @@ def _left_ready(step, refs, nights, known):
 def _trigger_fault(step, known, launching=False):
     """Why a `run` would be an idle relaunch, or None. A repository's first needs a trigger that says so and no more;
     each later one, something that changed since every night before it: those run and, until it is `launching`, those
-    planned. One launched before and `pending` again, as after a usage limit, goes on with its night: that half may
-    have closed the very issue it names."""
+    planned. One whose night ran there and is `pending` again, as after a usage limit, goes on with it: that half may
+    have closed the very issue it names. `launched` is no proof of a run, and `tokens` is kept only after one."""
     trigger = step.get("trigger")
     if not isinstance(trigger, str) or not trigger.strip():
         return f"{step['id']} is a run with no trigger"
-    if known.entries.get(step["id"], {}).get("launched"):
+    entry = known.entries.get(step["id"], {})
+    if entry.get("tokens") and entry.get("repo") == step["repo"]:
         return None
     nights = [other for other in known.steps if (other["kind"], other["repo"]) == ("run", step["repo"])
               and not known.entries.get(other["id"], {}).get("skipped")]

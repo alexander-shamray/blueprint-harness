@@ -268,9 +268,11 @@ that, two repositories could each be started because the other's night ended,
 for ever. The price is a change that came before its wait was started, which
 the wait did not see: name the step or the issue behind it beside the wait.
 
-A night launched before and `pending` again, as after a usage limit, is not
-judged a second time, at the launch or at a rewrite (#1586): its first half may
-have closed the very issue its trigger names, and the rest is still to do.
+A night that ran and is `pending` again, as after a usage limit, is not judged
+a second time, at the launch or at a rewrite (#1586): its first half may have
+closed the very issue its trigger names, and the rest is still to do. One sent
+back before it ran, behind a night no conductor started, is judged again, and
+so is one a rewrite moves to another repository.
 
 **Ready work is a reason enough** (#1290). Work a night left ready changes
 nothing on GitHub, and a plan for it was refused. So where the repository's
