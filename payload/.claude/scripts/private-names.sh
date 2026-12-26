@@ -1,4 +1,4 @@
-# Sourced by the issue helpers that publish, never run: `refuse_private_names <repo> <text>` returns 0 when <text> may
+# Sourced by the helpers that publish a text, never run: `refuse_private_names <repo> <text>` returns 0 when <text> may
 # go to <repo>, and otherwise 5, the text naming a private target, or 3, a read failing, with nothing published. Only a
 # repository GitHub reads as private takes any text; elsewhere each repository private_names.py lists, from this
 # checkout's configs and the owner's list beside it, is private unless GitHub reads it public, so a failed read refuses its name rather than passing it.
@@ -25,4 +25,16 @@ refuse_private_names() {
   done < <(printf '%s\n' "$repos")
   [ "${#private[@]}" -gt 0 ] || return 0
   printf '%s' "$text" | $python "$here/private_names.py" check "$root" "${private[@]}"
+}
+
+# `names_no_private <repo> <text>`: the same answer in the exits published-text.sh's `judge` reads: 1 a text refused, 2
+# one that could not be judged.
+names_no_private() {
+  local rc=0
+  refuse_private_names "$@" || rc=$?
+  case "$rc" in
+    0) ;;
+    5) return 1 ;;
+    *) return 2 ;;
+  esac
 }
