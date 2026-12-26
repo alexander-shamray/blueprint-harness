@@ -4638,7 +4638,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                       "cp stage/* notes/; git clone r stage", "cp stage/* notes/ && npm test 2>&1 | tail -3",
                       "cp stage/* notes/; npm run dev & sleep 2", "bash <<'EOF'\ncp stage/* notes/\nEOF",
                       'echo "at $(pwd)"; cp stage/* notes/', "echo $((1+2)); cp stage/* notes/",
-                      "echo 'a $(git clone r stage)'; cp stage/* notes/", "d=$(mktemp -d); cp stage/* notes/",
+                      "echo 'a $(git clone r stage)'; cp stage/* notes/", "d=$(mktemp --directory); cp stage/* notes/",
                       "set -e; cp -r stage notes/x", "set -euo pipefail; git diff HEAD@{1}; cp stage/* notes/",
                       "sleep 1; ls | sort -u; git -C docs log --oneline -3; cp stage/* notes/",
                       # A name in an argument assigns nothing.
@@ -4669,6 +4669,12 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         "if x; then cp stage/* notes/; if y; then true; fi; fi | git clone r stage",
                         "cp stage/* notes/ && { true; true; } & git clone r stage",
                         "time while cp stage/* notes/; do git clone r stage; done",
+                        "time -p -- while cp stage/* notes/; do git clone r stage; done",
+                        # An end this reader does not see leaves what follows it unknown.
+                        "{ cp stage/* notes/; case x in esac; } | git clone r stage",
+                        "while (cp stage/* notes/; case x in esac); do git clone r stage; done",
+                        "time -p -- for i in 1 2; { cp stage/* notes/; git clone r stage; }",
+                        "time -p -- select i in 1 2; { cp stage/* notes/; git clone r stage; }",
                         "time -p for i in 1 2; do cp stage/* notes/; git clone r stage; done",
                         "for i in 1 2; do case $i in 1) ;; done) cp stage/* notes/;; esac; git clone r stage; done",
                         "for i in 1 2; do if x; then cp stage/* notes/; fi; git clone r stage; done",
