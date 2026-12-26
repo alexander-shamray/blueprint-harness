@@ -2612,10 +2612,10 @@ class PageTests(unittest.TestCase):
                     for ink, ground in pairs:
                         with self.subTest(skin=skin, ink=ink, ground=ground, theme=("light", "dark")[theme]):
                             self.assertGreaterEqual(contrast(inks[ink][theme], inks[ground][theme]), bound)
-                # What is written on the accent, and in a sign drawn on its state's colour.
+                # What is written on the accent, or on its state's colour in an open chip, is of the page's ground.
                 for ink in ("accent", "run", "ok", "bad", "wait", "own"):
                     with self.subTest(skin=skin, on=ink, theme=("light", "dark")[theme]):
-                        self.assertGreaterEqual(contrast(inks["card"][theme], inks[ink][theme]), 7 if skin == "contrast" else 4.5)
+                        self.assertGreaterEqual(contrast(inks["bg"][theme], inks[ink][theme]), 7 if skin == "contrast" else 4.5)
 
     def test_a_skin_is_a_block_of_tokens_and_nothing_else(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
