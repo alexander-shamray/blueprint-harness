@@ -4891,6 +4891,115 @@ class WatchTests(InRoot):
             self.assertEqual("watched 0 s: nothing new to place", self.watch(), "a dead watch's file is no hold")
 
 
+class HeavyWaitTests(InRoot):
+    """A conducted night with no seat waits in its `watch` for heavy work's release, and for nothing else."""
+
+    A1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
+
+    def setUp(self):
+        super().setUp()
+        self.slept = 0
+        (self.root / "todo.md").write_text(tasks_of(self.A1), encoding="utf-8")
+
+    def lowered(self, **fields):
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 1, "lang": "en", "conducted": True, "lent": True, "groups": {},
+                                    **fields})
+
+    def wake(self):
+        return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
+                       open_source=lambda: {1711}, branch_source=NO_BRANCH).splitlines()
+
+    def watch(self, during=lambda step: None):
+        def sleep(seconds):
+            self.slept += 1
+            self.clock += timedelta(seconds=seconds)
+            during(self.slept)
+
+        def no_read():
+            raise AssertionError("a night with no seat reads no issue list")
+        with mock.patch.object(dr, "SLEEP", sleep):
+            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=no_read).strip()
+
+    def raised(self, step):
+        if step == 3:
+            state = dr.load_state(state_dir())
+            dr.save_state(state_dir(), {**{k: v for k, v in state.items() if k not in ("lent", "lent_for_heavy")},
+                                        "pairs": 2})
+
+    def test_lowered_by_heavy_work_it_waits_and_goes_on_at_the_release(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        lines = self.wake()
+        self.assertEqual("launch: none", lines[-1])
+        self.assertTrue(any(each.startswith("pool: the conductor lent this night's last executor to heavy work")
+                            for each in lines), lines)
+        self.assertEqual("pairs: 0 to 2", self.watch(self.raised))
+        self.assertEqual(3, self.slept)
+        self.assertEqual("launch: A1", self.wake()[-1])
+
+    def test_a_raise_before_the_watch_began_wakes_the_night(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        self.wake()
+        self.raised(3)
+        self.assertEqual("pairs: 0 to 2", self.watch())
+
+    def test_past_the_bound_the_watch_brings_the_wake_that_ends_it(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        self.wake()
+        self.assertEqual(f"watched {heavy_work.WAIT_LIMIT} s: this night waits no longer for heavy work", self.watch())
+        lines = self.wake()
+        self.assertEqual("end: held", lines[-1])
+        self.assertTrue(any("longer than a night waits for it" in each for each in lines), lines)
+
+    def test_lowered_for_a_priority_it_ends_as_before(self):
+        self.lowered()
+        self.assertEqual("end: held", self.wake()[-1])
+
+    def test_a_reason_that_turns_to_the_priority_ends_the_wait(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        self.wake()
+        self.assertEqual("watched 60 s: this night waits no longer for heavy work",
+                         self.watch(lambda step: self.lowered(woke_pairs=0)))
+        self.assertEqual("end: held", self.wake()[-1])
+
+    def test_with_no_ready_row_it_does_not_wait(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        (self.root / "todo.md").write_text(tasks_of(self.A1.replace("| none | Opus", "| OWNER | Opus")), encoding="utf-8")
+        self.assertEqual("end: drained", self.wake()[-1])
+
+    def test_the_stop_file_wakes_a_waiting_night(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        self.wake()
+        self.assertEqual("watched 60 s: the stop file is there",
+                         self.watch(lambda step: (state_dir() / "STOP").write_text("x", encoding="utf-8")))
+        self.assertEqual("end: stop-file", self.wake()[-1])
+
+    def test_with_an_executor_at_work_the_stop_file_and_its_exit_read_as_before(self):
+        self.lowered(lent_for_heavy=NOW.isoformat(), woke_pairs=0)
+        record(RUN, "S8", status="running")
+        self.assertEqual("stop file: yes", self.watch(
+            lambda step: (state_dir() / "STOP").write_text("x", encoding="utf-8")))
+        (state_dir() / "STOP").unlink()
+        self.lowered(woke_pairs=0)
+        record(RUN, "S8", status="running")
+        self.assertEqual("running: none", self.watch(lambda step: self.lowered(woke_pairs=0)))
+
+    def test_a_refused_move_names_the_reason_for_the_number(self):
+        for fields, said in (({"lent_for_heavy": NOW.isoformat()}, "to 0 for heavy work on the machine"),
+                             ({}, "to 0 for a repository the owner put first")):
+            with self.subTest(said=said):
+                self.lowered(**fields)
+                self.assertIn(said, run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
+        state = {"conducted": True, "pairs": 1, "groups": {"A1": {"rows": []}}}
+        with mock.patch.object(heavy_work, "seats", return_value=2):
+            self.assertIn("to 1 while heavy work holds 2 of the machine's seats", dr.over_pool(state, "B1"))
+
+    def test_a_mark_that_is_no_time_waits_for_nothing(self):
+        for mark in ("soon", 7, "2026-11-01T00:00:00"):
+            with self.subTest(mark=mark):
+                self.lowered(lent_for_heavy=mark)
+                self.assertEqual("end: held", self.wake()[-1])
+
+
 class WeeklyTests(InRoot):
     # No cheap source exists today (2026-11-01-dispatch-spike.md, Weekly figure), so the with-source cases run on an
     # injected one; they document the contract for the day a source is found.
