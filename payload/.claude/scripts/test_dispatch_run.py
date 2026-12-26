@@ -1432,6 +1432,14 @@ class ShareTests(InRoot):
             with self.subTest(pairs=pairs):
                 self.assertEqual(self.all_at(expected), self.share(24, 24, seats, pairs=1))
 
+    def test_a_share_that_cannot_be_read_leaves_no_temp_directory(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        with mock.patch.object(dr, "share_environment", side_effect=dr.Refusal("no state")) as asked, \
+                self.assertRaises(AssertionError, msg="`run` exits non-zero"):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        asked.assert_called_once()
+        self.assertEqual([], [path.name for path in (self.root / "system-temp").glob("*")])
+
     def test_seats_that_cannot_be_read_leave_the_nights_own(self):
         seats = self.root / "conduct.json"
         for text in (None, "{", "[]", '{"pairs": 0}', '{"pairs": "4"}', "{}"):
