@@ -137,7 +137,11 @@ class AppTests(PhoneCase):
         self.assertEqual(("application/manifest+json; charset=utf-8", "no-store"),
                          (answer.headers["Content-Type"], answer.headers["Cache-Control"]))
         self.assertEqual(("/", "/", "standalone"), (told["start_url"], told["scope"], told["display"]))
-        self.assertTrue(told["name"] and told["short_name"] and told["background_color"] and told["theme_color"])
+        self.assertTrue(told["name"] and told["short_name"])
+        # The first screen and the bar over it are of the first skin by night, as the page that follows them.
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        self.assertEqual([re.search(rf"--{name}: light-dark\(#\w+, (#\w+)\)", page)[1] for name in ("bg", "card")],
+                         [told["background_color"], told["theme_color"]])
         self.assertNotIn("prefer_related_applications", told)
         self.assertEqual({("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")},
                          {(icon["sizes"], icon.get("purpose", "any")) for icon in told["icons"]})
