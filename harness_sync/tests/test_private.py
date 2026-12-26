@@ -1,5 +1,6 @@
 """The private targets' list: where it is read from, what is refused, and what `sync.yml` and its sibling runs show."""
 
+import io
 import json
 import os
 import re
@@ -8,10 +9,14 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
 from harness_sync import private
+from harness_sync.__main__ import main
+from harness_sync.config import load_config
+from harness_sync.pr import SyncError, SyncOutcome, _push
 from harness_sync.tests.test_main_red_job import _jobs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -85,20 +90,23 @@ class TheListIsReadTests(unittest.TestCase):
         self.assertEqual("::add-mask::acme/secret-shop\n::add-mask::secret-shop", private.mask_commands(found))
 
 
+def _step(workflow: str, job: str, name: str) -> str:
+    """The script of one named step, cut from the workflow."""
+    found = [s for s in _jobs(WORKFLOWS / workflow)[job].split("\n      - ") if s.startswith(f"name: {name}\n")]
+    if len(found) != 1:
+        raise AssertionError(f"{workflow}'s {job} job has {len(found)} steps named {name!r}")
+    return textwrap.dedent(found[0].split("        run: |\n", 1)[1].split("\n\n", 1)[0])
+
+
 class APublicRunNamesNoneTests(unittest.TestCase):
     """The steps of `sync.yml` that read the list, cut from the workflow and run."""
-
-    def step(self, job: str, name: str) -> str:
-        found = [s for s in _jobs(WORKFLOWS / "sync.yml")[job].split("\n      - ") if s.startswith(f"name: {name}\n")]
-        self.assertEqual(1, len(found), f"sync.yml's {job} job has no step {name!r}")
-        return textwrap.dedent(found[0].split("        run: |\n", 1)[1].split("\n\n", 1)[0])
 
     def run_step(self, job: str, name: str, env: dict[str, str]) -> tuple[subprocess.CompletedProcess[str], str]:
         with tempfile.TemporaryDirectory() as scratch:
             (Path(scratch) / "targets.json").write_text('[{"repo": "o/a"}, {"repo": "o/b"}]', encoding="utf-8")
             output = Path(scratch) / "output"
             output.touch()
-            done = subprocess.run([shutil.which("bash"), "-e", "-c", self.step(job, name)], cwd=scratch,
+            done = subprocess.run([shutil.which("bash"), "-e", "-c", _step("sync.yml", job, name)], cwd=scratch,
                                   env={**os.environ, "GITHUB_OUTPUT": output.as_posix(), **env}, capture_output=True,
                                   text=True, encoding="utf-8", check=False)
             return done, output.read_text(encoding="utf-8")
@@ -142,7 +150,7 @@ class APublicRunNamesNoneTests(unittest.TestCase):
         self.assertIn("\n    name: sync (${{ matrix.target.label }})\n", job)
         self.assertIn("\n      group: harness-sync-${{ matrix.target.label }}\n", job)
         self.assertEqual({"label", "index"}, set(re.findall(r"matrix\.target\.(\w+)", job)))
-        self.assertLess(job.index("name: Name the target"), job.index("uses: actions/checkout"))
+        self.assertLess(job.index("name: Name the target"), job.index("name: Fetch the target's main"))
 
     def test_each_job_whose_suite_or_check_reads_the_list_masks_it_first(self) -> None:
         for workflow, job, reader in (("ci.yml", "sync-tool", "unittest discover -s harness_sync/tests"),
@@ -177,10 +185,157 @@ class APublicRunNamesNoneTests(unittest.TestCase):
                          r"(?m)^    secrets:\n      PRIVATE_TARGETS:\n(?:        .+\n)*        required: true$")
 
 
+class EveryReaderOfAPrivateTargetTests(unittest.TestCase):
+    def test_the_workflows_that_can_read_one_are_the_ones_looked_at(self) -> None:
+        # A workflow that joins them prints to a public log: look at every step of it before it is added here.
+        secret = re.compile(r"secrets\.(PRIVATE_TARGETS|HARNESS_SYNC_TOKEN|RULESETS_READ_TOKEN)\b|secrets: inherit")
+        self.assertEqual({"ci.yml", "main-red-guard.yml", "rulesets.yml", "runner-watch.yml", "sync.yml"},
+                         {path.name for path in WORKFLOWS.glob("*.y*ml")
+                          if secret.search(path.read_text(encoding="utf-8"))})
+
+    def test_no_checkout_action_takes_another_repository(self) -> None:
+        # The action prints each ref it fetches and has no input that quiets git.
+        steps = [step for path in sorted(WORKFLOWS.glob("*.y*ml")) for job in _jobs(path).values()
+                 for step in job.split("\n      - ") if "uses: actions/checkout@" in step]
+        self.assertGreater(len(steps), 5)
+        self.assertEqual([], [step for step in steps if re.search(r"(?m)^\s+repository:", step)])
+
+
+class TheFetchOfATargetTests(unittest.TestCase):
+    """The step that fetches a target, run against a local repository that stands where github.com does."""
+
+    BRANCH, TAG, TOKEN = "feature/secret-loyalty", "secret-v1", "invented-token"
+
+    def setUp(self) -> None:
+        held = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(held.cleanup)
+        self.root = Path(held.name).resolve()
+        self.config = self.root / "gitconfig"
+        self.config.write_text(f'[url "{self.root.as_uri()}/"]\n\tinsteadOf = https://github.com/\n'
+                               "[user]\n\tname = t\n\temail = t@t\n", encoding="utf-8")
+        self.origin = self.root / "acme" / "secret-shop"
+        self.origin.mkdir(parents=True)
+        self.git(self.origin, "init", "-q", "-b", "main")
+        for number in (1, 2):
+            (self.origin / "a.txt").write_text(f"{number}\n", encoding="utf-8")
+            self.git(self.origin, "add", "a.txt")
+            self.git(self.origin, "commit", "-q", "-m", f"secret-subject {number}")
+        self.git(self.origin, "tag", self.TAG)
+        self.git(self.origin, "branch", self.BRANCH)
+
+    def env(self) -> dict[str, str]:
+        return {**os.environ, "GIT_CONFIG_GLOBAL": str(self.config), "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git(self, cwd: Path, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=cwd, env=self.env(), check=True, capture_output=True, text=True,
+                              encoding="utf-8").stdout
+
+    def fetch(self, target: str, label: str, index: str) -> subprocess.CompletedProcess[str]:
+        # The waits between tries are cut, nothing else.
+        script = "sleep() { :; }\n" + _step("sync.yml", "sync", "Fetch the target's main")
+        return subprocess.run([shutil.which("bash"), "-e", "-c", script], cwd=self.root, capture_output=True, text=True,
+                              encoding="utf-8", check=False,
+                              env={**self.env(), "GH_TOKEN": self.TOKEN, "TARGET": target, "LABEL": label,
+                                   "INDEX": index, "RUNNER_TEMP": self.root.as_posix(), "GIT_TERMINAL_PROMPT": "0"})
+
+    def test_it_prints_the_mask_alone_and_brings_main_alone(self) -> None:
+        done = self.fetch("acme/secret-shop", "private target 1", "0")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertRegex(done.stdout, r"\A::add-mask::\S+\n\Z")
+        self.assertEqual("", done.stderr)
+        target = self.root / "target"
+        self.assertEqual("2\n", (target / "a.txt").read_text(encoding="utf-8"))
+        self.assertEqual("main", self.git(target, "branch", "--show-current").strip())
+        self.assertEqual("", self.git(target, "status", "--porcelain"))
+        self.assertEqual({"refs/heads/main", "refs/remotes/origin/main"},
+                         set(self.git(target, "for-each-ref", "--format=%(refname)").split()))
+        self.assertEqual("1", self.git(target, "rev-list", "--count", "--all").strip())
+
+    def test_no_token_stays_in_the_checkout(self) -> None:
+        done = self.fetch("acme/secret-shop", "private target 1", "0")
+        auth = done.stdout.strip().removeprefix("::add-mask::")
+        self.assertGreater(len(auth), len(self.TOKEN))
+        config = (self.root / "target/.git/config").read_text(encoding="utf-8")
+        self.assertIn("https://github.com/acme/secret-shop", config)
+        for path in (self.root / "target/.git").rglob("*"):
+            if path.is_file():
+                data = path.read_bytes()
+                self.assertFalse(auth.encode() in data or self.TOKEN.encode() in data, path)
+        self.assertNotIn("extraheader", config.lower())
+
+    def test_a_sync_branch_is_pushed_from_the_one_commit_it_brings(self) -> None:
+        self.fetch("acme/secret-shop", "private target 1", "0")
+        target = self.root / "target"
+        self.git(target, "checkout", "-q", "-B", "chore/harness-sync-abcdef0")
+        (target / "a.txt").write_text("3\n", encoding="utf-8")
+        self.git(target, "commit", "-qam", "sync")
+        with mock.patch.dict(os.environ, self.env()):
+            _push(target, "chore/harness-sync-abcdef0", None)
+        self.assertEqual("3", self.git(self.origin, "rev-list", "--count", "chore/harness-sync-abcdef0").strip())
+
+    def test_a_failure_says_what_git_said_of_a_public_target_alone(self) -> None:
+        self.git(self.origin, "branch", "-m", "main", "secret-trunk")
+        for label, index, shown in (("private target 1", "0", False), ("acme/secret-shop", "", True)):
+            with self.subTest(label=label):
+                done = self.fetch("acme/secret-shop", label, index)
+                self.assertEqual(1, done.returncode)
+                self.assertIn(f"::error::main of {label} could not be fetched", done.stdout)
+                self.assertEqual(shown, "fatal:" in done.stdout)
+                if not shown:
+                    self.assertNotIn("secret", done.stdout + done.stderr)
+
+
+class ThePrivateLabelTests(unittest.TestCase):
+    """open-pr under `--private-label`, which `sync.yml` passes for a private target alone."""
+
+    def run_main(self, sync) -> tuple[int, str]:
+        said = io.StringIO()
+        with mock.patch("harness_sync.__main__.open_sync_pr", side_effect=sync), redirect_stdout(said), \
+                redirect_stderr(said):
+            code = main(["open-pr", "--payload", "p", "--target", "t", "--commit", "c" * 40, "--repo",
+                         "acme/secret-shop", "--private-label", "private target 2"])
+        return code, said.getvalue()
+
+    def test_a_refused_config_prints_its_kind_and_the_targets_number(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "config.json"
+            path.write_text('{"secret-key": 1}', encoding="utf-8")
+            code, said = self.run_main(lambda *a, **k: load_config(path))
+        self.assertEqual(1, code)
+        self.assertIn("private target 2: ConfigError", said)
+        self.assertNotIn("secret", said)
+
+    def test_no_error_and_no_outcome_prints_more(self) -> None:
+        def noisy(*args, **kwargs):
+            print("secret-path")
+            raise KeyError("secret-key")
+
+        for sync, code, wanted in ((noisy, 1, "KeyError"), (SyncError("push of secret-branch failed"), 1, "SyncError"),
+                                   ([SyncOutcome("held", 7, [5], "secret-reason")], 0, "held")):
+            with self.subTest(wanted=wanted):
+                done, said = self.run_main(sync)
+                self.assertEqual(code, done)
+                self.assertIn(f"private target 2: {wanted}", said)
+                self.assertNotRegex(said, r"secret|#\d")
+
+    def test_the_workflow_passes_it_for_a_private_target_alone(self) -> None:
+        script = _step("sync.yml", "sync", "Open the sync pull request")
+        for index, shown in (("0", True), ("", False)):
+            with self.subTest(index=index), tempfile.TemporaryDirectory() as stubs:
+                for name, text in (("python", 'printf "%s\\n" "$@"'), ("git", "echo abc")):
+                    stub = Path(stubs) / name
+                    stub.write_text(f"#!/usr/bin/env bash\n{text}\n", encoding="utf-8", newline="\n")
+                    stub.chmod(0o755)
+                env = {**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}", "GH_TOKEN": "x",
+                       "TARGET": "o/r", "LABEL": "private target 1", "INDEX": index, "RUN_URL": "u"}
+                done = subprocess.run([shutil.which("bash"), "-e", "-c", script], env=env, capture_output=True,
+                                      text=True, encoding="utf-8", check=False)
+                self.assertEqual(0, done.returncode, done.stderr)
+                self.assertEqual(shown, "--private-label\nprivate target 1\n" in done.stdout)
+
+
 class TheMaskCommandTests(unittest.TestCase):
     def test_it_fails_where_the_list_cannot_be_read(self) -> None:
-        from harness_sync.__main__ import main
-
         with mock.patch.object(private, "targets", side_effect=private.PrivateError("PRIVATE_TARGETS is not set")), \
                 mock.patch("builtins.print") as said:
             self.assertEqual(1, main(["private-mask"]))
