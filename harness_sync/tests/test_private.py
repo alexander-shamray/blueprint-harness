@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -332,6 +333,58 @@ class ThePrivateLabelTests(unittest.TestCase):
                                       text=True, encoding="utf-8", check=False)
                 self.assertEqual(0, done.returncode, done.stderr)
                 self.assertEqual(shown, "--private-label\nprivate target 1\n" in done.stdout)
+
+
+class TheSuitesOverPrivateConfigsTests(unittest.TestCase):
+    """`sync-tool`'s step over the private configs, run on an invented suite."""
+
+    NAME = "The suites that read the private targets' configs, over those too"
+    SUITE = """\
+        import unittest
+        {imports}
+
+        class T(unittest.TestCase):
+            def test_a(self):
+                print("secret-print", flush=True)
+                for rule in ("secret-rule", "secret-glob"):
+                    with self.subTest(rule=rule):
+                        self.assertEqual({wanted}, rule)
+        """
+
+    def run_step(self, wanted: str, imports: str = "from harness_sync.tests.private_configs import held"):
+        with tempfile.TemporaryDirectory() as scratch:
+            tests = Path(scratch) / "harness_sync/tests"
+            tests.mkdir(parents=True)
+            for package in (tests.parent, tests):
+                (package / "__init__.py").touch()
+            (tests / "private_configs.py").write_text("held = None\n", encoding="utf-8")
+            (tests / "test_x.py").write_text(textwrap.dedent(self.SUITE).format(wanted=wanted, imports=imports),
+                                             encoding="utf-8")
+            script = f'python() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n' + _step("ci.yml", "sync-tool", self.NAME)
+            return subprocess.run([shutil.which("bash"), "-e", "-c", script], cwd=scratch, capture_output=True, text=True,
+                                  encoding="utf-8", check=False,
+                                  env={**os.environ, "RUNNER_TEMP": Path(scratch).as_posix()})
+
+    def test_a_failure_prints_the_tests_name_and_nothing_it_said(self) -> None:
+        done = self.run_step("None")
+        self.assertEqual(1, done.returncode, done.stderr)
+        self.assertIn("FAIL: test_a (harness_sync.tests.test_x.T.test_a)\n", done.stdout)
+        self.assertIn("::error::", done.stdout)
+        self.assertNotIn("secret", done.stdout + done.stderr)
+
+    def test_a_green_run_says_how_many_ran(self) -> None:
+        done = self.run_step("rule")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertRegex(done.stdout, r"\ARan 1 test in [0-9.]+s\n\Z")
+
+    def test_a_step_that_finds_no_suite_is_red(self) -> None:
+        self.assertEqual(1, self.run_step("rule", imports="").returncode)
+
+    def test_the_whole_run_reads_no_private_target(self) -> None:
+        # That step prints a failure whole.
+        step = next(s for s in _jobs(WORKFLOWS / "ci.yml")["sync-tool"].split("\n      - ")
+                    if "discover -s harness_sync/tests" in s)
+        self.assertIn("PRIVATE_TARGETS: '[]'\n", step)
 
 
 class TheMaskCommandTests(unittest.TestCase):
