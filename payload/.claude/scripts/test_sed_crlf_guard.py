@@ -211,6 +211,17 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
         self.assertRefused("$(true) sed -i 's/one/uno/' crlf.txt", "crlf.txt")
         self.assertRefused("\"$(true)\"sed -i 's/one/uno/' crlf.txt", "crlf.txt")
 
+    def test_a_substitution_quoted_for_a_shells_line_is_bare_inside_it(self):
+        # The outer quotes are gone when the shell reads its line, so there the substitution may expand to nothing.
+        for command in (
+            "bash -c \"$(true) sed -i 's/one/uno/' crlf.txt\"",
+            "echo \"$(true) sed -i 's/one/uno/' crlf.txt\" | bash",
+            "bash <<< \"$(true) sed -i 's/one/uno/' crlf.txt\"",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, "crlf.txt")
+        self.assertAdmitted("bash -c \"\\\"$(command -v echo)\\\" sed -i 's/one/uno/' crlf.txt\"")
+
     def test_a_heredoc_or_a_case_pattern_in_a_bare_substitution_ends_nothing_early(self):
         # A `<<` left the substitution unlifted, and a pattern's `)` closed it, so the `sed` lost the words after it.
         for command in (
