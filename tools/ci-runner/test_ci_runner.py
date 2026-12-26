@@ -370,7 +370,6 @@ curl() {
 docker() { echo "docker $*" >> "$LOG"; return "$STOPS"; }
 kill() { echo "kill $*" >> "$LOG"; }
 sleep() { :; }
-hostname() { echo c1; }
 """
     ASK = "curl https://github.com/o/secret-shop.git/info/refs?service=git-upload-pack"
     script = (HERE / "private-only.sh").read_text(encoding="utf-8")
@@ -385,7 +384,7 @@ hostname() { echo c1; }
                                    self.STAND_INS + self.script, "private-only.sh", *args],
                                   capture_output=True, text=True, encoding="utf-8",
                                   env={**env, name: value, "LOG": log.as_posix(), "CODES": " ".join(codes),
-                                       "STOPS": stops})
+                                       "STOPS": stops, "HOSTNAME": "c1"})
             self.assertEqual("", done.stderr)
             return done.returncode, log.read_text(encoding="utf-8").splitlines(), done.stdout
 
