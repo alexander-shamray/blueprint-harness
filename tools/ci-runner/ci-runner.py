@@ -35,6 +35,7 @@ LABEL = "ci-runner"
 VALUE = json.dumps(["self-hosted", LABEL], separators=(",", ":"))
 # Where the jobs that need nothing the runner keeps go while it is set, spelled for `fromJSON` as VALUE is.
 OVERFLOW, OVERFLOW_VALUE = "CI_OVERFLOW_ON", json.dumps("ubuntu-latest")
+README = "tools/ci-runner/README.md, *Before a repository is opened*"
 CONDUCT = HERE.parents[1] / ".harness" / "conduct.json"
 API = "https://api.github.com"
 ONLINE_WAIT = 300
@@ -43,6 +44,9 @@ POLL = 5
 DRAIN_WAIT = 1800
 DRAIN_POLL = 15
 IMAGE = "ci-runner:local"
+# Every runner's container, stopped ones too, by the labels Compose gives it.
+PS = ("ps", "--all", "--filter", f"label=com.docker.compose.project={PROJECT}",
+      "--filter", "label=com.docker.compose.oneoff=False")
 # On the engine's host, outside every work directory; compose.yml mounts each repository's own read-only.
 ARCHIVES = "/var/lib/ci-runner/_action-archives"
 # Each runner's directory on the engine's host, and the caches in it: its name there, where a container older than the
@@ -289,20 +293,27 @@ def compose(*args: str) -> list[str]:
     return ["compose", "--project-name", PROJECT, "--project-directory", str(HERE), "--file", "-", *args]
 
 
-def resolve(repo: str) -> tuple[str, str]:
-    """`owner/name` or `name` to the full name and the service, refusing a repository the owner's list gives no runner."""
-    name = repo.removeprefix(f"{OWNER}/")
+def served(command: str, run_docker) -> tuple[str, ...]:
+    """The repositories a command takes: the owner's list's, and for `off` and `status` each that still has a container."""
     names = repositories()
+    if command not in ("off", "status"):
+        return names
+    left = run_docker([*PS, "--format", '{{.Label "com.docker.compose.service"}}']).split()
+    return tuple(dict.fromkeys((*names, *left)))
+
+
+def resolve(repo: str, names: tuple[str, ...]) -> tuple[str, str]:
+    """`owner/name` or `name` to the full name and the service, refusing a repository not in `names`."""
+    name = repo.removeprefix(f"{OWNER}/")
     if name not in names:
         raise Refused(f"{repo}: the private list gives it no runner; it gives one to {', '.join(names) or 'none'}")
     return f"{OWNER}/{name}", name
 
 
 def container(name: str, run_docker) -> dict | None:
-    # Compose prints one object per line; releases before 2.21 printed one array.
-    text = run_docker(compose("ps", "--all", "--format", "json", name)).strip()
-    containers = json.loads(text) if text.startswith("[") else [json.loads(line) for line in text.splitlines()]
-    return containers[0] if containers else None
+    # Asked of Docker: Compose knows no service the owner's list no longer gives.
+    lines = run_docker([*PS, "--filter", f"label=com.docker.compose.service={name}", "--format", "{{json .}}"])
+    return next((json.loads(line) for line in lines.splitlines()), None)
 
 
 def container_state(name: str, run_docker) -> str:
@@ -401,13 +412,36 @@ def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
     print(f"{repo}: on, {VARIABLE}={VALUE}")
 
 
+def stop(name: str, run_docker) -> None:
+    held = container(name, run_docker)
+    if held:
+        run_docker(["stop", held["ID"]])
+
+
+def shut(github, repo: str, name: str, run_docker) -> None:
+    """Stop the runner of a repository that is not private, with no drain: the job it holds may be a stranger's."""
+    stop(name, run_docker)
+    try:
+        github.delete_variable(repo)
+    except Failed as failure:
+        raise Failed(f"{repo}: it is not private, so its runner is stopped, but {VARIABLE} is still set: "
+                     f"{failure}") from None
+    print(f"{repo}: it is not private, so its runner is stopped and {VARIABLE} unset. Remove its registration too "
+          f"({README})")
+
+
 def turn_off(github, repo: str, name: str, run_docker, sleep, clock) -> None:
     # The drain reads the jobs, so a token that cannot is turned down here, before the delete, with nothing changed.
     try:
-        github.label_jobs(repo)
+        private_now = github.is_private(repo)
+        if private_now:
+            github.label_jobs(repo)
     except Failed as failure:
         raise Failed(f"{repo}: {failure}; nothing changed, {VARIABLE} and the runner are as they were. "
                      f"`off` reads the queued jobs, which needs the token's Actions: read") from None
+    if not private_now:
+        shut(github, repo, name, run_docker)
+        return
     github.delete_variable(repo)
 
     def wanted() -> int:
@@ -423,15 +457,20 @@ def turn_off(github, repo: str, name: str, run_docker, sleep, clock) -> None:
             raise Failed(f"{repo}: {VARIABLE} is unset, but {jobs} job(s) still want the runner after {DRAIN_WAIT} s; "
                          f"it is left running, and `off` again stops it once they end")
         sleep(DRAIN_POLL)
-    run_docker(compose("stop", name))
+    stop(name, run_docker)
     print(f"{repo}: off, {VARIABLE} unset, runner stopped")
 
 
 def status(github, repo: str, name: str, run_docker) -> None:
+    private_now = github.is_private(repo)
+    if not private_now:
+        shut(github, repo, name, run_docker)
     state = container_state(name, run_docker)
     runner = github.runner_status(repo, runner_name(name)) or "unregistered"
     print(f"{repo}: {VARIABLE}={github.variable(repo) or '(unset)'} container={state} runner={runner} "
           f"{OVERFLOW}={github.variable(repo, OVERFLOW) or '(unset)'}")
+    if not private_now:
+        raise Failed(f"{repo}: it is not private, so it may have no runner")
 
 
 def overflow(github, repo: str, on: bool) -> None:
@@ -456,7 +495,8 @@ def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=doc
     if not args.repos and args.command not in ("status", "cache"):
         parser.error(f"{args.command} needs the repository to turn")
     try:
-        targets = [resolve(repo) for repo in args.repos or repositories()]
+        names = served(args.command, run_docker)
+        targets = [resolve(repo, names) for repo in args.repos or names]
         token = environ.get(TOKEN_ENV, "").strip()
         if not token:
             raise Refused(f"{TOKEN_ENV} is not set: the switch reads its token from there alone")
@@ -465,7 +505,8 @@ def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=doc
         if args.command == "on":
             for repo, _ in targets:
                 if not github.is_private(repo):
-                    raise Refused(f"{repo} is public: a job on this runner reaches the host through the Docker socket")
+                    raise Refused(f"{repo} is public: a job on this runner reaches the host through the Docker socket. "
+                                  f"`off` stops one it still has")
         elif turn == "on":
             hold_to_minutes(github)
     except Refused as refusal:
