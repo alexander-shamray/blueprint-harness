@@ -457,7 +457,7 @@ def _check_unlisted(root: Path, files: dict[str, str], local: list[str], problem
             if problem:
                 problems.append(problem)
             elif _skipped(rel.casefold()):
-                # Whatever `local` says: a glob for `.claude/hooks/__pycache__/*` would else let a guard's body in.
+                # Whatever `local` says: a glob for the hooks' `__pycache__` would else let a guard's body in.
                 problems.append(f"{rel} is tracked bytecode under a managed directory, which Python may load")
             else:
                 candidates.update(_entries(root, rel))
