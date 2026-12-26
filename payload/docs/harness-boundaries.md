@@ -34,7 +34,7 @@ its first line.
 | Normalisation, residuals and the sweeps | Unicode and per-directory traits, the deny matcher's case folding, the .. admission, out-of-tree residual, how the sweeps share worktrees, and their slice lists and ref. |
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
 | Headless dispatched sessions | Unattended `claude -p` executors, what holds them, why no grant was added, and the night's residuals: a refusal read in the morning, and the weekly stop. |
-| The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, its `--selective` run, its `--slice` parts and the time each run records. |
+| The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, the heavy-work lock a run on eight workers holds, its `--selective` run and the bound on it, its `--slice` parts and the time each run records. |
 | The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, why only a cleanly read merge commit may skip, and the one exception, a leg `main` has already proved. |
 | Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, the drift gate that holds them, and the gates' accepted accident-only scope. |
 
@@ -4120,7 +4120,8 @@ a worker that stalls would otherwise leave nothing but the plan line until a
 watchdog ended the run. The parent prints each unit as it reaches `done/`,
 with its classes' seconds, and after `QUIET` seconds with none finished
 names every claimed unit not yet finished, with its classes, whether it is
-still running or its worker died or refused it. A worker reads no input, so
+still running or its worker died or refused it. It names a unit so once: on a
+loaded machine one that takes long is no news the second time. A worker reads no input, so
 a child that asks its stdin for an answer reads end of file; `git`'s own
 prompt opens the terminal or console instead, and is not covered.
 
@@ -4156,6 +4157,21 @@ of the user's; and a run that has waited an hour refuses with exit 2 rather
 than waiting on. Windows keeps a temp directory per user, so there the
 directory is only made.
 
+**A run on eight workers holds the machine's heavy-work lock**, the one a
+whole stack takes (`docs/commands/ship.md`, *Step 2: a whole stack*), so the
+pool of executors and a night's own pairs count it as two seats and `status`
+names it. On 2026-12-26 one such run kept over a hundred threads waiting for
+the processor, and nothing knew whose they were (blueprint-harness#1543). The
+holder is the runner's process and not its session, so the lock ends with the
+run however it ended, and it is recorded as a load run, a kind every
+repository's copy of the reader knows, one a sync behind included. The run
+never waits for it: where another holds it, the machine is overloaded, or the
+lock cannot be read, the run says so and takes four workers. A stack its own
+session holds already counts, so the run neither takes nor releases that. A run
+on fewer than eight workers, as on a hosted runner of four cores, asks nothing.
+What is accepted: the four workers of a run without the lock are counted by
+nobody.
+
 **`--selective` runs what the change reaches, and CI, where it runs the whole
 suite, runs the rest.** The
 change is what the checkout holds that `origin/main` does not: its commits, its
@@ -4171,9 +4187,9 @@ names is read by no suite for what
 it says, so it is placed as any path is, the suites listing every tracked path
 among what it selects, and is never unplaced. Everything else falls back to the
 whole suite: a
-path in the reach that nothing places, a change to `review_helpers.py`,
-`local_commands.py`, the runner or the selector, a change that cannot be read,
-and no change at all. The fallback is the never-stop-placing rule again, and
+path in the reach that nothing places, a config key nothing names, a change to
+`review_helpers.py`, `local_commands.py`, the runner or the selector, a change
+that cannot be read, and no change at all. The fallback is the never-stop-placing rule again, and
 `test_suite_select.py` holds the table to the suites by reading them: each
 suite that lists a tree, in a spelling its pattern knows, must be named in
 `TREE_READERS`, and every selector must name a class that exists. The check is
@@ -4190,6 +4206,34 @@ where it runs the whole suite (`blueprint-harness`'s runs every class on three
 hosts), is what pays it; a target whose CI runs less pays less. A selection
 still goes through the plan's check against what it kept, and a module that
 fails to import runs in every selection.
+
+**A change of `.harness/config.json` is placed by its keys.** Most suites name
+the file or something that reads it, so one line of `runner_steps` once
+selected 3651 of 3844 tests. The top-level keys whose value differs from the
+fork's are read instead, and each selects the suites that name it, quoted or
+after a dot as `jq` spells it, and those that name a code file that does. A
+config that is no JSON object on either side is placed by its name.
+
+**A path whose suites stand outside `.claude/scripts` is placed by them.** Such
+a suite is the target's own: a `test_*.py` its `local` globs match, under the
+same top directory as the path, that names it or names a code file there that
+does. Those suites run after the queue, by file, as `sync_pr.py` runs a
+target's own (`docs/commands/ship.md`, *A sync pull request is reviewed once,
+for this target*), and the run is red where one is. The payload's own suites
+under `payload/` need a rendered root, so they are never among them.
+
+**Past `BOUND` recorded seconds a selection is cut, and what is cut is named.**
+The bound is 900 of the seconds `suite-seconds.json` holds for this system, a
+quarter of the whole suite on Windows; an unmeasured class, and a suite outside,
+costs a second a test. Past it the run keeps what is nearest the change: the
+suites that are a changed file or are named for one, whatever they cost, then,
+the shortest first while they fit, those that name a changed file or key or list
+its tree. The rest is printed as left to CI. The whole-suite fallback is cut the
+same way, but for a change that cannot be read and for no change at all, which
+name nothing to be near. So a green `--selective` run past the bound says less
+than one under it, and its own lines say which it was; the ruleset's required
+checks are what a pull request waits for, and `shard-harness-suite.py` with no
+argument runs everything here.
 
 **The seconds are measured, in `suite-seconds.json` beside the runner**: what
 each class took on Windows, macOS and Linux in the last green push run to
