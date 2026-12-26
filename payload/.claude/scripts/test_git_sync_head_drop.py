@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from review_helpers import SCRIPTS, setUpModule, temp_root, run_bash as _run_bash  # noqa: F401
+from review_helpers import SCRIPTS, limited, setUpModule, temp_root, run_bash as _run_bash  # noqa: F401
 
 HELPER = SCRIPTS / "git-sync-head-drop.sh"
 OWNER = "acme/widgets"
@@ -60,9 +60,6 @@ class Fixture(unittest.TestCase):
             '  if [ -n "${STUB_MOVE:-}" ]; then\n'
             '    moved=$(git commit-tree -p "$STUB_MOVE" -m "pushed during the read" "$STUB_MOVE^{tree}")\n'
             '    git push -q origin "$moved:refs/heads/$STUB_MOVE"\n'
-            '  fi\n'
-            '  if [ "${STUB_EXIT:-0}" = limit ]; then\n'
-            '    echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1\n'
             '  fi\n'
             '  printf "%s" "$STUB_ROWS"; exit "${STUB_EXIT:-0}"\n'
             'fi\n'
@@ -154,7 +151,8 @@ class AnythingElseStays(Fixture):
 
     def test_rows_it_cannot_read_are_not_an_answer(self):
         self.assert_kept(self.helper(exit_code="1"), 12, "whether it landed is unknown")
-        self.assert_kept(self.helper(exit_code="limit"), 75, "limit until ")
+        limited(Path(self.bin, "gh"))
+        self.assert_kept(self.helper(), 75, "limit until ")
 
     def test_a_push_during_the_read_is_held_off_by_the_lease(self):
         result = self.helper(move=SYNC)
