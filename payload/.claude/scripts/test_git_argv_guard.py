@@ -19,7 +19,7 @@ import tempfile
 import time
 import types
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -4695,6 +4695,57 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.assertEqual([os.path.normpath(os.path.join(stage, "tree"))], [os.path.normpath(place) for place in (
             module.source_trees("staging/many/*", self.root, "cp -r staging/many/* notes/"))])
         self.assertEqual(4, len(module.expanded_places(os.path.join(stage, "*"))))
+
+    def body(self):
+        """The guard's body as a module of its own."""
+        spec = importlib.util.spec_from_file_location("git_argv_guard", BODY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    @unittest.skipUnless(os.name == "nt", "`/tmp` is a mount of Git Bash's on Windows alone")
+    def test_git_bashs_tmp_is_the_users_temp_directory(self):
+        module = self.body()
+        mount = module.git_bash_tmp()
+        for word, place in (("/tmp/x/y", os.path.join(mount, "x", "y")), ("/tmp", mount), ("/TMP/x", f"{mount}/x"),
+                            ("/c/x", "C:\\x"), ("/c", "C:\\"), ("//host/s/x", "\\\\host\\s\\x")):
+            with self.subTest(word=word):
+                self.assertEqual(os.path.normpath(place).lower(), module.written_path(word, self.root, "").lower())
+        for word in ("/tmpx/y", "/usr/x", "/etc", "/Users/me/.bashrc"):
+            with self.subTest(word=word):
+                self.assertIsNone(module.written_path(word, self.root, ""))
+        # The staged tree is refused by either spelling, and a copy landing below the temp root by neither.
+        hook = self.hook_denying()
+        # Made below the mount itself, since a runner may move its own temp directory to another drive.
+        holder = tempfile.TemporaryDirectory(dir=mount)
+        self.addCleanup(holder.cleanup)
+        outside, env = holder.name, {name: mount for name in ("TMPDIR", "TEMP", "TMP")}
+        os.makedirs(os.path.join(outside, "stage1"))
+        with open(os.path.join(outside, "stage1", ".python-version"), "w", encoding="utf-8") as handle:
+            handle.write("3.12\n")
+        below = os.path.basename(outside)
+        self.assertIn("a version file", self.assertRefused(f"cp -r /tmp/{below}/stage1/. .", hook=hook, env=env))
+        os.makedirs(os.path.join(self.root, "notes"), exist_ok=True)
+        self.admitted(f"rm -rf /tmp/{below}/c1 && mkdir -p /tmp/{below}/c1 && cp -r notes docs /tmp/{below}/c1/",
+                      hook=hook, env=env)
+
+    def test_git_bashs_tmp_comes_from_the_registry_and_not_from_a_moved_temp(self):
+        # Asked of a stand-in for `winreg` on every host.
+        winreg = types.ModuleType("winreg")
+        winreg.HKEY_CURRENT_USER, winreg.KEY_READ = "user", 1
+        winreg.ExpandEnvironmentStrings = lambda value: value.replace("%USERPROFILE%", "C:\\Users\\me")
+        winreg.OpenKey = lambda *key: nullcontext(key[1])
+        for held, place in (({"TMP": "%USERPROFILE%\\T", "TEMP": "D:\\other"}, "C:\\Users\\me\\T"),
+                            ({"TEMP": "D:\\other"}, "D:\\other"), ({}, "moved")):
+            def query(handle, name, held=held):
+                if name not in held:
+                    raise FileNotFoundError(name)
+                return held[name], 1
+
+            winreg.QueryValueEx = query
+            with self.subTest(held=held), mock.patch.dict(sys.modules, {"winreg": winreg}), \
+                    mock.patch("tempfile.gettempdir", lambda: "moved"):
+                self.assertEqual(place, self.body().git_bash_tmp())
 
     def test_a_root_reads_as_an_empty_last_name(self):
         # A POSIX `/` folds to separators alone, which leave no component to read, and is judged rather than crashed on.
