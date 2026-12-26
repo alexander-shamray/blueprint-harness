@@ -4,6 +4,7 @@
 `docs/harness-boundaries.md`, *The suite's shard runner*, holds the argument: nothing reports a pass it has not earned.
 """
 
+import collections
 import contextlib
 import faulthandler
 import getpass
@@ -677,7 +678,9 @@ def within_bound(costs):
 
 
 def seconds_of(ids):
-    return sum(costed(ids)[1].values())
+    """The seconds `ids`' classes are recorded at, none weighed for running alone, as a slice's cut weighs one."""
+    counts = collections.Counter(map(owner, ids))
+    return sum(WEIGHT.get(name, UNMEASURED * count) for name, count in counts.items())
 
 
 def selection(found):
