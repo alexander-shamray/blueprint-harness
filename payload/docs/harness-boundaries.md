@@ -1573,7 +1573,8 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `git add -A --sparse`, `git write-tree`, `git commit-tree` with `HEAD` as
   parent), so the real index and the tree are untouched; `git worktree
   remove` saves the worktree it names, not the one the session stands in. For
-  a branch, a stash entry or a pushed ref, the tip about to go: `refs/heads/<name>`, the entry, or the remote-tracking
+  a branch, a stash entry or a pushed ref, the tip about to go:
+  `refs/heads/<name>`, the entry, or the remote-tracking
   `refs/remotes/<remote>/<branch>` a push replaces, which is the tip this
   checkout last fetched rather than the server's. Each is stored as
   `refs/rescue/<UTC stamp>-<class>`, and a clean tree writes no ref but as
