@@ -4462,7 +4462,8 @@ def _line_values(command):
             before = item
             continue
         words, written = item
-        literals = [target_literal(word) or "" for word in words]
+        # An unread value leaves its word an assignment, so `X=$(date)` assigns no name but the one it spells.
+        literals = [target_literal(word) or (word if ASSIGNMENT.match(word) else "") for word in words]
         if may_assign_unseen(literals) or literals[:1] == ["function"] or any(word.endswith("()") for word in literals):
             return {}
         # Bash performs an assignment's own redirections before it assigns, so a name they spell is used first.

@@ -4819,6 +4819,10 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         spec.loader.exec_module(guard)
         self.assertEqual(guard.line_values(f"M={place}; cp -r . $M/"), {"M": place})
         self.assertEqual(guard.line_values(f"IF\\\nS=/; M={place}; cp -r . $M/"), {})
+        # An assignment whose value is unread assigns the name it spells and no other; the command behind it still may.
+        self.assertEqual(guard.line_values(f"M={place}; X=$(date); cp -r . $M/"), {"M": place})
+        self.assertEqual(guard.line_values(f"M={place}; X=$(date) eval x; cp -r . $M/"), {})
+        self.assertEqual(guard.line_values(f"M={place}; $(date); cp -r . $M/"), {})
         # A value naming a denied path is judged as that path, where it was admitted unread.
         self.refused("F=.claude/settings.json; ls > $F", 'D=.claude && cp a "$D/settings.json"',
                      "F=.claude/settings.json\ntee $F")
