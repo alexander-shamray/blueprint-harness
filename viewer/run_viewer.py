@@ -44,9 +44,10 @@ PORT = 5310
 KEY = re.compile(r"[\w-]{43}", re.ASCII)
 # One exact name with its port, as a browser sends it in `Host`; its last part begins with a letter, so it is no address.
 PHONE = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?(?::(?!443$)[1-9][0-9]{0,4})?", re.ASCII)
-# What the page is installed as an app by, each at its own address and none beside them.
-APP = {"/manifest.webmanifest": "application/manifest+json",
-       **{f"/{name}.png": "image/png" for name in ("icon-192", "icon-512", "icon-maskable-512", "apple-touch-icon")}}
+# What the page is installed as an app by, each file at its own address and none beside them.
+APP = {f"/{name}": (HERE / "app" / name, kind) for name, kind in (
+    ("manifest.webmanifest", "application/manifest+json"), ("icon-192.png", "image/png"), ("icon-512.png", "image/png"),
+    ("icon-maskable-512.png", "image/png"), ("apple-touch-icon.png", "image/png"))}
 KEY_KEPT = 400 * 24 * 60 * 60
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
@@ -1769,7 +1770,8 @@ def handler(runs, port, key, phone=""):
                                       f"img-src 'self'; manifest-src 'self'; script-src 'nonce-{nonce}'; "
                                       f"style-src 'nonce-{nonce}'", keep=True)
                 if url.path in APP:
-                    return self._send(200, APP[url.path], (HERE / "app" / url.path[1:]).read_bytes())
+                    file, kind = APP[url.path]
+                    return self._send(200, kind, file.read_bytes())
                 if url.path == "/api/runs":
                     return self._json(200, runs.overview(*(50, True) if query.get("all") else (5,)))
                 if url.path == "/api/graph":
