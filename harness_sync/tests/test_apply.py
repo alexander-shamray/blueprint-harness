@@ -235,6 +235,14 @@ class ApplyTests(unittest.TestCase):
             apply(self.payload, self.target, COMMIT)
         self.assertIn("skip/a.md", str(ctx.exception))
 
+    def test_an_excluded_path_that_exists_in_another_case_is_refused(self) -> None:
+        self.config({**CONFIG, "exclude": ["skip/**"]})
+        self.put(self.payload, "skip/a.md", b"theirs\n")
+        self.put(self.target, "Skip/A.md", b"mine\n")
+        with self.assertRaises(ApplyError) as ctx:
+            apply(self.payload, self.target, COMMIT)
+        self.assertIn("Skip/A.md excluded but present", str(ctx.exception))
+
     def test_a_local_excluded_path_that_exists_is_still_refused(self) -> None:
         self.config({**CONFIG, "exclude": ["skip/**"], "local": ["skip/**"]})
         self.put(self.payload, "skip/a.md", b"a\n")

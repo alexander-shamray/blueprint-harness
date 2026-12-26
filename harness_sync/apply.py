@@ -324,7 +324,7 @@ def apply(
     # would fork the harness. A file this apply is about to delete as no longer managed is on its way out.
     # Every offender is named, sorted, so the message does not depend on filesystem order.
     forks = []
-    for rel in sorted(excluded):
+    for rel in sorted({spelled for rel in excluded for spelled in spellings(target, rel)}):
         path = target / rel
         if not (path.exists() or path.is_symlink()):
             continue
