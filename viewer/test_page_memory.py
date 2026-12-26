@@ -203,8 +203,8 @@ const run = async (name = "A1") => { $(`[data-key$="/${name}"]`).click(); await 
 // The theme by its choice in the menu, and all that shows which is on.
 const wears = name => $(`#theme [value=${name}]`).click(), menu = () => $("#theme").matches(":popover-open");
 const worn = () => [$("#theme :checked").value, doc.documentElement.dataset.theme ?? null, win.getComputedStyle(doc.body).backgroundColor];
-const GROUND = { light: "rgb(250, 250, 250)", dark: "rgb(22, 24, 28)" }, dressed = name => [name, name, GROUND[name]];
-const moved = async () => { await toGraph(); wheel($("#space")); key($("#space"), "ArrowLeft"); await pause(60); };
+const GROUND = { light: "rgb(241, 243, 246)", dark: "rgb(18, 20, 23)" }, dressed = name => [name, name, GROUND[name]];
+const moved = async () => { await toGraph(); await until(() => $("#blank").hidden, "the islands"); wheel($("#space")); key($("#space"), "ArrowLeft"); await pause(60); };
 """ % POLL
 
 # Every control of the three pages by a selector: what sets it, and what it then shows. One that is not kept says why.
@@ -657,6 +657,35 @@ cases["theme: the menu opens under its button, in the window at any width, and i
     key(doc.activeElement, "Escape"); await pause(60); same([menu(), part("task")], [false, "shop#1"], "Escape closes it alone"); key(doc.body, "Escape"); await pause(60); same(part("task"), "", "and then the task");
   } } finally { frame.style.width = ""; }
 };
+// The skin and the density by the menu, the page's own mark of each, and what of them is seen: the ground and a space.
+const attire = () => { const { skin = null, density = null } = doc.documentElement.dataset; return [...["skin", "density"].map(name => $(`#theme [name=${name}]:checked`).value), skin, density]; };
+const ground = () => win.getComputedStyle(doc.body).backgroundColor, gap = () => win.getComputedStyle($("header")).paddingLeft;
+cases["theme: a skin is put on at once in both themes, and the density changes the spaces alone"] = async () => {
+  await open(); const seen = new Set(), wide = gap();
+  for (const theme of ["light", "dark"]) { wears(theme); for (const skin of ["graphite", "midnight", "paper", "contrast"]) { wears(skin); seen.add(ground() + win.getComputedStyle(doc.body).color);
+    same([attire(), JSON.parse(localStorage.viewer).skin, gap()], [[skin, "roomy", skin === "graphite" ? null : skin, null], skin, wide], skin); } }
+  same(seen.size, 8, "a ground and a text of its own each"); const was = ground(); wears("tight");
+  same([attire(), JSON.parse(localStorage.viewer).density, ground()], [["contrast", "tight", "contrast", "tight"], "tight", was], "tight"); same(parseFloat(gap()) < parseFloat(wide), true, "less space");
+};
+cases["theme: a skin and a density are kept over a reload, and one that is not known is the first"] = async () => {
+  await open("/", { skin: "paper", density: "tight" }); same(attire(), ["paper", "tight", "paper", "tight"], "kept");
+  await open("/", { skin: "sepia", density: "tight" }); same(attire(), ["graphite", "tight", null, "tight"], "the density alone");
+};
+cases["theme: a skin and a density chosen in one tab are on in the other, and its graph is drawn anew"] = async () => {
+  await open("/", { theme: "light" }); await toGraph(); await until(() => $("#blank").hidden, "the islands"); const first = [win, doc], other = document.createElement("iframe"); document.body.append(other); other.src = "/#log";
+  try {
+    await until(() => other.contentDocument.querySelector("#theme :checked"), "the other"); const drawn = new Set(), { prototype } = first[0].CanvasRenderingContext2D, { fill } = prototype;
+    prototype.fill = function (...all) { drawn.add(this.fillStyle); return fill.apply(this, all); };
+    [win, doc] = [other.contentWindow, other.contentDocument]; wears("midnight"); wears("tight"); const there = ground(); [win, doc] = first;
+    await until(() => attire()[2] === "midnight" && attire()[3] === "tight", "both here"); same(ground(), there, "one ground");
+    const hex = `#${there.match(/\d+/g).map(part => (+part).toString(16).padStart(2, "0")).join("")}`; await until(() => drawn.has(hex), "the graph on the new ground");
+  } finally { [win, doc] = first; other.remove(); }
+};
+cases["bones stand where the runs and the graph will be, and go as those come"] = async () => {
+  const page = new DOMParser().parseFromString(await (await fetch("/")).text(), "text/html"); same(["#runs .bones", "#log .bones", "#rows .bones", "#blank.bones"].map(each => page.querySelectorAll(each).length), [1, 1, 1, 1], "before the first answer");
+  await open(); await until(() => $$("#runs .task").length, "the runs"); same($$("#runs .bones, #rows .bones").length, 0, "the runs' are gone");
+  await toGraph(); await until(() => $("#blank").hidden, "the islands"); same($("#blank").checkVisibility(), false, "the graph's are gone"); $("#tolog").click(); await run(); same($$("#log .bones").length, 0, "the journal's are gone");
+};
 cases["a tab nobody is in leaves the record to the one in use"] = async () => {
   await open(); await toGraph(); pick("shop#1"); await pause(400); doc.hasFocus = () => false; localStorage.setItem("viewer", "another's");
   await post("/given", { graph: { ...given.graph, nodes: [] } }); await until(() => part("task") === "", "the task gone");
@@ -764,7 +793,7 @@ RUNNER = r"""
 # and the least number of cases it lets through.
 PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30), "looks": ('name => /^kept: #(look|hits)/.test(name)', 6),
          "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search|owner|head|theme): /.test(name)', 30),
-         "theme": ('name => name.startsWith("theme: ")', 6),
+         "theme": ('name => name.startsWith("theme: ")', 9),
          "owner": ('name => /^(owner|head): /.test(name)', 5),
          "filters": ('name => /^kept: filter .$/.test(name)', 10), "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
 
