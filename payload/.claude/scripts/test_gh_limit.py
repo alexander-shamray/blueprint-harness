@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -262,6 +263,26 @@ limit_slept 60 || echo "$?"; [ -e "$LIMIT_MARK" ] || echo gone""")
                 for opening in ("$(gh ", "| gh ", "' gh ", "! gh ", "&& gh "):
                     self.assertNotIn(opening, code, f"{path.name}:{number}")
                 self.assertFalse(code.lstrip().startswith("gh "), f"{path.name}:{number}")
+
+
+    def test_every_exit_trap_beside_the_library_ends_on_the_limits(self):
+        # A trap takes the place of the one before, so a helper's own would give the limit's refusal a code of its own.
+        texts = {path.name: path.read_text(encoding="utf-8") for path in SCRIPTS.glob("*.sh")}
+        holding, before = {"gh-read-bound.sh"}, set()
+        while holding != before:
+            before = set(holding)
+            holding |= {name for name, text in texts.items()
+                        if any(re.search(rf"^\s*\. .*/{re.escape(held)}", text, re.M) for held in before)}
+        self.assertLessEqual({"git-pr-rewrite.sh", "git-trailer-pr.sh", "pr-checks.sh"}, holding)
+        for name in sorted(holding):
+            for line in re.findall(r"^\s*trap '.*' EXIT", texts[name], re.M):
+                self.assertRegex(line, r"""limit_ends "\$(ended|\?)"' EXIT\Z""", name)
+
+    def test_the_library_is_read_by_a_shell_in_posix_mode(self):
+        # hint-bound.sh is sourced into macOS's `sh`, a bash 3.2 there, which stops at a process substitution.
+        text = "\n".join(line for line in (SCRIPTS / "gh-read-bound.sh").read_text(encoding="utf-8").splitlines()
+                         if not line.lstrip().startswith("#"))
+        self.assertNotRegex(text, r"[<>]\(|<<<")
 
 
 class AWatchWaitsForTheReset(StubbedChecks):

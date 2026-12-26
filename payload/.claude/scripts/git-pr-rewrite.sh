@@ -10,7 +10,7 @@
 # caller already set.
 run_no_hooks() {
   no_hooks=$(mktemp -d)
-  trap 'rmdir "$no_hooks" 2>/dev/null || :' EXIT
+  trap 'ended=$?; rmdir "$no_hooks" 2>/dev/null || :; limit_ends "$ended"' EXIT
   local hook_entry="${GIT_CONFIG_COUNT:-0}"
   export "GIT_CONFIG_KEY_$hook_entry=core.hooksPath" \
     "GIT_CONFIG_VALUE_$hook_entry=$no_hooks" \

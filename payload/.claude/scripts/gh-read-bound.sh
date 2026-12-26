@@ -134,17 +134,21 @@ LIMIT_PARTED='
 # `counted_gh <seconds> <argument>...`: a bounded call of gh, its answers noted and its debug output left out. A call
 # the limit refused prints the limit's own line alone and returns LIMIT_CODE.
 counted_gh() {
-  local seconds="$1" rc=0 held line till="" said="" read noted
+  local seconds="$1" rc=0 held line till="" said="" read heard
   shift
   held=$(mktemp) || return 1
   GH_DEBUG=api bounded_call "$seconds" gh "$@" 2> "$held" || rc=$?
+  heard=$(awk -v rc="$rc" "$LIMIT_PARTED" "$held")
+  # A heredoc, since a hook sources this file into macOS's `sh`, whose POSIX mode reads no process substitution.
   while IFS= read -r line; do
     case "$line" in
-      "N "*) IFS=' ' read -r -a noted <<< "${line#N }"; limit_note "${noted[@]}" ;;
+      "N "*) limit_note "${line#N }" ;;
       "L "*) till="${line#L }" ;;
       "T "*) said+="${line#T }"$'\n' ;;
     esac
-  done < <(awk -v rc="$rc" "$LIMIT_PARTED" "$held")
+  done << HEARD
+$heard
+HEARD
   rm -f -- "${held:?}"
   if [ -n "$till" ]; then
     if [ "$till" -eq 0 ]; then
@@ -187,7 +191,8 @@ bounded_call() {
   dog=$!
   wait "$pid" || rc=$?
   kill -TERM "$dog" 2> /dev/null || true
-  wait "$dog" && fired=1 || true
+  # Quiet, since bash 3.2 says so of a watchdog that ends before its trap is set.
+  wait "$dog" 2> /dev/null && fired=1 || true
   [ "$fired" -eq 0 ] || rc=124
   return "$rc"
 }
