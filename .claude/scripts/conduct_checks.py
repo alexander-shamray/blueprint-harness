@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import conduct_board
+import issue_sibling
 from conduct_board import RERUNS, TRIES, _issue_of, conduct_dir, given, held_here, load, run_dir, save, stamp, stopped
 from conduct_run import OID, _gh
 from dispatch_board import Refusal, _child, _number, git_bash, one_line
@@ -335,10 +336,13 @@ def _track(repo, record):
             return "tracker: none open there, so the run's report alone names it"
         rows = [f"- {each['name'].replace('`', '')}, https://github.com/{repo.slug}/actions/runs/{each['id']}: "
                 f"`{each['cause'].replace('`', ' ')}`" for each in record["runs"]]
-        _gh(repo, "issue", "comment", str(min(numbers)), "--repo", repo.slug, "--body", "\n".join(
+        text = "\n".join(
             [f"Rerun {record['try']} of {TRIES} for pull request #{record['pr']} at {record['head'][:7]}, by "
-             "`/conduct`: each failure below names nothing the pull request changes.", "", *rows]))
-    except (Refusal, LookupError, TypeError, AttributeError) as error:
+             "`/conduct`: each failure below names nothing the pull request changes.", "", *rows])
+        # A cause is a line of the job's log, which may name whatever the job read.
+        issue_sibling._refuse_private_names(repo.slug, text)
+        _gh(repo, "issue", "comment", str(min(numbers)), "--repo", repo.slug, "--body", text)
+    except (Refusal, issue_sibling.Stop, LookupError, TypeError, AttributeError) as error:
         return f"tracker: not commented on, {one_line(error, 200)}"
     return f"tracker: {repo.name}#{min(numbers)}"
 
