@@ -1731,6 +1731,8 @@ class TheGitArgvGuard(unittest.TestCase):
 
     def test_bash_runs_what_follows_a_hash_in_an_expansion(self):
         # The control of the rows above: `echo RAN` stands where the push does.
+        if int(run_bash("echo ${BASH_VERSINFO[0]}").stdout) < 4:
+            self.skipTest("bash 3.2, macOS's own, counts the quotes and parens of a comment in an expansion")
         for line in self.HASH_IN_AN_EXPANSION + self.COMMENT_BY_AN_EXPANSION:
             with self.subTest(line=line):
                 self.assertIn("RAN", run_bash("x='a #b' " + NEWLINE + line.replace("RUNS", "echo RAN")).stdout.split())
