@@ -1545,7 +1545,10 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `--force-with-lease` or a `+` refspec, or deleting by `-d`, `--delete` or
   a `:branch` refspec. The argv is read by `git_argv_guard.py`'s own
   functions, so `-C`, `--git-dir`, `--work-tree`, `cd` chains, `env -C` and
-  a shell's `-c` script resolve as the guard resolves them. Without `--`, a
+  a shell's `-c` script resolve as the guard resolves them. So do the text of
+  a command substitution and the script a heredoc, a here-string or a pipe
+  hands a shell, and a command behind an assignment whose value is unread, as
+  in `X=$(date) git reset --hard` (#1568). Without `--`, a
   checkout's operand counts as a path when it exists where git would look for
   it, when it holds a glob, a leading `:` or braces but a revision's `@{…}`, or
   when the hook cannot read it, as with a variable or what `xargs` supplies; so
