@@ -42,6 +42,7 @@
     "Run actions/upload-artifact@*",
     "Run github/codeql-action/init@*",
     "Post Run *",
+    "Fetch the harness payload",
     "Install actionlint",
     "Install jq on Windows",
     "Install jq on macOS",
