@@ -141,6 +141,7 @@ class WhatIsLeftOut(unittest.TestCase):
             done = subprocess.run([shutil.which("bash"), "-c", _step("Leave out what the guard's cache-mode answers")],
                                   env=env, capture_output=True, text=True, check=False)
         self.assertNotEqual(0, done.returncode)
+        self.assertRegex(done.stderr, r"Could not open file .*/\*\.sarif")
 
     def test_the_filtered_file_is_the_one_uploaded(self) -> None:
         job = _jobs(CODEQL)["analyze"].split("github/codeql-action/analyze@", 1)[1]
