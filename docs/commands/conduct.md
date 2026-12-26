@@ -1141,8 +1141,9 @@ what made the loop, so the session reads why and does what it names.
 
 Each rerun is a comment on the repository's flaky tests tracker, with the run
 and the quoted line, and a line of `report.md`; a repository with no open
-tracker of its owner's has the report's alone. The wait is an ordinary
-`checks-green` step, one background task.
+tracker of its owner's has the report's alone, and so has a comment that names a
+private target or could not be judged. The wait is an ordinary `checks-green`
+step, one background task.
 
 **A stop for a check alone is then a night's, with no question** (#1314). The
 repository's own `/dispatch` takes such a pull request up at its reviewed head
