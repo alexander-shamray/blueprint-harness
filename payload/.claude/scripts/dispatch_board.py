@@ -2410,6 +2410,18 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
     # Filed before the list is read for its write, since a filing takes as long as GitHub does.
     parts = (split_issue(args.root, args.run, _issue(args.issue), args.tasks, today, bodies_from, open_from, owned_from,
                          branch_from) if args.action == "split" else [])
+    settled, notes = {}, []
+    if args.action == "lift":
+        # Step 0.5's release, made here so a dispatcher that skips reading an answer cannot leave its row held.
+        if state.get("conducted") is not True:
+            raise Refusal("tasks lift frees what a conductor's answers settle, and this run is not --conducted")
+        # Every GitHub read is made on a first copy of the list, since another session may write it meanwhile.
+        text = _read(args.tasks)
+        tasks, listed = parse_tasks(text), OpenIssues.of(open_from())
+        bodies = _bodies(tasks, directory, bodies_from, listed.updated)
+        freed, kept = answered(args.root, tasks, bodies, listed)
+        settled = {r.number: r.line for r in tasks.remaining if r.number in freed}
+        notes = kept + still_blocked(parse_tasks(lift(text, set(freed))), bodies, listed, today, owned_from)
 
     def update(text):
         if args.action == "split":
@@ -2425,17 +2437,15 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
             return rewrite(text, _read(copy) if copy.is_file() else None, source)
         tasks = parse_tasks(text)
         if args.action == "lift":
-            # Step 0.5's release, made here so a dispatcher that skips reading an answer cannot leave its row held.
-            if state.get("conducted") is not True:
-                raise Refusal("tasks lift frees what a conductor's answers settle, and this run is not --conducted")
-            listed = OpenIssues.of(open_from())
-            bodies = _bodies(tasks, directory, bodies_from, listed.updated)
-            freed, kept = answered(args.root, tasks, bodies, listed)
+            # A row changed since the first copy may hold a mark made after the answer, so it waits for the next lift.
+            rows = [r for r in tasks.remaining if r.number in settled]
+            freed = [r.number for r in rows if r.line == settled[r.number]]
+            changed = [f"held #{r.number}: its row changed while its answer was read; the next tasks lift judges it"
+                       for r in rows if r.line != settled[r.number]]
             result = _checked(lift(text, set(freed)), text)
             shown = {r.number: r.cells[DEPENDS] for r in parse_tasks(result).remaining}
             after.extend(functools.partial(print, said) for said in
-                         [f"freed #{n}: depends on {shown[n]}" for n in freed] + kept
-                         + still_blocked(parse_tasks(result), bodies, listed, today, owned_from))
+                         [f"freed #{n}: depends on {shown[n]}" for n in freed] + changed + notes)
             return result
         if args.action == "place":
             # The placed issue has no row yet, or an unplaced one no group ever moved, so no sent-back group held it.
@@ -2527,9 +2537,11 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
 
     # The file is read here, at the moment of the write, so another session's edit since `board` is kept. A move's
     # record is written first and undone if the list write is refused, so neither is left without the other.
-    text = update(_read(args.tasks))
+    before = _read(args.tasks)
+    text = update(before)
     try:
-        _write(args.tasks, text)
+        if text != before:
+            _write(args.tasks, text)
     except Refusal as refused:
         failed = []
         for step in undo:
