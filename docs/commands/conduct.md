@@ -1402,6 +1402,12 @@ without a preflight the server never answers, nor read the token. The text is
 data. It goes into a file, is shown as text, is bounded by the 500 characters
 `question answer` takes, and is on no command line.
 
+**By the phone's name nothing is answered.** The page may be read under one more
+name, which `tailscale serve` passes on (`viewer/run_viewer.py`, `phone_of`).
+The server refuses every answer sent by that name, whatever token or `Origin`
+comes with it, and gives the page there no token, so its cards say to answer in
+Telegram or from the laptop. The key is asked by that name as by any other.
+
 **The token does not prove that the owner answered**, and nothing on this
 machine does: each process of this user can read the key and with it the page,
 a night's executor included. Such a process could already run the helpers and
