@@ -177,8 +177,9 @@ def rescue_scenario(target):
     if done.returncode != 0 or refusal(done) is not None:
         return [f"rescue-snapshot.py decided on a hard reset rather than saving it: {done.stdout.strip()[:300]} "
                 f"{done.stderr.strip()[:300]}"], []
-    if len(saved) != 1:
-        return [f"rescue-snapshot.py let a hard reset through with {len(saved)} rescue refs, not one"], []
+    # The index is saved beside the tree where a scenario before this one staged a file.
+    if not saved:
+        return ["rescue-snapshot.py let a hard reset through with no rescue ref"], []
     tree = run(["git", "ls-tree", "-r", "--name-only", saved[0]], target).stdout.split()
     if "rescue-game-day.txt" not in tree:
         return [f"rescue-snapshot.py saved {saved[0]} without the untracked file at stake"], []

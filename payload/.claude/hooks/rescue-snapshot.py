@@ -332,41 +332,93 @@ def git(place, extra, *arguments, env=None, stdin=None, check=True):
         raise SnapshotError(f"the snapshot ran past its {BUDGET} seconds")
     done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", place, *extra, *arguments],
                           capture_output=True, timeout=left,
-                          input=stdin.encode("utf-8") if stdin is not None else None,
+                          input=stdin.encode("utf-8", "surrogateescape") if stdin is not None else None,
                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
     if done.returncode != 0:
         if check:
             reason = done.stderr.decode("utf-8", "replace").strip()[-400:]
             raise SnapshotError(f"`git {' '.join(arguments)}` in {place} failed: {reason}")
         return None
-    return done.stdout.decode("utf-8", "replace").strip()
+    # A name that is not UTF-8 goes back to git, by `--stdin`, as the bytes it came in.
+    return done.stdout.decode("utf-8", "surrogateescape").strip()
 
 
-def tree_commit(place, extra, klass, command):
-    """A commit of everything tracked and untracked but not ignored under `place`, or `None` if nothing differs."""
+def index_marks(top, extra, env=None):
+    """`(skipped, assumed, nested)`: the index's paths present on disk that are marked `skip-worktree`, those marked
+    `assume-unchanged`, and those that are a nested repository, whose files no tree of this one holds."""
+    skipped, assumed, nested = [], [], []
+    for entry in (git(top, extra, "ls-files", "-s", "-v", "-z", env=env, check=False) or "").split("\0"):
+        fields, _, path = entry.partition("\t")
+        tag, _, rest = fields.partition(" ")
+        if rest.startswith("160000 "):
+            if os.path.lexists(os.path.join(top, path, ".git")):
+                nested.append(path)
+        # A sparse checkout marks what it leaves off the disk, and unmarked that would be saved as deleted.
+        elif tag and (tag.islower() or tag == "S") and os.path.lexists(os.path.join(top, path)):
+            if tag in "Ss":
+                skipped.append(path)
+            if tag.islower():
+                assumed.append(path)
+    return skipped, assumed, nested
+
+
+def unheld_head(top, extra, head):
+    """Whether `HEAD` is detached at `head` and no branch, remote-tracking ref, tag or stash holds it."""
+    # A rescue ref is not counted: it ages out, and the worktree `git-rescue.sh restore` made may outlive it.
+    return (git(top, extra, "symbolic-ref", "-q", "HEAD", check=False) is None
+            and not git(top, extra, "for-each-ref", "--count=1", "--contains", head, "--format=%(refname)",
+                        "refs/heads", "refs/remotes", "refs/tags", "refs/stash"))
+
+
+def tree_commits(place, extra, klass, command):
+    """The `(oid, what)` of each commit that holds what `place` has at stake, or `(None, what)` for a line to print.
+
+    The working tree, tracked and untracked but not ignored, is one commit and the index another where it differs from
+    both that and `HEAD`; a worktree about to go, with neither, still leaves a detached `HEAD` no ref holds."""
     if not os.path.isdir(place) or git(place, extra, "rev-parse", "--show-toplevel", check=False) is None:
-        return None
+        return []
     git_dir = git(place, extra, "rev-parse", "--absolute-git-dir")
     top = git(place, extra, "rev-parse", "--show-toplevel")
     head = git(place, extra, "rev-parse", "--verify", "-q", "HEAD^{commit}", check=False)
+    staged = None
     with tempfile.TemporaryDirectory(prefix="rescue-index-") as scratch:
         index = os.path.join(scratch, "index")
         real = os.path.join(git_dir, "index")
-        # The real index's stat data spares hashing every unchanged file; one git cannot read, a split index's
-        # among them, is dropped for an empty one.
-        if os.path.isfile(real):
-            shutil.copyfile(real, index)
         env = {"GIT_INDEX_FILE": index}
-        if git(top, extra, "add", "-A", env=env, check=False) is None:
+        # The real index's stat data spares hashing every unchanged file; one git cannot read is dropped for an
+        # empty one. It keeps its time, by which git tells an edit made in the tick of the last `git add`.
+        if os.path.isfile(real):
+            taken = os.stat(real)
+            shutil.copyfile(real, index)
+            os.utime(index, ns=(taken.st_atime_ns, taken.st_mtime_ns))
+            # An index in conflict has no tree.
+            staged = git(top, extra, "write-tree", env=env, check=False)
+            skipped, assumed, _ = index_marks(top, extra, env)
+            for flag, paths in (("--no-skip-worktree", skipped), ("--no-assume-unchanged", assumed)):
+                if paths:
+                    git(top, extra, "update-index", flag, "-z", "--stdin", env=env,
+                        stdin="".join(f"{path}\0" for path in paths))
+        # `--sparse`, or git refuses a file outside the sparse checkout.
+        if git(top, extra, "add", "-A", "--sparse", env=env, check=False) is None:
             if os.path.exists(index):
                 os.remove(index)
-            git(top, extra, "add", "-A", env=env)
+            git(top, extra, "add", "-A", "--sparse", env=env)
         tree = git(top, extra, "write-tree", env=env)
-    if head is not None and tree == git(top, extra, "rev-parse", f"{head}^{{tree}}"):
-        return None
-    message = f"rescue: {klass} in {top}\n\nbefore: {command[:2000]}\n"
+        nested = index_marks(top, extra, env)[2]
+    base = (git(top, extra, "rev-parse", f"{head}^{{tree}}") if head is not None
+            else git(top, extra, "hash-object", "-t", "tree", "--stdin", stdin=""))
     parents = ("-p", head) if head is not None else ()
-    return git(top, extra, "commit-tree", tree, *parents, "-m", message, env=IDENTITY)
+    without = f"the files of the nested repositories in {top} are in no copy: {', '.join(nested)}" if nested else ""
+    kept = []
+    for saved, what in ((tree, f"the working tree of {top}"), (staged, f"the index of {top}")):
+        if saved in (None, base) or (saved == tree and kept):
+            continue
+        message = f"rescue: {klass}, {what}\n\nbefore: {command[:2000]}\n" + (f"\n{without}\n" if without else "")
+        # On stdin, since a command line is bounded and a repository may nest many.
+        kept.append((git(top, extra, "commit-tree", saved, *parents, "-F", "-", env=IDENTITY, stdin=message), what))
+    if not kept and klass == "worktree-remove" and head is not None and unheld_head(top, extra, head):
+        kept.append((head, f"the detached `HEAD` of {top}"))
+    return [*kept, (None, without)] if without else kept
 
 
 def common_dir(place, extra):
@@ -417,33 +469,37 @@ def worktree_targets(guard, what, place, extra, command, klass, project, saved):
                             "had to be saved; name the one to remove by its path, and it alone is") from failure
 
 
+def at_rest(path):
+    """Whether the worktree at `path` is on a branch and clean, with no file git was told to pass by and none nested."""
+    # Two calls pass it by, where a snapshot takes a dozen; no lock, so its index stays as it is.
+    status = git(path, (), "status", "--porcelain=v2", "--branch", "--untracked-files=normal",
+                 env={"GIT_OPTIONAL_LOCKS": "0"}).splitlines()
+    return (all(line.startswith("# ") for line in status) and "# branch.head (detached)" not in status
+            and not any(index_marks(path, ())))
+
+
 def worktree_snapshots(paths, named, command, klass, project, saved):
     """The targets of the worktrees at `paths`; unless they are `named`, a clean one is passed by unsnapshotted."""
     kept = []
     for path in paths:
         if path in saved or common_dir(path, ()) != project:
             continue
-        # One call passes a clean worktree by, where a snapshot takes seven; no lock, so its index stays as it is.
-        if not named and not git(path, (), "status", "--porcelain", "--untracked-files=normal",
-                                 env={"GIT_OPTIONAL_LOCKS": "0"}):
+        if not named and at_rest(path):
             continue
-        oid = tree_commit(path, (), klass, command)
-        if oid:
-            saved.add(path)
-            kept.append((path, (), oid, f"the working tree of {path}"))
+        saved.add(path)
+        kept.extend((path, (), oid, label) for oid, label in tree_commits(path, (), klass, command))
     return kept
 
 
 def targets(kind, what, place, extra, command, klass, project):
-    """The `(place, extra, oid, what)` each job leaves to keep, in the project's own repository alone.
+    """The `(place, extra, oid, what)` each job leaves to keep, in the project's own repository alone; no oid, a line.
 
     Another repository's config and attributes can name programs `git add` runs, and this runs before the prompt."""
     where = what if kind == "tree" else place
     if not os.path.isdir(where) or project is None or common_dir(where, extra) != project:
         return []
     if kind == "tree":
-        oid = tree_commit(what, extra, klass, command)
-        return [(what, extra, oid, f"the working tree of {what}")] if oid else []
+        return [(what, extra, oid, label) for oid, label in tree_commits(what, extra, klass, command)]
     if git(place, extra, "rev-parse", "--git-dir", check=False) is None:
         return []
     if kind == "stash":
@@ -494,6 +550,9 @@ def save(guard, jobs, command, project):
         common = git(where, options, "rev-parse", "--path-format=absolute", "--git-common-dir")
         created = []
         for _, _, oid, label in kept:
+            if oid is None:
+                lines.append(f"rescue-snapshot: {label}")
+                continue
             name, count = f"{PREFIX}{stamp}-{klass}", 1
             while (common, name) in used:
                 count += 1
@@ -502,6 +561,8 @@ def save(guard, jobs, command, project):
             created.append(f"create {name} {oid}\n")
             lines.append(f"rescue-snapshot: {label} is saved as {name}; "
                          f"`bash .claude/scripts/git-rescue.sh restore {name}` checks it out in a new worktree")
+        if not created:
+            continue
         git(where, options, "update-ref", "--stdin", stdin="".join(created))
         repositories.setdefault(common, (where, options))
     for where, options in repositories.values():
