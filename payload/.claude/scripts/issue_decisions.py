@@ -1,8 +1,8 @@
 """The owner's answers to /dispatch's interview, written into an issue and acted on.
 
 `record` appends a dated answer under `## Owner decisions`, `--holds` one that frees no row, `unblock` drops `question`
-or `paused`, `close` comments and closes as not planned, or as completed under `--done`, `comment` only comments. Exit 2: refused; 3: `gh` failed; 4:
-`tasks sync` left a row. The untrusted body is read by heading outside a fence; a retried `close` comments twice."""
+or `paused`, `close` comments and closes, `--done` as completed, `comment` only comments; a retried `close` comments
+twice. Exit 2: refused, as a text naming a private target is; 3: `gh` failed; 4: `tasks sync` left a row."""
 
 import argparse
 import json
@@ -264,6 +264,21 @@ def repository():
     return name
 
 
+def refuse_private_names(repo, text):
+    """Refuse `text` where it names a private target and `repo` is not private, as a sibling's filing is refused."""
+    # Loaded here alone: issue_sibling loads the dispatcher, which this module otherwise starts only as a child.
+    import dispatch_board
+    import issue_sibling
+    try:
+        issue_sibling._refuse_private_names(repo, text)
+    except issue_sibling.Stop as stop:
+        if stop.code == 5:
+            raise Refusal(str(stop).removeprefix("refused: ")) from None
+        raise GhFailure(f"the text was not judged for a private target's name: {stop}") from None
+    except dispatch_board.Refusal as error:
+        raise GhFailure(f"the text was not judged for a private target's name: {error}") from None
+
+
 def sync_row(number):
     """Move or delete the issue's task-list row by its new state, through the helper that owns the list; the reason
     it did not, or None. A child, so this helper still imports nothing of the dispatcher's."""
@@ -294,6 +309,7 @@ def _synced(number):
 def record(number, question, answer, day, holds=False):
     line = entry(day, question, answer, holds)
     repo = repository()
+    refuse_private_names(repo, line)
     view = gh("issue", "view", number, "--repo", repo, "--json", "body")
     try:
         body = json.loads(view)["body"]
@@ -350,6 +366,7 @@ def main(argv=None):
             # The text checked here is the text posted: gh reopening the path could read a file swapped since.
             text = comment_text(args.comment_file, run_directory(args.run))
             repo = repository()
+            refuse_private_names(repo, text)
             try:
                 gh("issue", "comment", number, "--repo", repo, "--body-file", "-", stdin=text.encode("utf-8"))
             except GhFailure as failure:
