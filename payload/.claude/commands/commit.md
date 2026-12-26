@@ -90,7 +90,8 @@ columns, British spelling in prose, identifiers left alone.>
    more than one commit's worth.
 3. Commit with a heredoc so the body keeps its line breaks, then run
    `bash .claude/scripts/commit-form.sh`, with the pull request's number where
-   one is open. It is the commit gate's own judgement: amend a commit it
+   one is open. It is the commit gate's own judgement, and refuses a message
+   naming a private target in a public repository: amend a commit it
    refuses now, while it is the newest and unpushed.
 4. Repeat, then `git log --oneline` the new commits to confirm the order reads
    as an argument.

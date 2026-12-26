@@ -5,6 +5,7 @@
 # `--body-file` publishes what it reads (`docs/harness-boundaries.md`, *Grant inventory and push helpers*).
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/published-text.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/private-names.sh"
 
 [ "$#" -eq 2 ] ||
   { echo "usage: gh-pr-create.sh <title-file> <body-file>, both under artifacts/" >&2; exit 2; }
@@ -44,6 +45,8 @@ this_repository
 judge 4 closure_gate --repository "$repo" --body "$checkout/$body"
 # The class is final once the pull request is open, so the target's locality gate, where it has one, judges it here.
 judge 4 run_python pr_locality_check.py "$checkout/$body"
+# GitHub keeps every earlier text of a description, so a private target's name is refused before the first one.
+judge 4 names_no_private "$repo" "$title"$'\n'"$(< "$checkout/$body")"
 
 # The title is passed as a value, never spliced, so a leading `-` is a title
 # and not a flag. The body goes as a path relative to the checkout, which `gh`

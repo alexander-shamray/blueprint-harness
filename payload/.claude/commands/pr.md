@@ -213,7 +213,8 @@ bash .claude/scripts/gh-pr-create.sh artifacts/pr/title.txt artifacts/pr/body.md
 ```
 
 The helper refuses a body whose `Closes` row and closing lines name different
-issues or whose rows the target's locality gate refuses, fixes the repository,
+issues or whose rows the target's locality gate refuses, and a title or body
+naming a private target in a public repository, fixes the repository,
 head and base, keeps the title, whose backticked names double quotes would
 run, off the command line, and removes both files once the PR is open
 (`docs/harness-boundaries.md`, *Grant inventory and push helpers*).
