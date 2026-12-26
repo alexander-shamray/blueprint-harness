@@ -424,7 +424,7 @@ class TheCommand(Logged):
     def test_it_takes_two_words_and_asks_github_nothing(self):
         for argv, code in ((["status"], 0), (["wait"], 0), ([], 2), (["wait", "x"], 2)):
             r = subprocess.run([sys.executable, str(SCRIPTS / "gh_limit.py"), *argv], capture_output=True, text=True,
-                               env={**os.environ, "PATH": ""})
+                               encoding="utf-8", env={**os.environ, "PATH": ""})
             self.assertEqual(code, r.returncode, r.stderr)
 
 
