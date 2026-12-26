@@ -321,6 +321,29 @@ def shared_pairs(state):
     return max(1, pairs - heavy_work.seats())
 
 
+def heavy_wait(state):
+    """Until when a night with no executor waits for heavy work's release, or None: its conductor lowered it for that work
+    alone, and since then no longer has passed than a session waits for the lock."""
+    if shared_pairs(state) != 0:
+        return None
+    import heavy_work
+    try:
+        until = datetime.fromisoformat(state["lent_for_heavy"]) + timedelta(seconds=heavy_work.WAIT_LIMIT)
+        return until if now() < until else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _lowered_for(state, pairs):
+    """Why the conductor's number is what it is, as far as this night can tell: seats that come back, or that do not."""
+    import heavy_work
+    if pairs:
+        taken = heavy_work.seats()
+        return f" while heavy work holds {taken} of the machine's seats" if taken else ""
+    return (" for heavy work on the machine, whose release gives the seat back" if state.get("lent_for_heavy") else
+            " for a repository the owner put first")
+
+
 def over_pool(state, gid):
     """Why a conducted night moves `gid` into no executor now, or None: its conductor lowered `pairs` after the `wake`
     that named it, and the groups running, waiting on a limit, or moved and not yet launched use them all. Refused here
@@ -332,8 +355,8 @@ def over_pool(state, gid):
                and (entry.get("status") in ACTIVE or (entry.get("status") is None and "rows" in entry)))
     if held < pairs:
         return None
-    return (f"pool: the conductor lowered this night to {pairs}, all held by the groups it runs or moved; "
-            f"{gid} stays in Remaining")
+    return (f"pool: the conductor lowered this night to {pairs}{_lowered_for(state, pairs)}, all held by the groups it "
+            f"runs or moved; {gid} stays in Remaining")
 
 
 def _record_move(directory, gid, moved):
@@ -5056,6 +5079,9 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
         # A refused wake recorded what woke it and acted on none of it, so the watch wakes the night again.
         refused_at = None
         parked = _parked(parse_tasks(_read(tasks_path)))
+        # Whether the night runs nothing and waits for heavy work, seen here or left so by its last wake: the watch goes
+        # on then until the release, or until that wait is over.
+        waits = None
         # The rows an open issue held at a step with a pair free; None until such a step has read the list.
         waiting = None
         while True:
@@ -5067,12 +5093,17 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
             # With none at work no exit follows, so the stop file is for the next wake to read.
             if refused_at is not None and (waited - refused_at >= UNREAD_WAIT or stop and not running):
                 return f"watched {waited:.0f} s: the last wake was refused"
-            if stop:
-                return "stop file: yes"
-            if not running and refused_at is None:
-                return "running: none"
             # Heavy work that ends gives its seats back, which reads as the raise it is.
             pairs = shared_pairs(state)
+            heavy = heavy_wait(state) is not None
+            waits = not running and (heavy or (lowest == 0 if waits is None else waits))
+            if stop:
+                return f"watched {waited:.0f} s: the stop file is there" if waits else "stop file: yes"
+            if not running and refused_at is None and not heavy:
+                if not waits:
+                    return "running: none"
+                if pairs == 0:
+                    return f"watched {waited:.0f} s: this night waits no longer for heavy work"
             if _number(pairs) or pairs == 0:
                 if lowest is not None and pairs > lowest and pairs > running:
                     return f"pairs: {lowest} to {pairs}"
@@ -5182,7 +5213,14 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
         raise Refusal(f"{directory / 'state.json'} has no whole number of pairs")
     slots = max(0, pairs - len(active))
     out.append(f"free slots: {slots}")
-    if pairs == 0:
+    until = heavy_wait(state)
+    if until:
+        out.append("pool: the conductor lent this night's last executor to heavy work on the machine, so nothing launches "
+                   f"before its release, waited for until {until.astimezone().isoformat(timespec='minutes')}")
+    elif pairs == 0 and state.get("lent_for_heavy"):
+        out.append(f"pool: heavy work on the machine has had this night's last executor since {state['lent_for_heavy']}, "
+                   "longer than a night waits for it, so nothing launches")
+    elif pairs == 0:
         out.append("pool: the conductor gave this night's last executor to another repository, so nothing launches")
     with state_lock(directory):
         # A wake that ends before its pick holds nothing back by choice, so the last wake's reasons go with it.
@@ -5324,10 +5362,12 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
                 + [f"released {gid}: {why}" for gid, why in named.items()] + [f"launch: {' '.join(chosen)}"])
     if red:
         return out + red + ["launch: none"]
-    if active:
+    ready = any(ok for ok, _ in ready_map.values())
+    if active or until and ready:
         return out + ["launch: none"]
-    # With nothing running every slot is free, so a ready group left unchosen is held by an In progress row.
-    return out + ["end: held" if any(ok for ok, _ in ready_map.values()) else "end: drained"]
+    # With nothing running every slot is free, so a ready group left unchosen is held by an In progress row, or by a
+    # conductor that gave the night's last seat away.
+    return out + ["end: held" if ready else "end: drained"]
 
 
 def _note_held_back(directory, held, waited, passed):
