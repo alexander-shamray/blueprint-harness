@@ -595,8 +595,9 @@ hour from that time at most, and is not counted as ending until then: a load run
 of a few minutes had ended one with ready rows left, and its repository stood
 until a night was planned there (#1619). Each pass judges the reason again,
 since a priority can take the seat while the number stays at none; the time
-stays while the reason does. The run's number itself does not move, and the two
-are not idle executors. `status` prints a `heavy work: …` line for the holder
+stays while the reason does, through a pass over a limit, which raises nobody,
+and in a night past the hour, whose `wake` names it. The run's number itself
+does not move, and the two are not idle executors. `status` prints a `heavy work: …` line for the holder
 and for each session that waits, with why.
 
 **A range.** On 2026-12-23 the owner changed the number by hand from 6 to 7, to
