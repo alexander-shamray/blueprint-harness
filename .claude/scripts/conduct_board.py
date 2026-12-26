@@ -2484,9 +2484,9 @@ def _live(state):
 
 def waits_for_heavy(state):
     """Whether a night with no executor waits in its `watch` for heavy work's release: it was lowered for that work alone,
-    and no longer ago than a session waits for the lock."""
+    no longer ago than a session waits for the lock, and its last wake did not end it for another reason."""
     since = moment(state.get("lent_for_heavy"))
-    return state.get("lent") is True and since is not None and (
+    return state.get("lent") is True and state.get("woke_end") is not True and since is not None and (
         now() - since).total_seconds() < heavy_work.WAIT_LIMIT
 
 

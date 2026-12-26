@@ -4965,6 +4965,13 @@ class HeavyWaitTests(InRoot):
         self.lowered(lent_for_heavy=NOW.isoformat())
         (self.root / "todo.md").write_text(tasks_of(self.A1.replace("| none | Opus", "| OWNER | Opus")), encoding="utf-8")
         self.assertEqual("end: drained", self.wake()[-1])
+        self.assertEqual("running: none", self.watch())
+        self.assertEqual(0, self.slept, "a night its wake ended leaves no watch behind")
+
+    def test_a_wake_that_waits_after_one_that_ended_the_night_has_its_watch_wait_too(self):
+        self.lowered(lent_for_heavy=NOW.isoformat(), woke_end=True)
+        self.assertEqual("launch: none", self.wake()[-1])
+        self.assertEqual("pairs: 0 to 2", self.watch(self.raised))
 
     def test_the_stop_file_wakes_a_waiting_night(self):
         self.lowered(lent_for_heavy=NOW.isoformat())

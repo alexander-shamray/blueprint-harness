@@ -1199,7 +1199,9 @@ time at most: the lock states no longest hold, so the bound is `WAIT_LIMIT` of
 once the reason turns to the priority, the watch exits on `watched <s> s: this
 night waits no longer for heavy work`, and the `wake` after it ends the night
 as above; a stop file ends the watch on a `watched <s> s: …` line too, since no
-executor's exit would bring that `wake`. `tasks move` names the reason beside
+executor's exit would bring that `wake`. A `wake` that ends the night for
+another reason, no ready row or the week, records `woke_end`, and neither the
+watch nor the conductor waits after it. `tasks move` names the reason beside
 the number it refuses by, so that a seat that comes back can be told from one
 given away.
 
