@@ -12,6 +12,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -4730,6 +4731,16 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "notes"), exist_ok=True)
         self.admitted(f"rm -rf /tmp/{below}/c1 && mkdir -p /tmp/{below}/c1 && cp -r notes docs /tmp/{below}/c1/",
                       hook=hook, env=env)
+        # An executor's own temp directory is a private one below the mount, which stays a temp root to the staged read.
+        private = os.path.join(outside, "private")
+        os.makedirs(private)
+        moved = {"HARNESS_DISPATCHED": "1", **dict.fromkeys(env, private)}
+        self.admitted(f"rm -rf /tmp/{below}/c1 && mkdir -p /tmp/{below}/c1 && cp -r notes docs /tmp/{below}/c1/",
+                      env=moved)
+        # The dispatcher's state and the denies take the executor's own alone, whichever way the clone is spelled.
+        os.makedirs(os.path.join(outside, "clone", ".git"))
+        for spelled in (f"/tmp/{below}/clone", shlex.quote(os.path.join(outside, "clone"))):
+            self.refused(f"rm -rf {spelled}", env=moved)
 
     def test_git_bashs_tmp_comes_from_the_registry_and_not_from_a_moved_temp(self):
         # Asked of a stand-in for `winreg` on every host.
