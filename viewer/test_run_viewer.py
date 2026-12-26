@@ -2191,10 +2191,11 @@ class KeyTests(ServerCase):
         self.assertEqual(f"http://127.0.0.1:5999/?key={self.key}\n", said.getvalue())
 
     def test_no_server_starts_whose_key_cannot_be_kept(self):
-        with mock.patch.object(rv.search_index, "own", side_effect=OSError("on purpose")), \
-                contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
-            rv.main(["--root", str(self.root), "--port", "0"])
-        self.assertIn("on purpose", said.getvalue())
+        for more in ([], ["--link"]):
+            with self.subTest(more), mock.patch.object(rv.search_index, "own", side_effect=OSError("on purpose")), \
+                    contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+                rv.main(["--root", str(self.root), "--port", "0", *more])
+            self.assertIn("on purpose", said.getvalue())
 
 
 class AnswerTests(ServerCase):

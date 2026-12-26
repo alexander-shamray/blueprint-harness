@@ -1706,7 +1706,10 @@ def main(argv=None):
     if args.fill:
         return fill(args.root)
     if args.link:
-        return print(link(args.port, key_of(args.root)))
+        try:
+            return print(link(args.port, key_of(args.root)))
+        except OSError as error:
+            parser.error(f"the key cannot be kept: {error}")
     filler = Filler(args.root)
     try:
         server = serve(args.root, args.port, filler=filler)
