@@ -102,6 +102,8 @@ class TheWorkingTreeClasses(Fixture):
             ("git checkout :/", "checkout"),
             ("git checkout --pathspec-from-file=list", "checkout"),
             ('for f in tracked.txt; do git checkout "$f"; done', "checkout"),
+            ("git diff --name-only | xargs git checkout --", "checkout"),
+            ("git diff --name-only | xargs -n 1 git checkout", "checkout"),
             ("git checkout -f", "checkout"),
             ("git checkout -qf main", "checkout"),
             ("git checkout --force main", "checkout"),
