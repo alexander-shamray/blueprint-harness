@@ -1283,6 +1283,11 @@ and nothing else.
   conda's or uv's, reads its own site-packages whatever `PYTHONNOUSERSITE`
   says, and the guards import only the standard library. The variable stays
   for any Python a guard starts, which the flag does not reach (#731).
+- **And none takes a module from beside the guards.** Each start takes `-P`
+  too, since Python puts a script's own directory first on its path, where a
+  `json.py` or a `json.pyc` would come before the standard library's (#1603).
+  The files the guards do load from there they load by path. The drift gate
+  refuses the tracked file as well, bytecode included.
 
 **Every other shell launcher takes this rule from
 `.claude/scripts/pick-python.sh` (#723).** `gate.sh` and through it `cbx`,
