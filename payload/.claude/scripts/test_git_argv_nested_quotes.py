@@ -166,6 +166,19 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
                 with self.subTest(command=command):
                     self.assertIn(reset, self.guard.performed_text(command))
 
+    def test_a_body_waits_for_the_line_of_its_own_substitution(self):
+        inner = "cat <<E $(cat <<F\nF\n)\n"
+        self.admitted(f'git commit -m "$({inner}E\n)" -m "it\'s" && git status')
+        self.admitted(f'git commit -m "$({inner}{PUSH}\nE\n)" && git status')
+        self.refused(f'echo "$({inner}E\n)" "it\'s"; {PUSH}')
+        command = f'echo "$(cat <<E $(cat <<F\nF\n{PUSH}\n)\nE\n)"'
+        self.assertIn(PUSH, self.guard.performed_text(command))
+        # The first paren of a `$((` that is no sum opens a subshell, which waits with what holds it.
+        self.refused(f'echo "$((cat <<E); (cat <<F\n\'\nE\n)\nF\n))" "it\'s"; {PUSH}')
+        self.refused(f'echo "$((cat <<E | cat\n\'\nE\n)\n: # )\n)"; {PUSH}')
+        # One whose substitution closed first has no body there.
+        self.refused(f'echo "$(echo $(cat <<F)\n{PUSH}\nF\n)"')
+
     def test_a_body_in_the_quotes_and_one_around_it(self):
         both = f'cat <<A "$(cat <<B\n{PUSH}\nB\n)"\n{PUSH}\nA\n'
         self.admitted(both + "git status")
