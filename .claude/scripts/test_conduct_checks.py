@@ -40,13 +40,19 @@ class Checks(Workspace):
         self.trackers = [{"number": 9, "title": "Flaky tests tracker", "author": {"login": "o"}}]
         self.failed(100, "ci", CRASHED)
         self.steps, self.on_main, self.held = (0, f"{CANCELLED}\n", ""), {}, "ahead"
-        for name, value in (("_gh", self.gh), ("_child", self.child)):
-            patch = mock.patch.object(cc, name, value)
+        self.names, self.judged = (0, "", ""), []
+        for where, name, value in ((cc, "_gh", self.gh), (cc, "_child", self.child),
+                                   (cc.issue_sibling, "_bash", self.judge_names)):
+            patch = mock.patch.object(where, name, value)
             patch.start()
             self.addCleanup(patch.stop)
 
     def child(self, argv, _cwd):
         return self.steps if argv[1] == "-c" else (self.verdict, "tests\tfailure\n", "")
+
+    def judge_names(self, _script, *_args, stdin):
+        self.judged.append(stdin.decode("utf-8"))
+        return self.names
 
     def failed(self, number, name, *lines, **fields):
         self.runs.append({"id": number, "name": name, "workflow_id": number, "event": "pull_request", "run_number": 1,
@@ -163,6 +169,19 @@ class ARerun(Checks):
         report = (cb.report(self.run_dir)).read_text(encoding="utf-8")
         self.assertIn("## Failed checks run again", report)
         self.assertIn(f"{BACKEND} PR #7 at aaaaaaa, try 1: ci, run 100: {CRASHED}; gate, run 200: {TIMEOUT}", report)
+
+    def test_a_comment_naming_a_private_target_or_never_judged_is_not_posted_and_the_rerun_stands(self):
+        for code in (5, 3):
+            with self.subTest(code=code):
+                self.writes, self.names = [], (code, "", "refused: the text names one")
+                done, said = self.rerun()
+                self.assertEqual(0, done, said)
+                self.assertIn("tracker: not commented on, refused: the text names one", said)
+                self.assertEqual([("run", "rerun")], [argv[:2] for argv in self.writes])
+
+    def test_the_text_judged_for_a_private_targets_name_is_the_text_posted(self):
+        self.assertEqual(0, self.rerun()[0])
+        self.assertEqual([self.writes[-1][-1]], self.judged)
 
     def test_every_red_run_is_answered_for_by_a_line_of_its_own_log(self):
         self.failed(200, "gate", TIMEOUT)
