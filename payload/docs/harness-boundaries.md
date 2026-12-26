@@ -1539,7 +1539,7 @@ config when it chooses, and `test_render.py` holds the list off the base.
   functions, so `-C`, `--git-dir`, `--work-tree`, `cd` chains, `env -C` and
   a shell's `-c` script resolve as the guard resolves them. Without `--`, a
   checkout's operand counts as a path when it exists where git would look for
-  it, when it holds a glob, braces or a leading `:`, or
+  it, when it holds a glob, a leading `:` or braces but a revision's `@{…}`, or
   when the hook cannot read it, as with a variable or what `xargs` supplies; so
   `git checkout "$branch"` may save a tree it would not have lost, and
   `git checkout main` saves nothing.
