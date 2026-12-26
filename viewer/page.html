@@ -349,8 +349,8 @@ const save = () => { clearTimeout(saving); saving = setTimeout(() => write(), 30
 for (const name of ["click", "change", "input", "keyup", "pointerup", "wheel", "scroll", "toggle"])
   addEventListener(name, () => { if (!["scroll", "toggle"].includes(name) || document.hasFocus()) save(); }, true);
 addEventListener("pagehide", () => { if (saving) write(); });
-// Another tab's choice is taken at once, and by a page that was put away as it comes back. A record with no theme to read
-// changes none.
+// Another tab's choice is taken at once, and by a page that was put away as it comes back,
+// unless it is owed a choice of its own. A record with no theme to read changes none.
 const heed = () => dress(owed ?? keptTheme() ?? theme);
 addEventListener("storage", e => { if (e.key !== "viewer") return; owed = null; heed(); }); addEventListener("pageshow", e => { if (e.persisted) heed(); });
 
