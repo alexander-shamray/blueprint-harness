@@ -1714,6 +1714,12 @@ class TheGitArgvGuard(unittest.TestCase):
         filed = f"{helper} <<'EOF'{NEWLINE}{push}{NEWLINE}EOF"
         opened = f"cat <<'A' |{NEWLINE}A{NEWLINE}cat{NEWLINE}"
         self.assertAdmitted(f"{opened}ls{NEWLINE}{filed}")
+        body = f"{NEWLINE}{push}{NEWLINE}EOF"
+        self.assertAdmitted(f"cat <<'EOF' |{body}{NEWLINE}{helper}")
+        for gap in (f"\\{NEWLINE}", f"\\{NEWLINE}  \\{NEWLINE}"):
+            with self.subTest(gap=gap):
+                self.assertAdmitted(f"cat <<'EOF' | {gap}{helper}{body}")
+                self.assertRefused(f"cat <<'EOF' | {gap}{helper} | bash{body}")
         for tail in (filed, f"cat <<'EOF' | {helper}{NEWLINE}{push}{NEWLINE}EOF", f"cat <<<'{push}' | {helper}"):
             with self.subTest(tail=tail):
                 self.assertRefused(f"{opened}alias bash=sh{NEWLINE}A{NEWLINE}{tail}")
