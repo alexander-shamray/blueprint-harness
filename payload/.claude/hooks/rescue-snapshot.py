@@ -339,13 +339,42 @@ def tokens_of(guard, performed):
         return []
 
 
-def inner_scripts(guard, command, performed):
-    """Every text in `command` the shell runs as a command of its own: a substitution's, a shell's `-c` script or what
-    a pipe, a heredoc or a here-string hands one."""
-    yield from guard.evaluated_scripts(tokens_of(guard, performed))
-    yield from guard.stdin_scripts(command)
+def lead_of(guard, words):
+    """The command word `words` runs, or a false value where the run only assigns."""
+    # An unread word stands as written, so `X=$(date)` is still an assignment and the command is behind it.
+    literals = [guard.target_literal(word) for word in words]
+    return guard.leading_command([word if literal is None else literal for word, literal in zip(words, literals)])
+
+
+def inner_scripts(guard, command, performed, starts):
+    """`(script, directories)` for every text in `command` the shell runs as a command of its own: a substitution's, a
+    shell's `-c` script or what a pipe, a heredoc or a here-string hands one."""
+    values = "".join(f"{name}={shlex.quote(value)}\n" for name, value in guard.line_values(command).items())
+    tokens = tokens_of(guard, performed)
+    anywhere, held, around = set(guard.standing_in(performed, starts)), {}, set()
+    for run, directories in guard.stances(performed, starts):
+        # A function's body runs where it is called, which is not where it is written.
+        if run is None or guard.defines_function(tokens):
+            break
+        own = [script for text in (*run[0], *run[1])
+               for script in guard.substitutions(guard.join_continuations(text))]
+        for script in own:
+            held.setdefault(script, set()).update(directories)
+        lead = lead_of(guard, run[0])
+        # A `cd` or an assignment runs no script but in a substitution, whose heredoc is off this line and may be any
+        # run's, so without one where it stands is not where a script does.
+        if own or lead and guard.program_name(lead) not in guard.DIRECTORY_CHANGES:
+            around.update(guard.standing_in(values + " ".join(run[0]), directories))
+    found = []
+    for script in (*guard.evaluated_scripts(tokens), *guard.stdin_scripts(command)):
+        # The line fills in its variables only where the script is not quoted from it, so it is read both ways.
+        found += [(text, around or anywhere) for text in dict.fromkeys((script, values + script))]
     for text, quotes in guard.expandable_regions(command):
-        yield from guard.substitutions(guard.join_continuations(text, quotes=quotes), quotes=quotes)
+        for script in guard.substitutions(guard.join_continuations(text, quotes=quotes), quotes=quotes):
+            # A heredoc's body is expanded where the command it is given to stands, which this line does not show.
+            found.append((values + script, held.get(script, anywhere) if quotes else anywhere))
+    for script, directories in found:
+        yield script, tuple(sorted(directories, key=lambda cwd: (cwd is None, cwd or "")))
 
 
 def read_jobs(guard, command, starts, depth=0):
@@ -357,8 +386,7 @@ def read_jobs(guard, command, starts, depth=0):
             break
         words = run[0]
         literals = [guard.target_literal(word) for word in words]
-        # An unread word stands as written, so `X=$(date)` is still an assignment and the command is behind it.
-        lead = guard.leading_command([word if literal is None else literal for word, literal in zip(words, literals)])
+        lead = lead_of(guard, words)
         if not lead or guard.program_name(lead) in guard.DATA_ONLY_COMMANDS:
             continue
         for index, literal in enumerate(literals):
@@ -387,11 +415,8 @@ def read_jobs(guard, command, starts, depth=0):
                     if not any(guard.elsewhere(path) for path in paths):
                         jobs.append((kind, klass, what, here, extra))
     if depth < MAX_DEPTH:
-        scripts = list(inner_scripts(guard, command, performed))
-        if scripts:
-            nested = guard.standing_in(performed, starts)
-            for script in scripts:
-                jobs.extend(read_jobs(guard, script, nested, depth + 1))
+        for script, directories in inner_scripts(guard, command, performed, starts):
+            jobs.extend(read_jobs(guard, script, directories, depth + 1))
     return list(dict.fromkeys(jobs))
 
 
