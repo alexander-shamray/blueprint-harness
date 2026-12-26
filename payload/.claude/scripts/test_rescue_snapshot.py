@@ -189,6 +189,8 @@ class TheWorkingTreeClasses(Fixture):
             (f"cd {self.root.as_posix()} && git reset --hard", elsewhere),
             (f"env -C {self.root.as_posix()} git reset --hard", elsewhere),
             ("bash -c 'git reset --hard'", self.root),
+            (f"out=$(cd {self.root.as_posix()} && git reset --hard)", elsewhere),
+            (f"cd {self.root.as_posix()} && out=$(git reset --hard)", elsewhere),
             (f"git --git-dir={self.root.as_posix()}/.git --work-tree={self.root.as_posix()} reset --hard", elsewhere),
         ):
             with self.subTest(command=command):
@@ -197,6 +199,39 @@ class TheWorkingTreeClasses(Fixture):
                 name, oid = self.only_rescue("reset-hard")
                 self.assertIn("untracked.txt", self.files_in(oid))
                 git(self.root, "update-ref", "-d", name)
+
+    def test_a_command_the_shell_runs_inside_the_line_is_read(self):
+        for command, klass in (
+            ("out=$(git reset --hard 2>&1)", "reset-hard"),
+            ('result="$(git clean -fd)"', "clean"),
+            ("echo `git reset --hard`", "reset-hard"),
+            ("echo $(echo $(git reset --hard))", "reset-hard"),
+            ("cat <<EOS\n$(git reset --hard)\nEOS", "reset-hard"),
+            ("X=$(date) git reset --hard", "reset-hard"),
+            ('X="$(date)" Y=`id` git clean -fd', "clean"),
+            ("if X=$(date) git reset --hard; then :; fi", "reset-hard"),
+            ("bash <<'EOS'\ngit reset --hard\nEOS", "reset-hard"),
+            ("bash <<'EOS'\nout=$(git clean -fd)\nEOS", "clean"),
+            ("cat <<'EOS' | bash\ngit reset --hard\nEOS", "reset-hard"),
+            ("bash <<< 'git reset --hard'", "reset-hard"),
+        ):
+            with self.subTest(command=command):
+                self.dirty()
+                stdout, _ = self.fire(command)
+                self.assertEqual("", stdout, "the hook decided something")
+                name, oid = self.only_rescue(klass)
+                self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"}, self.files_in(oid))
+                git(self.root, "update-ref", "-d", name)
+
+    def test_a_command_the_line_only_quotes_writes_no_ref(self):
+        self.dirty()
+        for command in ("git commit -m 'run $(git reset --hard)'", "cat <<'EOS'\n$(git reset --hard)\nEOS",
+                        "git commit -F - <<'EOS'\ngit reset --hard\nEOS", "X=$(date) echo git reset --hard",
+                        "out=$(echo git reset --hard)", "bash <<'EOS'\n# git reset --hard\nEOS"):
+            with self.subTest(command=command):
+                stdout, _ = self.fire(command)
+                self.assertEqual("", stdout)
+                self.assertEqual({}, self.rescues())
 
     def test_a_checkout_path_is_looked_for_where_git_looks_for_it(self):
         (self.root / "sub").mkdir()

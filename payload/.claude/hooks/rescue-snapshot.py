@@ -339,6 +339,15 @@ def tokens_of(guard, performed):
         return []
 
 
+def inner_scripts(guard, command, performed):
+    """Every text in `command` the shell runs as a command of its own: a substitution's, a shell's `-c` script or what
+    a pipe, a heredoc or a here-string hands one."""
+    yield from guard.evaluated_scripts(tokens_of(guard, performed))
+    yield from guard.stdin_scripts(command)
+    for text, quotes in guard.expandable_regions(command):
+        yield from guard.substitutions(guard.join_continuations(text, quotes=quotes), quotes=quotes)
+
+
 def read_jobs(guard, command, starts, depth=0):
     """Each `(kind, class, what, cwd, extra)` the git commands in `command`, run from `starts`, would lose."""
     jobs = []
@@ -348,7 +357,8 @@ def read_jobs(guard, command, starts, depth=0):
             break
         words = run[0]
         literals = [guard.target_literal(word) for word in words]
-        lead = guard.leading_command([literal or "" for literal in literals])
+        # An unread word stands as written, so `X=$(date)` is still an assignment and the command is behind it.
+        lead = guard.leading_command([word if literal is None else literal for word, literal in zip(words, literals)])
         if not lead or guard.program_name(lead) in guard.DATA_ONLY_COMMANDS:
             continue
         for index, literal in enumerate(literals):
@@ -377,7 +387,7 @@ def read_jobs(guard, command, starts, depth=0):
                     if not any(guard.elsewhere(path) for path in paths):
                         jobs.append((kind, klass, what, here, extra))
     if depth < MAX_DEPTH:
-        scripts = list(guard.evaluated_scripts(tokens_of(guard, performed)))
+        scripts = list(inner_scripts(guard, command, performed))
         if scripts:
             nested = guard.standing_in(performed, starts)
             for script in scripts:
