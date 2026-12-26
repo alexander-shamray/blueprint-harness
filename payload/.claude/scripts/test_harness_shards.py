@@ -648,7 +648,7 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         child = ("import runpy, sys\nsys.argv = [sys.argv[1], '--no-such']\n"
                  "try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\n"
                  "except SystemExit:\n    print('\\u2192\\ufffd')\n")
-        out = subprocess.run([sys.executable, "-c", child, str(RUNNER)], capture_output=True, timeout=120,
+        out = subprocess.run([sys.executable, "-P", "-c", child, str(RUNNER)], capture_output=True, timeout=120,
                              env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
         self.assertEqual("\u2192\ufffd", out.stdout.decode("utf-8").strip(), out.stderr)
 
