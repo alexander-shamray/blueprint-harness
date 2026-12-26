@@ -466,8 +466,9 @@ ends its row.
 A repair the night could not resume, beside an open `/dispatch`, on a refused
 account or because `resume` did not answer, is reported under *Still waiting*
 and is not waited for: nothing this night does will move it, so waiting would
-hold the machine, and the chain's next checkout, to the cutoff. A claimed merge
-whose `resume` did not answer is the exception: the night verifies it itself.
+hold the machine, and the chain's next checkout, to the cutoff. One
+exception: where `resume` did not answer a night run again, a merge its own
+notes already hold as claimed is still verified.
 
 ## Power and the schedule
 
