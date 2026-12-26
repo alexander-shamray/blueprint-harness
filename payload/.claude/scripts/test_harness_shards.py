@@ -556,6 +556,28 @@ class EachUnitIsNamedWhileTheRunGoesOn(unittest.TestCase):
         self.assertEqual([1, 1], [out.count("(a.Slow)"), out.count("(b.Later)")], out)
         self.assertEqual(2, out.count("no unit finished"), out)
 
+    def test_a_unit_told_as_slow_is_named_again_where_the_run_ends_it(self):
+        class Endless(Stalling):
+            ended = False
+
+            def poll(self):
+                return 1 if self.ended else None
+
+            def kill(self):
+                self.ended = True
+
+        def workers(work):
+            (work / "taken" / "0000.ids").write_bytes(b"")
+            return [Endless(0)]
+
+        with mock.patch.object(SHARD.time, "monotonic", side_effect=itertools.count(0, 100)), \
+                mock.patch.object(SHARD, "STALL", 5 * SHARD.LOOK):
+            codes, out = self.drain([["a.Hangs.x"]], workers)
+        self.assertEqual([], codes)
+        told, ended = [line for line in out.splitlines() if "(a.Hangs)" in line]
+        self.assertIn("no unit finished in 60s", told)
+        self.assertIn(f"no unit finished in {5 * SHARD.LOOK:.0f}s", ended)
+
     def test_a_unit_that_finishes_before_the_last_poll_is_still_printed(self):
         def workers(work):
             (work / "done" / "0000.ids").write_bytes(b"")
