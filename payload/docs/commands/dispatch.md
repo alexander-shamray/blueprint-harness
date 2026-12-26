@@ -1049,8 +1049,9 @@ line, and still ended with both rows held (blueprint-harness#1064). It mends
 every cell the ready test reads: *Labels* still says `question` after the label
 is lifted on GitHub, and that holds the row by itself.
 It reads GitHub on a first copy of the list, which takes seconds, and frees on
-a copy read again after it; a row another session changed in between is printed
-`held #<n>` and left to the next lift (blueprint-harness#1474).
+a copy read again after it. A row it would have freed, still in *Remaining* but
+changed by another session in between, is printed `held #<n>` and left to the
+next lift (blueprint-harness#1474).
 
 A decision may also be on a row that waits on another issue, which no mark on
 the row says: one conductor recorded that a wait was over, and the night
