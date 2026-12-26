@@ -1221,11 +1221,16 @@ class _Substitution:
         last, self.last, self.text = self.last, "" if char == self.last == "$" else char, False
         phase = self.open[-1][0]
         if char == "{" and last == "$":
-            self.word = self.word[:9] + "'"
+            self.word, self.last = self.word[:9] + "'", "${"
             self.open.append(("brace", True))
-        elif phase == "brace":
+        elif phase == "brace" and last == "${" and char in FUNCTION_SUBSTITUTION:
+            # A function substitution holds a command, where a `#` opens a comment and a group's braces count.
+            self._phase("body")
+        elif phase in ("brace", "body"):
             if char == "}":
                 self.open.pop()
+            elif char == "{" and phase == "body":
+                self.open.append(("body", False))
             elif char == "(" and last != "" and last in "$<>":
                 self.open.append(("(", last))
                 self.word, self.command, self.expands = "", True, True
