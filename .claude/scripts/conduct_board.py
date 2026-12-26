@@ -2460,7 +2460,8 @@ class Night:
     ceiling: int
     live: int
     boarded: bool = True
-    # Its stop file is there, or it is lent, its last wake read a ceiling of none and nothing runs there now.
+    # Its stop file is there, or it is lent, its last wake read a ceiling of none and nothing runs there now, but for one
+    # that waits for heavy work's release.
     ending: bool = False
 
     @property
@@ -2481,6 +2482,14 @@ def _live(state):
                and (entry.get("status") in ACTIVE or (entry.get("status") is None and "rows" in entry)))
 
 
+def waits_for_heavy(state):
+    """Whether a night with no executor waits in its `watch` for heavy work's release: it was lowered for that work alone,
+    and no longer ago than a session waits for the lock."""
+    since = moment(state.get("lent_for_heavy"))
+    return state.get("lent") is True and since is not None and (
+        now() - since).total_seconds() < heavy_work.WAIT_LIMIT
+
+
 def holding(directory, steps, entries):
     """Each running night as the pool counts it. Before its run opens, or where it is not a conductor's, the share it
     was launched with, all of it held: its dispatcher may launch that many at its first wake."""
@@ -2497,7 +2506,7 @@ def holding(directory, steps, entries):
             state = {}
         if state.get("conducted") is True and _number(state.get("pairs")):
             live, lent = _live(state), state.get("lent") is True
-            ended = lent and not live and state.get("woke_pairs") == 0
+            ended = lent and not live and state.get("woke_pairs") == 0 and not waits_for_heavy(state)
             found.append(Night(step["id"], step["repo"], path, 0 if lent else state["pairs"], live,
                                bool(state.get("groups")), ended or (path / "STOP").exists()))
         else:
@@ -2523,10 +2532,11 @@ def _unused_for(since):
     return [int((now() - moment(at)).total_seconds() // 60) for at in since]
 
 
-def shared(directory):
-    """The run's executors less the seats heavy work on the machine takes, whichever repository's session holds it."""
+def shared(directory, taken=None):
+    """The run's executors less the seats heavy work on the machine takes, whichever repository's session holds it, or
+    less `taken` in their place."""
     pairs = load(directory, "state.json")["pairs"]
-    taken = heavy_work.seats()
+    taken = heavy_work.seats() if taken is None else taken
     return max(1, pairs - taken) if taken else pairs
 
 
@@ -2579,15 +2589,18 @@ def keep_to(repo, pairs):
         path = repo.path / "artifacts" / "dispatch" / name
         with state_lock(path):
             state = load_state(path)
-            if state.pop("lent", None) or was != pairs:
-                save_state(path, {**state, "pairs": pairs})
+            kept = {key: value for key, value in state.items() if key not in ("lent", "lent_for_heavy")}
+            if kept != state or was != pairs:
+                save_state(path, {**kept, "pairs": pairs})
 
 
-def share_out(directory, nights, free, fit=False):
+def share_out(directory, nights, free, fit=False, total=None):
     """({step id: its executors} for the nights that start now, {step id: how many it could start} for each fresh one of
     them whose repository a survey read). A fresh night's share is no more than that, and at least one. With `fit` a
-    night left open starts on what it could use of what is free, whatever it opened with, as `keep_to` then has it."""
-    repos, total, given_out = scope(directory), shared(directory), {}
+    night left open starts on what it could use of what is free, whatever it opened with, as `keep_to` then has it.
+    `total` stands in for what the run shares out."""
+    repos, given_out = scope(directory), {}
+    total = shared(directory) if total is None else total
     going_on = {step["id"]: open_night(repos[step["repo"]])[1] for step in nights}
     where = {step["id"]: step["repo"] for step in nights}
     if fit:
@@ -2874,13 +2887,14 @@ def startable(directory, night):
     return Starts(count, frozenset(issues), not (count or fresh or active or owed))
 
 
-def pool(directory, steps, entries, nights, over=None):
+def pool(directory, steps, entries, nights, over=None, taken=None):
     """({step id: its executors} for the `nights` that start now, {running step id: its new ceiling}). Each name of the
     `priority`, in its order, takes what it can use of what is free and of what those behind it hold and do not run.
     Then a running night keeps what it runs and could start, raised first where that outweighs all that waits; one left
     waiting takes what one below it in the owner's order holds unused, or any for `SEAT_FOR` minutes; and what is left
     raises any with more to start, the heaviest first, to four at most, then one heading the critical path."""
-    total, held = shared(directory), holding(directory, steps, entries)
+    taken = heavy_work.seats() if taken is None else taken  # `taken` stands in for them
+    total, held = shared(directory, taken), holding(directory, steps, entries)
     movable = [night for night in held if night.path and not night.ending]
     if over:
         # No night starts, and each running one goes to one, under what it runs too, so that what ends is not replaced.
@@ -2903,7 +2917,7 @@ def pool(directory, steps, entries, nights, over=None):
     # Heavy work's seats come out of the nights' own numbers, the lightest night's first and under what it runs too, so
     # that what ends beside the work is not replaced.
     beyond = sum(ceiling.values()) + sum(night.held for night in held if night.sid not in ceiling) - total
-    for night in reversed(order) if heavy_work.seats() else ():
+    for night in reversed(order) if taken else ():
         less = max(0, min(beyond, ceiling[night.sid] - 1))
         ceiling[night.sid] -= less
         beyond -= less
@@ -2938,7 +2952,8 @@ def pool(directory, steps, entries, nights, over=None):
                 ceiling[night.sid] -= less
                 lacks -= less
         if sid in waiting:
-            more, most = share_out(directory, [step for step in nights if step["id"] == sid], spare(), fit=True)
+            more, most = share_out(directory, [step for step in nights if step["id"] == sid], spare(), fit=True,
+                                   total=total)
             share, able = {**share, **more}, {**able, **most}
             if more:
                 raise_to(share, sid, waiting[sid], spare())
@@ -2948,7 +2963,7 @@ def pool(directory, steps, entries, nights, over=None):
         if night.sid in ahead:
             raise_to(ceiling, night.sid, want[night.sid], spare())
     rest = [step for step in nights if step["id"] not in waiting]
-    more, most = share_out(directory, rest, spare())
+    more, most = share_out(directory, rest, spare(), total=total)
     share, able = {**share, **more}, {**able, **most}
     asleep = {sid: sum(age >= SEAT_FOR for age in _unused_for(since)) for sid, since in seats(directory, held).items()}
     for step in (step for step in rest if step["id"] not in share):
@@ -2960,7 +2975,7 @@ def pool(directory, steps, entries, nights, over=None):
                 lowered[night.sid] = min(lowered[night.sid], max(night.floor, night.held - asleep[night.sid]))
         # Given to this night alone, from what no night above it was given, so no lower one starts on it but on what a
         # sleeping night lends.
-        more, most = share_out(directory, [step], free(lowered) - sum(share.values()))
+        more, most = share_out(directory, [step], free(lowered) - sum(share.values()), total=total)
         # Taken only where it starts the night that waited, or it would sit idle in the pool instead.
         if more:
             share, ceiling, able = {**share, **more}, lowered, {**able, **most}
@@ -2981,12 +2996,37 @@ def pool(directory, steps, entries, nights, over=None):
     return share, {night.sid: ceiling[night.sid] for night in movable if ceiling[night.sid] != night.ceiling}
 
 
-def move_ceilings(directory, steps, entries, moves, ran, over=None):
+def lent_to_heavy(directory, steps, entries, nights, moves):
+    """The running nights that `moves` lowers to no executor, or leaves with none, for heavy work's seats alone: the pool
+    would give each one at least with none of those taken. The rest have none for the priority, heavy work or not."""
+    if not heavy_work.seats():
+        return frozenset()
+    at = {night.sid: night.ceiling for night in holding(directory, steps, entries) if night.path and not night.ending}
+    none = [sid for sid, ceiling in at.items() if not moves.get(sid, ceiling)]
+    without = pool(directory, steps, entries, nights, taken=0)[1] if none else {}
+    return frozenset(sid for sid in none if without.get(sid, at[sid]))
+
+
+def keep_reasons(directory, steps, entries, heavy):
+    """Keep in the state of each running night with no executor whether it has none for `heavy` work alone, and since
+    when: the reason can change while the number does not, and its `wake`, `watch` and `tasks move` read it."""
+    for night in holding(directory, steps, entries):
+        if not night.path:
+            continue
+        with state_lock(night.path):
+            state = load_state(night.path)
+            since = state.pop("lent_for_heavy", None)
+            keeps = state.get("lent") is True and night.sid in heavy
+            if keeps != (since is not None):
+                save_state(night.path, {**state, **({"lent_for_heavy": stamp()} if keeps else {})})
+
+
+def move_ceilings(directory, steps, entries, moves, ran, over=None, heavy_only=frozenset()):
     """Write each running night's new ceiling into its own run's state.json, under that run's lock: never below what it
     holds by then, but while the machine is `over` its limit, heavy work holds seats or the priority waits. None is
-    `lent`, beside a one for a /dispatch too old to read it. (A line for each that moved, how many executors the pool
-    gave out that a night had begun to run since `ran`, what each ran as the pool shared, and no raise here went
-    without.)"""
+    `lent`, beside a one for a /dispatch too old to read it, and for one of `heavy_only` since when. (A line for each
+    that moved, how many executors the pool gave out that a night had begun to run since `ran`, what each ran as the
+    pool shared, and no raise here went without.)"""
     lines, short, heavy = {}, 0, heavy_work.seats()
     moved = [night for night in holding(directory, steps, entries) if night.sid in moves]
     first = priority(directory)
@@ -3008,7 +3048,11 @@ def move_ceilings(directory, steps, entries, moves, ran, over=None):
                 short += max(0, live - max(moves[night.sid], ran.get(night.sid, 0)))
             was = 0 if state.pop("lent", None) is True else was
             if (_number(was) or was == 0) and was != to:
-                save_state(night.path, {**state, "pairs": max(1, to), **({} if to else {"lent": True})})
+                state.pop("lent_for_heavy", None)
+                lent = {} if to else {"lent": True}
+                if lent and night.sid in heavy_only:
+                    lent["lent_for_heavy"] = stamp()
+                save_state(night.path, {**state, "pairs": max(1, to), **lent})
                 lines[night.sid] = f"pool {night.sid} {night.repo}: {was} to {to}"
     return [lines[night.sid] for night in moved if night.sid in lines], short
 
@@ -3060,7 +3104,9 @@ def rebalance(directory):
         ran = {night.sid: night.live for night in holding(directory, steps, entries)}
         share, moves = pool(directory, steps, entries, nights, over)
         if not share:
-            lines += move_ceilings(directory, steps, entries, moves, ran, over)[0]
+            heavy = lent_to_heavy(directory, steps, entries, nights, moves)
+            lines += move_ceilings(directory, steps, entries, moves, ran, over, heavy)[0]
+            keep_reasons(directory, steps, entries, heavy)
         count_idle(directory, steps, entries)
     if lines:
         _journal(directory, lines)
@@ -3474,7 +3520,9 @@ def wake(directory):
             lines += move_pairs(directory, read, steps, entries, nights)
             ran = {night.sid: night.live for night in holding(directory, steps, entries)}
             share, moves = pool(directory, steps, entries, nights, over)
-            moved, short = move_ceilings(directory, steps, entries, moves, ran, over)
+            heavy = lent_to_heavy(directory, steps, entries, nights, moves)
+            moved, short = move_ceilings(directory, steps, entries, moves, ran, over, heavy)
+            keep_reasons(directory, steps, entries, heavy)
             lines += moved
             # A night took back, as this ran, what was to start another, which waits for the next pass then.
             while short > 0 and share:
