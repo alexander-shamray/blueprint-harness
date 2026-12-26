@@ -1145,20 +1145,22 @@ class _Substitution:
     """Which `)` ends a `$(…)`, told by its unquoted characters: not one a paren inside it opened, nor one that ends a
     `case` pattern, as bash parses the body and does not count. `heredocs` are the openers its line has yet to end."""
 
-    def __init__(self):
-        self.heredocs = []
-        # What is open, innermost last: a paren, an array's, a `${`, or how far a `case` has been read.
+    def __init__(self, until=None):
+        # `until` is where the backtick stands that ends this one, where one opened it: no paren does.
+        self.heredocs, self.until = [], until
+        # What is open, innermost last: a paren, an array's, a sum's, a `${`, or how far a `case` has been read.
         self.open = [("(", False)]
-        # The word being read, whether a reserved one may stand here, and the character before.
-        self.word, self.command, self.last, self.ticked = "", True, "", False
+        # The word being read, whether a reserved one may stand here, the character before, and the word before where
+        # what follows it is no plain command's: `time`, `coproc`, `function`, or a `for`'s.
+        self.word, self.command, self.last, self.lead = "", True, "(", ""
 
     def quoted(self):
         """A quoted or escaped character: part of a word that is then no reserved one."""
         self.word, self.last = self.word[:9] + "'", ""
 
-    def in_braces(self):
-        """Whether the walk stands in a `${…}`, where a paren is text and `#` opens no comment."""
-        return bool(self.open) and self.open[-1][0] == "brace"
+    def comments(self):
+        """Whether a `#` may open a comment here, as none does in a `${…}` or a sum."""
+        return self.open[-1][0] not in ("brace", "sum")
 
     def _phase(self, phase):
         self.open[-1] = (phase, False)
@@ -1168,6 +1170,7 @@ class _Substitution:
         phase = self.open[-1][0]
         if not word or phase == "array":
             return
+        lead, self.lead = self.lead, ""
         if phase == "subject":
             self._phase("in")
         elif phase == "in":
@@ -1180,14 +1183,22 @@ class _Substitution:
             self.command = False
         elif phase in ("patterns", "pattern"):
             self._phase("pattern")
+        elif lead == "function":
+            pass
         elif self.command and word == "case":
             self.open.append(("subject", False))
             self.command = False
         elif self.command and word == "esac" and phase == "clause":
             self.open.pop()
             self.command = False
+        elif self.command and (word in ("time", "coproc", "function") or lead == "time" and word in ("-p", "--")):
+            self.lead = "time" if lead else word
+        elif lead == "for" or self.command and word in ("for", "select"):
+            self.command, self.lead = False, "do" if lead else "for"
+        elif lead == "do":
+            self.command = word == "do"
         else:
-            self.command = self.command and word in COMMAND_PREFIX_WORDS
+            self.command = self.command and (lead == "coproc" or word in COMMAND_PREFIX_WORDS)
 
     def closes(self, char):
         """Whether `char`, unquoted, is the `)` that ends the substitution."""
@@ -1202,10 +1213,13 @@ class _Substitution:
             elif char == "(" and last != "" and last in "$<>":
                 self.open.append(("(", True))
                 self.word, self.command = "", True
-        elif char == "`" and phase in ("(", "clause"):
-            self._end_word()
-            self.ticked = not self.ticked
-            self.command = self.ticked
+        elif phase == "sum" and char != ")":
+            if char == "(":
+                self.open.append(("(" if last == "$" else "sum", True))
+                self.word, self.command = "", True
+        elif phase == "(" and char == last == "(":
+            # Bash reads what a `((` opens by its parens alone.
+            self.open[-1:] = [("sum", self.open[-1][1]), ("sum", False)]
         elif char not in METACHARACTERS:
             self.word = self.word[:9] + char
         elif char == "(":
@@ -1217,21 +1231,26 @@ class _Substitution:
             if not glued:
                 self._end_word()
             self.open.append(("array" if last == "=" else "(", glued))
-            self.word, self.command = "", True
+            self.word, self.command, self.lead = "", True, ""
         elif char == ")":
-            self._end_word()
+            if phase != "sum":
+                self._end_word()
             if self.open[-1][0] in ("patterns", "pattern"):
                 self._phase("clause")
                 self.command = True
                 return False
-            while self.open[-1][0] not in ("(", "array"):
+            while self.open[-1][0] not in ("(", "array", "sum"):
                 self.open.pop()
             _, glued = self.open.pop()
             if not self.open:
-                return True
-            self.word, self.command = "'" if glued else "", True
+                if self.until is None:
+                    return True
+                self.open = [("(", False)]
+            self.word, self.command, self.lead = "'" if glued else "", True, ""
         else:
             self._end_word()
+            if char not in " \t":
+                self.lead = ""
             if char in ";&" and last == ";" and self.open[-1][0] == "clause":
                 self._phase("patterns")
             elif char in "<>":
@@ -1241,22 +1260,23 @@ class _Substitution:
         return False
 
 
-# In double quotes: `$$` is the shell's own number, so in `$$(` no substitution opens. Bash joins a continued line first.
+# In double quotes: `$$` is the shell's own number, so in `$$(` no substitution opens. A continued line is joined first.
 SHELL_NUMBER = re.compile(r"\$(?:\\\n)*\$")
 SUBSTITUTION = re.compile(r"\$(?:\\\n)*\(")
+TICKED = re.compile(r"`(?:[^`\\]|\\.)*`", re.DOTALL)
 
 
 def _quoting(command, quotes=True, data=(), start=0, nests=None):
     """Yield `(index, state, escaped)` per character of `command`; `data` is spans read as data.
     A `$(…)` in double quotes opens a context of its own: its unquoted text is `"nested"`, and `nests` holds each one
     open at the character yielded."""
-    # `data` is neither copied nor sorted: `heredoc_spans` appends to it while consuming the generator, and every span it
+    # `data` is neither copied nor sorted: `heredoc_spans` appends to it while consuming the generator, and each span it
     # appends starts ahead of the cursor, so the order holds by construction.
     single = double = comment = False
     # Whether the single quote now open was introduced by a `$`, and whether
     # the character just yielded was an unquoted, unescaped `$`.
     ansi_c = dollar = False
-    # Whether a `#` begins a word, tracked rather than inferred from the character before, which cannot tell a separating
+    # Whether a `#` begins a word, tracked and not inferred from the character before, which cannot tell a separating
     # space from an escaped one: `git log --grep=foo\ #bar;git push origin +HEAD:main` runs the push.
     at_word_start = True
     index = start  # Read as unquoted and as beginning a word.
@@ -1265,7 +1285,14 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None):
     # consumed in order, and a per-character search is quadratic in heredocs.
     cursor = 0
     nests = [] if nests is None else nests
+    ticks = []  # Each backtick open in one of `nests`: where it closes, and how many were open around it.
     while index < len(command):
+        if ticks and index >= ticks[-1][0]:
+            del nests[ticks.pop()[1]:]
+            single = double = comment = ansi_c = dollar = at_word_start = False
+            yield index, "nested", False
+            index += 1
+            continue
         while cursor < len(data) and data[cursor][1] <= index:
             cursor += 1
         if cursor < len(data) and data[cursor][0] <= index:
@@ -1346,6 +1373,15 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None):
                 at_word_start = False
                 if nests:
                     nests[-1].quoted()
+            elif char == "`" and nests and (ticked := TICKED.match(command, index)):
+                # Bash takes all up to the next live backtick first, so a quote or a comment inside ends there too.
+                nests[-1].quoted()
+                yield index, "nested", False
+                ticks.append((ticked.end() - 1, len(nests)))
+                nests.append(_Substitution(ticked.end() - 1))
+                at_word_start, dollar = True, False
+                index += 1
+                continue
             elif char == "#" and at_word_start:
                 comment = True
                 yield index, "comment", False
@@ -1360,7 +1396,7 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None):
                     double, dollar = True, False
                     index += 1
                     continue
-                if nests and nests[-1].in_braces():
+                if nests and not nests[-1].comments():
                     at_word_start = False
         yield index, ("single" if single else "double" if double
                       else "comment" if comment else "nested" if nests else ""), pending
@@ -1441,11 +1477,13 @@ def _nested_bodies(command, index, escaped, nests, sums):
     In a quoted substitution a body waits for the line to end there: one that closes first opens none, and the lines
     after it stay commands. The last body's `end` is None where nothing closes it.
     """
-    waiting = nests[-1].heredocs
+    waiting, until = nests[-1].heredocs, nests[-1].until
     if waiting and not escaped and command[index] == "\n":
         nests[-1].heredocs, bodies, start = [], [], index + 1
         for opener, delimiter, dash, expands in waiting:
             end = _body_end(command, start, delimiter, dash)
+            if until is not None and end is not None and end > until:
+                end = None
             bodies.append((opener, start, end, expands))
             if end is None:
                 break
@@ -2475,32 +2513,15 @@ def _closing_brace(command, start):
 
 def _closing_paren(command, start):
     """Index of the `)` closing a substitution opened before `start`, or None.
-    Quotes are tracked while balancing (`quote_states`), over `command[start:]`
-    alone, as a body is re-parsed fresh (`docs/harness-boundaries.md`, *Git argv
-    guard hook*).
+    `_quoting` reads the body as a context of its own, from `start` alone, as a body is re-parsed fresh
+    (`docs/harness-boundaries.md`, *Git argv guard hook*).
     """
-    states = quote_states(command[start:])
-    body, index = _Substitution(), start
-    while index < len(command):
-        char, state = command[index], states[index - start]
-        if state:
-            # A substitution's body is a command list, so `#` opens a comment
-            # inside it and a `)` in that comment closes nothing, as in
-            # `git log "$(echo ok # )` / `git push origin +HEAD:main)"`. A
-            # quoted paren closes nothing either.
-            if state != "comment":
-                body.quoted()
-        elif char == "\\" and index + 1 < len(command):
-            # An unquoted `\)` is a literal paren to bash, so counting it would
-            # close the substitution early and hide the rest of it in the outer
-            # token: `git log "$(printf \); git push origin +HEAD:main)"`.
-            if command[index + 1] != "\n":
-                body.quoted()
-            index += 1
-        elif body.closes(char):
-            return index
-        index += 1
-    return None
+    nests, last = [_Substitution()], None
+    for index, _state, _escaped in _quoting(command, start=start, nests=nests):
+        if not nests:
+            return last
+        last = index
+    return None if nests else last
 
 
 # A shell invoked with `-c` runs its argument as a command line, and `eval` runs
