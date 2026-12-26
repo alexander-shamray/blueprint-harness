@@ -287,8 +287,10 @@ def _holding_state(step):
 
 def shared_pairs(state):
     """The night's pairs, less the seats heavy work on the machine takes. A conducted night's are its conductor's to
-    lower, who counts them once over every night."""
+    lower, who counts them once over every night, and none where it `lent` the last to another repository's."""
     pairs = state.get("pairs")
+    if state.get("conducted") is True and state.get("lent") is True:
+        return 0
     if state.get("conducted") is True or not _number(pairs):
         return pairs
     import heavy_work
@@ -299,8 +301,8 @@ def over_pool(state, gid):
     """Why a conducted night moves `gid` into no executor now, or None: its conductor lowered `pairs` after the `wake`
     that named it, and the groups running, waiting on a limit, or moved and not yet launched use them all. Refused here
     the rows never leave Remaining, so no `tasks back` marks them for the owner."""
-    pairs = state.get("pairs")
-    if state.get("conducted") is not True or not _number(pairs):
+    pairs = shared_pairs(state)
+    if state.get("conducted") is not True or not (_number(pairs) or pairs == 0):
         return None
     held = sum(1 for other, entry in state.get("groups", {}).items() if other != gid and isinstance(entry, dict)
                and (entry.get("status") in ACTIVE or (entry.get("status") is None and "rows" in entry)))
@@ -4736,7 +4738,7 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
     try:
         # From the number the last wake shared by, so a raise made while the night launched what it named counts.
         lowest = load_state(directory).get("woke_pairs")
-        seen, waited, lowest = _unplaced_numbers(tasks_path), 0.0, lowest if _number(lowest) else None
+        seen, waited, lowest = _unplaced_numbers(tasks_path), 0.0, lowest if _number(lowest) or lowest == 0 else None
         # A refused wake recorded what woke it and acted on none of it, so the watch wakes the night again.
         refused_at = None
         parked = _parked(parse_tasks(_read(tasks_path)))
@@ -4757,7 +4759,7 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
                 return "running: none"
             # Heavy work that ends gives its seats back, which reads as the raise it is.
             pairs = shared_pairs(state)
-            if _number(pairs):
+            if _number(pairs) or pairs == 0:
                 if lowest is not None and pairs > lowest and pairs > running:
                     return f"pairs: {lowest} to {pairs}"
                 lowest = pairs if lowest is None else min(lowest, pairs)
@@ -4862,10 +4864,12 @@ def _wake(root, run, tasks_path, today, body_source, open_source, branch_source,
         live = transcript_path(str(worktree), None, _launch_time(directory, gid, entry))
         out.append(f"transcript {gid}: {live or 'none yet'}")
     pairs = shared_pairs(state)
-    if not _number(pairs):
+    if not (_number(pairs) or pairs == 0):
         raise Refusal(f"{directory / 'state.json'} has no whole number of pairs")
     slots = max(0, pairs - len(active))
     out.append(f"free slots: {slots}")
+    if pairs == 0:
+        out.append("pool: the conductor gave this night's last executor to another repository, so nothing launches")
     with state_lock(directory):
         # A wake that ends before its pick holds nothing back by choice, so the last wake's reasons go with it.
         save_state(directory, {**load_state(directory), "woke_pairs": pairs, "held_back": {}, "woke_refused": False,

@@ -1168,6 +1168,16 @@ while the machine is overloaded, when what is moved still launches. A
 night the owner started holds its number, and `tasks move` counts nothing
 there.
 
+**`lent` in `state.json` is a number of none.** Where the owner put another
+repository first, the conductor gives it this night's last executor too, and a
+number under one is refused by a checkout older than the mark, so it writes
+`lent` beside a `pairs` of one. `wake` then has no free slot and says so in a
+`pool:` line, `tasks move` refuses every group, and with nothing left running
+the night ends on `end: held` or `end: drained`. It is not the stop file: a
+crashed executor is relaunched and a wait on a limit goes on, since what the
+night runs is to reach its end, and the `watch` stays, so `pairs: 0 to <m>`
+wakes the night once the conductor takes the mark off.
+
 **`result --run <run>` writes the night as data**, to `<run>/result.json`,
 because `report.md` is prose in `--lang`. Every night writes it, conducted or
 not, as step 3's last act, and `start` removes it from a run it resumes, so a

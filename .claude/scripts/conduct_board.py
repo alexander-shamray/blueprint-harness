@@ -112,8 +112,6 @@ STOOD, SILENT = 10, 30
 # For how many minutes a night may hold an executor it does not run before the pool lends it to a night that waits.
 # *Budget*, in docs/commands/conduct.md, has what was measured.
 SEAT_FOR = 5
-# What the stop file of a night says whose last executor the pool gave to the priority, with nothing it runs stopped.
-LENT = "the conductor gives its executor to the priority"
 # Why a repository of the priority holds no more executors than it does.
 PRIORITY_KINDS = ("stopped", "ending", "overload", "raise", "starting", "busy", "waits", "unplanned", "share", "ceiling",
                   "beside", "nothing")
@@ -566,7 +564,7 @@ def priority_facts(directory, steps, entries, questions):
     for name in first:
         night = running.get(name)
         holds = night.held if night else 0
-        could = (min(SHARE, unstarted(directory, name).count) if night is None else
+        could = (usable(directory, name) if night is None else
                  max(holds, min(SHARE, night.live + startable(directory, night).count)) if night.path else holds)
         pending = next((s for s in steps if (s["kind"], s["status"], s["repo"]) == ("run", "pending", name)), None)
         if stopped(directory):
@@ -2434,11 +2432,8 @@ class Night:
     ceiling: int
     live: int
     boarded: bool = True
-    # Its stop file is there, so it launches nothing more, but for one of the pool's own it still runs beside: that is a
-    # ceiling of none, which the pool may raise again.
+    # Its stop file is there, or it woke with nothing running and a ceiling of none, so it launches nothing more.
     ending: bool = False
-    # Whether a stop file would end nothing it runs: one waiting on a limit, or a sync, is not launched again under it.
-    spare: bool = True
 
     @property
     def held(self):
@@ -2458,31 +2453,6 @@ def _live(state):
                and (entry.get("status") in ACTIVE or (entry.get("status") is None and "rows" in entry)))
 
 
-def _spare(state):
-    entries = {gid: entry for gid, entry in state.get("groups", {}).items() if isinstance(entry, dict)}
-    return not dispatch_run._claimed(entries) and all(
-        entry.get("status") == "running" and entry.get("kind") != "sync"
-        for entry in entries.values() if _live({"groups": {"": entry}}))
-
-
-def _lent(path, state):
-    """Whether the stop file of the night's run is the pool's own, as `_lend` left it: one written or touched since is
-    somebody else's word too, and ends the night."""
-    with contextlib.suppress(OSError, ValueError):
-        return LENT in _read(path / "STOP") and (path / "STOP").stat().st_mtime_ns == state.get("lent")
-    return False
-
-
-def _lend(path):
-    """Write the pool's stop file and return its time for `_lent`, or None where the night has one already."""
-    try:
-        with open(path / "STOP", "x", encoding="utf-8", newline="\n") as stop:
-            stop.write(f"{stamp()} {LENT}\n")
-    except FileExistsError:
-        return None
-    return (path / "STOP").stat().st_mtime_ns
-
-
 def holding(directory, steps, entries):
     """Each running night as the pool counts it. Before its run opens, or where it is not a conductor's, the share it
     was launched with, all of it held: its dispatcher may launch that many at its first wake."""
@@ -2498,10 +2468,10 @@ def holding(directory, steps, entries):
         except Refusal:
             state = {}
         if state.get("conducted") is True and _number(state.get("pairs")):
-            live, lent = _live(state), _lent(path, state)
+            live, lent = _live(state), state.get("lent") is True
+            ended = lent and not live and state.get("woke_pairs") == 0
             found.append(Night(step["id"], step["repo"], path, 0 if lent else state["pairs"], live,
-                               bool(state.get("groups")), (path / "STOP").exists() and not (lent and live),
-                               _spare(state)))
+                               bool(state.get("groups")), ended or (path / "STOP").exists()))
         else:
             found.append(Night(step["id"], step["repo"], None, share, share))
     return found
@@ -2558,32 +2528,42 @@ def open_night(repo):
     return name, pairs if _number(pairs) and pairs <= SHARE else SHARE
 
 
+def usable(directory, name):
+    """How many executors a repository no night runs in could use: what is ready there, and what the night left open
+    there still holds."""
+    repo = scope(directory)[name]
+    left, _ = open_night(repo)
+    held = _live(load_state(repo.path / "artifacts" / "dispatch" / left)) if left else 0
+    return min(SHARE, held + unstarted(directory, name).count)
+
+
 def could_start(directory, step):
-    """How many executors a night waiting to start could use: the number it was left open with, or what is ready there,
-    or four where no survey read it."""
-    name = step["repo"]
-    pairs = open_night(scope(directory)[name])[1]
-    if pairs or name not in load(directory, "survey.json"):
-        return pairs or SHARE
-    return min(SHARE, max(1, unstarted(directory, name).count))
+    """How many executors a night of the priority waiting to start could use, one at least, or four where no survey read
+    its repository."""
+    return max(1, usable(directory, step["repo"])) if step["repo"] in load(directory, "survey.json") else SHARE
 
 
 def keep_to(repo, pairs):
-    """Lower to `pairs` the number the night open in the repository was left with, which its resume reads."""
+    """Give the night left open in the repository the number it starts on now, which its resume reads, and take off it
+    what the pool gave to the priority before it was left."""
     name, was = open_night(repo)
-    if was and was > pairs:
+    if was:
         path = repo.path / "artifacts" / "dispatch" / name
         with state_lock(path):
-            save_state(path, {**load_state(path), "pairs": pairs})
+            state = load_state(path)
+            if state.pop("lent", None) or was != pairs:
+                save_state(path, {**state, "pairs": pairs})
 
 
 def share_out(directory, nights, free, fit=False):
     """({step id: its executors} for the nights that start now, {step id: how many it could start} for each fresh one of
     them whose repository a survey read). A fresh night's share is no more than that, and at least one. With `fit` a
-    night left open starts on what is free, fewer than it opened with too, and `keep_to` then lowers its number."""
+    night left open starts on what it could use of what is free, whatever it opened with, as `keep_to` then has it."""
     repos, total, given_out = scope(directory), shared(directory), {}
     going_on = {step["id"]: open_night(repos[step["repo"]])[1] for step in nights}
     where = {step["id"]: step["repo"] for step in nights}
+    if fit:
+        going_on = {step["id"]: going_on[step["id"]] and could_start(directory, step) for step in nights}
     # A night left open keeps the number it opened with, whatever it is called with, so it starts only where that many
     # are free, or alone.
     for sid, pairs in going_on.items():
@@ -2914,7 +2894,7 @@ def pool(directory, steps, entries, nights, over=None):
     lacks = max(0, owed() - max(0, free(ceiling)))
     for last in (False, True):
         for night in reversed(theirs):
-            floor = 0 if last and night.boarded and night.spare and not night.live else night.floor
+            floor = 0 if last and night.boarded and not night.live else night.floor
             less = max(0, min(lacks, ceiling[night.sid] - floor))
             ceiling[night.sid] -= less
             lacks -= less
@@ -2956,16 +2936,16 @@ def pool(directory, steps, entries, nights, over=None):
     for night in theirs if lacks > 0 else ():
         # One yet to reach its board keeps what it was launched with, as `floor` says.
         if night.boarded:
-            ceiling[night.sid] = min(ceiling[night.sid], max(0 if night.spare else 1, night.live - lacks))
+            ceiling[night.sid] = min(ceiling[night.sid], max(0, night.live - lacks))
     return share, {night.sid: ceiling[night.sid] for night in movable if ceiling[night.sid] != night.ceiling}
 
 
 def move_ceilings(directory, steps, entries, moves, ran, over=None):
     """Write each running night's new ceiling into its own run's state.json, under that run's lock: never below what it
-    holds by then, but while the machine is `over` its limit, heavy work holds seats or the priority waits. One moved to
-    none has the pool's stop file, and one raised from none loses it. (A line for each that moved,
-    how many executors the pool gave out that a night had begun to run since `ran`, what each ran as the pool shared,
-    and no raise here went without.)"""
+    holds by then, but while the machine is `over` its limit, heavy work holds seats or the priority waits. None is
+    `lent`, beside a one for a /dispatch too old to read it. (A line for each that moved, how many executors the pool
+    gave out that a night had begun to run since `ran`, what each ran as the pool shared, and no raise here went
+    without.)"""
     lines, short, heavy = {}, 0, heavy_work.seats()
     moved = [night for night in holding(directory, steps, entries) if night.sid in moves]
     # The lowered first, since what one of them did not give up no other may be raised by.
@@ -2976,19 +2956,16 @@ def move_ceilings(directory, steps, entries, moves, ran, over=None):
             under = moves[night.sid] < ran.get(night.sid, 0)
             was, to = state.get("pairs"), max(moves[night.sid], 0 if over or heavy or under else live, 1)
             # None only for what the pool saw it run: a group moved since is an executor about to start.
-            if not moves[night.sid] and _spare(state) and (under or not live):
+            if not moves[night.sid] and (under or not live):
                 to = 0
             if moves[night.sid] > night.ceiling:
                 less = max(0, min(short, to - night.held))
                 to, short = to - less, short - less
             elif not over:
                 short += max(0, live - max(moves[night.sid], ran.get(night.sid, 0)))
-            was = 0 if _lent(night.path, state) else was
+            was = 0 if state.pop("lent", None) is True else was
             if (_number(was) or was == 0) and was != to:
-                if not was:
-                    (night.path / "STOP").unlink()
-                lent = {} if to else {"lent": _lend(night.path)}
-                save_state(night.path, {**state, "pairs": max(1, to), **lent})
+                save_state(night.path, {**state, "pairs": max(1, to), **({} if to else {"lent": True})})
                 lines[night.sid] = f"pool {night.sid} {night.repo}: {was} to {to}"
     return [lines[night.sid] for night in moved if night.sid in lines], short
 
