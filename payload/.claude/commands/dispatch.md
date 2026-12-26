@@ -236,8 +236,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
 
    - `launch: <groups>` — launch each, as below, after what a
      `long <g>:` line above it asks, *A long issue* below; a
-     `released <g>:` line above it is what `--berserk` lifted, a
-     `resumed <g>:` or `approved <g>:` line one the owner's script or label
+     `released <g>:` above it is what `--berserk` lifted, a
+     `resumed <g>:` or `approved <g>:` one the owner's script or label
      resumed, a `yielded <g>:` one that yielded, and a `green <g>:`
      one whose red check passed.
    - `held: <g> …`, then `launch: none` — `verify` that sync now, as its
