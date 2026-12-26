@@ -2083,6 +2083,8 @@ def _whole_list(args, path, issues_source, merged_source, owned_source, sections
         if args.read is None:
             raise Refusal("tasks rewrite without --run takes --read, the copy of the list the new one was made from")
         read, source = _read_or_refuse(args.read), _read_or_refuse(args.source)
+        if Path(args.read).resolve() == path.resolve():
+            raise Refusal(f"{args.read} is the list itself; --read takes the copy the new one was made from")
         wrote = _swap(path, lambda text: rewrite_day(text, read, source))
         print("rewrote the list" if wrote else "the rewrite matches the list; nothing written")
         return
