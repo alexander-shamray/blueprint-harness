@@ -466,6 +466,9 @@ jobs:
   lint:
     needs: unit
     if: needs.unit.outputs.lint != 'false'
+  check:
+    name: check / ${{ matrix.os }}
+    needs: gate
   pack:
     needs: smoke
     if: ${{ !failure() && !cancelled() }}
@@ -477,15 +480,17 @@ jobs:
     def job(self, name: str, conclusion: str = "skipped") -> dict:
         return {"name": name, "conclusion": conclusion, "steps": []}
 
-    def cut(self, red: tuple = (), green: tuple = (), before: tuple | None = (), unit: str = "success", **more) -> dict:
-        """The pull is red in run 41, `red` is skipped there, and the newer run 50 and the earlier green run 30, none
-        where None, list `green` and `before`, a name alone being skipped."""
+    def cut(self, red: tuple = (), green: tuple = (), before: tuple | None = (), older: tuple = (),
+            unit: str = "success", **more) -> dict:
+        """The pull is red in run 41, `red` is skipped there, and the newer run 50 and the earlier green runs 30, none
+        where None, and 29 list `green`, `before` and `older`, a name alone being skipped."""
         def rows(names: tuple) -> list[dict]:
             return [self.job(name) if isinstance(name, str) else self.job(*name) for name in names]
 
         return self.look(red=[self.PULL, self.job("unit", unit), *rows(red)], green=[*self.GREEN, *rows(green)],
-                         runs=[] if before is None else [run(30, "success", 1, "aaa111")],
-                         jobs={"30": [*self.GREEN, *rows(before or ())]}, workflow_at={"abc123": self.WORKFLOW}, **more)
+                         runs=[] if before is None else [run(n, "success", 1, "aaa111") for n in (30, 29)],
+                         jobs={"30": [*self.GREEN, *rows(before or ())], "29": [*self.GREEN, *rows(older)]},
+                         workflow_at={"abc123": self.WORKFLOW}, **more)
 
     def test_a_job_the_red_run_cut_off_and_the_green_one_did_not_do_closes_nothing(self) -> None:
         did, long = "success", "publish (b, src/Services/Notifications/Notifications.Wor..."
@@ -504,6 +509,12 @@ jobs:
             ("a job of a called workflow", "deploy / roll out", {
                 "red": ("deploy",), "green": (("deploy / plan", did), "deploy / roll out"),
                 "before": (("deploy / plan", did), ("deploy / roll out", did))}),
+            ("a matrix of a called workflow, skipped whole", "deploy / roll out", {
+                "red": ("deploy",), "green": (("deploy / plan", did), "deploy / roll out"),
+                "before": (("deploy / plan", did), "deploy / roll out"), "older": (("deploy / roll out (a)", did),)}),
+            ("a matrix whose own name holds a slash", "check", {
+                "red": ("check / ${{ matrix.os }}",), "green": ("check / ${{ matrix.os }}",),
+                "before": ("check / ${{ matrix.os }}",), "older": (("check / linux", did),)}),
             ("a job the newer run has not", "gate", {"red": ("gate",), "before": (("gate", did),)}),
             ("a job no earlier green run lists", "gate", {"red": ("gate",), "green": ("gate",)}),
             ("a job with no earlier green run at all", "gate", {"red": ("gate",), "green": ("gate",), "before": None}),
