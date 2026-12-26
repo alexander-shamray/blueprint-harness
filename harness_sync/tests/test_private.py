@@ -380,6 +380,15 @@ class TheSuitesOverPrivateConfigsTests(unittest.TestCase):
     def test_a_step_that_finds_no_suite_is_red(self) -> None:
         self.assertEqual(1, self.run_step("rule", imports="").returncode)
 
+    def test_it_finds_every_suite_that_reads_the_list(self) -> None:
+        # Another spelling of the import would leave the suite to the whole run, whose list is empty, and CI green.
+        taken = re.search(r"grep -l '(.+?)' harness_sync/tests/test_\*\.py", _step("ci.yml", "sync-tool", self.NAME))
+        texts = {path.name: path.read_text(encoding="utf-8") for path in Path(__file__).parent.glob("test_*.py")
+                 if path.name != Path(__file__).name}
+        readers = {name for name, text in texts.items() if re.search(r"\bprivate_configs\b|\bprivate\.targets\(\)", text)}
+        self.assertLessEqual({"test_target_configs.py", "test_private_target_names.py"}, readers)
+        self.assertEqual(readers, {name for name, text in texts.items() if re.search(taken[1], text, re.MULTILINE)})
+
     def test_the_whole_run_reads_no_private_target(self) -> None:
         # That step prints a failure whole.
         step = next(s for s in _jobs(WORKFLOWS / "ci.yml")["sync-tool"].split("\n      - ")
