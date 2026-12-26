@@ -1,7 +1,7 @@
 """The game day run on every pull request: each guard and gate refuses the condition it claims to catch."""
 
 import io
-import shutil
+import os
 import subprocess
 import tempfile
 import unittest
@@ -15,17 +15,15 @@ from harness_sync import game_day
 class GameDayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.base = Path(tempfile.mkdtemp(prefix="game-day-test-"))
-        cls.target = game_day.apply_payload(cls.base)
+        cls.target = game_day.apply_payload(Path(
+            cls.enterClassContext(tempfile.TemporaryDirectory(prefix="game-day-test-"))))
 
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.base, ignore_errors=True)
-
-    def test_a_clean_run_has_no_finding(self):
+    def test_a_clean_run_has_no_finding_and_leaves_no_folder(self):
         out = io.StringIO()
-        with redirect_stdout(out):
-            status = game_day.main()
+        with tempfile.TemporaryDirectory(prefix="game-day-test-") as root:
+            with redirect_stdout(out), mock.patch.object(tempfile, "tempdir", root):
+                status = game_day.main()
+            self.assertEqual([], os.listdir(root))
         self.assertNotIn("FINDING:", out.getvalue())
         self.assertEqual(status, 0, out.getvalue())
 
@@ -71,8 +69,7 @@ class GameDayTests(unittest.TestCase):
             self.assertTrue(findings and fragment in findings[0], findings)
 
     def test_the_rescue_hook_saves_a_hard_reset_of_the_target(self):
-        base = Path(tempfile.mkdtemp(prefix="game-day-test-"))
-        self.addCleanup(shutil.rmtree, base, True)
+        base = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="game-day-test-")))
         findings, oks = game_day.rescue_scenario(game_day.apply_payload(base))
         self.assertEqual([], findings)
         self.assertTrue(oks and "saved a hard reset's tree as refs/rescue/" in oks[0], oks)
@@ -88,8 +85,7 @@ class GameDayTests(unittest.TestCase):
         return mock.patch.object(game_day, "run", run)
 
     def test_a_drift_gate_passing_an_edited_file_is_a_finding(self):
-        base = Path(tempfile.mkdtemp(prefix="game-day-test-"))
-        self.addCleanup(shutil.rmtree, base, True)
+        base = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="game-day-test-")))
         target = game_day.apply_payload(base)
         with self._stubbed("check", (0, "harness-drift: clean\n", "")):
             findings, oks = game_day.drift_scenario(target)
