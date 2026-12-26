@@ -992,15 +992,14 @@ class TheMachineIsKeptAwake(Runs):
 
     def test_the_conductor_starts_before_a_sync_has_rendered_what_only_the_payload_has(self):
         real, root = Path(cr.__file__).resolve().parents[2], self.parent / "bare"
-        bare, unsynced = root / ".claude" / "scripts", (awake, gh_limit)
-        copies = {bare / path.name: path for path in (real / ".claude" / "scripts").glob("*.py")}
-        copies.update({root / "harness_sync" / path.name: path for path in (real / "harness_sync").glob("*.py")})
-        for module in unsynced:
-            name = Path(module.__file__).name
-            copies.pop(bare / name, None)
-            copies[root / "payload" / ".claude" / "scripts" / name] = Path(module.__file__)
-        for to, path in copies.items():
-            self.put(to, path.read_text(encoding="utf-8"))
+        bare, payload = root / ".claude" / "scripts", root / "payload" / ".claude" / "scripts"
+        # What conduct_run.py loads is loaded here already.
+        for module in [module for module in sys.modules.values() if getattr(module, "__file__", None)]:
+            path = Path(module.__file__).resolve()
+            if module in (awake, gh_limit):
+                self.put(payload / path.name, path.read_text(encoding="utf-8"))
+            elif path.parent in (real / ".claude" / "scripts", real / "harness_sync"):
+                self.put(root / path.relative_to(real), path.read_text(encoding="utf-8"))
         said = subprocess.run([sys.executable, str(bare / "conduct_run.py"), "--help"], capture_output=True, text=True,
                               timeout=60)
         self.assertEqual(0, said.returncode, said.stderr)
