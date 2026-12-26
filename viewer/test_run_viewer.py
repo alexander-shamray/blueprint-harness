@@ -2928,13 +2928,14 @@ class LayoutTests(ScriptCase):
 
     def test_a_repository_with_priority_says_what_it_holds_beside_the_limit_and_why_no_more(self):
         kinds = (*rv.conduct_board.PRIORITY_KINDS, "a kind of tomorrow")
-        first = [{"repo": "shop", "holds": 1, "could": 4, "why": {"kind": kind, "text": f"as status says {kind}"}} for kind in kinds]
+        first = [{"repo": "shop", "place": at, "of": len(kinds), "holds": 1, "could": 4, "why": {"kind": kind, "text": f"as status says {kind}"}}
+                 for at, kind in enumerate(kinds, 1)]
         said, none = (each["cards"]["agents"] for each in self.resources({"pool": self.pool(priority=first)}, {"pool": self.pool()}))
         lines = [each for each in [said["line"], *said["rest"]] if "приоритет" in each]
         self.assertEqual(len(kinds), len(lines))
-        self.assertTrue(all(line.startswith("приоритет у shop: держит 1 из 4 возможных, ") for line in lines))
+        self.assertTrue(all(line.startswith(f"приоритет {at} из {len(kinds)} у shop: держит 1 из 4 возможных, ") for at, line in enumerate(lines, 1)), lines)
         # A kind the page has no words for is said as `status` says it.
-        self.assertEqual(["приоритет у shop: держит 1 из 4 возможных, as status says a kind of tomorrow"], [line for line in lines if "as status" in line])
+        self.assertEqual([f"приоритет {len(kinds)} из {len(kinds)} у shop: держит 1 из 4 возможных, as status says a kind of tomorrow"], [line for line in lines if "as status" in line])
         self.assertIn("as status says busy", said["titles"])
         # A run without one, or a server started before there was any.
         self.assertNotIn("приоритет", "".join([none["line"], *none["rest"]]))
