@@ -1009,6 +1009,33 @@ next scheduled run, normally no more than four hours on: GitHub may delay or
 drop a scheduled run under load, and a leg that fails before its sync is open
 syncs nothing until it is rerun.
 
+**A sync a night is landing is left alone (#1612).** `/dispatch` proves and
+reviews one head, and a run that closed that pull request for a newer commit
+threw the work away. So `dispatch_board.py sync-launch` marks the pull request
+with a comment holding the head it proved, and `sync-close`, which ends every
+sync group, a merge, a hand-back or a crash, takes it away. A run that finds a
+mark in a target opens, closes and pushes nothing there, says so, and is green.
+
+- **What counts.** The mark's oid is the pull request's head, it is under two
+  hours old, and an owner, member or collaborator wrote it: anyone may comment
+  on a public repository. Any other mark is a dead session's or a stranger's,
+  and the sync supersedes as before. When the night's own rebase moves the
+  head, `dispatch_board.py run` edits the mark to the new one within half a
+  minute; its two hours still count from the launch.
+- **A mark that cannot be read** counts as one: the run supersedes nothing and
+  names the read that failed.
+- **The next sync.** `sync-close` starts this workflow where the harness's
+  `main` is no longer the commit the ended sync carried, with the login the
+  night runs under. Where that login may not, it says so and the schedule
+  carries the newer commit. The run covers every target; naming one as an input
+  would print a private target's name in a public run.
+- **A sync that must come first** needs no way over the mark: the older one's
+  hand-back, `held until superseded` included, ends in `sync-close`, and the
+  run that starts then supersedes it.
+- **Why a comment.** The sync's token has no Commit statuses permission, and a
+  label holds neither a head nor a time. Pull requests read-write, which both
+  sides hold already, covers a pull request's comments.
+
 **Why a schedule, not every merge.** Spec 5.3 first had the trigger as the
 builder's call, automatic on merge. On 2026-11-09 that opened 29 syncs in
 blueprint-backend and closed 27 of them unmerged, each after a full CI run in

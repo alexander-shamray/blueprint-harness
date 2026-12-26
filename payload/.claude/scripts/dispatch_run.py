@@ -43,7 +43,7 @@ import awake
 import gh_limit
 import hang_watch
 from issue_decisions import PART_LIMIT, entries, holds
-from sync_pr import SYNC_HEAD
+from sync_pr import HARNESS_REPO, SYNC_HEAD
 
 try:
     import msvcrt
@@ -3094,6 +3094,106 @@ def sync_launch(root, run, pr, branch, worktree, oid, red_source):
     save_state(directory, state)
 
 
+# The mark of a sync a night is landing: a comment, which both the owner's login and the sync's token may write and
+# read. harness_sync/pr.py leaves a marked sync open; harness_sync/tests/test_sync_landing.py holds the two together.
+LANDING = "<!-- harness-landing {} -->"
+LANDING_SAID = "A night is landing this sync. The sync workflow opens no newer one beside it until that ends."
+LANDING_STEP = 30  # seconds between two looks at whether a landing's rebase has moved its head
+
+
+def _landing_gh(root, *args, again=True):
+    """gh's stdout; `again` retries a dropped connection, for a call that may be made twice."""
+    gh = path_which("gh")
+    if not gh:
+        raise Refusal("no gh on PATH")
+    code, out, err = (_read_github if again else _child)([gh, *args], root)
+    if code:
+        raise Refusal(f"gh {' '.join(args[:2])} failed: {one_line(err or out, 200)}")
+    return out
+
+
+def _landing_marks(root, pr):
+    """The ids of the marks this login left on the pull request."""
+    try:
+        return [re.search(r"#issuecomment-(\d+)$", comment["url"])[1]
+                for comment in json.loads(_landing_gh(root, "pr", "view", str(pr), "--json", "comments"))["comments"]
+                if comment["viewerDidAuthor"] and comment["body"].startswith(LANDING.partition("{")[0])]
+    except (ValueError, KeyError, TypeError):
+        raise Refusal(f"the comments of #{pr} could not be read") from None
+
+
+def _clear_landing(root, pr):
+    for mark in _landing_marks(root, pr):
+        _landing_gh(root, "api", "-X", "DELETE", f"repos/{{owner}}/{{repo}}/issues/comments/{mark}", again=False)
+
+
+def _has_origin(root):
+    try:
+        return bool(git(root, "remote", "get-url", "origin").strip())
+    except Refusal:
+        return False
+
+
+def start_landing(root, pr, oid):
+    """Mark a launched sync, for the sync workflow to leave open. Returns what failed, or None: a sync with no mark
+    lands as it did before there was one."""
+    if not _has_origin(root):
+        return None
+    try:
+        _clear_landing(root, pr)
+        _landing_gh(root, "pr", "comment", str(pr), "--body", f"{LANDING.format(oid)}\n{LANDING_SAID}", again=False)
+    except Refusal as error:
+        return f"landing mark: #{pr} carries none, so a newer sync may close it: {error}"
+    return None
+
+
+def end_landing(root, entry):
+    """Take an ended sync's mark away and start the next sync where the harness has moved past it. Returns the lines
+    to print; a failure is one of them, since the mark ages out and the workflow runs on its schedule."""
+    if not _has_origin(root):
+        return []
+    said, pr = [], entry.get("pr")
+    try:
+        _clear_landing(root, pr)
+    except Refusal as error:
+        said.append(f"landing mark: #{pr} keeps its own until it is two hours old: {error}")
+    try:
+        tip = _landing_gh(root, "api", f"repos/{HARNESS_REPO}/commits/main", "--jq", ".sha").strip()
+        if not tip.startswith(entry["branch"].rpartition("-")[2]):
+            _landing_gh(root, "workflow", "run", "sync.yml", "--repo", HARNESS_REPO, "--ref", "main", again=False)
+            said.append(f"next sync: started at {tip[:7]}")
+    except Refusal as error:
+        said.append(f"next sync: left to the workflow's schedule: {error}")
+    return said
+
+
+def _landing_follower(root, entry):
+    """A step that moves the mark to the head the landing's own rebase published, or None for a group that is no
+    sync. The comment is edited, not made again, so its two hours still count from the launch."""
+    if entry.get("kind") != "sync":
+        return None
+    marked, looked = entry.get("oid"), time.monotonic()
+
+    def step():
+        nonlocal marked, looked
+        if time.monotonic() - looked < LANDING_STEP:
+            return
+        looked = time.monotonic()
+        try:
+            heads = git(Path(root) / entry["worktree"], "rev-parse", "HEAD",
+                        f"refs/remotes/origin/{entry['branch']}").split()
+        except Refusal:
+            return
+        # Another's push is on origin alone, and a replay not yet published is in the worktree alone.
+        if len(heads) != 2 or heads[0] != heads[1] or heads[0] == marked:
+            return
+        marked = heads[0]
+        for mark in _landing_marks(root, entry["pr"]):
+            _landing_gh(root, "api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/issues/comments/{mark}",
+                        "-f", f"body={LANDING.format(marked)}\n{LANDING_SAID}")
+    return step
+
+
 # How many executors at once, over every night on the machine, hold the fast cores, and how many of those cores they
 # share. Four of an i9-12900HX's eight levelled off at 76 C under a full burn; six passed 80 C within seconds.
 FAST_SLOTS = 3
@@ -3209,7 +3309,7 @@ def run_session(root, run, gid, open_source=None):
                              over=lambda pr, by: _runs_over(root, pr, by))
     try:
         with awake.Awake() as held:
-            out, err = _wait_watching(child, text.encode("utf-8"), watch, held)
+            out, err = _wait_watching(child, text.encode("utf-8"), watch, held, _landing_follower(root, entry))
     finally:
         _end_heavy(lambda work: work.ended(result.resolve().as_posix()))
         _remove_temp(scratch)
@@ -3281,7 +3381,7 @@ def _notice(directory, gid):
     return (Path(directory) / f"{gid}.hang-notice").resolve()
 
 
-def _wait_watching(child, given, watch, held):
+def _wait_watching(child, given, watch, held, landing=None):
     """The executor's output once it exits, its commands watched for a hang meanwhile (*A hung command*). The pipes
     are read on a thread of their own, as `communicate` reads them; a watch step that fails judges nothing."""
     done = []
@@ -3299,6 +3399,11 @@ def _wait_watching(child, given, watch, held):
         except Exception as error:
             # The watch is best effort; the session record it would hold up is not.
             print(f"hang watch: {type(error).__name__}: {error}", file=sys.stderr)
+        try:
+            if landing:
+                landing()
+        except Exception as error:
+            print(f"landing mark: {type(error).__name__}: {error}", file=sys.stderr)
     if not done:
         raise Refusal("the executor's output could not be read")
     return done[0]
@@ -5785,6 +5890,10 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
                args.resumed, args.approved, open_from)
     elif args.command == "sync-launch":
         sync_launch(root, args.run, args.pr, args.branch, args.worktree, args.oid, red_from)
+        # Outside the state lock, which no other writer should wait on GitHub for.
+        failed = start_landing(root, args.pr, args.oid)
+        if failed:
+            print(failed, file=sys.stderr)
     elif args.command == "sync-ready":
         sync_ready(root, args.run, args.pr, red_from)
     elif args.command == "sync-drop":
@@ -5792,6 +5901,8 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
             print(line, flush=True)
     elif args.command == "sync-close":
         sync_close(root, args.run, args.group)
+        for line in end_landing(root, _entry(load_state(run_dir(root, args.run)), args.group)):
+            print(line)
     elif args.command == "run":
         run_session(root, args.run, args.group, open_from)
     elif args.command == "stop-group":

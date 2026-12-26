@@ -6,10 +6,12 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +22,7 @@ from harness_sync.pr import SyncError, _ensure_trailer, open_sync_pr
 
 PAYLOAD_GATES = Path(__file__).resolve().parents[2] / "payload/.github"
 RUN_URL = "https://github.com/alexander-shamray/blueprint-harness/actions/runs/123"
+HEAD = "a" * 40
 BASE = {"env": {}, "permissions": {"allow": [], "deny": []}, "hooks": {}}
 CONFIG = {"repo": "o/r", "task_list": ".todo/r.md"}
 # The test repositories commit under an identity of their own, so the sync commit's author is the tool's or nobody's.
@@ -67,7 +70,7 @@ class FakeGh:
         if args[:2] == ["pr", "list"]:
             if self.fail_on_list:
                 raise SyncError("gh pr list failed: simulated")
-            return json.dumps(self.open_prs)
+            return json.dumps(self.open_prs, default=str)
         if args[:2] == ["pr", "create"]:
             opts = dict(zip(args[2::2], args[3::2]))
             self.created = opts
@@ -76,6 +79,12 @@ class FakeGh:
             if self.fail_after_create:
                 raise SyncError("simulated failure after the pull request was created")
             return f"https://github.com/o/r/pull/{self.number}\n"
+        if args[:2] == ["pr", "view"] and "comments" in args[-1]:
+            pr = [pr for pr in self.open_prs if str(pr["number"]) == args[2]][-1]
+            answer = pr.get("landing", {"headRefOid": HEAD, "comments": []})
+            if isinstance(answer, Exception):
+                raise answer
+            return answer if isinstance(answer, str) else json.dumps(answer)
         if args[:2] == ["pr", "view"]:
             tip = self._tip([pr["headRefName"] for pr in self.open_prs if str(pr["number"]) == args[2]][-1])
             if tip not in self.tips:
@@ -582,7 +591,7 @@ class HeldSyncTests(SyncTestCase):
         self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("held", 42, []))
         self.assertIn("#42 already carries this payload", outcome.reason)
         self.assertEqual([call[:2] for call in self.gh.calls[calls:]],
-                         [["pr", "list"], ["pr", "view"], ["run", "list"]])
+                         [["pr", "list"], ["pr", "view"], ["pr", "view"], ["run", "list"]])
         self.assertEqual(self.remote_branches(), [self.branch(self.old), "main"])
         self.assertEqual(self.remote_tip(self.branch(self.old)), self.held_tip)
         self.assert_clean()
@@ -652,6 +661,100 @@ class HeldSyncTests(SyncTestCase):
         self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("opened", 43, [7]))
 
 
+def landing(age: timedelta = timedelta(minutes=5), oid: str = HEAD, by: str = "OWNER") -> dict:
+    """What `gh pr view` answers for a pull request at HEAD that a night marked `age` ago."""
+    made = (datetime.now(timezone.utc) - age).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"headRefOid": HEAD, "comments": [
+        {"body": "Looks fine.", "authorAssociation": "OWNER", "createdAt": made},
+        {"body": f"<!-- harness-landing {oid} -->\nA night.", "authorAssociation": by, "createdAt": made}]}
+
+
+class LandingTests(SyncTestCase):
+    """A sync a night is landing stays open, with no newer one beside it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.seed()
+
+    def older(self, answer, number: int = 5) -> dict:
+        return {"number": number, "headRefName": self.branch(self.old), "isCrossRepository": False,
+                "landing": answer}
+
+    def assert_left_alone(self, gh: FakeGh, said: str) -> None:
+        before = self.remote_branches()
+        outcome = self.sync(gh)
+        self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("held", 5, []))
+        self.assertIn(said, outcome.reason)
+        self.assertEqual({tuple(call[:2]) for call in gh.calls}, {("pr", "list"), ("pr", "view")})
+        self.assertEqual(self.remote_branches(), before)
+        self.assert_clean()
+        self.assertEqual(git(self.target, "branch", "--show-current").strip(), "main")
+
+    def test_a_marked_sync_stays_open_and_nothing_opens_beside_it(self) -> None:
+        self.change_payload()
+        self.assert_left_alone(FakeGh(self.origin, open_prs=[self.older(landing())]), "a night is landing #5")
+
+    def test_a_marked_sync_is_not_closed_as_stale_where_the_target_is_current(self) -> None:
+        self.assert_left_alone(FakeGh(self.origin, open_prs=[self.older(landing())]), "a night is landing #5")
+
+    def test_a_rerun_does_not_push_to_its_own_marked_sync(self) -> None:
+        self.change_payload()
+        mine = {**self.older(landing()), "headRefName": self.branch()}
+        self.assert_left_alone(FakeGh(self.origin, open_prs=[mine]), "a night is landing #5")
+
+    def test_one_marked_sync_holds_the_unmarked_ones_beside_it(self) -> None:
+        self.change_payload()
+        other = {"number": 3, "headRefName": "chore/harness-sync-0000000", "isCrossRepository": False}
+        self.assert_left_alone(FakeGh(self.origin, open_prs=[other, self.older(landing())]), "landing #5")
+
+    def test_a_mark_that_cannot_be_read_supersedes_nothing_and_says_so(self) -> None:
+        self.change_payload()
+        for answer in (SyncError("gh pr view failed: HTTP 502"), "not json", {"headRefOid": HEAD},
+                       {"headRefOid": HEAD, "comments": None}):
+            with self.subTest(answer=answer):
+                self.assert_left_alone(FakeGh(self.origin, open_prs=[self.older(answer)]),
+                                       "whether a night is landing #5 cannot be read")
+
+    def test_a_mark_that_counts_for_nothing_is_superseded(self) -> None:
+        self.change_payload()
+        for name, answer in {
+                "taken away": {"headRefOid": HEAD, "comments": []},
+                "two hours old": landing(timedelta(hours=2, minutes=1)),
+                "of a head since moved": landing(oid="b" * 40),
+                "a stranger's": landing(by="NONE")}.items():
+            with self.subTest(name):
+                gh = FakeGh(self.origin, open_prs=[self.older(answer)])
+                outcome = self.sync(gh)
+                self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("opened", 42, [5]))
+
+    def test_a_mark_set_while_the_newer_sync_opens_still_keeps_its_pull_request(self) -> None:
+        self.change_payload()
+        older = self.older({"headRefOid": HEAD, "comments": []})
+        gh = FakeGh(self.origin, open_prs=[older])
+        run = gh.run
+
+        def marked_at_create(args: list[str]) -> str:
+            if args[:2] == ["pr", "create"]:
+                older["landing"] = landing()
+            return run(args)
+
+        with mock.patch.object(gh, "run", marked_at_create):
+            outcome = self.sync(gh)
+        self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("opened", 42, []))
+        self.assertEqual(gh.closes(), [])
+
+    def test_of_two_targets_only_the_marked_one_is_left(self) -> None:
+        self.change_payload()
+        marked = FakeGh(self.origin, open_prs=[self.older(landing())])
+        other, other_origin = self.target.with_name("target2"), self.origin.with_name("origin2.git")
+        shutil.copytree(self.origin, other_origin)
+        git(self.target.parent, "clone", "-q", str(other_origin), str(other))
+        unmarked = FakeGh(other_origin, open_prs=[self.older({"headRefOid": HEAD, "comments": []})])
+        self.assertEqual(self.sync(marked).state, "held")
+        outcome = open_sync_pr(other, self.new, unmarked, payload=self.payload, run_url=RUN_URL)
+        self.assertEqual((outcome.state, outcome.superseded), ("opened", [5]))
+
+
 class GateAcceptanceTests(SyncTestCase):
     """The sync's title, body and commit pass the target's own gates, as the payload ships them (spec 5.3)."""
 
@@ -718,6 +821,16 @@ class CliTests(SyncTestCase):
         self.assertIn("current", out)
         self.assertIn(self.old[:7], out)
         self.assert_clean()
+
+    def test_a_sync_left_to_its_landing_is_said_and_exits_0(self) -> None:
+        self.seed()
+        self.change_payload()
+        gh = FakeGh(self.origin, open_prs=[{"number": 5, "headRefName": self.branch(self.old),
+                                            "isCrossRepository": False, "landing": landing()}])
+        code, out, _ = self.run_main(*self.argv(), gh=gh)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertIn("a night is landing #5", out)
 
     def test_opened_prints_one_line(self) -> None:
         self.seed()
