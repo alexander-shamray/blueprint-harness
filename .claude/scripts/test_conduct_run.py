@@ -34,15 +34,15 @@ RESET = "2099-01-01T05:00:00+00:00"
 
 
 class Surveying:
-    """The survey's process: it does its work once the listener has waited `looks` times for it."""
+    """The survey's process: it does its work once the listener has waited `takes` seconds for it."""
 
-    def __init__(self, argv, looks=0, meanwhile=lambda: None):
-        self.argv, self.looks, self.meanwhile, self.returncode = argv, looks, meanwhile, None
+    def __init__(self, argv, takes=0, meanwhile=lambda waited: None):
+        self.argv, self.takes, self.meanwhile, self.returncode, self.waited = argv, takes, meanwhile, None, 0
 
     def communicate(self, timeout):
-        if self.looks:
-            self.looks -= 1
-            self.meanwhile()
+        if self.waited < self.takes:
+            self.waited += timeout
+            self.meanwhile(self.waited)
             raise subprocess.TimeoutExpired(self.argv, timeout)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
@@ -1061,7 +1061,7 @@ class SeatsWhileTheListenerReads(Runs):
 
     def setUp(self):
         super().setUp()
-        self.probes, self.children, self.looks = [], [], 0
+        self.probes, self.children, self.takes, self.looked = [], [], 0, lambda waited: None
         for name, value in (("_probe", self.probe), ("sync_due", lambda directory: None), ("GLANCE", 60), ("HEED", 5),
                             ("free_change", lambda directory: None)):
             self.enterContext(mock.patch.object(cr, name, value))
@@ -1085,7 +1085,7 @@ class SeatsWhileTheListenerReads(Runs):
 
     def spawn(self, argv, *args, **options):
         child = super().spawn(argv, *args, **options)
-        child.looks, child.meanwhile = self.looks, lambda: self.looked()
+        child.takes, child.meanwhile = self.takes, self.looked
         self.children.append(child)
         return child
 
@@ -1122,16 +1122,17 @@ class SeatsWhileTheListenerReads(Runs):
         self.assertEqual("ended: ended listen: the run is stopped or closed", told[-1])
 
     def test_a_seat_freed_during_a_slow_survey_is_given_at_the_next_look_and_once(self):
-        self.looks, seen = 3, []
+        self.takes, given = 180, []
 
-        def looked():
-            seen.append(self.ceilings())
-            if len(seen) == 1:
+        def looked(waited):
+            if waited == 30:
                 self.ends()
+            if self.ceilings() == (1, 2) and not given:
+                given.append(waited)
         self.looked = looked
         self.meanwhile = lambda: self.children and self.slept[-1:] and self.put(self.run_dir / "stop", "x")
         self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
-        self.assertEqual([(2, 1), (1, 2), (1, 2)], seen)
+        self.assertEqual([65], given)
         self.assertEqual(1, len(self.moves()))
         self.assertEqual(["2026-12-02T00:00:00Z"],
                          [cb.load(self.run_dir, "survey.json")[ADMIN]["updated"]["2"]])
@@ -1140,7 +1141,7 @@ class SeatsWhileTheListenerReads(Runs):
         for passes, slept, children in (([[], ["s3"]], 60, 0), ([[], [], [], cr.Refusal("a lock"), ["s3"]], 120, 1)):
             with self.subTest(children=children), mock.patch.object(cr, "rebalance", side_effect=passes):
                 self.slept.clear()
-                self.looks, self.looked = 5, lambda: None
+                self.takes = 300
                 self.assertEqual((0, "start: s3"), self.listen())
                 self.assertEqual((slept, children), (sum(self.slept), len(self.children)))
         # The survey was not waited for, and goes on.
@@ -1150,6 +1151,13 @@ class SeatsWhileTheListenerReads(Runs):
         with mock.patch.object(cr, "_heard", side_effect=[None, None, "answer: Q1"]):
             self.assertEqual((0, "answer: Q1"), self.listen())
         self.assertEqual([5, 5], self.slept)
+
+    def test_an_answer_from_the_run_viewer_ends_the_wait_for_a_survey(self):
+        self.takes = 300
+        with mock.patch.object(cr, "_settle", return_value=None), \
+                mock.patch.object(cr, "_heard", side_effect=[None, None, "answer: Q1"]):
+            self.assertEqual((0, "answer: Q1"), self.listen())
+        self.assertEqual(10, self.children[0].waited)
 
     def test_a_survey_that_fails_is_a_miss_with_its_own_words(self):
         # The real process, which finds no such run in the checkout this suite is in.
