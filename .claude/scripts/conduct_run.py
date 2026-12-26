@@ -15,8 +15,9 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import awake
 import conduct_board
+# After conduct_board, which puts the payload's scripts on the path: one of theirs may be here only once a sync renders it.
+import awake
 import conduct_watch
 import gh_limit
 from conduct_board import (CONDITIONS, ISSUE, add_question, additions, due_again, free_change, green_since, hang_lines,
