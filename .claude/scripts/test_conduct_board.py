@@ -294,6 +294,21 @@ class TheRun(Workspace):
         self.assertIn("осталось всего 8 %", said)
         self.assertIn(said, self.main("status", "--run", self.run_name)[1].splitlines())
 
+    def test_status_tells_the_sleeps_kept_in_one_line_and_the_day_of_one_before_today(self):
+        self.start()
+        slept = lambda: [line for line in self.main("status", "--run", self.run_name)[1].splitlines()  # noqa: E731
+                         if "slept" in line]
+        self.assertEqual([], slept())
+        today = cb.now().replace(hour=3, minute=41)
+        self.enterContext(mock.patch.object(cb, "now", lambda: today.replace(hour=12)))
+        kept = [{"from": start.isoformat(timespec="milliseconds"),
+                 "to": (start + timedelta(minutes=51)).isoformat(timespec="milliseconds")}
+                for start in (today - timedelta(days=1), today)]
+        cb.save(self.run_dir, "slept.json", kept[1:])
+        self.assertEqual(["the machine slept 03:41 to 04:32"], slept())
+        cb.save(self.run_dir, "slept.json", kept)
+        self.assertEqual([f"the machine slept {kept[0]['from'][:10]} 03:41 to 04:32; 03:41 to 04:32"], slept())
+
     def test_status_counts_the_tasks_as_the_run_viewer_does(self):
         from viewer import run_viewer
         self.start()
