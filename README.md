@@ -689,11 +689,52 @@ that newest reading too; the hourly ones are the viewer's alone. The one thing
 it writes elsewhere is an answer of the owner's, a file in the open conductor
 run's `inbox/`; a stop goes through Telegram or the terminal. A log can hold a
 secret a command printed, so the server listens on this machine alone, asks
-every request for the key, refuses one made under another host name and, under
-`/api/`, one a browser says another site made, before any work, and sends no
-header that lets another site read it. It takes an answer only from its own
-page: by the key, its `Origin`, a JSON type and a token made at its start, so a
-page left open over a restart is to be reloaded first.
+every request for the key, refuses one made under another host name than its own
+and the phone's, below, and, under `/api/`, one a browser says another site made,
+before any work, and sends no header that lets another site read it. It takes an
+answer only from its own page: by the key, its `Origin`, a JSON type and a token
+made at its start, so a page left open over a restart is to be reloaded first.
+
+### On a phone
+
+The page can be read on a phone, and installed there as an app, through
+`tailscale serve`, which passes on what a device of your own tailnet asks. The
+server goes on listening on this machine alone. By the phone's name it is **read
+only**: an answer is refused, and the page says to answer in Telegram or from the
+laptop.
+
+1. Write the laptop's name in the tailnet, which `tailscale status` shows, into
+   `artifacts/viewer/host` in the main checkout. That is one exact name in lower
+   case, such as `laptop.example.ts.net`, with `:<port>` after it only where the
+   port is not 443. A pattern stops the start with a sentence. The file is
+   ignored by git, and the real name belongs in no file of this repository.
+2. Start the viewer. It prints the phone's link under its own, and so does
+   `--link`.
+3. Let the tailnet in, which lasts over a restart until it is taken away:
+
+   ```bash
+   tailscale serve --bg 5310
+   ```
+
+   Never `tailscale funnel`, which opens the page to the whole internet, and
+   never `--tcp`, which hides from the server that a request was passed on.
+4. Open the phone's link there once: it holds the key, and the browser keeps a
+   cookie for it, for HTTPS alone.
+5. Install it. Android: Chrome's menu, *Add to home screen*, then *Install*.
+   iOS: Safari's *Share*, *Add to Home Screen*.
+
+To take the access away, run `tailscale serve --bg 5310 off`, or `tailscale serve
+reset` for everything the laptop serves, delete `artifacts/viewer/host` and start
+the viewer again. To shut out a lost phone, delete `artifacts/viewer/key` as well:
+every browser then needs the new link.
+
+An open app that loses the laptop says there is no connection and since when what
+it shows stands, and reads again by itself. It keeps nothing for later, so one
+opened while the laptop sleeps shows the browser's own page instead. A page out of
+sight asks nothing.
+
+Not tried on a real phone. If the app installed on iOS asks for the key, open the
+link inside it: whether it shares Safari's cookie is not confirmed.
 
 ### What a search finds
 
@@ -886,7 +927,8 @@ eight at once and in under two minutes, and is skipped where a machine outside
 CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
 names. `test_page_answers.py` works the cards that take an answer in one more
-browser, against the server's own handler.
+browser, against the server's own handler. `test_page_phone.py` works the page at
+a phone's and a foldable's sizes in three more, by made-up touches.
 
 After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run
