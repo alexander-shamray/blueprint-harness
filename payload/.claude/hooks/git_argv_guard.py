@@ -2468,7 +2468,7 @@ NO_SCRIPT_FILE = re.compile(r"[-+].*|[0-9]+|/+(?:dev|proc)/.*|.*\$", re.DOTALL)
 
 def handed_a_file(words):
     """Whether the first shell in `words` is handed a script file, so that its stdin is that script's data."""
-    names = [program_name(word) in EVALUATORS for word in words]
+    names = [program_name(word) in EVALUATORS and not ASSIGNMENT.match(word) for word in words]
     if True not in names:
         return False
     after = iter(words[names.index(True) + 1:])
