@@ -238,8 +238,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      `long <g>:` line above it asks, *A long issue* below; a
      `released <g>:` line above it is what `--berserk` lifted, a
      `resumed <g>:` or `approved <g>:` line one the owner's script or label
-     resumed, a `yielded <g>:` line one that yielded, and a `green <g>:`
-     line one whose red check has passed.
+     resumed, a `yielded <g>:` one that yielded, and a `green <g>:`
+     one whose red check passed.
    - `held: <g> …`, then `launch: none` — `verify` that sync now, as its
      bullet below says, and wake again; exit 2 is tried once more, and a
      second ends the night with it reported unverified.
@@ -247,14 +247,14 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      with no rerun, no close and no revert from this session: the rerun is
      `main-red-retry.yml`'s or the owner's, the revert the fix executor's or
      the owner's, the close any of the three's. Then `launch: <g>` in its
-     place is the group holding the one open issue, the fix: launch it as
-     below.
+     place is the group holding the one open issue: launch it.
      (why: docs/commands/dispatch.md, *A red main*)
    - `launch: none` — wait for the next exit. When no background task of
      this session is left to wake it, the night is over: step 3.
    - `end: drained`, `end: held`, `end: week`, `end: account` or
-     `end: stop-file` — launch nothing more, handle each running executor's
-     exit as below, and go to step 3 once none is left. `end: held` is a
+     `end: stop-file` — below a `held #<n>` line, `wake` once more first; then
+     launch nothing more, handle each running executor's exit as below, and go
+     to step 3 once none is left. `end: held` is a
      ready group only an *In progress* row holds: the report says so, never
      that the backlog drained. (why: docs/commands/dispatch.md, *When the
      night ends*)
@@ -272,7 +272,7 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    Run `dispatch_board.py tasks split --tasks <list> --run <run> <n>`, and
    `wake` again. With no such parts, launch it whole. Mend a refusal of the file
    once; on any other `wake` again and, its `long` line ignored, launch it whole
-   if `launch:` names it. At `split cut short: #<n>`, which holds the issue,
+   if `launch:` names it. At `split cut short: #<n>`,
    rerun its `tasks split`, file unchanged, and `wake` first too; refused again,
    report it and act on the last line. (why: docs/commands/dispatch.md, *A long
    issue split*)
