@@ -178,6 +178,13 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
         self.refused(f'echo "$((cat <<E | cat\n\'\nE\n)\n: # )\n)"; {PUSH}')
         # One whose substitution closed first has no body there.
         self.refused(f'echo "$(echo $(cat <<F)\n{PUSH}\nF\n)"')
+        # One that closed leaves nothing to the next, and a `!(` is a subshell on the line around it.
+        for command, left in (
+                ('echo "$(echo $(cat <<F) $(echo\nx\nF\n))"', 'echo "$(echo $(cat <<F) $(echo\nx\nF\n))"'),
+                ('echo "$(echo <(cat <<F) <(echo\nx\nF\n))"', 'echo "$(echo <(cat <<F) <(echo\nx\nF\n))"'),
+                ('echo "$(cat <<E; !(cat\nit\'s\nE\n)\n)"', 'echo "$(cat <<E; !(cat\n\n)\n)"')):
+            with self.subTest(command=command):
+                self.assertEqual(left, self.guard.strip_heredocs(command))
 
     def test_a_body_in_the_quotes_and_one_around_it(self):
         both = f'cat <<A "$(cat <<B\n{PUSH}\nB\n)"\n{PUSH}\nA\n'

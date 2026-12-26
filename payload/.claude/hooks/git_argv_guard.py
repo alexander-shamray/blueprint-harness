@@ -1168,8 +1168,7 @@ class _Substitution:
 
     def level(self):
         """The place in `open` of the innermost substitution, whose own newline its heredocs wait for."""
-        return max(place for place, (phase, glued) in enumerate(self.open)
-                   if not place or glued and phase in ("(", "sum"))
+        return max(place for place, (_, glued) in enumerate(self.open) if not place or glued in ("$", "<", ">"))
 
     def _phase(self, phase):
         self.open[-1] = (phase, False)
@@ -1220,13 +1219,13 @@ class _Substitution:
             if char == "}":
                 self.open.pop()
             elif char == "(" and last != "" and last in "$<>":
-                self.open.append(("(", True))
+                self.open.append(("(", last))
                 self.word, self.command, self.expands = "", True, True
             else:
                 self.text = True
         elif phase == "sum" and char != ")":
             if char == "(":
-                self.open.append(("(" if last == "$" else "sum", last == "$"))
+                self.open.append(("(", last) if last == "$" else ("sum", False))
                 self.word, self.command, self.expands = "", True, last == "$"
         elif phase == "(" and char == last == "(" and (self.expands or is_sum()):
             # Bash reads what a `((` opens by its parens alone.
@@ -1239,7 +1238,7 @@ class _Substitution:
                 self.text = True
                 return False
             # `$(`, an array's and an extended glob's go on with the word they stand in.
-            glued = last != "" and last in "$<>=@?*+!"
+            glued = last if last != "" and last in "$<>=@?*+!" else ""
             if not glued:
                 self._end_word()
             self.open.append(("array" if last == "=" else "(", glued))
@@ -1259,6 +1258,7 @@ class _Substitution:
                 if self.until is None:
                     return True
                 self.open = [("(", False)]
+            self.heredocs = [opener for opener in self.heredocs if opener[0] < len(self.open)]
             self.word, self.command, self.lead = "'" if glued else "", True, ""
         else:
             self._end_word()
