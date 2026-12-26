@@ -381,16 +381,16 @@ class TheRefClasses(Fixture):
         _, oid = self.only_rescue("branch-force")
         self.assertEqual(self.base, oid)
 
-    def test_every_tip_of_one_run_outlives_the_retention(self):
-        # More branches than the newest 200 the hook keeps, and one older ref, which goes.
+    def test_a_run_that_saves_every_branch_pushes_no_earlier_work_out(self):
+        # More branches than the 200 runs the hook keeps, and one ref of an earlier run.
         names = [f"refs/heads/many-{n}" for n in range(205)]
         old = "refs/rescue/20200101T000000.000000Z-clean"
         subprocess.run(["git", "-C", str(self.root), "update-ref", "--stdin"], check=True, timeout=TIMEOUT,
                        input="".join(f"create {name} {self.base}\n" for name in [*names, old]).encode("utf-8"))
         self.fire('git branch -D "$b"')
         refs = self.rescues()
-        self.assertEqual(207, len(refs))
-        self.assertNotIn(old, refs)
+        self.assertEqual(208, len(refs))
+        self.assertIn(old, refs)
 
     def test_each_push_form_saves_the_remote_tracking_tip_it_replaces(self):
         git(self.root, "remote", "add", "origin", str(self.root.parent / "nowhere.git"))

@@ -1582,10 +1582,11 @@ config when it chooses, and `test_render.py` holds the list off the base.
   the hook acting before the owner answers. A path on another machine, in
   `-C`, `--git-dir`, `--work-tree` or the worktree removed, is never
   opened at all, as criterion 4 of *The guards' threat model* requires.
-- **Retention.** The newest 200 `refs/rescue/*` of a repository are kept,
-  with every one the run itself wrote, and older ones are deleted in the same
-  run. The weekly bundle of every
-  repository takes `--all`, so they reach the off-machine copy.
+- **Retention.** The `refs/rescue/*` of the newest 200 runs that wrote one
+  in a repository are kept, and older ones are deleted in the same run. A run
+  that saves every branch counts as one, so it pushes no earlier work out.
+  The weekly bundle of every repository takes `--all`, so they reach the
+  off-machine copy.
 - **What it costs.** A command with no word naming git, or none naming one
   of the subcommands above, leaves before the argv reader loads, so
   `git status` pays two searches; the times measured are in the pull request
