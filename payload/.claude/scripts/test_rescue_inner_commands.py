@@ -37,6 +37,20 @@ class ACommandInsideTheLine(rescue_suite.Fixture):
         ):
             self.saves_once(command, klass)
 
+    def test_a_hash_in_a_parameter_expansion_hides_no_command(self):
+        self.dirty()
+        for command, klass in (
+            ('if [ ${#files[@]} -gt 0 ]; then git checkout -- "${files[@]}"; fi', "checkout"),
+            ("line=${line%% #*}; git reset --hard", "reset-hard"),
+            ('line="${line%% #*}"; git reset --hard', "reset-hard"),
+            ('line="${line%" #"*}"; git reset --hard', "reset-hard"),
+            ("n=${#name}; git clean -fd", "clean"),
+            ("echo $(line=${line%% #*}; git reset --hard)", "reset-hard"),
+        ):
+            self.saves_once(command, klass)
+        self.fire("line=${line%% #*} # git reset --hard")
+        self.assertEqual({}, self.rescues())
+
     def test_one_the_line_only_quotes_writes_no_ref(self):
         self.dirty()
         for command in ("git commit -m 'run $(git reset --hard)'", "cat <<'EOS'\n$(git reset --hard)\nEOS",
