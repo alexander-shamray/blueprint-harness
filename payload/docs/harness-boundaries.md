@@ -1545,7 +1545,7 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `git checkout "$branch"` may save a tree it would not have lost, and
   `git checkout main` saves nothing.
 - **A branch the line does not spell.** A variable is read only where
-  `line_values` in `git_argv_guard.py` can fix its value from the line, as in
+  `expanded_target` in `git_argv_guard.py` can fix its value, as in
   `b=feature; git branch -D "$b"`. Any other, a substitution, a glob, braces,
   `@{-1}` or what `xargs` supplies may name any branch, so the tip of every
   local branch is saved, each as a ref of its own. The one checked out is
