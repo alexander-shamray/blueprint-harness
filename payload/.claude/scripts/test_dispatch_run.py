@@ -3085,6 +3085,14 @@ class WakeTests(InRoot):
                     self.assertEqual(lines, [shown for shown in out if shown.startswith(("freed ", "held "))]
                                      + out[-1:])
                     self.assertEqual(tasks_of(*after), Path("todo.md").read_text(encoding="utf-8"))
+        # The night does not end on such a row: the runbook wakes again, and that wake judges it.
+        again = run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=text.get,
+                        open_source=lambda: db.OpenIssues(text, labels={n: {"bug"} for n in text}),
+                        branch_source=NO_BRANCH).splitlines()
+        self.assertEqual("launch: B1", again[-1])
+        runbook = " ".join((Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(
+            encoding="utf-8").split())
+        self.assertIn("`end: stop-file` — below a `held #<n>` line, `wake` once more first;", runbook)
 
     def test_an_answer_marked_as_one_that_holds_frees_no_row_until_a_newer_one_does(self):
         # A decision ending "the row stays OWNER" freed its row at every wake, as a yes would.
