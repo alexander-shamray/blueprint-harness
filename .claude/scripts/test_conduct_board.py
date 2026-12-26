@@ -1674,8 +1674,9 @@ class ThePriority(Workspace):
             paths.append(self.night(f"s{at}", repo, max(1, len(running)), running=running, landed=("L1",)))
         return paths
 
-    def stop(self, path):
-        return (path.parent / "STOP").exists()
+    def lent(self, path):
+        self.assertFalse((path.parent / "STOP").exists())
+        return json.loads(path.read_text(encoding="utf-8")).get("lent", False)
 
     def test_the_owner_sets_it_changes_it_and_takes_it_away(self):
         self.start(pairs=2)
@@ -1778,16 +1779,15 @@ class ThePriority(Workspace):
         cb.rebalance(self.run_dir)
         # All three run on, and none of them is to be replaced while the harness could use three more.
         self.assertEqual((1, 3, True), (self.ceiling(backend), cb._live(json.loads(backend.read_text(encoding="utf-8"))),
-                                        self.stop(backend)))
-        self.night("s2", BACKEND, 1, running=("Y2", "Y3"), landed=("Y1",),
-                   lent=json.loads(backend.read_text(encoding="utf-8"))["lent"])
+                                        self.lent(backend)))
+        self.night("s2", BACKEND, 1, running=("Y2", "Y3"), landed=("Y1",), lent=True)
         self.assertEqual([], cb.rebalance(self.run_dir))
-        self.assertEqual((2, True), (self.ceiling(harness), self.stop(backend)))
+        self.assertEqual((2, True), (self.ceiling(harness), self.lent(backend)))
         # Its ready work is gone, so the backend goes on with what it runs and is no longer to end.
         self.night("s1", HARNESS, 2, running=("X1", "X2"))
         self.tasks(HARNESS)
         self.assertEqual([], cb.rebalance(self.run_dir))
-        self.assertEqual((2, False), (self.ceiling(backend), self.stop(backend)))
+        self.assertEqual((2, False), (self.ceiling(backend), self.lent(backend)))
         self.assertIn(f"pool s2 {BACKEND}: 0 to 2", (self.run_dir / "journal.md").read_text(encoding="utf-8"))
 
     def test_a_night_with_one_executor_gives_that_one_too(self):
@@ -1796,13 +1796,13 @@ class ThePriority(Workspace):
         self.assertEqual([f"pool s2 {BACKEND}: 1 to 0", f"pool s3 {FRONTEND}: 1 to 0", "none: s1, s2, s3 running"],
                          self.wake())
         self.assertEqual(["none: s1, s2, s3 running"], self.wake())
-        self.night("s2", BACKEND, 1, landed=("Y1",))
+        self.night("s2", BACKEND, 1, landed=("Y1",), lent=True, woke_pairs=0)
         self.assertEqual([], cb.rebalance(self.run_dir))
-        self.assertEqual((2, True, True), (self.ceiling(harness), self.stop(backend), self.stop(frontend)))
+        self.assertEqual((2, True, True), (self.ceiling(harness), self.lent(backend), self.lent(frontend)))
         # Without the priority the one that still runs goes on, and the one that ran out ends.
         self.prefer("none")
         self.assertEqual([], cb.rebalance(self.run_dir))
-        self.assertEqual((True, False), (self.stop(backend), self.stop(frontend)))
+        self.assertEqual((True, False), (self.lent(backend), self.lent(frontend)))
 
     def test_a_night_between_two_groups_gives_its_executor_at_once_and_only_as_many_as_are_wanted_do(self):
         harness, backend, frontend = self.singles(3, (BACKEND, ()), (FRONTEND, ()))
@@ -1811,23 +1811,24 @@ class ThePriority(Workspace):
         self.main("survey", "--run", self.run_name)
         self.prefer(HARNESS)
         self.assertEqual([], cb.rebalance(self.run_dir))
-        self.assertEqual((2, False, True), (self.ceiling(harness), self.stop(backend), self.stop(frontend)))
+        self.assertEqual((2, False, True), (self.ceiling(harness), self.lent(backend), self.lent(frontend)))
 
-    def test_a_night_that_waits_on_a_limit_or_runs_a_sync_is_not_told_to_end(self):
+    def test_a_night_that_waits_on_a_limit_or_runs_a_sync_gives_its_next_executor_and_is_not_stopped(self):
         harness, backend = self.singles(2, (BACKEND, ("Y1",)))
         self.prefer(HARNESS)
         for group in ({"status": "window", "rows": []}, {"status": "running", "rows": [], "kind": "sync"}):
             with self.subTest(group=group):
                 self.night("s2", BACKEND, 1, groups={"Y1": group})
                 self.assertEqual([], cb.rebalance(self.run_dir))
-                self.assertEqual((1, False), (self.ceiling(backend), self.stop(backend)))
+                # `run` and `wait` read the stop file, which `lent` holds is not there, and no number of executors.
+                self.assertEqual((1, True), (self.ceiling(backend), self.lent(backend)))
 
-    def test_a_group_moved_as_the_pool_shared_is_not_stopped(self):
+    def test_a_group_moved_as_the_pool_shared_is_not_lent(self):
         harness, backend = self.singles(2, (BACKEND, ("Y1",)))
         steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
         said = cb.move_ceilings(self.run_dir, steps, entries, {"s2": 0, "s1": 2}, {"s1": 1, "s2": 0})
         # What it began is taken off the raise.
-        self.assertEqual(([], 0, False, 1), (*said, self.stop(backend), self.ceiling(harness)))
+        self.assertEqual(([], 0, False, 1), (*said, self.lent(backend), self.ceiling(harness)))
 
     def test_the_owners_stop_file_is_never_taken_away(self):
         _, backend = self.singles(2, (BACKEND, ("Y1",)))
@@ -1837,18 +1838,26 @@ class ThePriority(Workspace):
         self.prefer("none")
         cb.rebalance(self.run_dir)
         self.assertEqual("", (backend.parent / "STOP").read_text(encoding="utf-8"))
-        # Nor one made as the pool shared, nor the pool's own once the owner touched it.
-        steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
-        (backend.parent / "STOP").unlink()
-        with mock.patch.object(cb, "_lend", lambda path, real=cb._lend: (self.put(path / "STOP", ""), real(path))[1]):
-            cb.move_ceilings(self.run_dir, steps, entries, {"s2": 0}, {"s2": 1})
-        self.assertEqual("", (backend.parent / "STOP").read_text(encoding="utf-8"))
-        (backend.parent / "STOP").unlink()
-        cb.move_ceilings(self.run_dir, steps, entries, {"s2": 0}, {"s2": 1})
-        self.assertEqual([0], [night.ceiling for night in cb.holding(self.run_dir, steps, entries) if night.sid == "s2"])
-        os.utime(backend.parent / "STOP", ns=(1, 1))
-        cb.rebalance(self.run_dir)
-        self.assertTrue(self.stop(backend))
+
+    def left_open(self, opened, ready):
+        """What a priority night left open at `opened` executors starts on, with the groups `ready` there."""
+        harness, _ = self.singles(6, (BACKEND, ("Y1",)))
+        self.rows(FRONTEND, ready)
+        path = self.put(self.parent / FRONTEND / "artifacts" / "dispatch" / "20261201-100000" / "state.json",
+                        json.dumps({"conducted": True, "pairs": opened, "groups": {}, "lent": True}))
+        self.planned(*self.steps().values(), step("s3", FRONTEND))
+        self.prefer(FRONTEND)
+        self.assertEqual([(0, len(ready), "starting")], self.facts())
+        self.assertIn(f"launch s3 {FRONTEND} --pairs {len(ready)}", self.wake())
+        # What it was lent for is long over, so it does not wake on none.
+        self.assertEqual((len(ready), False), (self.ceiling(path), self.lent(path)))
+        return self.ceiling(harness)
+
+    def test_a_night_left_open_with_more_than_it_can_use_leaves_the_rest_to_others_in_the_same_pass(self):
+        self.assertEqual(4, self.left_open(4, {"C1": 31}))
+
+    def test_a_night_left_open_with_less_than_it_can_use_starts_on_all_it_can(self):
+        self.assertEqual(2, self.left_open(1, {"C1": 31, "C2": 32, "C3": 33}))
 
     def test_an_overload_still_starts_and_raises_nothing(self):
         harness, _ = self.singles(6, (BACKEND, ("Y1",)))

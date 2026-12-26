@@ -376,11 +376,11 @@ the free executors over the nights ready now, rounded down, at least one and at
 most four, which is `/dispatch`'s own ceiling, and no more than it could run at
 once (*What a night can start*), where a survey read its repository; given
 first to a priority's repository (*A priority*), then to the one whose ready
-rows weigh most (*The weight*), then by the
-owner's order, the harness, then the backends, then the frontends, and by the
-plan's within it. One that does not fit waits. A conducted night left
+rows weigh most (*The weight*), then by the owner's order, the harness, then
+the backends, then the frontends, and by the plan's within it. One that does not fit waits. A conducted night left
 open keeps the number it opened with, whatever `--pairs` the call names, so it
-is given that share, once that many are free or nothing else runs.
+is given that share, once that many are free or nothing else runs; a priority's
+starts on what it could use of what is free, and keeps that number.
 `children.json` records each share.
 From then on the pool counts the night by the `pairs` its own run's
 `state.json` holds, which its `wake` reads each time, or by what that run holds
@@ -703,20 +703,22 @@ them.
 
 - A priority's running night is raised before any night starts and before any
   other is raised, whatever the weights, up to what it can start and to four.
-  Its waiting night starts before any other, on all it could start; one left
-  open starts on what is free, though it opened with more, and its own number
-  is lowered to that. The weights order several of them, and all the rest.
+  Its waiting night starts before any other, on all it could start, which for
+  one left open is what is ready there and what it still holds, whatever number
+  it opened with. The weights order several of them, and all the rest.
 - What the others hold and do not run goes to it at once, the lightest night's
   first, but not from a night whose board has not run.
 - While it could use still more, every other night's number stands that far
   under what the night runs, so an executor that ends there goes to the
-  priority and not to that night's next group. A number of none is the night's
-  stop file, since a dispatcher reads no number under one: what it runs goes to
-  its end, and the night then ends. The file says that the conductor wrote it,
-  and the next pass that finds the priority served takes it away while an
-  executor still runs there; one the owner wrote, or touched since, stands. A
-  night that waits on a limit, or runs a sync, keeps one, since neither would be
-  launched again under a stop file.
+  priority and not to that night's next group. A number of none is `lent` in
+  the night's own `state.json`, which its `wake` and `watch` read as no executor
+  (`payload/docs/commands/dispatch.md`, *The conducted token*): what it runs
+  goes to its end, a relaunch and a wait on a limit included, and with nothing
+  left running the night then ends. The next pass that finds the priority served
+  takes the mark away, and the raise wakes the night while an executor still
+  runs there. It is not the stop file, which is the owner's word and ends a
+  relaunch, a wait and the watch too. A checkout whose sync has not brought the
+  mark goes on with one executor until it has.
 - It is no barrier: an executor it cannot use goes on in the same pass, and
   nothing that runs is stopped for it. An overload, or GitHub's hourly limit,
   starts nothing, the priority's nights included, and heavy work's seats come out of its number
@@ -757,7 +759,7 @@ follows it.
 | Groups that overlap | Start together, but for a sure clash (`docs/commands/dispatch.md`, *The mode*) | Wait |
 | A long issue | Split into parts that run side by side where its text allows (that document, *A long issue split*) | One group |
 | A small `Low findings batch` | Starts where a pair is free | Waits while other work is ready |
-| A night for one group of lows that nothing waits on | Starts | Waits while another night runs or could start |
+| A night for one group of lows that nothing waits on | Starts | Waits while another night runs or could start, but a priority's (*Budget*, *A priority*) |
 | The number of executors in its range (*Budget*, *A range*) | Climbs after 5 minutes of room | Climbs after 10, and only for work that overlaps nothing |
 
 In `speed` the counts of what a night can start (*Budget*) go by the same
