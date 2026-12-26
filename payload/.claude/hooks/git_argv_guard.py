@@ -9,6 +9,7 @@ import functools
 import glob
 import json
 import os
+import posixpath
 import re
 import shlex
 import sys
@@ -3408,6 +3409,10 @@ def windows_spelling(path):
     """`path` with Git Bash's `/c` or `/tmp` ahead of it spelled as Windows does; any other, and off Windows, as is."""
     if os.name != "nt":
         return path
+    # Before a mount is read, as Git Bash does, a backslash separating too: `/usr/../*` is the root's. Two separators
+    # open a share, which keeps its spelling.
+    if re.match(r"/(?![/\\])", path):
+        path = posixpath.normpath(path.replace("\\", "/"))
     if TMP_SPELLING.match(path):
         return git_bash_tmp() + path[len("/tmp"):]
     # `abspath("C:")` is that drive's working directory, not the drive.
