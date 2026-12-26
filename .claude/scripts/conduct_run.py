@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import awake
 import conduct_board
 import conduct_watch
 import gh_limit
@@ -89,6 +90,42 @@ def _alive(entry):
     return conduct_watch.alive(entry.get("pid"), entry.get("started"))
 
 
+# The machine's sleep
+
+def _busy(directory):
+    """Whether the process of any step runs, a night's child whose waiter is gone among them."""
+    entries = load(directory, "children.json")
+    return any(_alive(entries.get(step["id"], {})) for step in plan(directory) if step["status"] == "running")
+
+
+def _told_slept(directory, found):
+    """The seconds of the sleeps in `found`, each kept and told on the way; one that cannot be is no reason to end what
+    waits."""
+    for start, end in found:
+        with contextlib.suppress(Refusal, OSError):
+            _tell_slept(directory, *(datetime.fromtimestamp(each).astimezone() for each in (start, end)))
+    return sum(end - start for start, end in found)
+
+
+def _tell_slept(directory, start, end):
+    """Keep a sleep of the machine in slept.json and tell it in the journal, once however many of the run's processes
+    find it, and move what stands.json counts from past it, so nobody's silence is counted over it."""
+    def moved(at):
+        at = moment(at)
+        return (at if at > end else min(at + (end - start), end)).isoformat(timespec="milliseconds")
+    with state_lock(directory):
+        kept = load(directory, "slept.json", list)
+        if any(start < moment(each["to"]) and end > moment(each["from"]) for each in kept):
+            return
+        standing = load(directory, "stands.json")
+        for each in standing.values():
+            each.update(looked=moved(each["looked"]), seen=moved(each["seen"]))
+        save(directory, "stands.json", standing)
+        save(directory, "slept.json", [*kept, {"from": start.isoformat(timespec="milliseconds"),
+                                               "to": end.isoformat(timespec="milliseconds")}])
+        conduct_board._journal(directory, [f"the machine slept {start:%H:%M} to {end:%H:%M}"])
+
+
 # A night
 
 def _limits(path):
@@ -111,7 +148,7 @@ def environment(scratch, path):
             **_limits(path)}
 
 
-def _night(directory, step, entry):
+def _night(directory, step, entry, held):
     """Start the step's /dispatch, or go on watching one already started, until it exits."""
     sid = step["id"]
     if not _alive(entry):
@@ -122,6 +159,7 @@ def _night(directory, step, entry):
         entry = load(directory, "children.json")[sid]
     while _alive(entry):
         SLEEP(LOOK)
+        _told_slept(directory, held.look())
     _note(directory, sid, ended=stamp())
 
 
@@ -237,8 +275,8 @@ def condition(repo, cond):
     return None if night and not conducted else "met"
 
 
-def _wait(directory, step):
-    """Watch the step's condition until it comes or cannot."""
+def _wait(directory, step, held):
+    """Watch the step's condition until it comes or cannot. Its limit moves by what the machine slept meanwhile."""
     sid, cond, misses = step["id"], step["cond"], 0
     repo = reached(directory, step["repo"], left=True) if step["repo"] else None
     limit = moment(cond.get("until")) if CONDITIONS[cond["type"]] != "until" else None
@@ -261,6 +299,8 @@ def _wait(directory, step):
             if outcome == "met" and cond["type"] == "sync-pr-open":
                 with contextlib.suppress(Refusal):
                     seen = {"opened": _sync_opened(repo)}
+        slept = timedelta(seconds=_told_slept(directory, held.look()))
+        limit = limit and limit + slept
         if outcome is None and limit and now() >= limit:
             outcome = f"had not come by {cond['until']}"
         if outcome:
@@ -441,12 +481,13 @@ def _glance(directory):
     return f"start: {', '.join(startable)}" if startable else None
 
 
-def _pause(directory):
+def _pause(directory, held):
     """Wait `POLL` seconds, twice that once most of GitHub's limit is used, looking each `GLANCE` of them, and return
     what ends the listener meanwhile, or None. A look that fails is made again a glance later; the pass after the wait
     is what counts a failure."""
     for at in range(POLL // GLANCE * gh_limit.pace()):
         with contextlib.suppress(Refusal, OSError):
+            _told_slept(directory, held.look())
             # The pass has just looked at all but what stands and what is still red.
             woke = red_due(directory) or (_glance(directory) if at else None) or stands(directory)
             if woke:
@@ -470,6 +511,15 @@ def listen(directory):
         if held.get("pid") != me["pid"] and _alive(held):
             return "listening already"
         save(directory, "listener.json", {**me, "since": stamp()})
+    # A run with nothing at work lets the machine sleep, though it listens.
+    with awake.Awake(wanted=lambda: _busy(directory)) as held:
+        try:
+            return _listen(directory, held)
+        finally:
+            _told_slept(directory, held.look())
+
+
+def _listen(directory, held):
     misses = 0
     while True:
         if stopped(directory) or opened() != directory.name:
@@ -529,7 +579,7 @@ def listen(directory):
             return freed
         if misses >= MISSES:
             return f"ended listen: could not read: {one_line(failed, 200)}"
-        woke = None if waking(directory) else _pause(directory)
+        woke = None if waking(directory) else _pause(directory, held)
         if woke:
             return woke
 
@@ -537,10 +587,12 @@ def listen(directory):
 def run(directory, sid):
     """The background task of a step. One stopped early is started again, and finds its night still running."""
     step, entry = _step(directory, sid)
-    if step["kind"] == "wait":
-        _wait(directory, step)
-    else:
-        _night(directory, step, entry)
+    # Whatever `--sleep` says, which is of what happens once nothing is left to do.
+    with awake.Awake() as held:
+        if step["kind"] == "wait":
+            _wait(directory, step, held)
+        else:
+            _night(directory, step, entry, held)
     return f"ended {sid}"
 
 
