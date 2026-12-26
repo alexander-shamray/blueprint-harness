@@ -268,7 +268,8 @@ class EveryWriterRefusesTheName(unittest.TestCase):
 
     def git(self, *args):
         return subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", "-c",
-                               "commit.gpgsign=false", *args], check=True, capture_output=True, text=True).stdout.strip()
+                               "commit.gpgsign=false", *args], check=True, capture_output=True, text=True,
+                              encoding="utf-8").stdout.strip()
 
     def commit(self, message):
         self.git("commit", "-q", "--allow-empty", "-m", message)
