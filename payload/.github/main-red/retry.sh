@@ -119,7 +119,8 @@ $SIGNED" || return 1
 
 # Closes the issue of a push's red run $3 on the green push run $4 where the runner alone made every red push run since, in
 # each attempt, and that green answers for all of them: a newer commit that contains theirs, and each red job green with
-# every step the red left undone in success, since a job passes too with its publish skipped by a filter.
+# every step the red left undone in success, since a job passes too with its publish skipped by a filter. A later step
+# skipped on every run reads as one not reached, so it keeps the issue open; a job the red run skipped is not judged.
 newer_green() {
   local issue=$1 workflow=$2 first=$3 green=$4 green_sha=$5 green_url=$6 again=$7
   local reds id of sha url held ran did undone name red_jobs red_steps red_rows other='' said=''
