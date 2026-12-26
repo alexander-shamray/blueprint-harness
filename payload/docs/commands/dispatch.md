@@ -1186,6 +1186,23 @@ crashed executor is relaunched and a wait on a limit goes on, since what the
 night runs is to reach its end, and the `watch` stays, so `pairs: 0 to <m>`
 wakes the night once the conductor takes the mark off.
 
+**A night with no seat for heavy work alone waits for the release.** On
+2026-12-26 a load run took two seats for a few minutes, the lightest night
+went to none as its last executor ended, and it ended on `end: held` with ready
+rows left; a new night had to be planned for them (blueprint-harness#1619). So
+the conductor writes `lent_for_heavy` beside `lent`, the time since when heavy
+work alone is why. While a row is ready, `wake` then prints `launch: none`
+under a `pool:` line that says until when it waits, and the `watch` goes on
+with nothing running until `pairs: 0 to <m>`. The wait is an hour from that
+time at most: the lock states no longest hold, so the bound is `WAIT_LIMIT` of
+`heavy_work.py`, the longest a session itself waits for the lock. Past it, or
+once the reason turns to the priority, the watch exits on `watched <s> s: this
+night waits no longer for heavy work`, and the `wake` after it ends the night
+as above; a stop file ends the watch on a `watched <s> s: …` line too, since no
+executor's exit would bring that `wake`. `tasks move` names the reason beside
+the number it refuses by, so that a seat that comes back can be told from one
+given away.
+
 **`result --run <run>` writes the night as data**, to `<run>/result.json`,
 because `report.md` is prose in `--lang`. Every night writes it, conducted or
 not, as step 3's last act, and `start` removes it from a run it resumes, so a
@@ -1614,7 +1631,8 @@ where any of the calls fails, `run` starts the executor as it did.
 **Heavy work holds seats of its own.** A whole Compose stack or a load run
 takes one lock for the machine, which counts as two more seats while it is
 held: `wake` and `watch` read the night's `pairs` less those, never under one,
-and a conducted night leaves them to its conductor. `run` takes down the stack
+and a conducted night leaves them to its conductor, waiting for the release
+where they were its last (*The conducted token*). `run` takes down the stack
 its executor left once the session has exited, and `wake` one whose `run` died
 too (`docs/commands/ship.md`, *Step 2: a whole stack*).
 
