@@ -103,6 +103,9 @@ seen = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.buffer.read
                           if name.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"],
         "limits": {name: os.environ.get(name) for name in ("BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS")},
         "notice": os.environ.get("HARNESS_HANG_NOTICE"), "issues": os.environ.get("HARNESS_DISPATCH_ISSUES"),
+        "share": {name: os.environ.get(name) for name in ("HARNESS_PROCESSORS", "DOTNET_PROCESSOR_COUNT",
+                                                          "VITEST_MAX_WORKERS")},
+        "seats": os.environ.get("HARNESS_SEATS_FILE"),
         "result": os.environ.get("HARNESS_RESULT"), "session": os.environ.get("HARNESS_EXECUTOR_SESSION")}
 with open(os.path.join(here, "seen.json"), "w", encoding="utf-8") as handle:
     json.dump(seen, handle)
@@ -1383,6 +1386,96 @@ def child_mask():
     done = subprocess.run([sys.executable, "-P", "-c", MASK_NOW], capture_output=True, encoding="utf-8",
                           check=True)
     return int(done.stdout)
+
+
+class ShareTests(InRoot):
+    """What part of the processors an executor's tools are given (docs/commands/dispatch.md, *A share of the
+    processors*)."""
+
+    def share(self, processors, held, seats=None, pairs=3):
+        """The three variables a launch gives, on `processors` of which the executor may run on `held`."""
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        state = dr.load_state(state_dir())
+        dr.save_state(state_dir(), {**state, "pairs": pairs})
+        (state_dir() / "S1.pid").unlink(missing_ok=True)
+        given = {"DOTNET_PROCESSOR_COUNT": "99", "VITEST_MAX_WORKERS": "99", "HARNESS_PROCESSORS": "99"}
+        with mock.patch.dict(os.environ, given), mock.patch.object(dr.os, "cpu_count", return_value=processors), \
+                mock.patch.object(dr, "held_processors", return_value=held):
+            os.environ.pop("HARNESS_SEATS_FILE", None)
+            if seats is not None:
+                os.environ["HARNESS_SEATS_FILE"] = str(seats)
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        seen = json.loads(Path("fake/seen.json").read_text(encoding="utf-8"))
+        self.assertIsNone(seen["seats"], "an executor starts no night")
+        return seen["share"]
+
+    def all_at(self, share):
+        return dict.fromkeys(("HARNESS_PROCESSORS", "DOTNET_PROCESSOR_COUNT", "VITEST_MAX_WORKERS"), share)
+
+    def test_the_share_is_the_processors_over_the_seats_and_no_less_than_two(self):
+        for seats, processors, held, expected in (
+                (1, 24, 24, 24), (4, 24, 24, 6), (8, 24, 24, 3), (12, 24, 24, 2),
+                (4, 4, 4, 2), (8, 2, 2, 2), (4, 1, 1, 1),
+                # Held to eight by the fast cores, which .NET would no longer count once it is given a number.
+                (1, 24, 8, 8), (4, 24, 8, 6)):
+            with self.subTest(seats=seats, processors=processors, held=held):
+                self.assertEqual(expected, dr.processor_share(seats, processors, held))
+
+    def test_a_launch_gives_every_tool_the_nights_share_over_what_it_inherited(self):
+        # In decimal: .NET read `10` as ten and passed over `C` and `0x10`.
+        self.assertEqual(self.all_at("12"), self.share(24, 24, pairs=2))
+
+    def test_a_conducted_night_shares_by_the_runs_seats_as_they_are_at_the_launch(self):
+        seats = self.root / "conduct.json"
+        for pairs, expected in ((4, "6"), (8, "3")):
+            seats.write_text(json.dumps({"pairs": pairs}), encoding="utf-8")
+            with self.subTest(pairs=pairs):
+                self.assertEqual(self.all_at(expected), self.share(24, 24, seats, pairs=1))
+
+    def test_a_share_that_cannot_be_read_leaves_no_temp_directory(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        with mock.patch.object(dr, "share_environment", side_effect=dr.Refusal("no state")) as asked, \
+                self.assertRaises(AssertionError, msg="`run` exits non-zero"):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        asked.assert_called_once()
+        self.assertEqual([], [path.name for path in (self.root / "system-temp").glob("*")])
+
+    def test_seats_that_cannot_be_read_leave_the_nights_own(self):
+        seats = self.root / "conduct.json"
+        for text in (None, "{", "[]", '{"pairs": 0}', '{"pairs": "4"}', "{}"):
+            if text is not None:
+                seats.write_text(text, encoding="utf-8")
+            with self.subTest(text=text):
+                self.assertEqual(self.all_at("8"), self.share(24, 24, seats))
+
+    def test_the_processors_held_are_the_affinitys(self):
+        code = (f"import sys\nsys.path.insert(0, {str(Path(dr.__file__).parent)!r})\n"
+                "import dispatch_run as dr\nprint(dr.held_processors())")
+        if hasattr(os, "sched_getaffinity"):
+            hold = f"import os\nos.sched_setaffinity(0, {{{min(os.sched_getaffinity(0))}}})\n"
+        elif os.name == "nt":
+            hold = ("import ctypes\nk = ctypes.WinDLL('kernel32')\nk.GetCurrentProcess.restype = ctypes.c_void_p\n"
+                    "k.SetProcessAffinityMask.argtypes = (ctypes.c_void_p, ctypes.c_size_t)\n"
+                    "own, whole = ctypes.c_size_t(), ctypes.c_size_t()\n"
+                    "k.GetProcessAffinityMask.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)\n"
+                    "k.GetProcessAffinityMask(k.GetCurrentProcess(), ctypes.byref(own), ctypes.byref(whole))\n"
+                    "assert k.SetProcessAffinityMask(k.GetCurrentProcess(), own.value & -own.value)\n")
+        else:
+            self.assertEqual(os.cpu_count(), dr.held_processors())
+            return
+        ran = subprocess.run([sys.executable, "-P", "-c", hold + code], capture_output=True, text=True,
+                             encoding="utf-8", timeout=60)
+        self.assertEqual("1", ran.stdout.strip(), ran.stderr)
+
+    def test_a_session_no_dispatcher_started_is_given_nothing(self):
+        # Only the executor's own environment carries the names: not the dispatcher's, and not a state with no seats.
+        with mock.patch.dict(os.environ):
+            for name in (dr.SHARE_ENV, *dr.SHARE_TOOLS, dr.SEATS_ENV):
+                os.environ.pop(name, None)
+            before = dict(os.environ)
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+            self.assertEqual(before, dict(os.environ))
+            self.assertEqual({}, dr.share_environment({}))
 
 
 class FastCoreTests(InRoot):
@@ -4796,6 +4889,122 @@ class WatchTests(InRoot):
         pid.write_text("999999999\n", encoding="utf-8")
         with mock.patch.object(dr, "WATCH_LIMIT", 0.0):
             self.assertEqual("watched 0 s: nothing new to place", self.watch(), "a dead watch's file is no hold")
+
+
+class HeavyWaitTests(InRoot):
+    """A conducted night with no seat waits in its `watch` for heavy work's release, and for nothing else."""
+
+    A1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
+
+    def setUp(self):
+        super().setUp()
+        self.slept = 0
+        (self.root / "todo.md").write_text(tasks_of(self.A1), encoding="utf-8")
+
+    def lowered(self, **fields):
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 1, "lang": "en", "conducted": True, "lent": True, "groups": {},
+                                    **fields})
+
+    def wake(self):
+        return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
+                       open_source=lambda: {1711}, branch_source=NO_BRANCH).splitlines()
+
+    def watch(self, during=lambda step: None):
+        def sleep(seconds):
+            self.slept += 1
+            self.clock += timedelta(seconds=seconds)
+            during(self.slept)
+
+        def no_read():
+            raise AssertionError("a night with no seat reads no issue list")
+        with mock.patch.object(dr, "SLEEP", sleep):
+            return run_cli(["watch", RUN, "--tasks", "todo.md"], open_source=no_read).strip()
+
+    def raised(self, step):
+        if step == 3:
+            state = dr.load_state(state_dir())
+            dr.save_state(state_dir(), {**{k: v for k, v in state.items() if k not in ("lent", "lent_for_heavy")},
+                                        "pairs": 2})
+
+    def test_lowered_by_heavy_work_it_waits_and_goes_on_at_the_release(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        lines = self.wake()
+        self.assertEqual("launch: none", lines[-1])
+        self.assertTrue(any(each.startswith("pool: the conductor lent this night's last executor to heavy work")
+                            for each in lines), lines)
+        self.assertEqual("pairs: 0 to 2", self.watch(self.raised))
+        self.assertEqual(3, self.slept)
+        self.assertEqual("launch: A1", self.wake()[-1])
+
+    def test_a_raise_before_the_watch_began_wakes_the_night(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        self.wake()
+        self.raised(3)
+        self.assertEqual("pairs: 0 to 2", self.watch())
+
+    def test_past_the_bound_the_watch_brings_the_wake_that_ends_it(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        self.wake()
+        self.assertEqual(f"watched {heavy_work.WAIT_LIMIT} s: this night waits no longer for heavy work", self.watch())
+        lines = self.wake()
+        self.assertEqual("end: held", lines[-1])
+        self.assertTrue(any("longer than a night waits for it" in each for each in lines), lines)
+
+    def test_lowered_for_a_priority_it_ends_as_before(self):
+        self.lowered()
+        self.assertEqual("end: held", self.wake()[-1])
+
+    def test_a_reason_that_turns_to_the_priority_ends_the_wait(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        self.wake()
+        self.assertEqual("watched 60 s: this night waits no longer for heavy work",
+                         self.watch(lambda step: self.lowered(woke_pairs=0)))
+        self.assertEqual("end: held", self.wake()[-1])
+
+    def test_with_no_ready_row_it_does_not_wait(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        (self.root / "todo.md").write_text(tasks_of(self.A1.replace("| none | Opus", "| OWNER | Opus")), encoding="utf-8")
+        self.assertEqual("end: drained", self.wake()[-1])
+        self.assertEqual("running: none", self.watch())
+        self.assertEqual(0, self.slept, "a night its wake ended leaves no watch behind")
+
+    def test_a_wake_that_waits_after_one_that_ended_the_night_has_its_watch_wait_too(self):
+        self.lowered(lent_for_heavy=NOW.isoformat(), woke_end=True)
+        self.assertEqual("launch: none", self.wake()[-1])
+        self.assertEqual("pairs: 0 to 2", self.watch(self.raised))
+
+    def test_the_stop_file_wakes_a_waiting_night(self):
+        self.lowered(lent_for_heavy=NOW.isoformat())
+        self.wake()
+        self.assertEqual("watched 60 s: the stop file is there",
+                         self.watch(lambda step: (state_dir() / "STOP").write_text("x", encoding="utf-8")))
+        self.assertEqual("end: stop-file", self.wake()[-1])
+
+    def test_with_an_executor_at_work_the_stop_file_and_its_exit_read_as_before(self):
+        self.lowered(lent_for_heavy=NOW.isoformat(), woke_pairs=0)
+        record(RUN, "S8", status="running")
+        self.assertEqual("stop file: yes", self.watch(
+            lambda step: (state_dir() / "STOP").write_text("x", encoding="utf-8")))
+        (state_dir() / "STOP").unlink()
+        self.lowered(woke_pairs=0)
+        record(RUN, "S8", status="running")
+        self.assertEqual("running: none", self.watch(lambda step: self.lowered(woke_pairs=0)))
+
+    def test_a_refused_move_names_the_reason_for_the_number(self):
+        for fields, said in (({"lent_for_heavy": NOW.isoformat()}, "to 0 for heavy work on the machine"),
+                             ({}, "to 0 for a repository the owner put first")):
+            with self.subTest(said=said):
+                self.lowered(**fields)
+                self.assertIn(said, run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
+        state = {"conducted": True, "pairs": 1, "groups": {"A1": {"rows": []}}}
+        with mock.patch.object(heavy_work, "seats", return_value=2):
+            self.assertIn("to 1 while heavy work holds 2 of the machine's seats", dr.over_pool(state, "B1"))
+
+    def test_a_mark_that_is_no_time_waits_for_nothing(self):
+        for mark in ("soon", 7, "2026-11-01T00:00:00"):
+            with self.subTest(mark=mark):
+                self.lowered(lent_for_heavy=mark)
+                self.assertEqual("end: held", self.wake()[-1])
 
 
 class WeeklyTests(InRoot):
