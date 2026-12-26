@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -1065,21 +1066,34 @@ class LaunchTests(InRoot):
         result.write_text("{}", encoding="utf-8")
         self.assertTrue(given["done"](), "the watch reads the result where the executor writes it")
 
-    def test_an_executor_at_work_keeps_the_machine_awake_and_its_watch_hears_of_a_sleep(self):
+    def test_an_executor_at_work_keeps_the_machine_awake(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
-        kernel32, given, clock, real = FakeKernel32(), [], [1000.0], dr.awake.Awake
+        kernel32, seen, real, waited = FakeKernel32(), [], dr.awake.Awake, dr._wait_watching
 
-        class Watched(dr.hang_watch.Watch):
-            def step(self, current):
-                given.append((list(kernel32.asked), self.woke))
-                clock[0] = 4060.0
+        def waiting(*given):
+            seen.append(list(kernel32.asked))
+            return waited(*given)
 
-        with mock.patch.object(dr.hang_watch, "Watch", Watched), mock.patch.object(dr, "HANG_STEP", 0.01), \
-                mock.patch.object(dr.awake, "CLOCK", lambda: clock[0]), \
+        with mock.patch.object(dr, "_wait_watching", waiting), \
                 mock.patch.object(dr.awake, "Awake", lambda: real(kernel32)):
             run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
-        self.assertEqual([([HOLD], 0.0), ([HOLD], 4060.0)], given[:2])
+        self.assertEqual([[HOLD]], seen)
         self.assertEqual([HOLD, RELEASE], kernel32.asked)
+
+    def test_the_hang_watch_hears_of_a_sleep_before_it_judges(self):
+        over, woke = threading.Event(), []
+
+        def step(current):
+            woke.append(watch.woke)
+            if len(woke) == 3:
+                over.set()
+
+        watch = mock.Mock(woke=0.0, step=step)
+        child = mock.Mock(communicate=lambda given: over.wait(60) and (given, b""))
+        held = mock.Mock(look=mock.Mock(side_effect=[[], [(1000.0, 4060.0)], *[[]] * 1000]))
+        with mock.patch.object(dr, "HANG_STEP", 0.01):
+            self.assertEqual((b"x", b""), dr._wait_watching(child, b"x", watch, held))
+        self.assertEqual([0.0, 4060.0, 4060.0], woke[:3])
 
     def test_the_watch_asks_whether_a_pull_requests_runs_are_over(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
