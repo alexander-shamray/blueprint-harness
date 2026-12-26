@@ -751,7 +751,7 @@ weights order only the repositories not named, which are served after the last.
   last.
 - In `economy` its night for one group of lows starts too (*The mode*).
 
-Every other night gives way and not only the lightest, because which executor
+Every night behind it gives way and not only the lightest, because which executor
 ends next is not known. Where two end between two passes and one was wanted, the
 second goes on at the next pass; if it was its night's last, that night has
 ended, and its repository waits for its next one. `status` and the report print
