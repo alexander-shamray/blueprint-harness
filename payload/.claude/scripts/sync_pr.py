@@ -600,14 +600,21 @@ def _listed(path, key):
     return rows
 
 
+def _own(flow):
+    """Whether a workflow run's head is in this repository, and not in a fork whose pull request is at the commit."""
+    head, base = ((flow.get(key) or {}).get("full_name") for key in ("head_repository", "repository"))
+    return bool(head) and head == base
+
+
 def ci_jobs(pin, names):
     """{job: (`passed`, `failed`, `running` or `unread`, its run's address)}, of each workflow's newest run at `pin`.
 
-    By the commit alone, never the branch or the time. Anything but a settled pass or failure is `unread`, a job two
-    workflows share included, since nothing says then which of the two runs the suites."""
+    By the commit alone, never the branch or the time, and by this repository's own runs, never a fork's. Anything
+    but a settled pass or failure is `unread`, a job two workflows share included, since nothing says then which of
+    the two runs the suites."""
     newest, found, going = {}, {name: [] for name in names}, None
     for flow in _listed(f"actions/runs?head_sha={pin}&", "workflow_runs"):
-        if flow.get("head_sha") == pin and flow.get("event") in CI_EVENTS:
+        if flow.get("head_sha") == pin and flow.get("event") in CI_EVENTS and _own(flow):
             kept = newest.setdefault(flow["workflow_id"], flow)
             newest[flow["workflow_id"]] = max(kept, flow, key=lambda each: each["run_number"])
     for flow in newest.values():

@@ -79,7 +79,7 @@ class APrivateRepository(unittest.TestCase):
         if jobs:
             self.run_id += 1
             runs = [{"id": self.run_id, "workflow_id": 10, "event": "pull_request", "run_number": 1, "status": status,
-                     "conclusion": conclusion, "name": "CI"}]
+                     "conclusion": conclusion, "name": "CI", "head_repository": {"full_name": "acme/widgets"}}]
             self.put(f"JOBS.{self.run_id}", {"total_count": len(jobs), "jobs": list(jobs)})
         self.put(f"RUNS.{oid}", {"total_count": len(runs), "workflow_runs": runs})
 
@@ -165,7 +165,8 @@ class TheOpenDependabotPullRequests(APrivateRepository):
 
     def test_a_cancelled_duplicate_is_left_out_though_it_started_last(self):
         self.put("ROWS", [row(1, OID)])
-        run = {"workflow_id": 10, "event": "pull_request", "status": "completed", "name": "CI"}
+        run = {"workflow_id": 10, "event": "pull_request", "status": "completed", "name": "CI",
+               "head_repository": {"full_name": "acme/widgets"}}
         self.put("JOBS.1", {"total_count": 1, "jobs": [job("build")]})
         self.put("JOBS.2", {"total_count": 1, "jobs": [job("build", conclusion="cancelled")]})
         self.put(f"RUNS.{OID}", {"total_count": 2, "workflow_runs": [
