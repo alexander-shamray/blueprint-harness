@@ -506,7 +506,8 @@ class DependsFormTests(unittest.TestCase):
                 for write in (lambda: db._caller_cells({"depends": text}),
                               lambda: db.place(FIXTURE, 3, "Q1", 1701, depends=text),
                               lambda: db.rewrite(FIXTURE, FIXTURE, FIXTURE.replace("| 2026-11-09 |", f"| {text} |")),
-                              lambda: db.rewrite_day(FIXTURE, FIXTURE.replace("| 2026-11-09 |", f"| {text} |"))):
+                              lambda: db.rewrite_day(FIXTURE, FIXTURE,
+                                                     FIXTURE.replace("| 2026-11-09 |", f"| {text} |"))):
                     with self.assertRaisesRegex(db.Refusal, "any words after a `;`"):
                         write()
         for text in ("none", "#7", "after 1440 and #7", "own/api#12, #7", "2026-11-09", "waits until 2026-11-09, OWNER",
@@ -1545,7 +1546,7 @@ class WriteTests(unittest.TestCase):
         with self.assertRaisesRegex(db.Refusal, "S1 is held by an In progress row"):
             db.rewrite(moved, moved, recut)
         with self.assertRaisesRegex(db.Refusal, "S1 is held by an In progress row"):
-            db.rewrite_day(moved, recut)
+            db.rewrite_day(moved, moved, recut)
         with self.assertRaisesRegex(db.Refusal, "S1 is held by an In progress row"):
             db.settle(moved, issue(1700), {"wave": "1", "group": "S1"}, new=True)
         tracked = moved.replace("| 5 | — | 1406 |", "| 5 | S1 | 1406 |")
@@ -1554,14 +1555,16 @@ class WriteTests(unittest.TestCase):
         # A row that carried the letter before keeps it: the rule is about a re-cut, not the group's own rows.
         db.unheld(db.parse_tasks(moved), db.parse_tasks(db.return_to_remaining(
             moved, [self.s1().rows[0].line], {"#1682"})))
-        self.assertIsNone(db.rewrite_day(moved, moved))
+        self.assertIsNone(db.rewrite_day(moved, moved, moved))
         # An owed row's key is its wording, so a rewrite rewording one that sits in a held group is no re-cut.
         owed = "| 1 | S1 | owed (not filed) | Write the note | docs | none | Opus | none |\n"
         with_owed = moved.replace("| 1 | S3 | 1681 |", owed + "| 1 | S3 | 1681 |")
-        self.assertIsNotNone(db.rewrite_day(with_owed, with_owed.replace("Write the note", "Write the long note")))
+        self.assertIsNotNone(db.rewrite_day(with_owed, with_owed,
+                                            with_owed.replace("Write the note", "Write the long note")))
         # But a held group never gains an owed row, however many it already has.
         with self.assertRaisesRegex(db.Refusal, "S1 is held by an In progress row"):
-            db.rewrite_day(with_owed, with_owed.replace(owed, owed + owed.replace("Write the note", "Another")))
+            db.rewrite_day(with_owed, with_owed,
+                           with_owed.replace(owed, owed + owed.replace("Write the note", "Another")))
 
     def test_a_night_back_refuses_a_list_board_would_refuse(self):
         # back wrote its result unchecked, so returned rows joined a re-cut group of their letter in another wave.
@@ -2925,9 +2928,10 @@ class EventTests(unittest.TestCase):
 
     def test_a_rewrite_regroups_but_never_adds_drops_moves_or_touches_in_progress(self):
         regrouped = FIXTURE.replace("| 2 | M2 | 1686 |", "| 2 | M1 | 1686 |")
-        source = self.dir / "rebuilt.md"
+        source, base = self.dir / "rebuilt.md", self.dir / "read.md"
         source.write_text(regrouped, encoding="utf-8")
-        self.assertEqual(0, self.cli("rewrite", "--from", str(source))[0])
+        base.write_bytes(self.path.read_bytes())
+        self.assertEqual(0, self.cli("rewrite", "--from", str(source), "--read", str(base))[0])
         self.assertEqual(regrouped, self.read())
         self.write(FIXTURE)
         bad = {
@@ -2939,8 +2943,53 @@ class EventTests(unittest.TestCase):
         for name, text in bad.items():
             with self.subTest(name=name):
                 source.write_text(text, encoding="utf-8")
-                code, out = self.cli("rewrite", "--from", str(source))
+                code, out = self.cli("rewrite", "--from", str(source), "--read", str(base))
                 self.assertEqual((2, FIXTURE), (code, self.read()))
+                self.assertNotIn("changed since", out)
+
+    def test_a_rewrite_refuses_a_list_changed_since_it_was_read(self):
+        # The regrouping put the old cell back over another session's, and nothing said so.
+        source, base = self.dir / "rebuilt.md", self.dir / "read.md"
+        source.write_text(FIXTURE.replace("| 2 | M2 | 1686 |", "| 2 | M1 | 1686 |"), encoding="utf-8")
+        base.write_bytes(self.path.read_bytes())
+        given = ("rewrite", "--from", str(source), "--read", str(base))
+        self.issues = every_fixture_issue()
+        self.assertEqual(0, self.cli("sync", "1440", "--depends", "#1681")[0])
+        edited = self.read()
+        self.assertNotEqual(FIXTURE, edited)
+        code, out = self.cli(*given)
+        self.assertEqual((2, edited), (code, self.read()))
+        self.assertIn("changed since", out)
+        # So is one changed between the rewrite's own read and its replace.
+        self.write(FIXTURE)
+        real, reads = db._read, []
+
+        def read(path):
+            text = real(path)
+            if Path(path) == self.path:
+                reads.append(text)
+                if len(reads) == 1:
+                    self.write(edited)
+            return text
+        with mock.patch.object(db, "_read", read):
+            code, out = self.cli(*given)
+        self.assertEqual((2, edited), (code, self.read()))
+        self.assertIn("changed since", out)
+
+    def test_a_rewrite_names_the_copy_it_was_made_from_and_a_runs_takes_none(self):
+        source = self.dir / "rebuilt.md"
+        source.write_text(FIXTURE.replace("| 2 | M2 | 1686 |", "| 2 | M1 | 1686 |"), encoding="utf-8")
+        code, out = self.cli("rewrite", "--from", str(source))
+        self.assertEqual((2, FIXTURE), (code, self.read()))
+        self.assertIn("takes --read", out)
+        code, out = self.cli("rewrite", "--from", str(source), "--read", str(self.dir / "absent.md"))
+        self.assertEqual((2, FIXTURE), (code, self.read()))
+        self.assertIn("could not read", out)
+        # Under a run the base is the copy `board` kept, so a second one is refused rather than ignored.
+        code, out = self.cli("rewrite", "--tasks", str(self.path), "--root", str(self.dir), "--run", RUN,
+                             "--from", str(source), "--read", str(self.path))
+        self.assertEqual((2, FIXTURE), (code, self.read()))
+        self.assertIn("not --read", out)
 
     def test_init_writes_an_empty_list_board_reads_and_takes_the_note_off_a_full_one(self):
         self.path.unlink()
