@@ -6,6 +6,7 @@ import subprocess
 import textwrap
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
@@ -32,6 +33,13 @@ LIST_LIMIT = "200"
 # How long GitHub gets to move the pull request to a push and start its runs, normally under ten seconds, and how many
 # pushes in all may ask it to: three minutes at most, inside sync.yml's limit for the step.
 SETTLE_READS, SETTLE_WAIT, SETTLE_PUSHES = 6, 10, 3
+
+# A night marks the sync it is landing with a comment opening on this line, which holds the head it proved; its
+# dispatch_run.py writes it and takes it away. One past LANDING_ENDS was left by a session that died.
+LANDING = re.compile(r"<!-- harness-landing ([0-9a-f]{40}) -->")
+LANDING_ENDS = timedelta(hours=2)
+# Anyone may comment on a public repository, and a stranger's comment must not stop its syncs.
+LANDERS = ("OWNER", "MEMBER", "COLLABORATOR")
 
 
 class SyncError(Exception):
@@ -174,11 +182,29 @@ def _open_sync_prs(gh: GhRunner) -> list[tuple[int, str]]:
     )
 
 
+def _landing(gh: GhRunner, number: int) -> str:
+    """Why `number` is left to the night landing it, or nothing. A mark that cannot be read counts as one."""
+    try:
+        seen = json.loads(gh.run(["pr", "view", str(number), "--json", "headRefOid,comments"]))
+        now = datetime.now(timezone.utc)
+        for comment in seen["comments"]:
+            mark = LANDING.match(comment["body"])
+            if (mark and mark[1] == seen["headRefOid"] and comment["authorAssociation"] in LANDERS
+                    and now - datetime.fromisoformat(comment["createdAt"]) < LANDING_ENDS):
+                return f"a night is landing #{number}, so it stays open and nothing newer is opened beside it"
+    except (SyncError, ValueError, KeyError, TypeError) as exc:
+        return (f"whether a night is landing #{number} cannot be read, so nothing is superseded or opened "
+                f"({type(exc).__name__}: {exc})")
+    return ""
+
+
 def _close(gh: GhRunner, numbers: list[int], note: str) -> list[int]:
-    # The branch goes with the pull request: a closed sync is never reopened, a newer one replaces it.
-    for number in numbers:
+    # Asked again: a night may have taken one since `open_sync_pr` looked. The branch goes with the pull request: a
+    # closed sync is never reopened, a newer one replaces it.
+    closed = [number for number in sorted(numbers) if not _landing(gh, number)]
+    for number in closed:
         gh.run(["pr", "close", str(number), "--comment", note, "--delete-branch"])
-    return sorted(numbers)
+    return closed
 
 
 def _supersede(gh: GhRunner, others: list[int], number: int, harness_commit: str) -> list[int]:
@@ -364,10 +390,15 @@ def open_sync_pr(
         new = Manifest.read(target / MANIFEST)
         open_prs = _open_sync_prs(gh)
         _check_no_newer(harness, harness_commit, open_prs)
+        landing = next(((number, why) for number, _ in open_prs if (why := _landing(gh, number))), None)
     except BaseException:
         # Nothing is committed before the branch exists, so a failure up to here hands the checkout back as found.
         _restore(target)
         raise
+    if landing:
+        # Not even a rerun's own pull request is touched: a push would move the head the night proved.
+        _restore(target)
+        return SyncOutcome("held", landing[0], [], landing[1])
     # A file that moves into or out of the manifest unwritten and undeleted, as one a config now keeps local, still
     # changes what the drift gate reads.
     current = (had_manifest and not result.written and not result.deleted
