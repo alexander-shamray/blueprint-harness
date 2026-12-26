@@ -1167,8 +1167,15 @@ class _Substitution:
         return self.open[-1][0] not in ("brace", "sum")
 
     def level(self):
-        """The place in `open` of the innermost substitution, whose own newline its heredocs wait for."""
-        return max(place for place, (_, glued) in enumerate(self.open) if not place or glued in ("$", "<", ">"))
+        """The place in `open` of the innermost substitution, whose own newline its heredocs wait for, or None in an
+        extended glob, whose text holds no heredoc and no line's end."""
+        for place in range(len(self.open) - 1, 0, -1):
+            glued = self.open[place][1]
+            if glued in ("$", "<", ">"):
+                return place
+            if glued in ("@", "?", "*", "+", "!"):
+                return None
+        return 0
 
     def _phase(self, phase):
         self.open[-1] = (phase, False)
@@ -1239,6 +1246,9 @@ class _Substitution:
                 return False
             # `$(`, an array's and an extended glob's go on with the word they stand in.
             glued = last if last != "" and last in "$<>=@?*+!" else ""
+            if self.word == "!" and self.command and phase in ("(", "clause"):
+                # A `!` where a command starts negates a subshell.
+                glued = ""
             if not glued:
                 self._end_word()
             self.open.append(("array" if last == "=" else "(", glued))
@@ -1525,6 +1535,8 @@ def _nested_bodies(command, index, escaped, nests, sums):
     """
     if nests[-1].heredocs and not escaped and command[index] == "\n":
         level = nests[-1].level()
+        if level is None:
+            return ()
         waiting = [opener for at, *opener in nests[-1].heredocs if at == level]
         nests[-1].heredocs = [opener for opener in nests[-1].heredocs if opener[0] < level]
         bodies, start = [], index + 1
@@ -1541,9 +1553,9 @@ def _nested_bodies(command, index, escaped, nests, sums):
     if not escaped and not nests[-1].text:
         sums.read(index)
     if command.startswith("<<", index) and not sums.is_shift(index, 0, _tick_end(nests) or len(command)):
-        introducer = _introducer(command, index)
-        if introducer is not None:
-            nests[-1].heredocs.append((nests[-1].level(), index, *introducer[1:]))
+        introducer, level = _introducer(command, index), nests[-1].level()
+        if introducer is not None and level is not None:
+            nests[-1].heredocs.append((level, index, *introducer[1:]))
     return ()
 
 
