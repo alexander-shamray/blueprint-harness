@@ -204,6 +204,13 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
             with self.subTest(command=command):
                 self.assertRefused(command, ".txt")
 
+    def test_a_quoted_substitution_is_the_command_word_where_a_bare_one_may_vanish(self):
+        # Bash removes an unquoted word that expands to nothing and keeps a quoted one, so the `sed` here is `echo`'s
+        # operand; glued to the name, either may print nothing and leave it.
+        self.assertAdmitted("\"$(command -v echo)\" sed -i 's/one/uno/' crlf.txt")
+        self.assertRefused("$(true) sed -i 's/one/uno/' crlf.txt", "crlf.txt")
+        self.assertRefused("\"$(true)\"sed -i 's/one/uno/' crlf.txt", "crlf.txt")
+
     def test_a_heredoc_or_a_case_pattern_in_a_bare_substitution_ends_nothing_early(self):
         # A `<<` left the substitution unlifted, and a pattern's `)` closed it, so the `sed` lost the words after it.
         for command in (
