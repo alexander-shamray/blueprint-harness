@@ -46,7 +46,7 @@ case "$kind" in
     case "$answer" in ok) ;; drop) echo "net/http: TLS handshake timeout" >&2; exit 1 ;;
       *) echo "GraphQL: Base branch was modified" >&2; exit 1 ;; esac ;;
   "api repos/"*"/runs"*"/jobs"*) echo '{"total_count":1,"jobs":[{"id":1,"name":"ci","status":"completed","conclusion":"'"${STUB_CI:-success}"'"}]}' ;;
-  "api repos/"*"/actions/runs?"*) echo '{"total_count":1,"workflow_runs":[{"id":1,"workflow_id":1,"event":"pull_request","run_number":1,"status":"completed","conclusion":"success","name":"CI"}]}' ;;
+  "api repos/"*"/actions/runs?"*) echo '{"total_count":1,"workflow_runs":[{"id":1,"workflow_id":1,"event":"pull_request","run_number":1,"status":"completed","conclusion":"success","name":"CI","head_repository":{"full_name":"acme/widgets"}}]}' ;;
   "api repos/"*"/status"*) echo '{"statuses":[]}' ;;
   "api repos/"*"/check-runs"*) echo '{"total_count":0,"check_runs":[]}' ;;
   *) echo "unexpected: $*" >&2; exit 9 ;;

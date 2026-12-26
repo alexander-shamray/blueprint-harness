@@ -1521,6 +1521,15 @@ absent fails the wait as any absent check does. Such a check alone is no list:
 an app may answer before the workflows have started. A check run a workflow
 posts itself under the Actions app is no job and is not listed.
 
+**Only a run whose head is in the repository itself is read.** GitHub lists the
+workflow runs of a commit whichever repository its head is in, and a fork's pull
+request runs under the same workflows and the same event. Read by the newest
+alone, anyone who opened a pull request from a fork at an open one's head commit
+replaced its runs with their own, held for approval with no job, and every
+unattended landing of that head stopped (#1462). The count that shows a listing
+whole is still taken over all of it. A fork's own pull request therefore has no
+run here and never reads green, and `gh-pr-merge.sh` lands none anyway.
+
 **Passing statuses alone are no list either.** On 2026-12-25 GitHub listed no
 run for a head whose build was still going, 0 of a count of 0, and the wait
 exited 0 on the gates' five statuses (blueprint-harness#1493). Such a reading is
