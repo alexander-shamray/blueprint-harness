@@ -1769,6 +1769,12 @@ class Repairs:
                 if self.records[cause].get("state") in ACTIVE:
                     self.records[cause].update(state="limit", why=why)
             return mine
+        if run != self.run and not self.halted():
+            # It ended that night, and `run` and `wait` would still refuse this one's relaunch by it.
+            try:
+                (runs.run_dir(self.root, run) / "STOP").unlink(missing_ok=True)
+            except OSError as error:
+                self.notes.setdefault("repair_notes", []).append(f"night {run}'s stop file was not removed: {error}")
         saved = (state.get("deps") or {}).get("repairs") or {}
         named = set()
         for line in out.splitlines():
