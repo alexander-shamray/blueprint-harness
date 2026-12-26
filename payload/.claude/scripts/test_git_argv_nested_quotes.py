@@ -3,6 +3,7 @@
 A commit message given by a heredoc stands in one, and a quote in the message is text there.
 """
 
+import contextlib
 import importlib.util
 import time
 import unittest
@@ -91,6 +92,15 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
         for body in ("((echo a) # )\n)", "((case a in a) echo 1;; esac) )", "((echo a) | (cat # )\n))"):
             self.reads_past(body)
 
+    def test_a_continuation_splits_no_sum(self):
+        for opener in ("$\\\n((", "$(\\\n(", "$\\\n(\\\n("):
+            self.refused(f"""echo "{opener}echo a) # )" '\n'\n{PUSH}\n: '\n)" # '""")
+
+    def test_more_sums_than_are_read_ahead_are_refused(self):
+        self.admitted('echo "$(echo; ' + "((1)); " * 60 + ')"')
+        with self.assertRaises(RuntimeError):
+            self.guard.offence('echo "$(echo; ' + "((1)); " * 65 + f'((1 #)))"; {PUSH} #\n))"')
+
     def test_backticks_end_before_what_is_read_inside_them(self):
         for body in ("echo `echo #`", "echo `echo # it's`", "echo `echo a # b` c", "echo `echo # (`",
                      "echo `# \\` '`",
@@ -156,7 +166,8 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
                      '"$( ((', '"$(`((a) )` ', '"$(( `cat <<E\n` '):
             with self.subTest(unit=unit):
                 started = time.process_time()
-                self.guard.heredoc_spans(unit * (40_000 // len(unit)))
+                with contextlib.suppress(RuntimeError):  # A `((` too many is refused, and in time too.
+                    self.guard.heredoc_spans(unit * (40_000 // len(unit)))
                 self.assertLess(time.process_time() - started, 10)
 
 
