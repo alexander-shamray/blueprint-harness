@@ -1437,6 +1437,64 @@ class ANightFromItsCommandLine(InRoot):
         self.assertEqual([], tools.log)
         self.assertIsNone(deps.open_deps_run(self.root))
 
+    def limited(self, until, then=0):
+        """`gh auth status` refused by GitHub's hourly limit before `until`, and `then` after it; `claude` starts."""
+        def run_command(argv):
+            if argv[0] != "gh":
+                return 0
+            return deps.gh_limit.CODE if self.now < until else then
+        return run_command
+
+    def spent(self):
+        self.enterContext(mock.patch.object(deps.gh_limit, "held", lambda: "limit until 01:20: spent"))
+        self.enterContext(mock.patch.object(deps.gh_limit, "pace", lambda: 2))
+
+    def test_a_usage_limit_the_preflight_meets_is_waited_out(self):
+        self.spent()
+        tools = FakeTools([pr(7)], [])
+        code, printed = self.night(tools, run_command=self.limited(NOW + timedelta(minutes=50)))
+        self.assertEqual(0, code, printed)
+        self.assertEqual([("merge", 7, OID)], tools.writes)
+        self.assertIn("- #7 Bump x from 1 to 2: merged", self.report())
+        self.assertNotIn("limit until", self.report())
+
+    def test_another_failure_after_the_limit_is_still_the_whole_report(self):
+        self.spent()
+        tools = FakeTools([pr(7)])
+        code, printed = self.night(tools, run_command=self.limited(NOW + timedelta(minutes=5), then=1))
+        self.assertEqual(3, code, printed)
+        self.assertIn("- `gh auth status` exited 1: gh is not signed in", self.report())
+        self.assertEqual([], tools.log)
+
+    def test_a_limit_that_outlasts_the_night_is_its_report(self):
+        self.spent()
+        tools = FakeTools([pr(7)])
+        code, printed = self.night(tools, "--cutoff", "01:30", run_command=self.limited(NOW + timedelta(days=1)))
+        self.assertEqual(3, code, printed)
+        self.assertIn("limit until 01:20: spent", self.report())
+        self.assertEqual([], tools.log)
+        # The cutoff was fixed before the wait: worked out after it, 01:30 would be tomorrow's.
+        self.assertLess(self.now, NOW + timedelta(hours=2))
+
+    def test_a_night_waiting_out_the_limit_ends_at_its_stop_file_and_reads_as_running(self):
+        self.spent()
+        directory, saved = dr.run_dir(self.root, RUN), []
+
+        def run_command(argv):
+            if argv[0] == "gh" and self.now > NOW:
+                saved.append(dr.load_state(directory)["deps"].get("pid"))
+                (directory / "STOP").write_text("", encoding="utf-8")
+            return deps.gh_limit.CODE if argv[0] == "gh" else 0
+        code, printed = self.night(FakeTools([pr(7)]), run_command=run_command)
+        self.assertEqual(3, code, printed)
+        self.assertEqual([os.getpid()], saved)
+
+    def test_a_dry_run_reports_the_limit_and_waits_for_nothing(self):
+        self.spent()
+        code, printed = self.night(FakeTools([pr(7)]), "--dry-run", run_command=self.limited(NOW + timedelta(1)))
+        self.assertEqual((3, NOW), (code, self.now))
+        self.assertIn("preflight: `gh auth status` exited 75: limit until", printed)
+
     def test_a_night_merges_what_is_green_and_reports_it(self):
         tools = FakeTools([pr(7)], [])
         code, printed = self.night(tools)
