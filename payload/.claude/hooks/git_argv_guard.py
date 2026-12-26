@@ -2144,13 +2144,16 @@ def strip_redirections(command):
     """`command` with every redirection removed, target word included.
     To `shlex` the `2` of `2>&1` is an ordinary word and counts as a refspec;
     removing the whole redirection leaves the argv bash passes, in one strip
-    every path reads.
+    every path reads. A space keeps apart two separators that only a
+    redirection stood between: `;>f;` is no `;;`.
     """
-    out, cursor = [], 0
-    for start, end in redirection_spans(command):
-        out.append(command[cursor:start])
-        cursor = end
-    out.append(command[cursor:])
+    out, cursor, last = [], 0, ""
+    for start, end in redirection_spans(command) + [(len(command), None)]:
+        kept = command[cursor:start]
+        if last in (";", "&") and kept[:1] in (";", "&"):
+            out.append(" ")
+        out.append(kept)
+        cursor, last = end, kept[-1:] or last
     return "".join(out)
 
 

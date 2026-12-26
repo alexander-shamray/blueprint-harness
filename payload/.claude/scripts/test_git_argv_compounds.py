@@ -75,7 +75,9 @@ class AShellInACompoundCommand(unittest.TestCase):
     def test_a_shell_in_a_case_clause_is_no_part_of_its_pattern(self):
         for reader in ("case a in (a) bash;; esac", "case a in b) ls;; (a) bash;; esac", "case a in a) (bash);; esac",
                        "case a in a) ls; (bash);; esac", "case a in a) ls;\n(bash);; esac",
-                       "case a in a)\n\n(bash);; esac", "case a in a) ls\n\n\n(bash);; esac"):
+                       "case a in a)\n\n(bash);; esac", "case a in a) ls\n\n\n(bash);; esac",
+                       "case a in a) ls;>x.log\n(bash);; esac", "case a in a) ls\n>x.log\n(bash);; esac",
+                       "case a in a) ls;>x.log 2>y.log;(bash);; esac"):
             self.assertRefused(*fed(reader))
         self.assertRefused(f"find . -exec ls {{}} \\;\n{PUSH}", f"ls;\n{PUSH}", f"ls\n\n{PUSH}")
 
