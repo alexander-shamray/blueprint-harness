@@ -61,6 +61,9 @@ class Fixture(unittest.TestCase):
             '    moved=$(git commit-tree -p "$STUB_MOVE" -m "pushed during the read" "$STUB_MOVE^{tree}")\n'
             '    git push -q origin "$moved:refs/heads/$STUB_MOVE"\n'
             '  fi\n'
+            '  if [ "${STUB_EXIT:-0}" = limit ]; then\n'
+            '    echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1\n'
+            '  fi\n'
             '  printf "%s" "$STUB_ROWS"; exit "${STUB_EXIT:-0}"\n'
             'fi\n'
             'echo "unexpected gh call: $*" >&2; exit 9\n',
@@ -90,7 +93,8 @@ class Fixture(unittest.TestCase):
         return run_bash(
             'cd "$W"\nPATH="$(cd "$STUB_BIN" && pwd):$PATH"\nbash "$H" "$B"',
             W=self.work, R=self.root, H=str(HELPER), B=branch, STUB_BIN=self.bin,
-            STUB_OWNER=OWNER, STUB_ROWS=json.dumps(rows), STUB_EXIT=exit_code, STUB_MOVE=move)
+            STUB_OWNER=OWNER, STUB_ROWS=json.dumps(rows), STUB_EXIT=exit_code, STUB_MOVE=move,
+            GH_LIMIT_DIR=self.root + "/gh-limit")
 
     def assert_kept(self, result, code, words):
         self.assertEqual(code, result.returncode, result.stderr)
@@ -150,6 +154,7 @@ class AnythingElseStays(Fixture):
 
     def test_rows_it_cannot_read_are_not_an_answer(self):
         self.assert_kept(self.helper(exit_code="1"), 12, "whether it landed is unknown")
+        self.assert_kept(self.helper(exit_code="limit"), 75, "limit until ")
 
     def test_a_push_during_the_read_is_held_off_by_the_lease(self):
         result = self.helper(move=SYNC)
