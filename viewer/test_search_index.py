@@ -387,6 +387,9 @@ class FillTests(IndexCase):
         return lambda: 1000 + rv.CALM_EVERY * order.count("sleep")
 
     def test_the_process_that_fills_it_ends_with_the_viewer_and_is_begun_again_where_it_ended(self):
+        # At the lowest priority a busy machine gives the process no turn for a minute and more, whatever the code does.
+        if os.name == "nt":
+            self.enterContext(mock.patch.object(rv.subprocess, "IDLE_PRIORITY_CLASS", rv.subprocess.NORMAL_PRIORITY_CLASS))
         filler = rv.Filler(self.root)
         filler()
         first = filler.child
