@@ -271,6 +271,16 @@ class TheWorkingTreeClasses(Fixture):
         local = f"git -C {self.root.as_posix()} reset --hard"
         self.assertEqual(["reset-hard"], [job[1] for job in hook.read_jobs(guard, local, (str(self.root),))])
 
+    def test_a_quote_in_a_heredoc_message_hides_no_reset_behind_it(self):
+        # `git_argv_guard.py` read the message's quote as the end of the word the heredoc stands in.
+        hook = load_hook()
+        guard = hook.guard_body()
+        guard.EVENT_CWD = str(self.root)
+        for text in ('a 5" disk', 'a "quoted" word', "it's one", "it's two's"):
+            command = f"git commit -m \"$(cat <<'EOS'\n{text}\nEOS\n)\"\ngit reset --hard"
+            with self.subTest(command=command):
+                self.assertEqual(["reset-hard"], [job[1] for job in hook.read_jobs(guard, command, (str(self.root),))])
+
     def test_a_snapshot_past_its_budget_is_refused_not_cut_short(self):
         self.dirty()
         hook = load_hook()
