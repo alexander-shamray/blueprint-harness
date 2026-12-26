@@ -65,15 +65,18 @@ def given():
             "held": ["shop#2"], "by_hand": False, "tasks": [{"id": "shop#3", "severity": "high", "kind": "bug"}]}
     yours = {"now": [{**item, "id": "shop#3", "what": "Which operator is it to be", "command": "! bash x.sh"}],
              "dated": [{**item, "id": "shop#4", "what": "Rewrite the history", "day": "2099-01-01"}], "conductor": [], "unsaid": []}
+    pulls = [{"number": number, "title": f"pull {number}", "url": f"https://example.com/pull/{number}", "state": state, **now}
+             for number, state, now in ((4, "closed", {}), (6, "merged", {}), (9, "red", {"now": True}))]
+    links = {key: {"url": "https://example.com/issue", "pulls": some} for key, some in (("shop#7", pulls), ("shop#3", pulls[:1]), ("shed#1", pulls[1:2]))}
     sources = [{"name": "shop: список задач", "at": None, "wrong": "", "note": ""},
                {"name": "shop: GitHub", "at": "2026-01-01T12:00:00+00:00", "wrong": "HTTP 502", "note": ""}]
-    return {"search": search, "runs": {"tasks": tasks, "yours": yours, "sources": sources, "conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True, "counts": counts,
+    return {"search": search, "runs": {"tasks": tasks, "links": links, "yours": yours, "sources": sources, "conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True, "counts": counts,
                                                "pool": pool}],
                      "nights": [night("shop", RUN, True, *[group(f"A{n}", f"task {n}") for n in range(1, 30)],
                                       group("D1", "finished", "done")),
                                 night("shed", ARCHIVED, False, group("B1", "archived", "done"))]},
             "old": [night("yard", OLD, False, group("C1", "old", "done"))],
-            "graph": graph, "log": says, "agents": [{"id": "agent-one", "title": "reviewer"}], "session": "s1"}
+            "graph": {**graph, "links": links}, "log": says, "agents": [{"id": "agent-one", "title": "reviewer"}], "session": "s1"}
 
 
 class Runs:
@@ -229,6 +232,7 @@ const KEPT = {
   "#runs .tally button": { set: async () => { await ready12(); $$("#runs .tally button")[1].click(); }, read: () => [$$("#runs .tally button").map(b => b.getAttribute("aria-pressed")), $$("#runs .job").length] },
   "#runs .job .name": { set: async () => { await ready12(); $("#runs .job .name").click(); }, read: () => $$("#runs .job").map(li => [li.querySelector(".name").getAttribute("aria-expanded"), li.textContent]) },
   "#runs .tasks > .dim, #yours .tasks > .dim": { set: async () => { await ready12(); $("#runs .tasks > button").click(); }, read: () => [$$("#runs .job").length, $("#runs .tasks > button")?.textContent] },
+  ".pulls button": { set: () => $("#runs .pulls button").click(), read: () => [$("#runs .pulls button").getAttribute("aria-expanded"), $("#runs .pulls").innerText] },
   "#resources > summary": { set: () => $("#resources > summary").click(), read: () => [$("#resources").open, $("#strip").offsetWidth > 0] },
   "#resources .cap button": { set: () => $("#resources .cap button").click(),
     read: () => [$("#resources .cap button").getAttribute("aria-expanded"), $("#resources .rest-of").textContent] },
@@ -391,7 +395,7 @@ cases["a task's row is one line whose whole title the pointer, the focus and a c
     name.click(); same([tall() > 1, name.scrollWidth <= name.clientWidth + 1, told()], [true, true, null], "opened");
     same([$("#list").scrollWidth <= $("#list").clientWidth, $$("#runs .job > *").every(e => at(e).right <= at($("#runs .tasks")).right + 1)], [true, true], `sideways at ${side}`);
     // The columns of all rows line up.
-    if (!under) same([".grade", ".kind", "a", ".name"].map(part => new Set($$(`#runs .job ${part}`).map(e => Math.round(at(e).left))).size), [1, 1, 1, 1], "the columns");
+    if (!under) same([".grade", ".kind", "a:not(.pulls a)", ".name"].map(part => new Set($$(`#runs .job ${part}`).map(e => Math.round(at(e).left))).size), [1, 1, 1, 1], "the columns");
     await pause(3 * POLL); same($("#runs .job .name").getAttribute("aria-expanded"), "true", "after new answers");
   }
 };
@@ -577,6 +581,26 @@ cases["a record of another version, or none that reads, opens the page as new"] 
   for (const text of ["{", "null", "7", JSON.stringify({ v: 2, page: "graph", off: [], help: true, flat: true })]) {
     await open("/", text); same(showing(), false, text); await toGraph(); same([boxes(), $("#how").hidden, $("#flat").ariaLabel], fresh, text); }
   await open("/", { page: "graph", off: "all", unfolded: 7, find: null }); same([showing(), boxes()], [true, fresh[0]], "fields of another kind");
+};
+cases["a task's links are worked by the keyboard at any width, and a click on one neither opens nor folds its row"] = async () => {
+  try { for (const width of [1400, 380]) {
+    frame.style.width = `${width}px`; await open(); await run("A2"); await ready12(); $("#yours h2 button").click(); $("#yours .job .name").click();
+    const rows = () => [chosen(), win.location.hash, ...$$("[aria-expanded]").map(b => b.getAttribute("aria-expanded"))], was = rows();
+    for (const place of ["#runs .led-by", "#runs .job", "#yours .job", "#ways"]) {
+      const all = $$(`${place} .pulls a`).filter(a => a.checkVisibility()), here = `${place} at ${width}`; same(all.length > 0, true, `links in ${here}`);
+      for (const a of all) { a.focus(); same([doc.activeElement === a, a.target, a.rel.includes("noreferrer"), a.closest("button")], [true, "_blank", true, null], here);
+        same(box(a).right <= doc.documentElement.clientWidth, true, `${here} is in sight`); a.addEventListener("click", event => event.preventDefault()); a.click(); }
+      same(rows(), was, `a click in ${here}`); }
+    const own = $("#ways .pulls button"), link = () => $("#ways .pulls a"); same(own.textContent, "ещё 2", "the older ones"); own.focus(); own.click();
+    same([$$("#ways .pulls a").filter(a => a.offsetWidth).map(a => a.textContent), chosen()], [["PR #4 ⊘ не слит", "PR #6 ✓ слит", "PR #9 ✗ CI красный"], was[0]], "opened in order");
+    // The journal's links are drawn again only when they say something new, and the focus stays on one either way.
+    link().focus(); const { links, ...runs } = given.runs, more = { ...links, "shop#7": { ...links["shop#7"], pulls: links["shop#7"].pulls.map(p => ({ ...p, state: "merged" })) } };
+    await post("/given", { runs: { ...runs, links: more } }); await until(() => !$("#ways").textContent.includes("CI"), "the refresh"); same($$("#ways .pulls a").length, 3, "still open");
+    same(doc.activeElement.dataset.key, link().dataset.key, "the focus");
+    await toGraph(); type($("#find"), "PR 4"); await until(() => $$("#finds li").length === 1, "the task"); key($("#find"), "Enter"); await until(() => part("task") === "shop#3", "found by its pull request");
+    const card = $("#card .pulls a"); card.focus(); await post("/given", { graph: { ...given.graph, nodes: given.graph.nodes.map(t => ({ ...t, title: `${t.title} again` })) } });
+    await until(() => $("#card").textContent.includes("again"), "the card anew"); same(doc.activeElement === $("#card .pulls a") && doc.activeElement !== card, true, "the card's focus"); } }
+  finally { frame.style.width = ""; }
 };
 cases["the four keys of before go into the record"] = async () => {
   await away(); localStorage.clear(); for (const [name, value] of [["side", "444"], ["flat", "1"], ["legend", "closed"]]) localStorage.setItem(name, value);
