@@ -220,7 +220,7 @@ def path_which(name):
     """The first executable `name` on PATH, never one in the current directory, or None.
 
     shutil.which looks in the current directory first on Windows, where a merged change could plant gh.cmd. Copied
-    from dispatch_board because this helper imports nothing else of the dispatcher's."""
+    from dispatch_board, which this helper loads only to judge a text's names."""
     here = os.path.normcase(os.path.realpath(os.getcwd()))
     if os.name == "nt":
         exts = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
@@ -281,7 +281,7 @@ def refuse_private_names(repo, text):
 
 def sync_row(number):
     """Move or delete the issue's task-list row by its new state, through the helper that owns the list; the reason
-    it did not, or None. A child, so this helper still imports nothing of the dispatcher's."""
+    it did not, or None. A child, so the list keeps its one writer."""
     script = Path(__file__).with_name("dispatch_board.py")
     try:
         done = subprocess.run([sys.executable, str(script), "tasks", "sync", number], cwd=ROOT, capture_output=True,
