@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -290,23 +291,45 @@ def loaded():
     return tests
 
 
+@contextlib.contextmanager
+def bounded(seconds):
+    """End this process, each thread's place printed, once what this holds has run `seconds`; None sets no bound.
+
+    `faulthandler`'s own timer needs no Python to run, so it ends one C call that never returns. A process has one, which
+    `test_git_argv_guard.py` takes for each verdict and then cancels, so a thread a moment behind it ends what is left.
+    """
+    if seconds is None:
+        yield
+        return
+
+    def end():
+        faulthandler.dump_traceback(file=sys.__stderr__)
+        os._exit(1)
+
+    behind = threading.Timer(seconds + 1, end)
+    behind.daemon = True
+    behind.start()
+    faulthandler.dump_traceback_later(seconds, exit=True, file=sys.__stderr__)
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+        behind.cancel()
+
+
 def run_classes(tests, ids, times, bound=None):
     """Run `ids` one class at a time, each its own suite, and write each class's seconds to `times`; whether all passed.
 
-    A class past `bound` seconds ends this process with a traceback. Only a worker passes one: the process has a single
-    such timer, which a case calling this inside a worker would take from the class it is part of.
+    A class past `bound` seconds ends this process. Only a worker passes one, since it is the worker's own to end.
     """
     rows, passed = [], True
     for cls in dict.fromkeys(owner(test_id) for test_id in ids):
-        if bound:
-            faulthandler.dump_traceback_later(bound, exit=True)
         began = time.monotonic()
-        result = unittest.TextTestRunner(verbosity=2).run(
-            unittest.TestSuite(tests[i] for i in ids if owner(i) == cls))
+        with bounded(bound):
+            result = unittest.TextTestRunner(verbosity=2).run(
+                unittest.TestSuite(tests[i] for i in ids if owner(i) == cls))
         rows.append(f"{time.monotonic() - began:.1f}\t{cls}\n")
         passed = passed and result.wasSuccessful()
-    if bound:
-        faulthandler.cancel_dump_traceback_later()
     times.write_text("".join(rows), encoding="utf-8")
     return passed
 
@@ -323,8 +346,8 @@ def run_listed(listing):
         print("shard-harness-suite.py: this worker was given no ids to run",
               file=sys.stderr)
         return 2
-    faulthandler.dump_traceback_later(CLASS_BOUND, exit=True)
-    tests = loaded()
+    with bounded(CLASS_BOUND):
+        tests = loaded()
     outstanding = sorted(set(wanted) - set(tests))
     if outstanding:
         print("shard-harness-suite.py: discovery does not hold "
@@ -356,9 +379,8 @@ def run_queue(work):
     holding an id discovery does not hold is refused and never reaches `done/`, so the parent's check names it.
     """
     settle_streams()
-    faulthandler.dump_traceback_later(CLASS_BOUND, exit=True)
-    tests = loaded()
-    faulthandler.cancel_dump_traceback_later()
+    with bounded(CLASS_BOUND):
+        tests = loaded()
     status = 0
     for name in claims(work):
         ids = (work / "units" / name).read_text(encoding="utf-8").split()

@@ -4,6 +4,7 @@ can lose the log that would say which class hung."""
 import contextlib
 import importlib.util
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -14,10 +15,11 @@ from unittest import mock
 
 RUNNER = Path(__file__).resolve().parents[2] / "payload" / ".claude" / "scripts" / "shard-harness-suite.py"
 
-HANGS = """import threading, unittest
+HANGS = """import faulthandler, os, threading, unittest
 
 class Hangs(unittest.TestCase):
     def test_never_ends(self):
+        if os.environ.get("CANCELS"): faulthandler.cancel_dump_traceback_later()
         threading.Event().wait()
 
 class Passes(unittest.TestCase):
@@ -57,14 +59,14 @@ SHARD = loaded()
 
 class AHungClassIsEndedAndNamed(unittest.TestCase):
 
-    def run_over(self, serial=""):
+    def run_over(self, serial="", **environ):
         """A whole run over one class that hangs and one that passes."""
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "test_fixture.py").write_text(HANGS, encoding="utf-8")
             stand_in = Path(tmp) / "stand_in.py"
             stand_in.write_text(STAND_IN, encoding="utf-8")
             return subprocess.run([sys.executable, str(stand_in), str(RUNNER), tmp, serial], capture_output=True,
-                                  text=True, encoding="utf-8", timeout=120)
+                                  text=True, encoding="utf-8", timeout=120, env={**os.environ, **environ})
 
     def test_a_queued_class_that_never_ends_fails_the_run_by_name_and_the_rest_still_runs(self):
         done = self.run_over()
@@ -73,13 +75,20 @@ class AHungClassIsEndedAndNamed(unittest.TestCase):
         self.assertIn("test_fixture.Passes", done.stdout)
         # The worker's log says which line it stood on.
         self.assertIn("Timeout (0:00:03)!", done.stdout)
-        self.assertRegex(done.stdout, r'test_fixture\.py", line 5 in test_never_ends')
+        self.assertRegex(done.stdout, r'test_fixture\.py", line 6 in test_never_ends')
+
+    def test_a_class_that_cancels_the_process_timer_is_ended_all_the_same(self):
+        done = self.run_over(CANCELS="1")
+        self.assertRegex(done.stderr, r"1 of 2 units never finished.*test_fixture\.Hangs")
+        self.assertNotIn("Timeout (", done.stdout)
+        self.assertRegex(done.stdout, r'test_fixture\.py", line 6 in test_never_ends')
+        self.assertNotIn("ending every worker", done.stdout)
 
     def test_a_serial_class_that_never_ends_fails_the_run_too(self):
         done = self.run_over("test_fixture.Hangs")
         self.assertEqual(1, done.returncode, done.stdout + done.stderr)
         self.assertIn("serial: 1 tests failed", done.stdout)
-        self.assertRegex(done.stdout, r'test_fixture\.py", line 5 in test_never_ends')
+        self.assertRegex(done.stdout, r'test_fixture\.py", line 6 in test_never_ends')
 
 
 class AWorkerThatCannotEndItselfIsEnded(unittest.TestCase):
