@@ -3882,8 +3882,8 @@ model* files.
 **The line reader is one scan that tracks quotes**, because each of its
 four jobs turns on whether a character sits inside one: a backslash-newline
 inside single quotes is kept, a `#` starts a comment only where it begins a
-word, a `<<` opens a heredoc only outside quotes, and a `$(…)` is lifted
-out of its word anywhere but inside single quotes. `shlex` knows none of
+word, a `<<` opens a heredoc only outside quotes, and a `$(…)` is never
+lifted out of its word inside single quotes. `shlex` knows none of
 this, so an indented continuation would reach it as a newline token, read
 as a separator, and an apostrophe in a comment as an unbalanced quote.
 
