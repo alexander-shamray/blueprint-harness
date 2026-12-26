@@ -1,5 +1,6 @@
 import itertools
 import json
+import os
 import tempfile
 import unittest
 from datetime import datetime
@@ -28,6 +29,7 @@ class LimitCase(unittest.TestCase):
         patch = mock.patch.object(wl, "FILE", str(self.file))
         patch.start()
         self.addCleanup(patch.stop)
+        self.enterContext(mock.patch.dict(os.environ, {"GH_LIMIT_DIR": str(self.root / "gh-limit")}))
 
     def put(self, path, text):
         # Two writes of one length within the clock's tick would read as no change.

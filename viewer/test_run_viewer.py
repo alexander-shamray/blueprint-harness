@@ -1926,6 +1926,7 @@ class PullsTests(unittest.TestCase):
         held = mock.patch.object(rv, "moved", return_value=self.TODAY)
         held.start()
         self.addCleanup(held.stop)
+        self.enterContext(mock.patch.dict(os.environ, {"GH_LIMIT_DIR": self.enterContext(tempfile.TemporaryDirectory())}))
 
     def test_what_came_and_went_is_counted_from_the_local_midnight(self):
         at = datetime.combine(date.today(), datetime.min.time()).astimezone(timezone.utc)
