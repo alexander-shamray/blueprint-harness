@@ -1076,6 +1076,23 @@ class TheMachineIsKeptAwake(Runs):
                          [cb.moment(stands["s1 A1"][key]) - at for key in ("looked", "seen")])
         self.assertEqual({"since": None, "looked": woken, "seen": woken, "told": False}, stands["load"])
 
+    def test_an_executor_watched_for_hours_is_silent_only_for_what_it_was_awake(self):
+        self.start()
+        clock = [cb.moment("2026-12-26T03:41:00+05:00")]
+        wrote = (clock[0] - timedelta(minutes=5)).isoformat(timespec="milliseconds")
+        cb.save(self.run_dir, "stands.json", {"s1 A1": {
+            "since": wrote, "looked": (clock[0] - timedelta(hours=2)).isoformat(), "seen": clock[0].isoformat(),
+            "told": False}})
+        cr._told_slept(self.run_dir, [(clock[0].timestamp(), clock[0].timestamp() + 51 * 60)])
+        found = {"s1 A1": (wrote, cb.SILENT, "s1 A1 has written nothing")}
+        with mock.patch.object(cb, "_standing", return_value=found), mock.patch.object(cb, "now", lambda: clock[0]):
+            told = []
+            # The first look as the machine wakes, and then one a minute, as the listener makes them.
+            for minutes in (51, *[1] * 25):
+                clock[0] += timedelta(minutes=minutes)
+                told.append(cb.stands(self.run_dir))
+        self.assertEqual([None] * 25 + ["stands: s1 A1 has written nothing, for 30 min"], told)
+
     def test_the_listener_tells_a_sleep_before_it_judges_what_stands(self):
         self.start()
         said, seen = [], []
