@@ -1821,7 +1821,10 @@ directory, so `rm -rf ..` and `rm -rf ../*` are refused from the root, and
 is the user's temp directory by the registry's `TMP`, then `TEMP`: Git Bash
 mounts it once for the user, so in a dispatched session, whose `TEMP` is a
 private scratch, `gettempdir()` names another place, measured on 2026-12-26
-(#1467). Any other `/name` is in Git's install directory and places no file.
+(#1467). The staged read takes both as temp roots; the denies and the
+dispatcher's state take the session's own alone. Any other `/name` is in Git's
+install directory: it places no file, and one copied from there lands under
+its own name.
 A mount the first Git Bash process made under another `TEMP` is not seen, a
 residual. `rescue-snapshot.py` reads its paths through the same function.
 
