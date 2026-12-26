@@ -4742,6 +4742,12 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         for spelled in (f"/tmp/{below}/clone", shlex.quote(os.path.join(outside, "clone"))):
             self.refused(f"rm -rf {spelled}", env=moved)
 
+    @unittest.skipUnless(os.name == "nt", "`/usr` is in Git's own install on Windows alone")
+    def test_a_source_in_gits_own_install_lands_under_its_name(self):
+        env = {"HOME": os.path.join(self.root, "notes")}
+        self.refused("cp /etc/skel/.bashrc ~/", "cp -r /usr/share/.claude .", env=env)
+        self.admitted("cp /etc/hosts .claude/", "cp /etc/hosts notes/", env=env)
+
     def test_git_bashs_tmp_comes_from_the_registry_and_not_from_a_moved_temp(self):
         # Asked of a stand-in for `winreg` on every host.
         winreg = types.ModuleType("winreg")
