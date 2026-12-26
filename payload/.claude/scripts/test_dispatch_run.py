@@ -2674,7 +2674,8 @@ class ConductedTests(InRoot):
         dr.save_state(state_dir(), {"run": RUN, "conducted": True, "groups": {}})
 
         def lifted(source, meanwhile):
-            shutil.rmtree(state_dir() / "bodies", ignore_errors=True)
+            if (state_dir() / "bodies").exists():
+                shutil.rmtree(state_dir() / "bodies")
             Path("todo.md").write_text(tasks_of(*held), encoding="utf-8", newline="")
 
             def reads(name, answer):
