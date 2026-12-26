@@ -621,6 +621,9 @@ cases["theme: every open tab takes it, both ways, and a tab that has not yet hea
 };
 cases["theme: with storage off or full it is this tab's until it closes"] = async () => {
   for (const how of ["off", "full"]) { await open(`/?${how}`); wears("dark"); same(worn(), dressed("dark"), how); await pause(400); same(worn(), dressed("dark"), `${how}, after the page has written`); }
+  // A record that reads and takes no write does not bring the old theme back; another tab's choice still comes.
+  await open("/?full", { theme: "light" }); same(worn(), dressed("light"), "kept"); wears("dark"); await pause(400); win.write(); same(worn(), dressed("dark"), "over the record");
+  localStorage.setItem("viewer", JSON.stringify({ ...JSON.parse(localStorage.viewer), theme: "light", page: "graph" })); await until(() => worn()[1] === "light", "another tab's"); same(worn(), dressed("light"), "another tab's");
 };
 cases["theme: the menu opens under its button, in the window at any width, and its Escape lets go of no task"] = async () => {
   try { for (const width of [1500, 700, 360]) {
