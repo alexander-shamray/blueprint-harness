@@ -211,6 +211,21 @@ class LandingMark(unittest.TestCase):
             self.assertTrue(self.marked(proved))
         self.assertEqual(1, len(self.github.comments))
 
+    def test_a_refused_delete_posts_no_further_mark_at_the_next_look(self):
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "proved")
+        proved = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "update-ref", f"refs/remotes/origin/{BRANCH}", proved)
+        dr.start_landing(self.root, 7, proved)
+        self.github.refused = (("api", "-X", "DELETE"),)
+        clock, err = [0.0], io.StringIO()
+        with mock.patch.object(dr.time, "monotonic", lambda: clock[0]), contextlib.redirect_stderr(err):
+            step = dr._landing_follower(self.root, self.entry(oid=proved))
+            step()
+            clock[0] += dr.LANDING_STEP
+            step()
+        self.assertEqual(2, len(self.github.comments))
+        self.assertIn("keeps an older one", err.getvalue())
+
     def test_a_landing_waiting_for_the_window_keeps_its_mark(self):
         git(self.root, "commit", "-q", "--allow-empty", "-m", "proved")
         proved = git(self.root, "rev-parse", "HEAD")

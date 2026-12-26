@@ -3145,7 +3145,11 @@ def _mark_landing(root, pr, oid):
     old = _landing_marks(root, pr)
     _landing_gh(root, "pr", "comment", str(pr), "--body", f"{LANDING.format(oid)}\n{LANDING_SAID}", again=False)
     for mark in old:
-        _delete_mark(root, mark)
+        try:
+            _delete_mark(root, mark)
+        except Refusal as error:
+            # Said, not raised: the new mark is made, and a retry would post another beside it at every look.
+            print(f"landing mark: #{pr} keeps an older one beside the new: {error}", file=sys.stderr)
 
 
 def _has_origin(root):
