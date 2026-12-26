@@ -10,7 +10,7 @@ LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 [ "$#" -eq 0 ] || { echo "usage: gh-security-alerts.sh   (no arguments)" >&2; exit 2; }
 
 held=$(mktemp -d)
-trap 'rm -rf -- "$held"' EXIT
+trap 'ended=$?; rm -rf -- "$held"; limit_ends "$ended"' EXIT
 
 about=$(gh_read repo view --json nameWithOwner,visibility,defaultBranchRef \
   --jq '[.nameWithOwner, .visibility, .defaultBranchRef.name] | join(" ")' | tr -d '\r') ||

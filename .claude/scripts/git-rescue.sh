@@ -19,6 +19,13 @@ ref_of() {
   printf 'refs/%s\n' "$name"
 }
 
+# The commit holding a saved stash's untracked files, its third parent, or nothing.
+# The class is asked first: a saved branch's tip may be a merge of three parents.
+untracked_of() {
+  [[ "$1" =~ Z-stash-(drop|clear)(-[0-9]+)?$ ]] || return 0
+  git rev-parse --verify --quiet "$1^3^{commit}" || true
+}
+
 # The stamp in the name is when the hook ran; a saved branch or pushed tip keeps
 # its own commit date, so the age is read from the name. GNU date, then BSD's.
 age() {
@@ -49,6 +56,11 @@ case "$1" in
     [ "$#" -eq 2 ] || usage
     ref=$(ref_of "$2")
     git show --stat "$ref"
+    untracked=$(untracked_of "$ref")
+    if [ -n "$untracked" ]; then
+      printf '\nuntracked files:\n'
+      git ls-tree -r --name-only --full-tree "$untracked"
+    fi
     ;;
   restore)
     [ "$#" -eq 2 ] || usage
@@ -63,6 +75,15 @@ case "$1" in
       { echo "$path is not ignored in $main — add .claude/worktrees/ to .gitignore" >&2; exit 2; }
     [ ! -e "$main/$path" ] || { echo "already restored: $main/$path" >&2; exit 3; }
     git -C "$main" -c core.longpaths=true worktree add --detach "$path" "$ref"
+    untracked=$(untracked_of "$ref")
+    if [ -n "$untracked" ]; then
+      # Through an index of its own, so the files come back untracked, as they were.
+      index="$(git -C "$main/$path" rev-parse --absolute-git-dir)/rescue-untracked"
+      { GIT_INDEX_FILE="$index" git -C "$main/$path" read-tree "$untracked" &&
+        GIT_INDEX_FILE="$index" git -C "$main/$path" -c core.longpaths=true checkout-index --all --force; } ||
+        { echo "$main/$path lacks untracked files of $ref: they are in $untracked" >&2; exit 1; }
+      rm -f "$index"
+    fi
     echo "restored $ref into $main/$path"
     ;;
   *) usage ;;

@@ -150,7 +150,8 @@ def tracked(slug, text, path, symbol):
 
 
 def _refuse_private_names(slug, text):
-    code, _, err = _bash('. "$1/private-names.sh" && refuse_private_names "$2" "$(cat)"',
+    # One further try of a dropped read, since the shell's own pauses outlast CHILD_TIMEOUT.
+    code, _, err = _bash(': "${GH_READ_PAUSES=10}"; . "$1/private-names.sh" && refuse_private_names "$2" "$(cat)"',
                          (ROOT / ".claude" / "scripts").as_posix(), slug, stdin=text.encode("utf-8"))
     if code:
         raise Stop(5 if code == 5 else 3, err)

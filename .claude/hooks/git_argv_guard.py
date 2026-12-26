@@ -9,6 +9,7 @@ import functools
 import glob
 import json
 import os
+import posixpath
 import re
 import shlex
 import sys
@@ -420,9 +421,7 @@ def moved_file(value, tail, path, cwd=None, whole=False):
     A relative value is from `cwd`. `whole` counts the directories holding it, short of the first
     that also holds the home and of the filesystem's root, as a move, a copy or a link puts them whole.
     """
-    if os.name == "nt":
-        value = DRIVE_SPELLING.sub(lambda match: match.group(1) + ":" + (
-            os.sep if match.end() == len(value) else ""), value)
+    value = windows_spelling(value)
     if not (os.path.isabs(value) or value.startswith(("/", "\\"))):
         value = os.path.join(cwd or os.getcwd(), value)
     target = os.path.normpath(os.path.join(os.path.abspath(value), *tail))
@@ -2310,6 +2309,11 @@ COMMAND_PREFIX_WORDS = frozenset({"!", "{", "do", "elif", "else", "if", "then",
                                   "until", "while"})
 
 
+# Those words before a command, as text. Stepped over for a heredoc on the helper's own run, never after a pipe, where
+# `| { bash <helper>; bash; }` leaves the rest of the bytes to the second shell.
+RESERVED_PREFIX = re.compile(r"\s*(?:(?:!|\{|do|elif|else|if|then|until|while)\s+)*")
+
+
 def leading_command(run):
     """The command word of `run`, past any assignment or reserved word.
 
@@ -2333,13 +2337,30 @@ def helper_run(run):
     return len(words) > 1 and words[0] in ("bash", "sh") and ISSUE_HELPER_PATH.fullmatch(words[1]) is not None
 
 
-def stdin_shells(group, first):
-    """The positions in pipeline `group` of the runs that execute their stdin.
+def script_fed_pipelines(tokens):
+    """Each pipeline of `tokens` with a run that executes its stdin, as `(pipeline, those runs' positions)`.
 
-    An issue helper's reads it as data where `group` is the line's `first` pipeline, as a heredoc it is handed there
-    is."""
-    return [position for position, run in enumerate(group)
-            if reads_stdin_as_script(run) and not (first and helper_run(run))]
+    An issue helper's run reads it as data wherever its pipeline stands, after runs `runs_inert` admits, as it reads a
+    heredoc it is handed there."""
+    # The runs before are read only once a helper's is met, and each once, so a line without one pays nothing.
+    unread, inert, text = [], True, " ".join(tokens)
+    defined = None
+    for group in pipeline_groups(tokens):
+        shells = []
+        for position, run in enumerate(group):
+            if not reads_stdin_as_script(run):
+                continue
+            if helper_run(run):
+                if inert and unread:
+                    defined = defines_function(tokens) if defined is None else defined
+                    inert = not defined and runs_inert(unread, text)
+                    unread = []
+                if inert:
+                    continue
+            shells.append(position)
+        if shells:
+            yield group, shells
+        unread.extend(group)
 
 
 def reads_stdin_as_script(words):
@@ -2482,22 +2503,93 @@ def _helper_reads_stdin_as_data(command, start):
 
     A shell handed a file reads stdin as data. Only this literal shape, after what `helper_prefix_inert` admits: an
     assignment, a wrapper or another `cd` before it runs the text or moves the path."""
-    return ISSUE_HELPER_RUN.match(command, start) is not None and helper_prefix_inert(command[:start])
+    return (ISSUE_HELPER_RUN.match(command, RESERVED_PREFIX.match(command, start).end()) is not None
+            and helper_prefix_inert(command[:start]))
 
 
-# Beside `READING_COMMANDS` and `DATA_ONLY_COMMANDS`, the runs that may come before an issue helper's, each setting
-# nothing `bash` or the helper's path resolves by: `gh` and a loop's words; a `cd` is asked where it lands. A loop's
-# variable is lower case, no proxy's and not in the environment: none bash reads, none the helper's programs inherit.
-HELPER_PREFIX_COMMANDS = frozenset({"gh", "for", "done"})
+# The builtins and reserved words that can change what `bash` or an issue helper's path resolves to in a later run: they
+# set a variable, name a function, an alias or a program, move the shell, or run another command in it. Bash has no
+# others, the suite placing each word of `compgen`, and a program is a child that can do none of it. `cd` is asked where
+# it lands, `set` which options and `for` what it sets. A loop's variable is lower case, no proxy's and not in the
+# environment: none bash reads, none the helper's programs inherit.
+SHELL_STATE_COMMANDS = frozenset({
+    ".", "alias", "bind", "builtin", "case", "command", "complete", "compgen", "compopt", "coproc", "declare", "enable",
+    "esac", "eval", "exec", "export", "fc", "function", "getopts", "hash", "history", "jobs", "let", "local", "mapfile",
+    "popd", "pushd", "read", "readarray", "readonly", "select", "shopt", "source", "time", "trap", "typeset", "unalias",
+    "unset",
+})
 LOOP_VARIABLE = re.compile(r"[a-z_][a-z0-9_]*")
+# `set`'s options for errors, unset names, traces and pipes; `-a` and `-k` hand a later program a variable.
+SET_OPTIONS = re.compile(r"(?:[-+][eux]*(?:o (?:pipefail|errexit|nounset|xtrace))?(?: |$))+")
 ABSOLUTE_WORD = re.compile(r"^(?:/|[A-Za-z]:[\\/])")
+# A command word read as itself: no expansion, substitution or glob names another program in its place.
+LITERAL_COMMAND = re.compile(r"[\w./:\\~+-]+|\[\[?|\}")
+
+
+# What may follow a function's `()`, beside a `(`: a compound command's first word.
+FUNCTION_BODY_WORDS = frozenset({"{", "[[", "case", "for", "if", "select", "until", "while"})
+
+
+def defines_function(tokens):
+    """Whether `tokens` hold a function's definition: one name, `()` and a compound command.
+
+    A quoted `'()'` is the same token, and is an argument where more than a name precedes it or no body follows."""
+    names = 0
+    for index, token in enumerate(tokens):
+        if not is_boundary(token):
+            names += token not in COMMAND_PREFIX_WORDS
+            continue
+        if names == 1:
+            end = index
+            while end < len(tokens) and is_boundary(tokens[end]):
+                end += 1
+            joined = "".join(tokens[index:end]).replace(";", "")
+            # `is_boundary` counts some of the words that open a body, `{` among them, as separators.
+            opened = tokens[index + 1:end + 1]
+            if joined.startswith("()") and ("(" in joined[2:] or FUNCTION_BODY_WORDS.intersection(opened)):
+                return True
+        names = 0
+    return False
+
+
+def runs_inert(runs, text):
+    """Whether no run of `runs`, from the command `text`, changes what a later `bash <issue helper>` runs.
+
+    A `cd` is admitted to one absolute directory holding `.git`, whose helper is the managed one."""
+    for run in runs:
+        lead = leading_command(run)
+        if any(ASSIGNMENT.match(word) for word in (run[:run.index(lead)] if lead else run)):
+            return False
+        if not lead:
+            continue
+        operands = run[run.index(lead) + 1:]
+        name = program_name(lead)
+        if name in SHELL_STATE_COMMANDS or not LITERAL_COMMAND.fullmatch(lead):
+            return False
+        # `printf -v` and `wait -p` set the variable they name.
+        if (name == "printf" and operands and operands[0].startswith("-v")
+                or name == "wait" and any(word.startswith("-") and "p" in word for word in operands)):
+            return False
+        if name == "set" and not SET_OPTIONS.fullmatch(" ".join(operands)):
+            return False
+        if name == "for":
+            variable = (operands or [""])[0]
+            # `for x do <command>` holds that command in this run, unread.
+            if operands[1:2] not in ([], ["in"]):
+                return False
+            if not LOOP_VARIABLE.fullmatch(variable) or variable in os.environ or variable.endswith("proxy"):
+                return False
+        if name == "cd":
+            if len(operands) != 1 or not ABSOLUTE_WORD.match(operands[0]):
+                return False
+            place = written_path(operands[0], EVENT_CWD or os.getcwd(), text)
+            if place is None or elsewhere(place) or not os.path.exists(os.path.join(place, ".git")):
+                return False
+    return True
 
 
 def helper_prefix_inert(prefix):
-    """Whether the text `prefix`, before an issue helper's run, leaves its stdin data.
-
-    Each run is led by a reader, a printer or one of `HELPER_PREFIX_COMMANDS`, a `do` before it, or is an issue
-    helper's or a `cd` to one absolute directory holding `.git`; not an assignment, `export`, `source` or a function."""
+    """Whether the text `prefix`, before an issue helper's run, leaves its stdin data, by `runs_inert`."""
     if not prefix.strip():
         return True
     try:
@@ -2508,23 +2600,7 @@ def helper_prefix_inert(prefix):
         tokens = list(lexer)
     except ValueError:
         return False
-    for run in command_runs(tokens):
-        lead = leading_command(run)
-        if lead != run[0] and run[0] != "do" or not lead:
-            return False
-        variable = (run[run.index(lead) + 1:] or [""])[0]
-        if lead == "for" and (not LOOP_VARIABLE.fullmatch(variable) or variable in os.environ
-                               or variable.endswith("proxy")):
-            return False
-        if program_name(lead) in READING_COMMANDS | DATA_ONLY_COMMANDS | HELPER_PREFIX_COMMANDS or helper_run(run):
-            continue
-        operands = run[1:]
-        if lead != "cd" or len(operands) != 1 or not ABSOLUTE_WORD.match(operands[0]):
-            return False
-        place = written_path(operands[0], EVENT_CWD or os.getcwd(), prefix)
-        if place is None or elsewhere(place) or not os.path.exists(os.path.join(place, ".git")):
-            return False
-    return True
+    return not defines_function(tokens) and runs_inert(command_runs(tokens), prefix)
 
 
 def _consumes_as_script(command, position, ordinary):
@@ -2566,10 +2642,7 @@ def unmodelled_printer(tokens):
     Its joined argv is not the bytes it writes, and the join is the safe-looking
     one (`printf 'git p%ssh …' u | bash`), so the case refuses; the plain forms
     reach `evaluated_scripts`. `docs/harness-boundaries.md`, *Git argv guard hook*."""
-    for index, group in enumerate(pipeline_groups(tokens)):
-        shells = stdin_shells(group, index == 0)
-        if not shells:
-            continue
+    for group, shells in script_fed_pipelines(tokens):
         for run in group[:max(shells)]:
             # A run can be assignments and nothing else, for which
             # `leading_command` answers `""`, which `list.index` would not
@@ -2710,10 +2783,7 @@ def evaluated_scripts(tokens):
     # before it is where that text is written: `echo 'git push origin
     # +HEAD:main' | bash` runs the push. A printer's arguments are text under
     # `DATA_ONLY_COMMANDS` until a shell is on the other end of the pipe.
-    for index, group in enumerate(pipeline_groups(tokens)):
-        shells = stdin_shells(group, index == 0)
-        if not shells:
-            continue
+    for group, shells in script_fed_pipelines(tokens):
         for before in group[:max(shells)]:
             command_word = leading_command(before)
             if program_name(command_word) not in DATA_ONLY_COMMANDS:
@@ -2969,8 +3039,9 @@ STDIN_DATA_ROUTE = (
     "write the text to a file with `Write` and pass it as `< <path>`: this "
     "guard reads a shell's stdin as a script, quoted delimiter or not, since "
     "it cannot see what the script does with it. An issue helper is read as "
-    "taking data only where nothing before it on the line but a read, a "
-    "printer or a `cd` onto a checkout's root runs, spelled "
+    "taking data anywhere on the line where nothing before it is an "
+    "assignment, a function, a shell-state builtin such as `export` or "
+    "`source`, or a `cd` but one onto a checkout's root, spelled "
     "`bash .claude/scripts/gh-issue-sweep.sh <args> <<'DELIM'` or "
     "`cat <<'DELIM' | bash .claude/scripts/gh-issue-sweep.sh <args>`, which "
     "is the route where `Write` is denied, as in a sweep; "
@@ -3305,6 +3376,48 @@ WORKTREE_BELOW = re.compile(r"(?i)^\.claude[\\/]worktrees[\\/][^\\/]+[\\/](.*)$"
 
 # Bash on Windows spells `C:\x` as `/c/x`, which `abspath` reads as `C:\c\x`.
 DRIVE_SPELLING = re.compile(r"^/([A-Za-z])(?=/|$)")
+# Its `/tmp` is a mount of its own, whose case it folds.
+TMP_SPELLING = re.compile(r"(?i)^/tmp(?=/|$)")
+# Any other `/name` is in Git's own install, not on the current drive as `abspath` reads it. The root itself and a glob
+# or brace of its names stay judged as the drive's root, so `rm -rf /*` is refused.
+GIT_BASH_ONLY = re.compile(r"^/[^/\\*?\[{]+(?=/|$)")
+
+
+@functools.lru_cache(maxsize=None)
+def git_bash_tmp():
+    """The directory Git Bash mounts as `/tmp`: the user's temp directory as the registry names it.
+
+    `tempfile.gettempdir()` alone would name an executor's private scratch, since `dispatch_run.py` moves `TEMP`; the
+    mount is made once for the user and does not follow it. It answers only where the registry names none.
+    """
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ) as handle:
+            for name in ("TMP", "TEMP"):
+                try:
+                    value = winreg.QueryValueEx(handle, name)[0]
+                except OSError:
+                    continue
+                if isinstance(value, str) and value.strip():
+                    return winreg.ExpandEnvironmentStrings(value.strip())
+    except (ImportError, OSError):
+        pass
+    return tempfile.gettempdir()
+
+
+def windows_spelling(path):
+    """`path` with Git Bash's `/c` or `/tmp` ahead of it spelled as Windows does; any other, and off Windows, as is."""
+    if os.name != "nt":
+        return path
+    # Before a mount is read, as Git Bash does, a backslash separating too: `/usr/../*` is the root's. Two separators
+    # open a share, which keeps its spelling.
+    if re.match(r"/(?![/\\])", path):
+        path = posixpath.normpath(path.replace("\\", "/"))
+    if TMP_SPELLING.match(path):
+        return git_bash_tmp() + path[len("/tmp"):]
+    # `abspath("C:")` is that drive's working directory, not the drive.
+    return DRIVE_SPELLING.sub(lambda match: match.group(1) + ":" + (os.sep if match.end() == len(path) else ""), path)
+
 
 # What each verb writes: `destination` the last operand or a `-t` value, `every`
 # each operand, `in-place` the files under `-i`, and `of` the `of=` operand.
@@ -3581,10 +3694,7 @@ def written_path(word, cwd, command):
         literal = expanded_target(literal, command, word)
         if literal is None:
             return None
-    if os.name == "nt":
-        # `abspath("C:")` is that drive's working directory, not the drive.
-        literal = DRIVE_SPELLING.sub(lambda match: match.group(1) + ":" + (
-            os.sep if match.end() == len(literal) else ""), literal)
+    literal = windows_spelling(literal)
     if not (os.path.isabs(literal) or literal.startswith(("/", "\\"))):
         if cwd is None:
             return None
@@ -3592,6 +3702,8 @@ def written_path(word, cwd, command):
     if elsewhere(literal):
         # As spelled: `abspath` puts the cwd's drive before `\??\`, which Windows reads as the share all the same.
         return os.path.normpath(literal)
+    if os.name == "nt" and GIT_BASH_ONLY.match(literal):
+        return None
     return os.path.normpath(os.path.abspath(literal))
 
 
@@ -3638,12 +3750,13 @@ def beneath(path, root):
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
-def scratch_checkout(path):
+def scratch_checkout(path, roots=()):
     """Whether `path` is in a checkout under the temp root the session is not in.
 
-    A mutation proof copies into one, and this target's denies are not about it.
+    A mutation proof copies into one, and this target's denies are not about it. `roots` are temp roots beside this
+    process's own.
     """
-    if not beneath(path, real_path(tempfile.gettempdir())):
+    if not any(beneath(path, real_path(root)) for root in (tempfile.gettempdir(), *roots)):
         return False
     session = checkout_of(os.path.abspath(EVENT_CWD or os.getcwd()))
     return session is None or not beneath(path, real_path(session))
@@ -3666,10 +3779,11 @@ def file_now(word, cwd, command):
 def scratch_landing(path):
     """Whether absolute `path`, resolved, is a `scratch_checkout` place, where a staged read is skipped.
 
-    A guard starts below the temp root outside the session's checkout only once the session stands there, so a version
-    file another run on the line lands there is an accepted residual; what is on disk when the hook runs is still read.
+    What another run on the line lands there is an accepted residual (docs/harness-boundaries.md, *The edit-target
+    guard*). Git Bash's `/tmp` counts too, being above an executor's own temp directory.
     """
-    return path is not None and not elsewhere(path) and scratch_checkout(real_path(path))
+    return path is not None and not elsewhere(path) and scratch_checkout(
+        real_path(path), (git_bash_tmp(),) if os.name == "nt" else ())
 
 
 # `dispatch_run.py` sets it in each `/dispatch` executor's environment; set at all is the test, as the task list's.
@@ -4078,12 +4192,16 @@ def landings(destination, sources, into, cwd, command):
     names = []
     for source in sources:
         spelled = (target_literal(source) or "").rstrip("/\\")
+        if "$" in spelled:
+            spelled = (expanded_target(spelled, command, source) or spelled).rstrip("/\\")
         last = re.split(r"[\\/]", spelled)[-1]
         found = written_path(source, cwd, command)
-        if last in ("", ".", "..") or found is None or any(
+        # A source in Git's own install is no place to judge, and lands under the name it spells all the same.
+        named = os.name == "nt" and "$" not in spelled and GIT_BASH_ONLY.match(windows_spelling(spelled))
+        if last in ("", ".", "..") or (found is None and not named) or any(
                 mark in spelled for mark in "*?[{"):
             return [None]
-        names.append(os.path.basename(found))
+        names.append(os.path.basename(found) if found else last)
     return names or [None]
 
 

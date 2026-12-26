@@ -31,10 +31,13 @@ listing() {
 # Settling a stuck job takes some two minutes a head, so past this second the rest wait for a later listing: half of
 # what deps_run.py gives this one.
 SETTLE_UNTIL="${PR_DEPENDABOT_SETTLE_SECONDS:-450}"
+# The most checks a listing gives of one head, `gh pr list` leaving out the rest unsaid.
+CONTEXTS=100
 refusal=$(mktemp)
 by_head=$(mktemp)
-trap 'rm -f "$refusal" "$by_head"' EXIT
+trap 'ended=$?; rm -f "$refusal" "$by_head"; limit_ends "$ended"' EXIT
 rc=0
+from_jobs=""
 rows=$(listing "$FIELDS,statusCheckRollup" 2> "$refusal") || rc=$?
 # A token refused the rollup, a fine-grained one's answer in a private repository, lists without it and reads each
 # head's checks as the Actions jobs, in the rollup's shape, so the one program below sorts either listing.
@@ -59,6 +62,7 @@ if [ "$rc" -ne 0 ] && token_refused "$refusal"; then
     | map(. + {statusCheckRollup: $rollups[.headRefOid]})') ||
     { echo "the listing of open pull requests did not arrive as the JSON expected" >&2; exit 3; }
   rc=0
+  from_jobs=1
 fi
 [ "$rc" -eq 0 ] ||
   { cat "$refusal" >&2; echo "cannot list the open pull requests" >&2; exit 3; }
@@ -68,6 +72,30 @@ count=$(printf '%s\n' "$rows" | jq 'if type == "array" then length else error("s
   { echo "the listing of open pull requests did not arrive as a JSON array" >&2; exit 3; }
 [ "$count" -lt "$LIMIT" ] ||
   { echo "the listing of open pull requests holds $LIMIT rows, so it may be cut" >&2; exit 4; }
+
+# A row at that many checks is read again by `gh pr view`, which pages through them all. The whole row is taken from
+# that one read, since the head may have moved since the listing. The jobs, read above, are never cut unsaid.
+full=""
+[ -n "$from_jobs" ] || full=$(printf '%s\n' "$rows" | jq -r --argjson most "$CONTEXTS" '
+  .[] | select(type == "object" and (.statusCheckRollup // [] | length) >= $most) | .number' 2> /dev/null |
+  tr -d '\r') ||
+  { echo "the listing of open pull requests did not arrive as the JSON expected" >&2; exit 3; }
+if [ -n "$full" ]; then
+  while IFS= read -r number; do
+    [[ "$number" =~ ^[1-9][0-9]*$ ]] ||
+      { echo "a number in the listing of open pull requests did not arrive as one" >&2; exit 3; }
+    whole=$(gh_read pr view "$number" --repo "$repo" --json "$FIELDS,statusCheckRollup") ||
+      { echo "cannot read the checks of pull request #$number" >&2; exit 3; }
+    printf '%s\n' "$whole" | jq -ce --argjson number "$number" '
+      if .number == $number and (.statusCheckRollup | type) == "array" then . else error("shape") end' \
+      2> /dev/null >> "$by_head" ||
+      { echo "pull request #$number did not arrive as the JSON expected" >&2; exit 3; }
+  done < <(printf '%s\n' "$full")
+  rows=$(printf '%s\n' "$rows" | jq --slurpfile again "$by_head" '
+    (reduce $again[] as $one ({}; .[$one.number | tostring] = $one)) as $whole
+    | map($whole[.number | tostring] // .)' 2> /dev/null) ||
+    { echo "the listing of open pull requests did not arrive as the JSON expected" >&2; exit 3; }
+fi
 
 # A finished job GitHub leaves unfinished is settled from its head's jobs, as pr-checks.sh settles it, or a green bump
 # would wait for a night that never sees it settle; a head with none costs no read.

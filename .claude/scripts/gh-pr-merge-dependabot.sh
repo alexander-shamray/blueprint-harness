@@ -16,7 +16,7 @@ repo="$DEPENDABOT_REPO"
 # CLEAN, since BEHIND, BLOCKED and UNSTABLE are each a reason the owner would not have merged it either. The caller
 # read these too, some time ago; this read is the one the merge rests on.
 refusal=$(mktemp)
-trap 'rm -f "$refusal"' EXIT
+trap 'ended=$?; rm -f "$refusal"; limit_ends "$ended"' EXIT
 rc=0
 state=$(gh_read pr view "$pr" --repo "$repo" --json headRefOid,mergeStateStatus,statusCheckRollup 2> "$refusal") ||
   rc=$?
@@ -68,4 +68,4 @@ verdict=$(printf '%s\n' "$state" | jq -r --arg oid "$oid" --argjson jobs "$jobs"
   { echo "pull request #$pr is not settled green: ${verdict:-its checks did not arrive as the JSON expected}" >&2
     exit 3; }
 
-gh pr merge --rebase --repo "$repo" --match-head-commit "$oid" "$pr"
+gh_once pr merge --rebase --repo "$repo" --match-head-commit "$oid" "$pr"

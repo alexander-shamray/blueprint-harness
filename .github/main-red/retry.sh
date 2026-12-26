@@ -29,7 +29,8 @@ RUNNER_STEPS='["Set up job", "Initialize containers"]'
 RERUN_JUDGE='def failing: . == "failure" or . == "timed_out" or . == "cancelled";
   def runners($named): .name as $name
     | any($named[]; . as $one | if endswith("*") then $name | startswith($one[:-1]) else . == $name end);
-  def judged($named): [.steps[]?] as $steps | ([$steps[] | select(.conclusion // "" | failing)] | first) as $ended
+  def judged($named): [.steps[]?] as $steps
+    | ([$steps[] | select(.conclusion // "" | failing)] + [$steps[] | select(.conclusion == null)] | first) as $ended
     | {name, conclusion, step: (if ($steps | length) == 0 then "no runner took it"
         elif $ended != null and ($ended | runners($named))
              and all($steps[]; .conclusion != "failure" and .conclusion != "timed_out" or runners($named))

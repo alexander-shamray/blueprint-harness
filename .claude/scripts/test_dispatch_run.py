@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -23,6 +24,7 @@ from unittest import mock
 import dispatch_board as db
 import dispatch_run as dr
 import heavy_work
+from test_awake import HOLD, RELEASE, FakeKernel32
 from test_dispatch_board import FIXTURE, OWNED, NO_BRANCH, REMAINING_ROWS, line, stub, tasks_of
 from test_link_skips import skip_only_without_links
 
@@ -1064,6 +1066,35 @@ class LaunchTests(InRoot):
         result.write_text("{}", encoding="utf-8")
         self.assertTrue(given["done"](), "the watch reads the result where the executor writes it")
 
+    def test_an_executor_at_work_keeps_the_machine_awake(self):
+        record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
+        kernel32, seen, real, waited = FakeKernel32(), [], dr.awake.Awake, dr._wait_watching
+
+        def waiting(*given):
+            seen.append(list(kernel32.asked))
+            return waited(*given)
+
+        with mock.patch.object(dr, "_wait_watching", waiting), \
+                mock.patch.object(dr.awake, "Awake", lambda: real(kernel32)):
+            run_fake_claude(stdout=json.dumps(SUCCESS).encode("utf-8"))
+        self.assertEqual([[HOLD]], seen)
+        self.assertEqual([HOLD, RELEASE], kernel32.asked)
+
+    def test_the_hang_watch_hears_of_a_sleep_before_it_judges(self):
+        over, woke = threading.Event(), []
+
+        def step(current):
+            woke.append(watch.woke)
+            if len(woke) == 3:
+                over.set()
+
+        watch = mock.Mock(woke=0.0, step=step)
+        child = mock.Mock(communicate=lambda given: over.wait(60) and (given, b""))
+        held = mock.Mock(look=mock.Mock(side_effect=[[], [(1000.0, 4060.0)], *[[]] * 1000]))
+        with mock.patch.object(dr, "HANG_STEP", 0.01):
+            self.assertEqual((b"x", b""), dr._wait_watching(child, b"x", watch, held))
+        self.assertEqual([0.0, 4060.0, 4060.0], woke[:3])
+
     def test_the_watch_asks_whether_a_pull_requests_runs_are_over(self):
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
         given = {}
@@ -1148,6 +1179,98 @@ class LaunchTests(InRoot):
                 mock.patch.object(dr, "_write", refuse):
             self.assertIn("refused: pid file refused", run_cli(["run", RUN, "S1"]))
         self.assertEqual([], list((self.root / "system-temp").iterdir()))
+
+    def _left(self, name, days=30, inside="object"):
+        """A folder a run left in the temp root, its file read-only as git's objects are, unchanged for `days`."""
+        folder = self.root / "system-temp" / name
+        (folder / "deep").mkdir(parents=True)
+        (folder / "deep" / inside).write_bytes(b"x" * 600_000)
+        at = time.time() - days * 86400
+        os.utime(folder / "deep" / inside, (at, at))
+        (folder / "deep" / inside).chmod(0o444)
+        for each in (folder / "deep", folder):
+            os.utime(each, (at, at))
+        return folder
+
+    def test_a_temp_directory_goes_with_the_read_only_objects_and_the_long_paths_in_it(self):
+        folder = self._left(f"dispatch-x-{RUN}-S1-abcd_123")
+        deep = Path(dr._whole_path(folder), *["d" * 60] * 5)
+        deep.mkdir(parents=True)
+        (deep / "object").write_bytes(b"x")
+        self.assertTrue(dr._remove_temp(folder))
+        self.assertEqual([], list((self.root / "system-temp").iterdir()))
+        self.assertTrue(dr._remove_temp(folder), "one already gone is gone")
+
+    def test_a_temp_directory_in_use_is_left_whole_and_goes_once_it_is_let_go(self):
+        folder = self._left(f"dispatch-x-{RUN}-S1-abcd_123")
+        real, tries = os.rename, []
+
+        def held(source, target):
+            tries.append(source)
+            if len(tries) < 3:
+                raise PermissionError(13, "in use")
+            real(source, target)
+
+        with mock.patch.object(dr.os, "rename", held), mock.patch.object(dr.time, "sleep"):
+            self.assertFalse(dr._remove_temp(folder, tries=1))
+            self.assertTrue((folder / "deep" / "object").is_file())
+            self.assertTrue(dr._remove_temp(folder))
+        self.assertFalse(folder.exists())
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to rename a directory in use")
+    def test_an_open_file_keeps_its_temp_directory_whole(self):
+        folder = self._left(f"dispatch-x-{RUN}-S1-abcd_123")
+        self._left(f"{folder.name}/other", inside="kept")
+        with open(folder / "deep" / "object", "rb"):
+            self.assertFalse(dr._remove_temp(folder, tries=1))
+            self.assertTrue((folder / "other" / "deep" / "kept").is_file())
+
+    def test_only_the_harnesss_own_old_folders_are_told_and_removed(self):
+        ours = [self._left(name) for name in (
+            f"dispatch-blueprint-admin-{RUN}-s12-abcd_123", "guard-root-abcd1234", "harness-shards-abcd1234",
+            f"dispatch-x-{RUN}-S1-abcd_123.removing", "cbx-ps-py-mixed-abcd1234", "rootignore-abcd1234")]
+        others = [self._left(name) for name in (
+            "tmpabcd1234", "fixture-abcd1234", "h1egexuq.qmu", "guard-root-notes", "my-guard-root-abcd1234",
+            "guard-root-WXYZ1234", "dispatch-notes-abcd1234", "pip-unpack-abcd1234")]
+        young = self._left("guard-outside-abcd1234", days=6)
+        # Old at its top, as a night's folder is while its executors write below it.
+        busy = self._left("game-day-abcd1234", days=6)
+        at = time.time() - 30 * 86400
+        os.utime(busy, (at, at))
+        (self.root / "system-temp" / "mutationrun-abcd1234").write_text("a file", encoding="utf-8")
+        os.utime(self.root / "system-temp" / "mutationrun-abcd1234", (at, at))
+        self.assertEqual(sorted(ours), [path for path, _ in dr.left_temp()])
+        line = run_cli(["left-temp"])
+        self.assertIn("Older runs left 6 temporary folders, 4 MB, unchanged for 7 days", line)
+        self.assertIn("left-temp --remove`", line)
+        self.assertTrue(all(path.is_dir() for path in ours), "telling removes nothing")
+        self.assertIn("removed 6 temporary folders, 4 MB", run_cli(["left-temp", "--remove"]))
+        self.assertEqual([], [path.name for path in ours if path.exists()])
+        self.assertTrue(all(path.is_dir() for path in (*others, young, busy)))
+        self.assertIn("older runs left no temporary folder", run_cli(["left-temp"]))
+
+    def test_the_report_tells_what_older_runs_left_and_only_then(self):
+        with mock.patch.object(dr, "left_temp", return_value=[(Path("guard-root-abcd1234"), 2_000_000)]):
+            self.assertIn("Older runs left 1 temporary folder, 2 MB, unchanged for 7 days", dr.left_temp_line())
+        self.assertIsNone(dr.left_temp_line())
+
+    def test_the_owner_alone_removes_what_older_runs_left_and_no_young_one(self):
+        folder = self._left("guard-root-abcd1234")
+        with mock.patch.dict(os.environ, {dr.DISPATCHED: "1"}):
+            self.assertIn("refused: a /dispatch executor removes no folder", run_cli(["left-temp", "--remove"]))
+        self.assertIn("refused: --days takes at least one day", run_cli(["left-temp", "--remove", "--days", "0"]))
+        self.assertTrue(folder.is_dir())
+        with mock.patch.object(dr, "_remove_temp", return_value=False):
+            said = run_cli(["left-temp", "--remove"])
+        self.assertIn("removed 0 temporary folders", said)
+        self.assertIn(f"kept {folder}", said)
+
+    def test_a_process_inside_a_nights_folder_looks_above_it(self):
+        night = Path(tempfile.gettempdir()).resolve() / "root" / f"dispatch-x-{RUN}-s1-abcd_123"
+        with mock.patch.object(dr, "TEMP_ROOT", None), mock.patch.object(dr, "LEFT_NAME", re.compile(r"dispatch-x-.+")):
+            for inside in (night, night / f"dispatch-x-{RUN}-S1-abcd_124", night / "a" / "b"):
+                with self.subTest(inside=inside), mock.patch.object(tempfile, "tempdir", str(inside)):
+                    self.assertEqual(night.parent, dr._machine_temp())
 
     def test_the_executor_temp_root_is_the_systems_and_outside_the_checkout_and_its_worktrees(self):
         # refresh-index.py's worker runs from it, and guard-git-argv.py's scratch checkouts are judged under it.
@@ -2634,6 +2757,48 @@ class ConductedTests(InRoot):
         text[1700] = f"{decided}- 2026-11-02: Q: Denied? A: Lifted\n"
         self.assertEqual(["freed #1700: depends on none"], cli("lift").splitlines())
 
+    def test_tasks_lift_keeps_what_another_session_writes_during_its_github_reads(self):
+        decided = "Title\nBody\n\n## Owner decisions\n\n- 2026-11-01: Q: Which side? A: The left one\n"
+        text = {1700: decided, 1701: decided, 1702: decided}
+        held = [line(depends="OWNER", number=n, gid=f"Z{n - 1699}") for n in text]
+        # Another session takes 1700's row out of Remaining and marks 1702 again, during the read named.
+        remarked = line(depends="OWNER; after #1690", number=1702, gid="Z3")
+        dr.save_state(state_dir(), {"run": RUN, "conducted": True, "groups": {}})
+
+        def lifted(source, meanwhile):
+            if (state_dir() / "bodies").exists():
+                shutil.rmtree(state_dir() / "bodies")
+            Path("todo.md").write_text(tasks_of(*held), encoding="utf-8", newline="")
+
+            def reads(name, answer):
+                def read(*args):
+                    if name == source:
+                        Path("todo.md").write_text(meanwhile, encoding="utf-8", newline="")
+                    return answer(*args)
+                return read
+            said = run_cli(["tasks", "lift", "--tasks", "todo.md", "--run", RUN],
+                           body_source=reads("bodies", text.get),
+                           open_source=reads("open", lambda: db.OpenIssues(text, labels={n: {"bug"} for n in text})),
+                           branch_source=NO_BRANCH).splitlines()
+            return said, Path("todo.md").read_text(encoding="utf-8")
+
+        for source in ("open", "bodies"):
+            with self.subTest(source=source):
+                said, after = lifted(source, tasks_of(held[1], remarked))
+                self.assertEqual(["freed #1701: depends on none", "held #1702: its row changed while its answer was "
+                                  "read; the next tasks lift judges it"], said)
+                self.assertEqual(tasks_of(line(depends="none", number=1701, gid="Z2"), remarked), after)
+
+    def test_tasks_lift_writes_nothing_where_it_frees_no_row(self):
+        text = {1700: "Title\nBody"}
+        dr.save_state(state_dir(), {"run": RUN, "conducted": True, "groups": {}})
+        Path("todo.md").write_text(tasks_of(line(depends="OWNER")), encoding="utf-8", newline="")
+        with mock.patch.object(db, "_replace", wraps=db._replace) as replace:
+            self.assertEqual("", run_cli(["tasks", "lift", "--tasks", "todo.md", "--run", RUN], body_source=text.get,
+                                         open_source=lambda: db.OpenIssues(text, labels={1700: {"bug"}}),
+                                         branch_source=NO_BRANCH))
+        self.assertNotIn("todo.md", [str(call.args[1]) for call in replace.call_args_list])
+
     def test_a_conducted_night_prints_the_answer_on_a_blocked_row_beside_it(self):
         # `lift` knew the human wait alone, so an answer on a row another issue blocked never reached the rebuild.
         old, new = "- 2026-11-01: Q: Wait for it? A: Yes", "- 2026-11-02: Q: And now? A: It is settled there, go on"
@@ -2724,6 +2889,23 @@ class WakeTests(InRoot):
         moved = db.move_to_in_progress(tasks_of(rest, other), db.groups(db.parse_tasks(tasks_of(rest)))[0],
                                        "fix/b", ".claude/worktrees/b", db.date(2026, 11, 1))
         self.assertEqual("launch: C1", self.wake(moved)[-1])
+
+    def test_a_night_whose_last_executor_was_lent_launches_nothing_and_ends_with_what_it_runs(self):
+        a1 = "| 1 | A1 | 1711 | Fix `src/a/x.cs` | code | none | Opus | none |"
+        state = {"run": RUN, "pairs": 1, "lang": "en", "conducted": True, "lent": True, "groups": {}}
+        dr.save_state(state_dir(), state)
+        record(RUN, "S8", status="running")
+        said = "pool: the conductor gave this night's last executor to another repository, so nothing launches"
+        lines = self.wake(tasks_of(a1))
+        self.assertEqual(("launch: none", True, True), (lines[-1], "free slots: 0" in lines, said in lines))
+        self.assertEqual(0, dr.load_state(state_dir())["woke_pairs"])
+        self.assertIn("refused: pool: ", run_cli(["tasks", "move", "--tasks", "todo.md", "--run", RUN, "A1"]))
+        dr.save_state(state_dir(), state)
+        lines = self.wake(tasks_of(a1))
+        self.assertEqual(("end: held", True), (lines[-1], said in lines))
+        # The mark is a conductor's alone.
+        dr.save_state(state_dir(), {**state, "conducted": False})
+        self.assertEqual("launch: A1", self.wake(tasks_of(a1))[-1])
 
     def test_a_conducted_night_lowered_after_its_wake_moves_no_group_past_its_pairs(self):
         # The conductor lowered the night from 2 to 1 between the `wake` that named A1 and B1 and their moves.
@@ -2869,6 +3051,48 @@ class WakeTests(InRoot):
         dr.save_state(state_dir(), {**dr.load_state(state_dir()), "placed": [1711]})
         lines = wake()
         self.assertEqual(([], "end: drained"), ([text for text in lines if text.startswith("freed ")], lines[-1]))
+
+    def test_a_conducted_wake_keeps_a_row_marked_again_during_its_github_reads(self):
+        # The wake freed by number on the list read again, so a newer mark went on an older answer and the row launched.
+        decided = "Title\nBody\n\n## Owner decisions\n\n- 2026-11-01: Q: Which side? A: The left one\n"
+        text = {1711: decided, 1712: decided}
+        first, second = (line(depends="OWNER", task=f"Do `{name}.cs`", number=n, gid=gid)
+                         for name, n, gid in (("a", 1711, "A1"), ("b", 1712, "B1")))
+        remarked = line(depends="OWNER; after #1690", task="Do `b.cs`", number=1712, gid="B1")
+        freed = line(depends="none", task="Do `a.cs`", number=1711, gid="A1")
+        said = "held #1712: its row changed while its answer was read; the next wake judges it"
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True, "groups": {}})
+        for source in ("open", "bodies"):
+            for before, meanwhile, after, lines in (
+                    ((first, second), (first, remarked), (freed, remarked),
+                     ["freed #1711: depends on none", said, "launch: A1"]),
+                    ((second,), (remarked,), (remarked,), [said, "end: drained"])):
+                def reads(name, answer):
+                    def read(*args):
+                        if name == source:
+                            Path("todo.md").write_text(tasks_of(*meanwhile), encoding="utf-8", newline="")
+                        return answer(*args)
+                    return read
+                with self.subTest(source=source, rows=len(before)):
+                    if (state_dir() / "bodies").exists():
+                        shutil.rmtree(state_dir() / "bodies")
+                    Path("todo.md").write_text(tasks_of(*before), encoding="utf-8", newline="")
+                    out = run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                                  body_source=reads("bodies", text.get),
+                                  open_source=reads("open", lambda: db.OpenIssues(text, labels={n: {"bug"}
+                                                                                                for n in text})),
+                                  branch_source=NO_BRANCH).splitlines()
+                    self.assertEqual(lines, [shown for shown in out if shown.startswith(("freed ", "held "))]
+                                     + out[-1:])
+                    self.assertEqual(tasks_of(*after), Path("todo.md").read_text(encoding="utf-8"))
+        # The night does not end on such a row: the runbook wakes again, and that wake judges it.
+        again = run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=text.get,
+                        open_source=lambda: db.OpenIssues(text, labels={n: {"bug"} for n in text}),
+                        branch_source=NO_BRANCH).splitlines()
+        self.assertEqual("launch: B1", again[-1])
+        runbook = " ".join((Path(dr.__file__).parent.parent / "commands" / "dispatch.md").read_text(
+            encoding="utf-8").split())
+        self.assertIn("`end: stop-file` — below a `held #<n>` line, `wake` once more first;", runbook)
 
     def test_an_answer_marked_as_one_that_holds_frees_no_row_until_a_newer_one_does(self):
         # A decision ending "the row stays OWNER" freed its row at every wake, as a yes would.
@@ -3290,6 +3514,16 @@ class WakeTests(InRoot):
                 created = {str(dead): pid_time - 60, str(live): pid_time + 1}
                 with mock.patch.object(dr, "_created", lambda path: created[str(path)]):
                     self.assertIn(f"transcript S9: {live}", self.wake())
+
+    def test_the_window_wait_keeps_the_machine_awake(self):
+        kernel32, seen, real = FakeKernel32(), [], dr.awake.Awake
+        record(RUN, "S1", status="window", resets_at=(NOW - timedelta(seconds=30)).isoformat())
+        with mock.patch.object(dr, "SLEEP", lambda _: seen.append(list(kernel32.asked))), \
+                mock.patch.object(dr, "window_wait", return_value=60.0), \
+                mock.patch.object(dr.awake, "Awake", lambda: real(kernel32)):
+            self.assertIn("waited", run_cli(["wait", RUN, "S1"]))
+        self.assertEqual([[HOLD]], seen)
+        self.assertEqual([HOLD, RELEASE], kernel32.asked)
 
     def test_the_window_wait_is_capped_and_a_past_reset_returns_at_once(self):
         slept = []
@@ -4451,6 +4685,19 @@ class WatchTests(InRoot):
         self.assertEqual("pairs: 2 to 3", self.watch(raised))
         self.assertEqual(1, len(self.slept))
 
+    def test_a_night_whose_last_executor_was_lent_watches_on_and_wakes_once_it_is_raised(self):
+        record(RUN, "S8", status="running")
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "conducted": True, "pairs": 1, "lent": True,
+                                    "woke_pairs": 0})
+
+        def raised(step):
+            if step == 3:
+                state = dr.load_state(state_dir())
+                state.pop("lent")
+                dr.save_state(state_dir(), {**state, "pairs": 3})
+        self.assertEqual("pairs: 0 to 3", self.watch(raised))
+        self.assertEqual(3, len(self.slept))
+
     def test_the_rebases_counted_are_those_onto_main_and_not_a_rewrite_of_messages(self):
         log = ("rebase (finish): returning to refs/heads/fix/a\nrebase (start): checkout refs/remotes/origin/main\n"
                "rebase (finish): returning to refs/heads/fix/a\nrebase (start): checkout 30ad8adf\ncommit: x\n")
@@ -4931,6 +5178,14 @@ class StrangersIssues(InRoot):
         self.assertEqual("end: drained", self.wake()[-1])
         shutil.rmtree("artifacts")
         self.assertEqual("launch: Z1", self.wake(owned=frozenset({1700}))[-1])
+
+    def test_wake_reads_no_claim_of_them(self):
+        with mock.patch.object(dr, "group_claim", wraps=db.group_claim) as read:
+            self.wake()
+            self.assertEqual([], read.call_args_list)
+            shutil.rmtree("artifacts")
+            self.wake(owned=frozenset({1700}))
+            self.assertEqual(["Z1"], [call.args[0].id for call in read.call_args_list])
 
     def test_wake_under_berserk_launches_none_of_them(self):
         self.assertEqual("end: drained", self.wake("--berserk")[-1])

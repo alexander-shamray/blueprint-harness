@@ -506,7 +506,8 @@ class DependsFormTests(unittest.TestCase):
                 for write in (lambda: db._caller_cells({"depends": text}),
                               lambda: db.place(FIXTURE, 3, "Q1", 1701, depends=text),
                               lambda: db.rewrite(FIXTURE, FIXTURE, FIXTURE.replace("| 2026-11-09 |", f"| {text} |")),
-                              lambda: db.rewrite_day(FIXTURE, FIXTURE.replace("| 2026-11-09 |", f"| {text} |"))):
+                              lambda: db.rewrite_day(FIXTURE, FIXTURE,
+                                                     FIXTURE.replace("| 2026-11-09 |", f"| {text} |"))):
                     with self.assertRaisesRegex(db.Refusal, "any words after a `;`"):
                         write()
         for text in ("none", "#7", "after 1440 and #7", "own/api#12, #7", "2026-11-09", "waits until 2026-11-09, OWNER",
@@ -1060,6 +1061,44 @@ class PathTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(names, db.code_names(text))
 
+    def test_brackets_that_do_not_pair_stay_and_those_that_do_are_cut_whole(self):
+        for span, cut in (("f(a(b)c, (d))", "f()"), ("f((a)", "f(()"), ("a)(b)", "a)()"), ("(a)(b c)", "()()"),
+                          ("f(", "f("), ("", "")):
+            with self.subTest(span=span):
+                self.assertEqual(cut, db._bare_calls(span))
+
+    def test_no_body_github_takes_stalls_a_claim(self):
+        # Processor time, since a loaded runner stretches the wall clock.
+        self.in_checkout()
+        size, segments = 65536, db.SEGMENT_CAP
+        bodies = {"nested brackets": f"`{'(' * (size // 2 - 1)}{')' * (size // 2 - 1)}`",
+                  "open brackets": f"`{'(' * (size - 2)}`",
+                  "a file at each segment": "/".join(f"a{n}.md" for n in range(size))[:size - 8] + "/last.md",
+                  "a path that opens ./": f"`{'./' * (size // 2 - 4)}a.md`",
+                  "paths beside a directory": "`android/` " + " ".join(f"`docs/{n}.md`" for n in range(4400)),
+                  "a text of breaks": db.TEXT_BREAK * (size // len(db.TEXT_BREAK))}
+        for shape, body in bodies.items():
+            with self.subTest(shape=shape):
+                self.assertLessEqual(len(body), size)
+                started = time.process_time()
+                claim = db.group_claim(group_of(line()), {1700: body})
+                self.assertLess(time.process_time() - started, 10)
+                self.assertIn("x/y.cs", claim.paths)
+                self.assertLessEqual(len(claim.paths), 4402)
+        # Past the cap a path claims whole, which still meets a claim on any one of its files.
+        path = "/".join(f"a{n}.md" for n in range(segments * 2))
+        paths = db.extract_paths(path)
+        self.assertEqual(2 * segments + 1, len(paths))
+        self.assertTrue(self.over(self.claim(paths), self.claim({f"a{segments * 2 - 1}.md"})))
+        self.assertEqual({"early_name"}, db.code_names(f"`early_name {'x ' * db.SPAN_CAP}late_name`"))
+        self.assertIn("late.md", db.extract_paths(f"`early {'x ' * db.SPAN_CAP}late.md`"))
+
+    def test_a_directory_is_read_once_however_many_paths_stand_beside_it(self):
+        self.in_checkout()
+        with mock.patch.object(db, "_directories", wraps=db._directories) as read:
+            db.issue_paths("Think hard", "`android/` " + " ".join(f"`docs/{n}.md`" for n in range(50)))
+        self.assertEqual(2, read.call_count, "the checkout's root and `android`")
+
     def test_speed_keeps_off_another_sessions_files_and_shares_a_dispatched_groups(self):
         group = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1", task="Do `src/run.py`"))))[0]
         for state, waits in (("in progress", True), ("dispatched 2026-12-23", False)):
@@ -1507,7 +1546,7 @@ class WriteTests(unittest.TestCase):
         with self.assertRaisesRegex(db.Refusal, "S1 is held by an In progress row"):
             db.rewrite(moved, moved, recut)
         with self.assertRaisesRegex(db.Refusal, "S1 is held by an In progress row"):
-            db.rewrite_day(moved, recut)
+            db.rewrite_day(moved, moved, recut)
         with self.assertRaisesRegex(db.Refusal, "S1 is held by an In progress row"):
             db.settle(moved, issue(1700), {"wave": "1", "group": "S1"}, new=True)
         tracked = moved.replace("| 5 | — | 1406 |", "| 5 | S1 | 1406 |")
@@ -1516,14 +1555,16 @@ class WriteTests(unittest.TestCase):
         # A row that carried the letter before keeps it: the rule is about a re-cut, not the group's own rows.
         db.unheld(db.parse_tasks(moved), db.parse_tasks(db.return_to_remaining(
             moved, [self.s1().rows[0].line], {"#1682"})))
-        self.assertIsNone(db.rewrite_day(moved, moved))
+        self.assertIsNone(db.rewrite_day(moved, moved, moved))
         # An owed row's key is its wording, so a rewrite rewording one that sits in a held group is no re-cut.
         owed = "| 1 | S1 | owed (not filed) | Write the note | docs | none | Opus | none |\n"
         with_owed = moved.replace("| 1 | S3 | 1681 |", owed + "| 1 | S3 | 1681 |")
-        self.assertIsNotNone(db.rewrite_day(with_owed, with_owed.replace("Write the note", "Write the long note")))
+        self.assertIsNotNone(db.rewrite_day(with_owed, with_owed,
+                                            with_owed.replace("Write the note", "Write the long note")))
         # But a held group never gains an owed row, however many it already has.
         with self.assertRaisesRegex(db.Refusal, "S1 is held by an In progress row"):
-            db.rewrite_day(with_owed, with_owed.replace(owed, owed + owed.replace("Write the note", "Another")))
+            db.rewrite_day(with_owed, with_owed,
+                           with_owed.replace(owed, owed + owed.replace("Write the note", "Another")))
 
     def test_a_night_back_refuses_a_list_board_would_refuse(self):
         # back wrote its result unchecked, so returned rows joined a re-cut group of their letter in another wave.
@@ -1653,6 +1694,21 @@ class WriteTests(unittest.TestCase):
         self.assertTrue(db.ready(next(g for g in db.groups(tasks) if g.id == "Z1"), set(), TODAY)[0])
         self.assertEqual([], db.to_place(self.read(), {1700, 1681, 1682}))
         self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
+
+    def test_a_dependency_beside_the_mark_is_printed_and_kept_by_a_placement_that_names_none(self):
+        self.start()
+        for cell, said, kept in ((f"{db.UNPLACED}; #1681", "; depends on #1681", "#1681"),
+                                 (f"OWNER; {db.UNPLACED}; #1681", "; depends on OWNER; #1681", "OWNER; #1681"),
+                                 (f"{db.UNPLACED}; same files", "; depends on none; same files", "OWNER; same files"),
+                                 (db.UNPLACED, "", "OWNER")):
+            with self.subTest(cell=cell):
+                self.write(FIXTURE)
+                self.filed()
+                self.write(self.read().replace(f"| {db.UNPLACED} |", f"| {cell} |"))
+                self.assertEqual([f"#1700: unplaced as U1{said}"], db.to_place(self.read(), {1700, 1681, 1682}))
+                self.assertEqual((0, ""), self.cli("place", "1", "Z1", "1700"))
+                row = next(r for r in db.parse_tasks(self.read()).remaining if r.number == 1700)
+                self.assertEqual(("Z1", kept), (row.group, row.cells[db.DEPENDS]))
 
     def test_a_row_another_session_placed_first_is_refused_and_kept(self):
         # The set was printed while the row was unplaced; a day session's regrouping landed before the night's place.
@@ -2756,6 +2812,38 @@ class EventTests(unittest.TestCase):
         self.assertEqual(2, self.cli("sync", "1700", "--wave", "5")[0], "a group never spans a wave")
         self.assertEqual(before, self.read())
 
+    def test_a_dependency_with_no_group_named_leaves_the_row_unplaced(self):
+        # The given text took the mark's place, so the row could launch in the group the helper made up.
+        self.issues = {1700: issue(1700), 1701: issue(1701, "Ask", "OPEN", "question"), 1702: issue(1702)}
+        self.assertEqual(0, self.cli("place", "1702")[0])
+        for number, action, held in ((1700, "sync", f"{db.UNPLACED}; #1681"),
+                                     (1701, "place", f"OWNER; {db.UNPLACED}; #1681"),
+                                     (1702, "sync", f"{db.UNPLACED}; #1681")):
+            with self.subTest(number=number):
+                code, out = self.cli(action, str(number), "--depends", "#1681")
+                self.assertEqual((0, held), (code, self.find(number).cells[db.DEPENDS]), out)
+        self.readable()
+        # Its dependency closed, the row still waits for a session to choose its group; open, it is named first.
+        group = next(g for g in db.groups(db.parse_tasks(self.read())) if g.id == self.find(1700).group)
+        self.assertEqual((False, db.UNPLACED), db.ready(group, {1700}, TODAY))
+        self.assertEqual((False, "depends on open #1681"), db.ready(group, {1700, 1681}, TODAY))
+        code, out = self.cli("sync", "1700", "--depends", "none")
+        self.assertEqual((0, db.UNPLACED), (code, self.find(1700).cells[db.DEPENDS]), out)
+        self.assertIn("no --group is given, so it stays unplaced", out)
+        # A group named, with the dependency or after it, ends the wait and keeps what the row depends on.
+        self.assertEqual(0, self.cli("sync", "1700", "--group", "B7", "--depends", "#1681")[0])
+        self.assertEqual(0, self.cli("sync", "1702", "--group", "B8")[0])
+        self.assertEqual(["#1681", "#1681"], [self.find(n).cells[db.DEPENDS] for n in (1700, 1702)])
+
+    def test_a_row_leaving_tracking_unplaced_keeps_its_dependency(self):
+        self.issues = {1700: issue(1700, "Measured", "OPEN", "tracking")}
+        self.assertEqual(0, self.cli("place", "1700", "--depends", "#1681")[0])
+        self.assertEqual(("Tracking", "#1681"), (self.find(1700).section, self.find(1700).cells[db.DEPENDS]))
+        self.issues = {1700: issue(1700)}
+        self.assertEqual(0, self.cli("sync", "1700")[0])
+        self.assertEqual(("Remaining", f"{db.UNPLACED}; #1681"),
+                         (self.find(1700).section, self.find(1700).cells[db.DEPENDS]))
+
     def test_sync_with_a_cell_the_section_has_no_place_for_is_refused(self):
         self.issues = every_fixture_issue()
         before = self.read()
@@ -2887,9 +2975,10 @@ class EventTests(unittest.TestCase):
 
     def test_a_rewrite_regroups_but_never_adds_drops_moves_or_touches_in_progress(self):
         regrouped = FIXTURE.replace("| 2 | M2 | 1686 |", "| 2 | M1 | 1686 |")
-        source = self.dir / "rebuilt.md"
+        source, base = self.dir / "rebuilt.md", self.dir / "read.md"
         source.write_text(regrouped, encoding="utf-8")
-        self.assertEqual(0, self.cli("rewrite", "--from", str(source))[0])
+        base.write_bytes(self.path.read_bytes())
+        self.assertEqual(0, self.cli("rewrite", "--from", str(source), "--read", str(base))[0])
         self.assertEqual(regrouped, self.read())
         self.write(FIXTURE)
         bad = {
@@ -2901,8 +2990,57 @@ class EventTests(unittest.TestCase):
         for name, text in bad.items():
             with self.subTest(name=name):
                 source.write_text(text, encoding="utf-8")
-                code, out = self.cli("rewrite", "--from", str(source))
+                code, out = self.cli("rewrite", "--from", str(source), "--read", str(base))
                 self.assertEqual((2, FIXTURE), (code, self.read()))
+                self.assertNotIn("changed since", out)
+
+    def test_a_rewrite_refuses_a_list_changed_since_it_was_read(self):
+        # The regrouping put the old cell back over another session's, and nothing said so.
+        source, base = self.dir / "rebuilt.md", self.dir / "read.md"
+        source.write_text(FIXTURE.replace("| 2 | M2 | 1686 |", "| 2 | M1 | 1686 |"), encoding="utf-8")
+        base.write_bytes(self.path.read_bytes())
+        given = ("rewrite", "--from", str(source), "--read", str(base))
+        self.issues = every_fixture_issue()
+        self.assertEqual(0, self.cli("sync", "1440", "--depends", "#1681")[0])
+        edited = self.read()
+        self.assertNotEqual(FIXTURE, edited)
+        code, out = self.cli(*given)
+        self.assertEqual((2, edited), (code, self.read()))
+        self.assertIn("changed since", out)
+        # So is one changed between the rewrite's own read and its replace.
+        self.write(FIXTURE)
+        real, reads = db._read, []
+
+        def read(path):
+            text = real(path)
+            if Path(path) == self.path:
+                reads.append(text)
+                if len(reads) == 1:
+                    self.write(edited)
+            return text
+        with mock.patch.object(db, "_read", read):
+            code, out = self.cli(*given)
+        self.assertEqual((2, edited), (code, self.read()))
+        self.assertIn("changed since", out)
+
+    def test_a_rewrite_names_the_copy_it_was_made_from_and_a_runs_takes_none(self):
+        source = self.dir / "rebuilt.md"
+        source.write_text(FIXTURE.replace("| 2 | M2 | 1686 |", "| 2 | M1 | 1686 |"), encoding="utf-8")
+        code, out = self.cli("rewrite", "--from", str(source))
+        self.assertEqual((2, FIXTURE), (code, self.read()))
+        self.assertIn("takes --read", out)
+        code, out = self.cli("rewrite", "--from", str(source), "--read", str(self.dir / "absent.md"))
+        self.assertEqual((2, FIXTURE), (code, self.read()))
+        self.assertIn("could not read", out)
+        # The list itself always equals the list, so naming it would let any earlier change be undone.
+        code, out = self.cli("rewrite", "--from", str(source), "--read", str(self.path))
+        self.assertEqual((2, FIXTURE), (code, self.read()))
+        self.assertIn("is the list itself", out)
+        # Under a run the base is the copy `board` kept, so a second one is refused rather than ignored.
+        code, out = self.cli("rewrite", "--tasks", str(self.path), "--root", str(self.dir), "--run", RUN,
+                             "--from", str(source), "--read", str(self.path))
+        self.assertEqual((2, FIXTURE), (code, self.read()))
+        self.assertIn("not --read", out)
 
     def test_init_writes_an_empty_list_board_reads_and_takes_the_note_off_a_full_one(self):
         self.path.unlink()
@@ -3404,6 +3542,16 @@ class OnlyTheOwnersIssuesRun(unittest.TestCase):
                          owned=frozenset())
         self.assertIn(f"not ready: {db.NOT_OWNERS}: #1700", lines[0])
         self.assertNotIn("released", lines[0])
+
+    def test_the_board_reads_no_claim_of_a_strangers_group(self):
+        text = tasks_of(line(number=1700), line(number=1701, gid="Z2"))
+        with mock.patch.object(db, "group_claim", wraps=db.group_claim) as read:
+            lines = db.board(text, TODAY, {1700: "docs/a.md", 1701: "docs/a.md"}, set(), owned=frozenset({1701}),
+                             resumed={"Z1": ("approved Z1: PR #5", ".claude/worktrees/a")})
+        self.assertEqual(["Z2"], [call.args[0].id for call in read.call_args_list])
+        self.assertEqual(f"Z1 | wave 1 | not ready: {db.NOT_OWNERS}: #1700 | no claim read", lines[0])
+        self.assertIn("Z2 | wave 1 | ready | free | 2 paths", lines)
+        self.assertIn(f"approval held .claude/worktrees/a: Z1 is not ready: {db.NOT_OWNERS}: #1700", lines)
 
     def test_a_listing_that_is_not_numbers_is_refused(self):
         for printed in ("nothing", "{}", '["ada"]', "[1, true]", "[0]"):

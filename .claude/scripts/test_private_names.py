@@ -1,4 +1,4 @@
-"""private-names.sh and private_names.py: a public repository takes no issue, comment or batch item naming a private target.
+"""private-names.sh and private_names.py: nothing published in a public repository names a private target.
 
 Each case copies the helpers into a scratch checkout whose configs it writes, and a refusing `gh` stub first on PATH
 answers each repository's visibility from the case's table. The names are invented: this file is public too.
@@ -6,19 +6,23 @@ answers each repository's visibility from the case's table. The names are invent
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, issue_helpers, setUpModule  # noqa: F401  setUpModule is the shared harness's
+from review_helpers import BASH, SCRIPTS, issue_helpers, setUpModule  # noqa: F401  setUpModule is the shared harness's
 
 import private_names
 
 HARNESS = "alexander-shamray/blueprint-harness"
 PRIVATE_REPO = "acme/secret-shop"
 PUBLIC_REPO = "acme/open-shop"
+RUN = "20261101-220000"
+PAYLOAD = SCRIPTS.parents[1]
 HAND = "Filed by hand rather than by a sweep: no second auditor verified it at filing."
 
 
@@ -205,6 +209,168 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
         result = self.run_helper("gh-issue-batch.sh", "harness", "harness",
                                  text="`targets/secret-shop.config.json:3` #7 left it, found by review, the fix\n")
         self.refused(result, "secret-shop")
+
+
+class EveryWriterRefusesTheName(unittest.TestCase):
+    """Each other text a session publishes, over a public, a private and an unreadable destination."""
+
+    def setUp(self):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.root = Path(held.name) / "checkout"
+        self.scripts = self.root / ".claude" / "scripts"
+        self.scripts.mkdir(parents=True)
+        for path in SCRIPTS.iterdir():
+            if path.is_file() and not path.name.startswith("test_"):
+                shutil.copy2(path, self.scripts)
+        for gate in ("closure-gate", "commit-gate"):
+            shutil.copytree(PAYLOAD / ".github" / gate, self.root / ".github" / gate)
+        for rel, repo in ((".harness/config.json", PUBLIC_REPO), ("targets/secret-shop.config.json", PRIVATE_REPO)):
+            (self.root / rel).parent.mkdir(exist_ok=True)
+            (self.root / rel).write_text(json.dumps({"repo": repo}), encoding="utf-8")
+        (self.root / ".gitignore").write_text("artifacts/\n/.claude/\n/.github/\n/.harness/\n/targets/\n", encoding="utf-8")
+        self.git("init", "-q", "-b", "fix/x")
+        self.git("add", ".gitignore")
+        self.commit("chore: base")
+        self.remote = Path(held.name) / "remote.git"
+        self.git("init", "-q", "--bare", str(self.remote))
+        self.git("remote", "add", "origin", self.remote.as_posix())
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        self.git("fetch", "-q", "origin")
+        run = self.root / "artifacts" / "dispatch" / RUN
+        run.mkdir(parents=True)
+        (run / "state.json").write_text("{}", encoding="utf-8")
+        (self.root / "artifacts" / "pr").mkdir()
+        self.bin = Path(held.name) / "bin"
+        self.bin.mkdir()
+        self.at(PUBLIC_REPO)
+
+    def at(self, repo, unread=False):
+        """The checkout's repository; `unread` fails its visibility."""
+        d = self.bin.as_posix()
+        body = textwrap.dedent(f"""\
+            #!/usr/bin/env bash
+            case "$*" in
+              *"--json visibility"*) case "$3" in {PUBLIC_REPO}) {'exit 1' if unread else 'echo PUBLIC'} ;; *) echo PRIVATE ;; esac ;;
+              "repo view"*) echo {repo} ;;
+              "pr view"*"--json body"*) echo old ;;
+              "pr view"*) printf 'OPEN\\tfix/x\\tmain\\tfalse\\n' ;;
+              "issue list"*) echo 55 ;;
+              "issue view"*) echo '{{"body": "text"}}' ;;
+              "issue "*|"pr create"*|"api "*) echo "$*" >> {d}/written; cat > /dev/null; echo https://x/1 ;;
+              *) echo "unexpected: $*" >&2; exit 99 ;;
+            esac
+            """)
+        (self.bin / "gh").write_text(body, encoding="utf-8", newline="\n")
+        (self.bin / "gh").chmod(0o755)
+        if os.name == "nt":  # issue_decisions.py starts gh itself, which finds only a PATHEXT name
+            (self.bin / "gh.cmd").write_text(f'@"{BASH}" "%~dp0gh" %*\r\n', encoding="ascii")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", "-c",
+                               "commit.gpgsign=false", *args], check=True, capture_output=True, text=True,
+                              encoding="utf-8").stdout.strip()
+
+    def commit(self, message):
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+
+    def put(self, rel, text):
+        (self.root / "artifacts" / rel).write_text(text, encoding="utf-8")
+        return "artifacts/" + rel
+
+    def run_it(self, helper, *args):
+        env = {k: v for k, v in os.environ.items() if k != "HARNESS_DISPATCH_ISSUES"}
+        env |= {"PATH": str(self.bin) + os.pathsep + env["PATH"], "GH_READ_PAUSES": "", "HARNESS_DISPATCHED": "1"}
+        start = [sys.executable] if helper.endswith(".py") else [BASH]
+        return subprocess.run([*start, str(self.scripts / helper), *args], cwd=self.root, env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def written(self):
+        path = self.bin / "written"
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    def judged(self, refusal, call, publishes=True):
+        """`call(text)`: a public repository refuses the name and takes the text without it; a private one takes both."""
+        out = call("seen in secret-shop")
+        self.assertEqual(refusal, out.returncode, out.stderr)
+        self.assertIn('names "secret-shop"', out.stderr)
+        self.assertEqual("", self.written())
+        self.at(PUBLIC_REPO, unread=True)
+        out = call("nothing named")
+        self.assertEqual(3, out.returncode, out.stderr)
+        self.assertEqual("", self.written())
+        for repo, text in ((PUBLIC_REPO, "seen in a private target"), (PRIVATE_REPO, "seen in secret-shop")):
+            self.at(repo)
+            out = call(text)
+            self.assertEqual(0, out.returncode, out.stderr + out.stdout)
+        self.assertEqual(publishes, bool(self.written()))
+
+    def test_a_pull_requests_title_and_body(self):
+        def create(title, body):
+            return self.run_it("gh-pr-create.sh", self.put("pr/t.txt", title), self.put("pr/b.md", body))
+        self.judged(4, lambda text: create("fix: x", text + "\n"))
+        (self.bin / "written").unlink()
+        self.at(PUBLIC_REPO)
+        self.judged(4, lambda text: create(f"fix: {text}", "body\n"))
+
+    def test_a_replaced_description(self):
+        self.judged(4, lambda text: self.run_it("gh-pr-body.sh", "7", self.put("pr/b.md", text + "\n")))
+
+    def test_a_commit_message_below_the_newest(self):
+        def form(text):
+            self.git("reset", "-q", "--hard", "origin/main")
+            self.commit(f"fix: one\n\n{text}")
+            self.commit("fix: two")
+            return self.run_it("commit-form.sh")
+        self.judged(1, form, publishes=False)
+
+    def test_a_reworded_commit(self):
+        for name, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false")):
+            self.git("config", name, value)
+
+        def reword(text):
+            self.git("reset", "-q", "--hard", "origin/main")
+            self.commit("docs: one\n\nPR: #7")
+            self.git("push", "-q", "-f", "-u", "origin", "HEAD:refs/heads/fix/x")
+            tip = self.git("rev-parse", "HEAD")
+            out = self.run_it("git-reword-pr.sh", "7", tip, self.put("pr/m.txt", f"docs: one\n\n{text}\n\nPR: #7\n"))
+            now = self.git("ls-remote", "origin", "refs/heads/fix/x").split()[0]
+            self.assertEqual(out.returncode == 0, now != tip, out.stderr)
+            return out
+        self.judged(9, reword, publishes=False)
+
+    def test_a_reruns_comment_is_left_out_and_the_rerun_stands(self):
+        red = json.dumps([{"url": "u", "jobs": [{"name": "seen in secret-shop", "conclusion": "failure", "step": "s"}]}])
+        env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"], HERE=self.scripts.as_posix())
+        for repo, posted in ((PUBLIC_REPO, False), (PRIVATE_REPO, True)):
+            with self.subTest(repo=repo):
+                self.at(repo)
+                out = subprocess.run([BASH, "-euo", "pipefail", "-c", '. "$HERE/gh-read-bound.sh"; . "$HERE/gh-checks-rerun.sh"; '
+                                      'rerun_track "$1" 7 0123456789 1 "$2"; echo went on', "_", repo, red], cwd=self.root,
+                                     env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual((0, "went on"), (out.returncode, out.stdout.strip()), out.stderr)
+                self.assertEqual(posted, "issue comment 55" in self.written(), out.stderr)
+                self.assertEqual(posted, "the rerun is not on the flaky tests tracker, #55" not in out.stderr)
+
+    def test_a_recorded_decision_and_a_comment(self):
+        run = f"dispatch/{RUN}"
+        for name in ("comment", "close"):
+            with self.subTest(name=name):
+                self.at(PUBLIC_REPO)
+                out = self.run_it("issue_decisions.py", name, "5", "--run", RUN, "--comment-file",
+                                  self.put(f"{run}/c.txt", "seen in secret-shop"))
+                self.assertEqual(2, out.returncode, out.stderr)
+                self.assertEqual("", self.written())
+        self.judged(2, lambda text: self.run_it("issue_decisions.py", "comment", "5", "--run", RUN, "--comment-file",
+                                                self.put(f"{run}/c.txt", text)))
+        for part in ("question", "answer"):
+            with self.subTest(part=part):
+                (self.bin / "written").unlink()
+                self.at(PUBLIC_REPO)
+                files = {"question": "why?", "answer": "so"}
+                self.judged(2, lambda text: self.run_it(
+                    "issue_decisions.py", "record", "5", "--run", RUN, *[word for name, own in files.items() for word in (
+                        f"--{name}-file", self.put(f"{run}/{name}.txt", text if name == part else own))]))
 
 
 class OwnWordsAreDigests(unittest.TestCase):

@@ -11,9 +11,9 @@ LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 
 # Exit 0 is every check settled and none failed, 1 one failed, 8 one pending or none reported, as `gh pr checks`
 # answers; 2 is an argument or an unresolved repository, 3 a read not the JSON expected or jobs short of their count,
-# 4 runs short of theirs. A watch adds 5, a pull request in conflict with its base, whose checks never start, since
-# GitHub builds no merge ref; 6, no check on a mergeable one after a few passes, whose workflows never started; each
-# with no checks; and 7, with them, only stuck checks left that nothing settles, each named on stderr.
+# 4 runs short of theirs, or none beside passing statuses. A watch adds 5, a pull request in conflict with its base,
+# which gets no merge ref and so no checks; 6, no check on a mergeable one after a few passes, whose workflows never
+# started; and 7, only stuck checks left that nothing settles, each named on stderr. 5 and 6 print no checks, 7 does.
 usage() { echo "usage: pr-checks.sh <pr-number> [--watch | --rerun | --whose]" >&2; exit 2; }
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
 pr="$1"
@@ -43,18 +43,28 @@ failed_reads="${PR_CHECKS_FAILED_READS:-5}"
 if [ "$watch" -eq 1 ]; then
   GH_READ_PAUSES=""
   GH_READ_DROPS=$(mktemp)
-  trap 'rm -f -- "$GH_READ_DROPS"' EXIT
+  trap 'ended=$?; rm -f -- "$GH_READ_DROPS"; limit_ends "$ended"' EXIT
 fi
 
 # `read_again <code>`: after a failed read, a watch's wait for its next pass, or the exit with that code, which a watch
 # takes only once a few in a row failed. One request timing out says nothing about the checks, so the failed pass
-# changes no count and no verdict, and one at the time limit ends the watch with the limit's own 8.
+# changes no count and no verdict, and one at the time limit ends the watch with the limit's own 8. A read GitHub's
+# hourly limit refused is no failed one: the watch sleeps until the reset and reads again, and what it was about to
+# judge it judges on that reading alone.
 started=$SECONDS
-answered() { missed=0; [ "$watch" -eq 0 ] || : > "$GH_READ_DROPS"; }
+answered() { missed=0; limit_clear; [ "$watch" -eq 0 ] || : > "$GH_READ_DROPS"; }
 answered
 read_again() {
-  missed=$((missed + 1))
+  local slept=0
   if [ "$watch" -eq 0 ]; then exit "$1"; fi
+  limit_slept $((limit - (SECONDS - started))) || slept=$?
+  case "$slept" in
+    0) return 0 ;;
+    2) limit_clear
+      echo "GitHub's limit resets past the watch's own limit of $limit s, with the checks not settled" >&2
+      exit 8 ;;
+  esac
+  missed=$((missed + 1))
   if [ "$missed" -ge "$failed_reads" ]; then
     [ ! -s "$GH_READ_DROPS" ] || echo "network: $missed reads in a row got no answer" >&2
     exit "$1"
@@ -64,7 +74,7 @@ read_again() {
     exit 8
   fi
   echo "a read failed, $missed in a row: the watch reads again in $interval s, and gives up at $failed_reads" >&2
-  sleep "$interval"
+  sleep "$(limit_pace "$interval")"
 }
 
 until repo=$(gh_read repo view --json nameWithOwner --jq .nameWithOwner); do
@@ -155,7 +165,7 @@ while :; do
   if [ "$code" -eq 0 ] && [ "${state#* }" = BLOCKED ] && [ "$(printf '%s\n' "$checks" | jq 'any(.[]; .counted)' |
        tr -d '\r')" = true ]; then
     blocked=$((blocked + 1))
-    if [ "$blocked" -lt "$held_reads" ]; then sleep "$interval"; continue; fi
+    if [ "$blocked" -lt "$held_reads" ]; then sleep "$(limit_pace "$interval")"; continue; fi
     code=7
   fi
   if [ "$code" -eq 8 ] &&
@@ -166,11 +176,13 @@ while :; do
     rerun_runner "$repo" "$pr" "$oid" "$checks" $((limit - (SECONDS - started))) || code=$?
     if [ "$code" -eq 3 ]; then
       # Counted apart: each pass reads the checks first, whose answer starts the watch's own count over.
-      unjudged=$((unjudged + 1))
+      [ -e "$LIMIT_MARK" ] || unjudged=$((unjudged + 1))
       missed=$((unjudged - 1))
       read_again 3
       continue
     fi
+    # A read it can do without may have met the limit, which is not why the watch ends.
+    limit_clear
     unjudged=0
     [ "$code" -eq 0 ] || break
     code=8
@@ -186,7 +198,7 @@ while :; do
     echo "the checks of $oid were still pending after $limit s" >&2
     break
   fi
-  sleep "$interval"
+  sleep "$(limit_pace "$interval")"
 done
 if [ "$whose" -eq 1 ] && [ "$code" -eq 1 ]; then
   code=0

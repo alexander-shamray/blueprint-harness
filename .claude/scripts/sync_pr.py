@@ -16,6 +16,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import dispatch_board
+import gh_limit
 from dispatch_board import path_which, run_bounded
 
 # harness_sync/pr.py writes these; harness_sync/tests/test_sync_pr_constants.py holds them equal.
@@ -108,6 +109,9 @@ def read(argv, timeout=GH_TIMEOUT):
     for wait in (*waits, None):
         try:
             code, out, err = run(argv, timeout=timeout)
+            if code == gh_limit.CODE:
+                # Asked again within the hour it is refused again.
+                wait = None
             if code:
                 raise Refusal(f"{argv[0]} {' '.join(argv[1:3])} failed: {_line(err or out)}")
             return out
@@ -596,14 +600,21 @@ def _listed(path, key):
     return rows
 
 
+def _own(flow):
+    """Whether a workflow run's head is in this repository, and not in a fork whose pull request is at the commit."""
+    head, base = ((flow.get(key) or {}).get("full_name") for key in ("head_repository", "repository"))
+    return bool(head) and head == base
+
+
 def ci_jobs(pin, names):
     """{job: (`passed`, `failed`, `running` or `unread`, its run's address)}, of each workflow's newest run at `pin`.
 
-    By the commit alone, never the branch or the time. Anything but a settled pass or failure is `unread`, a job two
-    workflows share included, since nothing says then which of the two runs the suites."""
+    By the commit alone, never the branch or the time, and by this repository's own runs, never a fork's. Anything
+    but a settled pass or failure is `unread`, a job two workflows share included, since nothing says then which of
+    the two runs the suites."""
     newest, found, going = {}, {name: [] for name in names}, None
     for flow in _listed(f"actions/runs?head_sha={pin}&", "workflow_runs"):
-        if flow.get("head_sha") == pin and flow.get("event") in CI_EVENTS:
+        if flow.get("head_sha") == pin and flow.get("event") in CI_EVENTS and _own(flow):
             kept = newest.setdefault(flow["workflow_id"], flow)
             newest[flow["workflow_id"]] = max(kept, flow, key=lambda each: each["run_number"])
     for flow in newest.values():
@@ -718,7 +729,7 @@ def run_local_suites(number, pin):
         if time.monotonic() >= until:
             break
         print(f"waiting for {', '.join(f'{job}, {judged[job][1]}' for job in going)}", flush=True)
-        time.sleep(CI_POLL)
+        time.sleep(CI_POLL * gh_limit.pace())
         judged = judged_by_ci(claims, pin)
     late = [path for path in suites if path not in ours and not states(path) & {"passed", "failed"}]
     # The wait may have been long, and the proof is of the tree as it was before it.

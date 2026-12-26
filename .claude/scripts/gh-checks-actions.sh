@@ -17,6 +17,10 @@ ACTIONS_KNOWN='def known: if . == "success" or . == "skipped" or . == "neutral" 
   def settled: if .status != "completed" or (.conclusion // "") == "" then "pending" else .conclusion end | known;
   def passing: . == "success" or . == "skipped" or . == "neutral";'
 
+# Whether a workflow run's head is in `$repo` itself. A fork's pull request at the same commit runs under the same
+# workflow and event, so it would answer for this repository's own; a deleted fork's run names no repository.
+ACTIONS_OWN='def own($repo): (.head_repository.full_name // "" | ascii_downcase) == ($repo | ascii_downcase);'
+
 # A stuck job is one GitHub leaves unsettled though it is over: it holds a conclusion or a `completed_at`, or its run
 # has completed. `stuck($run)` is null for any other, and else `{as, why}`: `as` the conclusion it may be counted as,
 # a failing one as it stands and a passing one only once its run completed and passed too, or null where nothing says
@@ -56,8 +60,9 @@ ROLLUP_NEWEST='def rollup_run: type == "object" and .__typename == "CheckRun" an
 
 # `actions_reading <repo> <oid>`: every check of the commit as `[{name, state, key, what, stuck}]` on stdout, sorted by
 # name, in pr-dependabot-list.sh's vocabulary; or a non-zero return with one line on stderr: 3 a read that did not
-# arrive as the JSON expected or jobs short of their count, 4 the workflow runs short of GitHub's count. A stuck check
-# is `pending` here: `key` and `what` name its job and run, so a caller that reads again can count it.
+# arrive as the JSON expected or jobs short of their count, 4 the workflow runs short of GitHub's count, or none of the
+# repository's own listed beside statuses that all pass. A stuck check is `pending` here: `key` and `what` name its job
+# and run, so a caller that reads again can count it.
 actions_reading() {
   local repo="$1" oid="$2" runs kept cut id jobs one status from_status all=""
   runs=$(gh_read api "repos/$repo/actions/runs?head_sha=$oid&per_page=100" --paginate) ||
@@ -66,12 +71,13 @@ actions_reading() {
   # newest run alone, which is the one GitHub requires. A caller that sets DUPLICATES_YIELD takes the newest that was
   # not cancelled instead, where there is one: the Dependabot reads, which ask GitHub for a CLEAN merge state too. A
   # cancelled run newer than that one is a `duplicate`, of which only the failed and the unsettled jobs count.
-  kept=$(printf '%s\n' "$runs" | jq -s --arg yield "${DUPLICATES_YIELD:-}" "$ACTIONS_KNOWN"'
+  kept=$(printf '%s\n' "$runs" | jq -s --arg yield "${DUPLICATES_YIELD:-}" --arg repo "$repo" \
+           "$ACTIONS_KNOWN$ACTIONS_OWN"'
     if length == 0 or any(.[]; type != "object" or (.total_count | type) != "number"
                                or (.workflow_runs | type) != "array")
     then error("shape") else . end
     | { total: .[0].total_count, seen: ([.[].workflow_runs[]] | length),
-        runs: ([.[].workflow_runs[]] | group_by([.workflow_id, .event])
+        runs: ([.[].workflow_runs[] | select(own($repo))] | group_by([.workflow_id, .event])
                | map(max_by([($yield != "" and settled != "cancelled"), .run_number]) as $kept
                      | ($kept | .duplicate = false),
                        (.[] | select(.run_number > $kept.run_number) | .duplicate = true))
@@ -110,6 +116,12 @@ actions_reading() {
     if length == 0 or any(.[]; type != "object" or (.statuses | type) != "array") then error("shape") else . end
     | [ .[].statuses[] | {name: .context, state: (.state | known), url: (.target_url // "")} ]' 2> /dev/null) ||
     { echo "the statuses of $oid did not arrive as the JSON expected" >&2; return 3; }
+  # GitHub can list 0 of 0 runs for a head whose jobs still run, so passing statuses alone would call it green.
+  if [ -z "$all" ] && [ "$(printf '%s\n' "$from_status" | jq "$ACTIONS_KNOWN"'
+       length > 0 and all(.[]; .state | passing)' | tr -d '\r')" = true ]; then
+    echo "no workflow run of $oid in $repo itself is listed, though its statuses all pass, so the listing may be cut" >&2
+    return 4
+  fi
   printf '%s%s\n' "$all" "$from_status" | jq -s 'add | sort_by(.name)'
 }
 

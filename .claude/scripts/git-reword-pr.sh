@@ -2,10 +2,11 @@
 # Replace the message of one pushed commit of this branch's open pull request and publish the result under a lease:
 # /ship's answer to a red commit gate. A raw `git rebase -x` grant would take any command
 # (`docs/harness-boundaries.md`); this takes a number, a commit and a message file, and spells the exec itself.
-# Exit 4 is a commit or a branch origin holds otherwise, 7 a failed push, 9 a message the gate refuses.
+# Exit 4: a commit or branch origin holds otherwise; 7: a failed push; 9: a message the gate or private-names.sh refuses.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/published-text.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/private-names.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/git-pr-rewrite.sh"
 
 [ "$#" -eq 3 ] ||
@@ -35,6 +36,8 @@ esac
 parent=$(git rev-parse "$sha^")
 worded=$(git stripspace < "$checkout/$message" | git commit-tree "$sha^{tree}" -p "$parent")
 judge 9 commit_gate --pr "$pr" "$parent" "$worded"
+this_repository
+judge 9 names_no_private "$repo" "$(git log -1 --format=%B "$worded")"
 
 # The commit is the first one replayed, the only one that is one past its parent.
 replay "rewording $sha" "[ \"\$(git rev-list --count $parent..HEAD)\" != 1 ] || \

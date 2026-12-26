@@ -143,7 +143,8 @@ class TheSibling(unittest.TestCase):
 
     def test_the_entry_point_reads_the_text_on_stdin_and_says_its_exit(self):
         scripts = self.parent / "home" / "w" / ".claude" / "scripts"
-        for name in ("gh-issue-sibling.sh", "issue_sibling.py", "issue_filing.py", "dispatch_board.py"):
+        for name in ("gh-issue-sibling.sh", "issue_sibling.py", "issue_filing.py", "dispatch_board.py",
+                     "gh_limit.py"):
             shutil.copy2(SCRIPTS / name, scripts / name)
 
         def run(*args, stdin=text()):

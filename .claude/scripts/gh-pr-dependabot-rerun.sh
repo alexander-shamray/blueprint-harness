@@ -60,7 +60,7 @@ while read -r id conclusion; do
     failure|timed_out|action_required|startup_failure|stale) part=(--failed) ;;
     *) continue ;;
   esac
-  if said=$(gh run rerun "$id" --repo "$repo" ${part[@]+"${part[@]}"} 2>&1 < /dev/null); then
+  if said=$(gh_once run rerun "$id" --repo "$repo" ${part[@]+"${part[@]}"} 2>&1 < /dev/null); then
     echo "rerun $id"
     reran=$((reran + 1))
     continue

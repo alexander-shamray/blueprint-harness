@@ -88,6 +88,10 @@ class StubGh(unittest.TestCase):
         sync = mock.patch.object(ID, "sync_row", lambda number: self.synced.append(number) or self.sync_fails)
         sync.start()
         self.addCleanup(sync.stop)
+        # Its own `gh` runs under bash, which finds no gh.cmd; test_private_names.py judges over one bash does find.
+        names = mock.patch("issue_sibling._refuse_private_names")
+        names.start()
+        self.addCleanup(names.stop)
         self.run_path = self.dir / "artifacts" / "dispatch" / RUN
         self.run_path.mkdir(parents=True)
         (self.run_path / "state.json").write_text('{"run": "%s", "groups": {}}\n' % RUN, encoding="utf-8")
@@ -565,7 +569,7 @@ class SyncRowChild(unittest.TestCase):
 
 
 class PathWhichParity(unittest.TestCase):
-    # issue_decisions keeps its own copy so it imports nothing of the dispatcher's; the two must answer alike.
+    # issue_decisions keeps its own copy, since it loads the dispatcher only to judge a text's names.
     def test_both_copies_bound_a_child_alike(self):
         import dispatch_board
         self.assertEqual(dispatch_board.CHILD_TIMEOUT, ID.CHILD_TIMEOUT)

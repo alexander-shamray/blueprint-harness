@@ -17,7 +17,7 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 # main checkout. harness_sync/private.py owns its shape, and only the harness, which holds TARGETS, must find it.
 LIST = Path(".private") / "harness-targets.json"
 TARGETS = "targets.json"
-ADVICE = 'an issue, comment or batch item in a public repository names none: write "a private target"'
+ADVICE = 'nothing published in a public repository names one: write "a private target"'
 
 
 def word_hash(word: str) -> str:

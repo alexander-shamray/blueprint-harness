@@ -48,7 +48,8 @@ def stamp():
 
 def machine():
     """The machine's load now, the one place it is read: `use`, the processor's percent busy, `queue`, the threads
-    waiting for it, and `start`, the seconds a process takes to start; or `why` there is no reading."""
+    waiting for it, and `start`, the seconds a process takes to start; or `why` there is no reading. `fallback` says why
+    `use` is GetSystemTimes' and not the counter's, so it may leave out what a virtual machine uses, as Docker's."""
     if os.name != "nt":
         return {"at": stamp(), "why": "only Windows is read"}
     try:
@@ -64,7 +65,7 @@ def _sampled():
 
     class Value(ctypes.Structure):
         _fields_ = [("status", wintypes.DWORD), ("large", ctypes.c_longlong)]
-    query, counter, value = ctypes.c_void_p(), ctypes.c_void_p(), Value()
+    opened = []
     pdh.PdhOpenQueryW.argtypes = (wintypes.LPCWSTR, ctypes.c_size_t, ctypes.c_void_p)
     pdh.PdhAddEnglishCounterW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_size_t, ctypes.c_void_p)
     pdh.PdhGetFormattedCounterValue.argtypes = (ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p)
@@ -73,7 +74,19 @@ def _sampled():
 
     def counted(code):
         if code:
-            raise OSError(f"the processor's queue could not be read: PDH error {code & 0xffffffff:#x}")
+            raise OSError(f"the processor's counters could not be read: PDH error {code & 0xffffffff:#x}")
+
+    def counter_of(name):
+        query, counter = ctypes.c_void_p(), ctypes.c_void_p()
+        counted(pdh.PdhOpenQueryW(None, 0, ctypes.byref(query)))
+        opened.append(query)
+        counted(pdh.PdhAddEnglishCounterW(query, name, 0, ctypes.byref(counter)))
+        return query, counter
+
+    def value_of(counter):
+        value = Value()
+        counted(pdh.PdhGetFormattedCounterValue(counter, pdh_fmt_large, None, ctypes.byref(value)))
+        return value.large
 
     def times():
         idle, system, user = (wintypes.FILETIME() for _ in range(3))
@@ -82,14 +95,20 @@ def _sampled():
         return [(each.dwHighDateTime << 32) + each.dwLowDateTime for each in (idle, system, user)]
     # Git's own dash, which each helper and hook starts, as every executor does all day.
     dash, queues, starts = str(Path(git_bash()).parents[1] / "usr" / "bin" / "dash.exe"), [], []
-    counted(pdh.PdhOpenQueryW(None, 0, ctypes.byref(query)))
+    fallback = None
     try:
-        counted(pdh.PdhAddEnglishCounterW(query, r"\System\Processor Queue Length", 0, ctypes.byref(counter)))
+        query, length = counter_of(r"\System\Processor Queue Length")
         before = times()
+        # The counter followed the physical processors under Hyper-V in every sample taken. It gives the share between
+        # two collections, so a query of its own makes that the whole reading's.
+        try:
+            span, busy = counter_of(r"\Processor(_Total)\% Processor Time")
+            counted(pdh.PdhCollectQueryData(span))
+        except OSError as error:
+            fallback = str(error)
         for _ in range(SAMPLES):
             counted(pdh.PdhCollectQueryData(query))
-            counted(pdh.PdhGetFormattedCounterValue(counter, pdh_fmt_large, None, ctypes.byref(value)))
-            queues.append(value.large)
+            queues.append(value_of(length))
             began = time.perf_counter()
             # One that takes longer still is past every limit, and is no failed reading.
             with contextlib.suppress(subprocess.TimeoutExpired):
@@ -98,10 +117,18 @@ def _sampled():
             time.sleep(SAMPLE_PAUSE)
         # The system's time holds the idle time.
         idle, system, user = (after - was for after, was in zip(times(), before))
+        use = round(100 * (1 - idle / max(1, system + user)))
+        if not fallback:
+            try:
+                counted(pdh.PdhCollectQueryData(span))
+                use = value_of(busy)
+            except OSError as error:
+                fallback = str(error)
     finally:
-        pdh.PdhCloseQuery(query)
-    return {"use": round(100 * (1 - idle / max(1, system + user))), "queue": median(queues),
-            "start": round(median(starts), 3)}
+        for each in opened:
+            pdh.PdhCloseQuery(each)
+    return {"use": use, "queue": median(queues), "start": round(median(starts), 3),
+            **({"fallback": fallback} if fallback else {})}
 
 
 def overload(read):
@@ -302,6 +329,39 @@ def release():
     if not _held_by(holder, me):
         raise Refusal(f"the lock is {holder['who']}'s, not this session's")
     return _end(holder)
+
+
+@contextlib.contextmanager
+def beside(what):
+    """Hold the lock as this process's own while the block runs, for work that goes on without it rather than wait.
+
+    Yields None where it is held, by this process or by its session already, and else why it is not. The kind is
+    `load`, since a repository a sync behind reads the same file and refuses a kind it does not know."""
+    holder = why = None
+    try:
+        me = hang_watch.processes().get(os.getpid())
+        if me is None:
+            raise Refusal("this process cannot be read, so nothing would say when the lock is over")
+        if not _session_holds():
+            holder, why = _try(me, "load", f"{_who()}, {what}")
+    except (Refusal, OSError) as refused:
+        why = one_line(refused, 500)
+    try:
+        yield why
+    finally:
+        if holder:
+            try:
+                _end(holder)
+            except (Refusal, OSError) as refused:
+                print(f"heavy work: not released, and over once this process ends: {refused}", file=sys.stderr)
+
+
+def _session_holds():
+    holder, _ = _load()
+    try:
+        return bool(holder) and _held_by(holder, _session())
+    except Refusal:
+        return False
 
 
 # What the dispatcher and the pool ask
