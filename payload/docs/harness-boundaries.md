@@ -1642,8 +1642,10 @@ config when it chooses, and `test_render.py` holds the list off the base.
   link, so its files, and the commits only it holds, are in no copy: adding
   them would run git under a config the hook does not trust. The command is
   let run all the same, and the stderr line and the commit's message name
-  each one. An index in conflict has no tree, so its stages are not saved;
-  the working tree, conflict markers and all, is.
+  each one. One with no commit yet cannot go in even as a link, so `git add`
+  fails and the command is refused with git's reason. An index in conflict
+  has no tree, so its stages are not saved; the working tree, conflict
+  markers and all, is.
 
 ## Git argv guard hook
 
