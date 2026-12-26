@@ -1711,7 +1711,7 @@ class ThePriority(Workspace):
     def test_the_owner_sets_it_changes_it_and_takes_it_away(self):
         self.start(pairs=2)
         self.assertEqual([], self.said())
-        self.assertIn(f"priority {HARNESS}: holds 0 of 0 it could use", self.prefer(HARNESS)[1])
+        self.assertIn(f"priority 1 of 1 {HARNESS}: holds 0 of 0 it could use", self.prefer(HARNESS)[1])
         self.prefer(HARNESS)
         self.prefer(BACKEND, HARNESS, BACKEND, by="terminal")
         self.assertEqual([BACKEND, HARNESS], cb.priority(self.run_dir))
@@ -1769,6 +1769,92 @@ class ThePriority(Workspace):
         self.assertEqual([f"launch s2 {HARNESS} --pairs 4"], self.wake())
         self.assertEqual("pending", self.steps()["s1"]["status"])
 
+    NAMED, OTHER = (HARNESS, FRONTEND, ADMIN, BACKEND), "example-backend"
+
+    def named(self, pairs, **ready):
+        """The four of the priority in its order, the last the heaviest, and one not named, each with a night that may
+        start on as many groups as `ready` says of h, f, a, b and o, one where it says nothing, and none planned at 0."""
+        self.start(pairs=pairs)
+        repos = dict(zip("hfabo", (*self.NAMED, self.OTHER)))
+        for at, (key, repo) in enumerate(repos.items(), 1):
+            numbers = [at * 10 + each for each in range(ready.get(key, 1))]
+            for number in numbers:
+                self.issue(repo, number)
+            blocked = [task_row(59, f"o/{BACKEND}#40")] if key == "o" else []
+            self.issue(self.OTHER, 59)
+            self.tasks(repo, *map(task_row, numbers), *blocked)
+        self.main("survey", "--run", self.run_name)
+        self.assertEqual(BACKEND, min(self.NAMED, key=lambda name: cb.heft(self.run_dir)(name)[0]))
+        # The plan's order is not the priority's.
+        self.planned(*(step(f"s{at}", repos[key]) for at, key in enumerate("obafh", 1) if ready.get(key, 1)))
+        self.prefer(*self.NAMED)
+
+    def launched(self):
+        return [tuple(line.split()[2::2]) for line in self.wake() if line.startswith("launch")]
+
+    def test_the_first_named_is_served_first_and_the_heaviest_last_named_waits(self):
+        self.named(4, h=4)
+        self.assertEqual([(HARNESS, "4")], self.launched())
+
+    def test_what_the_first_leaves_goes_to_the_second(self):
+        self.named(4, h=2, f=3)
+        self.assertEqual([(HARNESS, "2"), (FRONTEND, "2")], self.launched())
+
+    def test_what_an_idle_second_cannot_use_goes_to_the_third(self):
+        self.named(4, h=2, f=0, a=3)
+        self.assertEqual([(HARNESS, "2"), (ADMIN, "2")], self.launched())
+
+    def test_one_not_named_starts_only_once_none_of_the_four_can_use_more(self):
+        self.named(4, o=4)
+        self.assertEqual([(HARNESS, "1"), (FRONTEND, "1"), (ADMIN, "1"), (BACKEND, "1")], self.launched())
+
+    def test_what_the_four_leave_goes_to_one_not_named_in_the_same_pass(self):
+        self.named(6, o=4)
+        self.assertEqual([(name, "1") for name in self.NAMED] + [(self.OTHER, "2")], self.launched())
+
+    def test_a_new_run_keeps_the_order_it_is_started_with(self):
+        name = self.main("start", "--pairs", "2", "--priority", ",".join(self.NAMED))[1]
+        self.run_dir, self.run_name = cb.run_dir(name), name
+        self.assertEqual(list(self.NAMED), cb.priority(self.run_dir))
+        said = [f"priority {at} of 4 {repo}: holds 0 of 0 it could use, nothing there is ready"
+                for at, repo in enumerate(self.NAMED, 1)]
+        self.assertEqual(said, self.said()[:4])
+        report = Path(self.main("report", "--run", name)[1]).read_text(encoding="utf-8").splitlines()
+        self.assertEqual([f"- {line}" for line in said], [line for line in report if line.startswith("- priority ")][:4])
+
+    def test_a_waiting_first_is_served_before_a_running_second_is_raised(self):
+        harness, _ = self.singles(3, (BACKEND, ("Y1",)))
+        self.rows(FRONTEND, {"C1": 31})
+        self.planned(*self.steps().values(), step("s3", FRONTEND))
+        self.prefer(FRONTEND, HARNESS)
+        # The one that is free is the frontend's, and the next to end is then the harness's.
+        self.assertEqual(["starting", "busy"], [kind for *_, kind in self.facts()])
+        self.assertIn(f"launch s3 {FRONTEND} --pairs 1", self.wake())
+        self.assertEqual(1, self.ceiling(harness))
+
+    def test_the_second_gives_the_first_what_it_does_not_run_and_what_ends_there(self):
+        harness, backend, frontend = self.singles(4, (BACKEND, ("Y1",)), (FRONTEND, ("Z1",)))
+        self.night("s3", FRONTEND, 2, running=("Z1",))
+        self.prefer(HARNESS, FRONTEND)
+        self.assertEqual([(1, 4, "busy"), (2, 3, "behind")], self.facts())
+        self.assertIn(f"priority 2 of 2 {FRONTEND}: holds 2 of 3 it could use, every other executor is at work, and the "
+                      f"next that ends goes to {HARNESS} first", self.said())
+        cb.rebalance(self.run_dir)
+        self.assertEqual((2, True, True), (self.ceiling(harness), self.lent(backend), self.lent(frontend)))
+        # Named the other way round, the frontend takes it.
+        self.night("s1", HARNESS, 2, running=("X1",))
+        self.night("s3", FRONTEND, 1, running=("Z1",))
+        self.prefer(FRONTEND, HARNESS)
+        cb.rebalance(self.run_dir)
+        self.assertEqual((2, True), (self.ceiling(frontend), self.lent(harness)))
+
+    def test_the_first_is_the_last_to_go_without_what_another_night_began_meanwhile(self):
+        harness, _, frontend = self.singles(4, (BACKEND, ("Y1",)), (FRONTEND, ("Z1",)))
+        self.prefer(HARNESS, FRONTEND)
+        cb.move_ceilings(self.run_dir, cb.plan(self.run_dir), cb.load(self.run_dir, "children.json"),
+                         {"s1": 2, "s2": 0, "s3": 2}, {"s1": 1, "s2": 0, "s3": 1})
+        self.assertEqual((2, 1), (self.ceiling(harness), self.ceiling(frontend)))
+
     def test_a_running_night_is_raised_before_any_starts_or_is_raised(self):
         harness, backend = self.singles(5, (BACKEND, ("Y1",)))
         self.rows(FRONTEND, {"C1": 31})
@@ -1804,7 +1890,7 @@ class ThePriority(Workspace):
         harness, backend = self.singles(4, (BACKEND, ("Y1", "Y2", "Y3")))
         self.prefer(HARNESS)
         self.assertEqual([(1, 4, "busy")], self.facts())
-        self.assertIn(f"priority {HARNESS}: holds 1 of 4 it could use, every other executor is at work, and the next "
+        self.assertIn(f"priority 1 of 1 {HARNESS}: holds 1 of 4 it could use, every other executor is at work, and the next "
                       "that ends goes to it", self.said())
         cb.rebalance(self.run_dir)
         # All three run on, and none of them is to be replaced while the harness could use three more.
@@ -1907,7 +1993,7 @@ class ThePriority(Workspace):
         self.assertEqual(["raise", "starting"], [kind for *_, kind in self.facts()])
         with mock.patch.object(cb.gh_limit, "held", return_value="GitHub's limit is spent"):
             self.assertEqual([cb.LIMITED] * 2, [kind for *_, kind in self.facts()])
-            self.assertIn(f"priority {FRONTEND}: holds 0 of 1 it could use, GitHub's limit is spent", self.said())
+            self.assertIn(f"priority 2 of 2 {FRONTEND}: holds 0 of 1 it could use, GitHub's limit is spent", self.said())
             self.assertFalse([line for line in self.wake() if line.startswith(("launch", "pool"))])
         self.assertEqual(1, self.ceiling(harness))
 
@@ -1930,7 +2016,7 @@ class ThePriority(Workspace):
         self.ask()
         self.planned(step("s1", HARNESS, blocked_by=["Q1"]))
         self.assertEqual([(0, 1, "waits")], self.facts())
-        self.assertIn(f"priority {HARNESS}: holds 0 of 1 it could use, s1 waits on Q1", self.said())
+        self.assertIn(f"priority 1 of 1 {HARNESS}: holds 0 of 1 it could use, s1 waits on Q1", self.said())
         self.planned(step("s1", HARNESS))
         self.assertEqual([(0, 1, "starting")], self.facts())
         self.wake()

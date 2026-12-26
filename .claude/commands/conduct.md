@@ -194,7 +194,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    - **The owner asks for another number of executors**, 1 to 12: `pairs <n>
      --by terminal|telegram`, then step 4. `pairs <min>-<max>` is a range,
      never widened unasked. A lower one stops no night. So too, each with
-     `--by`: `priority <repo> …`, who is served first, or `priority none`;
+     `--by`: `priority <repo> …`, served in that order, or `priority none`;
      `mode speed|economy`; `sleep`, `automerge` and `autofile`, `on|off`.
      (why: docs/commands/conduct.md, *Budget*, *The mode*)
    - **A hand-back whose only reason is a red or unread check**, a `CI is not
