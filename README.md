@@ -348,8 +348,9 @@ repository it waits for, or that the owner put it off with no term, and has its
 below, and what waits on the owner or has stopped is alone coloured whole.
 
 Every such list has one form: a row for each issue, with its severity as a badge
-of a word and a colour that no state has, a sign for its kind, its number, which
-alone is a link, and its title on one line. The title is whole in a tooltip, under
+of a word and a colour that no state has, a sign for its kind, its number, its
+title on one line, and its pull requests. The number and the pull requests alone
+are links, as *A task's links* below has them. The title is whole in a tooltip, under
 the pointer or the keyboard's focus, and a click opens the row. The gravest are
 first, and within one severity the order is the task list's, or the number's for
 what the list no longer holds. The head counts each
@@ -362,6 +363,20 @@ so. The labels are GitHub's as last read, and where that reading lacks the issue
 task list's or those of the row a night took.
 The card of a task a night holds and a row of *Ждёт вас* carry the same badge,
 the highest of several issues, each one's own in its tooltip.
+
+**A task's links** are its issue and every pull request made for it, in these
+lists, under the card of a task a night holds, over its journal, in *Ждёт вас* and on
+the graph's card. A pull request is told by its number and its state, by a sign and
+a word: open, open with failed checks, merged, or closed unmerged. The newest is
+shown and `ещё 2` opens the older ones, in the order they were opened; the one an
+executor works on now is marked, and a task with none shows nothing. Which are a
+task's is told by the groups' records of every run and by GitHub, for those that
+close its issue, so one of two issues stands under both; a harness sync has its own
+alone. The first reading takes every pull request of a repository, a later one those
+changed since. Where GitHub does not answer, what was last read stays, with when it
+was read.
+
+![The links of made-up tasks in the lists and over a journal](docs/images/viewer-pulls-list-light.png)
 
 The whole run and a repository's card show the same numbers, from one function
 on the server, which `conduct_board.py status` prints its `tasks:` line from
@@ -636,7 +651,7 @@ or tracked one never does. An open issue that is in no list comes from the
 survey the open conductor run keeps, whose age the header's sign gives; with no
 such survey these are not shown, as the sign says too. Between two surveys an
 issue closed on GitHub, or a label changed there other than `agent-merge-ok`,
-moves no task, since the page asks GitHub only for the open pull requests, the
+moves no task, since the page asks GitHub only for the pull requests, the
 labels of the open issues, for that one, the severity and the kind, and, for the
 day's two numbers alone, the issues changed since the local midnight: every two minutes for each repository,
 by `gh` and in the background, while the page is open. Where that fails a mark
@@ -662,7 +677,7 @@ browser gives a cookie to every port of `127.0.0.1`, so open a server you do not
 trust under `localhost` or in another profile.
 
 It reads the run directories, the task lists, the conductor's own state, the
-sessions' transcripts, the open pull requests, that label, the issues changed
+sessions' transcripts, the pull requests, that label, the issues changed
 today and the usage reading, and keeps its own files under `artifacts/viewer/`,
 which it makes the owner's account alone able to read: the key,
 `usage-history.json` and `search.db`, the index of the search over every
@@ -715,8 +730,8 @@ rules, which these are.
 The journal looks in the entries of the chosen kind, as they were written and as
 they are shown, and keeps their order by time; an entry that comes later is
 judged by the same rules, and one that is exact puts the similar ones away. The
-graph looks in the number and the title of every task, one a filter hides
-included, and lists under its field the 50 best: the fewest edits first, then
+graph looks in the number and the title of every task and in the numbers of its
+pull requests, as `PR 12` or `12`, one a filter hides included, and lists under its field the 50 best: the fewest edits first, then
 those that hold the most of the words whole. The arrows move in that list, Enter
 or a click takes a task and Escape shuts it. A search starts 150 ms after the
 last key, gives way to the page every 10 ms of work and is ended by a newer key;
