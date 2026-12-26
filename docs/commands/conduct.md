@@ -818,8 +818,27 @@ running night's `state.json` and the survey and moves the nights' numbers as
 start, which only the session can do, it ends with `start: <steps>`, and the
 session runs `wake`. A move costs no wake of the session. It looks once a
 minute between its five-minute reads of GitHub, at this machine's files alone,
-so a freed executor is seen a minute or two after it is freed, and later only
-while a change on GitHub is settled and surveyed.
+so a freed executor is seen a minute or two after it is freed.
+
+**It looks while it settles and surveys too** (#1551). An executor's end comes
+with a merge, and so with the changed issue that starts both: on 2026-12-26 a
+seat free at 10:08:41 was given at 10:12, by a `wake` the owner's message
+caused. So each pass shares the seats before it reads GitHub, once a minute of
+the two it settles, once a minute of the survey, and again after it. A move
+made on the way is not made twice, since the next look finds the seat given. The
+survey is a process of its own, `conduct_run.py survey`, which nobody else
+runs: the lock on the run's files keeps processes apart, not the threads of
+one. A night that could start ends the listener from either wait; a survey it
+leaves goes on by itself, and the next listener reads what it found. Three waits
+have no look in them: the read of what changed, a sync's dispatch and the rows
+given to new issues, each a few short requests.
+
+**`listener.log` says where a pass stood**, so a seat that stood idle is read
+from it and not inferred. A line, with its time, is written as each begins:
+`pass`, `settle 120 s: <repos>`, `survey: <repos>`, `sync and rows` and `wait`;
+one with what the journal gained where a look moved the pool, `moved: …`; and
+one as the listener ends, `ended: <what it printed>`. The journal keeps the
+moves alone, since a pass comes every five minutes.
 
 **An issue filed beside a night at work gets its row at once** (#1305). A
 night's `watch` reads its task list, and an issue with no row was left to the
@@ -1006,7 +1025,7 @@ compares their times with what `survey.json` last read, and each task list's
 write time with the one that survey saw, since a night's `tasks back` or
 `place` moves a row and changes nothing on GitHub. Where one is newer, it
 waits two minutes, so issues filed together are one wake, then surveys those
-repositories. `survey` keeps in `news.json` what changed since the read before
+repositories, sharing the seats meanwhile (*Waking*). `survey` keeps in `news.json` what changed since the read before
 it: an issue `new`, reopened or of another class (`changed`), or `closed`. The
 listener ends once one of those is news to the session, and `news` prints them,
 each once. The `survey` command prints its open issues, so what it finds is told
@@ -1781,6 +1800,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `plan.json`, `questions.json`, `survey.json` | Their sections above |
 | `outside.json` | The issues outside the scope the owner was told of |
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
+| `listener.log` | When each pass of the listener began, what it waited in and what it moved (*Waking*) |
 | `red.json` | Since when each open red `main` is so and how often the session was told (*Waking*) |
 | `readings.json`, `stands.json` | The machine's readings since the last move of the pairs (*Budget*); what stands, since when and whether it was told (*Waking*) |
 | `slept.json` | Each sleep of the machine a process of the run found, from when to when (*Sleep*) |

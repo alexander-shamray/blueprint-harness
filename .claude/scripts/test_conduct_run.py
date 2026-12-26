@@ -23,6 +23,7 @@ import conduct_watch
 import dispatch_board as db
 import dispatch_run as dr
 import gh_limit
+import test_conduct_board
 from test_awake import HOLD, RELEASE, FakeKernel32
 from test_conduct_board import ADMIN, BACKEND, FRONTEND, HARNESS, NIGHT, Workspace, old_run, step, task_row, wait
 
@@ -30,6 +31,23 @@ CHILD = 70
 # The process table itself, which the cases below put a stand-in over.
 CREATED = conduct_watch.created
 RESET = "2099-01-01T05:00:00+00:00"
+
+
+class Surveying:
+    """The survey's process: it does its work once the listener has waited `looks` times for it."""
+
+    def __init__(self, argv, looks=0, meanwhile=lambda: None):
+        self.argv, self.looks, self.meanwhile, self.returncode = argv, looks, meanwhile, None
+
+    def communicate(self, timeout):
+        if self.looks:
+            self.looks -= 1
+            self.meanwhile()
+            raise subprocess.TimeoutExpired(self.argv, timeout)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.returncode = cr.main(self.argv)
+        return None, err.getvalue().encode()
 
 
 class Runs(Workspace):
@@ -61,6 +79,8 @@ class Runs(Workspace):
         self.addCleanup(settings.stop)
 
     def spawn(self, argv, stdin, stdout, stderr, **options):
+        if argv[2:3] == ["survey"]:
+            return Surveying(argv[2:])
         record = {"argv": argv, **options, "streams": (stdin, Path(stdout.name).name)}
         child = mock.MagicMock(pid=CHILD)
         child.stdin.__enter__.return_value.write = lambda text: record.update(prompt=text.decode())
@@ -899,7 +919,7 @@ class AListener(Runs):
     def test_a_hand_back_and_a_night_that_could_start_are_seen_at_the_next_glance(self):
         self.planned(step("s1"), step("s2", ADMIN, after=["s1"], trigger="s1: the backend goes first"))
         with mock.patch.object(cr, "GLANCE", 60), mock.patch.object(cr, "free_change", return_value=None), \
-                mock.patch.object(cr, "rebalance", side_effect=[[], cr.Refusal("a lock is held"), ["s2"]]):
+                mock.patch.object(cr, "rebalance", side_effect=[[], [], cr.Refusal("a lock is held"), ["s2"]]):
             self.assertEqual((0, "start: s2"), self.listen())
         self.assertEqual([60, 60], self.slept)
         self.slept.clear()
@@ -924,7 +944,8 @@ class AListener(Runs):
             self.assertEqual((0, "start: s2"), self.listen())
 
     def test_a_night_that_could_start_on_the_last_miss_still_wakes_the_session_to_start_it(self):
-        passes = mock.Mock(side_effect=[[]] * (cr.MISSES - 1) + [["s2"]])
+        # Each pass shares the seats before its reads and after them.
+        passes = mock.Mock(side_effect=[[]] * (2 * cr.MISSES - 1) + [["s2"]])
         with mock.patch.object(cr, "_probe", side_effect=cr.Refusal("no network")), \
                 mock.patch.object(cr, "rebalance", passes):
             self.assertEqual((0, "start: s2"), self.listen())
@@ -937,9 +958,10 @@ class AListener(Runs):
     def test_each_pass_gives_what_the_survey_found_unplaced_a_row_before_it_moves_the_pool(self):
         passes = []
         with mock.patch.object(cr, "place_new", side_effect=lambda directory: passes.append("rows")), \
-                mock.patch.object(cr, "rebalance", side_effect=lambda directory: passes.append("pool") or ["s2"]):
+                mock.patch.object(cr, "rebalance", side_effect=lambda directory: passes.append("pool") or (
+                    ["s2"] if "rows" in passes else [])):
             self.assertEqual((0, "start: s2"), self.listen())
-        self.assertEqual(["rows", "pool"], passes)
+        self.assertEqual(["pool", "rows", "pool"], passes)
         with mock.patch.object(cr, "place_new", side_effect=cr.Refusal("tasks sync 5 exited 2")):
             self.assertEqual((0, "ended listen: could not read: tasks sync 5 exited 2"), self.listen())
 
@@ -974,6 +996,119 @@ class AListener(Runs):
                           "--search", "sort:updated-desc", "--json", "number,updatedAt"], argv[1:])
         with mock.patch.object(cr, "_child", return_value=(0, "{", "")):
             self.assertRaises(cr.Refusal, PROBE, repo)
+
+
+class SeatsWhileTheListenerReads(Runs):
+    """An executor that ends while the listener settles or surveys: two nights at work, the admin's with a ready row
+    that waits for a seat, and a change on GitHub the first pass meets."""
+
+    # Through its module: a class named here would have its own cases run here a second time.
+    at_work, ceiling, rows = (getattr(test_conduct_board.WhatANightCanStart, name)
+                              for name in ("night", "ceiling", "rows"))
+    probe, listen = AListener.probe, AListener.listen
+
+    def setUp(self):
+        super().setUp()
+        self.probes, self.children, self.looks = [], [], 0
+        for name, value in (("_probe", self.probe), ("sync_due", lambda directory: None), ("GLANCE", 60), ("HEED", 5),
+                            ("free_change", lambda directory: None)):
+            self.enterContext(mock.patch.object(cr, name, value))
+        self.start(3, "--repos", f"{BACKEND},{ADMIN}")
+        self.planned(step("s1"), step("s2", ADMIN))
+        for repo in (BACKEND, ADMIN):
+            self.issue(repo, 1)
+        self.main("survey", "--run", self.run_name)
+        self.wake()
+        for repo in (BACKEND, ADMIN):
+            self.issue(repo, 1, is_open=False)
+        self.rows(ADMIN, {"A2": 2})
+        self.backend = self.at_work("s1", BACKEND, 2, running=("X1", "X2"))
+        self.admin = self.at_work("s2", ADMIN, 1, running=("G1",))
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual((2, 1), self.ceilings())
+        self.issue(ADMIN, 2, updated="2026-12-02T00:00:00Z")
+
+    def ceilings(self):
+        return self.ceiling(self.backend), self.ceiling(self.admin)
+
+    def spawn(self, argv, *args, **options):
+        child = super().spawn(argv, *args, **options)
+        child.looks, child.meanwhile = self.looks, lambda: self.looked()
+        self.children.append(child)
+        return child
+
+    def ends(self):
+        self.at_work("s1", BACKEND, 2, running=("X1",), landed=("X2",))
+
+    def lines(self, name):
+        return [line.split(" ", 1)[1] for line in (self.run_dir / name).read_text(encoding="utf-8").splitlines()]
+
+    def moves(self):
+        return [line for line in (self.run_dir / "journal.md").read_text(encoding="utf-8").splitlines()
+                if f"pool s2 {ADMIN}: 1 to 2" in line]
+
+    def test_a_seat_freed_during_the_settle_is_given_within_a_minute_and_once(self):
+        given = []
+
+        def meanwhile():
+            at = sum(self.slept)
+            if at == 30:
+                self.ends()
+            if self.ceilings() == (1, 2) and not given:
+                given.append(at)
+            if at > cr.SETTLE + cr.POLL:
+                self.put(self.run_dir / "stop", "x")
+        self.meanwhile = meanwhile
+        self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
+        # The look at the minute gives it, and the first sleep after it sees so.
+        self.assertEqual([65], given)
+        self.assertEqual(1, len(self.moves()))
+        told = self.lines("listener.log")
+        self.assertEqual(["pass", f"settle {cr.SETTLE} s: {ADMIN}"], told[:2])
+        self.assertRegex(told[2], rf"\Amoved: .*pool s1 {BACKEND}: 2 to 1; pool s2 {ADMIN}: 1 to 2\Z")
+        self.assertEqual([f"survey: {ADMIN}", "sync and rows", "wait", "pass"], told[3:7])
+        self.assertEqual("ended: ended listen: the run is stopped or closed", told[-1])
+
+    def test_a_seat_freed_during_a_slow_survey_is_given_at_the_next_look_and_once(self):
+        self.looks, seen = 3, []
+
+        def looked():
+            seen.append(self.ceilings())
+            if len(seen) == 1:
+                self.ends()
+        self.looked = looked
+        self.meanwhile = lambda: self.children and self.slept[-1:] and self.put(self.run_dir / "stop", "x")
+        self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
+        self.assertEqual([(2, 1), (1, 2), (1, 2)], seen)
+        self.assertEqual(1, len(self.moves()))
+        self.assertEqual(["2026-12-02T00:00:00Z"],
+                         [cb.load(self.run_dir, "survey.json")[ADMIN]["updated"]["2"]])
+
+    def test_a_night_that_could_start_ends_the_listener_from_the_settle_and_from_the_survey(self):
+        for passes, slept, children in (([[], ["s3"]], 60, 0), ([[], [], [], cr.Refusal("a lock"), ["s3"]], 120, 1)):
+            with self.subTest(children=children), mock.patch.object(cr, "rebalance", side_effect=passes):
+                self.slept.clear()
+                self.looks, self.looked = 5, lambda: None
+                self.assertEqual((0, "start: s3"), self.listen())
+                self.assertEqual((slept, children), (sum(self.slept), len(self.children)))
+        # The survey was not waited for, and goes on.
+        self.assertIsNone(self.children[0].returncode)
+
+    def test_an_answer_from_the_run_viewer_ends_the_settle(self):
+        with mock.patch.object(cr, "_heard", side_effect=[None, None, "answer: Q1"]):
+            self.assertEqual((0, "answer: Q1"), self.listen())
+        self.assertEqual([5, 5], self.slept)
+
+    def test_a_survey_that_fails_is_a_miss_with_its_own_words(self):
+        # The real process, which finds no such run in the checkout this suite is in.
+        with mock.patch.object(cr, "SPAWN", subprocess.Popen), mock.patch.object(cr, "GLANCE", 50):
+            self.assertRaisesRegex(cr.Refusal, r"\Athe survey exited 2: refused: .*the run was never started",
+                                   cr._survey, self.run_dir, [ADMIN])
+
+    def test_a_log_that_cannot_be_written_ends_nothing(self):
+        (self.run_dir / "listener.log").mkdir()
+        self.meanwhile = lambda: self.put(self.run_dir / "stop", "x")
+        self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
 
 
 # The probe itself, which AListener puts a stand-in over.
