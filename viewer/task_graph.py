@@ -374,10 +374,17 @@ def on_runner(waits):
     return runner and f"раннера для PR #{runner['pr']}" + (f", причина — #{cause}" if cause else "")
 
 
-def holds(tasks, state, text):
+def runner_wait(entry):
+    """(When the launch a group's record tells of was made, what of the runner it has waited for since, or "")."""
+    sent = _yield_of(entry)
+    return str((sent or entry).get("launched") or ""), (on_runner(sent["waits"]) if sent else None) or ""
+
+
+def holds(tasks, state, text, runner):
     """{row key: Hold} of the *Remaining* rows, from the open night's `state` and `text`, its copy of an issue's text by
     number. The last `wake` judged every ready group, by the run's mode, so a conflicts cell counts only where it
-    held the group back, and then with no file to name; a group that ended since then holds nothing either."""
+    held the group back, and then with no file to name; a group that ended since then holds nothing either. `runner` is
+    the `runner_wait` of each row key's last launch in any night, as such a wait outlives the night it began in."""
     entries, back = (state.get(key) if isinstance(state.get(key), dict) else {} for key in ("groups", "held_back"))
     entries = {gid: entry for gid, entry in entries.items() if isinstance(entry, dict)}
     progress, waiting, found = {}, {}, {}
@@ -409,8 +416,8 @@ def holds(tasks, state, text):
         elif why and not over:
             hold = held_for(why)
         # `wake` gives a reason of its own to a group whose wait is over, so with none its record still stands.
-        elif not why and (sent := _yield_of(entry)) and (runner := on_runner(sent["waits"])):
-            hold = Hold(f"ждёт {runner}")
+        elif not why and (awaited := max((runner[row.key] for row in rows if row.key in runner), default=("", ""))[1]):
+            hold = Hold(f"ждёт {awaited}")
         else:
             continue
         found.update((row.key, hold) for row in rows)
