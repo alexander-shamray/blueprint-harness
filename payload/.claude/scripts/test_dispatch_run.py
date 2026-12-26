@@ -1180,6 +1180,98 @@ class LaunchTests(InRoot):
             self.assertIn("refused: pid file refused", run_cli(["run", RUN, "S1"]))
         self.assertEqual([], list((self.root / "system-temp").iterdir()))
 
+    def _left(self, name, days=30, inside="object"):
+        """A folder a run left in the temp root, its file read-only as git's objects are, unchanged for `days`."""
+        folder = self.root / "system-temp" / name
+        (folder / "deep").mkdir(parents=True)
+        (folder / "deep" / inside).write_bytes(b"x" * 600_000)
+        at = time.time() - days * 86400
+        os.utime(folder / "deep" / inside, (at, at))
+        (folder / "deep" / inside).chmod(0o444)
+        for each in (folder / "deep", folder):
+            os.utime(each, (at, at))
+        return folder
+
+    def test_a_temp_directory_goes_with_the_read_only_objects_and_the_long_paths_in_it(self):
+        folder = self._left(f"dispatch-x-{RUN}-S1-abcd_123")
+        deep = Path(dr._whole_path(folder), *["d" * 60] * 5)
+        deep.mkdir(parents=True)
+        (deep / "object").write_bytes(b"x")
+        self.assertTrue(dr._remove_temp(folder))
+        self.assertEqual([], list((self.root / "system-temp").iterdir()))
+        self.assertTrue(dr._remove_temp(folder), "one already gone is gone")
+
+    def test_a_temp_directory_in_use_is_left_whole_and_goes_once_it_is_let_go(self):
+        folder = self._left(f"dispatch-x-{RUN}-S1-abcd_123")
+        real, tries = os.rename, []
+
+        def held(source, target):
+            tries.append(source)
+            if len(tries) < 3:
+                raise PermissionError(13, "in use")
+            real(source, target)
+
+        with mock.patch.object(dr.os, "rename", held), mock.patch.object(dr.time, "sleep"):
+            self.assertFalse(dr._remove_temp(folder, tries=1))
+            self.assertTrue((folder / "deep" / "object").is_file())
+            self.assertTrue(dr._remove_temp(folder))
+        self.assertFalse(folder.exists())
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to rename a directory in use")
+    def test_an_open_file_keeps_its_temp_directory_whole(self):
+        folder = self._left(f"dispatch-x-{RUN}-S1-abcd_123")
+        self._left(f"{folder.name}/other", inside="kept")
+        with open(folder / "deep" / "object", "rb"):
+            self.assertFalse(dr._remove_temp(folder, tries=1))
+            self.assertTrue((folder / "other" / "deep" / "kept").is_file())
+
+    def test_only_the_harnesss_own_old_folders_are_told_and_removed(self):
+        ours = [self._left(name) for name in (
+            f"dispatch-blueprint-admin-{RUN}-s12-abcd_123", "guard-root-abcd1234", "harness-shards-abcd1234",
+            f"dispatch-x-{RUN}-S1-abcd_123.removing")]
+        others = [self._left(name) for name in (
+            "tmpabcd1234", "fixture-abcd1234", "h1egexuq.qmu", "guard-root-notes", "my-guard-root-abcd1234",
+            "guard-root-WXYZ1234", "dispatch-notes-abcd1234", "pip-unpack-abcd1234")]
+        young = self._left("guard-outside-abcd1234", days=6)
+        # Old at its top, as a night's folder is while its executors write below it.
+        busy = self._left("game-day-abcd1234", days=6)
+        at = time.time() - 30 * 86400
+        os.utime(busy, (at, at))
+        (self.root / "system-temp" / "mutationrun-abcd1234").write_text("a file", encoding="utf-8")
+        os.utime(self.root / "system-temp" / "mutationrun-abcd1234", (at, at))
+        self.assertEqual(sorted(ours), [path for path, _ in dr.left_temp()])
+        line = run_cli(["left-temp"])
+        self.assertIn("Older runs left 4 temporary folders, 2 MB, unchanged for 7 days", line)
+        self.assertIn("left-temp --remove`", line)
+        self.assertTrue(all(path.is_dir() for path in ours), "telling removes nothing")
+        self.assertIn("removed 4 temporary folders, 2 MB", run_cli(["left-temp", "--remove"]))
+        self.assertEqual([], [path.name for path in ours if path.exists()])
+        self.assertTrue(all(path.is_dir() for path in (*others, young, busy)))
+        self.assertIn("older runs left no temporary folder", run_cli(["left-temp"]))
+
+    def test_the_report_tells_what_older_runs_left_and_only_then(self):
+        with mock.patch.object(dr, "left_temp", return_value=[(Path("guard-root-abcd1234"), 2_000_000)]):
+            self.assertIn("Older runs left 1 temporary folder, 2 MB, unchanged for 7 days", dr.left_temp_line())
+        self.assertIsNone(dr.left_temp_line())
+
+    def test_the_owner_alone_removes_what_older_runs_left_and_no_young_one(self):
+        folder = self._left("guard-root-abcd1234")
+        with mock.patch.dict(os.environ, {dr.DISPATCHED: "1"}):
+            self.assertIn("refused: a /dispatch executor removes no folder", run_cli(["left-temp", "--remove"]))
+        self.assertIn("refused: --days takes at least one day", run_cli(["left-temp", "--remove", "--days", "0"]))
+        self.assertTrue(folder.is_dir())
+        with mock.patch.object(dr, "_remove_temp", return_value=False):
+            said = run_cli(["left-temp", "--remove"])
+        self.assertIn("removed 0 temporary folders", said)
+        self.assertIn(f"kept {folder}", said)
+
+    def test_a_process_inside_a_nights_folder_looks_above_it(self):
+        night = Path(tempfile.gettempdir()).resolve() / "root" / f"dispatch-x-{RUN}-s1-abcd_123"
+        with mock.patch.object(dr, "TEMP_ROOT", None), mock.patch.object(dr, "LEFT_NAME", re.compile(r"dispatch-x-.+")):
+            for inside in (night, night / f"dispatch-x-{RUN}-S1-abcd_124", night / "a" / "b"):
+                with self.subTest(inside=inside), mock.patch.object(tempfile, "tempdir", str(inside)):
+                    self.assertEqual(night.parent, dr._machine_temp())
+
     def test_the_executor_temp_root_is_the_systems_and_outside_the_checkout_and_its_worktrees(self):
         # refresh-index.py's worker runs from it, and guard-git-argv.py's scratch checkouts are judged under it.
         with mock.patch.object(dr, "TEMP_ROOT", None):
