@@ -331,6 +331,39 @@ def release():
     return _end(holder)
 
 
+@contextlib.contextmanager
+def beside(what):
+    """Hold the lock as this process's own while the block runs, for work that goes on without it rather than wait.
+
+    Yields None where it is held, by this process or by its session already, and else why it is not. The kind is
+    `load`, since a repository a sync behind reads the same file and refuses a kind it does not know."""
+    holder = why = None
+    try:
+        me = hang_watch.processes().get(os.getpid())
+        if me is None:
+            raise Refusal("this process cannot be read, so nothing would say when the lock is over")
+        if not _session_holds():
+            holder, why = _try(me, "load", f"{_who()}, {what}")
+    except (Refusal, OSError) as refused:
+        why = one_line(refused, 500)
+    try:
+        yield why
+    finally:
+        if holder:
+            try:
+                _end(holder)
+            except (Refusal, OSError) as refused:
+                print(f"heavy work: not released, and over once this process ends: {refused}", file=sys.stderr)
+
+
+def _session_holds():
+    holder, _ = _load()
+    try:
+        return bool(holder) and _held_by(holder, _session())
+    except Refusal:
+        return False
+
+
 # What the dispatcher and the pool ask
 
 def ended(result):
