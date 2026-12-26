@@ -4673,6 +4673,8 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
                         # An end this reader does not see leaves what follows it unknown.
                         "{ cp stage/* notes/; case x in esac; } | git clone r stage",
                         "while (cp stage/* notes/; case x in esac); do git clone r stage; done",
+                        "{ cp stage/* notes/; case x in esac; } | git clone r stage; case y in y) ;; esac",
+                        "{ { cp stage/* notes/; case x in esac; } | git clone r stage; case y in y) ;; esac; }; esac",
                         "time -p -- for i in 1 2; { cp stage/* notes/; git clone r stage; }",
                         "time -p -- select i in 1 2; { cp stage/* notes/; git clone r stage; }",
                         "time -p for i in 1 2; do cp stage/* notes/; git clone r stage; done",
