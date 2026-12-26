@@ -327,9 +327,10 @@ function recall() {
   return found;
 }
 const mem = recall();
-let saving = 0;
+// `owed` is a theme chosen here that storage has not taken: it holds in this tab until a write goes through or another tab's comes.
+let saving = 0, owed = null;
 // The theme kept wins over this tab's own, which another may have changed a moment ago; `next` is what this tab's reader has just chosen.
-function write(next = null) {
+function write(next = owed) {
   clearTimeout(saving); saving = 0;
   dress(next ?? keptTheme() ?? theme);
   const now = { v: NEW.v, theme, page: place(), side: mem.side, resources: $("resources").open, help: !$("how").hidden, flat: level, off: [...off], gone: [...gone],
@@ -339,7 +340,8 @@ function write(next = null) {
     ...reading() ? { agent: $("agent").value || "", session, read: readAt ?? spot(), follow: $("follow").checked } : { agent: mem.agent, session: mem.session, read: mem.read, follow: mem.follow },
     all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-200), seen: seenYours, drafts, list: listAt ?? $("list").scrollTop,
     ...Object.fromEntries(LOOKS.map(name => [name, $(name).value || mem[name]])) };
-  try { localStorage.setItem("viewer", JSON.stringify(now)); for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
+  owed = next;
+  try { localStorage.setItem("viewer", JSON.stringify(now)); owed = null; for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
 }
 const save = () => { clearTimeout(saving); saving = setTimeout(() => write(), 300); };
 // Whatever a reader does to the page is one of these. A scroll and a fold are also what the page does to itself as new
@@ -349,8 +351,8 @@ for (const name of ["click", "change", "input", "keyup", "pointerup", "wheel", "
 addEventListener("pagehide", () => { if (saving) write(); });
 // Another tab's choice is taken at once, and by a page that was put away as it comes back. A record with no theme to read
 // changes none.
-const heed = () => dress(keptTheme() ?? theme);
-addEventListener("storage", e => { if (e.key === "viewer") heed(); }); addEventListener("pageshow", e => { if (e.persisted) heed(); });
+const heed = () => dress(owed ?? keptTheme() ?? theme);
+addEventListener("storage", e => { if (e.key !== "viewer") return; owed = null; heed(); }); addEventListener("pageshow", e => { if (e.persisted) heed(); });
 
 // The page, the task and the run stand in the address. What it names wins over the record, an empty name being none, and
 // what it leaves out is as it was.
