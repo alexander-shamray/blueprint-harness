@@ -33,10 +33,11 @@ const LONG = "x".repeat(400);
 const wordy = [{ kind: "say", title: "", text: LONG }, { kind: "tool", tool: "Bash", title: LONG, text: LONG }, ...given.log];
 // Each page with all it can unfold.
 const PAGES = {
-  list: async () => { await open("/", null, { log: wordy }); $("#data").click(); $("#yours h2 button").click(); $("#yours .name").click(); $("#runs button.num").click(); $("#runs .job .name").click(); $("#resources .cap button").click(); },
-  journal: async () => { await open("/", null, { log: wordy }); await run(); for (const e of $$("#log summary")) e.click(); },
+  list: async () => { await open("/", null, { log: wordy }); $("#data").click(); $("#yours h2 button").click(); $("#yours .name").click(); $("#runs button.num").click(); $("#runs .job .name").click(); $("#runs .led-by .pulls button").click(); $("#resources .cap button").click(); },
+  journal: async () => { await open("/", null, { log: wordy }); await run(); for (const e of $$("#log summary")) e.click(); $("#ways .pulls button").click(); },
   search: async () => { await open(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); },
-  graph: async () => { await open(); await toGraph(); pick("shop#1"); $("#help").click(); },
+  graph: async () => { const { graph } = given; await open("/", null, { graph: { ...graph, links: { ...graph.links, "shop#1": graph.links["shop#7"] } } });
+    await toGraph(); pick("shop#1"); $("#card .pulls button").click(); $("#help").click(); },
   theme: async () => { await open(); $("#themes").click(); await until(menu, "the menu"); },
 };
 for (const [name, enters] of Object.entries(PAGES)) {
@@ -110,6 +111,11 @@ cases["a tap picks a task and shows a title"] = async () => {
   const of = doc.createElement("span"); of.title = "what it is"; $("#graph").append(of); of.dispatchEvent(new win.PointerEvent("click", { pointerType: "touch", bubbles: true, cancelable: true })); same([$("#hint").hidden, $("#hint").textContent], [false, of.title], "the title");
   doc.body.dispatchEvent(new win.PointerEvent("click", { pointerType: "touch", bubbles: true })); same($("#hint").hidden, true, "put away");
 };
+cases["the bar over an installed page has the colour of the theme chosen"] = async () => {
+  await open(); const bars = () => $$('[name="theme-color"]').map(bar => win.matchMedia(bar.media).matches), dark = win.matchMedia("(prefers-color-scheme: dark)").matches;
+  same(bars(), [!dark, dark], "the system's");
+  for (const [name, wanted] of [["dark", [false, true]], ["light", [true, false]], ["system", [!dark, dark]]]) { $(`#theme [value=${name}]`).click(); same(bars(), wanted, name); }
+};
 cases["the page may read what it is installed by"] = async () => {
   await open(); const refused = []; doc.addEventListener("securitypolicyviolation", e => refused.push(e.blockedURI));
   same([$("[rel=manifest]").crossOrigin, $("[name=viewport]").content.includes("viewport-fit=cover")], ["use-credentials", true], "the head");
@@ -134,7 +140,7 @@ class PhonePageTests(unittest.TestCase):
         for name, wrong in found.items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertEqual(20, len(found))
+        self.assertEqual(21, len(found))
 
 
 if __name__ == "__main__":

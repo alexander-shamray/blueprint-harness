@@ -16,7 +16,9 @@ function keptTheme() {
   try { const kept = JSON.parse(localStorage.getItem("viewer")); return kept?.v === VERSION && THEMES.includes(kept.theme) ? kept.theme : null; } catch { return null; }
 }
 let theme = "system";
-function wear(name) { theme = name; if (name === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = name; }
+// The bar of the phone's system over the page follows the theme chosen here, as the page does.
+const barred = [...document.querySelectorAll('[name="theme-color"]')].map((bar, at) => [bar, bar.media, ["light", "dark"][at]]);
+function wear(name) { theme = name; for (const [bar, media, of] of barred) bar.media = name === "system" ? media : name === of ? "all" : "not all"; if (name === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = name; }
 wear(keptTheme() ?? theme);
 </script>
 <style nonce="NONCE">
@@ -210,9 +212,9 @@ mark { background: var(--hit); color: var(--text); }
   #themes { margin-left: auto; } #themes ~ #sources, #seek, header > [role="status"], #state { order: 1; } }
 /* What a finger is to meet is 44 px each way at least. */
 @media (pointer: coarse) {
-  button, input:not([type="checkbox"]), select, summary, #finds li { min-width: 44px; min-height: 44px; } summary { padding-block: 12px; }
-  label:has([type="checkbox"]), #archive > label { display: flex; align-items: center; gap: 8px; min-height: 44px; } [type="checkbox"] { width: 24px; height: 24px; }
-  :is(#red, #sources, .tasks, .rest-of, #card, #foot) a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+  button, input:not([type="checkbox"], [type="radio"]), select, summary, #finds li { min-width: 44px; min-height: 44px; } summary { padding-block: 12px; }
+  label:has([type="checkbox"], [type="radio"]), #archive > label { display: flex; align-items: center; gap: 8px; min-height: 44px; } [type="checkbox"], [type="radio"] { width: 24px; height: 24px; }
+  :is(#red, #sources, .tasks, .traced, .rest-of, #card, #foot) a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
   .job { align-items: center !important; } #finds li { align-content: center; }
   #views { grid: repeat(auto-fit, 44px) / auto-flow 44px; } #views button { width: 44px; height: 44px; }
   #how { right: 60px; width: min(420px, 100% - 68px); } @container (max-height: 299px) { #how { right: 108px; width: min(420px, 100% - 116px); } } @container (max-height: 155px) { #how { right: 156px; width: min(420px, 100% - 164px); } }
