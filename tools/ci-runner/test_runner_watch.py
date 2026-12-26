@@ -39,7 +39,8 @@ def entry(name: str, runner: bool = True) -> dict:
 
 class WatchTest(unittest.TestCase):
     def run_watch(self, looks: list[list[dict]], recent: list[dict] = (), issues: list[dict] = (),
-                  targets: list[dict] | None = None, fail: str = "", environ: dict | None = None):
+                  targets: list[dict] | None = None, fail: str = "", environ: dict | None = None,
+                  public: bool = False):
         """`looks` is what each pass over the unfinished runs finds; the last is found by every later pass."""
         calls: list[tuple] = []
         looks = list(looks)
@@ -53,6 +54,8 @@ class WatchTest(unittest.TestCase):
                 return json.dumps(list(issues))
             if args[0] == "issue":
                 return ""
+            if "/actions/" not in line:
+                return json.dumps({"private": not public})
             if "/jobs?" in line:
                 if "/runs/9/" in line:
                     return json.dumps({"jobs": list(recent)})
@@ -117,6 +120,25 @@ class WatchTest(unittest.TestCase):
         for recent in ([], [job(4, "completed", 600)], [job(4, "completed", 9000, ("s",))]):
             with self.subTest(recent=recent):
                 self.assertEqual([], self.run_watch([[]], recent=recent, issues=[self.issue()])[1])
+
+    def test_a_target_that_is_no_longer_private_is_filed_once_unnamed_and_its_queue_is_not_judged(self) -> None:
+        code, writes, calls, out = self.run_watch([self.STRANDED], public=True)
+        self.assertEqual((0, 1), (code, len(writes)), out)
+        args, token, text = writes[0]
+        self.assertEqual(["issue", "create", "--title", watch.opened_title(1)], args[:4])
+        self.assertIn("high", args)
+        self.assertEqual("writer", token)
+        self.assertIn("ci-runner.py off", text)
+        self.assertFalse([call for call in calls if "/actions/" in " ".join(call[0])])
+        masked = "\n".join(line for line in out.splitlines() if not line.startswith("::add-mask::"))
+        self.assertNotIn("secret-shop", " ".join(args) + text + masked)
+        opened = {**self.issue(), "number": 8, "title": watch.opened_title(1)}
+        self.assertEqual([], self.run_watch([self.STRANDED], public=True, issues=[opened])[1])
+
+    def test_a_target_private_again_closes_that_issue_and_is_judged_as_before(self) -> None:
+        opened = {**self.issue(), "number": 8, "title": watch.opened_title(1)}
+        writes = self.run_watch([self.STRANDED], issues=[opened])[1]
+        self.assertEqual([["issue", "close", "8"], ["issue", "create", "--title"]], [call[0][:3] for call in writes])
 
     def test_only_a_target_with_a_runner_is_read_and_each_keeps_its_place_in_the_list(self) -> None:
         _, writes, calls, _ = self.run_watch([self.STRANDED], targets=[entry("secret-till", False),

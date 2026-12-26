@@ -1,4 +1,4 @@
-"""Files an issue here while a private target's jobs queue for a self-hosted runner that takes none: `runner_watch.py`.
+"""Files an issue here while a private target's runner takes no job, and where such a target is no longer private.
 
 It runs on GitHub's own runner (`.github/workflows/runner-watch.yml`), since a job on the runner's label queues behind
 the outage it would report. The log and the issue are public, so each target is named by its place in the list alone.
@@ -45,6 +45,10 @@ def title(number: int) -> str:
     return f"No runner is taking the jobs of {private.label(number)}"
 
 
+def opened_title(number: int) -> str:
+    return f"A self-hosted runner is set for {private.label(number)}, which is no longer private"
+
+
 def seconds(stamp: str) -> float:
     return datetime.fromisoformat(stamp).timestamp()
 
@@ -58,19 +62,22 @@ class Target:
     def _get(self, path: str) -> dict:
         for attempt in range(1, TRIES + 1):
             try:
-                return json.loads(self._gh(["api", f"repos/{self._repo}/actions/{path}"], self._token))
+                return json.loads(self._gh(["api", f"repos/{self._repo}{path}"], self._token))
             except Failed:
                 if attempt == TRIES:
                     raise
                 self._sleep(attempt * 10)
         raise AssertionError("unreachable")
 
+    def is_private(self) -> bool:
+        return self._get("")["private"]
+
     def _runs(self, query: str) -> list[dict]:
-        return self._get(f"runs?{query}&per_page=100")["workflow_runs"]
+        return self._get(f"/actions/runs?{query}&per_page=100")["workflow_runs"]
 
     def _jobs(self, runs: set[int]):
         for run in sorted(runs):
-            yield from (job for job in self._get(f"runs/{run}/jobs?per_page=100")["jobs"] if LABEL in job["labels"])
+            yield from (job for job in self._get(f"/actions/runs/{run}/jobs?per_page=100")["jobs"] if LABEL in job["labels"])
 
     def waiting(self, now: float) -> dict[int, float]:
         """The jobs queued past the limit, each with its seconds in the queue; none while the runner runs a job."""
@@ -126,8 +133,49 @@ Filed {SIGNED}
 """
 
 
-def watch(target: Target, number: int, issue: tuple[int, float] | None, gh, token: str, run_url: str, sleep,
+def opened_body(number: int, run_url: str) -> str:
+    name = private.label(number)
+    return f"""{name.capitalize()} is no longer private, and the owner's list still gives it a self-hosted runner: \
+{run_url}
+
+A job on that runner reaches the owner's machine through the Docker socket, and a pull request to a public repository \
+can come from anybody. The runner looks for itself before each job and once an hour and stops its own container, but \
+one started before it had that look does not, and this workflow cannot reach the machine.
+
+## Severity
+
+high
+
+Only the owner can answer this: run `ci-runner.py off` for it, then remove the runner's registration \
+(tools/ci-runner/README.md, *Before a repository is opened*). {name.capitalize()} is entry {number} of the owner's list.
+
+The workflow closes this issue once the repository is private again. Close it by hand once the runner is gone and the \
+entry gives it none.
+
+Filed {SIGNED}
+"""
+
+
+def file(gh, token: str, heading: str, severity: str, text: str) -> None:
+    gh(["issue", "create", "--title", heading, "--label", "bug", "--label", "code", "--label", severity,
+        "--label", "agent-skip", "--body-file", "-"], token, text)
+
+
+def close(gh, token: str, issue: int, why: str) -> None:
+    gh(["issue", "close", str(issue), "--comment", f"{why}\n\nClosed {SIGNED}"], token)
+
+
+def watch(target: Target, number: int, issues: dict[str, tuple[int, float]], gh, token: str, run_url: str, sleep,
           clock) -> str:
+    issue, opened = issues.get(title(number)), issues.get(opened_title(number))
+    if not target.is_private():
+        # Its queue is not judged: the answer to an outage is `on`, which this runner is never to get.
+        if opened:
+            return f"no longer private, as #{opened[0]} says"
+        file(gh, token, opened_title(number), "high", opened_body(number, run_url))
+        return "no longer private: filed"
+    if opened:
+        close(gh, token, opened[0], f"The repository is private again: {run_url}")
     waits = target.waiting(clock())
     if waits:
         sleep(CONFIRM)
@@ -135,12 +183,10 @@ def watch(target: Target, number: int, issue: tuple[int, float] | None, gh, toke
     if waits:
         if issue:
             return f"still taking no job, as #{issue[0]} says"
-        gh(["issue", "create", "--title", title(number), "--label", "bug", "--label", "code", "--label", "medium",
-            "--label", "agent-skip", "--body-file", "-"], token, body(number, waits, run_url))
+        file(gh, token, title(number), "medium", body(number, waits, run_url))
         return "taking no job: filed"
     if issue and target.took_one_since(issue[1]):
-        gh(["issue", "close", str(issue[0]), "--comment", f"The runner has taken a job since: {run_url}\n\nClosed "
-            f"{SIGNED}"], token)
+        close(gh, token, issue[0], f"The runner has taken a job since: {run_url}")
         return f"taking jobs again: closed #{issue[0]}"
     return "no job has waited past the limit" + (f"; #{issue[0]} stays open until one is taken" if issue else "")
 
@@ -162,8 +208,8 @@ def main(environ=os.environ, gh=run_gh, sleep=time.sleep, clock=lambda: datetime
         if not entry.runner:
             continue
         try:
-            said = watch(Target(entry.repo, reader, gh, sleep), number, issues.get(title(number)), gh, writer,
-                         environ["RUN_URL"], sleep, clock)
+            said = watch(Target(entry.repo, reader, gh, sleep), number, issues, gh, writer, environ["RUN_URL"],
+                         sleep, clock)
             print(f"{private.label(number)}: {said}")
         except Failed as error:
             print(f"::error::{private.label(number)}: {error}, so its runner was not judged")

@@ -6,6 +6,7 @@ import importlib.util
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,8 @@ _SPEC.loader.exec_module(ci_runner)
 sys.path.insert(0, str(HERE))
 import prune_caches  # noqa: E402
 
+# Windows lists WSL's `bash` as well, which may have no Linux behind it.
+BASH = shutil.which("bash") or ""
 TOKEN = "github_pat_SECRET_SWITCH_TOKEN"
 REGISTRATION = "SECRET_REGISTRATION_TOKEN"
 # The repositories the switch serves here are invented: this suite is public, and the real ones are the owner's list's.
@@ -45,7 +48,8 @@ class FakeGitHub:
                  public: tuple[str, ...] = (), container: str = "absent", dies: bool = False,
                  started: bool = False, jobs: tuple[int, ...] = (), readable: int | None = None,
                  pins: tuple[str, ...] | None = (CHECKOUT, PYTHON), missing: tuple[str, ...] = (),
-                 used: float | Exception = 0, mounted: tuple[str, ...] = (), uncarried: bool = False) -> None:
+                 used: float | Exception = 0, mounted: tuple[str, ...] = (), uncarried: bool = False,
+                 left: tuple[str, ...] = (), unwritable: bool = False) -> None:
         self.log, self.private, self.listed, self.public = log, private, listed, public
         self.online_after = online_after
         self.polls = 0
@@ -60,6 +64,8 @@ class FakeGitHub:
         self.pins, self.missing = pins, missing
         # Where the container that is there has a mount, and whether what it holds elsewhere cannot be copied out.
         self.mounted, self.uncarried = mounted, uncarried
+        # The services that still have a container, and whether the token may not write the variable.
+        self.left, self.unwritable = left, unwritable
         # The minutes each private target used this month, or what reading them raises.
         self.used = used
 
@@ -103,6 +109,8 @@ class FakeGitHub:
 
     def delete_variable(self, repo, *named):
         self.log.append(("delete_variable", repo, *named))
+        if self.unwritable:
+            raise ci_runner.Failed("DELETE: GitHub answered 403")
 
     def action_pins(self, repo):
         self.log.append(("action_pins", repo))
@@ -126,6 +134,10 @@ def run(argv, github=None, environ=None):
         if "up" in args:
             fake.started = True
             fake.container = "exited" if fake.dies else "running"
+        if "ps" in args and "{{json .}}" not in args:
+            return "".join(f"{name}\n" for name in getattr(fake, "left", ()))
+        if args[0] == "stop":
+            fake.container = "exited"
         if "ps" in args:
             return "" if fake.container == "absent" else f'{{"ID":"c1","State":"{fake.container}"}}\n'
         if args[0] == "inspect":
@@ -198,7 +210,7 @@ class RefusalTest(unittest.TestCase):
         self.assertEqual((0, [BACKEND, FRONTEND]), (code, [e[1] for e in log if e[0] == "runner_status"]))
 
     def test_a_bare_name_resolves_to_the_owners_repository(self):
-        self.assertEqual((BACKEND, NAME), ci_runner.resolve(NAME))
+        self.assertEqual((BACKEND, NAME), ci_runner.resolve(NAME, NAMES))
 
 
 class OrderTest(unittest.TestCase):
@@ -254,22 +266,22 @@ class OrderTest(unittest.TestCase):
         self.assertNotIn("docker rm", kinds(log))
 
     def test_off_reads_the_jobs_then_deletes_the_variable_before_it_stops_the_runner(self):
-        code, log, _ = run(["off", BACKEND, FRONTEND])
+        code, log, _ = run(["off", BACKEND, FRONTEND], github=lambda log: FakeGitHub(log, container="exited"))
         self.assertEqual(0, code)
-        self.assertEqual(["label_jobs", "delete_variable", "docker stop", "label_jobs", "delete_variable", "docker stop"],
+        self.assertEqual(["is_private", "label_jobs", "delete_variable", "docker stop"] * 2,
                          [kind for kind in kinds(log) if kind != "docker ps"])
 
     def test_off_stops_a_running_runner_only_once_no_job_wants_it(self):
         code, log, _ = run(["off", BACKEND], github=lambda log: FakeGitHub(log, container="running", jobs=(2, 2, 1)))
         self.assertEqual(0, code)
         order = [kind for kind in kinds(log) if kind != "docker ps"]
-        self.assertEqual(["label_jobs", "delete_variable", "label_jobs", "label_jobs", "label_jobs", "docker stop"],
-                         order)
+        self.assertEqual(["is_private", "label_jobs", "delete_variable", "label_jobs", "label_jobs", "label_jobs",
+                          "docker stop"], order)
 
     def test_off_with_a_token_that_cannot_read_the_jobs_changes_nothing(self):
         code, log, text = run(["off", BACKEND], github=lambda log: FakeGitHub(log, container="running", readable=0))
         self.assertEqual(1, code)
-        self.assertEqual(["label_jobs"], kinds(log))
+        self.assertEqual(["docker ps", "is_private", "label_jobs"], kinds(log))
         self.assertIn("nothing changed", text)
         self.assertIn("Actions: read", text)
 
@@ -291,6 +303,121 @@ class OrderTest(unittest.TestCase):
         code, _, text = run(["status", BACKEND], github=lambda log: FakeGitHub(log, container="running"))
         self.assertEqual(0, code)
         self.assertIn("CI_RUNS_ON=(unset) container=running runner=offline", text)
+
+
+class OpenedTest(unittest.TestCase):
+    """A repository that was private when its runner was turned on, and is not now."""
+
+    def opened(self, command, **github):
+        return run([command, BACKEND],
+                   github=lambda log: FakeGitHub(log, **{"public": (BACKEND,), "container": "running", **github}))
+
+    def test_status_stops_the_runner_and_fails_and_a_private_one_is_left_running(self):
+        code, log, text = self.opened("status", jobs=(1,) * 9)
+        self.assertEqual(1, code)
+        order = kinds(log)
+        self.assertLess(order.index("docker stop"), order.index("delete_variable"))
+        # The container Docker listed, stopped with no wait for the job it holds.
+        self.assertIn(("docker", ("stop", "c1"), None), log)
+        self.assertNotIn("label_jobs", order)
+        self.assertIn("container=exited", text)
+        self.assertIn("not private", text)
+        self.assertIn("Remove its registration", text)
+        code, log, _ = self.opened("status", public=())
+        self.assertEqual((0, False, False), (code, "docker stop" in kinds(log), "delete_variable" in kinds(log)))
+
+    def test_off_does_not_wait_for_the_jobs_of_an_opened_repository(self):
+        code, log, text = self.opened("off", jobs=(1,) * 9)
+        self.assertEqual(0, code)
+        self.assertEqual(["is_private", "docker stop", "delete_variable"],
+                         [kind for kind in kinds(log) if kind != "docker ps"])
+        self.assertIn("Remove its registration", text)
+
+    def test_a_variable_that_cannot_be_unset_leaves_the_runner_stopped_and_says_so(self):
+        for command in ("off", "status"):
+            code, log, text = self.opened(command, unwritable=True)
+            self.assertEqual((1, True), (code, "docker stop" in kinds(log)))
+            self.assertIn("its runner is stopped, but CI_RUNS_ON is still set", text)
+            self.assertNotIn("nothing changed", text)
+
+    def test_off_and_status_take_a_repository_off_the_list_that_still_has_a_container_and_no_other(self):
+        gone = f"{ci_runner.OWNER}/secret-attic"
+
+        def left(log):
+            return FakeGitHub(log, container="running", left=("secret-attic", NAME))
+        for command in ("off", "status"):
+            code, log, _ = run([command, "secret-attic"], github=left)
+            self.assertEqual((0, True), (code, ("is_private", gone) in log))
+            self.assertEqual((2, "docker ps"), (run([command, "never-had-one"], github=left)[0], kinds(log)[0]))
+        self.assertIn("label=com.docker.compose.service=secret-attic", str(log))
+        _, log, _ = run(["status"], github=left)
+        self.assertEqual([BACKEND, FRONTEND, gone], [entry[1] for entry in log if entry[0] == "is_private"])
+        for command in ("on", "cache"):
+            self.assertEqual((2, []), run([command, "secret-attic"], github=left)[:2])
+
+
+@unittest.skipIf(os.name == "nt" and "git" not in BASH.lower(), "no Git Bash on PATH")
+class PrivateOnlyTest(unittest.TestCase):
+    """The hook and the health check, with a stand-in for each command that would reach GitHub, Docker or a process."""
+
+    STAND_INS = """
+curl() {
+  local codes=($CODES) asked
+  echo "curl ${@: -1}" >> "$LOG"
+  mapfile -t asked < "$LOG"
+  printf %s "${codes[${#asked[@]} - 1]}"
+}
+docker() { echo "docker $*" >> "$LOG"; return "$STOPS"; }
+kill() { echo "kill $*" >> "$LOG"; }
+sleep() { :; }
+hostname() { echo c1; }
+"""
+    ASK = "curl https://github.com/o/secret-shop.git/info/refs?service=git-upload-pack"
+    script = (HERE / "private-only.sh").read_text(encoding="utf-8")
+
+    def look(self, *codes, args=(), stops="0", named="GITHUB_REPOSITORY=o/secret-shop"):
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root, "log")
+            env = {key: value for key, value in os.environ.items() if key not in ("GITHUB_REPOSITORY", "REPO_URL")}
+            name, value = named.split("=", 1)
+            # As the runner starts a hook: `-e` ends the script at a command that fails unasked.
+            done = subprocess.run([BASH, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c",
+                                   self.STAND_INS + self.script, "private-only.sh", *args],
+                                  capture_output=True, text=True, encoding="utf-8",
+                                  env={**env, name: value, "LOG": log.as_posix(), "CODES": " ".join(codes),
+                                       "STOPS": stops})
+            self.assertEqual("", done.stderr)
+            return done.returncode, log.read_text(encoding="utf-8").splitlines(), done.stdout
+
+    def test_a_private_repository_passes_and_nothing_is_stopped(self):
+        for code in ("401", "404"):
+            self.assertEqual((0, [self.ASK], ""), self.look(code))
+        self.assertEqual((0, [self.ASK] * 3, ""), self.look("000", "503", "401"))
+
+    def test_a_public_one_stops_the_container_and_then_every_process_even_where_docker_fails(self):
+        for args in ((), ("check",)):
+            for stops in ("0", "1"):
+                code, log, text = self.look("200", args=args, stops=stops)
+                self.assertEqual((1, [self.ASK, "docker stop -t 0 c1", "kill -KILL -1"]), (code, log))
+                self.assertIn("o/secret-shop is not private", text)
+
+    def test_no_clear_answer_ends_a_job_but_not_the_container_and_the_health_check_ends_neither(self):
+        codes = ("429", "000", "503", "302", "403")
+        code, log, text = self.look(*codes)
+        self.assertEqual((1, [*[self.ASK] * 5, "kill -KILL -1"]), (code, log))
+        self.assertIn("did not say", text)
+        self.assertEqual((1, [self.ASK] * 5), self.look(*codes, args=("check",))[:2])
+
+    def test_the_health_check_reads_the_repository_from_the_address_compose_sets(self):
+        self.assertEqual([self.ASK], self.look("401", args=("check",),
+                                               named="REPO_URL=https://github.com/o/secret-shop")[1])
+
+    def test_compose_runs_it_before_each_job_and_each_hour_from_where_the_image_holds_it(self):
+        text = ci_runner.composed(NAMES)
+        path = re.search(r"(?m)^  ACTIONS_RUNNER_HOOK_JOB_STARTED: (.+)$", text).group(1)
+        self.assertIn(f"    test: [CMD, bash, {path}, check]\n    interval: 1h\n", text)
+        copied = re.search(r"(?m)^COPY (.+) (/opt/ci-runner)/$", DockerfileTest.text)
+        self.assertIn(path, [f"{copied.group(2)}/{name}" for name in copied.group(1).split()])
 
 
 class OverflowTest(unittest.TestCase):
@@ -614,13 +741,14 @@ class GitHubTest(unittest.TestCase):
 
         def call(method, path, body=None):
             calls.append((method, path))
-            return (403, None) if "/actions/runs" in path else (204, None)
+            return (403, None) if "/actions/runs" in path else (200, {"private": True})
 
         with mock.patch.object(github, "_call", side_effect=call):
             code, log, text = run(["off", BACKEND], github=lambda log: github)
         self.assertEqual(1, code)
-        self.assertEqual([("GET", f"/repos/{BACKEND}/actions/runs?status=queued&per_page=100")], calls)
-        self.assertEqual([], log)
+        self.assertEqual([("GET", f"/repos/{BACKEND}"),
+                          ("GET", f"/repos/{BACKEND}/actions/runs?status=queued&per_page=100")], calls)
+        self.assertEqual(["docker ps"], kinds(log))
         self.assertIn("403", text)
 
     def test_label_jobs_counts_the_jobs_queued_for_or_running_on_this_runner_alone(self):
@@ -731,7 +859,7 @@ class ComposeTest(unittest.TestCase):
     def test_the_runner_prunes_every_cache_it_mounts_after_a_job(self):
         self.assertEqual({mount for *_, mount in ci_runner.CACHES}, set(prune_caches.CACHES))
         hook = re.search(r"(?m)^  ACTIONS_RUNNER_HOOK_JOB_COMPLETED: (.+)/(.+)$", self.text)
-        copied = re.search(r"(?m)^COPY (job-completed\.sh prune_caches\.py) (.+)/$", DockerfileTest.text)
+        copied = re.search(r"(?m)^COPY (private-only\.sh job-completed\.sh prune_caches\.py) (.+)/$", DockerfileTest.text)
         self.assertEqual(copied.group(2), hook.group(1))
         self.assertIn(hook.group(2), copied.group(1).split())
         self.assertEqual(hook.group(1), prune_caches.STAMP.parent.as_posix())

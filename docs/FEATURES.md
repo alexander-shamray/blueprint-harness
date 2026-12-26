@@ -291,7 +291,8 @@ steer its verdict by accident; the workflow's header states what that leaves.
   those the workflow's header leaves to eviction
   ([`cache-cleanup.yml`](../payload/.github/workflows/cache-cleanup.yml)).
 - A self-hosted runner with an on/off switch serves the private targets, and an
-  hourly watch on GitHub's own runner files an issue when it takes no job
+  hourly watch on GitHub's own runner files an issue when it takes no job or its
+  repository is no longer private; the runner then stops itself before a job
   ([`tools/ci-runner/README.md`](../tools/ci-runner/README.md)).
 - The conductor reads how many included Actions minutes are left and how long
   the runner's jobs wait, and advises where checks run; its owner's switch

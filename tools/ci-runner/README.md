@@ -87,6 +87,27 @@ a job is code a pull request wrote. So the switch refuses a public
 repository: `on` asks GitHub for each one's visibility before it starts
 anything, and turns every one down if any is public.
 
+A repository opened later is caught in four places, none a reason to skip the
+steps of *Before a repository is opened*:
+
+- **Before each job**, `private-only.sh`, the runner's job-started hook, asks
+  GitHub's git address for the repository with no token, which answers a public
+  one and refuses a private one. On a public one it stops the container, so
+  the job ends with no step run and GitHub reports the runner lost. Failing the
+  hook alone would not do: a step with `if: always()` runs after it. Where
+  GitHub gives no clear answer in five tries, the job ends the same way, but
+  the container starts again.
+- **Every hour**, Compose runs the same script as the container's health check,
+  so an idle runner stops too. No clear answer changes nothing there but the
+  container's health.
+- **`status`** stops such a runner at once, whatever job it holds, unsets
+  `CI_RUNS_ON` and exits 1. `off` does not wait for its jobs either.
+- **The hourly watch** files an issue (*When it goes offline*). It runs on
+  GitHub's runner and cannot reach the machine, so it stops nothing itself.
+
+A runner started before `private-only.sh` came has neither the hook nor the
+health check until an `off` and an `on` recreate it.
+
 The runner is not ephemeral either: it serves job after job, and its tool
 cache, home caches and anything a job leaves outside its workspace stay.
 `gates.yml` runs each judge from the base commit before any head code, which
@@ -196,7 +217,8 @@ py -3.12 tools/ci-runner/ci-runner.py overflow off <repo>...
 ```
 
 Each `<repo>` is a private target with a runner, as `name` or
-`alexander-shamray/name`; `status` or `cache` with none takes every one. The
+`alexander-shamray/name`; `status` or `cache` with none takes every one, and
+`status` and `off` take one off the owner's list that still has a container. The
 first `on` builds the image, which takes a few minutes. `on` over a runner
 already running and online only fetches the archives and checkouts it lacks and
 sets the variable, so the job it holds runs on. A runner stopped by `off` keeps
@@ -208,6 +230,24 @@ finds a registration GitHub no longer lists and clears its volume, so the
 runner registers again. If a runner is not online within five minutes, `on`
 deletes `CI_RUNS_ON`, should an earlier `on` have set it, exits 1, and names
 the Compose service whose log says why.
+
+## Before a repository is opened
+
+A registration outlives the change of visibility, so before a repository with a
+runner is made public:
+
+1. Run `off <repo>`, and see `container=exited` or `container=absent` in
+   `status <repo>`.
+2. Remove the registration: in the repository's *Settings*, *Actions*,
+   *Runners*, open `ci-runner-<repo>` and choose *Remove*. The credentials left
+   in the volume `ci-runner_<repo>` then open nothing.
+3. Remove what is left here: `docker rm` the container `docker ps --all` lists
+   for it, then `docker volume rm ci-runner_<repo>`.
+4. Take `runner` out of its entry in the owner's list, then open it.
+
+`off` and `status` take any repository that still has a container here, so one
+taken off the list too early can still be switched off, while the token reaches
+it.
 
 ## The included minutes
 
@@ -293,6 +333,11 @@ target the owner's list gives a runner.
   The queue emptying does not close it, since GitHub cancelling the jobs
   empties it too. After an `off`, close it by hand: while it is open the next
   outage files nothing.
+- **A target that is no longer private**: it files `A self-hosted runner is set
+  for private target <n>, which is no longer private`, judges none of its jobs,
+  and closes the issue once the repository is private again. It cannot see
+  whether the runner is still on, so it files after an `off` too, until the
+  entry in the owner's list gives no runner. Then close the issue by hand.
 - **What it reads with**: `HARNESS_SYNC_TOKEN`, whose Actions read-only
   permission covers it (`README.md`, *The sync workflow*). The issue is written
   with the workflow's own token.
@@ -317,7 +362,9 @@ py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 ```
 
 The suites hold when the watch files, stays silent and closes, and that it
-names no target; and the switch's refusals, its order on and off, that it
+names no target; what a repository that is no longer private does to the hook,
+the health check, `status`, `off` and the watch, with stand-ins for GitHub and
+Docker; and the switch's refusals, its order on and off, that it
 prints no token, and that what it hands Compose runs a runner for each
 repository it serves, under the label it sets, with its work directory off
 `/tmp` and Testcontainers pointed at `host.docker.internal` and its tool cache,

@@ -31,6 +31,9 @@ x-environment: &environment
   # Where setup-dotnet installs, in place of /usr/share/dotnet, so the mount
   # below hides nothing an image may carry there.
   DOTNET_INSTALL_DIR: /opt/dotnet
+  # Run before each job's first step: it takes the container down where the
+  # repository is no longer private.
+  ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/ci-runner/private-only.sh
   # Run after each job: it deletes from the caches below what none reads.
   ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /opt/ci-runner/job-completed.sh
 
@@ -42,6 +45,12 @@ x-runner: &runner
   restart: unless-stopped
   cpus: 6
   mem_limit: 12g
+  # The same look with no job to start it, so an idle runner stops too.
+  healthcheck:
+    test: [CMD, bash, /opt/ci-runner/private-only.sh, check]
+    interval: 1h
+    timeout: 5m
+    retries: 1
 
 # A job's `docker compose` mounts paths through the host's engine, so each
 # work directory sits at the same path in the runner and on the engine's host.
