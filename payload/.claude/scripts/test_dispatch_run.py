@@ -2665,6 +2665,47 @@ class ConductedTests(InRoot):
         text[1700] = f"{decided}- 2026-11-02: Q: Denied? A: Lifted\n"
         self.assertEqual(["freed #1700: depends on none"], cli("lift").splitlines())
 
+    def test_tasks_lift_keeps_what_another_session_writes_during_its_github_reads(self):
+        decided = "Title\nBody\n\n## Owner decisions\n\n- 2026-11-01: Q: Which side? A: The left one\n"
+        text = {1700: decided, 1701: decided, 1702: decided}
+        held = [line(depends="OWNER", number=n, gid=f"Z{n - 1699}") for n in text]
+        # Another session takes 1700's row out of Remaining and marks 1702 again, during the read named.
+        remarked = line(depends="OWNER; after #1690", number=1702, gid="Z3")
+        dr.save_state(state_dir(), {"run": RUN, "conducted": True, "groups": {}})
+
+        def lifted(source, meanwhile):
+            shutil.rmtree(state_dir() / "bodies", ignore_errors=True)
+            Path("todo.md").write_text(tasks_of(*held), encoding="utf-8", newline="")
+
+            def reads(name, answer):
+                def read(*args):
+                    if name == source:
+                        Path("todo.md").write_text(meanwhile, encoding="utf-8", newline="")
+                    return answer(*args)
+                return read
+            said = run_cli(["tasks", "lift", "--tasks", "todo.md", "--run", RUN],
+                           body_source=reads("bodies", text.get),
+                           open_source=reads("open", lambda: db.OpenIssues(text, labels={n: {"bug"} for n in text})),
+                           branch_source=NO_BRANCH).splitlines()
+            return said, Path("todo.md").read_text(encoding="utf-8")
+
+        for source in ("open", "bodies"):
+            with self.subTest(source=source):
+                said, after = lifted(source, tasks_of(held[1], remarked))
+                self.assertEqual(["freed #1701: depends on none", "held #1702: its row changed while its answer was "
+                                  "read; the next tasks lift judges it"], said)
+                self.assertEqual(tasks_of(line(depends="none", number=1701, gid="Z2"), remarked), after)
+
+    def test_tasks_lift_writes_nothing_where_it_frees_no_row(self):
+        text = {1700: "Title\nBody"}
+        dr.save_state(state_dir(), {"run": RUN, "conducted": True, "groups": {}})
+        Path("todo.md").write_text(tasks_of(line(depends="OWNER")), encoding="utf-8", newline="")
+        with mock.patch.object(db, "_replace", wraps=db._replace) as replace:
+            self.assertEqual("", run_cli(["tasks", "lift", "--tasks", "todo.md", "--run", RUN], body_source=text.get,
+                                         open_source=lambda: db.OpenIssues(text, labels={1700: {"bug"}}),
+                                         branch_source=NO_BRANCH))
+        self.assertNotIn("todo.md", [str(call.args[1]) for call in replace.call_args_list])
+
     def test_a_conducted_night_prints_the_answer_on_a_blocked_row_beside_it(self):
         # `lift` knew the human wait alone, so an answer on a row another issue blocked never reached the rebuild.
         old, new = "- 2026-11-01: Q: Wait for it? A: Yes", "- 2026-11-02: Q: And now? A: It is settled there, go on"
