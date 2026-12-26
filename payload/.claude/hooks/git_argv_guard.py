@@ -1945,6 +1945,8 @@ def carry_lines(command, data=(), end="\n"):
                 out[index] = " "
             continue
         if not state and (char == "\\" and command[index + 1:index + 2] == "\n" or escaped and char == "\n"):
+            if carries:
+                out[index] = " "
             continue
         if state or escaped:
             carries, starts, mark = False, False, ""
