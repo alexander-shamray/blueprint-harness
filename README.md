@@ -972,8 +972,9 @@ each private target, it checks the target out and runs `python -m harness_sync
 open-pr`. That applies the payload at `main`'s tip as the run starts, so a
 queued or rerun old run cannot sync an older payload. It opens one pull
 request, `chore/harness-sync-<short sha>`, in the house form with a `PR: #<n>`
-trailer on its commit. Any older sync pull request still open there is closed
-with a comment naming the new one, and its branch deleted. A rerun for the same
+trailer on its commit. Any older sync pull request still open there, but for
+one a night is landing, is closed with a comment naming the new one, and its
+branch deleted. A rerun for the same
 commit finds its own pull request and opens no second one. A commit older than
 the target's manifest, or than a sync already open, is refused.
 
@@ -999,7 +1000,8 @@ those documents beside the managed paths, and the setup gate's step on the
 head judges their content.
 
 A run opens nothing where it has nothing new. A target the payload leaves
-current gets no pull request, and any open sync there is closed as stale. An
+current gets no pull request, and any open sync there, but for one a night is
+landing, is closed as stale. An
 open sync for an older commit on `main` whose manifest maps every managed file
 to the hash this run renders already carries this run's change, so it stays
 open and nothing else opens. The rendered tree is the test, not the payload's
@@ -1012,18 +1014,22 @@ syncs nothing until it is rerun.
 **A sync a night is landing is left alone (#1612).** `/dispatch` proves and
 reviews one head, and a run that closed that pull request for a newer commit
 threw the work away. So `dispatch_board.py sync-launch` marks the pull request
-with a comment holding the head it proved, and `sync-close`, which ends every
-sync group, a merge, a hand-back or a crash, takes it away. A run that finds a
-mark in a target opens, closes and pushes nothing there, says so, and is green.
+with a comment holding the head it proved, and `sync-close`, which ends the
+group on a merge, a hand-back or a crash, takes it away. A merge whose pull or
+containment read failed runs no `sync-close`: its mark goes with the merged
+pull request, and the next sync waits for the schedule. A run that finds a mark
+in a target opens, closes and pushes nothing there, says so, and is green; for
+a private target it prints `held` alone, whatever the reason.
 
 - **What counts.** The mark's oid is the pull request's head, it is under two
   hours old, and an owner, member or collaborator wrote it: anyone may comment
   on a public repository. Any other mark is a dead session's or a stranger's,
-  and the sync supersedes as before. When the night's own rebase moves the
-  head, `dispatch_board.py run` edits the mark to the new one within half a
-  minute; its two hours still count from the launch.
+  and the sync supersedes as before. While its session runs or
+  waits for the usage window, `dispatch_board.py` makes the mark afresh every
+  hour, and within about half a minute once the night's own rebase has moved
+  the head, so only a landing whose dispatcher died ages out.
 - **A mark that cannot be read** counts as one: the run supersedes nothing and
-  names the read that failed.
+  names the read that failed, but for a private target.
 - **The next sync.** `sync-close` starts this workflow where the harness's
   `main` is no longer the commit the ended sync carried, with the login the
   night runs under. Where that login may not, it says so and the schedule
