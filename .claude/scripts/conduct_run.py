@@ -169,7 +169,8 @@ def _night(directory, step, entry, held):
 def _launch(directory, step, entry):
     """Start `claude -p /dispatch` in the repository; False where a night is open there that is not a conductor's."""
     sid = step["id"]
-    _note(directory, sid, ("refused", "open_run", "run", "settled"))
+    _note(directory, sid, ("refused", "open_run", "run", "settled", "night_over"))
+    scratch = None
     try:
         if stopped(directory):
             raise Refusal("the run is stopped, so nothing more launches")
@@ -189,14 +190,35 @@ def _launch(directory, step, entry):
             child = SPAWN([claude, "-p", "--output-format", "json", *headless_settings()], cwd=repo.path,
                           env=environment(scratch, repo.path), stdin=subprocess.PIPE, stdout=out, stderr=err,
                           creationflags=APART)
-        _note(directory, sid, **_process(child.pid), launched=stamp(), scratch=str(scratch))
+        # A night gone on with has one a launch, and its executors may still work in an earlier one.
+        kept, scratch = [*_scratches(entry), str(scratch)], None
+        _note(directory, sid, **_process(child.pid), launched=stamp(), scratches=kept)
         with contextlib.suppress(OSError), child.stdin as prompt:
             prompt.write(f"/dispatch --pairs {entry['pairs']} --lang en --conducted".encode())
         return True
     except (Refusal, OSError) as error:
+        if scratch:
+            _remove_temp(scratch)
         # `absorb` reads why nothing started; no pid is left for it to take as a night that ran.
         _note(directory, sid, ("pid", "started"), refused=one_line(error), ended=stamp())
         return False
+
+
+def _scratches(entry):
+    # `scratch` is what a run begun before a night kept every launch's named its one.
+    return [*entry.get("scratches", ()), *filter(None, [entry.get("scratch")])]
+
+
+def _clear_scratches(directory):
+    """Remove the temp directories of every night whose result was read, those an earlier look found in use included.
+
+    No other night's: a dispatcher that died may have left executors at work in directories of their own below it."""
+    for sid, entry in load(directory, "children.json").items():
+        if entry.get("night_over") and _scratches(entry):
+            for scratch in _scratches(entry):
+                _remove_temp(Path(scratch))
+            kept = [scratch for scratch in _scratches(entry) if Path(scratch).exists()]
+            _note(directory, sid, ("scratch", "scratches"), **({"scratches": kept} if kept else {}))
 
 
 # A wait
@@ -741,11 +763,9 @@ def _absorb_night(directory, step, entry):
         return _died(directory, step, entry, said)
     save(directory, f"{sid}.result.json", night)
     record_holds(directory, repo, night["run"])
-    if entry.get("scratch"):
-        # Only here: a dispatcher that died may have left executors at work in directories of their own below it.
-        _remove_temp(Path(entry["scratch"]))
     # A child that ended with no waiter was stamped by none, and a later trigger is judged from its end.
-    _note(directory, sid, ("deaths", "scratch"), ended=entry.get("ended") or _written(repo, night))
+    _note(directory, sid, ("deaths",), ended=entry.get("ended") or _written(repo, night), night_over=True)
+    _clear_scratches(directory)
     if night["ended"] == "limit":
         lines = [_limited(directory, step, night["limit_reset"])]
     else:

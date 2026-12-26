@@ -264,7 +264,10 @@ class WhatANightLeft(Runs):
                        questions=[{"issue": 9, "text": "x"}])
         self.run_step()
         self.envelope(usage={"input_tokens": 5, "output_tokens": 2}, total_cost_usd=0.5)
-        scratch = Path(self.entry()["scratch"])
+        scratch, = map(Path, self.entry()["scratches"])
+        # git's objects are read-only, and Windows removes no such file as it is.
+        (scratch / "object").write_bytes(b"x")
+        (scratch / "object").chmod(0o444)
         lines = self.absorb()
         self.assertRegex(lines[0], rf"^s1 done: {BACKEND}, night \S+ ended night-end, merged PR #50, 1 handed back, 1 filed$")
         self.assertEqual(["handed back: #8 with a script denied", "filed: #60", "waits on a human: #9"], lines[1:])
@@ -272,6 +275,41 @@ class WhatANightLeft(Runs):
         self.assertEqual([5, 2, 0.5], self.entry()["tokens"])
         self.assertFalse(scratch.exists())
         self.assertEqual((0, "Q1"), self.ask("Apply?", "--issue", f"{BACKEND}#8", kind="script"))
+
+    def test_a_night_launched_twice_leaves_neither_temp_directory(self):
+        self.launched()
+        self.run_step()
+        self.assertIn("relaunch", self.absorb()[0])
+        first, = map(Path, self.entry()["scratches"])
+        # Its dispatcher died, and its executors may be at work in it.
+        self.assertTrue(first.is_dir())
+        self.ends_with(ended="night-end")
+        self.run_step()
+        both = [Path(scratch) for scratch in self.entry()["scratches"]]
+        self.assertEqual((2, first), (len(both), both[0]))
+        self.assertIn("s1 done", self.absorb()[0])
+        self.assertEqual([False, False], [scratch.exists() for scratch in both])
+        self.assertNotIn("scratches", self.entry())
+
+    def test_a_temp_directory_in_use_at_a_nights_end_goes_at_a_later_absorb(self):
+        self.launched(step("s1"), step("s2", FRONTEND))
+        self.ends_with(ended="night-end")
+        self.run_step()
+        with mock.patch.object(cr, "_remove_temp", return_value=False):
+            self.assertIn("s1 done", self.absorb()[0])
+        scratch, = map(Path, self.entry()["scratches"])
+        self.assertTrue(scratch.is_dir())
+        self.ends_with(repo=FRONTEND, ended="night-end")
+        self.run_step("s2")
+        self.absorb("s2")
+        self.assertFalse(scratch.exists())
+        self.assertNotIn("scratches", self.entry())
+
+    def test_a_night_that_could_not_start_leaves_no_temp_directory(self):
+        self.launched()
+        with mock.patch.object(cr, "SPAWN", side_effect=OSError("no such program")):
+            self.run_step()
+        self.assertEqual([], [path.name for path in self.parent.glob("dispatch-*")])
 
     def test_a_group_handed_back_over_a_hung_command_is_named_for_telegram(self):
         self.launched()
