@@ -10,6 +10,7 @@ import getpass
 import importlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -151,6 +152,12 @@ LOOK = 60.0
 # Eight workers was the knee: sixteen bought twenty-five seconds and produced
 # failures. The host's own core count caps it below that.
 CAP = 8
+# What a run that would take `CAP` workers takes where the machine's heavy work is another's, or it is overloaded.
+FEWER = CAP // 2
+
+# The most recorded seconds a `--selective` run takes on; past it the farther suites are CI's. The whole suite records
+# four times this on Windows, and a loaded laptop took seven to ten times what is recorded, over eight workers.
+BOUND = 900.0
 
 
 class NothingDiscovered(RuntimeError):
@@ -440,10 +447,17 @@ def announce(work, names, seen, began):
     return bool(fresh)
 
 
-def still_running(work, names, quiet):
-    """Name every unit a worker claimed and has not finished, with its classes, after <quiet> seconds with none."""
+def still_running(work, names, quiet, told):
+    """Name each unit a worker claimed and has not finished, with its classes, after <quiet> seconds with none.
+
+    A unit is named once, in `told`, since one that is slow under load is no news the second time."""
     held = [name for name in names
             if (work / "taken" / name).exists() and not (work / "done" / name).exists()]
+    fresh = [name for name in held if name not in told]
+    if told and not fresh:
+        return
+    held = fresh
+    told.update(held or [""])
     print(f"shard-harness-suite.py: no unit finished in {quiet:.0f}s; claimed and not finished: "
           + ("; ".join(f"unit {name} ({', '.join(classes_of(work, name))})" for name in held) or "none claimed"),
           flush=True)
@@ -458,7 +472,7 @@ def drain(work, names, running, began, poll=None, quiet=None, stall=None):
     poll = POLL if poll is None else poll
     quiet = QUIET if quiet is None else quiet
     stall = STALL if stall is None else stall
-    seen, last = set(), time.monotonic()
+    seen, told, last = set(), set(), time.monotonic()
     looked, stood = last, 0.0
     while any(proc.poll() is None for proc in running):
         now = time.monotonic()
@@ -466,7 +480,8 @@ def drain(work, names, running, began, poll=None, quiet=None, stall=None):
         if announce(work, names, seen, began):
             last, stood = time.monotonic(), 0.0
         elif stood >= stall:
-            still_running(work, names, stall)
+            # Every one it ends, those told already among them.
+            still_running(work, names, stall, set())
             print("shard-harness-suite.py: ending every worker still running", flush=True)
             for proc in running:
                 if proc.poll() is None:
@@ -474,7 +489,7 @@ def drain(work, names, running, began, poll=None, quiet=None, stall=None):
                 proc.wait()
             return []
         elif time.monotonic() - last >= quiet:
-            still_running(work, names, quiet)
+            still_running(work, names, quiet, told)
             last = time.monotonic()
         time.sleep(poll)
     codes = [proc.wait() for proc in running]
@@ -650,9 +665,25 @@ def main(argv):
         return 2
 
 
-def selection(found):
-    """The ids a `--selective` run keeps of `found`, saying which and why; `found` whole when the change is unplaced.
+def within_bound(costs):
+    """The names a run past `BOUND` keeps of `costs`, `{name: (tier, seconds)}`: every one of tier 0, the change's own,
+    and of the rest the shortest first, while they fit."""
+    kept, spent = set(), 0.0
+    for name, (tier, seconds) in sorted(costs.items(), key=lambda item: (item[1], item[0])):
+        if tier == 0 or spent + seconds <= BOUND:
+            kept.add(name)
+            spent += seconds
+    return kept
 
+
+def seconds_of(ids):
+    return sum(costed(ids)[1].values())
+
+
+def selection(found):
+    """The ids a `--selective` run keeps of `found` and the suites outside `ROOTS` it runs beside them, said with why.
+
+    Past `BOUND` it keeps what is nearest the change and names what is left to CI; with no change read, all of `found`.
     `suite_select.py` decides; the runner only filters, so every check below still holds over what it kept.
     """
     modules = {}
@@ -661,15 +692,41 @@ def selection(found):
         if module.startswith("test_") and source.is_file():
             modules[module] = source.read_text(encoding="utf-8", errors="replace")
     paths = suite_select.changed(ROOT)
-    selectors, why = suite_select.select(paths, modules, ROOT)
-    if selectors is None:
+    keys = suite_select.config_keys(ROOT) if suite_select.CONFIG in (paths or ()) else None
+    suites = suite_select.outside_suites(ROOT) if paths else {}
+    placed = suite_select.outside(paths, suites, ROOT)
+    selectors, why = suite_select.select(paths, modules, ROOT, keys=keys, placed=placed)
+    if not paths:
         print(f"shard-harness-suite.py: --selective runs the whole suite: {why}", flush=True)
-        return found
-    kept = [test_id for test_id in found if suite_select.chosen(test_id, selectors)]
-    print(f"shard-harness-suite.py: --selective: {len(paths)} changed path(s) reach {len(selectors)} module(s) or "
-          f"class(es), {len(kept)} of {len(found)} tests; CI runs them all: {', '.join(sorted(selectors)) or 'none'}",
-          flush=True)
-    return kept
+        return found, []
+    beside = sorted(set().union(*placed.values()))
+    kept = found if selectors is None else [i for i in found if suite_select.chosen(i, selectors)]
+    reached = f"the whole suite ({why})" if selectors is None else f"{len(selectors)} module(s) or class(es)"
+    # No time is recorded for a suite outside, so each of its tests costs what an unmeasured one does.
+    costs = {suite: UNMEASURED * len(re.findall(r"(?m)^\s+def test_", suites[suite])) for suite in beside}
+    total = seconds_of(kept) + sum(costs.values())
+    if total <= BOUND:
+        print(f"shard-harness-suite.py: --selective: {len(paths)} changed path(s) reach {reached}, {len(kept)} of "
+              f"{len(found)} tests; CI runs them all: "
+              f"{', '.join([*(sorted(selectors) if selectors is not None else modules), *beside]) or 'none'}",
+              flush=True)
+        return kept, beside
+
+    own, closest, groups = suite_select.own(paths), suite_select.near(paths, modules, keys), {}
+    for test_id in kept:
+        if suite_select.chosen(test_id, closest):
+            groups.setdefault(test_id.partition(".")[0], []).append(test_id)
+    # A module that failed to import is no `test_` one, and its red runs in every selection.
+    tiers = {name: (int(name.startswith("test_") and name not in own), seconds_of(ids)) for name, ids in groups.items()}
+    tiers.update({suite: (int(Path(suite).stem not in own), cost) for suite, cost in costs.items()})
+    names = within_bound(tiers)
+    run = {test_id for name in names for test_id in groups.get(name, ())}
+    left = [*dict.fromkeys(i.partition(".")[0] for i in kept if i not in run), *(s for s in beside if s not in names)]
+    print(f"shard-harness-suite.py: --selective: {len(paths)} changed path(s) reach {reached}, {len(kept)} of "
+          f"{len(found)} tests and {len(beside)} suite(s) outside, {total:.0f} recorded seconds, past the {BOUND:.0f} "
+          f"a local run takes. It runs what is nearest the change, {len(run)} tests: "
+          f"{', '.join(sorted(names)) or 'none'}\nshard-harness-suite.py: left to CI, which runs them all, whole or in part: {', '.join(left)}", flush=True)
+    return [test_id for test_id in kept if test_id in run], [suite for suite in beside if suite in names]
 
 
 def sliced(found, part):
@@ -696,8 +753,7 @@ def sliced(found, part):
 
 
 def discover_and_run(selective=False, facts=None, part=None):
-    """Discover, select under `--selective` or slice under `--slice`, plan, check the plan covers what was kept, then
-    run it."""
+    """Discover, select under `--selective` or slice under `--slice`, and run what was kept."""
     facts = {} if facts is None else facts
     try:
         found = discovered()
@@ -706,9 +762,10 @@ def discover_and_run(selective=False, facts=None, part=None):
               f"reporting a pass over nothing.", file=sys.stderr)
         return 2
     facts["discovered"] = len(found)
+    outside = []
     if selective:
-        found = selection(found)
-        if not found:
+        found, outside = selection(found)
+        if not found and not outside:
             print("shard-harness-suite.py: no changed path reaches a test, so nothing ran", flush=True)
             facts["tests"] = 0
             return 0
@@ -717,7 +774,42 @@ def discover_and_run(selective=False, facts=None, part=None):
         if found is None:
             return 2
     facts["tests"] = len(found)
+    code = run_found(found, facts) if found else 0
+    # A refusal is no red to add to.
+    return code if code == 2 else max(code, run_outside(outside))
 
+
+def run_outside(suites):
+    """Run each suite file as `sync_pr.py` runs a target's own, a few at once; the exit, 1 where one failed."""
+    if not suites:
+        return 0
+    import sync_pr
+    try:
+        failed = sync_pr.run_suites(suites, sync_pr.suite_rules()[1])
+    except sync_pr.Refusal as refused:
+        print(f"shard-harness-suite.py: {refused}, so {', '.join(suites)} did not run", file=sys.stderr)
+        return 2
+    print(f"shard-harness-suite.py: {len(suites)} suite(s) outside {ROOTS[0][0]}: "
+          f"{', '.join(failed) + ' failed' if failed else 'all green'}", flush=True)
+    return 1 if failed else 0
+
+
+@contextlib.contextmanager
+def heavy(count):
+    """The workers a run may take: `count`, the machine's heavy-work lock held where that is `CAP`, so the pool of
+    executors counts the run, or `FEWER` where the lock is not to be had."""
+    if count < CAP:
+        yield count
+        return
+    import heavy_work  # here, since it loads the dispatcher's modules and no worker needs them
+    with heavy_work.beside(HERE.name) as why:
+        if why:
+            print(f"shard-harness-suite.py: {FEWER} workers rather than {count}: {why}", flush=True)
+        yield FEWER if why else count
+
+
+def run_found(found, facts):
+    """Plan `found`, check the plan covers it, and run it."""
     units, tail = plan(found)
     phases = [("unit", ids) for ids in units]
     if tail:
@@ -730,12 +822,12 @@ def discover_and_run(selective=False, facts=None, part=None):
               f"{len(extra)} unaccounted for {extra[:5]}", file=sys.stderr)
         return 2
 
-    count = max(1, min(workers(), len(units)))
-    facts["workers"] = count
-    print(f"shard-harness-suite.py: {len(found)} tests in {len(units)} units "
-          f"over {count} parallel workers, then {len(tail)} serial",
-          flush=True)
-    return run_all(units, tail, count, facts)
+    with heavy(max(1, min(workers(), len(units)))) as count:
+        facts["workers"] = count
+        print(f"shard-harness-suite.py: {len(found)} tests in {len(units)} units "
+              f"over {count} parallel workers, then {len(tail)} serial",
+              flush=True)
+        return run_all(units, tail, count, facts)
 
 
 def queue_units(work, units):

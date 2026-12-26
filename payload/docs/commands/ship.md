@@ -902,7 +902,9 @@ a conducted night leaves it to the pool, which counts it once over every
 night. Nothing that runs is stopped: what ends is not replaced. Two is a
 choice and not a measurement, since a stack's load is its repository's.
 Released, the seats are free at the next wake or watch, so `release` follows
-the check at once and not the session's end.
+the check at once and not the session's end. A run of `shard-harness-suite.py`
+on eight workers takes and frees the lock by itself, as a load run
+(`docs/harness-boundaries.md`, *The suite's shard runner*).
 
 **The lock names the stack, and only that name is ever taken down.** `take
 stack` makes a project name no one else can hold, `harness-heavy-` and twelve
