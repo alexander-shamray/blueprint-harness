@@ -42,6 +42,12 @@ from viewer import search_index, task_graph  # noqa: E402
 PORT = 5310
 # The key every request shows, as `key_of` makes it, and for how many seconds a browser keeps it: the longest it may.
 KEY = re.compile(r"[\w-]{43}", re.ASCII)
+# One exact name with its port, as a browser sends it in `Host`; its last part begins with a letter, so it is no address.
+PHONE = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?(?::(?!443$)[1-9][0-9]{0,4})?", re.ASCII)
+# What the page is installed as an app by, each file at its own address and none beside them.
+APP = {f"/{name}": (HERE / "app" / name, kind) for name, kind in (
+    ("manifest.webmanifest", "application/manifest+json"), ("icon-192.png", "image/png"), ("icon-512.png", "image/png"),
+    ("icon-maskable-512.png", "image/png"), ("apple-touch-icon.png", "image/png"))}
 KEY_KEPT = 400 * 24 * 60 * 60
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
@@ -1658,8 +1664,26 @@ def key_of(root):
     return key
 
 
-def link(port, key):
-    return f"http://127.0.0.1:{port}/?key={key}"
+def phone_of(root):
+    """The one name besides this machine's own by which the viewer is read, through `tailscale serve`: the owner's, out of
+    the repository, in artifacts/viewer/host. Empty where there is none."""
+    path = root / "artifacts" / "viewer" / "host"
+    try:
+        name = path.read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:
+        return ""
+    except UnicodeDecodeError:
+        name = "?"
+    if name and not PHONE.fullmatch(name):
+        raise ValueError(f"{path} must hold one name in lower case and UTF-8, such as laptop.example.ts.net, with its "
+                         "port where that is not 443, and no pattern")
+    return name
+
+
+def link(port, key, phone=""):
+    """The link that opens the page, and under it the phone's, where it has a name."""
+    here = f"http://127.0.0.1:{port}/?key={key}"
+    return f"{here}\nhttps://{phone}/?key={key}" if phone else here
 
 
 def same(given, secret):
@@ -1673,7 +1697,11 @@ DOOR = '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Запуск
 ENTER = DOOR.format('<meta http-equiv="refresh" content="0;url=/"><a href="/">Открыть</a>').encode()
 
 
-def handler(runs, port, key):
+READ_ONLY = "по этому адресу страница только читается: ответьте в Telegram или с ноутбука"
+
+
+def handler(runs, port, key, phone=""):
+    """What answers for `runs`. By the name `phone` it is read alone: no answer is taken there, and no token given."""
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     # A cookie goes to every port of a name, so its own name says whose it is.
     cookie = f"viewer-{port}"
@@ -1692,16 +1720,27 @@ def handler(runs, port, key):
             pairs = (part.strip().partition("=") for line in self.headers.get_all("Cookie", ()) for part in line.split(";"))
             return any(name == cookie and same(value, key) for name, _, value in pairs)
 
+        def _own(self):
+            """Whether this machine asks by its own name. `tailscale serve` passes on whatever Host a client wrote, so one
+            on the tailnet can write this name; the headers a proxy adds are what it cannot leave out."""
+            return self.headers.get("Host") in hosts and not any(
+                name.lower().startswith(("x-forwarded-", "tailscale-")) for name in self.headers)
+
+        def _phoned(self):
+            return bool(phone) and self.headers.get("Host") == phone
+
         def _send(self, status, kind, body, policy="default-src 'none'", keep=False):
             self.send_response(status)
-            for name, value in (("Content-Type", f"{kind}; charset=utf-8"), ("Content-Length", str(len(body))),
+            kind = kind if kind.startswith("image/") else f"{kind}; charset=utf-8"
+            for name, value in (("Content-Type", kind), ("Content-Length", str(len(body))),
                                 ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
                                 ("Referrer-Policy", "no-referrer"), ("Cross-Origin-Resource-Policy", "same-origin"),
                                 ("Content-Security-Policy", f"{policy}; frame-ancestors 'none'; base-uri 'none'; "
                                                             "form-action 'none'")):
                 self.send_header(name, value)
             if keep:
-                self.send_header("Set-Cookie", f"{cookie}={key}; Path=/; Max-Age={KEY_KEPT}; HttpOnly; SameSite=Strict")
+                self.send_header("Set-Cookie", f"{cookie}={key}; Path=/; Max-Age={KEY_KEPT}; HttpOnly; SameSite=Strict"
+                                               f"{'; Secure' if self._phoned() else ''}")
             self.end_headers()
             self.wfile.write(body)
 
@@ -1710,7 +1749,7 @@ def handler(runs, port, key):
 
         def do_GET(self):
             # A page elsewhere whose name was rebound to this address still sends its own name.
-            if self.headers.get("Host") not in hosts:
+            if not self._own() and not self._phoned():
                 return self._json(403, {"error": "чужой адрес"})
             url = urlsplit(self.path)
             query = {name: values[0] for name, values in parse_qs(url.query).items()}
@@ -1726,9 +1765,13 @@ def handler(runs, port, key):
                 if url.path == "/":
                     nonce = secrets.token_urlsafe(16)
                     page = (HERE / "page.html").read_text(encoding="utf-8").replace("NONCE", nonce).replace(
-                        "ANSWER-TOKEN", token)
+                        "ANSWER-TOKEN", "" if self._phoned() else token)
                     return self._send(200, "text/html", page.encode(), f"default-src 'none'; connect-src 'self'; "
-                                      f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'", keep=True)
+                                      f"img-src 'self'; manifest-src 'self'; script-src 'nonce-{nonce}'; "
+                                      f"style-src 'nonce-{nonce}'", keep=True)
+                if url.path in APP:
+                    file, kind = APP[url.path]
+                    return self._send(200, kind, file.read_bytes())
                 if url.path == "/api/runs":
                     return self._json(200, runs.overview(*(50, True) if query.get("all") else (5,)))
                 if url.path == "/api/graph":
@@ -1750,7 +1793,9 @@ def handler(runs, port, key):
             self.connection.settimeout(10)
             body = self.rfile.read(min(size or 0, DRAINED))
             host, given = self.headers.get("Host"), self.headers.get("X-Viewer-Token") or ""
-            if host not in hosts or self.headers.get("Origin") != f"http://{host}":
+            if self._phoned():
+                raise NotTaken(403, READ_ONLY)
+            if not self._own() or self.headers.get("Origin") != f"http://{host}":
                 raise NotTaken(403, "чужой адрес")
             if not self._keyed():
                 raise NotTaken(403, NO_KEY)
@@ -1814,11 +1859,12 @@ def fill(root):
 def serve(root, port, projects=PROJECTS, filler=lambda: None):
     server = Server(("127.0.0.1", port), None)
     try:
-        server.key = key_of(root)
+        server.key, server.phone = key_of(root), phone_of(root)
     except BaseException:
         server.server_close()
         raise
-    server.RequestHandlerClass = handler(Runs(root, projects, filler=filler), server.server_address[1], server.key)
+    server.RequestHandlerClass = handler(Runs(root, projects, filler=filler), server.server_address[1], server.key,
+                                         server.phone)
     return server
 
 
@@ -1836,16 +1882,20 @@ def main(argv=None):
         return fill(args.root)
     if args.link:
         try:
-            return print(link(args.port, key_of(args.root)))
+            return print(link(args.port, key_of(args.root), phone_of(args.root)))
         except OSError as error:
             parser.error(f"the key cannot be kept: {error}")
+        except ValueError as error:
+            parser.error(str(error))
     filler = Filler(args.root)
     try:
         server = serve(args.root, args.port, filler=filler)
     except OSError as error:
         parser.error(f"port {args.port} is not free, or its key cannot be kept: {error}")
+    except ValueError as error:
+        parser.error(str(error))
     filler()
-    print(link(server.server_address[1], server.key), flush=True)
+    print(link(server.server_address[1], server.key, server.phone), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
