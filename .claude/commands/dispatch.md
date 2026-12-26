@@ -249,8 +249,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      the owner's, the close any of the three's. Then `launch: <g>` in its
      place is the group holding the one open issue: launch it.
      (why: docs/commands/dispatch.md, *A red main*)
-   - `launch: none` — wait for the next exit. When no background task of
-     this session is left to wake it, the night is over: step 3.
+   - `launch: none` — wait for the next exit. With no background task
+     left, the `watch` below included, the night is over: step 3.
    - `end: drained`, `end: held`, `end: week`, `end: account` or
      `end: stop-file` — below a `held #<n>` line, `wake` once more first; then
      launch nothing more, handle each running executor's exit as below, and go

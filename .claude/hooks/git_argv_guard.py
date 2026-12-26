@@ -16,7 +16,7 @@ import sys
 import tempfile
 import traceback
 import types
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 
 
 def path_grammar():
@@ -1126,13 +1126,13 @@ def shell_positions(command, data=()):
     One of two adapters over `_quoting`, which is where the model lives.
     """
     for index, state, _escaped in _quoting(command, data=data):
-        yield index, state in ("single", "double", "data"), state == "comment"
+        yield index, state in ("single", "double", "nested", "data"), state == "comment"
 
 
 def quote_states(command, quotes=True):
     """`command`'s quoting state at each character.
-    `state[i]` is `"single"`, `"double"`, `"comment"` or `""`; `quotes` is false
-    for a heredoc body, where a quote is ordinary. The other adapter over
+    `state[i]` is `"single"`, `"double"`, `"nested"`, `"comment"` or `""`; `quotes`
+    is false for a heredoc body, where a quote is ordinary. The other adapter over
     `_quoting` (`docs/harness-boundaries.md`, *Git argv guard hook*).
     """
     states = [""] * len(command)
@@ -1141,28 +1141,207 @@ def quote_states(command, quotes=True):
     return states
 
 
-def _quoting(command, quotes=True, data=(), start=0):
-    """Yield `(index, state, escaped)` per character of `command`.
-    `data` is spans read as data: `heredoc_spans`, `_sums_in_group` pass it."""
-    # Not copied and not sorted: `heredoc_spans` appends to this list
-    # while consuming the generator, and every span it appends starts ahead of
-    # the cursor, so the order holds by construction.
+class _Substitution:
+    """Which `)` ends a `$(…)`, told by its unquoted characters: not one a paren inside it opened, nor one that ends a
+    `case` pattern, as bash parses the body and does not count. `heredocs` are the openers its line has yet to end."""
+
+    def __init__(self, until=None):
+        # `until` is where the backtick stands that ends this one, where one opened it: no paren does.
+        self.heredocs, self.until = [], until
+        # What is open, innermost last: a paren, an array's, a sum's, a `${`, or how far a `case` has been read.
+        self.open = [("(", False)]
+        # Whether the last `(` came straight after a `$`, `<` or `>`, where bash reads a second by its parens alone.
+        self.expands = until is None
+        # Whether the last character was a paren that opens and closes nothing: a `case` pattern's, or one in a `${…}`.
+        self.text = False
+        # The word being read, whether a reserved one may stand here, the character before, and the word before where
+        # what follows it is no plain command's: `time`, `coproc`, `function`, or a `for`'s.
+        self.word, self.command, self.last, self.lead = "", True, "(" if until is None else "", ""
+
+    def quoted(self):
+        """A quoted or escaped character: part of a word that is then no reserved one."""
+        self.word, self.last, self.text = self.word[:9] + "'", "", False
+
+    def comments(self):
+        """Whether a `#` may open a comment here, as none does in a `${…}` or a sum."""
+        return self.open[-1][0] not in ("brace", "sum")
+
+    def level(self):
+        """The place in `open` of the innermost substitution, whose own newline its heredocs wait for, or None in an
+        extended glob, whose text holds no heredoc and no line's end."""
+        for place in range(len(self.open) - 1, 0, -1):
+            glued = self.open[place][1]
+            if glued in ("$", "<", ">"):
+                return place
+            if glued in ("@", "?", "*", "+", "!"):
+                return None
+        return 0
+
+    def _phase(self, phase):
+        self.open[-1] = (phase, False)
+
+    def _end_word(self):
+        word, self.word = self.word, ""
+        phase = self.open[-1][0]
+        if not word or phase == "array":
+            return
+        lead, self.lead = self.lead, ""
+        if phase == "subject":
+            self._phase("in")
+        elif phase == "in":
+            if word == "in":
+                self._phase("patterns")
+            else:
+                self.open.pop()
+        elif phase == "patterns" and word == "esac":
+            self.open.pop()
+            self.command = False
+        elif phase in ("patterns", "pattern"):
+            self._phase("pattern")
+        elif lead == "function":
+            pass
+        elif self.command and word == "case":
+            self.open.append(("subject", False))
+            self.command = False
+        elif self.command and word == "esac" and phase == "clause":
+            self.open.pop()
+            self.command = False
+        elif self.command and (word in ("time", "coproc", "function") or lead == "time" and word in ("-p", "--")):
+            self.lead = "time" if lead else word
+        elif lead == "for" or self.command and word in ("for", "select"):
+            self.command, self.lead = False, "do" if lead else "for"
+        elif lead == "do":
+            self.command = word == "do"
+        else:
+            self.command = self.command and (lead == "coproc" or word in COMMAND_PREFIX_WORDS)
+
+    def closes(self, char, is_sum=lambda: True):
+        """Whether `char`, unquoted, is the `)` that ends the substitution. `is_sum` tells whether a `((` is one."""
+        last, self.last, self.text = self.last, char, False
+        phase = self.open[-1][0]
+        if char == "{" and last == "$":
+            self.word = self.word[:9] + "'"
+            self.open.append(("brace", True))
+        elif phase == "brace":
+            if char == "}":
+                self.open.pop()
+            elif char == "(" and last != "" and last in "$<>":
+                self.open.append(("(", last))
+                self.word, self.command, self.expands = "", True, True
+            else:
+                self.text = True
+        elif phase == "sum" and char != ")":
+            if char == "(":
+                self.open.append(("(", last) if last == "$" else ("sum", False))
+                self.word, self.command, self.expands = "", True, last == "$"
+        elif phase == "(" and char == last == "(" and (self.expands or is_sum()):
+            # Bash reads what a `((` opens by its parens alone.
+            self.open[-1:] = [("sum", self.open[-1][1]), ("sum", False)]
+        elif char not in METACHARACTERS:
+            self.word = self.word[:9] + char
+        elif char == "(":
+            if phase == "patterns" and not self.word:
+                self._phase("pattern")
+                self.text = True
+                return False
+            # `$(`, an array's and an extended glob's go on with the word they stand in.
+            glued = last if last != "" and last in "$<>=@?*+!" else ""
+            if self.word == "!" and self.command and phase in ("(", "clause"):
+                # A `!` where a command starts negates a subshell.
+                glued = ""
+            if not glued:
+                self._end_word()
+            self.open.append(("array" if last == "=" else "(", glued))
+            self.expands = last != "" and last in "$<>"
+            self.word, self.command, self.lead = "", True, ""
+        elif char == ")":
+            if phase != "sum":
+                self._end_word()
+            if self.open[-1][0] in ("patterns", "pattern"):
+                self._phase("clause")
+                self.command = self.text = True
+                return False
+            while self.open[-1][0] not in ("(", "array", "sum"):
+                self.open.pop()
+            _, glued = self.open.pop()
+            if not self.open:
+                if self.until is None:
+                    return True
+                self.open = [("(", False)]
+            self.heredocs = [opener for opener in self.heredocs if opener[0] < len(self.open)]
+            self.word, self.command, self.lead = "'" if glued else "", True, ""
+        else:
+            self._end_word()
+            if char not in " \t":
+                self.lead = ""
+            if char in ";&" and last == ";" and self.open[-1][0] == "clause":
+                self._phase("patterns")
+            elif char in "<>":
+                self.command = False
+            elif char in ";&|\n":
+                self.command = last not in ("<", ">")
+        return False
+
+
+# In double quotes: `$$` is the shell's own number, so in `$$(` no substitution opens. A continued line is joined first.
+SHELL_NUMBER = re.compile(r"\$(?:\\\n)*\$")
+SUBSTITUTION = re.compile(r"\$(?:\\\n)*\(")
+TICKED = re.compile(r"`(?:[^`\\]|\\.)*`", re.DOTALL)
+
+
+def _tick_end(nests):
+    """Where the innermost backtick open around `nests`' innermost ends, or None."""
+    return next((nest.until for nest in reversed(nests) if nest.until is not None), None)
+
+
+def _is_sum(command, index, scans, until):
+    """Whether the `((` whose second paren is at `index` is a sum: only where `))` ends it, as bash reads ahead to tell,
+    and no further than the backtick at `until`. `scans` is how many such reads are left, None inside one. One too many
+    raises, since either answer could hide text and a guard that raises refuses."""
+    if scans is None:
+        return True
+    if scans[0] < 0:
+        return False
+    if not scans[0]:
+        raise RuntimeError("more `((` in one command than this guard reads ahead for")
+    scans[0] -= 1
+    nests = [_Substitution()]
+    for place, _state, _escaped in _quoting(command[:until], start=index, nests=nests, scans=None):
+        if len(nests) == 1 and len(nests[0].open) == 1:
+            return command.startswith(")", place + 1)
+    if until is None:
+        scans[0] = -1  # Nothing closes it, so nothing behind it does either, and bash runs none of it.
+    return False
+
+
+def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=()):
+    """Yield `(index, state, escaped)` per character of `command`; `data` is spans read as data.
+    A `$(…)` in double quotes opens a context of its own: its unquoted text is `"nested"`, and `nests` holds each one
+    open at the character yielded."""
+    # `data` is neither copied nor sorted: `heredoc_spans` appends to it while consuming the generator, and each span it
+    # appends starts ahead of the cursor, so the order holds by construction.
     single = double = comment = False
     # Whether the single quote now open was introduced by a `$`, and whether
     # the character just yielded was an unquoted, unescaped `$`.
     ansi_c = dollar = False
-    # Whether a `#` begins a word, tracked rather than inferred from the
-    # previous character, which cannot tell a separating space from an escaped
-    # one: in `git log --grep=foo\\ #bar;git push origin +HEAD:main` bash keeps
-    # `#bar` inside the `--grep` argument and runs the push.
+    # Whether a `#` begins a word, tracked and not inferred from the character before, which cannot tell a separating
+    # space from an escaped one: `git log --grep=foo\ #bar;git push origin +HEAD:main` runs the push.
     at_word_start = True
     index = start  # Read as unquoted and as beginning a word.
-    # Whether this character is the one the backslash before it escapes.
-    pending = False
+    pending = False  # Whether this character is the one the backslash before it escapes.
     # A cursor rather than a search: this walk is monotonic, so the spans are
     # consumed in order, and a per-character search is quadratic in heredocs.
     cursor = 0
+    nests = [] if nests is None else nests
+    scans = [64] if scans == () else scans
+    ticks = []  # Each backtick open in one of `nests`: where it closes, and how many were open around it.
     while index < len(command):
+        if ticks and index >= ticks[-1][0]:
+            del nests[ticks.pop()[1]:]
+            single = double = comment = ansi_c = dollar = at_word_start = False
+            yield index, "nested", False
+            index += 1
+            continue
         while cursor < len(data) and data[cursor][1] <= index:
             cursor += 1
         if cursor < len(data) and data[cursor][0] <= index:
@@ -1204,44 +1383,116 @@ def _quoting(command, quotes=True, data=(), start=0):
                     index += 2
                     dollar = False
                     continue
+                opener = char == "$" and SUBSTITUTION.match(command, index)
+                number = char == "$" and not opener and SHELL_NUMBER.match(command, index)
+                if opener or number:
+                    end = (opener or number).end() - 1
+                    for index in range(index, end):
+                        yield index, "double", command[index] == "\n"
+                    if opener:
+                        nests.append(_Substitution())
+                        double, at_word_start = False, True
+                    yield end, "nested" if opener else "double", False
+                    index = end + 1
+                    dollar = False
+                    continue
+                if char == "`" and nests and (ticked := TICKED.match(command, index)):
+                    # Bash takes all up to the next live backtick first here too, so no quote before it ends this one.
+                    for index in range(index, ticked.end()):
+                        yield index, "double", False
+                    index += 1
+                    dollar = False
+                    continue
                 if char == '"':
                     double = False
             elif char == "\\" and index + 1 < len(command):
                 # An unquoted backslash escapes the next character, so that
                 # character is ordinary text — a space included, and an escaped
                 # space separates nothing.
-                yield index, "", False
-                yield index + 1, "", True
+                if nests and command[index + 1] != "\n":
+                    nests[-1].quoted()
+                yield index, "nested" if nests else "", False
+                yield index + 1, "nested" if nests else "", True
+                # Bash removes a continuation whole, so a `#` after one begins a word where it would have before it.
+                at_word_start = at_word_start and command[index + 1] == "\n"
                 index += 2
-                at_word_start = False
                 dollar = False
                 continue
             elif char == "'" and quotes:
                 single = True
                 ansi_c = dollar
                 at_word_start = False
+                if nests:
+                    nests[-1].quoted()
             elif char == '"' and quotes:
                 double = True
                 at_word_start = False
+                if nests:
+                    nests[-1].quoted()
+            elif char == "`" and nests and (ticked := TICKED.match(command, index)):
+                # Bash takes all up to the next live backtick first, so a quote or a comment inside ends there too.
+                nests[-1].quoted()
+                yield index, "nested", False
+                ticks.append((ticked.end() - 1, len(nests)))
+                nests.append(_Substitution(ticked.end() - 1))
+                at_word_start, dollar = True, False
+                index += 1
+                continue
             elif char == "#" and at_word_start:
                 comment = True
                 yield index, "comment", False
                 index += 1
                 dollar = False
                 continue
-            elif char in METACHARACTERS:
-                at_word_start = True
             else:
-                at_word_start = False
+                at_word_start = char in METACHARACTERS
+                if nests and nests[-1].closes(char, lambda: _is_sum(command, index, scans, _tick_end(nests))):
+                    yield index, "nested", False
+                    nests.pop()
+                    double, dollar = True, False
+                    index += 1
+                    continue
+                if nests and not nests[-1].comments():
+                    at_word_start = False
         yield index, ("single" if single else "double" if double
-                      else "comment" if comment else ""), pending
+                      else "comment" if comment else "nested" if nests else ""), pending
         pending = False
         dollar = char == "$" and not (single or double or comment)
         index += 1
 
 
-def _opened_body(command, index, pending):
-    """`(start, end, expands)` for a `<<` at `index`, past `pending`: None if no body, `end` None if none closes it."""
+# What can make a newline after it no end of its line.
+QUOTING = re.compile(r"[\\'\"]")
+LINE_ENDS = {}
+
+
+def _line_end(command, start):
+    """The newline that ends the line `start` stands on unquoted, past any quoted or continued over, or -1.
+
+    Each newline passed is remembered with the answer, so many heredocs on one continued line cost one scan.
+    """
+    newline = command.find("\n", start)
+    if newline == -1 or not QUOTING.search(command, start, newline):
+        return newline
+    if (command, newline) not in LINE_ENDS:
+        passed, end = [], -1
+        # The bodies in a quoted substitution on the line are passed over, or a quote in one hides where the line ends.
+        data, nests, sums = [], [], _Sums(command)
+        # `_quoting` tells a continuation from the backslash that ends a comment, which continues nothing.
+        for index, state, escaped in _quoting(command, data=data, start=start, nests=nests):
+            if state == "nested":
+                data.extend(body[1:3] for body in _nested_bodies(command, index, escaped, nests, sums) if body[2])
+            if command[index] == "\n":
+                passed.append(index)
+                if not state and not escaped:
+                    end = index
+                    break
+        LINE_ENDS.update(dict.fromkeys(((command, index) for index in passed), end))
+    return LINE_ENDS[command, newline]
+
+
+def _introducer(command, index):
+    """`(end, delimiter, dash, expands)` of the heredoc opener at `index`, or None where none stands there."""
     # `<<<` is a here-string: `cat <<<EOF` passes the word `EOF` on stdin and the
     # next line is an ordinary command, so matching `<<EOF` at its second
     # character would swallow that line. Two tests, because the operator has two
@@ -1261,7 +1512,59 @@ def _opened_body(command, index, pending):
         # A delimiter this file cannot decode opens no body, so the
         # lines after it stay commands and are judged as such.
         return None
-    intro_end, dash = match.end(), bool(match.group("dash"))
+    return match.end(), delimiter, bool(match.group("dash")), expands
+
+
+def _body_end(command, start, delimiter, dash):
+    """The end of the heredoc body at `start`, its closing line included, or None if none closes it."""
+    # The terminator is the delimiter and nothing else: bash accepts no
+    # indented or trailing-spaced terminator — only `<<-` strips leading
+    # tabs — so a commit body that indents the word keeps going.
+    terminator = (
+        rf"^\t*{re.escape(delimiter)}$" if dash
+        else rf"^{re.escape(delimiter)}$")
+    closing = re.search(terminator, command[start:], re.MULTILINE)
+    return None if closing is None else start + closing.end()
+
+
+def _nested_bodies(command, index, escaped, nests, sums):
+    """Read one `"nested"` character: the bodies `(opener, start, end, expands)` that a newline there opens, if any.
+
+    In a quoted substitution a body waits for the line to end there: one that closes first opens none, and the lines
+    after it stay commands. The last body's `end` is None where nothing closes it.
+    """
+    if nests[-1].heredocs and not escaped and command[index] == "\n":
+        level = nests[-1].level()
+        if level is None:
+            return ()
+        waiting = [opener for at, *opener in nests[-1].heredocs if at == level]
+        nests[-1].heredocs = [opener for opener in nests[-1].heredocs if opener[0] < level]
+        bodies, start = [], index + 1
+        until = _tick_end(nests)
+        for opener, delimiter, dash, expands in waiting:
+            end = _body_end(command, start, delimiter, dash)
+            if until is not None and end is not None and end > until:
+                end = None
+            bodies.append((opener, start, end, expands))
+            if end is None:
+                break
+            start = end
+        return bodies
+    if not escaped and not nests[-1].text:
+        sums.read(index)
+    if command.startswith("<<", index) and not sums.is_shift(index, 0, _tick_end(nests) or len(command)):
+        introducer, level = _introducer(command, index), nests[-1].level()
+        if introducer is not None and level is not None:
+            nests[-1].heredocs.append((level, index, *introducer[1:]))
+    return ()
+
+
+def _opened_body(command, index, pending):
+    """`(start, end, expands)` for a `<<` at `index`, past `pending`: None if no body, `end` None if none closes it."""
+    introducer = _introducer(command, index)
+    if introducer is None:
+        return None
+    intro_end, delimiter, dash, expands = introducer
 
     # An introducer inside an earlier body is body text, which the scanner
     # settles by not walking a body at all. Two heredocs stacked on one
@@ -1271,7 +1574,7 @@ def _opened_body(command, index, pending):
     # A body begins on the next line: everything between the introducer
     # and that newline is still command line, as the push in
     # `cat <<'A' ; git push origin +HEAD:main` is.
-    newline = command.find("\n", intro_end)
+    newline = _line_end(command, intro_end)
     if newline == -1:
         # An introducer with no line after it opens no body at all.
         return None
@@ -1279,14 +1582,7 @@ def _opened_body(command, index, pending):
     # Stacked bodies queue: the second starts where the first terminated,
     # which is past its own line break.
     start = max(newline + 1, pending)
-    # The terminator is the delimiter and nothing else: bash accepts no
-    # indented or trailing-spaced terminator — only `<<-` strips leading
-    # tabs — so a commit body that indents the word keeps going.
-    terminator = (
-        rf"^\t*{re.escape(delimiter)}$" if dash
-        else rf"^{re.escape(delimiter)}$")
-    closing = re.search(terminator, command[start:], re.MULTILINE)
-    return start, None if closing is None else start + closing.end(), expands
+    return start, _body_end(command, start, delimiter, dash), expands
 
 
 def _closes_inside_backtick(command, index, end):
@@ -1294,17 +1590,27 @@ def _closes_inside_backtick(command, index, end):
     return end is not None and command.find("`", index) > end
 
 
-def _sums_in_group(command, start):
-    """Whether each `(` of the group opening at `start` opens a sum, and its end."""
-    # As bash decides a `((`: quotes are read, and a heredoc only where a `$(…)`
-    # or a backtick runs commands. A sum closes on `))`: `((a) | b)` is two
-    # subshells. One pass over a stack, because `_closing_paren` per sum is
+def _drop_after(index, *parens):
+    """Take from each ascending list the places past `index`: a backtick that ends takes the parens left open in it."""
+    for places in parens:
+        while places and places[-1] > index:
+            places.pop()
+
+
+def _sums_in_group(command, start, until=None):
+    """Whether each `(` of the group opening at `start` opens a sum, and its end. `until` is where what holds the group
+    ends at the latest, for one in a quoted substitution."""
+    # As bash decides a `((`: quotes are read, and a heredoc only where a `$(…)` or a backtick runs commands. A sum
+    # closes on `))`: `((a) | b)` is two subshells. One pass over a stack, because `_closing_paren` per sum is
     # quadratic and a timeout refuses an honest command.
-    verdicts, stack, previous, end = {}, [], None, len(command)
-    substitutions, doubled, ticked, unsettled = [], [], False, False
+    verdicts, stack, previous, end = {}, [], None, len(command) if until is None else until
+    substitutions, doubled, ticked, unsettled = [], [], None, False
     bodies, pending, hunting = [], 0, True
-    for index, state, escaped in _quoting(command, data=bodies, start=start):
-        if state or escaped:
+    nests = [] if until is None else [_Substitution(until)]
+    for index, state, escaped in _quoting(command, data=bodies, start=start, nests=nests):
+        if index >= end:
+            break
+        if state not in ("", "nested") or escaped or state and nests[-1].text:
             continue
         if command[index] == "(":
             if stack and stack[-1] == index - 1:
@@ -1314,6 +1620,8 @@ def _sums_in_group(command, start):
                     and command[index + 1:index + 2] != "("):
                 substitutions.append(index)
         elif command[index] == ")":
+            if ticked is not None and stack[-1] < ticked:
+                continue
             opener = stack.pop()
             verdicts[opener] = previous == (opener + 1, index - 1)
             previous = (opener, index)
@@ -1324,9 +1632,13 @@ def _sums_in_group(command, start):
                 end = index + 1
                 break
         elif command[index] == "`":
-            ticked = not ticked
-        elif command.startswith("<<", index) and (ticked or substitutions):
-            if not hunting or (not ticked and doubled and doubled[-1] > substitutions[-1]):
+            if ticked is not None:
+                _drop_after(ticked, stack, substitutions, doubled)
+            ticked = index if ticked is None else None
+        elif command.startswith("<<", index) and (ticked is not None or substitutions):
+            # `_line_end` reads from an unquoted opener, which one in a quoted substitution is not.
+            in_quotes = any(nest.until is None for nest in nests)
+            if in_quotes or not hunting or (ticked is None and doubled and doubled[-1] > substitutions[-1]):
                 unsettled = True
                 continue
             body = _opened_body(command, index, pending)
@@ -1334,7 +1646,7 @@ def _sums_in_group(command, start):
                 continue
             # With no close in reach, the next `<<` would search to the end too.
             hunting = body[1] is not None and (
-                not ticked or _closes_inside_backtick(command, index, body[1]))
+                ticked is None or _closes_inside_backtick(command, index, body[1]))
             if hunting:
                 pending = body[1]
                 bodies.append(body[:2])
@@ -1366,7 +1678,7 @@ class _Sums:
         self.opened.append(index)
 
     def close(self):
-        if not self.opened:
+        if not self.opened or self.backtick is not None and self.opened[-1] < self.backtick:
             return
         index = self.opened.pop()
         for parens in (self.substitutions, self.pairs):
@@ -1374,15 +1686,31 @@ class _Sums:
                 parens.pop()
 
     def tick(self, index):
+        if self.backtick is not None:
+            _drop_after(self.backtick, self.opened, self.substitutions, self.pairs)
         self.backtick = index if self.backtick is None else None
 
-    def is_shift(self, index, pending):
-        """Whether a `<<` at `index` is in a sum and opens no body."""
+    def read(self, index):
+        """Take the unquoted character at `index`."""
+        char = self.command[index]
+        if char == "(":
+            self.open(index)
+        elif char == ")":
+            self.close()
+        elif char == "`":
+            self.tick(index)
+
+    def is_shift(self, index, pending, until=None):
+        """Whether a `<<` at `index` is in a sum and opens no body. `until` is where the backtick around one in a quoted
+        substitution ends, or the end of the command."""
         pairs, substitutions = self.pairs, self.substitutions
         while pairs:
             if pairs[-1] >= self.read_to:
                 first = pairs[bisect_left(pairs, self.read_to)]
-                verdicts, self.read_to = _sums_in_group(self.command, first)
+                # A group that opened before the backtick does not end with it.
+                inside = self.backtick is not None and self.backtick < first
+                bound = until if until is None or inside else len(self.command)
+                verdicts, self.read_to = _sums_in_group(self.command, first, bound)
                 self.verdicts.update(verdicts)
             # A read that did not see this paren is one a body's lone quote put
             # out of step, which is a syntax error in bash too. Reading a shift
@@ -1428,15 +1756,24 @@ def _heredoc_spans(command):
     # One pass: `data` is appended to while the scanner walks it, sorted by construction.
     data, spans, pending = [], [], 0
     sums = _Sums(command)
-    for index, state, escaped in _quoting(command, data=data):
-        if state:
+    nests = []
+    for index, state, escaped in _quoting(command, data=data, nests=nests):
+        if state not in ("", "nested"):
             continue
-        if not escaped and command[index] == "(":
-            sums.open(index)
-        elif not escaped and command[index] == ")":
-            sums.close()
-        elif not escaped and command[index] == "`":
-            sums.tick(index)
+        if state:
+            for opener, start, end, expands in _nested_bodies(command, index, escaped, nests, sums):
+                if end is None:
+                    unclosed.append(opener)
+                    return spans, unclosed, openers
+                # An opener before the quote may have placed its body already, further on.
+                place = bisect_left(data, (start, end))
+                data.insert(place, (start, end))
+                spans.insert(place, (start, end, expands))
+                openers.insert(place, opener)
+                pending = max(pending, end)
+            continue
+        if not escaped:
+            sums.read(index)
         if not command.startswith("<<", index) or sums.is_shift(index, pending):
             continue
         body = _opened_body(command, index, pending)
@@ -1713,7 +2050,7 @@ def dollar_quotes(command):
     found, index = [], 0
     while index < len(command):
         char = command[index]
-        if states[index] in ("single", "double"):
+        if states[index] in ("single", "double", "nested"):
             index += 1
             continue
         if char == "\\" and index + 1 < len(command):
@@ -1902,28 +2239,59 @@ def join_continuations(command, quotes=True):
     return "".join(out)
 
 
+def carry_lines(command, data=(), end="\n"):
+    """`command`, character for character, with each newline bash reads past turned into a space, and others into `end`.
+
+    A line goes on after `|`, `|&`, `||`, `&&`, `(` and a `{` where a command stands, past blank lines, comments and
+    the `data` spans, as `_quoting` takes them. The `{` of `echo {` is a word, and `>|` and `>&` take a target.
+    """
+    out = list(command)
+    # Whether a newline here is read past, whether a command may start here, and the operator character just read.
+    carries, starts, mark = False, True, ""
+    for index, state, escaped in _quoting(command, data=data):
+        char = command[index]
+        if state == "nested" and end == "\n":
+            # A quoted substitution's lines go on as any do; `separate_lines` leaves them to the reading of its body.
+            state = ""
+        if state in ("data", "comment"):
+            if carries:
+                out[index] = " "
+            continue
+        if not state and (char == "\\" and command[index + 1:index + 2] == "\n" or escaped and char == "\n"):
+            if carries:
+                out[index] = " "
+            continue
+        if state or escaped:
+            carries, starts, mark = False, False, ""
+        elif char == "\n":
+            # `;` and a newline would make a `;;` between them, which ends a `case`'s clause.
+            out[index] = " " if carries or mark == end else end
+            starts, mark = True, out[index].strip()
+        elif char in " \t":
+            mark = ""
+        elif char == "|":
+            carries = starts = mark != ">"
+            mark = char if carries else ""
+        elif char == "&":
+            carries, starts = mark in ("&", "|"), mark not in ("<", ">")
+            mark = char if starts and not carries else ""
+        elif char in "(;":
+            carries, starts, mark = char == "(", True, char
+        elif char in "<>":
+            carries, starts, mark = False, False, char
+        else:
+            carries = starts = char == "{" and starts and command[index + 1:index + 2] in (" ", "\t", "\n")
+            mark = ""
+    return "".join(out)
+
+
 def separate_lines(command):
-    """`command` with every unquoted newline turned into a `;`.
+    """`command` with every unquoted newline that ends a command turned into a `;`.
     `shlex` reads a newline as whitespace, so every line of a script would join
     the run before it and a push after an `echo` line would be exempt as data.
-    A newline in quotes, or after a backslash, is not a separator.
+    A newline in quotes, or after a backslash, is not a separator, nor is one `carry_lines` reads past.
     """
-    out, escaped = [], None
-    for index, in_quotes, in_comment in shell_positions(command):
-        char = command[index]
-        if index == escaped:
-            out.append(char)
-            escaped = None
-            continue
-        if char == "\\" and not in_quotes and not in_comment:
-            escaped = index + 1
-            out.append(char)
-            continue
-        if char == "\n" and not in_quotes and not in_comment:
-            out.append(";")
-        else:
-            out.append(char)
-    return "".join(out)
+    return carry_lines(command, end=";")
 
 
 # Redirection operators, longest first so that `>>` is never read as a `>`
@@ -2087,15 +2455,16 @@ def redirection_spans(command, ordinary=None):
 
 def strip_redirections(command):
     """`command` with every redirection removed, target word included.
-    To `shlex` the `2` of `2>&1` is an ordinary word and counts as a refspec;
-    removing the whole redirection leaves the argv bash passes, in one strip
-    every path reads.
+    To `shlex` the `2` of `2>&1` is an ordinary word and counts as a refspec; removing the whole redirection leaves the
+    argv bash passes, in one strip every path reads. A space keeps apart two separators around one: `;>f;` is no `;;`.
     """
-    out, cursor = [], 0
-    for start, end in redirection_spans(command):
-        out.append(command[cursor:start])
-        cursor = end
-    out.append(command[cursor:])
+    out, cursor, last = [], 0, ""
+    for start, end in redirection_spans(command) + [(len(command), None)]:
+        kept = command[cursor:start]
+        if last in (";", "&") and kept[:1] in (";", "&"):
+            out.append(" ")
+        out.append(kept)
+        cursor, last = end, kept[-1:] or last
     return "".join(out)
 
 
@@ -2206,7 +2575,7 @@ def _closing_brace(command, start):
     depth, index = 1, start
     while index < len(command):
         char = command[index]
-        if states[index - start] in ("single", "double", "comment"):
+        if states[index - start] in ("single", "double", "nested", "comment"):
             # A `}` inside a quote or a comment closes nothing — a function
             # substitution's body is a command list too.
             index += 1
@@ -2226,39 +2595,15 @@ def _closing_brace(command, start):
 
 def _closing_paren(command, start):
     """Index of the `)` closing a substitution opened before `start`, or None.
-    Quotes are tracked while balancing (`quote_states`), over `command[start:]`
-    alone, as a body is re-parsed fresh (`docs/harness-boundaries.md`, *Git argv
-    guard hook*).
+    `_quoting` reads the body as a context of its own, from `start` alone, as a body is re-parsed fresh
+    (`docs/harness-boundaries.md`, *Git argv guard hook*).
     """
-    states = quote_states(command[start:])
-    depth, index = 1, start
-    while index < len(command):
-        char = command[index]
-        if states[index - start] in ("single", "double", "comment"):
-            # A substitution's body is a command list, so `#` opens a comment
-            # inside it and a `)` in that comment closes nothing, as in
-            # `git log "$(echo ok # )` / `git push origin +HEAD:main)"`. A
-            # quoted paren closes nothing either.
-            index += 1
-            continue
-        if char == "\\" and index + 1 < len(command):
-            # An unquoted `\)` is a literal paren to bash, so counting it would
-            # close the substitution early and hide the rest of it in the outer
-            # token: `git log "$(printf \); git push origin +HEAD:main)"`.
-            index += 2
-            continue
-        if command.startswith("$(", index):
-            depth += 1
-            index += 2
-            continue
-        elif char == "(":
-            depth += 1
-        elif char == ")":
-            depth -= 1
-            if not depth:
-                return index
-        index += 1
-    return None
+    nests, last = [_Substitution()], None
+    for index, _state, _escaped in _quoting(command, start=start, nests=nests):
+        if not nests:
+            return last
+        last = index
+    return None if nests else last
 
 
 # A shell invoked with `-c` runs its argument as a command line, and `eval` runs
@@ -2337,30 +2682,34 @@ def helper_run(run):
     return len(words) > 1 and words[0] in ("bash", "sh") and ISSUE_HELPER_PATH.fullmatch(words[1]) is not None
 
 
-def script_fed_pipelines(tokens):
-    """Each pipeline of `tokens` with a run that executes its stdin, as `(pipeline, those runs' positions)`.
+def runs_feeding_a_shell(tokens):
+    """The runs of `tokens` whose output reaches a run that executes its stdin, in order; `tokens` may be `marked`.
 
     An issue helper's run reads it as data wherever its pipeline stands, after runs `runs_inert` admits, as it reads a
     heredoc it is handed there."""
+    runs = piped_runs(token_parts(tokens))
+    words = [[unmarked(word) for word in run.words] for run in runs]
+    plain = [unmarked(token) for token in tokens]
     # The runs before are read only once a helper's is met, and each once, so a line without one pays nothing.
-    unread, inert, text = [], True, " ".join(tokens)
-    defined = None
-    for group in pipeline_groups(tokens):
-        shells = []
-        for position, run in enumerate(group):
-            if not reads_stdin_as_script(run):
-                continue
-            if helper_run(run):
-                if inert and unread:
-                    defined = defines_function(tokens) if defined is None else defined
-                    inert = not defined and runs_inert(unread, text)
-                    unread = []
-                if inert:
-                    continue
-            shells.append(position)
-        if shells:
-            yield group, shells
-        unread.extend(group)
+    text, defined, read, changing = " ".join(plain), None, 0, []
+
+    def is_data(index):
+        nonlocal defined, read
+        if not helper_run(words[index]):
+            return False
+        defined = defines_function(plain) if defined is None else defined
+        while read < index:
+            if not runs_inert([words[read]], text):
+                changing.append(read)
+            read += 1
+        # A stage before the pipe is a subshell, and changes nothing here.
+        stages = list(feeding_stages(runs[index].fed))
+        return not defined and all(any(start <= run < end for start, end in stages) for run in changing)
+
+    # Live syntax alone: a quoted bracket is one again, and a single-quoted `$` or backtick stays marked.
+    shells = shells_of(runs, words, is_data,
+                       lambda index: any(substitutes_a_shell(word.translate(QUOTED), False) for word in runs[index].words))
+    return [words[index] for index in sorted(runs_before_the_pipe(runs, shells))]
 
 
 def reads_stdin_as_script(words):
@@ -2370,6 +2719,9 @@ def reads_stdin_as_script(words):
     and `evaluated_scripts` judges that channel at any position already.
     """
     body = [word for word in words if not ASSIGNMENT.match(word)]
+    # `if grep bash`, in a loop or after a pipe, is `grep`'s run.
+    while body and body[0] in COMMAND_PREFIX_WORDS:
+        del body[0]
 
     # A wrapper in front of a shell, `command bash` or `env bash`, still runs
     # the push, so the shell is looked for anywhere in the run, and the
@@ -2381,7 +2733,10 @@ def reads_stdin_as_script(words):
     # A reader takes a shell's name as a pattern or a file; `git` is no reader
     # here, since `bisect run` executes its operand. A printer that formats,
     # piped into any other run that reads its stdin as a script, is refused.
-    if program_name(body[0]) in READING_COMMANDS - {"git"}:
+    if program_name(body[0]) in READING_COMMANDS - {"git"} or body[0] in RUNS_NO_WORD:
+        return False
+    # `for s in bash sh` lists words; `for x do bash` runs one.
+    if body[0] in ("for", "select") and body[2:3] == ["in"]:
         return False
     for position, word in enumerate(body):
         if program_name(word) not in EVALUATORS:
@@ -2392,6 +2747,70 @@ def reads_stdin_as_script(words):
         if not any(SCRIPT_FLAG.match(element) for element in body[position + 1:]):
             return True
     return False
+
+
+# What a test, a `read` or a `case` holds is compared or named, never run.
+RUNS_NO_WORD = frozenset({"[", "[[", "case", "read", "test"})
+# Options of a shell that leave the next word its script file; `-s` and `-` read stdin.
+FILE_KEEPING_OPTION = re.compile(r"[-+][elnuvx]*(?P<named>o?)")
+# No script file: an option, a redirection's descriptor, a stream, or a word a substitution goes on.
+NO_SCRIPT_FILE = re.compile(r"[-+].*|[0-9]+|/+(?:dev|proc)/.*|.*\$", re.DOTALL)
+
+
+def handed_a_file(words):
+    """Whether the first shell in `words` is handed a script file, so that its stdin is that script's data."""
+    names = [program_name(word) in EVALUATORS and not ASSIGNMENT.match(word) for word in words]
+    if True not in names:
+        return False
+    after = iter(words[names.index(True) + 1:])
+    for word in after:
+        option = FILE_KEEPING_OPTION.fullmatch(word) if len(word) > 1 else None
+        if option and option["named"]:
+            # `-o pipefail`: the option's name is no file.
+            next(after, None)
+        elif not option:
+            return NO_SCRIPT_FILE.fullmatch(re.sub(r"[\\'\"]", "", word)) is None
+    return False
+
+
+def substitutes_a_shell(word, quotes=True):
+    """Whether a substitution inside `word` holds a shell that executes the stdin it shares with the word's run.
+
+    An unquoted one's brackets reach `piped_runs`; a quoted one is a single word there."""
+    if "$(" not in word and "`" not in word:
+        return False
+    for body in substitutions(word, quotes=quotes):
+        data = [(start, end) for start, end, _ in heredoc_spans(body)]
+        ordinary = [False] * len(body)
+        for index, in_quotes, in_comment in shell_positions(body, data):
+            ordinary[index] = not in_quotes and not in_comment
+        for run in piped_runs(text_parts(body, ordinary, data)):
+            if (reads_stdin_as_script(run.words) and not handed_a_file(run.argv())
+                    or any(substitutes_a_shell(inner) for inner in run.words)):
+                return True
+    return False
+
+
+# The key of a shell that executes whatever reaches it, beside the compound commands `shells_of` files others under.
+ANY = "any"
+
+
+def shells_of(runs, words, is_data, substitutes):
+    """The indexes of `runs` that execute their stdin, by whose text counts: `ANY`, or the innermost `if`, loop or
+    `case` a shell handed a script file stands in, only the runs of which feed it.
+
+    `printf '%s\\n' a b | while read f; do bash check.sh "$f"; done` is ordinary, and `check.sh` reads the pipe as
+    data; `printf … | bash check.sh` alone stays refused."""
+    shells = {}
+    for index, run in enumerate(runs):
+        if substitutes(index):
+            key = ANY
+        elif not reads_stdin_as_script(words[index]) or is_data(index):
+            continue
+        else:
+            key = run.bracket.compound if handed_a_file(run.argv(words[index])) else ANY
+        shells.setdefault(key, []).append(index)
+    return shells
 
 
 def _run_words(command, start, end, ordinary):
@@ -2473,38 +2892,95 @@ def _neighbour(command, index, step, ordinary):
     return command[cursor] if cursor < len(command) and ordinary[cursor] else ""
 
 
-def forwards_to_evaluator(command, position, ordinary):
-    """Whether the run at `position` writes into a shell later in its pipeline.
-    A heredoc's bytes go downstream: `cat <<'EOF' | bash` runs the body. `||`
-    ends the walk and a `)` is stepped over. An issue helper's shell reads them
-    as data after what `helper_prefix_inert` admits, as its own heredoc does."""
-    first, index = _run_bounds(command, position, ordinary)
-    prefix = command[:first]
+def text_parts(command, ordinary, data=()):
+    """`command` as `piped_runs` reads it, each part at its own offset, with the spans of `data` left out.
+
+    A redirection's operator is a part with no text: it is in the run and is no word of it."""
+    def tick(at):
+        return command[at] == "`" and _unescaped(command, at, ordinary)
+
+    bodies, index = dict(data), 0
     while index < len(command):
-        while index < len(command) and (
-                command[index] in " 	"
-                or (ordinary[index] and command[index] == ")")):
+        if bodies.get(index, index) > index:
+            index = bodies[index]
+        elif command[index] in " \t":
             index += 1
-        if not (index < len(command) and ordinary[index]
-                and command[index] == "|") or command.startswith("||", index):
+        elif command.startswith("\\\n", index) and ordinary[index]:
+            index += 2
+        elif _ends_run(command, index, ordinary):
+            operator = PIPE_OPERATOR.match(command, index).group()
+            if command[index] == "(" and _neighbour(command, index, -1, ordinary) in ("<", ">"):
+                operator = "<("
+            yield operator, True, index
+            index += 1 if operator == "<(" else len(operator)
+        elif tick(index):
+            yield "`", True, index
+            index += 1
+        elif command[index] in METACHARACTERS and _unescaped(command, index, ordinary):
+            yield None, False, index
+            index += 1
+        else:
+            start = index
+            while index < len(command) and index not in bodies and not tick(index) and not (
+                    command[index] in METACHARACTERS and _unescaped(command, index, ordinary)):
+                index += 1
+            yield command[start:index].replace("\\\n", ""), False, start
+
+
+class HandedOn:
+    """Which runs of `command` hand their stdin to a shell that executes it, down a pipe or into a group or a compound.
+
+    An issue helper's shell reads it as data after what `helper_prefix_inert` admits, as its own heredoc does. `whole`
+    is `command` before `carry_lines`: with a body blanked and its opener left, a prefix's later lines would read as
+    that body."""
+
+    def __init__(self, command, ordinary, whole, data):
+        self.command, self.whole = command, whole
+        self.runs = piped_runs(text_parts(command, ordinary, data))
+        self.places = [run.place for run in self.runs]
+        self.shells = shells_of(self.runs, [run.words for run in self.runs], self._is_data,
+                                lambda index: any(map(substitutes_a_shell, self.runs[index].words)))
+        self.fed = runs_before_the_pipe(self.runs, self.shells)
+
+    def _is_data(self, index):
+        run = self.runs[index]
+        if not helper_run(run.words):
             return False
-        index += 2 if command.startswith("|&", index) else 1
-        start = index
-        while index < len(command) and not _ends_run(command, index, ordinary):
-            index += 1
-        if (reads_stdin_as_script(_run_words(command, start, index, ordinary))
-                and not (ISSUE_HELPER_RUN.match(command, start) and helper_prefix_inert(prefix))):
+        stages = list(feeding_stages(run.fed))
+        if not stages:
+            return helper_prefix_inert(self.whole[:run.place])
+        # The outermost pipe's stages are subshells; what the group ran before the helper is not. An opener there has
+        # its body elsewhere, so a line after it would be read as that body.
+        start, end = stages[-1]
+        group = self.command[self.places[end]:run.place]
+        return ("<<" not in group and helper_prefix_inert(group)
+                and helper_prefix_inert(self.whole[:self.places[start]]))
+
+    def to_a_shell(self, position):
+        """Whether the run at `position`, or the group it is a redirection of, does."""
+        index = bisect_right(self.places, position) - 1
+        if index < 0:
+            return False
+        first = self.runs[index].group
+        if first is None:
+            return index in self.fed
+        if index in self.fed:
             return True
-    return False
+        for key in (ANY, self.runs[index].bracket.compound):
+            shells = self.shells.get(key, ())
+            shell = bisect_left(shells, first)
+            if shell < len(shells) and shells[shell] < index:
+                return True
+        return False
 
 
-def _helper_reads_stdin_as_data(command, start):
+def _helper_reads_stdin_as_data(command, start, whole):
     """Whether the run at `start` is a shell handed an issue helper as its script file.
 
     A shell handed a file reads stdin as data. Only this literal shape, after what `helper_prefix_inert` admits: an
     assignment, a wrapper or another `cd` before it runs the text or moves the path."""
     return (ISSUE_HELPER_RUN.match(command, RESERVED_PREFIX.match(command, start).end()) is not None
-            and helper_prefix_inert(command[:start]))
+            and helper_prefix_inert(whole[:start]))
 
 
 # The builtins and reserved words that can change what `bash` or an issue helper's path resolves to in a later run: they
@@ -2603,61 +3079,246 @@ def helper_prefix_inert(prefix):
     return not defines_function(tokens) and runs_inert(command_runs(tokens), prefix)
 
 
-def _consumes_as_script(command, position, ordinary):
-    """Whether the script at `position` is executed by its own run or a later
-    one in the same pipeline."""
+def _consumes_as_script(command, position, ordinary, whole, handed):
+    """Whether the script at `position` is executed by its own run or one `handed` says it reaches, `command` being
+    `whole` as `carry_lines` reads it."""
     start, end = _run_bounds(command, position, ordinary)
     return ((reads_stdin_as_script(_run_words(command, start, end, ordinary))
-             and not _helper_reads_stdin_as_data(command, start))
-            or forwards_to_evaluator(command, position, ordinary))
+             and not _helper_reads_stdin_as_data(command, start, whole))
+            or handed.to_a_shell(position))
 
 
-def pipeline_groups(tokens):
-    """`tokens` split into pipelines, each a list of the runs it joins.
-    A pipe is not an adjacency: a printer feeds a shell through any number of
-    stages. `command_runs` drops the boundary; this keeps it to tell runs apart.
-    """
-    groups, current, run = [], [], []
-    for token in tokens:
-        if not is_boundary(token):
-            run.append(token)
+# The operators a run of punctuation holds, longest first; `<(` and `>(` open a process substitution.
+PIPE_OPERATOR = re.compile(r"\|\||\|&|&&|;;&|;[;&]|[<>]\(|.", re.DOTALL)
+# What may stand before a group's bracket: a reserved word, or `time` with its options.
+BEFORE_A_GROUP = COMMAND_PREFIX_WORDS | {"time", "-p", "--"}
+# What `shlex` would read as an operator or a bracket, quoted or not, and the private characters `marked` holds one in.
+MARKS = {ord(char): 0x10FF00 + ord(char) for char in "();<>|&{}"}
+# What it would take out of a quoted substitution's text, whose quotes are not the ones around it.
+NESTED_MARKS = {**MARKS, **{ord(char): 0x10FF00 + ord(char) for char in "\\'\""}}
+QUOTED = {mark: char for char, mark in NESTED_MARKS.items()}
+# A `$` or a backtick bash takes literally, and a backtick outside quotes, which is a bracket.
+LITERALS = {ord(char): 0x10FF00 + ord(char) for char in "$`"}
+TICK = chr(0x10FF80)
+UNMARKS = QUOTED | {mark: char for char, mark in LITERALS.items()} | {ord(TICK): "`"}
+
+
+def marked(command):
+    """`command` with each quoted or escaped bracket and operator in a private character, so that a token which is one
+    is syntax: `shlex` gives `echo '}'` and a group's own `}` as the same token. `unmarked` undoes it, so a command
+    that holds one of those characters already raises, as one `shlex` cannot split does."""
+    if any(chr(mark) in command for mark in UNMARKS):
+        raise ValueError("a private character stands for syntax here")
+    out = list(command)
+    nests = []
+    for index, state, escaped in _quoting(command, nests=nests):
+        marks = NESTED_MARKS if nests else MARKS
+        if (state or escaped) and ord(command[index]) in marks:
+            out[index] = chr(marks[ord(command[index])])
+        elif (state == "single" or escaped) and ord(command[index]) in LITERALS:
+            out[index] = chr(LITERALS[ord(command[index])])
+        elif command[index] == "`" and not state:
+            out[index] = TICK
+    return "".join(out)
+
+
+def unmarked(token):
+    """`token` as the command spells it."""
+    return token.translate(UNMARKS)
+
+
+def token_parts(tokens):
+    """`tokens` as `piped_runs` reads them, an operator glued to its neighbour split from it."""
+    for index, token in enumerate(tokens):
+        if is_boundary(token) and token not in ("{", "}"):
+            for operator in PIPE_OPERATOR.findall(token):
+                yield operator, True, index
+        elif TICK in token:
+            for part in re.split(f"({TICK})", token):
+                if part:
+                    yield ("`", True, index) if part == TICK else (part, False, index)
+        else:
+            yield token, False, index
+
+
+# The words that open a compound command, each with the one that closes it.
+COMPOUNDS = {"if": "fi", "case": "esac", "for": "done", "select": "done", "until": "done", "while": "done"}
+
+
+class _Run:
+    """A command run: its words, how many stand before a redirection, where it starts, the bracket it is in, the
+    stages that feed it and, where it is what follows a group's closing bracket, that group's first run."""
+
+    __slots__ = ("words", "redirected", "place", "bracket", "fed", "group")
+
+    def __init__(self, place, bracket, group):
+        self.words, self.redirected, self.place, self.group = [], None, place, group
+        self.bracket, self.fed = bracket, bracket.fed()
+
+    def argv(self, words=None):
+        """The run's words, or `words` in their place, up to its first redirection, whose target is none of them."""
+        return (self.words if words is None else words)[:self.redirected]
+
+
+class _Bracket:
+    """An open bracket, `kind` being a compound command's closing word: the first run in it, the first of the pipeline
+    and of the stage being read, what feeds it, the innermost compound command it is or is in and, for a
+    substitution's, the run it is a word of."""
+
+    __slots__ = ("kind", "first", "pipeline", "stage", "outer", "compound", "run", "pattern")
+
+    def __init__(self, kind, first, around=None, run=None):
+        self.kind, self.first, self.pipeline, self.stage, self.run = kind, first, first, first, run
+        self.outer = around.fed() if around else None
+        # Whether a `case` is at a pattern, where a `(` is the pattern's own.
+        self.pattern = kind == "esac"
+        self.compound = self if kind in COMPOUNDS.values() else around.compound if around else None
+
+    def fed(self):
+        """The runs before this stage's pipe, as `(first, past the last, what feeds the bracket)`."""
+        return (self.pipeline, self.stage, self.outer) if self.pipeline < self.stage else self.outer
+
+
+def piped_runs(parts):
+    """The runs of `parts`, `(text, is an operator, place)` each, every one with what feeds it.
+
+    A pipe is not an adjacency: a printer feeds a shell through any number of stages. A bracket's every run reads the
+    pipe before it, up to its own closing one, and hands on what it writes; an `if`, a loop and a `case` are brackets
+    too. After a substitution's the run around it goes on, as in `echo $(cat) x | bash`."""
+    runs, open_brackets, run, group = [], [_Bracket("", 0)], None, None
+
+    def close(*kinds):
+        # A bracket whose closing one was not known for it closes with the one around it, a `case` with its own alone.
+        depth = len(open_brackets) - 1
+        while depth and open_brackets[depth].kind not in kinds:
+            if open_brackets[depth].kind == "esac":
+                return None
+            depth -= 1
+        if not depth:
+            return None
+        closed = open_brackets[depth]
+        del open_brackets[depth:]
+        return closed
+
+    for text, operator, place in parts:
+        bracket = open_brackets[-1]
+        words = run.words if run else []
+        leads = (all(word in BEFORE_A_GROUP for word in words)
+                 or len(words) < 3 and words[0] in ("function", "coproc"))
+        if not operator:
+            if text == "{" and leads:
+                open_brackets.append(_Bracket("{", len(runs), bracket))
+                run = group = None
+                continue
+            # `case a in esac` has its closing word in the header, a run of the bracket around.
+            ends = not words or text == "esac" and words[-1] == "in" and run.bracket is not bracket
+            if text == "}" and not words or text in COMPOUNDS.values() and ends:
+                closed = close("{" if text == "}" else text)
+                if closed or text == "}":
+                    run, group = None, closed.first if closed else None
+                    continue
+            if run is None:
+                run, group = _Run(place, bracket, group), None
+                runs.append(run)
+            if text is None:
+                if run.redirected is None:
+                    run.redirected = len(run.words)
+                continue
+            run.words.append(text)
+            if text == "case" and leads:
+                open_brackets.append(_Bracket("esac", len(runs), bracket))
+            elif text in COMPOUNDS and leads:
+                # The word shares its run with the condition's first command.
+                run.bracket = _Bracket(COMPOUNDS[text], len(runs) - 1, bracket)
+                open_brackets.append(run.bracket)
             continue
-        if run:
-            current.append(run)
-            run = []
-        if token in ("|", "|&"):
+        if text == "(" and bracket.pattern and not (words and words[-1].endswith("$")):
             continue
-        if current:
-            groups.append(current)
-            current = []
-    if run:
-        current.append(run)
-    if current:
-        groups.append(current)
-    return groups
+        # `[[ $s == sh || $s == bash ]]` is one run, its operators and brackets the test's own.
+        tests = next((word for word in words if word not in COMMAND_PREFIX_WORDS), "") == "[[" and "]]" not in words
+        if tests and text in ("||", "&&", "|", "(", ")") and not (text == "(" and words[-1].endswith("$")):
+            continue
+        around, run, group = run, None, None
+        if text == "(" and leads:
+            open_brackets.append(_Bracket("(", len(runs), bracket))
+        elif text in ("(", "<(", ">("):
+            # A `case`'s pattern, a function's `()` and a `for ((` are words of nothing after them.
+            substituted = text != "(" or words[-1].endswith("$")
+            open_brackets.append(_Bracket("$(", len(runs), bracket, around if substituted else None))
+        elif text == "`":
+            closed = close("`") if any(opened.kind == "`" for opened in open_brackets) else None
+            if closed:
+                run = closed.run
+            else:
+                open_brackets.append(_Bracket("`", len(runs), bracket, around))
+        elif text == ")" and bracket.kind != "esac":
+            closed = close("(", "$(")
+            if closed and closed.kind == "(":
+                group = closed.first
+            elif closed:
+                run = closed.run
+        elif text in ("|", "|&"):
+            bracket.stage = len(runs)
+        else:
+            if text == ")":
+                # The runs before a pattern's `)` are the pattern, and name no command.
+                for pattern in runs[bracket.pipeline:]:
+                    if pattern.bracket is bracket:
+                        pattern.words.clear()
+                bracket.pattern = False
+            elif text in (";;", ";&", ";;&") and bracket.kind == "esac":
+                bracket.pattern = True
+            bracket.pipeline = bracket.stage = len(runs)
+    return runs
 
 
-def unmodelled_printer(tokens):
-    """Whether a printer whose output this file cannot reproduce feeds a shell.
+def feeding_stages(fed):
+    """Each `(first, past the last)` span of runs in `fed`, the innermost pipe's first."""
+    while fed is not None:
+        first, past, fed = fed
+        yield first, past
+
+
+def runs_before_the_pipe(runs, shells):
+    """The indexes of the runs that feed one of `shells`, `shells_of`'s, each bracket's feeders walked once a key."""
+    ends, seen = {}, set()
+    for key, indexes in shells.items():
+        for shell in indexes:
+            fed = runs[shell].fed
+            while fed is not None and (key, id(fed)) not in seen:
+                seen.add((key, id(fed)))
+                first, past, fed = fed
+                spans = ends.setdefault(first, {})
+                spans[key] = max(past, spans.get(key, 0))
+    feeders, reach = set(), {}
+    for index, run in enumerate(runs):
+        for key, past in ends.get(index, {}).items():
+            reach[key] = max(past, reach.get(key, 0))
+        if index < max(reach.get(ANY, 0), reach.get(run.bracket.compound, 0)):
+            feeders.add(index)
+    return feeders
+
+
+def unmodelled_printer(feeders):
+    """Whether a printer whose output this file cannot reproduce is among `feeders`, `runs_feeding_a_shell`'s.
     Its joined argv is not the bytes it writes, and the join is the safe-looking
     one (`printf 'git p%ssh …' u | bash`), so the case refuses; the plain forms
     reach `evaluated_scripts`. `docs/harness-boundaries.md`, *Git argv guard hook*."""
-    for group, shells in script_fed_pipelines(tokens):
-        for run in group[:max(shells)]:
-            # A run can be assignments and nothing else, for which
-            # `leading_command` answers `""`, which `list.index` would not
-            # find: `X=1 | bash` would crash the hook, and a crash is empty
-            # stdout, which `PreToolUse` treats as non-blocking.
-            command_word = leading_command(run)
-            if not command_word:
-                continue
-            name = program_name(command_word)
-            arguments = run[run.index(command_word) + 1:]
-            if name == "printf" and any("%" in element for element in arguments):
-                return True
-            if name == "echo" and any(element.startswith("-") and "e" in element
-                                      for element in arguments):
-                return True
+    for run in feeders:
+        # A run can be assignments and nothing else, for which
+        # `leading_command` answers `""`, which `list.index` would not
+        # find: `X=1 | bash` would crash the hook, and a crash is empty
+        # stdout, which `PreToolUse` treats as non-blocking.
+        command_word = leading_command(run)
+        if not command_word:
+            continue
+        name = program_name(command_word)
+        arguments = run[run.index(command_word) + 1:]
+        if name == "printf" and any("%" in element for element in arguments):
+            return True
+        if name == "echo" and any(element.startswith("-") and "e" in element
+                                  for element in arguments):
+            return True
     return False
 
 
@@ -2669,11 +3330,14 @@ def stdin_scripts(command):
     openers = []
     spans = heredoc_spans(command, openers=openers)
     ordinary = [False] * len(command)
+    # The same without a quoted substitution's text, which is one word to the runs around it.
+    around = [False] * len(command)
     literal = [False] * len(command)
     escaped = None
-    for index, in_quotes, in_comment in shell_positions(
-            command, [(start, end) for start, end, _ in spans]):
-        ordinary[index] = not in_quotes and not in_comment
+    # A quoted substitution's text is shell text here: a body in it is taken off
+    # the line, so the reading of its own command no longer holds the script.
+    for index, state, _escaped in _quoting(command, data=[(start, end) for start, end, _ in spans]):
+        ordinary[index], around[index] = state in ("", "nested"), not state
         if index == escaped:
             # An escaped metacharacter is part of the word: treated as a
             # boundary, the here-string of
@@ -2694,8 +3358,20 @@ def stdin_scripts(command):
     # body is `bash`'s, though the last introducer before it is `<<B`.
     # `heredoc_spans` names each span's own opener, so a `<<` it did not read as
     # one, a shift or an undecodable delimiter, holds no place here.
+    # The reader may stand on a line after the body: `cat <<'EOF' |`, the body, `bash`.
+    bodies = [(start, end) for start, end, _ in spans]
+    lines = carry_lines(command, bodies)
+    readings = {}
+
+    def consumed_at(opener):
+        """Whether a shell runs what the `<<` at `opener` hands on, read as the text it stands in is."""
+        shown = around if around[opener] else ordinary
+        if id(shown) not in readings:
+            readings[id(shown)] = HandedOn(lines, shown, command, bodies)
+        return _consumes_as_script(lines, opener, shown, command, readings[id(shown)])
+
     for (start, end, _expands), opener in zip(spans, openers):
-        if _consumes_as_script(command, opener, ordinary):
+        if consumed_at(opener):
             yield command[start:end]
 
     index = 0
@@ -2703,7 +3379,7 @@ def stdin_scripts(command):
         if not (ordinary[index] and command.startswith("<<<", index)):
             index += 1
             continue
-        consumed = _consumes_as_script(command, index, ordinary)
+        consumed = consumed_at(index)
         cursor = index + 3
         while cursor < len(command) and command[cursor] in " \t":
             cursor += 1
@@ -2757,8 +3433,8 @@ def substitution_fed_shells(command):
     return False
 
 
-def evaluated_scripts(tokens):
-    """Every token a shell evaluator in `tokens` will execute as a command.
+def evaluated_scripts(tokens, feeders=None):
+    """Every token a shell evaluator in `tokens` will execute as a command, `feeders` being `runs_feeding_a_shell`'s.
     `shlex` returns a quoted script as one data token, so the inner pass would
     find no `git`. A run led by `echo` is text. A script on disk is the residual;
     `stdin_scripts` reads a here-string or heredoc one.
@@ -2783,20 +3459,19 @@ def evaluated_scripts(tokens):
     # before it is where that text is written: `echo 'git push origin
     # +HEAD:main' | bash` runs the push. A printer's arguments are text under
     # `DATA_ONLY_COMMANDS` until a shell is on the other end of the pipe.
-    for group, shells in script_fed_pipelines(tokens):
-        for before in group[:max(shells)]:
-            command_word = leading_command(before)
-            if program_name(command_word) not in DATA_ONLY_COMMANDS:
-                continue
-            # Sliced past the command word rather than past the first token:
-            # with an assignment prefix the two differ, and `before[1:]` would
-            # hand the judgement a string beginning `echo`, which the
-            # data-only exemption waves through.
-            spoken = before[before.index(command_word) + 1:]
-            written = [element for element in spoken
-                       if not element.startswith("-")]
-            if written:
-                yield " ".join(written)
+    for before in runs_feeding_a_shell(tokens) if feeders is None else feeders:
+        command_word = leading_command(before)
+        if program_name(command_word) not in DATA_ONLY_COMMANDS:
+            continue
+        # Sliced past the command word rather than past the first token:
+        # with an assignment prefix the two differ, and `before[1:]` would
+        # hand the judgement a string beginning `echo`, which the
+        # data-only exemption waves through.
+        spoken = before[before.index(command_word) + 1:]
+        written = [element for element in spoken
+                   if not element.startswith("-")]
+        if written:
+            yield " ".join(written)
 
 
 # Commands whose arguments are text and never a command line. An allow-list, and
@@ -3461,9 +4136,22 @@ DIRECTORY_WRAPPERS = frozenset({"builtin", "command"})
 # A glob is listed, and a copied tree read, when the hook runs, before any of the line does, so a run that writes
 # a file can fill that directory first: a `git clone`, a `tar x` or a script, and a copy or a redirection too, since a
 # `config.toml` that is no selector where it lands is one once a glob copies it under `mise/`. A run led by one of
-# these writes nothing, and neither does a loop's head or end, unless it is redirected into a file.
+# these writes nothing, and neither does a loop's head or end, unless it is redirected into a file. `shopt` is not
+# one: `dotglob` makes a later `*` match a `.python-version` this guard's listing leaves out.
 QUIET_COMMANDS = (READING_COMMANDS - {"git"}) | DATA_ONLY_COMMANDS | DIRECTORY_CHANGES | {
-    "mkdir", "test", "[", "[[", "done", "esac", "fi", "}"}
+    "mkdir", "test", "[", "[[", "done", "esac", "fi", "}",
+    "basename", "date", "dirname", "mktemp", "pwd", "set", "sleep", "wait"}
+# Git's subcommands that write no file of the tree, when no option names one (`quiet_git`).
+QUIET_GIT = frozenset({
+    "blame", "describe", "diff", "log", "ls-files", "ls-tree", "merge-base", "rev-list", "rev-parse", "show",
+    "show-ref", "status"})
+# What may expand to an option the word does not show: an unquoted value splits wherever it stands in the word.
+EXPANDING_OPTION = re.compile(r"[*?\[{]|-.*[*?\[{]|.*[$`]", re.DOTALL)
+# `set`'s options that change no later run's program: not `-a`, which exports what the line then assigns.
+SET_OPTION = re.compile(r"[-+][efux]*o?|pipefail|errexit|nounset|xtrace")
+# A variable that names, or whose directory's configuration names, a program git or `set -x` runs.
+PROGRAM_VARIABLE = re.compile(r"(?:GIT_\w*|PAGER|HOME|XDG_CONFIG_HOME|PS4)\+?=")
+SORT_OPTION = re.compile(r"-[bdfghiMnRruVz]+|-t.?|-k[0-9.,bdfghiMnRrV]*")
 QUIET_HEADS = frozenset({"for", "select", "case"})
 # What `expanded_places` returns for a glob whose directory such a run may fill.
 STAGED = "staged"
@@ -3472,15 +4160,47 @@ STAGING_COUNTS = {}
 ENCLOSING = []
 
 
-def staging_runs(command):
-    """How many runs of `command` may write a file, as `run_stages` reads each, and each substitution, which runs
-    before the words around it are globbed, as one more."""
+def staging_counts(command, depth=0):
+    """How many of `command`'s runs may write a file, as `(anywhere, by run)`: each run with the substitutions its
+    words hold, and those no run holds, such as a heredoc body's, whose place on the line is not known."""
+    if depth > MAX_NESTING:
+        return 1, []
     if command not in STAGING_COUNTS:
-        # Each substitution, since an earlier one on the line runs before a later one globs.
-        count = sum(command.count(mark) for mark in ("$(", "<(", ">(")) + (command.count("`") + 1) // 2
-        count += sum(run_stages(*item) for item in raw_runs(performed_text(command)) if not isinstance(item, str))
-        STAGING_COUNTS[command] = count
+        text = performed_text(command)
+
+        def held(part, quotes=True):
+            return substitution_stages(part, depth, quotes)
+
+        items = [item for item in raw_runs(text) if not isinstance(item, str)]
+        within = [sum(map(held, (*words, *written))) for words, written in items]
+        runs = [run_stages(*item) + inner for item, inner in zip(items, within)]
+        bodies = sum(held(join_continuations(body, quotes=False), False)
+                     for body, quotes in expandable_regions(command) if not quotes)
+        STAGING_COUNTS[command] = max(0, held(text) - sum(within)) + bodies, runs
     return STAGING_COUNTS[command]
+
+
+def substitution_stages(text, depth, quotes=True):
+    """How many runs of the substitutions `text` holds may write a file; `$((...))` is arithmetic, and runs only what
+    it holds, where a backtick's or a `<(`'s `(...)` is a subshell."""
+    bodies = substitutions(text, quotes=quotes)
+    if bodies and depth > MAX_NESTING:
+        return 1
+    count = 0
+    for body in bodies:
+        if (body.startswith("(") and not re.search(r"['\"\\\n]", body) and _closing_paren(body, 1) == len(body) - 1
+                and text.count(f"$({body})") >= bodies.count(body)):
+            count += substitution_stages(body, depth + 1)
+        else:
+            anywhere, runs = staging_counts(body, depth + 1)
+            count += anywhere + sum(runs)
+    return count
+
+
+def staging_runs(command):
+    """How many runs of `command` may write a file, its substitutions' included."""
+    anywhere, runs = staging_counts(command)
+    return anywhere + sum(runs)
 
 
 def loops(command):
@@ -3491,25 +4211,161 @@ def loops(command):
 
 def run_stages(words, written=()):
     """Whether the run `words`, redirected by `written`, may write a file."""
-    literals = [target_literal(word) or "" for word in words]
-    lead = program_name(leading_command(literals)) if literals else ""
-    return bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS or any(
+    # A word a substitution builds may name any program; one that is an assignment leads nothing.
+    literals = [word if (literal := target_literal(word)) is None and ASSIGNMENT.match(word) else
+                "$(" if literal is None else literal for word in words]
+    command = leading_command(literals)
+    lead = program_name(command)
+    return bool(lead) and literals[0] not in QUIET_HEADS and lead not in QUIET_COMMANDS and not (
+        lead == "git" and quiet_git(literals) or lead == "sort" and quiet_sort(literals)) or (
+        lead == "set" and not all(map(SET_OPTION.fullmatch, literals[literals.index(command) + 1:]))) or any(
+        PROGRAM_VARIABLE.match(word) for word in (literals[:literals.index(command)] if command else literals)) or any(
         (match := WRITING_REDIRECTION.match(text)) is not None and match.group("target").strip() not in (
             "", "-", "/dev/null") and not match.group("target").strip().isdigit() for text in written)
 
 
-# Whether the run `write_offence` is judging is one `run_stages` counts; `None` outside it, read as one that is.
+def quiet_git(literals):
+    """Whether the run `literals`, led by git, is a `QUIET_GIT` one that names no file to write: no assignment or
+    option before the subcommand but `-C` and `--no-pager`, no `--output` or its abbreviation, no word that may expand
+    to one."""
+    rest = literals[literals.index(leading_command(literals)) + 1:]
+    if any(ASSIGNMENT.match(word) for word in literals[:len(literals) - len(rest)]):
+        return False
+    while rest[:1] in (["-C"], ["--no-pager"], ["-P"]):
+        if rest[0] != "-C":
+            rest = rest[1:]
+            continue
+        # An unquoted one may split into a subcommand, and the next word into its operand.
+        if len(rest) < 2 or re.search(r"[$`*?\[{]", rest[1]):
+            return False
+        rest = rest[2:]
+    return rest[:1] != [] and rest[0] in QUIET_GIT and not any(
+        EXPANDING_OPTION.match(word) or word.startswith("--o") and word != "--oneline" for word in rest)
+
+
+def quiet_sort(literals):
+    """Whether the run `literals`, led by `sort`, has no option but those known to name no file and no program."""
+    rest = literals[literals.index(leading_command(literals)) + 1:]
+    return not any(EXPANDING_OPTION.match(word) or word.startswith("-") and not SORT_OPTION.fullmatch(word)
+                   for word in rest)
+
+
+# Whether the run `write_offence` is judging is one `run_stages` counts, and which of the line's runs it is; `None`
+# outside it, read as one that is, with every other run before it.
 JUDGED_STAGES = None
+JUDGED_RUN = None
+# Each word that ends a compound command, after which an operator applies to all of it, and what it closes.
+COMPOUND_ENDS = {")": "(", "}": "{", "done": "do", "esac": "case", "fi": "if"}
+COMPOUND_OPENINGS = frozenset({"(", "{", "if", "case", "for", "while", "do"})
+COMPOUND_SPELLINGS = {word: word for word in ("{", "if", "case", "for", "while", "do", "}", "done", "esac", "fi")} | {
+    "until": "while", "select": "for"}
 
 
 def line_staged(command):
     """Whether another run on the line `command` belongs to may fill a directory before the judged one reads it.
 
-    The judged run's own writes follow its globbing, but for a loop's next pass. Each script `ENCLOSING` holds around
-    a nested one is asked too: the run holding it is one of that line's own, so the line needs a second.
+    A later run counts only where `run_again_or_beside` holds, and the judged run's own writes only in a loop's body.
+    Each script `ENCLOSING` holds around a nested one is asked too, and needs a second run beside the one holding it.
     """
-    own = 0 if loops(command) else 1 if JUDGED_STAGES is None else int(JUDGED_STAGES)
-    return staging_runs(command) > own or any(map(around_staged, ENCLOSING[:-1]))
+    text = ENCLOSING[-1] if ENCLOSING else command
+    anywhere, runs = staging_counts(text)
+    looped, beside = (loops(text), True) if JUDGED_RUN is None else run_again_or_beside(text, JUDGED_RUN)
+    if not looped and not beside:
+        runs = runs[:JUDGED_RUN + 1]
+    own = 0 if looped else 1 if JUDGED_STAGES is None else int(JUDGED_STAGES)
+    return anywhere + sum(runs) > own or any(map(around_staged, ENCLOSING[:-1]))
+
+
+def compound_words(words):
+    """The reserved words that open, continue or close a compound command where run `words` begins, as spelled: a
+    quoted one is a command's name. A loop's opener reads `while`, or `for` where its body may be a `{` group."""
+    found = []
+    for index, word in enumerate(words):
+        if word in COMPOUND_SPELLINGS:
+            found.append(COMPOUND_SPELLINGS[word])
+            if found[-1] in ("for", "case"):
+                break
+        elif not (word.startswith("(") or word in COMMAND_PREFIX_WORDS | {"time"}
+                  or word in ("-p", "--") and words[index - 1:index] == ["time"]
+                  or word == "--" and words[max(index - 2, 0):index] == ["time", "-p"]):
+            break
+    return found
+
+
+def close_compound(opened, word):
+    """Take `word`, a closer, off the stack `opened`; whether it closed what `opened` ends in."""
+    if not opened or opened[-1] != COMPOUND_ENDS[word]:
+        return False
+    opened.pop()
+    if word == "}" and opened[-1:] == ["for"]:
+        opened.pop()
+    return True
+
+
+def run_again_or_beside(command, judged):
+    """`(looped, beside)` for run number `judged` of `command`: whether it may stand in a loop's body, and whether a run
+    after it may start before it ends, in a pipeline or behind a `&`, or before a call of the function it stands in."""
+    items = raw_runs(performed_text(command))
+    place = [index for index, item in enumerate(items) if not isinstance(item, str)][judged]
+    runs = [item[0] for item in items if not isinstance(item, str)]
+    # What is open at the judged run; a closer that matches nothing is a `case` pattern or an argument.
+    opened = []
+    for item in items[:place + 1]:
+        for word in [item] if isinstance(item, str) else compound_words(item[0]):
+            if word in COMPOUND_ENDS:
+                close_compound(opened, word)
+            elif word == "do" and opened[-1:] in (["for"], ["while"]):
+                opened[-1] = "do"
+            elif word in COMPOUND_OPENINGS:
+                opened.append(word)
+    looped = not {"for", "while", "do"}.isdisjoint(opened)
+    if any({"function", "coproc"}.intersection(map(target_literal, words))
+           or any(re.search(r"\(\s*\)$", word) for word in words) for words in runs):
+        return looped, True
+    # An `esac` inside a run, as in `case x in esac`, ends a `case` this pairing would leave open.
+    if any("esac" in item[0][1:] for item in items[place + 1:] if not isinstance(item, str)):
+        return True, True
+    # A pipe takes in the judged run while its own pipeline is open, a `&` while its list is, and either again once a
+    # compound command opened before it ends; what opens and closes after it is one command of its list.
+    pipeline = listed = True
+    # `around` holds right after a `)` opened before the judged run: a run holding it, as `while (...)`, comes next.
+    opened, around = [], False
+    for item in items[place + 1:]:
+        if not isinstance(item, str) or item in ("(", ")"):
+            for word in [item] if isinstance(item, str) else compound_words(item[0]):
+                if word == ")" and opened[-1:] == ["case"]:
+                    continue
+                if word in COMPOUND_ENDS:
+                    if not close_compound(opened, word):
+                        # It closes something other than what was read as open last, so the reading is out of step.
+                        if opened:
+                            return True, True
+                        pipeline = listed = True
+                        around = around or word == ")"
+                        # Its opener was not seen.
+                        looped = looped or word == "done"
+                elif word == "do":
+                    if opened[-1:] in (["for"], ["while"]):
+                        opened[-1] = "do"
+                    else:
+                        looped = True
+                elif around and word != "(":
+                    looped = looped or word in ("for", "while")
+                else:
+                    opened.append(word)
+            around = around and item == ")"
+            continue
+        around = False
+        if opened:
+            continue
+        if item in ("|", "|&") and pipeline or item == "&" and listed:
+            return looped, True
+        if item in ("&&", "||"):
+            pipeline = False
+        elif item in (";", ";;", "\n", "&"):
+            pipeline = listed = False
+    # One never seen to close may have hidden the operator or the loop's end after it.
+    return looped or bool(opened), bool(opened)
 
 
 def around_staged(text):
@@ -3606,7 +4462,8 @@ def _line_values(command):
             before = item
             continue
         words, written = item
-        literals = [target_literal(word) or "" for word in words]
+        # An unread value leaves its word an assignment, so `X=$(date)` assigns no name but the one it spells.
+        literals = [target_literal(word) or (word if ASSIGNMENT.match(word) else "") for word in words]
         if may_assign_unseen(literals) or literals[:1] == ["function"] or any(word.endswith("()") for word in literals):
             return {}
         # Bash performs an assignment's own redirections before it assigns, so a name they spell is used first.
@@ -4631,20 +5488,20 @@ def write_offence(command, starts):
     A relative target is judged from every directory `stances` says the
     shell may stand in, and from one nothing can read only an absolute target.
     """
-    global JUDGED_STAGES
+    global JUDGED_STAGES, JUDGED_RUN
     try:
         return _write_offence(command, starts)
     finally:
-        JUDGED_STAGES = None
+        JUDGED_STAGES = JUDGED_RUN = None
 
 
 def _write_offence(command, starts):
-    """`write_offence`'s body, which marks each run it judges in `JUDGED_STAGES`."""
-    global JUDGED_STAGES
+    """`write_offence`'s body, which marks each run it judges in `JUDGED_STAGES` and `JUDGED_RUN`."""
+    global JUDGED_STAGES, JUDGED_RUN
     # The whole budget is counted before any write is judged: each judgement reads the disk, so a count kept as the
     # judging went spent nearly the budget's whole time only to refuse.
     writes, extra = [], 0
-    for run, directories in stances(command, starts):
+    for number, (run, directories) in enumerate(stances(command, starts)):
         if run is None:
             break
         if not may_write(*run):
@@ -4652,9 +5509,9 @@ def _write_offence(command, starts):
         extra += len(directories) - 1
         if len(directories) > MAX_STANDINGS or extra > MAX_EXTRA_JUDGEMENTS:
             return TOO_MANY_STANDINGS
-        writes.append((run, directories))
-    for (words, written), directories in writes:
-        JUDGED_STAGES = run_stages(words, written)
+        writes.append((number, run, directories))
+    for number, (words, written), directories in writes:
+        JUDGED_STAGES, JUDGED_RUN = run_stages(words, written), number
         for cwd in directories:
             for text in written:
                 match = WRITING_REDIRECTION.match(text)
@@ -4860,13 +5717,14 @@ def _offence(command, depth, judged, reading, starts):
     # `shlex` resolves, on the string just checked.
     stripped = strip_dollar_quotes(resolved)
     try:
-        lexer = shlex.shlex(stripped, posix=True, punctuation_chars=True)
+        lexer = shlex.shlex(marked(stripped), posix=True, punctuation_chars=True)
         # Comments are already gone, and `shlex` would take a second, wider view
         # of them: its `commenters` fires mid-word, where bash's fires only at
         # the start of one (`strip_comments`).
         lexer.commenters = ""
         lexer.whitespace_split = True
-        tokens = list(lexer)
+        syntax = list(lexer)
+        tokens = [unmarked(token) for token in syntax]
     except ValueError:
         # Unparseable is refused below, whatever it is; the checks before that
         # only give the refusal a sharper reason.
@@ -4899,14 +5757,15 @@ def _offence(command, depth, judged, reading, starts):
             "Balance its quotes, or move a body into a quoted heredoc."
         )
 
-    if unmodelled_printer(tokens):
+    feeders = runs_feeding_a_shell(syntax)
+    if unmodelled_printer(feeders):
         return (
             "a printer whose output this guard cannot reproduce writes into a "
             "shell, so what that shell runs cannot be read; refusing rather "
             "than judging the arguments instead of the bytes."
         )
 
-    for script in evaluated_scripts(tokens):
+    for script in evaluated_scripts(tokens, feeders):
         refusal = too_many_standings() or offence(script, depth + 1, judged, starts=nested_starts())
         if refusal is not None:
             return f"inside a shell evaluator: {refusal}"

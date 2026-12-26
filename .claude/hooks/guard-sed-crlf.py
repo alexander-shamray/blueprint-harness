@@ -4,7 +4,9 @@
 Git Bash's sed drops the CR from every line it writes in place; the argument, what this hook reads and where it fails
 open are `docs/harness-boundaries.md`'s (*The sed line-ending guard*)."""
 
+import functools
 import glob
+import importlib.util
 import itertools
 import json
 import os
@@ -74,10 +76,10 @@ WRAPPERS = {
 SHELLS = {"bash", "sh", "bash.exe", "sh.exe"}
 # Stands for a heredoc body in the line `prepared` returns: a NUL, which no bash command line can carry.
 BODY = "\x00"
-# Stands for an unquoted `$(…)` inside the word `prepared` leaves around it, as `$<NUL>S<n><NUL>`: the `$` keeps an
-# operand holding one unplaceable, and the closing NUL keeps a digit glued after it out of the number. Numbered
-# across every line judged, so one carried into a shell's line names nothing there.
-SUBSTITUTION = re.compile("\\$\x00S(\\d+)\x00")
+# Stands for a `$(…)` inside the word `prepared` leaves around it, as `$<NUL>S<n><NUL>`, or `Q` for one in quotes: the
+# `$` keeps an operand holding one unplaceable, and the closing NUL keeps a digit glued after it out of the number.
+# Numbered across every line judged, so one carried into a shell's line names nothing there.
+SUBSTITUTION = re.compile("\\$\x00[SQ](\\d+)\x00")
 LIFTED = itertools.count()
 # How deep substitutions nest before the rest is read as a subshell that ends the word, as before they were lifted.
 LIFT_DEPTH = 16
@@ -115,44 +117,35 @@ GIT_TIMEOUT = 5
 MAX_PLACES = 16
 
 
-def substitution_end(command, index):
-    """Just past the `)` closing the `(` at `index`, quotes, escapes and comments skipped; `None` where the scan cannot
-    close it, or meets a `<<`, whose body is read by line and so left to `prepared`."""
-    depth, quote, close = 0, None, index
-    while close < len(command):
-        character = command[close]
-        if quote == "'":
-            quote = None if character == "'" else quote
-        elif character == "\\":
-            close += 1
-        elif quote == '"':
-            quote = None if character == '"' else quote
-        elif character in "'\"":
-            quote = character
-        elif command.startswith("<<", close):
-            return None
-        elif character == "#" and command[close - 1] in " \t\n;&|()":
-            # A comment, as bash reads one inside a substitution: a quote or a paren in it is text.
-            close = command.find("\n", close)
-            if close < 0:
-                return None
-            continue
-        elif character == "(":
-            depth += 1
-        elif character == ")":
-            depth -= 1
-            if depth == 0:
-                return close + 1
-        close += 1
-    return None
+@functools.cache
+def shell_reader():
+    """`git_argv_guard.py` beside this file, loaded as `guard-git-argv.py` loads it: its reading of where a heredoc's
+    body and a `$(…)` end is this hook's too. One that will not load raises, which main() refuses."""
+    sys.pycache_prefix = None
+    sys.dont_write_bytecode = False
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "git_argv_guard.py")
+    spec = importlib.util.spec_from_file_location("git_argv_guard", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def without_bodies(command):
+    """`command` at its own length, each heredoc body blanked: a quote or a paren in one is text to bash."""
+    out, cursor = [], 0
+    for start, end, _expands in shell_reader().heredoc_spans(command):
+        out += [command[cursor:start], re.sub(r"[^\n]", " ", command[start:end])]
+        cursor = end
+    return "".join([*out, command[cursor:]])
 
 
 def prepared(command, substitutions=None):
     """The command as bash reads its lines, continuations joined and comments dropped, and its heredoc bodies.
 
-    Each body is lifted out of the line and its opener replaced by `<< <BODY><n>`, so the body is never read as
-    commands and a shell reading it can still be handed it. Each unquoted `$(…)` outside arithmetic goes, by number,
-    into `substitutions` where one is given, leaving `SUBSTITUTION`'s placeholder whole in its word."""
+    Each body is lifted out and its opener replaced by `<< <BODY><n>`, so a shell reading it can still be handed it.
+    Each `$(…)`, in double quotes or outside quotes and arithmetic, goes by number into `substitutions` where one is
+    given, leaving `SUBSTITUTION`'s placeholder: bash reads it as a context whose quotes close none around it."""
+    scanned = without_bodies(command) if substitutions is not None and "$(" in command else command
     out = []
     bodies = []
     pending = []
@@ -173,6 +166,27 @@ def prepared(command, substitutions=None):
                 word_start = False
             index += 2
             continue
+        if carried := SUBSTITUTION.match(command, index):
+            # Carried into a shell's line from the one that handed it over, whose quotes are gone: this line's count.
+            out.append(f"$\x00{'Q' if quote else 'S'}{carried[1]}\x00")
+            index = carried.end()
+            word_start = False
+            continue
+        if quote == '"' and command.startswith("$$", index):
+            # The shell's own number, so the `(` in `"$$("` opens nothing.
+            out.append("$$")
+            index += 2
+            continue
+        # Inside quotes a `$((…))` is lifted as well, and its body read as a subshell, so a `$(…)` in it is judged.
+        if (substitutions is not None and command.startswith("$(", index)
+                and (quote or not arithmetic and not command.startswith("$((", index))
+                and (end := shell_reader()._closing_paren(scanned, index + 2)) is not None):
+            number = next(LIFTED)
+            substitutions[number] = command[index + 2:end]
+            out.append(f"$\x00{'Q' if quote else 'S'}{number}\x00")
+            index = end + 1
+            word_start = False
+            continue
         if quote == '"':
             out.append(character)
             index += 1
@@ -184,14 +198,6 @@ def prepared(command, substitutions=None):
         elif character == "#" and word_start:
             while index < len(command) and command[index] != "\n":
                 index += 1
-            continue
-        elif (substitutions is not None and not arithmetic and command.startswith("$(", index)
-              and not command.startswith("$((", index) and (end := substitution_end(command, index + 1)) is not None):
-            number = next(LIFTED)
-            substitutions[number] = command[index + 2:end - 1]
-            out.append(f"$\x00S{number}\x00")
-            index = end
-            word_start = False
             continue
         elif command.startswith("((", index) or (arithmetic and command.startswith("))", index)):
             # A `<<` inside `$(( ))` or `(( ))` is a shift, whatever word follows it.
@@ -400,13 +406,16 @@ def option_width(option, valued):
 
 def command_word(words):
     """The index of the word this simple command runs, past assignments, prefix words and wrappers' options."""
-    index = 0
+    index, assigns = 0, False
     while index < len(words):
         word = words[index]
-        # A lifted substitution may expand to nothing, as in `env $(cat .env) sed …`.
-        if ASSIGNMENT.match(word) or word in PREFIXES or SUBSTITUTION.fullmatch(word):
+        # A bare substitution may expand to nothing, as in `env $(cat .env) sed …`; a quoted one is a word even then,
+        # but behind `env` that word may be an assignment.
+        if (ASSIGNMENT.match(word) or word in PREFIXES
+                or (assigns or word[2:3] == "S") and SUBSTITUTION.fullmatch(word)):
             index += 1
         elif word in WRAPPERS:
+            assigns = word == "env"
             index += 1
             while index < len(words) and words[index].startswith("-") and words[index] != "-":
                 option = words[index]
