@@ -569,7 +569,7 @@ class SyncRowChild(unittest.TestCase):
 
 
 class PathWhichParity(unittest.TestCase):
-    # issue_decisions keeps its own copy so it imports nothing of the dispatcher's; the two must answer alike.
+    # issue_decisions keeps its own copy, since it loads the dispatcher only to judge a text's names.
     def test_both_copies_bound_a_child_alike(self):
         import dispatch_board
         self.assertEqual(dispatch_board.CHILD_TIMEOUT, ID.CHILD_TIMEOUT)
