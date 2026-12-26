@@ -2874,6 +2874,103 @@ class TheGitArgvGuard(unittest.TestCase):
         self.assertAdmitted("git commit -F - <<EOF\nmessage\nEOF")
         self.assertAdmitted("cat <<<'git log --oneline -5' | bash")
 
+    # Each bracket a group is opened with, and what its closing one needs before it.
+    GROUPS = (("(", ")"), ("( ", " )"), ("{ ", "; }"))
+
+    def fed_by_each_source(self, reader, text="git push origin +HEAD:main"):
+        """`reader` behind a pipe from a printer, a here-string and a heredoc, each carrying `text`."""
+        return (f"echo '{text}' | {reader}", f"cat <<<'{text}' | {reader}",
+                f"cat <<'EOF' | {reader}{NEWLINE}{text}{NEWLINE}EOF")
+
+    def test_a_shell_in_a_group_reads_the_pipe_before_it(self):
+        # `echo 'echo RAN' | (bash)` and `| { bash; }` both print RAN: every run of the group has the pipe on its stdin.
+        for opened, closed in self.GROUPS:
+            for inside in ("bash", "true; bash", "true && bash", "cat | bash", "echo '}' ')'; bash", "echo }; bash",
+                           "(true); bash", "{ true; }; bash", "grep '('; bash", "case a in a) true;; esac; bash",
+                           f"true; {{ {opened}bash{closed}; }}", "if true; then ls; fi; bash"):
+                for command in self.fed_by_each_source(opened + inside + closed):
+                    with self.subTest(command=command):
+                        self.assertRefused(command)
+            # What the shell runs is read, not refused for being fed.
+            for command in self.fed_by_each_source(f"{opened}bash{closed}", "git status"):
+                with self.subTest(command=command):
+                    self.assertAdmitted(command)
+            self.assertRefused(f"printf 'git p%ssh origin +HEAD:main' u | {opened}bash{closed}")
+            self.assertRefused(f"echo 'git push origin +HEAD:main' |{NEWLINE}{opened}{NEWLINE}bash{NEWLINE}{closed[-1]}")
+            self.assertRefused(f"cat <<'EOF' | {opened}{NEWLINE}git push origin +HEAD:main{NEWLINE}EOF{NEWLINE}"
+                               f"true{NEWLINE}bash{NEWLINE}{closed[-1]}")
+        self.assertRefused("echo 'git push origin +HEAD:main'|(bash)|cat")
+        self.assertRefused("echo 'git push origin +HEAD:main' | time { bash; }")
+        self.assertRefused("echo 'git push origin +HEAD:main' | time -p { bash; }")
+
+    def test_a_group_hands_its_pipe_on_only_up_to_its_own_closing_bracket(self):
+        for opened, closed in self.GROUPS:
+            for reader in (f"{opened}cat{closed}; bash x.sh", f"{opened}cat{closed} && (bash x.sh)",
+                           f"{opened}grep '}}' ')'{closed}; bash x.sh", "grep '(' '{'; bash x.sh",
+                           f"{opened}case a in a) cat;; esac{closed}; bash x.sh"):
+                for command in self.fed_by_each_source(reader):
+                    with self.subTest(command=command):
+                        self.assertAdmitted(command)
+
+    def test_a_group_before_a_pipe_or_a_redirection_hands_a_shell_its_text(self):
+        push = "git push origin +HEAD:main"
+        for opened, closed in self.GROUPS:
+            for command in (f"{opened}echo '{push}'{closed} | bash", f"{opened}echo '{push}'; ls{closed} | bash",
+                            f"echo '{push}' | {opened}cat; ls{closed} | bash",
+                            f"{opened}cat <<<'{push}'{closed} | bash",
+                            f"{opened}cat <<'EOF'{closed} | bash{NEWLINE}{push}{NEWLINE}EOF",
+                            f"{opened}true; bash{closed} <<<'{push}'",
+                            f"{opened}bash{closed} <<'EOF'{NEWLINE}{push}{NEWLINE}EOF"):
+                with self.subTest(command=command):
+                    self.assertRefused(command)
+            for command in (f"{opened}echo '{push}' | wc -l{closed}; bash x.sh",
+                            f"{opened}cat{closed} <<'EOF'; (bash x.sh){NEWLINE}{push}{NEWLINE}EOF"):
+                with self.subTest(command=command):
+                    self.assertAdmitted(command)
+
+    def test_a_substitution_in_a_pipeline_hands_its_text_on(self):
+        # `echo $(cat <<<'echo RAN') | bash` prints RAN, and so does `echo 'echo RAN' | cat $(bash)`.
+        push = "git push origin +HEAD:main"
+        for source in (f"echo '{push}'", f"cat <<<'{push}'", f"cat <<'EOF'{NEWLINE}{push}{NEWLINE}EOF{NEWLINE}"):
+            for command in (f"echo $({source}) | bash", f"cat <({source}) | bash", f"echo $({source}) x | cat | bash"):
+                with self.subTest(command=command):
+                    self.assertRefused(command)
+        for reader in ("cat $(bash)", "cat <(ls) | bash", "{ echo $(ls) }; bash; }", "{ f() { ls; }; bash; }",
+                       "{ function f { ls; }; bash; }", "{ coproc { ls; }; bash; }"):
+            for command in self.fed_by_each_source(reader):
+                with self.subTest(command=command):
+                    self.assertRefused(command)
+        # What follows a `case`'s pattern or a `for ((` is a run of its own.
+        for opened, closed in (("case a in (a)", ";; esac"), ("case a in a)", ";; esac"),
+                               ("for ((i=0;i<1;i++)) do", "; done"), ("(case a in esac;", ")")):
+            for command in (f"{opened} echo '{push}' | bash{closed}", f"{opened} printf 'git p%s' u | bash{closed}"):
+                with self.subTest(command=command):
+                    self.assertRefused(command)
+        for command in ("cat $(ls) | bash x.sh", "X=$(printf '%s' a | wc -c); echo $X | bash x.sh",
+                        f"f() {{ echo '{push}'; }}; bash x.sh", f"diff <(echo '{push}') b; bash x.sh",
+                        f"echo '{push}' | grep $(ls); bash x.sh"):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+
+    def test_a_character_the_guard_marks_syntax_with_is_refused(self):
+        guard = self.guard_module()
+        for mark in guard.UNMARKS:
+            self.assertRefused(f"echo a{chr(mark)}b")
+        self.assertAdmitted("echo '\ue028' '('")
+
+    def test_an_issue_helper_in_a_group_reads_data_where_no_other_shell_shares_it(self):
+        helper = "bash .claude/scripts/gh-issue-hand.sh bug low code"
+        for opened, closed in self.GROUPS:
+            for inside, judge in ((helper, self.assertAdmitted), (f"true; {helper}", self.assertAdmitted),
+                                  (f"{helper}; bash", self.assertRefused), (f"bash; {helper}", self.assertRefused),
+                                  (f"{helper} | sh", self.assertRefused),
+                                  (f"cd /tmp; {helper}", self.assertRefused),
+                                  (f"export BASH_ENV=/dev/stdin; {helper}", self.assertRefused),
+                                  (f"bash() {{ cat; }}; {helper}", self.assertRefused)):
+                for command in self.fed_by_each_source(opened + inside + closed):
+                    with self.subTest(command=command):
+                        judge(command)
+
     def test_a_wrapper_in_front_of_a_shell_still_reads_stdin(self):
         # `echo '...' | command bash` and the `env` spelling run the
         # push while the run's leading word is `command` or `env`.
