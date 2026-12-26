@@ -407,6 +407,31 @@ class WhatANightLeft(Runs):
         self.assertEqual({"type": "limit-reset", "number": None, "until": RESET}, steps["s2"]["cond"])
         self.assertEqual(["wait s2 limit-reset"], self.wake())
 
+    def test_a_night_a_limit_stopped_halfway_goes_on_though_its_trigger_is_closed(self):
+        self.issue(BACKEND, 5)
+        self.tasks(BACKEND, task_row(5))
+        self.launched()
+        self.pulls[(BACKEND, 50)] = "MERGED"
+        self.ends_with(ended="night-end")
+        self.run_step()
+        self.absorb()
+        self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+        self.planned(self.steps()["s1"], step("s2", after=["s1"], trigger=f"{BACKEND}#5 is ready"))
+        self.assertEqual([f"launch s2 {BACKEND} --pairs 1"], self.wake())
+        self.ends_with(ended="limit", limit_reset=RESET, merged=[])
+        self.run_step("s2")
+        self.assertIn("s2 pending: a limit, s3 waits", self.absorb("s2")[0])
+        # The first half landed the issue the night was started for, and left another.
+        self.issue(BACKEND, 5, is_open=False)
+        self.issue(BACKEND, 6)
+        self.tasks(BACKEND, task_row(6))
+        self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+        # Nor does its trigger refuse a plan that keeps it.
+        self.planned(*self.steps().values())
+        self.assertEqual(["wait s3 limit-reset"], self.wake())
+        self.ended("s3")
+        self.assertEqual([f"launch s2 {BACKEND} --pairs 1"], self.wake())
+
     def test_a_dispatcher_the_limit_ended_waits_too(self):
         self.launched()
         self.run_step()
