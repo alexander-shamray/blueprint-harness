@@ -3052,6 +3052,40 @@ class WakeTests(InRoot):
         lines = wake()
         self.assertEqual(([], "end: drained"), ([text for text in lines if text.startswith("freed ")], lines[-1]))
 
+    def test_a_conducted_wake_keeps_a_row_marked_again_during_its_github_reads(self):
+        # The wake freed by number on the list read again, so a newer mark went on an older answer and the row launched.
+        decided = "Title\nBody\n\n## Owner decisions\n\n- 2026-11-01: Q: Which side? A: The left one\n"
+        text = {1711: decided, 1712: decided}
+        first, second = (line(depends="OWNER", task=f"Do `{name}.cs`", number=n, gid=gid)
+                         for name, n, gid in (("a", 1711, "A1"), ("b", 1712, "B1")))
+        remarked = line(depends="OWNER; after #1690", task="Do `b.cs`", number=1712, gid="B1")
+        freed = line(depends="none", task="Do `a.cs`", number=1711, gid="A1")
+        said = "held #1712: its row changed while its answer was read; the next wake judges it"
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True, "groups": {}})
+        for source in ("open", "bodies"):
+            for before, meanwhile, after, lines in (
+                    ((first, second), (first, remarked), (freed, remarked),
+                     ["freed #1711: depends on none", said, "launch: A1"]),
+                    ((second,), (remarked,), (remarked,), [said, "end: drained"])):
+                def reads(name, answer):
+                    def read(*args):
+                        if name == source:
+                            Path("todo.md").write_text(tasks_of(*meanwhile), encoding="utf-8", newline="")
+                        return answer(*args)
+                    return read
+                with self.subTest(source=source, rows=len(before)):
+                    if (state_dir() / "bodies").exists():
+                        shutil.rmtree(state_dir() / "bodies")
+                    Path("todo.md").write_text(tasks_of(*before), encoding="utf-8", newline="")
+                    out = run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                                  body_source=reads("bodies", text.get),
+                                  open_source=reads("open", lambda: db.OpenIssues(text, labels={n: {"bug"}
+                                                                                                for n in text})),
+                                  branch_source=NO_BRANCH).splitlines()
+                    self.assertEqual(lines, [shown for shown in out if shown.startswith(("freed ", "held "))]
+                                     + out[-1:])
+                    self.assertEqual(tasks_of(*after), Path("todo.md").read_text(encoding="utf-8"))
+
     def test_an_answer_marked_as_one_that_holds_frees_no_row_until_a_newer_one_does(self):
         # A decision ending "the row stays OWNER" freed its row at every wake, as a yes would.
         free = "- 2026-11-01: Q: Rewrite history? A: Yes"

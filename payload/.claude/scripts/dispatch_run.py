@@ -30,15 +30,15 @@ from pathlib import Path
 from dispatch_board import (BATCH_HELD, BRANCH_NAME, DATE, DEPENDS, DISPATCHED, EVERYWHERE, ISSUE_REF, MODEL, MODELS,
                             FOREIGN_REF, MODES,
                             NOT_OWNERS, OWNER, PR_BODY, ROW_GROUP, SENT_BACK, YIELD_DUE, GitHubDown, Group, HOLDING_LABELS, LABELS,
-                            OpenIssues, OWNERS_LABEL, Part, TASK, Weights, Refusal, _blocker, _bodies, _checked, _child,
+                            OpenIssues, OWNERS_LABEL, Part, TASK, Weights, Refusal, _blocker, _bodies, _child,
                             _every_text, CONFLICTS, _failed, _held, _kept, _line, _number, _one_line, _own_issues,
                             _own_slug, _read, _row, _unmarked, _without_owner, _write, clashes, extract_paths,
                             fresh_groups, git, runnable, unshared,
-                            git_bash, group_claim, groups, held_back, helper, lift, main_checkout, model_problem,
-                            mode_of, one_line, open_issues, parse_tasks, path_which, pick, pr_merged, _read_github,
-                            ready_groups, recurring, released, row_branch, run_bounded, scope_lists, strangers,
-                            task_list, to_place, touch_set, unplaced, _normalise, branch_paths, issue_body,
-                            issue_paths)
+                            git_bash, group_claim, groups, held_back, helper, lift_settled, main_checkout,
+                            model_problem, mode_of, one_line, open_issues, parse_tasks, path_which, pick,
+                            pr_merged, _read_github, ready_groups, recurring, released, row_branch, run_bounded,
+                            scope_lists, settled_lines, strangers, task_list, to_place, touch_set, unplaced, _normalise,
+                            branch_paths, issue_body, issue_paths)
 import awake
 import gh_limit
 import hang_watch
@@ -5162,18 +5162,17 @@ def _note_loops(directory, loops):
 
 
 def _lift_answered(root, tasks_path, tasks, bodies, listed, state):
-    """(the list, a `freed` line per row) after `tasks lift`'s release of each Remaining row the issue's answers settle,
-    written to `tasks_path` read again at the write, so another write since this wake read it is kept. A row the night
-    placed stays held until `_unread` lets it go."""
+    """(the list, a `freed` or `held` line per row) after `tasks lift`'s release of each Remaining row the issue's
+    answers settle, written to `tasks_path` read again at the write, so another write since this wake read it is kept,
+    and a row it changed is held. A row the night placed stays held until `_unread` lets it go."""
     freed = _settled(root, state, tasks, bodies, listed)
     if not freed:
         return tasks, []
     text = _read(tasks_path)
-    lifted = _checked(lift(text, set(freed)), text)
-    _write(tasks_path, lifted)
-    tasks = parse_tasks(lifted)
-    shown = {row.number: row.cells[DEPENDS] for row in tasks.remaining}
-    return tasks, [f"freed #{n}: depends on {shown[n]}" for n in freed if n in shown]
+    lifted, said = lift_settled(text, settled_lines(tasks, freed), "wake")
+    if lifted != text:
+        _write(tasks_path, lifted)
+    return parse_tasks(lifted), said
 
 
 @_holding_state

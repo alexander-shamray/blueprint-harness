@@ -1322,6 +1322,24 @@ def lift(text, numbers):
     return "\n".join(lines)
 
 
+def settled_lines(tasks, numbers):
+    """Each Remaining row of `numbers` as {number: line}, the line its answer was read for."""
+    return {row.number: row.line for row in tasks.remaining if row.number in numbers}
+
+
+def lift_settled(text, settled, judge):
+    """(`text` with each Remaining row of `settled` freed as `lift` frees it, a line said for each). `text` is the list
+    read again after the GitHub reads the answers took, and `settled` is `settled_lines` of the copy read before them.
+    A row whose line changed in between may hold a mark made after the answer, so it is left to `judge`."""
+    rows = [row for row in parse_tasks(text).remaining if row.number in settled]
+    freed = [row.number for row in rows if row.line == settled[row.number]]
+    result = _checked(lift(text, set(freed)), text)
+    shown = {row.number: row.cells[DEPENDS] for row in parse_tasks(result).remaining}
+    return result, ([f"freed #{n}: depends on {shown[n]}" for n in freed]
+                    + [f"held #{row.number}: its row changed while its answer was read; the next {judge} judges it"
+                       for row in rows if row.number not in freed])
+
+
 def place(text, wave, group, issue, task=None, labels=None, depends=None, model=None, conflicts=None, sent_back=None):
     """Add a filed issue's row to Remaining. Anything the caller leaves out is the cautious value: the row
     waits on OWNER until someone fills it in. `sent_back` is None but for an issue its group's merge left open and a
@@ -2420,7 +2438,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         tasks, listed = parse_tasks(text), OpenIssues.of(open_from())
         bodies = _bodies(tasks, directory, bodies_from, listed.updated)
         freed, kept = answered(args.root, tasks, bodies, listed)
-        settled = {r.number: r.line for r in tasks.remaining if r.number in freed}
+        settled = settled_lines(tasks, freed)
         notes = kept + still_blocked(parse_tasks(lift(text, set(freed))), bodies, listed, today, owned_from)
 
     def update(text):
@@ -2435,18 +2453,11 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
             except OSError as error:
                 raise Refusal(f"could not read {args.source}: {error}") from None
             return rewrite(text, _read(copy) if copy.is_file() else None, source)
-        tasks = parse_tasks(text)
         if args.action == "lift":
-            # A row changed since the first copy may hold a mark made after the answer, so it waits for the next lift.
-            rows = [r for r in tasks.remaining if r.number in settled]
-            freed = [r.number for r in rows if r.line == settled[r.number]]
-            changed = [f"held #{r.number}: its row changed while its answer was read; the next tasks lift judges it"
-                       for r in rows if r.line != settled[r.number]]
-            result = _checked(lift(text, set(freed)), text)
-            shown = {r.number: r.cells[DEPENDS] for r in parse_tasks(result).remaining}
-            after.extend(functools.partial(print, said) for said in
-                         [f"freed #{n}: depends on {shown[n]}" for n in freed] + changed + notes)
+            result, told = lift_settled(text, settled, "tasks lift")
+            after.extend(functools.partial(print, said) for said in told + notes)
             return result
+        tasks = parse_tasks(text)
         if args.action == "place":
             # The placed issue has no row yet, or an unplaced one no group ever moved, so no sent-back group held it.
             reason = reused(state, args.group, [f"#{args.issue}"])
