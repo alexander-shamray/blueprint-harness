@@ -219,8 +219,16 @@ class ANight(Runs):
                 with self.subTest(runbook=text and text[:20]):
                     if text is not None:
                         self.put(runbook, text)
-                    env = cr.environment(self.parent, self.parent / BACKEND)
+                    env = cr.environment(self.parent, self.parent, self.parent / BACKEND)
                     self.assertEqual(expected, [env.get(name) for name in names])
+
+    def test_a_night_is_told_where_the_runs_seats_are_kept(self):
+        # The night's own `pairs` are its part of them, so by those alone each of six executors took a whole machine.
+        self.launched()
+        self.run_step()
+        state = json.loads(Path(self.spawned[0]["env"]["HARNESS_SEATS_FILE"]).read_text(encoding="utf-8"))
+        self.assertIn(BACKEND, state["repos"], "the run's own state, and no night's")
+        self.assertIsInstance(state["pairs"], int)
 
     def test_a_waiter_that_was_stopped_leaves_its_night_to_the_next(self):
         self.launched()
