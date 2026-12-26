@@ -1590,8 +1590,8 @@ config when it chooses, and `test_render.py` holds the list off the base.
   naming the directory that holds most: what can be made again is deleted by
   name first, or spared from a clean by `-e`. `.claude/cache/codebase-index/`
   alone is left out unsaid, since the harness builds it again. So an ignored
-  `.env` or `.claude/settings.local.json` goes into the rescue ref, and with it into
-  the weekly bundle, for as long as *Retention* keeps the ref.
+  `.env` or `.claude/settings.local.json` goes into the rescue ref, and with
+  it into the weekly bundle, for as long as *Retention* keeps the ref.
 - **What a plain `git add -A` would pass by** (#1576). The index's own tree
   is a second ref where it differs from both the working tree and `HEAD`, so
   a version staged and then changed or put back is kept. A file marked
