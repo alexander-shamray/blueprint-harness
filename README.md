@@ -515,14 +515,23 @@ Both views open as the reader left them, after a reload and after a switch
 between them: the filters, the searches, the chosen task and run, the camera,
 the lists opened and the scroll of the list and of the log. The browser keeps
 this in one record under the key `viewer`, written once a change has settled and
-read only as a page opens, so another tab moves nothing in this one; a record
-of another version is dropped, and storage that is off or full loses the memory
-alone. The view, the task and the run stand in the address as well, so *back*
+read only as a page opens, so another tab moves nothing in this one but the
+theme; a record of another version is dropped, and storage that is off or full
+loses the memory alone. The view, the task and the run stand in the address as well, so *back*
 returns to them and a link opens them, whatever the record says; a filter that
 would hide a linked task lets it through. A task, run or agent that is gone by
 then is let go of alone, and the header says so. A log that is followed opens at
 its newest entry, and so does one whose session has begun anew. What an entry of
 the log had unfolded is not kept.
+
+The button at the right end of the header opens the theme's menu: *как в
+системе*, *светлая* or *тёмная*. The choice is a field of the same record, put
+on before the page is first painted, and every open tab takes it at once.
+Every colour, radius and duration is a token in the `:root` of the page's style
+sheet, as are the main steps of type and of space, and the graph draws from the
+same tokens. A test fails on a rule with a colour, a radius or a duration of its
+own, and another computes from the tokens that text has a contrast of 4.5:1 and
+an edge or a sign 3:1 in both themes.
 
 *Граф* in the header's switch opens the second view: every open task of the same
 repositories as a 3D graph, one island per repository, whose outline holds all
@@ -857,7 +866,7 @@ py -3.12 -m unittest discover -s setup -t setup
 ```
 
 The viewer's `test_page_memory.py` runs the page in a headless Chrome or Edge,
-six at once and in under a minute, and is skipped where a machine outside
+eight at once and in under two minutes, and is skipped where a machine outside
 CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
 names. `test_page_answers.py` works the cards that take an answer in one more
