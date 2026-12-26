@@ -989,8 +989,9 @@ class Runs:
 
     def _held(self, path):
         """({issue key: (night's directory, group, record)} of the newest night that held each issue in a group, a sync
-        by its pull request's number; {pull request: the issue the newest /deps night repairs or holds it under})."""
-        base, held, repairs = path / "artifacts" / "dispatch", {}, {}
+        by its pull request's number; {pull request: the issue the newest /deps night repairs or holds it under}; {issue
+        key: `task_graph.runner_wait` of its last launch})."""
+        base, held, repairs, runner = path / "artifacts" / "dispatch", {}, {}, {}
         for run in reversed(self._names(base)):
             path = base / run / "state.json"
             text = read_text(path)
@@ -1003,10 +1004,13 @@ class Runs:
                     keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
                     keys = [f"#{entry.get('pr')}"] if entry.get("kind") == "sync" else keys
                     found.update((key, (base / run, gid, entry)) for key in keys if isinstance(key, str))
-                self.nights[path] = text, found, self._repairs(state)
+                waits = {key: task_graph.runner_wait(entry) for key, (_, _, entry) in found.items()}
+                # A record with no launch to tell of spends no wait.
+                self.nights[path] = text, found, self._repairs(state), {key: wait for key, wait in waits.items() if wait[0]}
             held.update(self.nights[path][1])
             repairs.update(self.nights[path][2])
-        return held, repairs
+            runner.update(self.nights[path][3])
+        return held, repairs, runner
 
     @staticmethod
     def _repairs(state):
@@ -1051,7 +1055,7 @@ class Runs:
         script = str(record.get("script"))
         return command(path / entry["worktree"] / script, record.get("sha256")) if HANDOFF_SCRIPT.fullmatch(script) else ""
 
-    def _holds(self, path, tasks):
+    def _holds(self, path, tasks, runner):
         """What keeps each ready row of the list from starting: what the repository's newest night says, while it is
         open, and paths no text names, by the texts the newest night that kept any read."""
         base = path / "artifacts" / "dispatch"
@@ -1062,7 +1066,7 @@ class Runs:
             return {}
         found = {}
         if night and not (night / "report.md").is_file():
-            found = task_graph.holds(tasks, state, lambda number: read_text(night / "bodies" / f"{number}.txt"))
+            found = task_graph.holds(tasks, state, lambda number: read_text(night / "bodies" / f"{number}.txt"), runner)
         bodies = next((base / run / "bodies" for run in self._names(base) if (base / run / "bodies").is_dir()), None)
         for key, hold in self._pathless(path, tasks, bodies).items() if bodies else ():
             # Under a red `main` a night records that alone for every row, one it could not start for its paths included.
@@ -1319,7 +1323,7 @@ class Runs:
         survey, questions, turned, repos, read_at = self._survey(), self._asked(), self._turned(), [], {}
         for name, path in self.repos().items():
             config, read = read_json(path / ".harness" / "config.json"), survey.get(name, {})
-            held, repairs = self._held(path)
+            held, repairs, runner = self._held(path)
             slug, file = config.get("repo"), path.parent / str(config.get("task_list"))
             slug = slug if isinstance(slug, str) and SLUG.fullmatch(slug) else None
             pulls, unread = self.pulls.of(self.root, path, slug) if slug else ({}, "")
@@ -1347,7 +1351,7 @@ class Runs:
                 fresh = False
             repos.append(task_graph.Repo(name, slug, tasks, read, fresh, frozenset(finished),
                                          {key: self._end(path, key, *held[key]) for key in shown if key in held},
-                                         self._holds(path, tasks), sync, bumps, unread, asked,
+                                         self._holds(path, tasks, runner), sync, bumps, unread, asked,
                                          frozenset(pulls.get("approved", ())),
                                          # The last reading may be of the day before.
                                          today if today and today["day"] == date.today().isoformat() else None,
