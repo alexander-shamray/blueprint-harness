@@ -883,7 +883,7 @@ class RealProcessTests(unittest.TestCase):
         code = ("import subprocess, sys, time; "
                 "subprocess.Popen([sys.executable, '-P', '-c', 'import time; time.sleep(120)']); time.sleep(120)")
         # In a session of its own, as `RealCommandTests.executor`'s is. A hosted macOS runner shares this process's group,
-        # and macOS can send a group SIGHUP where an orphan in it ends while a process there stands stopped (#1560).
+        # and macOS can send a group SIGHUP where an orphan in it ends while a process there stands stopped.
         child = subprocess.Popen([sys.executable, "-P", "-c", code], start_new_session=True)
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
