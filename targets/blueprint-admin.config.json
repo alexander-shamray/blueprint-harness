@@ -12,6 +12,7 @@
     "Run actions/upload-artifact@*",
     "Run github/codeql-action/init@*",
     "Post Run *",
+    "Fetch the harness payload",
     "Install actionlint",
     "Run choco install jq --no-progress -y",
     "Run brew install jq",
