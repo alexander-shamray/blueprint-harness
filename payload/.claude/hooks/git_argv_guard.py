@@ -2461,7 +2461,7 @@ def reads_stdin_as_script(words):
 # What a test, a `read` or a `case` holds is compared or named, never run.
 RUNS_NO_WORD = frozenset({"[", "[[", "case", "read", "test"})
 # Options of a shell that leave the next word its script file; `-s` and `-` read stdin.
-FILE_KEEPING_OPTION = re.compile(r"[-+][eunvx]+")
+FILE_KEEPING_OPTION = re.compile(r"[-+][elnuvx]*(?P<named>o?)")
 # No script file: an option, a redirection's descriptor, a stream, or a word a substitution goes on.
 NO_SCRIPT_FILE = re.compile(r"[-+].*|[0-9]+|/+(?:dev|proc)/.*|.*\$", re.DOTALL)
 
@@ -2471,8 +2471,13 @@ def handed_a_file(words):
     names = [program_name(word) in EVALUATORS for word in words]
     if True not in names:
         return False
-    for word in words[names.index(True) + 1:]:
-        if not FILE_KEEPING_OPTION.fullmatch(word):
+    after = iter(words[names.index(True) + 1:])
+    for word in after:
+        option = FILE_KEEPING_OPTION.fullmatch(word) if len(word) > 1 else None
+        if option and option["named"]:
+            # `-o pipefail`: the option's name is no file.
+            next(after, None)
+        elif not option:
             return NO_SCRIPT_FILE.fullmatch(re.sub(r"[\\'\"]", "", word)) is None
     return False
 
