@@ -43,7 +43,7 @@ class GraphTests(base.Case):
     def setUp(self):
         super().setUp()
         self.tasks(self.row(2, group="B1"))
-        self.sent = {"status": "returned", "closed_from": "yielded", "issues": [2], "branch": "feat/a",
+        self.sent = {"status": "returned", "launched": AT, "closed_from": "yielded", "issues": [2], "branch": "feat/a",
                      "worktree": ".claude/worktrees/a", "reason": "runner: PR #9 is red", "waits": waits(issue=70)}
 
     def test_its_task_waits_for_the_runner_and_is_neither_ready_nor_an_error(self):
@@ -53,6 +53,17 @@ class GraphTests(base.Case):
         moved = {"status": "pending", "sent_back": self.sent}
         self.assertEqual(("waits", said), self.shown("state", "why", **moved))
         self.assertEqual("ready", *self.shown("state", **moved, launched=AT))
+
+    def test_the_wait_outlives_its_night_until_a_later_one_launches_the_group(self):
+        self.shown(**self.sent)
+        (self.night / "report.md").write_text("over", encoding="utf-8")
+        later = self.night.with_name("20260102-010101") / "state.json"
+        # The next night has the group under an id of its own, or not at all.
+        for groups, state in (({}, "waits"), ({"C1": {"keys": ["#2"], "status": "pending"}}, "waits"),
+                              ({"C1": {"keys": ["#2"], "status": "returned", "launched": "2026-01-02T00:00:00+00:00"}}, "ready")):
+            self.put(later, {"run": later.parent.name, "groups": groups, "held_back": {}})
+            with self.subTest(groups):
+                self.assertEqual(state, self.nodes()["shop#2"]["state"])
 
     def test_it_is_ready_once_the_night_says_the_wait_is_over(self):
         self.assertEqual(("ready", "ждёт свободного исполнителя"), self.shown("state", "why", back="no slot left", **self.sent))
