@@ -176,8 +176,9 @@ docker compose -f tools/ci-runner/compose.yml build
 
 ## First run
 
-Read the runners' state without changing it, in PowerShell from the clone's
-root.
+Read the runners' state, in PowerShell from the clone's root. It changes
+nothing, except that it stops the runner of a repository that is no longer
+private.
 
 ```powershell
 $env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'
