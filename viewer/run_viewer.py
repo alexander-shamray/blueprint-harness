@@ -623,7 +623,7 @@ class Runs:
             waits = ", ".join(issue.rpartition("/")[2] for issue in held) or OPEN_HOLDS.get(open_hold(entry))
             status = "unmerged" if waits else status
         elif status == YIELDED:
-            waits = awaited_paths(entry.get("waits"))
+            waits = task_graph.on_runner(entry.get("waits")) or awaited_paths(entry.get("waits"))
         if status == "handed-back" and (entry.get("kind") == "sync"
                                         or task_graph.CONDUCTORS.fullmatch(str(entry.get("reason") or ""))):
             status = "conductor"

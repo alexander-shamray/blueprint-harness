@@ -13,7 +13,7 @@ import dispatch_board
 from conduct_board import GREEN_AGAIN, LOOPS, OWNERS_LABEL, _class, _group_class, owners_days, owners_words
 from dispatch_board import (DEPENDS, LABELS, NOT_OWNERS, OWNER, TASK_AT, Group, Issue, OpenIssues, Refusal, Tasks, _refs,
                             _row, _rows, _touch, _without_owner, group_claim, unplaced)
-from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH, _without_sent_back
+from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH, _runner_of, _without_sent_back, _yield_of
 
 # It comes with a sync; before one the page gives no reason but for a cell the rule cannot read.
 depends_reason = getattr(dispatch_board, "depends_reason", lambda _cell: "")
@@ -367,6 +367,13 @@ def held_for(why):
     return Hold(russian(why), waits=why != "no slot left", kind="conductor" if why.startswith(LOOPS) else HELD_FOR.get(why, ""))
 
 
+def on_runner(waits):
+    """What a recorded wait on the runner waits for, its pull request and any cause named, or None for another wait."""
+    runner = _runner_of(waits)
+    cause = runner and runner.get("issue")
+    return runner and f"раннера для PR #{runner['pr']}" + (f", причина — #{cause}" if cause else "")
+
+
 def holds(tasks, state, text):
     """{row key: Hold} of the *Remaining* rows, from the open night's `state` and `text`, its copy of an issue's text by
     number. The last `wake` judged every ready group, by the run's mode, so a conflicts cell counts only where it
@@ -401,6 +408,9 @@ def holds(tasks, state, text):
                         kind="files")
         elif why and not over:
             hold = held_for(why)
+        # `wake` gives a reason of its own to a group whose wait is over, so with none its record still stands.
+        elif not why and (sent := _yield_of(entry)) and (runner := on_runner(sent["waits"])):
+            hold = Hold(f"ждёт {runner}")
         else:
             continue
         found.update((row.key, hold) for row in rows)
