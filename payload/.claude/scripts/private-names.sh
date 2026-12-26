@@ -10,7 +10,7 @@ refuse_private_names() {
   local dest="$1" text="$2" here root visibility repos repo private=()
   here=$(dirname "${BASH_SOURCE[0]}")
   root=$(cd "$here/../.." && pwd)
-  visibility=$(bounded 60 gh repo view "$dest" --json visibility --jq .visibility) ||
+  visibility=$(gh_read repo view "$dest" --json visibility --jq .visibility) ||
     { echo "cannot read $dest's visibility, so nothing is published there" >&2; return 3; }
   [ "${visibility%$'\r'}" != PRIVATE ] || return 0
   pick_python ||
@@ -19,7 +19,7 @@ refuse_private_names() {
   while IFS= read -r repo; do
     repo="${repo%$'\r'}"
     [ -n "$repo" ] && [ "$repo" != "$dest" ] || continue
-    visibility=$(bounded 60 gh repo view "$repo" --json visibility --jq .visibility </dev/null 2>/dev/null) ||
+    visibility=$(gh_read repo view "$repo" --json visibility --jq .visibility </dev/null 2>/dev/null) ||
       visibility=""
     [ "${visibility%$'\r'}" = PUBLIC ] || private+=("$repo")
   done < <(printf '%s\n' "$repos")
