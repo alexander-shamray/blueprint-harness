@@ -466,6 +466,9 @@ jobs:
   lint:
     needs: unit
     if: needs.unit.outputs.lint != 'false'
+  pack:
+    needs: smoke
+    if: ${{ !failure() && !cancelled() }}
   main-red:
     needs: [smoke, unit, gate]
     if: always() && github.run_attempt != '1'
@@ -494,6 +497,8 @@ jobs:
             ("one whose condition asks what its need ended on", "sign", {
                 "red": ("sign (${{ matrix.os }}${{ matrix.slice }})",),
                 "green": ("sign (${{ matrix.os }}${{ matrix.slice }})",), "before": (("sign (linux, slice 1)", did),)}),
+            ("one whose condition asks for no failure", "pack", {
+                "red": ("pack",), "green": ("pack",), "before": (("pack", did),)}),
             ("a called workflow", "deploy", {
                 "red": ("deploy",), "green": ("deploy",), "before": (("deploy / roll out", did),)}),
             ("a job of a called workflow", "deploy / roll out", {

@@ -118,7 +118,8 @@ $SIGNED" || return 1
 }
 
 # Reads a workflow file and prints each job's `name` as a template, \001 for each expression, each job it `needs`, and `own`
-# where its condition runs whatever they ended on and never asks: a skip of that job is its condition's.
+# where its condition runs whatever they ended on and asks nothing of them: a skip of that job is its condition's. One that
+# asks for no failure or no cancellation may be skipped for a red need, so it is not such a job.
 jobs_read() {
   awk '
     function bare(text) {
@@ -154,7 +155,8 @@ jobs_read() {
         gsub(/[][,"\047]/, " ", needs)
         many = split(needs, need, " ")
         for (j = 1; j <= many; j++) print "needs\t" job "\t" need[j]
-        if (text[job, "if"] ~ /(always|failure|cancelled) *\(/ && text[job, "if"] !~ /needs *[.[]/) print "own\t" job
+        when = text[job, "if"]
+        if (when ~ /(always|failure|cancelled) *\(/ && when !~ /needs|success *\(|![ (]*(failure|cancelled) *\(/) print "own\t" job
       }
     }'
 }
