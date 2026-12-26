@@ -1540,6 +1540,45 @@ class BesideDispatchAndResuming(Repairing):
                     waiting = report.split("## Still waiting")[1].split("## ")[0]
                     self.assertIn("- #7 ", waiting)
 
+    def test_a_night_that_resumes_a_stopped_one_takes_its_stop_file_away(self):
+        for line, ran in (("relaunch D1", "run"),
+                          ("wait D1: the window resets 2026-12-04T03:00:00+00:00, then relaunch", "wait")):
+            with self.subTest(line=line):
+                self.setUp()
+                self.unfinished("relaunch", reported=True)
+                stop, seen = self.directory / "STOP", []
+                stop.write_text("", encoding="utf-8")
+                tools = RepairTools([])
+                tools.answers[(BOARD, "resume")] = [(0, line + "\n", "")]
+                tools.result("D1: handed-back - x")
+                spawn = tools.spawn
+
+                def look(*argv):
+                    seen.append((argv[1], stop.exists()))
+                    child = spawn(*argv)
+                    child.code = 0
+                    return child
+                tools.spawn = look
+                self.assertEqual(0, self.night(tools)[0])
+                self.assertEqual((ran, False), seen[0])
+
+    def test_a_stop_file_stays_where_nothing_is_resumed(self):
+        for name, more, halted in (("the night's own", {}, False), ("the night has ended", {}, True),
+                                   ("an earlier night's, unread", {"resume": (2, "", "refused: x")}, False)):
+            with self.subTest(name):
+                self.setUp()
+                self.unfinished("relaunch")
+                earlier = self.run_name
+                stop = self.directory / "STOP"
+                stop.write_text("", encoding="utf-8")
+                if name != "the night's own":
+                    self.run_name = LATER
+                tools = RepairTools([])
+                tools.answers[(BOARD, "resume")] = [more.get("resume", (0, "", ""))]
+                self.repair = self.repairs(tools, resume=[earlier])
+                self.repair.attend(self.state_["deps"], lambda: None, lambda: halted)
+                self.assertTrue(stop.exists())
+
     def test_a_week_still_running_ends_the_night(self):
         self.resumed("wait D1: the week resets 2026-12-07T00:00:00+00:00")
         self.assertEqual("the usage limit (week)", self.repair.ended)
