@@ -1152,13 +1152,15 @@ class _Substitution:
         self.open = [("(", False)]
         # Whether the last `(` came straight after a `$`, `<` or `>`, where bash reads a second by its parens alone.
         self.expands = until is None
+        # Whether the last character was a paren that opens and closes nothing: a `case` pattern's, or one in a `${…}`.
+        self.text = False
         # The word being read, whether a reserved one may stand here, the character before, and the word before where
         # what follows it is no plain command's: `time`, `coproc`, `function`, or a `for`'s.
         self.word, self.command, self.last, self.lead = "", True, "(" if until is None else "", ""
 
     def quoted(self):
         """A quoted or escaped character: part of a word that is then no reserved one."""
-        self.word, self.last = self.word[:9] + "'", ""
+        self.word, self.last, self.text = self.word[:9] + "'", "", False
 
     def comments(self):
         """Whether a `#` may open a comment here, as none does in a `${…}` or a sum."""
@@ -1204,7 +1206,7 @@ class _Substitution:
 
     def closes(self, char, is_sum=lambda: True):
         """Whether `char`, unquoted, is the `)` that ends the substitution. `is_sum` tells whether a `((` is one."""
-        last, self.last = self.last, char
+        last, self.last, self.text = self.last, char, False
         phase = self.open[-1][0]
         if char == "{" and last == "$":
             self.word = self.word[:9] + "'"
@@ -1215,6 +1217,8 @@ class _Substitution:
             elif char == "(" and last != "" and last in "$<>":
                 self.open.append(("(", True))
                 self.word, self.command, self.expands = "", True, True
+            else:
+                self.text = True
         elif phase == "sum" and char != ")":
             if char == "(":
                 self.open.append(("(" if last == "$" else "sum", True))
@@ -1227,6 +1231,7 @@ class _Substitution:
         elif char == "(":
             if phase == "patterns" and not self.word:
                 self._phase("pattern")
+                self.text = True
                 return False
             # `$(`, an array's and an extended glob's go on with the word they stand in.
             glued = last != "" and last in "$<>=@?*+!"
@@ -1240,7 +1245,7 @@ class _Substitution:
                 self._end_word()
             if self.open[-1][0] in ("patterns", "pattern"):
                 self._phase("clause")
-                self.command = True
+                self.command = self.text = True
                 return False
             while self.open[-1][0] not in ("(", "array", "sum"):
                 self.open.pop()
@@ -1526,7 +1531,7 @@ def _nested_bodies(command, index, escaped, nests, sums):
                 break
             start = end
         return bodies
-    if not escaped:
+    if not escaped and not nests[-1].text:
         sums.read(index)
     if command.startswith("<<", index) and not sums.is_shift(index, 0):
         introducer = _introducer(command, index)
@@ -1574,9 +1579,9 @@ def _sums_in_group(command, start):
     # quadratic and a timeout refuses an honest command.
     verdicts, stack, previous, end = {}, [], None, len(command)
     substitutions, doubled, ticked, unsettled = [], [], False, False
-    bodies, pending, hunting = [], 0, True
-    for index, state, escaped in _quoting(command, data=bodies, start=start):
-        if state not in ("", "nested") or escaped:
+    bodies, pending, hunting, nests = [], 0, True, []
+    for index, state, escaped in _quoting(command, data=bodies, start=start, nests=nests):
+        if state not in ("", "nested") or escaped or state and nests[-1].text:
             continue
         if command[index] == "(":
             if stack and stack[-1] == index - 1:
