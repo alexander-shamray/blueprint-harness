@@ -926,7 +926,7 @@ function machineCard(read) {
     // The processor's share and `тормозит` are said of the laptop, and the threads and the programs of themselves.
     colon: level !== "bad" && told !== "use", hint: worst && [follows, ...others.map(name => `ещё ${tell(name)}`)].join("; "),
     said: [follows, ...names.map(name => { const [say, unit] = VALUES[name], mark = shown(read.marks[name]); return el("span", SIGNS[mark] ? mark : "", comma(`${say} ${unit(read[name])}`,
-      read.room && `место есть до ${unit(read.room[name])}`, read.limits[name] != null && `предел ${unit(read.limits[name])}`)); })] });
+      name === "use" && read.fallback && "возможно, без виртуальной машины Docker", read.room && `место есть до ${unit(read.room[name])}`, read.limits[name] != null && `предел ${unit(read.limits[name])}`)); })] });
 }
 
 function showResources({ limits = [], conducts }) {

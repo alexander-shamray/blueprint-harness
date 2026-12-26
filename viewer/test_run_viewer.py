@@ -2992,6 +2992,11 @@ class LayoutTests(ScriptCase):
         self.assertEqual([("нет данных", None, "замера нет: no counter", "данные 45 минут назад"), ("нет данных", None, "замера ещё не было", "")],
                          [(card["figure"], card["bar"], card["line"], card["age"]) for card in cards[4:]])
 
+    def test_a_use_the_counter_did_not_give_says_so_in_its_line_alone(self):
+        [shown] = self.resources({"pool": self.pool(machine={**self.pool()["machine"], "fallback": "PDH error 0xc0000bb8"})})
+        self.assertEqual(["процессор занят на 40\u00a0%, возможно, без виртуальной машины Docker, место есть до 60\u00a0%", "ждут процессора: 3, место есть до 20, предел 100"],
+                         shown["cards"]["machine"]["rest"][:2])
+
     def test_the_laptop_tells_the_value_furthest_past_its_limit_and_what_follows_from_it(self):
         calm = self.pool()["machine"]
         room, limits = calm["room"], {key: most or 1000 for key, most in calm["limits"].items()}
