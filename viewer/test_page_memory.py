@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
-from viewer import run_viewer as rv
+from viewer import run_viewer as rv, shared
 from viewer.test_run_viewer import RUN, sent
 
 ARCHIVED, OLD = "20251201-010101", "20251101-010101"
@@ -188,7 +188,7 @@ class Runs:
         """A log in parts of forty entries, or ten parts of a long one, the oldest first."""
         agent, session = query.get("agent", ""), self.given["session"]
         if agent and agent not in [each["id"] for each in self.given["agents"]]:
-            raise rv.NotFound("журнал не читается")
+            raise shared.NotFound("журнал не читается")
         start = 0 if query.get("session", "") not in ("", session) else int(query.get("from", 0))
         after = min(start + max(40, len(self.given["log"]) // 10), len(self.given["log"]))
         return {

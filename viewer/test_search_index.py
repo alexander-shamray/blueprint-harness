@@ -15,6 +15,7 @@ from unittest import mock
 from viewer import run_viewer as rv, search_index as si
 from viewer.test_run_viewer import OTHER, RUN, SEARCH_DRIVER, SESSION, Case, ScriptCase, called, returned
 from viewer.test_run_viewer import said as said_at
+from dispatch_run import project_slug
 
 NOW = datetime.now(timezone.utc)
 
@@ -293,7 +294,7 @@ class WhatIsIndexedTests(IndexCase):
         self.put(agent, json.dumps(said("the panel of an agent")) + "\n")
         self.put(agent.with_suffix(".meta.json"), {"description": "Review round 1"})
         self.put(self.root / "artifacts" / "conduct" / RUN / "state.json", {"sessions": [OTHER]})
-        own = self.projects / rv.project_slug(str(self.root))
+        own = self.projects / project_slug(str(self.root))
         self.put(own / f"{OTHER}.jsonl", json.dumps(said("the conductor's panel")) + "\n")
         # Sessions of the same directories that no run names.
         for folder in (self.folder, own, self.projects / "elsewhere"):
@@ -325,7 +326,7 @@ class WhatIsIndexedTests(IndexCase):
                 self.put(directory / "report.md", "done")
                 if not n:
                     os.utime(directory / "state.json", (old, old))
-        self.put(self.projects / rv.project_slug(str(self.root)) / f"{SESSION}.jsonl", "")
+        self.put(self.projects / project_slug(str(self.root)) / f"{SESSION}.jsonl", "")
 
         def listed(*asked):
             got = self.runs.overview(*asked)
@@ -545,7 +546,7 @@ class FillTests(IndexCase):
             raise KeyboardInterrupt
         over = iter(["overloaded", None])
         with mock.patch.object(
-            rv.search_index.Index,
+            si.Index,
             "refresh",
             side_effect=lambda journals, wait: refresh(journals, wait)
         ), \
@@ -553,8 +554,8 @@ class FillTests(IndexCase):
                     rv,
                     "overload",
                     lambda _: order.append("read") or next(over)), \
-                mock.patch.object(rv.time, "sleep", lambda _: order.append("sleep")), mock.patch.object(
-                    rv.time,
+                mock.patch.object(time, "sleep", lambda _: order.append("sleep")), mock.patch.object(
+                    time,
                     "monotonic",
                     self.clock(order)):
             with self.assertRaises(KeyboardInterrupt):
@@ -569,9 +570,9 @@ class FillTests(IndexCase):
         # At the lowest priority a busy machine gives the process no turn for a minute and more, whatever the code does.
         if os.name == "nt":
             self.enterContext(mock.patch.object(
-                rv.subprocess,
+                subprocess,
                 "IDLE_PRIORITY_CLASS",
-                rv.subprocess.NORMAL_PRIORITY_CLASS))
+                subprocess.NORMAL_PRIORITY_CLASS))
         filler = rv.Filler(self.root)
         filler()
         first = filler.child

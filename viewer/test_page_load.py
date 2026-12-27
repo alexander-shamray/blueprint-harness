@@ -81,7 +81,7 @@ class RecordTests(base.Case):
         written, now, spent, marks = runner(), 1.8e9, 0.0, []
         self.assertEqual(written.SUFFIX, rv.LOAD)
         load = written.Load(1, self.path, None, lambda: written.Reading(spent, {}), threads=24)
-        with mock.patch.object(rv.time, "time", lambda: now), contextlib.redirect_stderr(io.StringIO()) as said:
+        with mock.patch.object(time, "time", lambda: now), contextlib.redirect_stderr(io.StringIO()) as said:
             load.look(now)
             for threads in [9] * 6 + [1] * 6:
                 now, spent = now + 10, spent + threads * 10

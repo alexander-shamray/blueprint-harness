@@ -3,9 +3,8 @@
 import os
 import unittest
 
-from viewer import test_page_memory as pages
+from viewer import task_graph, test_page_memory as pages
 from viewer import test_run_viewer as base
-from viewer.run_viewer import task_graph
 from viewer.test_page_touch import InParts
 
 CASES = r"""

@@ -19,9 +19,14 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from viewer import run_viewer as rv, task_graph
+from viewer import run_viewer as rv, search_index, shared, task_graph
 from viewer.whole_page import IMPORT, part, whole
-import dispatch_board  # run_viewer puts its directory on the path
+import conduct_board
+import gh_limit
+import sync_pr
+from dispatch_run import project_slug
+from harness_sync import weekly_limit
+import dispatch_board  # viewer puts its directory on the path
 import dispatch_run
 from dispatch_board import HEADERS, NUMBER_AT, SECTIONS, WAVE, Row
 
@@ -72,7 +77,7 @@ class Case(unittest.TestCase):
         base = Path(held.name).resolve()
         self.root, self.repo, self.projects = base / "harness", base / "shop", base / "projects"
         self.put(self.root / ".harness" / "conduct.json", {"repos": ["shop", "absent"]})
-        usage = mock.patch.object(rv.weekly_limit, "FILE", str(base / "usage.json"))
+        usage = mock.patch.object(weekly_limit, "FILE", str(base / "usage.json"))
         usage.start()
         self.addCleanup(usage.stop)
         self.enterContext(mock.patch.dict(os.environ, {"GH_LIMIT_DIR": str(base / "gh-limit")}))
@@ -87,7 +92,7 @@ class Case(unittest.TestCase):
             "usage": {"input_tokens": 1, "output_tokens": 2},
             "launched": "2026-01-01T01:01:01+00:00"}
         self.state()
-        self.folder = self.projects / rv.project_slug(str(self.repo / ".claude/worktrees/a"))
+        self.folder = self.projects / project_slug(str(self.repo / ".claude/worktrees/a"))
         # What GitHub would answer for each repository, by its slug: (what is open, why it could not be read).
         self.pulls = {}
         reader = types.SimpleNamespace(of=lambda root, path, slug: self.pulls.get(slug, ({}, "")))
@@ -448,7 +453,7 @@ class OverviewTests(Case):
             base / RUN / "plan.json",
             [{"id": "S1", "repo": "shop", "kind": "wait", "status": "running", "cond": cond}])
         self.put(base / RUN / "questions.json", {"Q1": {"text": "Which?", "repo": "shop", "issue": 7, "answer": None}})
-        self.put(self.projects / rv.project_slug(str(self.root)) / f"{SESSION}.jsonl", json.dumps(said("Hi")) + "\n")
+        self.put(self.projects / project_slug(str(self.root)) / f"{SESSION}.jsonl", json.dumps(said("Hi")) + "\n")
         run = self.runs.overview(5)["conducts"][0]
         self.assertEqual(
             (True, True, "S1", cond, "Which?"),
@@ -574,13 +579,13 @@ class OverviewTests(Case):
             self.night / "state.json",
             {"run": RUN, "conducted": True, "pairs": 2, "groups": {"A1": {**self.entry, "status": "running"}}})
         self.runs.pooled = {}
-        heavy = mock.patch.object(rv.conduct_board.heavy_work, "HOME", self.root / "heavy-work")
+        heavy = mock.patch.object(conduct_board.heavy_work, "HOME", self.root / "heavy-work")
         heavy.start()
         self.addCleanup(heavy.stop)
 
     def test_an_open_run_shows_the_executors_as_status_counts_them_and_a_closed_one_does_not(self):
         self.pooled()
-        board, own = rv.conduct_board, rv.conduct_board.ROOT
+        board, own = conduct_board, conduct_board.ROOT
         files = lambda: {path: path.read_bytes() for path in self.root.parent.rglob("*") if path.is_file()  # noqa: E731
                          and "viewer" not in path.parts}
         before = files()
@@ -615,7 +620,7 @@ class OverviewTests(Case):
                 read = {"at": f"2026-01-01T12:{minute:02}:00+00:00", **read}
                 # A second pass by the same reading is no second reading.
                 for _ in range(2):
-                    rv.conduct_board.keep_reading(self.run, read)
+                    conduct_board.keep_reading(self.run, read)
                     self.runs.pooled = {}
                     machine = self.runs.overview(5)["conducts"][0]["pool"]["machine"]
                     self.assertEqual(again, machine.get("again", False))
@@ -639,7 +644,7 @@ class OverviewTests(Case):
 
     def test_the_executors_are_counted_once_in_a_while_and_not_at_each_question(self):
         self.pooled()
-        with mock.patch.object(rv.conduct_board, "pool_facts", return_value={}) as asked:
+        with mock.patch.object(conduct_board, "pool_facts", return_value={}) as asked:
             for _ in range(3):
                 self.runs.overview(5)
             self.assertEqual(1, asked.call_count)
@@ -697,7 +702,7 @@ class OverviewTests(Case):
         base = self.root / "artifacts" / "conduct"
         self.put(base / "open", RUN)
         self.put(base / RUN / "state.json", {"run": RUN, "sessions": [SESSION]})
-        log = self.projects / rv.project_slug(str(self.root)) / f"{SESSION}.jsonl"
+        log = self.projects / project_slug(str(self.root)) / f"{SESSION}.jsonl"
         self.put(log, json.dumps(said("Hi")) + "\n")
         os.utime(log, (0, 1_000_000))
         self.assertEqual(1_000_000, self.runs.overview(5)["conducts"][0]["activity"])
@@ -1198,7 +1203,7 @@ class TotalTests(ListCase):
         self.assertEqual({"at": oldest, "repos": None, "held": False}, heads()[0]["stale"])
         # The viewer asks nothing near the end of the hourly limit, which is no silence of GitHub's either.
         with mock.patch.object(
-            rv.gh_limit,
+            gh_limit,
             "worst",
             lambda: types.SimpleNamespace(share=100, reset=time.time() + 60, at=time.time())
         ):
@@ -1294,8 +1299,8 @@ class LogTests(Case):
         self.assertEqual(20, seen)
 
     def test_one_entry_is_cut_at_the_limit(self):
-        self.transcript(returned("y" * (rv.CUT + 5)))
-        self.assertLess(len(self.runs.log(self.ask)["entries"][0]["text"]), rv.CUT + 40)
+        self.transcript(returned("y" * (shared.CUT + 5)))
+        self.assertLess(len(self.runs.log(self.ask)["entries"][0]["text"]), shared.CUT + 40)
 
     def test_a_subagent_has_a_log_of_its_own(self):
         path = self.transcript(said("parent"))
@@ -1315,10 +1320,10 @@ class LogTests(Case):
             {"agent": "../../secret"},
             {"agent": "agent-none"}
         ):
-            with self.subTest(query), self.assertRaises(rv.NotFound):
+            with self.subTest(query), self.assertRaises(shared.NotFound):
                 self.runs.log({**self.ask, **query})
         self.state(session_id="../../secret", worktree="elsewhere")
-        with self.assertRaises(rv.NotFound):
+        with self.assertRaises(shared.NotFound):
             self.runs.log(self.ask)
 
 
@@ -1640,11 +1645,11 @@ class GraphTests(Case):
             "stopped mid-run: by hand"
         ):
             with self.subTest(reason):
-                said = rv.task_graph.ended(reason)
+                said = task_graph.ended(reason)
                 self.assertRegex(said, "^[а-яA-Z]")
                 self.assertNotRegex(said, "записала: |crash|refused|merge|wrote|stopped")
-        self.assertEqual("ночь записала: Run it", rv.task_graph.ended("Run it"))
-        self.assertEqual("", rv.task_graph.ended(""))
+        self.assertEqual("ночь записала: Run it", task_graph.ended("Run it"))
+        self.assertEqual("", task_graph.ended(""))
 
     def test_a_task_no_night_has_held_is_new(self):
         self.tasks(
@@ -1699,7 +1704,7 @@ class GraphTests(Case):
     def test_a_label_only_the_survey_has_seen_holds_the_row(self):
         path = self.tasks(self.row(1), self.row(2, group="B1"))
         for listed, state in ((os.stat(path).st_mtime_ns, "owner"), (1, "ready")):
-            self.survey((1, "owner", "labelled question"), (2, "owner", rv.task_graph.NOT_OWNERS), listed=listed)
+            self.survey((1, "owner", "labelled question"), (2, "owner", task_graph.NOT_OWNERS), listed=listed)
             with self.subTest(listed):
                 # Who opened an issue does not change with the list.
                 self.assertEqual({"shop#1": state, "shop#2": "owner"}, self.states())
@@ -2067,7 +2072,7 @@ class GraphTests(Case):
         self.tasks(self.row(2, group="B1"), self.row(3, group="B2"), self.row(4, group="B3"))
         for n in (2, 3, 4):
             self.put(self.night / "bodies" / f"{n}.txt", f"T\n\nChange `src/{n}`.")
-        with mock.patch.object(rv.conduct_board, "paths_of", wraps=rv.conduct_board.paths_of) as walked:
+        with mock.patch.object(conduct_board, "paths_of", wraps=conduct_board.paths_of) as walked:
             self.runs.graph()
             self.assertEqual(1, walked.call_count)
             self.runs.graph()
@@ -2947,7 +2952,7 @@ class PullsTests(unittest.TestCase):
             [3, before, after],
             [4, before, None],
             [5, before, before])]
-        with mock.patch.object(rv.sync_pr, "read", return_value="".join(json.dumps(row) + "\n" for row in rows)) as read:
+        with mock.patch.object(sync_pr, "read", return_value="".join(json.dumps(row) + "\n" for row in rows)) as read:
             self.assertEqual(
                 {
                     "day": today.isoformat(),
@@ -2968,7 +2973,7 @@ class PullsTests(unittest.TestCase):
                 "7"
             ):
                 read.return_value = text
-                with self.subTest(text), self.assertRaises(rv.sync_pr.Refusal):
+                with self.subTest(text), self.assertRaises(sync_pr.Refusal):
                     self.moved("own/shop")
 
     def test_what_came_since_the_run_began_is_the_days_before_and_today(self):
@@ -2977,12 +2982,12 @@ class PullsTests(unittest.TestCase):
         rows = "".join(json.dumps([n, said(hour), None, "T", []]) + "\n" for n, hour in ((1, 0), (2, 5)))
         # A run of an earlier day has GitHub count up to midnight; one of today needs no more than what is read already.
         for hours, answers, since in ((-30, [rows, "266\n"], 268), (2, [rows], 1), (0, [rows], 2)):
-            with self.subTest(hours), mock.patch.object(rv.sync_pr, "read", side_effect=answers) as read:
+            with self.subTest(hours), mock.patch.object(sync_pr, "read", side_effect=answers) as read:
                 self.assertEqual(since, self.moved("own/shop", at + timedelta(hours=hours))["since"])
                 if len(answers) > 1:
                     last = (at - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
                     self.assertIn(f"q=repo:own/shop is:issue created:{said(-30)}..{last}", read.call_args.args[0])
-        with mock.patch.object(rv.sync_pr, "read", side_effect=[rows, "none"]), self.assertRaises(rv.sync_pr.Refusal):
+        with mock.patch.object(sync_pr, "read", side_effect=[rows, "none"]), self.assertRaises(sync_pr.Refusal):
             self.moved("own/shop", at - timedelta(days=2))
 
     def test_the_run_began_when_its_state_says_and_with_none_open_never(self):
@@ -3001,7 +3006,7 @@ class PullsTests(unittest.TestCase):
                     self.assertEqual(at, rv.begun(root))
 
     def rows(self, *rows, issues=()):
-        with mock.patch.object(rv.sync_pr, "read_json", side_effect=[list(rows), issues]), mock.patch.object(
+        with mock.patch.object(sync_pr, "read_json", side_effect=[list(rows), issues]), mock.patch.object(
             rv,
             "behind",
             return_value=4
@@ -3062,12 +3067,12 @@ class PullsTests(unittest.TestCase):
             5,
             [{"number": n, "labels": []} for n in range(1, 1001)]
         ):
-            with self.subTest(str(issues)[:30]), self.assertRaises(rv.sync_pr.Refusal):
+            with self.subTest(str(issues)[:30]), self.assertRaises(sync_pr.Refusal):
                 self.rows(issues=issues)
 
     def test_an_answer_out_of_shape_or_cut_is_refused(self):
         for rows in ([{"title": "no number"}], [self.pull(n) for n in range(1, 201)]):
-            with self.subTest(len(rows)), self.assertRaises(rv.sync_pr.Refusal):
+            with self.subTest(len(rows)), self.assertRaises(sync_pr.Refusal):
                 self.rows(*rows)
 
     @staticmethod
@@ -3091,7 +3096,7 @@ class PullsTests(unittest.TestCase):
                     for number, state, at, closes in changed]}}}}
 
     def linked(self, known, *pages):
-        with mock.patch.object(rv.sync_pr, "read_json", side_effect=list(pages)) as read:
+        with mock.patch.object(sync_pr, "read_json", side_effect=list(pages)) as read:
             found = rv.linked_pulls("own/shop", known)
         self.assertEqual(len(pages), read.call_count)
         return found, [call.args[0] for call in read.call_args_list]
@@ -3142,15 +3147,15 @@ class PullsTests(unittest.TestCase):
             [{"errors": []}],
             [[]],
             [cut, {"data": None}],
-            [cut, rv.sync_pr.Refusal("HTTP 502")]
+            [cut, sync_pr.Refusal("HTTP 502")]
         ):
-            with self.subTest(str(pages[-1])), self.assertRaises(rv.sync_pr.Refusal):
+            with self.subTest(str(pages[-1])), self.assertRaises(sync_pr.Refusal):
                 self.linked(known, *pages)
             self.assertEqual(was, json.dumps(known))
 
     def test_what_is_known_of_one_repository_is_kept_from_one_reading_to_the_next_apart_from_anothers(self):
         seen = []
-        with mock.patch.object(rv.sync_pr, "read_json", return_value=[]), \
+        with mock.patch.object(sync_pr, "read_json", return_value=[]), \
                 mock.patch.object(rv, "linked_pulls", side_effect=lambda slug, known: seen.append((slug, known)) or {}):
             read = rv.Pulls().read
             for name in ("shop", "shop", "shed"):
@@ -3192,11 +3197,11 @@ class PullsTests(unittest.TestCase):
                 encoding="utf-8")
             git("add", ".")
             git("commit", "-q", "-m", "manifest")
-            git("update-ref", rv.sync_pr.MAIN, "HEAD")
+            git("update-ref", sync_pr.MAIN, "HEAD")
             self.assertEqual(2, rv.behind(root, root))
 
     def test_a_reading_goes_on_behind_the_page_and_a_failed_one_keeps_the_last(self):
-        answers, clock = [{"sync": None, "bumps": [1]}, rv.sync_pr.Refusal("no network"), {"sync": None, "bumps": []}], [0.0]
+        answers, clock = [{"sync": None, "bumps": [1]}, sync_pr.Refusal("no network"), {"sync": None, "bumps": []}], [0.0]
         gate, asked = threading.Event(), []
 
         def read(*where):
@@ -3215,7 +3220,7 @@ class PullsTests(unittest.TestCase):
             found, why = pulls.of("harness", "shop", "own/shop")
             self.assertLess(abs(time.time() - datetime.fromisoformat(found["at"]).timestamp()), 60)
             return {key: value for key, value in found.items() if key != "at"}, why
-        with mock.patch.object(rv.time, "monotonic", lambda: clock[0]):
+        with mock.patch.object(time, "monotonic", lambda: clock[0]):
             # Asked again before GitHub has answered, it starts no second reading.
             self.assertEqual([({}, "")] * 2, [pulls.of("harness", "shop", "own/shop") for _ in range(2)])
             gate.set()
@@ -3411,7 +3416,7 @@ class KeyTests(ServerCase):
 
     def test_no_server_starts_whose_key_cannot_be_kept(self):
         for more in ([], ["--link"]):
-            with self.subTest(more), mock.patch.object(rv.search_index, "own", side_effect=OSError("on purpose")), \
+            with self.subTest(more), mock.patch.object(search_index, "own", side_effect=OSError("on purpose")), \
                     contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
                 rv.main(["--root", str(self.root), "--port", "0", *more])
             self.assertIn("on purpose", said.getvalue())
@@ -3472,7 +3477,7 @@ class AnswerTests(ServerCase):
         return sorted(path.name for path in (self.run / "inbox").glob("*"))
 
     def replies(self):
-        with mock.patch.object(rv.conduct_board.conduct_watch, "alive", lambda pid, started: pid == 10):
+        with mock.patch.object(conduct_board.conduct_watch, "alive", lambda pid, started: pid == 10):
             yours = json.loads(self.get("/api/runs")[1])["yours"]
         return {item["reply"]["to"]: item for item in (*yours["now"], *yours["dated"])}, yours["desk"]
 
@@ -3574,7 +3579,7 @@ class AnswerTests(ServerCase):
             self.run / "questions.json",
             {
                 **self.asked,
-                "Q1": {**self.asked["Q1"], "answered": rv.conduct_board.stamp(), "answer": "x", "by": "viewer"}})
+                "Q1": {**self.asked["Q1"], "answered": conduct_board.stamp(), "answer": "x", "by": "viewer"}})
         found, desk = self.replies()
         self.assertEqual((False, "viewer"), ("Q1" in found, desk["given"]["Q1"]))
 
@@ -3590,13 +3595,13 @@ class AnswerTests(ServerCase):
     def test_a_question_put_off_here_and_answered_elsewhere_is_given_as_elsewhere(self):
         self.post(text="", until=(date.today() + timedelta(days=3)).isoformat())
         # Later than the answer sent, which a stamp of the same millisecond is not.
-        recorded = (rv.conduct_board.now() + timedelta(seconds=1)).isoformat(timespec="milliseconds")
+        recorded = (conduct_board.now() + timedelta(seconds=1)).isoformat(timespec="milliseconds")
         off = {**self.asked["Q1"], "until": "2099-01-01", "put_off": [{"at": recorded}]}
         self.put(self.run / "questions.json", {**self.asked, "Q1": off})
         self.assertEqual("viewer", self.replies()[1]["given"]["Q1"])
         self.put(
             self.run / "questions.json",
-            {**self.asked, "Q1": {**off, "answered": rv.conduct_board.stamp(), "answer": "x"}})
+            {**self.asked, "Q1": {**off, "answered": conduct_board.stamp(), "answer": "x"}})
         self.assertEqual("elsewhere", self.replies()[1]["given"]["Q1"])
 
 
@@ -3872,9 +3877,9 @@ class PageTests(unittest.TestCase):
         page = whole()
         table = re.search(r"const TASKS = \{(.*?)\};", page, re.S)[1]
         found = re.findall(r'(\w+): \["(.)", "(\w+)", "([^"]+)", "([^"]+)", "[^"]+"\]', table)
-        waits = {*rv.task_graph.WAITING.values(), "tasks"}
+        waits = {*task_graph.WAITING.values(), "tasks"}
         self.assertEqual(
-            {*rv.task_graph.STATES.values(), "work", "error"} - {"waits"} | waits,
+            {*task_graph.STATES.values(), "work", "error"} - {"waits"} | waits,
             {each[0] for each in found})
         for at in (1, 3, 4):
             self.assertEqual(len(found), len({each[at] for each in found}))
@@ -3884,7 +3889,7 @@ class PageTests(unittest.TestCase):
             [],
             [name for each in found for name in each[3:] if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", rest)])
         # The server's YOURS and AT_CONDUCTOR are among these names, in the same words.
-        self.assertLessEqual({rv.task_graph.YOURS, rv.task_graph.AT_CONDUCTOR}, {each[3] for each in found})
+        self.assertLessEqual({task_graph.YOURS, task_graph.AT_CONDUCTOR}, {each[3] for each in found})
         self.assertRegex("она готова.", r"(?<!\w)готова(?!\w)")
         # What waits is told apart by its sign. It has the colour of the paused, and amber where somebody has to end the wait.
         hand, inks = {"conductor", "main"}, {each[0]: each[2] for each in found}
@@ -4659,7 +4664,7 @@ class LayoutTests(ScriptCase):
             tuple(over[key] for key in ("figure", "bar", "sign", "line")))
 
     def test_a_repository_with_priority_says_what_it_holds_beside_the_limit_and_why_no_more(self):
-        kinds = (*rv.conduct_board.PRIORITY_KINDS, "a kind of tomorrow")
+        kinds = (*conduct_board.PRIORITY_KINDS, "a kind of tomorrow")
         first = [{
             "repo": "shop",
             "place": at,
@@ -4703,7 +4708,7 @@ class LayoutTests(ScriptCase):
         self.assertEqual("предел не менялся", none["rest"][0])
 
     def test_every_reason_the_board_gives_an_idle_executor_or_a_move_has_words(self):
-        board = rv.conduct_board
+        board = conduct_board
         page = whole()
         words = re.search(r"const SEATS = \{(.*?)\};\n", page, re.S)[1]
         self.assertEqual(set(board.IDLE_KINDS), set(re.findall(r"(\w+): (?:w|\(\)) =>", words)))
@@ -5851,9 +5856,9 @@ SENDING = threading.Lock()
 
 def sent(waits, names=("shop", "shed"), **more):
     """What the server sends for these tasks, {id: what it waits on}, with `more` fields by id."""
-    repos = [rv.task_graph.Repo(name, f"own/{name}", None) for name in names]
+    repos = [task_graph.Repo(name, f"own/{name}", None) for name in names]
     with SENDING, mock.patch.object(
-        rv.task_graph,
+        task_graph,
         "_nodes",
         side_effect=lambda repo, *_: [
                 {
@@ -5870,12 +5875,12 @@ def sent(waits, names=("shop", "shed"), **more):
                     "severity": None,
                     "group": None,
                     "waits": held,
-                    **{"part": rv.task_graph.part(more.get(key, {}).get("state", "ready"))},
+                    **{"part": task_graph.part(more.get(key, {}).get("state", "ready"))},
                     **more.get(key, {})} for key, held in waits.items() if key.split("#")[0] == repo.name]
     ):
         for repo in repos:
-            repo.tasks = rv.task_graph.Tasks()
-        return json.loads(json.dumps(rv.task_graph.build(repos, None)))
+            repo.tasks = task_graph.Tasks()
+        return json.loads(json.dumps(task_graph.build(repos, None)))
 
 
 # A hundred tasks in seven repositories: how many of each state every one holds, in the order they are numbered.
@@ -5908,7 +5913,7 @@ def crowd():
             waits[key] = [f"{name}#{n - 1 - n % 3}"] if name in CHAINS and state == "waits" else []
             waits[key] += [ACROSS[key]] if key in ACROSS else []
             more[key] = {
-                **({"state": "waits", "part": state} if state in rv.task_graph.WAITING.values() else {"state": state}),
+                **({"state": "waits", "part": state} if state in task_graph.WAITING.values() else {"state": state}),
                 "title": f"{TITLE[n % 7 * 5:]} {n}",
                 "new": state in ("ready", "waits", "owner") and n % 3 > 0}
     return sent(waits, tuple(CROWD), **more)
@@ -6059,8 +6064,8 @@ class GraphPageTests(ScriptCase):
     def test_the_filters_are_set_one_by_one_alone_and_back(self):
         graph = self.graph({"shop#1": [], "shop#2": ["shop#1"], "shed#1": []}, **{"shop#2": {"state": "waits"}})
         seen = self.drive(FILTER_DRIVER, graph)
-        waits = {*rv.task_graph.WAITING.values(), "tasks"}
-        states = sorted({*rv.task_graph.STATES.values(), "work", "error"} - {"waits"} | waits)
+        waits = {*task_graph.WAITING.values(), "tasks"}
+        states = sorted({*task_graph.STATES.values(), "work", "error"} - {"waits"} | waits)
         opened = [["tracking"], [], False, None, None]
         rest = [state for state in states if state != "tasks"]
         self.assertEqual(
@@ -6340,17 +6345,17 @@ class MarkdownTests(ScriptCase):
 
     def test_a_long_line_is_shown_at_once(self):
         # A pattern that tries every way to divide a run of spaces would still be at it when `rows` gives up.
-        third = " " * (rv.CUT // 3)
+        third = " " * (shared.CUT // 3)
         self.assertEqual(1, len(self.rows({"kind": "say", "text": f"|\n{third}-{third}x|"})))
 
     def test_any_nesting_is_shown(self):
         # An entry that throws takes every other entry of its answer with it.
         deep = (
-            ">" * rv.CUT,
-            "- + " * (rv.CUT // 4) + "x",
-            "- " * (rv.CUT // 2) + "x",
-            "a" + "*" * rv.CUT + "b",
-            "**a " * (rv.CUT // 8) + "a** " * (rv.CUT // 8))
+            ">" * shared.CUT,
+            "- + " * (shared.CUT // 4) + "x",
+            "- " * (shared.CUT // 2) + "x",
+            "a" + "*" * shared.CUT + "b",
+            "**a " * (shared.CUT // 8) + "a** " * (shared.CUT // 8))
         self.assertEqual(len(deep), len(self.rows(*({"kind": "say", "text": text} for text in deep))))
 
     def test_the_search_finds_what_is_written_and_what_is_shown(self):

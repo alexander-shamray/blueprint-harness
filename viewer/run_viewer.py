@@ -12,7 +12,6 @@ import json
 import os
 import re
 import secrets
-import shlex
 import sqlite3
 import subprocess
 import sys
@@ -26,8 +25,24 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parent / ".claude" / "scripts"), str(HERE.parent)]
+sys.path.insert(0, str(HERE.parent))
 
+from viewer import search_index, task_graph, temperatures  # noqa: E402
+from viewer.shared import (  # noqa: E402
+    BOARD,
+    FINISHED,
+    OLD,
+    SESSION,
+    SURVEY_OLD,
+    NotFound,
+    age_of,
+    asked_of,
+    command,
+    count,
+    cut,
+    open_hold,
+    read_json,
+    read_text)
 import conduct_board  # noqa: E402
 import gh_limit  # noqa: E402
 import sync_pr  # noqa: E402
@@ -37,24 +52,22 @@ from dispatch_run import (  # noqa: E402
     ACTIVE,
     HANDBACKS,
     HANDED,
+    HANDOFF_SCRIPT,
     MERGED_FROM,
     NIGHT_RESULT,
     PRE_LAUNCH,
     PROJECTS,
     RUN_NAME,
     TOKEN_KEYS,
-    HANDOFF_SCRIPT,
     _created,
     _held_why,
     _parse_stamp,
     _parts,
-    _sha256,
     _superseded,
     alive,
     project_slug)
 from harness_sync import private, weekly_limit  # noqa: E402
 from heavy_work import machine, overload  # noqa: E402
-from viewer import search_index, task_graph, temperatures  # noqa: E402
 
 PORT = 5310
 # The key every request shows, as `key_of` makes it, and for how many seconds a browser keeps it: the longest it may.
@@ -78,15 +91,12 @@ PARTS = {f"/page/{name}{suffix}": (HERE / "page" / f"{name}{suffix}", kind) for 
         "words", "record", "search", "tasks", "lists", "owner", "resources", "journal", "graph", "lookup", "frame",
         "start"))) for name in names}
 KEY_KEPT = 400 * 24 * 60 * 60
-SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
 # An issue as a hand-back names it, with its repository or without, and the word that makes it a pull request's number.
 NAMED = re.compile(r"(\b(?:PR|pull request|sync) )?(?:[\w.-]+/)?([\w.-]*#\d+)\b", re.IGNORECASE)
 SLUG = re.compile(r"[\w.-]+/[\w.-]+", re.ASCII)
 # One answer reads this much of a transcript at most, and the page asks again from where it stopped.
 CHUNK = 4 * 1024 * 1024
-# Characters of one entry the page is given: a test run's output can be megabytes.
-CUT = 20_000
 # An executor's pid file is written as it starts, its transcript a moment later, by clocks that may round apart.
 START_SLACK = 5
 # Seconds between two readings of a repository's pull requests, and how many are read at once: the limit on GitHub's
@@ -101,17 +111,12 @@ ISSUES_LIMIT = "1000"
 # For how many seconds one answer about the executors is used again: it reads every task list of the run, in about half a
 # second, and the page asks every five.
 POOL_KEPT = 15
-# conduct_board.py and dispatch_board.py read their checkout off a module's ROOT, which the reading below changes for as
-# long as it lasts, and the graph judges paths by it.
-BOARD = threading.RLock()
 # Seconds between two passes of the search's index over the journals, and between two readings of the machine while one has
 # something to read.
 INDEX_EVERY, CALM_EVERY = 30, 60
 # The file `task_load.py` writes a running task's figures to beside its pid, and the seconds past which one is no longer
 # of now: it writes every ten.
 LOAD, LOAD_OLD = ".load.json", 60
-# The statuses of a group whose work landed, which the page folds under the same name.
-FINISHED = ("done", "verified")
 
 
 # The most bytes of an answer's request, whose text is bounded in characters by what `question answer` takes, and the most
@@ -120,46 +125,12 @@ SENT_LIMIT, DRAINED = 8 * 1024, 1024 * 1024
 ANSWER_LIMIT = conduct_board.issue_decisions.PART_LIMIT
 
 
-class NotFound(Exception):
-    """What was asked for is not there, in words for the page."""
-
-
 class NotTaken(Exception):
     """An answer the page sent is not taken: the status of the reply, and why, in words for the page."""
 
     def __init__(self, status, why):
         super().__init__(why)
         self.status = status
-
-
-READ = {}
-
-
-def read_text(path):
-    """A run's file, "" where it cannot be read. One that has not changed is not opened again: on Windows a reader
-    holding a file refuses the dispatcher's removal of it, and each relaunch removes three."""
-    try:
-        stat = os.stat(path)
-        version = (stat.st_mtime_ns, stat.st_size)
-        if READ.get(str(path), (None,))[0] != version:
-            READ[str(path)] = version, Path(path).read_text(encoding="utf-8")
-        return READ[str(path)][1]
-    except (OSError, ValueError):
-        return ""
-
-
-def read_json(path, kind=dict):
-    """A run's file, empty where it is absent, half-written or out of shape: the next poll reads it again."""
-    try:
-        value = json.loads(read_text(path))
-    except (ValueError, RecursionError):
-        return kind()
-    return value if isinstance(value, kind) else kind()
-
-
-def count(value):
-    """How many review rounds a result names: a list of them, or in older runs their number."""
-    return len(value) if isinstance(value, list) else value if isinstance(value, int) else 0
 
 
 def amounts(value, *names):
@@ -181,32 +152,6 @@ COMMAND = re.compile(
     r"!\s*(bash \.claude/scripts/[\w-]+\.sh(?: (?:[0-9a-f]{40}|\d+)\b)*)"
     r"(?=[`'\")](?![\w`'\"])|[.,;]?\s*(?:$|\n)|[.,;]\s)",
     re.ASCII)
-
-
-def command(script, digest):
-    """The line that runs a script in the owner's terminal, "" where it is of no kind they are given or is not, by its
-    digest, the one they were asked about."""
-    runner = {".sh": "bash", ".py": "py -3.12"}.get(script.suffix)
-    if not runner or ".." in script.parts or not re.fullmatch(r"[\w ./:()~-]+", script.as_posix()):
-        return ""
-    try:
-        same = isinstance(digest, str) and _sha256(script) == digest
-    except (OSError, Refusal):
-        return ""
-    return f"! {runner} {shlex.quote(script.as_posix())}" if same else ""
-
-
-# After how many seconds a reading is called old: by the page for a resource, GitHub's here, and the conductor's survey, which
-# it makes as its nights go on and not by the clock.
-OLD, SURVEY_OLD = 15 * 60, 60 * 60
-
-
-def age_of(at):
-    """How many seconds ago the time `at` was, None where it is none."""
-    try:
-        return time.time() - datetime.fromisoformat(at).timestamp()
-    except (TypeError, ValueError):
-        return None
 
 
 def source(name, at=None, wrong="", old=None, note=""):
@@ -241,13 +186,6 @@ def last_write(transcript):
 
 # What a sync waits for where its hold names no issue, after "ждёт исправления".
 OPEN_HOLDS = {"superseded": "в новой синхронизации", "closed": "связи с GitHub"}
-
-
-def open_hold(entry):
-    """Until when a hold that names no issue lasts, None for any other: a defect only a newer sync brings the fix of,
-    or, `closed`, a network that failed, after which any night takes the sync again."""
-    held = entry.get("held") if isinstance(entry.get("held"), dict) else {}
-    return None if held.get("issues") else held.get("until")
 
 
 def awaited_paths(waits):
@@ -599,12 +537,6 @@ def superseded_steps(steps, children):
             and any(repo == s.get("repo") and launched_after(at, child.get(since[s["kind"]])) for repo, at in done)}
 
 
-# Transcripts
-
-def cut(text):
-    return text if len(text) <= CUT else text[:CUT] + f"\n… ещё {len(text) - CUT} символов"
-
-
 def flat(content):
     """A tool result's content as text: a string, or a list of blocks."""
     if isinstance(content, str):
@@ -910,13 +842,6 @@ class AtOnce:
 def scoped(state):
     """The repositories a conductor run's state names."""
     return {name for name in state["repos"] if isinstance(name, str)} if isinstance(state.get("repos"), list) else set()
-
-
-def asked_of(yours):
-    """The tasks what waits for the owner is about."""
-    items = yours["now"] + yours["dated"]
-    return ({item["id"] for item in items} | {task["id"] for item in items for task in item["tasks"]} | set(yours["unsaid"])
-            | {f"{each['repo']}#{each['number']}" for each in yours["conductor"]})
 
 
 def held_syncs(held):
