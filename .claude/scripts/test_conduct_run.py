@@ -1747,6 +1747,20 @@ class TheSyncWorkflow(Runs):
         self.assertIn("main moved and no run started since", self.due())
         self.assertEqual([()], self.named)
 
+    def test_a_named_start_at_the_commit_of_this_runs_own_is_not_taken_for_it(self):
+        self.start(6, "--repos", BACKEND)
+        cb.save(self.run_dir, "sync.json", {"tip": TIP, "at": ago(2)})
+        dispatched = lambda hours: {  # noqa: E731
+            "status": "completed",
+            "createdAt": ago(hours),
+            "headSha": TIP,
+            "event": "workflow_dispatch"}
+        # The named one is newer, and by its hour the sync this run's own start met was over an hour old.
+        self.runs = [dispatched(1.1), dispatched(2)]
+        self.prs = {BACKEND: [{"headRefName": f"chore/harness-sync-{OLD[:7]}", "createdAt": ago(2.5)}]}
+        self.assertIn("the last run found a sync there under an hour old", self.due())
+        self.assertEqual([("-f", f"targets=o/{BACKEND}")], self.named)
+
     def test_a_target_of_neither_list_is_not_named(self):
         with self.assertRaisesRegex(cb.Refusal, "is no target of the sync"):
             cb.sync_name(cb.Repo("example-backend", self.parent, "o/example-backend"))
