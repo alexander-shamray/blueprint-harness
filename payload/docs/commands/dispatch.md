@@ -1417,7 +1417,8 @@ launch of fewer groups than `free slots`, starts one `watch`, a script that
 reads the task list every minute and exits only on an unplaced row it did not
 start beside, a conductor's raised `pairs` (*The conducted token*), a row made
 ready by an issue's close, an answer or an approval while a pair is free, a
-claim narrowed then (*When a session goes on to another part*), the stop file,
+claim narrowed then (*When a session goes on to another part*), an executor
+that ended unseen (below), the stop file,
 ten minutes passed since a refused wake (below), no executor left running where
 none was refused, or its limit of 110 minutes, under the two hours a background
 task gets unless something raises the maximum. It reads nothing into the
@@ -1453,6 +1454,24 @@ waiting with the group or *In progress* row its paths overlap, its own paths
 unknown, no slot left, a red `main`, a rest that goes next (*When a session goes
 on to another part*), or a small low findings batch other work goes ahead of,
 and a conductor's `status` names it beside the night's ready count.
+
+**An executor that ended unseen ends the watch.** An exit wakes the dispatcher
+once, and a turn the usage limit refuses loses that wake: on 2026-12-28 a
+night's one executor ended on the limit five minutes before its reset, the turn
+its exit began was refused, and the night stood for 48 minutes, its group
+`running` with no process behind it, until the conductor ended the watch by
+hand (blueprint-harness#1725). So the watch looks at each active group too: one
+whose process is gone and whose session record no `result` has read, or whose
+`run` died before it wrote one, ends it on `ended unseen: <g>, …`, two minutes
+after it was first found so, which leaves the exit's own wake to come first. The
+dispatcher asks `resume <run> <g>`, as after a stopped task, so a group a late
+wake did read is not read twice. Where such a session's limit resets later, the
+watch goes on until just past that, since a wake before it would be refused
+again; a reset further off than the watch's own limit is left to the watch that
+follows. A stop file waits for it too: `stop file: yes` starts no wake, and the
+exit that was to follow has passed. A group whose pid file cannot be read or
+whose worktree is gone ends no watch, since `resume` could only refuse it and
+the next watch would end on it again.
 
 **A refused wake is woken from again.** A `wake` records what it was woken by,
 as `woke_pairs`, before its reads, so one GitHub refused used up a raise it had

@@ -253,8 +253,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      left, the `watch` below included, the night is over: step 3.
    - `end: drained`, `end: held`, `end: week`, `end: account` or
      `end: stop-file` — below a `held #<n>` line, `wake` once more first; then
-     launch nothing more, handle each running executor's exit as below, and go
-     to step 3 once none is left. `end: held` is a
+     launch nothing more, handle each executor's exit as below, then
+     step 3 once none is left. `end: held` is a
      ready group only an *In progress* row holds: the report says so, never
      that the backlog drained. (why: docs/commands/dispatch.md, *When the
      night ends*)
@@ -314,12 +314,12 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
 
    **A `run` or `wait` stopped at its time limit** is no executor's exit: run
    `py -3.12 .claude/scripts/dispatch_board.py resume <run> <g>` and act on
-   its line as *Resume* says. (why: docs/commands/dispatch.md, *Waking*)
+   its line by *Resume*.
 
-   **A watch's exit**: `to place: #<n> …`, the placement below; `watched
-   <s> s: …`, `pairs: <k> to <m>`, `mode: economy to speed`, `ready: #<n> …`
-   or `narrowed: <g>`, the loop;
-   `running: none` or `stop file: yes`, nothing.
+   **A watch's exit**: `to place: #<n> …`, the placement below; `ended
+   unseen: <g>, …`, `resume` each, then the loop; `watched <s> s: …`,
+   `pairs: <k> to <m>`, `mode: economy to speed`, `ready: #<n> …` or
+   `narrowed: <g>`, the loop; `running: none` or `stop file: yes`, nothing.
 
    **On an executor's exit**, `run`'s exit 2 included, run
    `py -3.12 .claude/scripts/dispatch_board.py result <run> <g>`, which

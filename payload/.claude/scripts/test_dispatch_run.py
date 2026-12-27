@@ -4158,6 +4158,7 @@ class WakeTests(InRoot):
             "dispatch_board.py to-place --tasks <list> --run <run>",
             "but a `held` one",
             "`to place: ",
+            "`ended unseen: <g>, …`",
             "`running: none`",
             "`stop file: yes`",
             "`watched ",
@@ -5795,6 +5796,66 @@ class WatchTests(InRoot):
         # Back to 2 beside two running is no free executor; 3 is.
         self.assertEqual("pairs: 1 to 3", self.watch(moved))
         self.assertEqual(3, len(self.slept))
+
+    def ended(self, gid="S9", envelope=SUCCESS, **fields):
+        """`gid`'s executor gone, with the session record its `run` wrote and no `result` has read."""
+        started = NOW.isoformat()
+        record(RUN, gid, pid=finished_pid(), status="running", **fields)
+        (state_dir() / f"{gid}.session.json").write_text(
+            json.dumps({"exit": 1, "started": started, "ended": started, "stdout": json.dumps(envelope), "stderr": ""}),
+            encoding="utf-8")
+        return started
+
+    def test_an_executor_gone_with_its_exit_unread_ends_it_after_a_grace(self):
+        # Run 20261227-160859 stood 48 minutes: the limit that ended its one executor refused the wake its exit made.
+        self.ended()
+        self.assertEqual("ended unseen: S9", self.watch())
+        self.assertEqual(dr.UNSEEN_GRACE, sum(self.slept))
+
+    def test_an_executor_whose_run_died_with_it_ends_it_too(self):
+        record(RUN, "S9", pid=finished_pid(), status="running")
+        self.assertEqual("ended unseen: S9", self.watch())
+
+    def test_an_executor_at_work_or_one_with_nothing_to_read_ends_no_watch(self):
+        quiet = f"watched {2 * dr.UNSEEN_GRACE:.0f} s: nothing new to place"
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.UNSEEN_GRACE):
+            record(RUN, "S9", pid=os.getpid(), status="running")
+            self.assertEqual(quiet, self.watch(), "alive")
+            for status in ("window", "relaunch"):
+                record(RUN, "S9", status=status, absorbed=self.ended())
+                self.assertEqual(quiet, self.watch(), status)
+            (state_dir() / "S9.pid").write_text("no pid\n", encoding="utf-8")
+            self.assertEqual(quiet, self.watch(), "a pid file nobody can read")
+            self.ended(worktree=".claude/worktrees/gone")
+            os.rmdir(".claude/worktrees/gone")
+            self.assertEqual(quiet, self.watch(), "no worktree, so `resume` could only refuse it")
+
+    def test_an_exit_read_within_the_grace_ends_no_watch(self):
+        started = self.ended()
+
+        def read(step):
+            if step == 1:
+                record(RUN, "S9", status="relaunch", absorbed=started)
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.UNSEEN_GRACE):
+            self.assertEqual(
+                f"watched {2 * dr.UNSEEN_GRACE:.0f} s: nothing new to place",
+                self.watch(read))
+
+    def test_a_reset_ahead_holds_the_end_until_just_after_it(self):
+        # The other executor met no limit, but the wake its end asks for would be refused by the same one.
+        self.ended(envelope={**LIMIT_429, "resetsAt": (NOW + timedelta(minutes=30)).isoformat()})
+        self.ended("S8")
+
+        def passes(_step):
+            self.clock += timedelta(seconds=dr.WATCH_STEP)
+        self.assertEqual("ended unseen: S8, S9", self.watch(passes))
+        self.assertEqual(NOW + timedelta(minutes=31), self.clock)
+
+    def test_a_stop_file_beside_an_exit_nobody_read_still_brings_the_wake(self):
+        # `stop file: yes` starts nothing, since an executor's exit follows it; here that exit has passed.
+        self.ended()
+        (state_dir() / "STOP").write_text("", encoding="utf-8")
+        self.assertEqual("ended unseen: S9", self.watch())
 
     def test_a_second_watch_is_refused_while_one_runs(self):
         pid = state_dir() / dr.WATCH_PID
