@@ -213,6 +213,7 @@ button:where(:hover:not(:disabled)) { background: var(--pick); }
 .task:not([aria-current="true"]) .top b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .dim, small { color: var(--dim); font-size: var(--type-s); } .last { display: block; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; } .last.wait { white-space: normal; }
+.load { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); font-size: var(--type-s); } .load .fill { flex: none; width: 4em; height: 6px; }
 .run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
 .own { color: var(--own); } .rest { color: var(--rest); } .track { color: var(--track); }
 #bar { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: var(--s2) var(--s3);
@@ -576,7 +577,7 @@ function task(key, query, parts, hasLog) {
   if (parts.quiet) top.append(parts.quiet);
   const info = el("span", "dim", parts.info);
   for (const count of parts.waited ?? []) info.append(" · ", count);
-  const state = [info, ...parts.warn ? [sketch("small", "wait last", parts.warn)] : [], ...parts.last ? [el("span", "dim last", parts.last)] : []];
+  const state = [info, ...parts.load ?? [], ...parts.warn ? [sketch("small", "wait last", parts.warn)] : [], ...parts.last ? [el("span", "dim last", parts.last)] : []];
   b.append(top);
   // What a card is at stands in `under` where its tasks come between, and the button is still described by it.
   if (parts.under) { parts.under.append(...state); b.setAttribute("aria-description", state.map(e => e.textContent).join(" · ")); } else b.append(...state);
@@ -630,6 +631,34 @@ function waitedWords(w) {
   if (!w?.all) return [];
   const box = el("div", "waited"); box.append(waitedSaid(w), ...linesOf(w.near.map(t => ({ ...t, name: t.id })), "waited")); return [box];
 }
+// What a task takes of the machine, as its runner read it: the threads it kept busy over the last minute, and its memory. A
+// tenth of the threads is little.
+const inGigabytes = bytes => `${gigabytes(bytes)}\u00a0ГБ`, rounded = n => n >= 1 ? Math.round(n) : Math.round(n * 10) / 10;
+const threads = n => `${number(rounded(n))}\u00a0${Number.isInteger(rounded(n)) ? plural(rounded(n), "поток", "потока", "потоков") : "потока"}`;
+function takenOf(load) {
+  if (!load) return [];
+  const heavy = load.heavy.length > 0, line = el("span", `load ${heavy ? "wait" : load.threads < load.of / 10 ? "dim" : ""}`), bar = el("span", "fill"), part = el("span");
+  part.style.width = `${Math.min(100, 100 * load.threads / load.of).toFixed(1)}%`; bar.append(part); bar.ariaHidden = "true";
+  line.append(bar, el("span", "", `${number(rounded(load.threads))} из ${load.of} потоков · ${inGigabytes(load.memory)}`), ...heavy ? [sketch("b", "", "⚠ тяжёлая")] : []);
+  line.title = ["Сколько потоков процессора задача занимала за последнюю минуту, с программами, которые уже закончились, и сколько памяти занимает сейчас",
+    load.programs.length && `Больше всего: ${load.programs.map(p => `${p.name} ${threads(p.threads)}, ${inGigabytes(p.memory)}`).join("; ")}`,
+    `Время процессора с начала: ${lasting(Math.round(load.spent / 60))}`, heavy && "Тяжёлая: уже минуту занимает больше трети потоков или больше 8 ГБ памяти"].filter(Boolean).join("\n");
+  return [line];
+}
+// The tasks at work, the heaviest of the heavy ones, and what the machine does for none of them, by the newest reading. Those
+// with no figure yet are in the rest, which then says so.
+function loadLines(nights) {
+  const live = nights.flatMap(n => n.groups.filter(g => g.status === "running" && g.alive !== false).map(g => ({ ...g, ids: tasksOf(n, g) }))), read = live.filter(g => g.load);
+  // By the bound each is past: 8 GB weigh as a third of the threads.
+  const share = ({ load }) => Math.max(load.threads / load.of, load.heavy.includes("memory") ? load.memory / 2 ** 33 / 3 : 0), [most] = read.filter(g => g.load.heavy.length).sort((a, b) => share(b) - share(a));
+  const lines = { heavy: null, rest: null }, line = (text, title) => { const e = el("span", "", text); e.title = title; return e; };
+  if (most) lines.heavy = line(`больше всех: ${most.ids.map(id => id.slice(id.indexOf("#"))).join(", ")}, ${comma(threads(most.load.threads), most.load.heavy.includes("memory") && inGigabytes(most.load.memory))}`, `${most.ids.join(", ")}: ${most.title}`);
+  const newest = read.map(g => g.load).filter(l => l.machine).sort((a, b) => new Date(b.at) - new Date(a.at))[0]?.machine;
+  if (newest) { const { busy, docker, docker_memory: memory } = newest, none = Math.max(docker, busy - read.reduce((sum, g) => sum + g.load.threads, 0));
+    lines.rest = line(comma(`вне задач: ${threads(none)}`, `из них Docker ${number(rounded(docker))} и ${inGigabytes(memory)}`, live.length > read.length && `с задачами без замера: ${live.length - read.length}`),
+      "Что занято не задачами. Контейнеры, которые запустила задача, работают внутри машины Docker, и по задачам их не разделить"); }
+  return lines;
+}
 // What the executor of each task in work is at and since when, by the task's id, as the last answer told it. What is not known is left out.
 const STAGES = { write: "пишется", review: "в ревью", checks: "ждёт проверок CI", merge: "ждёт слияния" };
 let doing = {};
@@ -650,7 +679,7 @@ function groupTask(n, g) {
     .filter(Boolean).join(" · ");
   const under = many ? el("div") : null;
   const row = task(key, { repo: n.repo, run: n.run, group: g.id }, { icon, cls, info, under,
-    title: many ? `${ids.length} ${plural(ids.length, "задача", "задачи", "задач")} в одной работе` : g.title, waited: waitedOf(g.waited), time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason, marks: marksOf(g.tasks),
+    title: many ? `${ids.length} ${plural(ids.length, "задача", "задачи", "задач")} в одной работе` : g.title, waited: waitedOf(g.waited), time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason, marks: marksOf(g.tasks), load: takenOf(g.load),
     warn: g.squeezed ? `⚠ память сжимается часто: ${g.squeezed} ${plural(g.squeezed, "раз", "раза", "раз")} за 30 минут` : "",
     quiet: quiet(g.activity) }, g.log);
   if (!led && !many) return row;
@@ -1246,8 +1275,10 @@ function loadOf(read) {
 const HOT = { wait: "горячо", bad: "очень горячо" }, LEVELS = ["", "wait", "bad"], CHIPS = { cpu: "ЦП", gpu: "ГП" };
 const LACKS = { temp: "температура", use: "загрузка", memory: "память", power: "мощность", clock: "частота" };
 const heated = ({ limits, ...heat }, name) => LEVELS[limits[name].filter(from => heat[name].temp >= from).length];
-function machineCard(read, heat) {
-  const own = loadOf(read); if (!heat) return resource(own);
+// The heaviest task stands at the end of the line in sight, and what no task holds right under it.
+function machineCard(read, heat, { heavy, rest }) {
+  const beside = said => { const [line, ...others] = said.filter(Boolean); if (!heavy) return [line, rest, ...others]; const first = el("span"); first.append(...line ? [line, "; "] : [], heavy); return [first, rest, ...others]; };
+  const own = loadOf(read); if (!heat) return resource({ ...own, said: beside(own.said) });
   const { cpu, gpu, limits } = heat, late = aged(read?.at), fresh = !!read && !read.why && !late, use = fresh ? read.use : null, state = fresh && own.level || "", age = aged(heat.at);
   const known = Object.keys(CHIPS).filter(name => heat[name].temp != null), near = name => heat[name].temp / limits[name][1], rank = level => LEVELS.indexOf(level);
   const hottest = [...known].sort((a, b) => rank(heated(heat, b)) - rank(heated(heat, a)) || near(b) - near(a))[0], hot = known.filter(name => heated(heat, name));
@@ -1263,8 +1294,8 @@ function machineCard(read, heat) {
   const warmth = hot.map(name => `${CHIPS[name]} ${HOT[heated(heat, name)]}: ${heat[name].temp} °C, предел ${limits[name][1]} °C`).join("; ");
   const { card, brief, fig } = resource({ ...own, level, figure: parts().length ? "" : "нет данных", at: heat.at, ...leads ? { used: heat[hottest].temp, of: limits[hottest][1] } : fresh ? {} : { used: null },
     hint: [fresh && own.hint, ...unread, zone].filter(Boolean).join("; "),
-    said: [leads && warmth, read !== undefined && comma(slow, follows, late), !leads && warmth, !read && !hot.length && span, ...rowsOf(read, heat, late),
-      known.length && heatChart(heat, span), ...unread, ...bounds, zone] });
+    said: beside([leads && warmth, read !== undefined && comma(slow, follows, late), !leads && warmth, !read && !hot.length && span, ...rowsOf(read, heat, late),
+      known.length && heatChart(heat, span), ...unread, ...bounds, zone]) });
   if (!parts().length) return { card, brief };
   const shown = el("span", "shown"); shown.append(...parts(), ...[slow, age].filter(Boolean).map(said => `, ${said}`));
   fig.append(...parts()); brief.className = age ? `${state} old` : state; brief.replaceChildren(...SIGNS[state] ? [signOf(state)] : [], shown);
@@ -1322,13 +1353,13 @@ function showHeat(all) {
   // Not under a finger, whose press would be lost.
   if (was.card.matches(":active")) return;
   const pool = all.conducts.find(c => c.open)?.pool, held = was.card.contains(document.activeElement), high = was.card.offsetHeight;
-  machined = machineCard(pool ? pool.machine ?? null : undefined, all.heat); warmed = all.heat.at;
+  machined = machineCard(pool ? pool.machine ?? null : undefined, all.heat, loadLines(all.nights)); warmed = all.heat.at;
   was.card.replaceWith(machined.card); was.brief.replaceWith(machined.brief);
   if (held) machined.card.querySelector("button")?.focus({ preventScroll: true });
   if (machined.card.offsetHeight !== high) redraw();
 }
-function showResources({ limits = [], conducts, heat }) {
-  const run = conducts.find(c => c.open), pool = run?.pool; machined = pool || heat ? machineCard(pool ? pool.machine ?? null : undefined, heat) : null; warmed = heat?.at;
+function showResources({ limits = [], conducts, nights, heat }) {
+  const run = conducts.find(c => c.open), pool = run?.pool; machined = pool || heat ? machineCard(pool ? pool.machine ?? null : undefined, heat, loadLines(nights)) : null; warmed = heat?.at;
   const cards = [...pool ? [agentsCard(pool)] : [], ...machined ? [machined] : [],
     ...limits.length ? [limitCard(limits)] : [], ...run?.minutes ? [checksCard(run.minutes)] : []];
   $("rows").replaceChildren(...cards.map(({ card }) => card));
