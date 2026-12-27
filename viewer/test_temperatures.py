@@ -67,7 +67,7 @@ class Nvml:
             "clock": 210,
             "clock_limit": 2100,
             **tells}
-        self.init, self.handle, self.on, self.begun = 0, 0, False, 0
+        self.init, self.cards, self.handle, self.on, self.begun = 0, 1, 0, False, 0
         self.nvmlErrorString = mock.Mock(side_effect=lambda code: f"code {code}".encode())
         for name, key in (
             ("Temperature", "temp"),
@@ -102,9 +102,14 @@ class Nvml:
         assert self.on
         self.on = False
 
+    def nvmlDeviceGetCount_v2(self, count):
+        count._obj.value = self.cards
+        return 0
+
     def nvmlDeviceGetHandleByIndex_v2(self, index, device):
         device._obj.value = 1
-        return self.handle
+        # An index past the last card is an invalid argument.
+        return self.handle if index < self.cards else 2
 
     def nvmlDeviceGetName(self, device, name, size):
         name.value = b"RTX of the suite"
@@ -176,7 +181,7 @@ class SensorTests(unittest.TestCase):
         for load, why in (
             (absent, "нет драйвера NVIDIA"),
             (self.nvml(init=9), "драйвер NVIDIA не загружен"),
-            (self.nvml(handle=6), "нет карты NVIDIA"),
+            (self.nvml(cards=0), "нет карты NVIDIA"),
             (self.nvml(handle=999), "драйвер NVIDIA ответил: code 999")
         ):
             with self.subTest(why), self.assertRaises(temperatures.Unread) as raised:
