@@ -9,6 +9,13 @@ on:
   schedule:
     - cron: '17 */4 * * *'
   workflow_dispatch:
+    inputs:
+      targets:
+        description: >-
+          The targets to sync, by commas: owner/name for a public one, "private target 1" for a private one, whose name
+          must not be typed here. Empty is every target.
+        type: string
+        default: ''
 
 # The harness repository's contents are only read. Every write to a target goes
 # through HARNESS_SYNC_TOKEN: a pull request opened with this workflow's own
@@ -53,6 +60,11 @@ jobs:
           private=$(jq -e 'if type == "array" then length else empty end' <<<"$PRIVATE_TARGETS" 2> /dev/null) || private=1
           matrix=$(jq -c --argjson private "$private" \
             'map({label: .repo}) + [range($private) | {label: "private target \(. + 1)", index: .}]' targets.json)
+          # From the event's file, since an `env:` prints in the log. A name of no target is refused unquoted.
+          matrix=$(jq -ce --slurpfile event "$GITHUB_EVENT_PATH" '($event[0].inputs.targets // "") as $asked
+            | ($asked | split(",") | map(gsub("^[[:space:]]+|[[:space:]]+$"; ""))) as $names
+            | if $asked == "" then . elif $names - map(.label) == [] then map(select(.label | IN($names[]))) else empty end' <<<"$matrix") ||
+            { echo "::error::the targets input names one no list has: owner/name, or \"private target 1\", by commas"; exit 1; }
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   sync:
@@ -184,6 +196,7 @@ jobs:
           TARGET: ${{ steps.target.outputs.repo }}
           LABEL: ${{ matrix.target.label }}
           INDEX: ${{ matrix.target.index }}
+          ASKED: ${{ inputs.targets != '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -198,8 +211,11 @@ jobs:
           # Errors quote paths, refs and config, so a private target's print as their kind alone.
           private=()
           [ -z "$INDEX" ] || private=(--private-label "$LABEL")
+          # A start that names its targets passes a hold and the hour (README, The sync workflow).
+          asked=()
+          [ "$ASKED" != true ] || asked=(--asked)
           python -E -s -m harness_sync open-pr --payload payload --harness . --target target \
-            --commit "$commit" --repo "$TARGET" --run-url "$RUN_URL" "${private[@]}"
+            --commit "$commit" --repo "$TARGET" --run-url "$RUN_URL" "${asked[@]}" "${private[@]}"
 
       # The suites here read a private target's `config` in PRIVATE_TARGETS as its
       # config, and a change to it in the target touches nothing here. No workflow
