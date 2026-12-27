@@ -20,7 +20,7 @@ its first line.
 | The guard launcher | run-guard.sh starting the three guards and the rescue hook on any host's Python 3.12 or newer, exit 2 on every failure, `onFailure` refusing where a guard gave no verdict, one interpreter for an event's guards, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
 | Destructive classes | One table of what the harness refuses, the layer that refuses each, and the test that holds the table to the deny list and the hooks. |
 | The rescue hook | rescue-snapshot.py saving what a destructive git command would lose as a refs/rescue ref, failing closed on the snapshot alone, its retention, git-rescue.sh, and what still refuses. |
-| Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals. |
+| Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals, and the wait over a subagent's files it refuses. |
 | The ext transport and pinned grants | Why ext:: cannot be written as a rule, hook coverage, and fetch and pull grant pinning. |
 | Grant inventory and push helpers | Frontmatter grants, the numbered inventory, /ship's closed entries, sweep helpers, the lease-bound force-push helpers, the description helper, the branch-drop and sync-head helpers, the sync-PR reader and the review brief's check. |
 | Pull request reads and the locality verdict | Fixed-field PR helpers, the gh allow-list gate, #150, and pr-locality.sh's contract. |
@@ -2080,6 +2080,22 @@ middle; `DATA_ONLY_COMMANDS` is an allow-list because the converse fails open on
 the first wrapper nobody listed. A token made wholly of punctuation ends a run
 whatever it is glued into, so in `git log -1; (echo ok);git push …` the push
 stays out of the `echo` run.
+
+**A wait over a subagent's files is refused by the same hook.** `agent_wait`
+refuses a command that names a subagent's `tasks/<id>.output` or a path under a
+session's `subagents` directory and also waits: a `sleep` a shell or a script
+runs, a shell's `while` or `until`, or a followed `tail`
+(`docs/harness/token-rules.md`, *Waits*). Nothing is lost by such a command but
+time, which is why this is no row under *Destructive classes*. It reads the
+text rather than the argv, because the wait usually stands in a script a
+heredoc writes. A plain read is admitted, and so are a `for` over the files and
+a `while read` over their lines. Over the 64,770 Bash commands sessions ran on
+one machine in the fortnight to 2026-12-27 it refuses the ten that waited so and
+no command that did not, but for one that quoted this check's own cases. Three
+waits pass it: one in a script an earlier call wrote, whose text the command
+does not hold; one over `tasks/*.output`, which may be a shell's as well as an
+agent's; and one over a background shell's output, which the rule on waits
+leaves to the session.
 
 **Cost and failure direction.** Nested readings and extracted substitutions
 each recurse onto a string barely shorter than the one they came from, so a
