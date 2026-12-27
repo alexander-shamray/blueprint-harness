@@ -2,7 +2,8 @@
 import { $, el, TASKS, day, lasting, capital, plural, leads } from "./words.js";
 import { mem, unfolded, opens } from "./record.js";
 import { traced, waysOf } from "./tasks.js";
-import { save, GRADES, graver, gradeOf, graded, taskList, latest } from "./frame.js";
+import { GRADES, graver, gradeOf, graded, taskList } from "./lists.js";
+import { save, latest } from "./frame.js";
 
 // What waited for the owner when they last had the list of it open.
 let seenYours = mem.seen;
