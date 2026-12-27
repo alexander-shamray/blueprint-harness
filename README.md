@@ -757,6 +757,13 @@ reset` for everything the laptop serves, delete `artifacts/viewer/host` and star
 the viewer again. To shut out a lost phone, delete `artifacts/viewer/key` as well:
 every browser then needs the new link.
 
+Under 600 px only the page scrolls, and in the graph the graph. The list, the
+journal and the search are a screen each: a tap on a task opens its journal from
+the newest line, and the phone's own Back, or *Назад* at the top, returns to the
+same place in the list. The journal's selects, its search and *следить за
+новым* are one line that says what is chosen, and a tap on it unfolds them. The
+title in a night's row has a line of its own.
+
 An open app that loses the laptop says there is no connection and since when what
 it shows stands, and reads again by itself. It keeps nothing for later, so one
 opened while the laptop sleeps shows the browser's own page instead. A page out of
@@ -957,7 +964,9 @@ CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
 names. `test_page_answers.py` works the cards that take an answer in one more
 browser, against the server's own handler. `test_page_phone.py` works the page at
-a phone's and a foldable's sizes in three more, by made-up touches.
+a phone's and a foldable's sizes in three more, by made-up touches, and
+`test_page_screens.py` a phone's screens, their one scroll and the way back in
+two.
 
 After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run

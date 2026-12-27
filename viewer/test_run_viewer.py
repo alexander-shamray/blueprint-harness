@@ -2762,8 +2762,11 @@ class Node {
   prepend(...kids) { this.kids.unshift(...kids); }
   replaceChildren(...kids) { this.kids = kids; }
   querySelectorAll() { return this.kids; }
+  checkVisibility() { return !this.hidden; }
   get childNodes() { return this.kids.map(kid => typeof kid === "string" ? { nodeType: 3, data: kid } : kid); }
+  get firstChild() { return this.kids[0] ??= new Node("span"); }
   get lastChild() { return this.kids.at(-1); }
+  get selectedOptions() { return []; }
   get tagName() { return this.tag.toUpperCase(); }
   setAttribute(name, value) { (this.attrs ??= {})[name] = value; }
   addEventListener(name, act, capture) { if (capture) this[`on${name}`] = act; }

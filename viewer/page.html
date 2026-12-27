@@ -90,8 +90,8 @@ body { margin: 0; height: 100vh; height: 100dvh; padding: env(safe-area-inset-to
 .rest-of { margin: 0; padding: 0; list-style: none; } .rest-of li { margin-top: var(--s1); }
 .plain { padding: 0; border: 0; background: none; text-align: left; }
 /* One stroke tells what opens and what is open. */
-:is(.cap .plain, button.num .line, #yours h2 button)::after { content: ""; display: inline-block; width: .4em; height: .4em; margin: 0 .15em .2em .45em; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
-:is(.cap .plain[aria-expanded="true"], button.num[aria-expanded="true"] .line, #yours h2 button[aria-expanded="true"])::after { margin-bottom: -.05em; rotate: 225deg; }
+:is(.cap .plain, button.num .line, #yours h2 button, #sifts)::after { content: ""; display: inline-block; width: .4em; height: .4em; margin: 0 .15em .2em .45em; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+:is(.cap .plain[aria-expanded="true"], button.num[aria-expanded="true"] .line, #yours h2 button[aria-expanded="true"], #sifts[aria-expanded="true"])::after { margin-bottom: -.05em; rotate: 225deg; }
 .plain:hover { text-decoration: underline; } :where(header, #resources) button { cursor: pointer; }
 /* The head stays over what scrolls under it. */
 header { grid-column: 1 / -1; position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; padding: var(--s3) var(--s4);
@@ -203,7 +203,7 @@ button:where(:hover:not(:disabled)) { background: var(--pick); }
 .run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
 .own { color: var(--own); } .rest { color: var(--rest); } .track { color: var(--track); }
 #bar { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: var(--s2) var(--s3);
-  border-bottom: 1px solid var(--hair); } #search { flex: 1; min-width: 140px; }
+  border-bottom: 1px solid var(--hair); } #search { flex: 1; min-width: 140px; } #back, #whose, #sifts { display: none; }
 #log { flex: 1; overflow: auto; overflow-anchor: none; padding: var(--s2) var(--s3); }
 .entry { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s2); padding: var(--s1) 0;
   border-bottom: 1px solid var(--hair); }
@@ -258,11 +258,16 @@ mark { background: var(--hit); color: var(--text); }
 /* A foldable that is opened has room for the list beside the journal. */
 @media (min-width: 600px) and (max-width: 760px) { body { grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, 46vw), 100vw - 320px) 7px minmax(0, 1fr); }
   main { margin: var(--s2) var(--s2) var(--s2) 0; } #split { display: block; } }
-/* A phone scrolls the page, and what is long has a height of its own within it. */
+/* A phone scrolls the page and nothing in it but the graph, so the list, the open journal and the search are a screen each. */
 @media (max-width: 599px) { html { scroll-padding-top: calc(env(safe-area-inset-top) + 68px); } body { display: block; height: auto; min-height: 100vh; min-height: 100dvh; } #resources, #sources, #sift, #foot, #card { max-height: none; }
-  nav { max-height: 60vh; max-height: 60dvh; } main, #lookup { height: 88vh; height: 88dvh; } #scene { height: 72vh; height: 72dvh; } #seek, #search { flex: 1 1 100%; } kbd { display: none; }
+  nav, #log, #hits { overflow: visible; } nav, main, #lookup, #resources { overflow-anchor: none; } main { margin: var(--s2); } #scene { height: 72vh; height: 72dvh; } #seek, #search { flex: 1 1 100%; } kbd { display: none; }
+  [data-screen="list"] main, [data-screen="journal"] nav, :is([data-screen="journal"], [data-screen="search"]) :is(h1, #resources, #rest > :not(#seek, #lost)), [data-screen="journal"] #seek { display: none; }
+  :is([data-screen="journal"], [data-screen="search"]) #back { display: block; } [data-screen="journal"] #rest:has(#lost:empty) { display: none; }
+  #whose { display: block; flex: 1 0 100%; margin: 0; font-size: 15px; overflow-wrap: anywhere; } #sifts { display: flex; flex: 1; align-items: center; min-width: 0; } #sifts span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #sifts::after { flex: none; } #sifts[aria-expanded="true"] { flex: 1 0 100%; }
+  #bar:has(#sifts[aria-expanded="false"]) > :is(select, #search, label) { display: none; }
+  .task .top { flex-wrap: wrap; } .task .top b { order: 1; flex: 1 0 100%; }
   /* The name, the pages and the menu alone stay, or the head would take a third of the screen. */
-  header { display: contents; } #top, #rest { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; padding: var(--s2) var(--s4); background: var(--card); } #themes { margin-left: auto; }
+  header { display: contents; } #top, [data-screen] #rest { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; padding: var(--s2) var(--s4); background: var(--card); } #themes { margin-left: auto; }
   #top { position: sticky; top: 0; z-index: 1; margin-top: calc(-1 * env(safe-area-inset-top)); padding-top: calc(env(safe-area-inset-top) + var(--s2)); box-shadow: var(--lift); } }
 /* Short, and none for a reader who asked for none: what is opened unrolls, and a number that has changed drops in. */
 @media (prefers-reduced-motion: no-preference) {
@@ -284,7 +289,7 @@ mark { background: var(--hit); color: var(--text); }
 </head>
 <body>
 <header>
-  <div id="top"><h1>Ход задач</h1>
+  <div id="top"><button id="back" type="button"></button><h1>Ход задач</h1>
     <div id="view" role="group" aria-label="Что открыто"><button id="tolog" type="button">Журнал</button><button id="tograph" type="button">Граф</button></div>
     <button id="themes" type="button" popovertarget="theme"></button>
     <div id="theme" popover role="group" aria-label="Оформление">
@@ -307,6 +312,7 @@ mark { background: var(--hit); color: var(--text); }
   title="Потяните, чтобы изменить ширину; двойной щелчок вернёт исходную"></div>
 <main>
   <div id="bar">
+    <h2 id="whose"></h2><button id="sifts" class="plain" type="button" aria-expanded="false" aria-controls="bar"><span></span></button>
     <select id="agent" aria-label="Чей журнал"></select>
     <select id="kind" aria-label="Что показывать">
       <option value="">всё</option><option value="say prompt pr">сообщения</option>
@@ -449,8 +455,8 @@ function write(next) {
     only, synced, chain: chain ?? "", task: picked ?? "", bumped: bumped ?? "", find: $("find").value, cam: snap(),
     run: chosen?.key ?? "", stand: chosen ? "" : standing?.key ?? mem.stand, kind: $("kind").value, search: $("search").value,
     // Until a journal is open, what was kept of one is still to be used.
-    ...reading() ? { agent: $("agent").value || "", session, read: readAt ?? spot(), follow: $("follow").checked } : { agent: mem.agent, session: mem.session, read: mem.read, follow: mem.follow },
-    all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-200), seen: seenYours, drafts, list: listAt ?? $("list").scrollTop,
+    ...reading() ? { agent: $("agent").value || "", session, read: spotted = readAt ?? spot(), follow: $("follow").checked } : { agent: mem.agent, session: mem.session, read: mem.read, follow: mem.follow },
+    all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-200), seen: seenYours, drafts, list: listAt ?? rolls($("list")).scrollTop,
     ...Object.fromEntries(LOOKS.map(name => [name, $(name).value || mem[name]])) };
   owed = due;
   try { localStorage.setItem("viewer", JSON.stringify(now)); owed = null; for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
@@ -466,17 +472,29 @@ addEventListener("pagehide", () => { if (saving) write(); });
 const heed = () => dress({ ...stored(), ...owed });
 addEventListener("storage", e => { if (e.key !== "viewer") return; owed = null; heed(); }); addEventListener("pageshow", e => { if (e.persisted) heed(); });
 
+// What scrolls a list or a journal: itself, but on a phone the page, which has one of them at a time. What is out of sight has
+// no scroll, so none is read of it or given to it.
+const phone = matchMedia("(max-width: 599px)"), inSight = box => box.checkVisibility();
+const rolls = box => !phone.matches ? box : inSight(box) ? document.documentElement : { scrollTop: 0 };
+// Whether a phone has the journal on its screen and not the list, where the pages the reader left had been scrolled to, and the
+// entry last read, for a window that changes its width.
+let opened = false, spotted = null;
+const tops = {};
+
 // The page, the task and the run stand in the address. What it names wins over the record, an empty name being none, and
 // what it leaves out is as it was.
 const PAGES = ["log", "graph", "search"], place = () => showing() ? "graph" : $("lookup").hidden ? "log" : "search";
-const address = () => `#${place()}&task=${encodeURIComponent(picked ?? "")}&run=${encodeURIComponent(chosen?.key ?? "")}`;
+const screenNow = () => place() !== "log" ? place() : opened ? "journal" : "list";
+const address = () => `#${place() === "log" && opened ? "journal" : place()}&task=${encodeURIComponent(picked ?? "")}&run=${encodeURIComponent(chosen?.key ?? "")}`;
 const named = () => { const [page, ...rest] = location.hash.slice(1).split("&"), names = new URLSearchParams(rest.join("&"));
-  return { page: PAGES.includes(page) ? page : null, task: names.get("task"), run: names.get("run") }; };
-// One click may change two of the three and is one step of the history. What the page changed by itself is none.
+  return { page: page === "journal" ? "log" : PAGES.includes(page) ? page : null, journal: page === "journal", task: names.get("task"), run: names.get("run") }; };
+// One click may change two of the three and is one step of the history. What the page changed by itself is none. A step keeps
+// that it was made here, so that there is one to go back by. The page puts itself where it was, for it alone knows when that is drawn.
+history.scrollRestoration = "manual";
 let going = "";
 function go(how) {
   if (!going) queueMicrotask(() => { const to = address(), by = going; going = "";
-    if (to !== location.hash) { history[by](null, "", to); if (by === "pushState" || document.hasFocus()) save(); } });
+    if (to !== location.hash) { history[by](by === "pushState" || history.state, "", to); if (by === "pushState" || document.hasFocus()) save(); } });
   if (going !== "replaceState") going = how;
 }
 // What the page had to let go of, said until another is chosen.
@@ -529,8 +547,7 @@ function task(key, query, parts, hasLog) {
   if (parts.quiet) top.append(parts.quiet);
   b.append(top, el("span", "dim", parts.info));
   if (parts.last) b.append(el("span", "dim last", parts.last));
-  // On a phone the journal is under the list, out of sight.
-  b.onclick = () => { choose({ key, query }); if (matchMedia("(max-width: 599px)").matches) document.querySelector("main").scrollIntoView(); };
+  b.onclick = () => { choose({ key, query }); if (phone.matches) bring(true); };
   return b;
 }
 
@@ -1201,13 +1218,15 @@ async function runs() {
       const now = conducts(true), past = [...conducts(false), ...nights(false)], live = [...nights(true), ...starting], repos = el("div", "repos");
       repos.append(...live); if (live.length) now.push(repos);
       if (run) now.push(...queueLines(run));
-      const held = document.activeElement?.dataset?.key, said = hinted?.dataset.key, top = $("list").scrollTop;
+      const held = document.activeElement?.dataset?.key, said = hinted?.dataset.key, box = rolls($("list")), top = box.scrollTop;
+      // The page keeps the row the reader is at, though what stands over the list grows; at the head it stays at the head.
+      const over = () => phone.matches && top + $("top").offsetHeight > $("list").offsetTop ? $("list").offsetTop : 0, was = over();
       showRed(all.red);
       showResources(all); showYours(all.yours, all.tasks); showSources();
       $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
       $("past").replaceChildren(...past);
       $("pastcount").textContent = String(past.length);
-      $("list").scrollTop = top;
+      box.scrollTop = was ? top + $("list").offsetTop - was : top;
       if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
       // A tooltip outlives neither its chip, which goes without a word, nor its being put away, which the focus given back undoes.
       if (said !== held || hinted?.isConnected === false) hush();
@@ -1479,13 +1498,16 @@ const ofKind = rows => { const kinds = $("kind").value.split(" ").filter(Boolean
 const hunt = searcher($("search"), () => ofKind($("log").querySelectorAll(".entry")), next => { quest = next; tell(); save(); });
 function sift(rows) { for (const _ of quest.over(ofKind(rows))); tell(); }
 function tell() {
-  const all = [...$("log").querySelectorAll(".entry")], found = quest.found(), rows = [];
+  const all = [...$("log").querySelectorAll(".entry")], found = quest.found(), rows = []; tellSifts();
   for (const row of all) { const out = !found.has(drawnRows.get(row)); if (row.hidden !== out) row.hidden = out; if (!out) rows.push(row); }
   $("count").textContent = `${rows.length} из ${all.length}`; $("alike").textContent = quest.said();
   light(rows);
 }
 // The log is another's: what is typed is looked for in it from the start.
-function anew() { hunt.stop(); spoken = lexicon(); quest = searchFor($("search").value); $("alike").textContent = ""; light([]); }
+function anew() { hunt.stop(); spoken = lexicon(); quest = searchFor($("search").value); $("alike").textContent = ""; light([]); tellSifts(); }
+// What the journal is sifted by, in the one line a phone folds that into.
+function tellSifts() { $("sifts").firstChild.textContent = [...["agent", "kind"].map(name => $(name).selectedOptions[0]?.text), $("search").value.trim() && `«${$("search").value.trim()}»`].filter(Boolean).join(" · "); }
+$("sifts").onclick = () => $("sifts").setAttribute("aria-expanded", String($("sifts").ariaExpanded !== "true"));
 // What was found is marked over the text and not in it, and in an entry only as it comes near the window.
 function light(rows) {
   lamp?.disconnect(); lamp = null;
@@ -1500,7 +1522,7 @@ function light(rows) {
         marks.add(new StaticRange({ startContainer, startOffset, endContainer, endOffset })); }
     }
     CSS.highlights.set("found", marks);
-  }, { root: $("log"), rootMargin: "100% 0px" });
+  }, { root: phone.matches ? null : $("log"), rootMargin: "100% 0px" });
   rows.forEach(row => lamp.observe(row));
 }
 
@@ -1508,7 +1530,7 @@ function agents(list, shown) {
   const pick = $("agent");
   if (listed !== (listed = JSON.stringify(list)))
     pick.replaceChildren(new Option(whose(), ""), ...list.map(a => new Option(`агент: ${a.title}`, a.id)));
-  pick.value = shown;
+  pick.value = shown; tellSifts();
 }
 
 // Whose journal it is, bar its agents'.
@@ -1532,12 +1554,12 @@ async function log() {
     agents(got.agents, got.agent);
     // A session records its pull request again at every push.
     const rows = got.entries.map(e => ({ ...e, nth: met++ })).filter(e => e.kind !== "pr" || pull !== (pull = e.title)).map(entryRow);
-    const tall = $("log").scrollHeight, top = $("log").scrollTop;
+    const tall = $("log").scrollHeight, box = rolls($("log")), top = box.scrollTop;
     $("log").prepend(...rows.toReversed());
     if (rows.length || got.reset) sift(rows);
     // What is being read stays where it is while newer entries come in above it.
     if (readAt) settleLog();
-    else if (rows.length) $("log").scrollTop = $("follow").checked ? 0 : top + $("log").scrollHeight - tall;
+    else if (rows.length) box.scrollTop = $("follow").checked ? 0 : top + $("log").scrollHeight - tall;
     if (got.more) wait = 0;
   } catch (e) {
     if (mine !== turn) return;
@@ -1551,31 +1573,44 @@ async function log() {
 }
 
 const GUEST = "Журнала этого агента больше нет, показан журнал самой задачи";
+// Where the first line of a journal is on the page: under what stays over it.
+const brink = box => phone.matches ? $("top").offsetHeight : box.offsetTop;
 // The entry the reader has at the top, counted from the oldest, since newer ones come in above it, and how far into it.
 function spot() {
   if ($("follow").checked) return null;
-  const box = $("log"), rows = [...box.querySelectorAll(".entry")], top = row => row.offsetTop - box.offsetTop;
-  const at = rows.findIndex(row => !row.hidden && top(row) + row.offsetHeight > box.scrollTop);
-  return at < 0 ? { n: -1, by: 0 } : { n: rows.length - 1 - at, by: box.scrollTop - top(rows[at]) };
+  const box = $("log"), rows = [...box.querySelectorAll(".entry")], top = row => row.offsetTop - brink(box), { scrollTop } = rolls(box);
+  const at = rows.findIndex(row => !row.hidden && top(row) + row.offsetHeight > scrollTop);
+  return at < 0 ? { n: -1, by: 0 } : { n: rows.length - 1 - at, by: scrollTop - top(rows[at]) };
 }
 // What is hidden has no scroll, so a page the reader comes back to is put where it was. An entry a search led to is known
 // by its number among all the session's own, and is marked and opened.
 function settleLog() {
-  if (place() !== "log" || !full) return;
-  const box = $("log"), rows = [...box.querySelectorAll(".entry")], row = readAt && rows.at(-1 - readAt.n);
+  if (!inSight($("log")) || !full) return;
+  const box = $("log"), roll = rolls(box), rows = [...box.querySelectorAll(".entry")], row = readAt && rows.at(-1 - readAt.n);
   const led = readAt?.nth != null && rows.find(each => each.dataset.nth === String(readAt.nth));
   if (led) {
     const fold = led.querySelector("details"); if (fold) fold.open = true;
-    led.className = "entry at"; box.scrollTop = led.offsetTop - box.offsetTop - 40;
-  } else if ($("follow").checked) box.scrollTop = 0;
-  else if (row && readAt.n >= 0) box.scrollTop = row.offsetTop - box.offsetTop + readAt.by;
+    led.className = "entry at"; roll.scrollTop = led.offsetTop - brink(box) - 40;
+  } else if ($("follow").checked) roll.scrollTop = 0;
+  else if (row && readAt.n >= 0) roll.scrollTop = row.offsetTop - brink(box) + readAt.by;
   readAt = null;
 }
-function settleList() { if (listAt == null || place() !== "log" || !drawn) return; $("list").scrollTop = listAt; listAt = null; }
+function settleList() { if (listAt == null || !inSight($("list")) || !drawn) return; rolls($("list")).scrollTop = listAt; listAt = null; }
+// The journal comes in place of the list, or the list in its place, each to where it was; one newly chosen has no place yet.
+function bring(journal) {
+  if (journal === opened) return;
+  if (place() === "log") { if (journal) listAt ??= rolls($("list")).scrollTop; else readAt ??= spot(); }
+  opened = journal; document.documentElement.dataset.screen = screenNow(); go("pushState");
+  if (place() !== "log") return;
+  if (journal) { rolls($("log")).scrollTop = 0; settleLog(); } else settleList();
+}
+// A window grown past a phone's width, or shrunk to it, scrolls by another box: the entry read is found again in it, and the list starts from its top.
+phone.onchange = () => { listAt = inSight($("list")) ? null : listAt ?? 0; if (!$("follow").checked) readAt ??= spotted; settleLog(); };
 
 // The issue and the pull requests of the task whose journal is open.
 function showWays() {
   const { repo, run, group } = reading()?.query ?? {}, n = latest?.nights.find(each => each.repo === repo && each.run === run), g = n?.groups.find(each => each.id === group);
+  $("whose").textContent = !reading() ? "" : g?.title || (reading().query.conduct ? "Оркестратор" : reading().key);
   const said = JSON.stringify([group, g && tasksOf(n, g).map(id => traced[id])]);
   if ($("ways").dataset.said === said) return;
   const held = document.activeElement?.dataset?.key;
@@ -1589,7 +1624,7 @@ const away = () => chosen && !buttons().some(b => !b.closest("details:not([open]
 function leave() {
   buttons().forEach(b => b.setAttribute("aria-current", "false"));
   // An answer still on its way finds another turn and is dropped.
-  clearTimeout(timer); turn++; chosen = readAt = null; sought = widened = false; go("replaceState");
+  go("replaceState"); bring(false); clearTimeout(timer); turn++; chosen = readAt = null; sought = widened = false;
   empty(); stand(); showWays();
 }
 function empty() {
@@ -1649,8 +1684,9 @@ $("kind").onchange = () => hunt.soon(0);
 $("all").onchange = () => { drawn = ""; };
 // Scrolling down to read stops the jumps to the newest entry; coming back to the top starts them again. The margin is
 // less than an entry's height, so one that comes in above the reader does not start them.
-$("log").onscroll = () => { if (place() === "log") $("follow").checked = $("log").scrollTop < 10; };
-$("follow").onchange = () => { if ($("follow").checked) $("log").scrollTop = 0; };
+const followed = () => { if (inSight($("log"))) $("follow").checked = rolls($("log")).scrollTop < 10; };
+$("log").onscroll = () => { if (!phone.matches) followed(); }; document.onscroll = () => { if (phone.matches) followed(); };
+$("follow").onchange = () => { if ($("follow").checked) rolls($("log")).scrollTop = 0; };
 
 // What is kept is the width the list came out at, since the window bounds it.
 function widen(width) {
@@ -2192,7 +2228,7 @@ function card() {
   if (t.url && !(t.sync && traced[t.id])) ways.append(leads(t.sync ? "Pull request на GitHub" : "Задача на GitHub", t.url), " ");
   for (const pulls of pullsOf([t.id], "card")) { const line = el("p", "traced"); line.append(pulls); rows.push(line); }
   // A finished night is in the archive, and past the newest few only on demand; the log goes with its line there.
-  if (t.log) ways.append(link("Журнал", () => { const { repo, run, group, past } = t.log; if (past) $("archive").open = $("all").checked = true; turnTo("log"); seek(`${repo}/${run}/${group}`); }), " ");
+  if (t.log) ways.append(link("Журнал", () => { const { repo, run, group, past } = t.log; if (past) $("archive").open = $("all").checked = true; if (phone.matches) bring(true); turnTo("log"); seek(`${repo}/${run}/${group}`); }), " ");
   ways.append(link(chain === t.id ? "Показать все задачи" : "Только её цепочка", () => { chain = chain === t.id ? null : t.id; sieve(); card(); }));
   rows.push(ways, ...list("Ждёт", t.waits), ...list("Её держит группа задач", holders(t)));
   const levels = Object.values(t.behind), direct = Object.keys(t.behind).filter(id => t.behind[id] === 1);
@@ -2327,19 +2363,24 @@ async function graph() {
   clearTimeout(asking); asking = setTimeout(graph, 5000);
 }
 
-function turnTo(to) {
-  if (to !== "log" && place() === "log") { listAt ??= $("list").scrollTop; readAt ??= spot(); }
+function turnTo(to, at) {
+  const from = place(), page = document.documentElement;
+  if (to !== "log" && from === "log") { listAt ??= rolls($("list")).scrollTop; readAt ??= spot(); }
+  if (phone.matches) tops[from] = page.scrollTop;
   $("graph").hidden = to !== "graph"; $("lookup").hidden = to !== "search";
   // Nothing reads the graph while it is not shown, so nothing would take back that it was not read.
   if (to !== "graph") breaks(GRAPH);
   for (const part of [$("list"), split, document.querySelector("main")]) part.hidden = to !== "log";
   for (const [name, page] of [["tolog", "log"], ["tograph", "graph"]]) $(name).setAttribute("aria-pressed", String(to === page));
-  go("pushState");
-  if (to === "graph") { card(); redraw(); graph(); } else if (to === "search") { lookUp(); $("look").focus?.(); } else { settleList(); settleLog(); }
+  document.documentElement.dataset.screen = screenNow(); go("pushState");
+  if (phone.matches && to !== from) page.scrollTop = at ?? 0;
+  if (to === "graph") { card(); redraw(); graph(); } else if (to === "search") { lookUp(); if (at == null) $("look").focus?.(); } else { settleList(); settleLog(); }
 }
-for (const [name, page] of [["tolog", "log"], ["tograph", "graph"]]) $(name).onclick = () => { if (place() !== page) turnTo(page); };
+for (const [name, page] of [["tolog", "log"], ["tograph", "graph"]]) $(name).onclick = () => { if (place() !== page) turnTo(page); else if (phone.matches && page === "log") bring(false); };
+// By the step that led here, as the phone's own Back does; a page opened at its address has none and goes to the list.
+$("back").append(...signed("◂ Назад")); $("back").onclick = () => { if (history.state) return history.back(); go("replaceState"); bring(false); if (place() !== "log") turnTo("log"); };
 $("pool").onclick = () => { $("resources").open = true; const head = document.querySelector('[data-key="card/agents"]'); head?.scrollIntoView({ block: "nearest" }); head?.focus({ preventScroll: true }); };
-$("mine").onclick = () => { turnTo("log"); unfolded.add("yours"); showYours(latest.yours, latest.tasks); listAt = null; $("list").scrollTop = 0; $("yours").focus({ preventScroll: true }); };
+$("mine").onclick = () => { bring(false); turnTo("log"); unfolded.add("yours"); showYours(latest.yours, latest.tasks); listAt = null; if (phone.matches) $("yours").scrollIntoView(); else $("list").scrollTop = 0; $("yours").focus({ preventScroll: true }); };
 
 // The search over every journal. The server finds, by the rules the searches here go by, and gives of each entry the piece
 // that holds every word; the page says and marks by them what was found.
@@ -2412,7 +2453,7 @@ function showHits({ groups, cut, full }, text) {
 // A filter of the log would hide the entry it is opened at, or those about it.
 function openHit({ repo, run, group }, { agent, session, nth }) {
   $("kind").value = $("search").value = "";
-  turnTo("log"); seek(group ? `${repo}/${run}/${group}` : `conduct/${run}`, { agent, session, read: { n: -1, by: 0, nth } });
+  if (phone.matches) bring(true); turnTo("log"); seek(group ? `${repo}/${run}/${group}` : `conduct/${run}`, { agent, session, read: { n: -1, by: 0, nth } });
 }
 // The field stands over every page, and its words, Enter in it or its key open the search.
 $("look").oninput = () => { if (place() === "search") lookSoon(); else if ($("look").value.trim()) turnTo("search"); };
@@ -2510,8 +2551,9 @@ addEventListener("resize", () => { redraw(); if (!$("found").hidden) beneath(); 
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
 // Back, forward, or an address typed over this one.
 addEventListener("popstate", () => {
-  const { page, task, run } = named(); go("replaceState");
-  if (page && page !== place()) turnTo(page);
+  const { page, journal, task, run } = named(); go("replaceState");
+  if (page === "log") bring(journal);
+  if (page && page !== place()) turnTo(page, phone.matches ? tops[page] : undefined);
   if (task != null && task !== (picked ?? "")) {
     pick(task || null);
     // Whether one the page does not hold is gone is for a new reading to say.
@@ -2520,7 +2562,7 @@ addEventListener("popstate", () => {
   if (run != null && run !== (chosen?.key ?? "")) { lose("run"); if (run) seek(run); else leave(); }
 });
 {
-  const { page, task, run } = named(), log = run ?? mem.run; go("replaceState");
+  const { page, journal, task, run } = named(), log = run ?? mem.run; opened = journal; go("replaceState");
   if (task != null) picked = task || null;
   linked = !!task; if (picked) bumped = null;
   for (const name of ["find", "search", "kind", "look", "lookkind", "lookdays"]) $(name).value = mem[name];
