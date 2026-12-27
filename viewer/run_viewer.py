@@ -362,8 +362,10 @@ def linked_pulls(slug, known):
                 "-f",
                 f"name={name}",
                 *(["-f", f"after={after}"] if after else [])])["data"]["repository"]
-            checks |= {int(pull["number"]): CHECKED.get((last["commit"]["statusCheckRollup"] or {}).get("state"), "open")
-                       for pull in read["open"]["nodes"] for last in pull["commits"]["nodes"]}
+            for pull in read["open"]["nodes"]:
+                for last in pull["commits"]["nodes"]:
+                    said = (last["commit"]["statusCheckRollup"] or {}).get("state")
+                    checks[int(pull["number"])] = CHECKED.get(said, "open")
             for pull in read["changed"]["nodes"]:
                 closes = [int(issue["number"]) for issue in pull["closingIssuesReferences"]["nodes"]
                           if issue["repository"]["nameWithOwner"].lower() == slug.lower()]

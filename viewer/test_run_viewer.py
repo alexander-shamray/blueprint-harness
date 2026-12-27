@@ -3718,7 +3718,14 @@ class PageTests(unittest.TestCase):
 
     def test_text_edges_and_signs_stand_out_on_every_surface_in_every_skin_and_both_themes(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
-        surfaces, states = ("bg", "card", "over", "pick", "panel", "tile"), ("run", "ok", "bad", "wait", "own", "rest", "track")
+        surfaces, states = ("bg", "card", "over", "pick", "panel", "tile"), (
+            "run",
+            "ok",
+            "bad",
+            "wait",
+            "own",
+            "rest",
+            "track")
         # A state is text on each of them: a chip under the pointer and the row of the chosen task are of the ground of what is picked.
         least = {
             4.5: [(ink, ground) for ink in ("text", "dim", "low", "medium", "high", "critical", *states) for ground in surfaces]
@@ -3750,7 +3757,10 @@ class PageTests(unittest.TestCase):
                 if (skin, theme) != ("contrast", 1):
                     self.assertGreaterEqual(contrast(inks["panel"][theme], inks["bg"][theme]), 1.05)
                 # In the light the card is the lightest, and in the dark each is lighter than the one under it.
-                shades = [times([[0.2126, 0.7152, 0.0722]], light(inks[name][theme]))[0] for name in ("panel", "bg", "tile")]
+                shades = [times([[0.2126, 0.7152, 0.0722]], light(inks[name][theme]))[0] for name in (
+                    "panel",
+                    "bg",
+                    "tile")]
                 self.assertGreater(shades[2], shades[0])
                 self.assertGreaterEqual(shades[2], shades[1])
                 self.assertEqual(bool(theme) and skin != "contrast", shades[0] > shades[1])
@@ -6523,7 +6533,9 @@ class LinksPageTests(ScriptCase):
             {
                 "links": {f"shop#{n}": self.link(n, pull) for n, (pull, _) in enumerate(given.values())},
                 "pulls": {name: [f"shop#{n}"] for n, name in enumerate(given)}})
-        self.assertEqual({name: text for name, (_, text) in given.items()}, {name: each[0]["text"] for name, each in seen.items()})
+        self.assertEqual(
+            {name: text for name, (_, text) in given.items()},
+            {name: each[0]["text"] for name, each in seen.items()})
         self.assertEqual({"PR #5"}, {text for each in seen.values() for text in each[0]["names"]})
 
     def test_a_pull_request_is_shown_once_after_the_tasks_it_carries(self):
