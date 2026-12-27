@@ -70,6 +70,11 @@ cases["a journal opened by its address, and one read over a reload, go back to t
   sized(390); await open(); await opens("A4"); await goes(1000); const read = entryAt(); await reload(); await whole(); await pause(80); same([screen(), entryAt()], [["log"], read], "after a reload");
   const hash = win.location.hash; await open(`/${hash}`); await whole(); same([screen(), win.history.state], [["log"], null], "by the address"); await tap($("#back")); same([screen(), at()], [["list"], 0], "the list");
 };
+cases["the signs of the head stand over each screen, and the count of agents leads to its card from any"] = async () => {
+  sized(390); const red = [{ id: "shop#9", title: "main is red", url: "https://example.com/9", ready: 2 }], signs = () => ["red", "data", "pool", "mine"].filter(id => shown($(`#${id}`)));
+  for (const enters of [() => {}, () => opens("A9"), toSearch]) { await open("/", null, { runs: { ...given.runs, red } }); await enters(); same(signs(), ["red", "data", "pool", "mine"], `over ${screen()}`);
+    await tap($("#pool")); const { top, bottom } = $('[data-key="card/agents"]').getBoundingClientRect(); same([screen(), bottom > 0 && top < 800], [["list"], true], "the card"); }
+};
 cases["the title in a row of a night has a line of its own"] = async () => {
   for (const width of WIDTHS) { sized(width); await open(); const e = row("A7"), title = e.querySelector(".top b").getBoundingClientRect(), line = e.querySelector(".top").getBoundingClientRect();
     const others = $$(".top > :not(b)", e).filter(shown).map(each => each.getBoundingClientRect().bottom); same([Math.round(title.width - line.width), others.length > 0, others.every(bottom => bottom <= title.top + 0.5)], [0, true, true], `at ${width}`); }
@@ -99,7 +104,7 @@ class ScreensPageTests(unittest.TestCase):
         for name, wrong in found.items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertEqual(11, len(found))
+        self.assertEqual(12, len(found))
 
 
 if __name__ == "__main__":

@@ -78,7 +78,7 @@ cases["an opened foldable has the list beside the journal"] = async () => {
 };
 cases["a phone scrolls the page, and a task chosen brings its journal"] = async () => {
   sized(390); await open(); same(doc.documentElement.scrollHeight > 900, true, "the page is long"); await run();
-  await until(() => Math.abs($("main").getBoundingClientRect().top) < 120, "the journal");
+  await until(() => { const signs = $("#rest").getBoundingClientRect().bottom; return signs > 0 && Math.abs($("main").getBoundingClientRect().top - signs) < 24; }, "the journal under the signs");
 };
 cases["an answer is not offered, and it says where one is given"] = async () => {
   const item = { ...ITEM, reply: REPLY }; sized(390);
