@@ -203,7 +203,7 @@ button:where(:hover:not(:disabled)) { background: var(--pick); }
 /* A long title is whole in its tooltip and in the open task. */
 .task:not([aria-current="true"]) .top b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .dim, small { color: var(--dim); font-size: var(--type-s); } .last { display: block; white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; }
+  text-overflow: ellipsis; } .last.wait { white-space: normal; }
 .run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
 .own { color: var(--own); } .rest { color: var(--rest); } .track { color: var(--track); }
 #bar { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: var(--s2) var(--s3);
