@@ -578,6 +578,38 @@ class TheDecision(unittest.TestCase):
                 self.assertNotIn("introduces it", out)
                 self.assertNotIn("bootstrap", out)
 
+    def list_shape_over(self, held: str) -> tuple[int, str]:
+        """The list-shape step's exit and output over a base holding that one file of the gate's directory."""
+        gate = ".github/list-shape-gate/list_shape_gate.py"
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            git(repo, "init", "-q", "-b", "main")
+            (repo / gate).parent.mkdir(parents=True)
+            (repo / gate).with_name(held).write_text("{}\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+            sha = git(repo, "rev-parse", "HEAD")
+            (repo / gate).write_text("print('judged')\n", encoding="utf-8")
+            rc, out, _ = run_step(
+                step_script("list_shape"),
+                {"BASE_SHA": sha, "HEAD_SHA": sha, "GATE": gate, "RUNNER_TEMP": directory},
+                cwd=repo)
+        return rc, out
+
+    def test_a_base_holding_the_list_shape_config_alone_is_the_bootstrap(self) -> None:
+        # A target may say its tree is clean before the sync that brings the gate, which would then be red on itself.
+        rc, out = self.list_shape_over("config.json")
+        self.assertEqual(0, rc, out)
+        self.assertIn("(bootstrap)", out)
+        self.assertIn("judged", out)
+
+    def test_a_base_holding_part_of_the_list_shape_gate_is_refused(self) -> None:
+        for held in ("README.md", "test_list_shape_gate.py"):
+            with self.subTest(held=held):
+                rc, out = self.list_shape_over(held)
+                self.assertEqual(1, rc, out)
+                self.assertIn("but no .github/list-shape-gate/list_shape_gate.py", out)
+
     def test_the_locality_gate_judges_only_on_the_decision(self) -> None:
         self.assertIn("steps.decide.outputs.locality == 'true'", step_of("locality_take"))
         self.assertIn("${{ steps.decide.outputs.locality }}", step_of("verdicts"))
