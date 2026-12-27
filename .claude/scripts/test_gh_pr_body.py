@@ -34,8 +34,11 @@ class PrBodyHelper(unittest.TestCase):
         self.gh()
 
     def git(self, *args, cwd=None):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd or self.repo, check=True,
-                       capture_output=True)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            cwd=cwd or self.repo,
+            check=True,
+            capture_output=True)
 
     def live(self, text):
         (self.dir / "live").write_bytes(text.encode("utf-8"))
@@ -47,7 +50,8 @@ class PrBodyHelper(unittest.TestCase):
     def gh(self, row="OPEN\\tfeat/x\\tmain\\tfalse", api_exit=0):
         record = self.dir.as_posix()
         stub = self.dir / "bin" / "gh"
-        stub.write_text(GH_STUB + textwrap.dedent(f"""\
+        stub.write_text(
+            GH_STUB + textwrap.dedent(f"""\
             case "$1 $2 $*" in
               "repo view "*visibility*) echo PRIVATE ;;
               "repo view "*) echo 'acme/widgets' ;;
@@ -59,15 +63,23 @@ class PrBodyHelper(unittest.TestCase):
                 exit {api_exit} ;;
               *) echo "stub gh: unexpected call: $*" >&2; exit 99 ;;
             esac
-            """), encoding="utf-8", newline="\n")
+            """),
+            encoding="utf-8",
+            newline="\n")
         stub.chmod(0o755)
 
     def run_helper(self, *args, cwd=None, helper=HELPER):
         # A dispatched executor running this suite exports its group, which would judge every body here by it.
-        env = {**{name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCH_ISSUES"},
-               "PATH": str(self.dir / "bin") + os.pathsep + os.environ["PATH"]}
-        return subprocess.run([BASH, str(helper), *(args or ("7", BODY))], cwd=cwd or self.repo, env=env,
-                              capture_output=True, text=True, encoding="utf-8")
+        env = {
+            **{name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCH_ISSUES"},
+            "PATH": str(self.dir / "bin") + os.pathsep + os.environ["PATH"]}
+        return subprocess.run(
+            [BASH, str(helper), *(args or ("7", BODY))],
+            cwd=cwd or self.repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8")
 
     def assert_refused(self, out, code, words):
         self.assertEqual(code, out.returncode, out.stderr)
@@ -78,8 +90,9 @@ class PrBodyHelper(unittest.TestCase):
         (self.repo / "sub").mkdir()
         out = self.run_helper("7", "../" + BODY, cwd=self.repo / "sub")
         self.assertEqual(0, out.returncode, out.stderr)
-        self.assertEqual(["api", "--method", "PATCH", "repos/acme/widgets/pulls/7", "-F", f"body=@{BODY}", "--jq",
-                          ".html_url"], (self.dir / "argv").read_text(encoding="utf-8").splitlines())
+        self.assertEqual(
+            ["api", "--method", "PATCH", "repos/acme/widgets/pulls/7", "-F", f"body=@{BODY}", "--jq", ".html_url"],
+            (self.dir / "argv").read_text(encoding="utf-8").splitlines())
         self.assertEqual(FIXED.encode("utf-8"), (self.dir / "sent").read_bytes())
         self.assertFalse((self.repo / BODY).exists())
 
@@ -87,8 +100,16 @@ class PrBodyHelper(unittest.TestCase):
         # The harness as a checkout holds it, so the path to the gates is relative too.
         for rel in (".claude/scripts", ".github/closure-gate"):
             (self.repo / rel).mkdir(parents=True)
-        for name in ("gh-pr-body.sh", "published-text.sh", "pick-python.sh", "git-pr-rewrite.sh", "gh-read-bound.sh",
-                     "git-push-url.sh", "pr_body_rows.py", "private-names.sh"):
+        for name in (
+            "gh-pr-body.sh",
+            "published-text.sh",
+            "pick-python.sh",
+            "git-pr-rewrite.sh",
+            "gh-read-bound.sh",
+            "git-push-url.sh",
+            "pr_body_rows.py",
+            "private-names.sh"
+        ):
             (self.repo / ".claude" / "scripts" / name).write_bytes((SCRIPTS / name).read_bytes())
         gate = SCRIPTS.parents[1] / ".github" / "closure-gate" / "closure_gate.py"
         (self.repo / ".github" / "closure-gate" / gate.name).write_bytes(gate.read_bytes())
@@ -102,10 +123,16 @@ class PrBodyHelper(unittest.TestCase):
         self.assertTrue((self.repo / BODY).is_file())
 
     def test_a_changed_class_or_touch_set_row_is_refused_and_the_live_rows_shown(self):
-        for new in (FIXED.replace("| Class | A |", "| Class | B |"), FIXED.replace("`src/**`", "`src/**`, `docs/x.md`"),
-                    FIXED.replace("| Class | A |\n", ""), FIXED.replace("| Class | A |", " | class | A |"),
-                    FIXED.replace(TABLE, "```\n" + TABLE + "```\n"), FIXED + "\n| Class | A |\n",
-                    FIXED + "\n| <b>Class</b> | B |\n", FIXED + "\n| [Class](x) | B |\n"):
+        for new in (
+            FIXED.replace("| Class | A |", "| Class | B |"),
+            FIXED.replace("`src/**`", "`src/**`, `docs/x.md`"),
+            FIXED.replace("| Class | A |\n", ""),
+            FIXED.replace("| Class | A |", " | class | A |"),
+            FIXED.replace(TABLE, "```\n" + TABLE + "```\n"),
+            FIXED + "\n| Class | A |\n",
+            FIXED + "\n| <b>Class</b> | B |\n",
+            FIXED + "\n| [Class](x) | B |\n"
+        ):
             with self.subTest(new=new):
                 self.body(new)
                 out = self.run_helper()
@@ -113,8 +140,10 @@ class PrBodyHelper(unittest.TestCase):
                 self.assertIn("| Touch set | `src/**` |", out.stderr)
 
     def test_a_touch_set_row_that_only_adds_tokens_with_their_reasons_is_accepted(self):
-        for added in (", `docs/x.md` (added: the count fix the checks need)",
-                      ", `docs/x.md` (added: a fix), `tests/y.py`  (added: its case, as the bar asks)"):
+        for added in (
+            ", `docs/x.md` (added: the count fix the checks need)",
+            ", `docs/x.md` (added: a fix), `tests/y.py`  (added: its case, as the bar asks)"
+        ):
             with self.subTest(added=added):
                 self.body(FIXED.replace("`src/**` |", f"`src/**`{added} |"))
                 out = self.run_helper()
@@ -134,15 +163,22 @@ class PrBodyHelper(unittest.TestCase):
     def test_a_narrowed_respelled_or_reasonless_touch_set_row_or_a_new_class_is_refused(self):
         self.live(LIVE.replace("`src/**`", "`src/**`, `docs/x.md` (added: a fix)"))
         reason = " (added: a fix)"
-        for row in ("`src/**`", "`docs/x.md`" + reason + ", `src/**`", "`src/**`, `docs/x.md`",
-                    "`src/**`, `docs/x.md`" + reason + ", `tests/y.py`", "`src/**`, `docs/x.md` (added: )",
-                    "`src/**`, `docs/x.md`" + reason + ", `a|b`" + reason, "`src/**`, `docs/z.md`" + reason,
-                    "`src/**`, `docs/x.md`" + reason + ", `tests/y.py` (why: x)"):
+        for row in (
+            "`src/**`",
+            "`docs/x.md`" + reason + ", `src/**`",
+            "`src/**`, `docs/x.md`",
+            "`src/**`, `docs/x.md`" + reason + ", `tests/y.py`",
+            "`src/**`, `docs/x.md` (added: )",
+            "`src/**`, `docs/x.md`" + reason + ", `a|b`" + reason,
+            "`src/**`, `docs/z.md`" + reason,
+            "`src/**`, `docs/x.md`" + reason + ", `tests/y.py` (why: x)"
+        ):
             with self.subTest(row=row):
                 self.body(FIXED.replace("| Touch set | `src/**` |", f"| Touch set | {row} |"))
                 self.assert_refused(self.run_helper(), 4, "only widens")
         self.body(FIXED.replace("| Class | A |", "| Class | A+D+E |").replace(
-            "`src/**` |", "`src/**`, `docs/x.md`" + reason + ", `docs/y.md`" + reason + " |"))
+            "`src/**` |",
+            "`src/**`, `docs/x.md`" + reason + ", `docs/y.md`" + reason + " |"))
         self.assert_refused(self.run_helper(), 4, "the Class row is final")
 
     def test_a_closes_row_and_closing_lines_that_only_add_issues_are_accepted(self):
@@ -164,17 +200,21 @@ class PrBodyHelper(unittest.TestCase):
         self.assertEqual(0, out.returncode, out.stderr)
 
     def test_a_row_and_closing_lines_that_name_different_issues_are_refused(self):
-        for new, words in ((LIVE, "the `| Closes |` row does not say so"),
-                           (FIXED.replace("\nCloses #5\n", "\n"), "GitHub links nothing for it"),
-                           (FIXED.replace("#5 (high)", "#6"), "#6")):
+        for new, words in (
+            (LIVE, "the `| Closes |` row does not say so"),
+            (FIXED.replace("\nCloses #5\n", "\n"), "GitHub links nothing for it"),
+            (FIXED.replace("#5 (high)", "#6"), "#6")
+        ):
             with self.subTest(new=new):
                 self.body(new)
                 self.assert_refused(self.run_helper(), 4, words)
 
     def test_a_pull_request_that_is_not_this_branchs_open_one_is_refused(self):
-        for row, words in (("OPEN\\tfeat/other\\tmain\\tfalse", "is for feat/other"),
-                           ("CLOSED\\tfeat/x\\tmain\\tfalse", "is CLOSED, not OPEN"),
-                           ("OPEN\\tfeat/x\\tmain\\ttrue", "not a same-repository one into main")):
+        for row, words in (
+            ("OPEN\\tfeat/other\\tmain\\tfalse", "is for feat/other"),
+            ("CLOSED\\tfeat/x\\tmain\\tfalse", "is CLOSED, not OPEN"),
+            ("OPEN\\tfeat/x\\tmain\\ttrue", "not a same-repository one into main")
+        ):
             with self.subTest(row=row):
                 self.gh(row=row)
                 self.assert_refused(self.run_helper(), 3, words)
@@ -190,9 +230,14 @@ class PrBodyHelper(unittest.TestCase):
     def test_the_arguments_and_the_file_are_checked_first(self):
         (self.repo / "root.md").write_text("x\n", encoding="utf-8")
         (self.repo / "artifacts" / "empty.md").write_text("", encoding="utf-8")
-        for args, words in ((("7",), "usage: gh-pr-body.sh"), (("7", BODY, "--title"), "usage: gh-pr-body.sh"),
-                            (("x", BODY), "pr must be a number"), (("7", "root.md"), "a PR input lives under"),
-                            (("7", "artifacts/none.md"), "missing"), (("7", "artifacts/empty.md"), "the body is empty")):
+        for args, words in (
+            (("7",), "usage: gh-pr-body.sh"),
+            (("7", BODY, "--title"), "usage: gh-pr-body.sh"),
+            (("x", BODY), "pr must be a number"),
+            (("7", "root.md"), "a PR input lives under"),
+            (("7", "artifacts/none.md"), "missing"),
+            (("7", "artifacts/empty.md"), "the body is empty")
+        ):
             with self.subTest(args=args):
                 self.assert_refused(self.run_helper(*args), 2, words)
         self.git("add", "-f", BODY)
@@ -211,8 +256,16 @@ class TheRowsRead(unittest.TestCase):
                 self.assertEqual([], rows(f"```\n```{space}\n| Class | B |\n"))
 
     def test_every_spelling_that_could_show_as_a_row_is_one(self):
-        for line in ("Class | B", "  > - | **Class:** | B |", "| Touch  set | x |", "| [Touch set][r] | x |",
-                     "| <Class:> | B |", "| <b><Class:></b> | B |", "| C1ass | B |", "1. | `class` | B |"):
+        for line in (
+            "Class | B",
+            "  > - | **Class:** | B |",
+            "| Touch  set | x |",
+            "| [Touch set][r] | x |",
+            "| <Class:> | B |",
+            "| <b><Class:></b> | B |",
+            "| C1ass | B |",
+            "1. | `class` | B |"
+        ):
             with self.subTest(line=line):
                 self.assertEqual([line], rows(line))
 

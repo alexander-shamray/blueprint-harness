@@ -73,9 +73,7 @@ def check(pr: int | None, commits: list[dict]) -> list[str]:
 
 
 def _git(*args: str, stdin: str | None = None) -> str:
-    done = subprocess.run(
-        ["git", *args], input=stdin, capture_output=True, text=True, encoding="utf-8", check=False
-    )
+    done = subprocess.run(["git", *args], input=stdin, capture_output=True, text=True, encoding="utf-8", check=False)
     if done.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {done.stderr.strip()}")
     return done.stdout

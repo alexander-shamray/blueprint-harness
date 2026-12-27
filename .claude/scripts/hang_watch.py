@@ -71,8 +71,9 @@ SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell"})
 SHIMS = frozenset({"cmd"})
 TAIL = 4 << 20
 TOOL_USE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-MOVED = re.compile(r"^Command (?:did not complete within its \d+s timeout and )?was moved to the background \(ID: ",
-                   re.M)
+MOVED = re.compile(
+    r"^Command (?:did not complete within its \d+s timeout and )?was moved to the background \(ID: ",
+    re.M)
 NOTIFIED = re.compile(r"<tool-use-id>([A-Za-z0-9_-]{1,128})</tool-use-id>")
 
 
@@ -111,8 +112,12 @@ def _kernel():
     kernel.CreateJobObjectW.restype = wintypes.HANDLE
     kernel.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
     kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
-    kernel.QueryInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD,
-                                                 wintypes.LPVOID)
+    kernel.QueryInformationJobObject.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.LPVOID)
     kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     kernel.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
     return kernel
@@ -132,11 +137,17 @@ def _windows_processes():
     from ctypes import wintypes
 
     class Entry(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD),
-                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
-                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                    ("szExeFile", ctypes.c_wchar * 260)]
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_void_p),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260)]
 
     kernel = _kernel()
     kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
@@ -179,9 +190,13 @@ def _clock(text):
 
 def _posix_processes():
     try:
-        done = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "etime=", "-o", "time=", "-o", "comm="],
-                              capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=60)
+        done = subprocess.run(
+            ["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "etime=", "-o", "time=", "-o", "comm="],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60)
     except (OSError, subprocess.SubprocessError):
         return {}
     current, found = time.time(), {}
@@ -393,8 +408,12 @@ class Job:
             return bool(handle and self.kernel.AssignProcessToJobObject(self.handle, handle))
 
     def _ask(self, number, answer):
-        return self.kernel.QueryInformationJobObject(self.handle, number, ctypes.byref(answer), ctypes.sizeof(answer),
-                                                     None)
+        return self.kernel.QueryInformationJobObject(
+            self.handle,
+            number,
+            ctypes.byref(answer),
+            ctypes.sizeof(answer),
+            None)
 
     def spent(self, procs, tree):
         """(CPU seconds of every process ever in the job, those of `procs` in it now), or None where it holds no
@@ -503,8 +522,12 @@ def command_calls(path, tail=TAIL):
                 continue
             started = _stamp(record.get("timestamp"))
             if started is not None:
-                calls[part["id"]] = Pending(part["id"], part["name"], given["command"], started,
-                                            str(record["message"].get("id") or part["id"]))
+                calls[part["id"]] = Pending(
+                    part["id"],
+                    part["name"],
+                    given["command"],
+                    started,
+                    str(record["message"].get("id") or part["id"]))
                 if given.get("run_in_background") is True:
                     background.add(part["id"])
     return calls, answered, background
@@ -706,8 +729,11 @@ class Watch:
             # It went on: a later silence is a wait of its own, judged as any other.
             self.last_end = None
         if self.last_end is not None and current - max(self.last_end, self.woke) >= SILENT_AFTER:
-            if self._end_executor(procs, f"it wrote nothing for {SILENT_AFTER // 60} min after its hung command "
-                                         "was ended"):
+            if self._end_executor(
+                procs,
+                f"it wrote nothing for {SILENT_AFTER // 60} min after its hung command "
+                "was ended"
+            ):
                 return
         quiet = silent >= QUIET
         transcripts = [path for path in files if path.suffix == ".jsonl"]
@@ -725,8 +751,7 @@ class Watch:
                     continue
                 seen = self.seen.setdefault(message, set())
                 seen.update(tree)
-                idle = self._idle(message, current, procs,
-                                  {**tree, **orphans(procs, group[0], seen, self.lineage)})
+                idle = self._idle(message, current, procs, {**tree, **orphans(procs, group[0], seen, self.lineage)})
                 standing = [call for call in calls if call.message == message and call.id not in recorded]
                 hung = running(group, standing, command_tree(procs, self.executor, standing, calls))
                 limit = max(limit_for(call.command) for call in hung)
@@ -755,9 +780,17 @@ class Watch:
             return
         pending, tree = found[0]
         named = checks_waited(pending.command)
-        if named and current - max(pending.started, self.woke) >= CHECKS_OVER and self.over(named, current - CHECKS_OVER):
-            self._hung(procs, [pending], tree, current, "it was a background wait on checks, and every run of "
-                       f"pull request #{named} had been over for {CHECKS_OVER // 60} min")
+        if named and current - max(pending.started, self.woke) >= CHECKS_OVER and self.over(
+            named,
+            current - CHECKS_OVER
+        ):
+            self._hung(
+                procs,
+                [pending],
+                tree,
+                current,
+                "it was a background wait on checks, and every run of "
+                f"pull request #{named} had been over for {CHECKS_OVER // 60} min")
 
     def _job(self, procs):
         """The processes the system counts as the executor's, orphans among them, where it says; else none."""
@@ -792,9 +825,15 @@ class Watch:
 
     @staticmethod
     def _record(pending, stood, count, current, followed):
-        return {"id": pending.id, "tool": pending.tool, "command": pending.command, "seconds": round(stood),
-                "processes": count, "ended": datetime.fromtimestamp(current).astimezone().isoformat(),
-                "told": False, "followed": followed}
+        return {
+            "id": pending.id,
+            "tool": pending.tool,
+            "command": pending.command,
+            "seconds": round(stood),
+            "processes": count,
+            "ended": datetime.fromtimestamp(current).astimezone().isoformat(),
+            "told": False,
+            "followed": followed}
 
     def report(self):
         """The hangs as `run` writes them into the session record."""

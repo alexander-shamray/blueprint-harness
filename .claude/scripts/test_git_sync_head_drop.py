@@ -19,8 +19,12 @@ OTHER_OID = "d84f1368f0000000000000000000000000000000"
 
 def run_bash(script, **env):
     """`review_helpers.run_bash` with the caller's git configuration shut out."""
-    return _run_bash("set -eu\n" + script, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
-                     GIT_CONFIG_NOSYSTEM="1", **env)
+    return _run_bash(
+        "set -eu\n" + script,
+        GIT_CONFIG_GLOBAL="/dev/null",
+        GIT_CONFIG_SYSTEM="/dev/null",
+        GIT_CONFIG_NOSYSTEM="1",
+        **env)
 
 
 BUILD = f'''
@@ -64,7 +68,8 @@ class Fixture(unittest.TestCase):
             '  printf "%s" "$STUB_ROWS"; exit "${STUB_EXIT:-0}"\n'
             'fi\n'
             'echo "unexpected gh call: $*" >&2; exit 9\n',
-            encoding="utf-8", newline="\n")
+            encoding="utf-8",
+            newline="\n")
         stub.chmod(0o755)
 
     def at(self, script):
@@ -80,8 +85,13 @@ class Fixture(unittest.TestCase):
 
     @staticmethod
     def row(state="MERGED", oid="", base="main", number=7, owner=OWNER):
-        return {"number": number, "state": state, "url": f"u{number}", "headRefOid": oid,
-                "baseRefName": base, "headRepository": {"nameWithOwner": owner}}
+        return {
+            "number": number,
+            "state": state,
+            "url": f"u{number}",
+            "headRefOid": oid,
+            "baseRefName": base,
+            "headRepository": {"nameWithOwner": owner}}
 
     def helper(self, branch=SYNC, rows=None, exit_code="0", move=""):
         if rows is None:
@@ -89,8 +99,15 @@ class Fixture(unittest.TestCase):
         # The stubs go first inside the shell, as test_git_branch_drop.py says why.
         return run_bash(
             'cd "$W"\nPATH="$(cd "$STUB_BIN" && pwd):$PATH"\nbash "$H" "$B"',
-            W=self.work, R=self.root, H=str(HELPER), B=branch, STUB_BIN=self.bin,
-            STUB_OWNER=OWNER, STUB_ROWS=json.dumps(rows), STUB_EXIT=exit_code, STUB_MOVE=move,
+            W=self.work,
+            R=self.root,
+            H=str(HELPER),
+            B=branch,
+            STUB_BIN=self.bin,
+            STUB_OWNER=OWNER,
+            STUB_ROWS=json.dumps(rows),
+            STUB_EXIT=exit_code,
+            STUB_MOVE=move,
             GH_LIMIT_DIR=self.root + "/gh-limit")
 
     def assert_kept(self, result, code, words):
@@ -120,8 +137,15 @@ class AMergedHeadGoes(Fixture):
 class AnythingElseStays(Fixture):
 
     def test_no_name_but_a_sync_heads(self):
-        for name in ("feat/x", "main", "chore/harness-sync-workflow", "chore/harness-sync-ABCDEF0",
-                     "chore/harness-sync-abcdef01", "refs/heads/" + SYNC, "--delete"):
+        for name in (
+            "feat/x",
+            "main",
+            "chore/harness-sync-workflow",
+            "chore/harness-sync-ABCDEF0",
+            "chore/harness-sync-abcdef01",
+            "refs/heads/" + SYNC,
+            "--delete"
+        ):
             with self.subTest(name=name):
                 self.assert_kept(self.helper(name, rows=[self.row(oid=self.tip())]), 2, "not a sync head")
         self.assertTrue(self.on_origin("feat/x"))

@@ -14,8 +14,15 @@ class BranchPaths(unittest.TestCase):
             root = Path(tmp)
 
             def git_in(*args):
-                db.git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                       "-c", "commit.gpgsign=false", *args)
+                db.git(
+                    root,
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    *args)
             git_in("init", "-q", "-b", "main")
             (root / "src" / "old").mkdir(parents=True)
             (root / "src" / "old" / "x.cs").write_text("class X {}\n" * 20, encoding="utf-8")
@@ -28,8 +35,7 @@ class BranchPaths(unittest.TestCase):
             (root / "docs" / "caf\u00e9.md").write_text("menu\n", encoding="utf-8")
             git_in("add", "-A")
             git_in("commit", "-q", "-m", "move")
-            self.assertEqual({"src/old/x.cs", "src/new/x.cs", "docs/caf\u00e9.md"},
-                             db.branch_paths(root, "fix/move"))
+            self.assertEqual({"src/old/x.cs", "src/new/x.cs", "docs/caf\u00e9.md"}, db.branch_paths(root, "fix/move"))
 
 
 if __name__ == "__main__":

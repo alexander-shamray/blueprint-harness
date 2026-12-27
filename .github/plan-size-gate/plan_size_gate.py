@@ -17,7 +17,7 @@ REPO_ROOT = GATE_DIR.parents[1]
 
 DEFAULT_PLANS = REPO_ROOT / "docs" / "superpowers" / "plans"
 
-# The day the planning rule landed, in backend's CLAUDE.md (commit ec2d8d33).
+# The day the planning rule landed, in backend's CLAUDE.md (commit 6dacd551c).
 # Plans dated before it were written without the rule and are not judged.
 RULE_LANDED = date(2026, 10, 7)
 

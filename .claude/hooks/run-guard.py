@@ -93,8 +93,10 @@ def judged_together(names):
     for path, source in guards:
         held = io.BytesIO()
         sys.stdin = io.TextIOWrapper(io.BytesIO(event), encoding="utf-8", errors="replace")
-        sys.stdout = writer = io.TextIOWrapper(held, encoding=getattr(stdout, "encoding", None) or "utf-8",
-                                               errors=getattr(stdout, "errors", None) or "strict")
+        sys.stdout = writer = io.TextIOWrapper(
+            held,
+            encoding=getattr(stdout, "encoding", None) or "utf-8",
+            errors=getattr(stdout, "errors", None) or "strict")
         try:
             statuses.append(ran(path, source))
             writer.flush()

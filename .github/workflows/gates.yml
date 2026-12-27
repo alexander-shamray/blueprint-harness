@@ -38,8 +38,9 @@ concurrency:
 
 # Nor against intent: a pull request can edit this file, a risk
 # docs/harness-boundaries.md, *Managed files*, accepts. A bootstrap judge (a
-# base with no copy) is head code ahead of the verdicts, as the commit, drift
-# and comment gates' READMEs say; the closure gate has none and fails instead.
+# base with no copy) is head code ahead of the verdicts, as the commit, drift,
+# comment and list-shape gates' READMEs say; the closure gate has none and
+# fails instead.
 
 # The one write grant is `statuses: write`, held by the `gates` job alone, and
 # the env hands the token only to the steps that post a status and the base's
@@ -82,7 +83,7 @@ jobs:
     # A hung judge ends the job at this limit with its gates' statuses still
     # pending, which holds the merge, rather than every check waiting six
     # hours.
-    timeout-minutes: 15
+    timeout-minutes: 20
     runs-on: ${{ fromJSON(vars.CI_OVERFLOW_ON || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     # The suites' job stands the commit and locality suites down on it.
     outputs:
@@ -107,8 +108,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The enforcing copies come out of the base commit, the commit gate's
-          # range is base..head and the comment gate's diff needs the merge
-          # base; a shallow checkout has none of them.
+          # range is base..head and the comment and list-shape gates' diffs need
+          # the merge base; a shallow checkout has none of them.
           fetch-depth: 0
           # No token left in the checkout's git config for head code to read:
           # every git command below is local or reads the public harness.
@@ -129,7 +130,7 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          GATES: closure-gate commit-gate harness-drift comment-gate locality-gate
+          GATES: closure-gate commit-gate harness-drift comment-gate list-shape-gate locality-gate
         run: |
           set -euo pipefail
           if [ "$HEAD_REPO" != "$REPO" ]; then
@@ -541,6 +542,49 @@ jobs:
           fi
           python "$judge" --base "$BASE_SHA" --head "$HEAD_SHA"
 
+      # The list-shape gate: .github/list-shape-gate/README.md, the rule of
+      # docs/harness/list-shape.md over the lists a pull request touches and
+      # the files the target's config says are clean. Bootstrapped as the
+      # comment gate is.
+      - name: The lists this pull request touches keep one shape
+        id: list_shape
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GATE: .github/list-shape-gate/list_shape_gate.py
+        run: |
+          set -euo pipefail
+          judge="$RUNNER_TEMP/list_shape_gate.py"
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            echo "::error::the base commit $BASE_SHA is not in the checkout"
+            exit 1
+          fi
+          if git cat-file -e "$BASE_SHA:$GATE" 2>/dev/null; then
+            git show "$BASE_SHA:$GATE" > "$judge"
+            # An empty judge would read nothing and pass.
+            if [ ! -s "$judge" ]; then
+              echo "::error::$GATE at $BASE_SHA is empty"
+              exit 1
+            fi
+            echo "enforcing with the gate as of $BASE_SHA"
+          # The config is the target's own and may land before the sync that brings the gate.
+          elif git cat-file -e "$BASE_SHA:.github/list-shape-gate/README.md" 2>/dev/null ||
+            git cat-file -e "$BASE_SHA:.github/list-shape-gate/test_list_shape_gate.py" 2>/dev/null; then
+            echo "::error::base commit $BASE_SHA carries .github/list-shape-gate but no $GATE"
+            exit 1
+          else
+            echo "::warning::base commit $BASE_SHA carries no list-shape gate;" \
+              "this pull request is judged by the gate it proposes (bootstrap)"
+            cp "$GATE" "$judge"
+            if [ ! -s "$judge" ]; then
+              echo "::error::$GATE in this pull request is empty"
+              exit 1
+            fi
+          fi
+          python "$judge" --base "$BASE_SHA" --head "$HEAD_SHA"
+
       # The locality gate, a target's own beside its change contract, which
       # owns its rules: every changed path inside the class and touch set the
       # description declares. Gate and map come from the base together, so a
@@ -644,6 +688,7 @@ jobs:
             true ${{ steps.drift_take.outcome }} ${{ steps.drift_fetch.outcome }}
             ${{ steps.drift_commit.outcome }} ${{ steps.drift.outcome }}
           COMMENT_GATE: true ${{ steps.comment.outcome }}
+          LIST_SHAPE_GATE: true ${{ steps.list_shape.outcome }}
           LOCALITY_GATE: >-
             ${{ steps.decide.outputs.locality }} ${{ steps.dependabot.outcome }}
             ${{ steps.dependabot.outputs.own == 'true' && 'success' || steps.locality_take.outcome }}
@@ -655,6 +700,7 @@ jobs:
             echo "commit=$COMMIT_GATE"
             echo "drift=$HARNESS_DRIFT"
             echo "comment=$COMMENT_GATE"
+            echo "list_shape=$LIST_SHAPE_GATE"
             echo "locality=$LOCALITY_GATE"
           } >> "$GITHUB_OUTPUT"
 
@@ -676,6 +722,7 @@ jobs:
           COMMIT_GATE: ${{ steps.verdicts.outputs.commit }}
           HARNESS_DRIFT: ${{ steps.verdicts.outputs.drift }}
           COMMENT_GATE: ${{ steps.verdicts.outputs.comment }}
+          LIST_SHAPE_GATE: ${{ steps.verdicts.outputs.list_shape }}
           LOCALITY_GATE: ${{ steps.verdicts.outputs.locality }}
         run: |
           set -uo pipefail
@@ -744,6 +791,7 @@ jobs:
           gate=commit-gate line=${COMMIT_GATE-} post
           gate=harness-drift line=${HARNESS_DRIFT-} post
           gate=comment-gate line=${COMMENT_GATE-} post
+          gate=list-shape-gate line=${LIST_SHAPE_GATE-} post
           gate=locality-gate line=${LOCALITY_GATE-} post
           exit "$posted"
 
@@ -788,6 +836,25 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: .github/comment-gate
         run: python -m unittest
+
+      - name: Test the proposed list-shape gate
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: .github/list-shape-gate
+        run: python -m unittest
+
+      - name: Test the proposed Python version gate
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: .github/python-version-gate
+        run: python -m unittest
+
+      # The Python version gate: .github/python-version-gate/README.md. The
+      # head's copy, as the suites above. Not in the harness, whose own suite
+      # runs the payload's copy, a sync ahead of this one.
+      - name: Every file names the one Python version
+        if: >-
+          ${{ !cancelled() && steps.setup.outcome == 'success'
+          && hashFiles('payload/.github/python-version-gate/python_version_gate.py') == '' }}
+        run: python .github/python-version-gate/python_version_gate.py
 
       # Wherever the head carries the gate: one that introduces it, to a base
       # whose locality decision stood down, is tested too. One removing it

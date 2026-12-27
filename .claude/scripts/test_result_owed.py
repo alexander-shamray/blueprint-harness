@@ -20,15 +20,25 @@ HOOK = Path(__file__).resolve().parent.parent / "hooks" / "result-owed.sh"
 LIMIT = int(re.search(r"^LIMIT=(\d+)$", HOOK.read_text(encoding="utf-8"), re.MULTILINE).group(1))
 SESSION = "6decdf73-a94c-4e08-a3d7-5bfb5bc17b20"
 OWED = "artifacts/dispatch/20261212-083955/sync-1174.json"
-SHELL_TASK = {"id": "bzkwitgjt", "type": "shell", "status": "running", "description": "Wait on CI",
-              "command": "gh pr checks 1 --watch"}
+SHELL_TASK = {
+    "id": "bzkwitgjt",
+    "type": "shell",
+    "status": "running",
+    "description": "Wait on CI",
+    "command": "gh pr checks 1 --watch"}
 CRON = {"id": "c1", "schedule": "*/5 * * * *", "recurring": False, "prompt": "go on"}
 
 
 def stop(**fields):
-    return {"session_id": SESSION, "cwd": "D:\\work", "hook_event_name": "Stop", "stop_hook_active": False,
-            "last_assistant_message": "Pushed.\n\n⚠️ ACTION REQUIRED — run: nothing yet", "background_tasks": [],
-            "session_crons": [], **fields}
+    return {
+        "session_id": SESSION,
+        "cwd": "D:\\work",
+        "hook_event_name": "Stop",
+        "stop_hook_active": False,
+        "last_assistant_message": "Pushed.\n\n⚠️ ACTION REQUIRED — run: nothing yet",
+        "background_tasks": [],
+        "session_crons": [],
+        **fields}
 
 
 class WiringTests(unittest.TestCase):
@@ -47,15 +57,26 @@ class ResultOwed(unittest.TestCase):
         self.scratch = self.tmp / "scratch"
         self.scratch.mkdir()
         self.result = self.tmp / "work tree" / OWED
-        self.env = {**os.environ, "TMPDIR": str(self.scratch), dr.RESULT_ENV: self.result.as_posix(),
-                    dr.SESSION_ENV: SESSION}
+        self.env = {
+            **os.environ,
+            "TMPDIR": str(self.scratch),
+            dr.RESULT_ENV: self.result.as_posix(),
+            dr.SESSION_ENV: SESSION}
 
     def fire(self, event=None, compact=True):
         text = event if isinstance(event, str) else json.dumps(
-            stop() if event is None else event, ensure_ascii=False, separators=(",", ":") if compact else None,
+            stop() if event is None else event,
+            ensure_ascii=False,
+            separators=(",", ":") if compact else None,
             indent=None if compact else 1)
-        done = subprocess.run(["sh", str(HOOK)], input=text, capture_output=True, text=True, encoding="utf-8",
-                              env={name: value for name, value in self.env.items() if value is not None}, timeout=60)
+        done = subprocess.run(
+            ["sh", str(HOOK)],
+            input=text,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={name: value for name, value in self.env.items() if value is not None},
+            timeout=60)
         self.assertEqual((0, ""), (done.returncode, done.stderr))
         return json.loads(done.stdout) if done.stdout else None
 
@@ -69,8 +90,9 @@ class ResultOwed(unittest.TestCase):
                 self.assertIn("Go on with the next step", said["reason"])
                 self.assertIn("no status table and no apply line", said["reason"])
                 # A run that merged and then ended on a report owes `merged`, with no reason for a human.
-                self.assertIn("the table of endings in /ship says for how this run ended, a merge included",
-                              said["reason"])
+                self.assertIn(
+                    "the table of endings in /ship says for how this run ended, a merge included",
+                    said["reason"])
                 self.assertNotIn("human", said["reason"])
 
     def test_a_written_result_lets_the_turn_end(self):
@@ -121,7 +143,9 @@ class ResultOwed(unittest.TestCase):
     def test_a_result_path_that_would_need_escaping_holds_nothing(self):
         for name in ('S1".json', "S1\\x.json"):
             with self.subTest(name=name), mock.patch.dict(
-                    self.env, {dr.RESULT_ENV: f"{self.result.parent.as_posix()}/{name}"}):
+                self.env,
+                {dr.RESULT_ENV: f"{self.result.parent.as_posix()}/{name}"}
+            ):
                 self.assertIsNone(self.fire())
 
 

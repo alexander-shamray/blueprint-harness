@@ -63,8 +63,12 @@ def run(payload: bytes):
     """The hook as a process whose text stdin is what a Windows pipe gets, so
     a case about decoding means the same on every host."""
     return subprocess.run(
-        [sys.executable, str(HINT)], input=payload, capture_output=True,
-        timeout=30, check=False, env=dict(os.environ, PYTHONIOENCODING="cp1252:surrogateescape"))
+        [sys.executable, str(HINT)],
+        input=payload,
+        capture_output=True,
+        timeout=30,
+        check=False,
+        env=dict(os.environ, PYTHONIOENCODING="cp1252:surrogateescape"))
 
 
 def ask(prompt: str):
@@ -119,7 +123,11 @@ class TheWiring(unittest.TestCase):
             shutil.copyfile(HINT, quoted / ".claude" / "hooks" / HINT.name)
             for root, hinted in ((CLAUDE.parent, True), (quoted, True), (Path(scratch), False)):
                 done = subprocess.run(
-                    argv, input=event, capture_output=True, timeout=30, check=False,
+                    argv,
+                    input=event,
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
                     env=python_as_py(dict(os.environ, CLAUDE_PROJECT_DIR=str(root)), scratch))
                 with self.subTest(root=str(root)):
                     self.assertNotEqual(2, done.returncode, done.stderr)
@@ -148,8 +156,12 @@ class TheHint(unittest.TestCase):
                 self.assertEqual(subcommand, command.split()[2], command)
 
     def test_each_kind_of_question_names_the_mcp_tool_asking_it(self):
-        expected = {"impact": "impact_of", "refs": "find_refs", "explain": "explain_code",
-                    "symbol": "find_symbol", "search": "search_code"}
+        expected = {
+            "impact": "impact_of",
+            "refs": "find_refs",
+            "explain": "explain_code",
+            "symbol": "find_symbol",
+            "search": "search_code"}
         for prompt, subcommand in CASES.items():
             with self.subTest(prompt=prompt):
                 self.assertEqual(expected[subcommand], tool(context(ask(prompt))))
@@ -168,10 +180,15 @@ class TheHint(unittest.TestCase):
         """As SKILL.md measures it: on worded questions `fts` finds more than
         the default `hybrid`, which ranks symbol and path matches above
         the chunk whose words answer. An acronym names no symbol."""
-        for prompt in ("where is the idempotency store?", "Where are the migrations kept",
-                       "where is the PR body checked in CI", "where does an IPv6 client get its partition",
-                       "where are the PRs a URL names listed", "where are the OSes and BIOSes listed",
-                       "where is the _outbox_ relay"):
+        for prompt in (
+            "where is the idempotency store?",
+            "Where are the migrations kept",
+            "where is the PR body checked in CI",
+            "where does an IPv6 client get its partition",
+            "where are the PRs a URL names listed",
+            "where are the OSes and BIOSes listed",
+            "where is the _outbox_ relay"
+        ):
             with self.subTest(prompt=prompt):
                 text = context(ask(prompt))
                 self.assertIn("--mode fts", emitted(text))
@@ -179,10 +196,16 @@ class TheHint(unittest.TestCase):
 
     def test_a_locate_question_naming_a_symbol_keeps_the_hybrid_ranking(self):
         """Where `hybrid` found all seven symbol-named questions and `fts` five."""
-        for prompt in ("where does Shipping publish ShipmentDispatched", "where is OutboxDispatcher implemented",
-                       "where is search_payload called", "/ship where is PlaceOrderHandler?",
-                       "where is IClock implemented", "where does HTTPClient retry",
-                       "where is _commands called", "where is __init__ defined"):
+        for prompt in (
+            "where does Shipping publish ShipmentDispatched",
+            "where is OutboxDispatcher implemented",
+            "where is search_payload called",
+            "/ship where is PlaceOrderHandler?",
+            "where is IClock implemented",
+            "where does HTTPClient retry",
+            "where is _commands called",
+            "where is __init__ defined"
+        ):
             with self.subTest(prompt=prompt):
                 text = context(ask(prompt))
                 self.assertNotIn("--mode", emitted(text))
@@ -196,21 +219,26 @@ class TheHint(unittest.TestCase):
                 self.assertEqual(b"", done.stdout.strip())
 
     def test_ship_and_branch_are_read_for_the_task_they_carry(self):
-        for prompt in ("/ship where is the outbox relay?",
-                       "/branch how does checkout work"):
+        for prompt in ("/ship where is the outbox relay?", "/branch how does checkout work"):
             with self.subTest(prompt=prompt):
                 self.assertTrue(context(ask(prompt)))
 
     def test_every_other_slash_command_is_silent_whatever_follows_it(self):
-        for prompt in ("/commit where is the outbox relay?",
-                       "/shipping where is it", "/review-branch who calls X",
-                       "  /pr how does it work"):
+        for prompt in (
+            "/commit where is the outbox relay?",
+            "/shipping where is it",
+            "/review-branch who calls X",
+            "  /pr how does it work"
+        ):
             with self.subTest(prompt=prompt):
                 self.assertEqual(b"", ask(prompt).stdout.strip())
 
     def test_only_the_prompt_is_read_and_never_the_rest_of_the_payload(self):
-        payload = {"hook_event_name": EVENT, "prompt": "fix the build",
-                   "cwd": "C:/where is/who calls", "transcript_path": "where are"}
+        payload = {
+            "hook_event_name": EVENT,
+            "prompt": "fix the build",
+            "cwd": "C:/where is/who calls",
+            "transcript_path": "where are"}
 
         self.assertEqual(b"", run(json.dumps(payload).encode()).stdout.strip())
 
@@ -223,9 +251,9 @@ class TheHint(unittest.TestCase):
         self.assertEqual(b"", ask("x " * cap + "where is it").stdout.strip())
 
     def test_a_prompt_holding_non_ascii_text_is_routed(self):
-        payload = json.dumps({"hook_event_name": EVENT,
-                              "prompt": "where is the \u0141\u00f3d\u017a relay \u2014 the outbox?"},
-                             ensure_ascii=False).encode("utf-8")
+        payload = json.dumps(
+            {"hook_event_name": EVENT, "prompt": "where is the \u0141\u00f3d\u017a relay \u2014 the outbox?"},
+            ensure_ascii=False).encode("utf-8")
 
         self.assertTrue(context(run(payload)))
 
@@ -233,14 +261,14 @@ class TheHint(unittest.TestCase):
         """`\u00e9where` asks nothing, `\u00e9` being a word character; read in
         the ANSI code page Python gives a Windows pipe it becomes `\u00c3\u00a9`,
         whose `\u00a9` is not, and the hint fires on a prompt with no question."""
-        payload = json.dumps({"hook_event_name": EVENT, "prompt": "\u00e9where is the relay"},
-                             ensure_ascii=False).encode("utf-8")
+        payload = json.dumps(
+            {"hook_event_name": EVENT, "prompt": "\u00e9where is the relay"},
+            ensure_ascii=False).encode("utf-8")
 
         self.assertEqual(b"", run(payload).stdout.strip())
 
     def test_input_it_cannot_read_is_silent_and_never_blocks(self):
-        for payload in (b"", b"<html>", b"\xff\xfe\x00", b'{"prompt": 7}',
-                        b"[1, 2]", b'{"prompt": null}'):
+        for payload in (b"", b"<html>", b"\xff\xfe\x00", b'{"prompt": 7}', b"[1, 2]", b'{"prompt": null}'):
             with self.subTest(payload=payload):
                 done = run(payload)
                 self.assertEqual(0, done.returncode, done.stderr)

@@ -87,8 +87,12 @@ def parse(text: str) -> tuple[list[Slice], tuple[str, ...]]:
         files = globs_of(entry.get("files"), f"slice {name}: files")
         if not files:
             raise Refused(f"slice {name}: files is empty, so it would read every file")
-        slices.append(Slice(name, files, globs_of(entry.get("except", []), f"slice {name}: except"),
-                            "duplicated_lines" in entry, limit))
+        slices.append(Slice(
+            name,
+            files,
+            globs_of(entry.get("except", []), f"slice {name}: except"),
+            "duplicated_lines" in entry,
+            limit))
     return slices, globs_of(data.get("outside", []), "outside")
 
 
@@ -152,12 +156,26 @@ def measure(root: Path, slices: list[Slice], jscpd: Path, reports: Path) -> None
             copy.parent.mkdir(parents=True)
             copy.write_bytes((root / path).read_bytes().replace(b"\r\n", b"\n"))
         (place / NAMES).write_text(json.dumps(paths, indent=1), encoding="utf-8")
-        (place / "config.json").write_text(json.dumps({
-            "minTokens": MIN_TOKENS, "minLines": MIN_LINES, "maxLines": MAX_LINES, "maxSize": MAX_SIZE,
-            "mode": "mild", "reporters": ["json"], "output": ".", "gitignore": False, "noTips": True}),
+        (place / "config.json").write_text(
+            json.dumps({
+                "minTokens": MIN_TOKENS,
+                "minLines": MIN_LINES,
+                "maxLines": MAX_LINES,
+                "maxSize": MAX_SIZE,
+                "mode": "mild",
+                "reporters": ["json"],
+                "output": ".",
+                "gitignore": False,
+                "noTips": True}),
             encoding="utf-8")
-        done = subprocess.run([node, str(program.resolve()), "--config", "config.json", "tree"], cwd=place,
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        done = subprocess.run(
+            [node, str(program.resolve()), "--config", "config.json", "tree"],
+            cwd=place,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False)
         if done.returncode != 0 or not (place / REPORT).is_file():
             raise Refused(f"jscpd left no report for {name}, exit {done.returncode}: {done.stdout}{done.stderr}")
 
@@ -171,9 +189,10 @@ def read_report(reports: Path, name: str) -> Measured:
         total = report["statistics"]["total"]
         sources = {source for entry in report["statistics"]["formats"].values() for source in entry["sources"]}
         seen = {number_of(source) for source in sources}
-        clones = [{"lines": clone["lines"],
-                   "at": [(paths[number_of(side["name"])], side["start"])
-                          for side in (clone["firstFile"], clone["secondFile"])]}
+        clones = [{
+            "lines": clone["lines"],
+            "at": [(paths[number_of(side["name"])], side["start"])
+                   for side in (clone["firstFile"], clone["secondFile"])]}
                   for clone in report["duplicates"]]
         counted = Measured(len(seen), total["lines"], total["duplicatedLines"], clones)
         if not all(type(n) is int and n >= 0 for n in (counted.lines, counted.duplicated)):
@@ -285,8 +304,9 @@ def record(root: Path, reports: Path, allowed: list[str]) -> int:
             print(f"{part.name}: unbounded, {counted} measured")
         elif part.limit is not None and counted > part.limit and part.name not in allowed:
             refused = True
-            print(f"{part.name}: {counted} measured, over {part.limit}; `--raise {part.name}` records a rise",
-                  file=sys.stderr)
+            print(
+                f"{part.name}: {counted} measured, over {part.limit}; `--raise {part.name}` records a rise",
+                file=sys.stderr)
         else:
             data["slices"][part.name]["duplicated_lines"] = counted
             print(f"{part.name}: {'unrecorded' if part.limit is None else part.limit} -> {counted}")

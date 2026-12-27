@@ -33,8 +33,14 @@ def timings_path(environ=None):
 
 def _git(root, *args):
     try:
-        done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False)
+        done = subprocess.run(
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False)
     except OSError:
         return None
     return (done.stdout.strip() or None) if done.returncode == 0 else None
@@ -56,8 +62,11 @@ def record(entry, path=None):
     A write that fails is said and swallowed: a run's exit is its checks', never its record's.
     """
     path = timings_path() if path is None else Path(path)
-    line = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-            "host": platform.node(), "os": sys.platform, **entry}
+    line = {
+        "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "host": platform.node(),
+        "os": sys.platform,
+        **entry}
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a", encoding="utf-8", newline="\n") as handle:
@@ -131,8 +140,14 @@ def main(argv):
 
     path = timings_path()
     if args.command == "record":
-        record({"script": args.script, "mode": args.mode, "wall": round(args.wall, 1), "exit": args.exit,
-                **checkout(Path.cwd())}, path)
+        record(
+            {
+                "script": args.script,
+                "mode": args.mode,
+                "wall": round(args.wall, 1),
+                "exit": args.exit,
+                **checkout(Path.cwd())},
+            path)
         return 0
     try:
         text = path.read_text(encoding="utf-8")

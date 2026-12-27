@@ -57,8 +57,13 @@ class Repository(unittest.TestCase):
         self.write("e2e/b.ts", lines())
 
     def git(self, *args: str) -> str:
-        done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=self.root,
-                              capture_output=True, text=True, encoding="utf-8", check=True)
+        done = subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True)
         return done.stdout.strip()
 
     def write(self, path: str, text: str) -> None:
@@ -67,10 +72,16 @@ class Repository(unittest.TestCase):
         self.git("add", "-A")
 
     def baseline(self, production: object = 5, tests: object = 40, **more: object) -> None:
-        self.write(dg.BASELINE, json.dumps({"slices": {
-            "production": {"files": ["src/**/*.ts"], "except": ["**/*.spec.ts", "e2e/**/*.ts"],
-                           "duplicated_lines": production},
-            "tests": {"files": ["src/**/*.spec.ts", "e2e/**/*.ts"], "duplicated_lines": tests}}, **more}))
+        self.write(
+            dg.BASELINE,
+            json.dumps({
+                "slices": {
+                    "production": {
+                        "files": ["src/**/*.ts"],
+                        "except": ["**/*.spec.ts", "e2e/**/*.ts"],
+                        "duplicated_lines": production},
+                    "tests": {"files": ["src/**/*.spec.ts", "e2e/**/*.ts"], "duplicated_lines": tests}},
+                **more}))
 
     def recorded(self) -> dict[str, object]:
         data = json.loads((self.root / dg.BASELINE).read_text(encoding="utf-8"))
@@ -78,8 +89,11 @@ class Repository(unittest.TestCase):
 
     def gate(self, *args: str) -> tuple[int, str]:
         out = io.StringIO()
-        with (mock.patch.object(dg.shutil, "which", lambda _: sys.executable), redirect_stdout(out),
-              redirect_stderr(out)):
+        with (
+            mock.patch.object(dg.shutil, "which", lambda _: sys.executable),
+            redirect_stdout(out),
+            redirect_stderr(out)
+        ):
             rc = dg.main(["--root", str(self.root), *args, "--reports", str(self.reports)])
         return rc, out.getvalue()
 
@@ -133,8 +147,9 @@ class TheRatchet(Repository):
 
     def test_the_clones_in_changed_files_come_first(self) -> None:
         out = io.StringIO()
-        clones = [{"lines": 90, "at": [("old.ts", 1), ("older.ts", 1)]},
-                  {"lines": 9, "at": [("old.ts", 1), ("new.ts", 1)]}]
+        clones = [
+            {"lines": 90, "at": [("old.ts", 1), ("older.ts", 1)]},
+            {"lines": 9, "at": [("old.ts", 1), ("new.ts", 1)]}]
         with redirect_stdout(out):
             dg.show(clones, {"new.ts"})
         self.assertIn("new.ts", out.getvalue().splitlines()[0])
@@ -164,8 +179,11 @@ class WhatItLooksAt(Repository):
         self.assertIn("production matches no tracked file", out)
 
     def test_a_file_in_two_slices_is_refused(self) -> None:
-        self.write(dg.BASELINE, json.dumps({"slices": {
-            "production": {"files": ["src/**/*.ts"]}, "tests": {"files": ["src/**/*.spec.ts"]}}}))
+        self.write(
+            dg.BASELINE,
+            json.dumps({"slices": {
+                "production": {"files": ["src/**/*.ts"]},
+                "tests": {"files": ["src/**/*.spec.ts"]}}}))
         rc, out = self.measure()
         self.assertEqual(2, rc, out)
         self.assertIn("src/a.spec.ts is in both production and tests", out)
@@ -222,8 +240,12 @@ class WhatItRefuses(Repository):
         rc, out = self.gate("check")
         self.assertEqual(2, rc, out)
         self.measure()
-        for broken in ("", "[]", '{"statistics": {}}',
-                       '{"statistics": {"total": {"lines": 1, "duplicatedLines": null}, "formats": {}}, "duplicates": []}'):
+        for broken in (
+            "",
+            "[]",
+            '{"statistics": {}}',
+            '{"statistics": {"total": {"lines": 1, "duplicatedLines": null}, "formats": {}}, "duplicates": []}'
+        ):
             with self.subTest(broken=broken):
                 (self.reports / "production" / dg.REPORT).write_text(broken, encoding="utf-8")
                 rc, out = self.gate("check")
@@ -237,13 +259,21 @@ class WhatItRefuses(Repository):
         self.assertIn("exit 3", out)
 
     def test_a_baseline_of_another_shape_is_refused(self) -> None:
-        for text in ("{", "[]", "{}", '{"slices": {}}', '{"slices": {"A": {"files": ["a"]}}}',
-                     '{"slices": {"a": {}}}', '{"slices": {"a": {"files": []}}}',
-                     '{"slices": {"a": {"files": ["/a"]}}}', '{"slices": {"a": {"files": [":(top)a"]}}}',
-                     '{"slices": {"a": {"files": ["a"], "duplicated_lines": true}}}',
-                     '{"slices": {"a": {"files": ["a"], "duplicated_lines": -1}}}',
-                     '{"slices": {"a": {"files": ["a"], "duplicate_lines": 1}}}',
-                     '{"slices": {"a": {"files": ["a"]}}, "outsides": []}'):
+        for text in (
+            "{",
+            "[]",
+            "{}",
+            '{"slices": {}}',
+            '{"slices": {"A": {"files": ["a"]}}}',
+            '{"slices": {"a": {}}}',
+            '{"slices": {"a": {"files": []}}}',
+            '{"slices": {"a": {"files": ["/a"]}}}',
+            '{"slices": {"a": {"files": [":(top)a"]}}}',
+            '{"slices": {"a": {"files": ["a"], "duplicated_lines": true}}}',
+            '{"slices": {"a": {"files": ["a"], "duplicated_lines": -1}}}',
+            '{"slices": {"a": {"files": ["a"], "duplicate_lines": 1}}}',
+            '{"slices": {"a": {"files": ["a"]}}, "outsides": []}'
+        ):
             with self.subTest(text=text), self.assertRaises(dg.Refused):
                 dg.parse(text)
 

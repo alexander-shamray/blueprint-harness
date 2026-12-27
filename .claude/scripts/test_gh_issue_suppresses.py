@@ -125,9 +125,7 @@ class SuppressionStub:
     def __init__(self, owner, authors, owner_fails=False, issue_fails=False):
         self.dir = tempfile.mkdtemp(prefix="suppress-stub-")
         table = Path(self.dir) / "authors"
-        table.write_text(
-            "".join(f"{k} {v}\n" for k, v in authors.items()), encoding="utf-8"
-        )
+        table.write_text("".join(f"{k} {v}\n" for k, v in authors.items()), encoding="utf-8")
         gh = Path(self.dir) / "gh"
         gh.write_text(
             textwrap.dedent(
@@ -154,7 +152,10 @@ class SuppressionStub:
         env["PATH"] = self.dir + os.pathsep + env["PATH"]
         return subprocess.run(
             [BASH, str(SUPPRESSES), *args],
-            capture_output=True, text=True, encoding="utf-8", env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
         )
 
     def cleanup(self):
@@ -227,8 +228,7 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
 
     def test_it_takes_one_issue_number_and_nothing_else(self):
         stub = self.stub(owner="ada", authors={"42": "ada"})
-        for args in ((), ("42", "extra"), ("0",), ("-1",), ("abc",),
-                     ("--repo evil/x",), ("42 43",), ("",)):
+        for args in ((), ("42", "extra"), ("0",), ("-1",), ("abc",), ("--repo evil/x",), ("42 43",), ("",)):
             with self.subTest(args=args):
                 self.assertEqual(2, stub.run(*args).returncode)
 
@@ -252,8 +252,20 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
         self.assertNotIn("--json body", code)
 
     def test_the_gh_pattern_sees_every_spelling_of_the_grant(self):
-        for grant in ("gh:*", "gh", "gh*", "gh issue:*", "gh api", "gh.exe:*", "GH:*", "GH_TOKEN=x gh:*",
-                      "env gh:*", "command gh issue:*", "/usr/bin/gh:*", "env GH_TOKEN=x gh"):
+        for grant in (
+            "gh:*",
+            "gh",
+            "gh*",
+            "gh issue:*",
+            "gh api",
+            "gh.exe:*",
+            "GH:*",
+            "GH_TOKEN=x gh:*",
+            "env gh:*",
+            "command gh issue:*",
+            "/usr/bin/gh:*",
+            "env GH_TOKEN=x gh"
+        ):
             with self.subTest(grant=grant):
                 self.assertIsNotNone(TheSweepsReachIssuesOnlyThroughTheHelpers.GH_GRANT.search(grant))
         self.assertIsNone(TheSweepsReachIssuesOnlyThroughTheHelpers.GH_GRANT.search("bash .claude/scripts/gh-issue-sweep.sh:*"))
@@ -262,8 +274,9 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
     def test_the_grant_reader_reads_the_whole_allowed_tools_value(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "x.md"
-            path.write_text("---\nallowed-tools: Read,\n  Bash(env gh:*)\nallowed-tools: Bash(gh api:*)\n---\n",
-                            encoding="utf-8")
+            path.write_text(
+                "---\nallowed-tools: Read,\n  Bash(env gh:*)\nallowed-tools: Bash(gh api:*)\n---\n",
+                encoding="utf-8")
             self.assertEqual(["env gh:*", "gh api:*"], TheSweepsReachIssuesOnlyThroughTheHelpers.granted_bash(path))
 
     def test_the_listing_helper_fixes_its_field_set(self):
@@ -280,7 +293,10 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
         for args in (("--json", "author"), ("--state", "open"), ("1",)):
             with self.subTest(args=args):
                 result = subprocess.run(
-                    [BASH, str(ISSUE_LIST), *args], capture_output=True, text=True, encoding="utf-8"
+                    [BASH, str(ISSUE_LIST), *args],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8"
                 )
                 self.assertEqual(2, result.returncode)
 
@@ -288,15 +304,24 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
         stub_dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, stub_dir, ignore_errors=True)
         reasons = {1: "", 2: "REOPENED", 3: "COMPLETED", 4: "NOT_PLANNED", 5: "DUPLICATE"}
-        (stub_dir / "issues.json").write_text(json.dumps([{"number": number, "stateReason": reason}
-                                                          for number, reason in reasons.items()]), encoding="utf-8")
+        (stub_dir / "issues.json").write_text(
+            json.dumps([{"number": number, "stateReason": reason}
+                        for number, reason in reasons.items()]),
+            encoding="utf-8")
         stub = stub_dir / "gh"
         # The helper's own --jq filter runs over the list, as `gh` runs it.
-        stub.write_text('#!/usr/bin/env bash\nwhile [ "$1" != --jq ]; do shift; done\n'
-                        'jq -c "$2" < "${BASH_SOURCE[0]%/*}/issues.json"\n', encoding="utf-8", newline="\n")
+        stub.write_text(
+            '#!/usr/bin/env bash\nwhile [ "$1" != --jq ]; do shift; done\n'
+            'jq -c "$2" < "${BASH_SOURCE[0]%/*}/issues.json"\n',
+            encoding="utf-8",
+            newline="\n")
         stub.chmod(0o755)
-        result = subprocess.run([BASH, str(ISSUE_LIST)], capture_output=True, text=True, encoding="utf-8",
-                                env=os.environ | {"PATH": f"{stub_dir}{os.pathsep}{os.environ['PATH']}"})
+        result = subprocess.run(
+            [BASH, str(ISSUE_LIST)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=os.environ | {"PATH": f"{stub_dir}{os.pathsep}{os.environ['PATH']}"})
         self.assertEqual(0, result.returncode, result.stderr)
         kept = {row["number"]: row["stateReason"] for row in json.loads(result.stdout) if "stateReason" in row}
         self.assertEqual({4: "NOT_PLANNED", 5: "DUPLICATE"}, kept)
@@ -315,12 +340,18 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
             "for ((i = 1; i <= n; i++)); do [ $i -eq 1 ] || printf ','; "
             """printf '{"number":%d,"title":"t","state":"OPEN","labels":[]}' $i; done\n"""
             "printf ']\\n'\n",
-            encoding="utf-8", newline="\n")
+            encoding="utf-8",
+            newline="\n")
         stub.chmod(0o755)
         for full, code in (("1", 3), ("0", 0)):
             with self.subTest(full=full):
                 env = dict(os.environ, FULL=full, PATH=str(stub_dir) + os.pathsep + os.environ["PATH"])
-                result = subprocess.run([BASH, str(ISSUE_LIST)], capture_output=True, text=True, encoding="utf-8", env=env)
+                result = subprocess.run(
+                    [BASH, str(ISSUE_LIST)],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=env)
                 self.assertEqual(code, result.returncode, result.stderr)
                 if code:
                     self.assertIn("may be cut", result.stderr)
@@ -333,8 +364,7 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
         # that one did stands in: the count is a failure, never an empty one that passes the limit and prints the list.
         stub_dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, stub_dir, ignore_errors=True)
-        for name, body in (("gh", "printf '[]\\n'\n"),
-                           ("jq", "echo 'Child exited' >&2\nexit 148\n")):
+        for name, body in (("gh", "printf '[]\\n'\n"), ("jq", "echo 'Child exited' >&2\nexit 148\n")):
             (stub_dir / name).write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8", newline="\n")
             (stub_dir / name).chmod(0o755)
         env = dict(os.environ, PATH=str(stub_dir) + os.pathsep + os.environ["PATH"])
@@ -352,11 +382,19 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
         (stub_dir / "gh").chmod(0o755)
         for program in ("timeout", "no-such-timeout"):
             with self.subTest(timeout=program):
-                env = dict(os.environ, PATH=str(stub_dir) + os.pathsep + os.environ["PATH"],
-                           GH_READ_BOUND_SECONDS="1", GH_READ_PAUSES="", GH_READ_TIMEOUT=program)
+                env = dict(
+                    os.environ,
+                    PATH=str(stub_dir) + os.pathsep + os.environ["PATH"],
+                    GH_READ_BOUND_SECONDS="1",
+                    GH_READ_PAUSES="",
+                    GH_READ_TIMEOUT=program)
                 start = time.monotonic()
-                result = subprocess.run([BASH, str(ISSUE_LIST)], capture_output=True, text=True, encoding="utf-8",
-                                        env=env)
+                result = subprocess.run(
+                    [BASH, str(ISSUE_LIST)],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=env)
                 self.assertLess(time.monotonic() - start, 20)
                 self.assertEqual(124, result.returncode, result.stderr)
                 self.assertIn("gh issue list did not answer within 1 s", result.stderr)
@@ -383,12 +421,13 @@ class WhatSuppressesIsDecidedByCodeNow(unittest.TestCase):
         self.assertEqual(1, code.count('[ "$#" -eq 1 ]'))
 
     def test_the_text_helper_takes_one_issue_number_and_nothing_else(self):
-        for args in ((), ("1", "2"), ("0",), ("-1",), ("abc",),
-                     ("--json author",), ("",)):
+        for args in ((), ("1", "2"), ("0",), ("-1",), ("abc",), ("--json author",), ("",)):
             with self.subTest(args=args):
                 result = subprocess.run(
                     [BASH, str(ISSUE_TEXT), *args],
-                    capture_output=True, text=True, encoding="utf-8",
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
                 )
                 self.assertEqual(2, result.returncode)
 
@@ -430,9 +469,7 @@ class TheSweepsReachIssuesOnlyThroughTheHelpers(unittest.TestCase):
         for name in self.SWEEPS:
             with self.subTest(command=name):
                 text = (COMMANDS / name).read_text(encoding="utf-8")
-                self.assertIn(
-                    "Bash(bash .claude/scripts/gh-issue-suppresses.sh:*)", text
-                )
+                self.assertIn("Bash(bash .claude/scripts/gh-issue-suppresses.sh:*)", text)
 
     def test_no_sweep_grant_can_choose_an_issue_field(self):
         # Asserted on the grant rather than on the instruction line: a listing
@@ -440,8 +477,7 @@ class TheSweepsReachIssuesOnlyThroughTheHelpers(unittest.TestCase):
         # grant one command over that makes the rule irrelevant. `gh issue
         # list` alone returns `author` and `body` for every issue at once.
         for name in self.SWEEPS:
-            for forbidden in ("gh issue list", "gh issue view", "gh repo view",
-                              "gh api"):
+            for forbidden in ("gh issue list", "gh issue view", "gh repo view", "gh api"):
                 with self.subTest(command=name, grant=forbidden):
                     self.assertNotIn(
                         forbidden,
@@ -474,9 +510,7 @@ class TheSweepsReachIssuesOnlyThroughTheHelpers(unittest.TestCase):
                     encoding="utf-8"
                 ).split("---")[1]
                 self.assertNotIn("Bash(gh issue view:*)", frontmatter)
-                self.assertIn(
-                    "Bash(bash .claude/scripts/gh-issue-text.sh:*)", frontmatter
-                )
+                self.assertIn("Bash(bash .claude/scripts/gh-issue-text.sh:*)", frontmatter)
 
     def test_neither_sweep_still_holds_the_grant_the_helper_replaced(self):
         # Moving a decision into a script is what lets a grant shrink rather

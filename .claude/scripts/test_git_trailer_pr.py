@@ -9,8 +9,7 @@ import unittest
 from review_helpers import setUpModule  # noqa: F401
 from test_git_pr_trailer_helpers import TRAILER, Fixture, sh
 
-SPELLINGS = ("main", "Main", "MAIN", "heads/main", "refs/heads/main",
-             "origin/main", "refs/remotes/origin/main")
+SPELLINGS = ("main", "Main", "MAIN", "heads/main", "refs/heads/main", "origin/main", "refs/remotes/origin/main")
 
 
 class TheHelperRefusesMain(Fixture):
@@ -57,8 +56,10 @@ class TheHelperRefusesARedirectedPush(Fixture):
         self.assertEqual(self.tip, on_origin, "the branch was forced")
 
     def test_a_configured_push_redirect_is_refused_before_anything_is_rewritten(self):
-        for key, value in (("remote.origin.pushurl", "https://example.invalid/x.git"),
-                           ("url.https://example.invalid/evil.git.pushinsteadof", self.origin_url)):
+        for key, value in (
+            ("remote.origin.pushurl", "https://example.invalid/x.git"),
+            ("url.https://example.invalid/evil.git.pushinsteadof", self.origin_url)
+        ):
             with self.subTest(key=key):
                 self.git("config", "--local", key, value)
                 self.assert_refused("a redirected force is not published")

@@ -26,11 +26,24 @@ GATES, SITE = ".github/workflows/gates.yml", ".github/workflows/setup-site.yml"
 HARNESS_ISSUES = "https://github.com/alexander-shamray/blueprint-harness/issues/"
 
 
-def pr(number=7, title="Bump x from 1 to 2", oid=OID, checks=(("build", "success"),), state="CLEAN",
-       mergeable="MERGEABLE", cross=False):
-    return {"number": number, "title": title, "headRefName": f"dependabot/x-{number}", "headRefOid": oid,
-            "isCrossRepository": cross, "mergeable": mergeable, "mergeStateStatus": state,
-            "checks": [{"name": name, "state": word} for name, word in checks]}
+def pr(
+    number=7,
+    title="Bump x from 1 to 2",
+    oid=OID,
+    checks=(("build", "success"),),
+    state="CLEAN",
+    mergeable="MERGEABLE",
+    cross=False
+):
+    return {
+        "number": number,
+        "title": title,
+        "headRefName": f"dependabot/x-{number}",
+        "headRefOid": oid,
+        "isCrossRepository": cross,
+        "mergeable": mergeable,
+        "mergeStateStatus": state,
+        "checks": [{"name": name, "state": word} for name, word in checks]}
 
 
 def sort(row, main=None, rerun=(), main_red=False):
@@ -69,8 +82,7 @@ class APullRequestIsSortedByItsChecksFirst(unittest.TestCase):
         self.assertEqual("red-first", sort(pr(checks=(("build", "failure"), ("lint", "pending")))))
 
     def test_dirty_with_a_failed_check_is_red_first_not_stale(self):
-        self.assertEqual("red-first", sort(pr(checks=(("build", "failure"),), state="DIRTY",
-                                              mergeable="CONFLICTING")))
+        self.assertEqual("red-first", sort(pr(checks=(("build", "failure"),), state="DIRTY", mergeable="CONFLICTING")))
 
     def test_each_failed_state_is_failed(self):
         for word in sorted(deps.FAILED_STATES):
@@ -81,8 +93,7 @@ class APullRequestIsSortedByItsChecksFirst(unittest.TestCase):
     def test_a_pending_check_is_pending_whatever_the_merge_state(self):
         for state in ("CLEAN", "BLOCKED", "DIRTY", "BEHIND", "UNSTABLE"):
             with self.subTest(state=state):
-                self.assertEqual("pending", sort(pr(checks=(("build", "success"), ("lint", "pending")),
-                                                    state=state)))
+                self.assertEqual("pending", sort(pr(checks=(("build", "success"), ("lint", "pending")), state=state)))
 
     def test_an_unknown_mergeability_is_pending(self):
         self.assertEqual("pending", sort(pr(mergeable="UNKNOWN")))
@@ -116,16 +127,25 @@ class APullRequestIsSortedByItsChecksFirst(unittest.TestCase):
 
     def test_the_two_sets_are_the_read_helpers_vocabulary(self):
         self.assertEqual({"success", "skipped", "neutral"}, deps.GREEN_STATES)
-        self.assertEqual({"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale",
-                          "error"}, deps.FAILED_STATES)
+        self.assertEqual(
+            {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale", "error"},
+            deps.FAILED_STATES)
 
 
 class EachStateHasOneAction(unittest.TestCase):
 
     def test_the_action_table(self):
-        table = {"green": "merge", "red-first": "rerun", "red": "repair", "red-main": "report",
-                 "blocked": "report", "pending": "wait", "foreign": "report", "held": "prepare",
-                 "managed": "hand", "untold": "wait"}
+        table = {
+            "green": "merge",
+            "red-first": "rerun",
+            "red": "repair",
+            "red-main": "report",
+            "blocked": "report",
+            "pending": "wait",
+            "foreign": "report",
+            "held": "prepare",
+            "managed": "hand",
+            "untold": "wait"}
         for state, action in table.items():
             with self.subTest(state=state):
                 self.assertEqual(action, deps.action_for(state, pr(), set()))
@@ -170,8 +190,9 @@ class ACauseIsTheBumpWithoutItsDirectory(unittest.TestCase):
         self.assertEqual("bump the nuget group set 1a2b3c4d5e with 3 updates", cause)
         # Another update set of the same size is another cause; the same set in another directory is not.
         self.assertNotEqual(cause, deps.cause_of(title, "dependabot/nuget/src/Api/nuget-9f8e7d6c5b"))
-        self.assertEqual(cause, deps.cause_of(title.replace("/src/Api", "/src/Web"),
-                                              "dependabot/nuget/src/Web/nuget-1a2b3c4d5e"))
+        self.assertEqual(
+            cause,
+            deps.cause_of(title.replace("/src/Api", "/src/Web"), "dependabot/nuget/src/Web/nuget-1a2b3c4d5e"))
 
     def test_a_single_bump_s_cause_ignores_its_branch(self):
         self.assertEqual("bump x from 1 to 2", deps.cause_of("Bump x from 1 to 2", "dependabot/pip/x-2"))
@@ -220,8 +241,9 @@ class ANightIsItsOwnKindOfRun(InRoot):
             deps.start_night(self.root, 2, NOW)
         self.assertTrue(save.call_args_list)
         for call in save.call_args_list:
-            self.assertEqual(("deps", {"asked": [], "rerun": [], "seen": {}, "events": []}),
-                             (call.args[1].get("kind"), call.args[1].get("deps")))
+            self.assertEqual(
+                ("deps", {"asked": [], "rerun": [], "seen": {}, "events": []}),
+                (call.args[1].get("kind"), call.args[1].get("deps")))
 
     def test_an_unreported_deps_run_is_found_and_a_reported_one_is_not(self):
         self.assertIsNone(deps.open_deps_run(self.root))
@@ -268,8 +290,9 @@ class ThePreflight(unittest.TestCase):
     def test_a_tool_that_is_not_there_is_a_problem_not_a_crash(self):
         def missing(argv):
             raise db.Refusal(f"no {argv[0]} on PATH")
-        self.assertEqual(["`gh auth status`: no gh on PATH", "`claude --version`: no claude on PATH"],
-                         deps.preflight(missing))
+        self.assertEqual(
+            ["`gh auth status`: no gh on PATH", "`claude --version`: no claude on PATH"],
+            deps.preflight(missing))
 
 
 class TheChain(unittest.TestCase):
@@ -315,8 +338,10 @@ class TheChain(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             deps.chain([*checkouts, str(root / "gone")], run_child, FakeKernel32())
         self.assertEqual([[os.getpid()] * 2] * 3, seen)
-        self.assertEqual([False, False, False], [(Path(each) / deps.CHAIN).exists()
-                                                 for each in [*checkouts, root / "gone"]])
+        self.assertEqual(
+            [False, False, False],
+            [(Path(each) / deps.CHAIN).exists()
+             for each in [*checkouts, root / "gone"]])
         self.assertFalse((root / "gone").exists(), "the chain made a checkout that is not there")
 
     def test_a_chain_leaves_the_mark_a_later_chain_wrote_over_its_own(self):
@@ -332,8 +357,11 @@ class TheChain(unittest.TestCase):
 
     def test_the_command_line_hands_chain_its_checkouts(self):
         ran = []
-        code, _ = cli(["chain", "a", "b"], run_child=lambda checkout, until: ran.append((checkout, until)) or 0,
-                      clock=lambda: NOW, kernel32=FakeKernel32())
+        code, _ = cli(
+            ["chain", "a", "b"],
+            run_child=lambda checkout, until: ran.append((checkout, until)) or 0,
+            clock=lambda: NOW,
+            kernel32=FakeKernel32())
         self.assertEqual((0, [("a", NOW.replace(hour=6)), ("b", NOW.replace(hour=6))]), (code, ran))
 
     def test_every_night_of_a_chain_ends_at_the_one_cutoff_the_chain_worked_out(self):
@@ -344,7 +372,10 @@ class TheChain(unittest.TestCase):
             ran.append(until)
             now[0] = until + timedelta(seconds=5)
             return 0
-        cli(["chain", "--cutoff", "05:30", "a", "b"], run_child=run_child, clock=lambda: now[0],
+        cli(
+            ["chain", "--cutoff", "05:30", "a", "b"],
+            run_child=run_child,
+            clock=lambda: now[0],
             kernel32=FakeKernel32())
         self.assertEqual([NOW.replace(hour=5, minute=30)] * 2, ran)
 
@@ -503,8 +534,15 @@ class OnePass(unittest.TestCase):
         tools = FakeTools([pr(7, oid=OTHER)])
         events = self.go(tools)
         self.assertEqual([("merge", 7, OTHER)], tools.writes)
-        self.assertEqual([{"pr": 7, "title": "Bump x from 1 to 2", "oid": OTHER, "state": "green", "action": "merge",
-                           "outcome": "merged"}], events)
+        self.assertEqual(
+            [{
+                "pr": 7,
+                "title": "Bump x from 1 to 2",
+                "oid": OTHER,
+                "state": "green",
+                "action": "merge",
+                "outcome": "merged"}],
+            events)
         self.assertTrue(self.changed)
         self.assertEqual({"7": "Bump x from 1 to 2"}, self.state["deps"]["seen"])
 
@@ -536,8 +574,9 @@ class OnePass(unittest.TestCase):
         events = self.settle(tools)
         self.assertEqual([("merge", 7, OID)], tools.writes)
         self.assertEqual(deps.SETTLE_SECONDS, sum(self.slept))
-        self.assertEqual([(7, "merge", "merged"), (8, "wait", "its checks or its mergeability are not settled")],
-                         facts(events))
+        self.assertEqual(
+            [(7, "merge", "merged"), (8, "wait", "its checks or its mergeability are not settled")],
+            facts(events))
 
     def test_a_head_whose_checks_still_run_is_not_waited_for(self):
         running = pr(8, checks=(("build", "success"), ("lint", "pending")), mergeable="UNKNOWN", state="UNKNOWN")
@@ -569,8 +608,9 @@ class OnePass(unittest.TestCase):
         self.go(tools)
         events = self.go(tools)
         self.assertEqual([], tools.writes)
-        self.assertEqual([(7, "report", "foreign: commit abc was made by dev@example.com noreply@github.com")],
-                         facts(events))
+        self.assertEqual(
+            [(7, "report", "foreign: commit abc was made by dev@example.com noreply@github.com")],
+            facts(events))
         self.assertFalse(self.changed)
 
     def test_a_fork_s_row_is_reported_without_a_read(self):
@@ -581,9 +621,12 @@ class OnePass(unittest.TestCase):
 
     def test_a_held_pull_request_is_prepared_and_never_written_to(self):
         # Green, red, red after its rerun and stale alike: each would otherwise merge, rerun, repair or rebase.
-        rows = [pr(7, title="Bump MassTransit from 8.1.0 to 9.0.0"),
-                red(8, title="chore(deps): bump masstransit.rabbitmq from 8 to 9"), stale(9), pr(10),
-                red(11, oid=OTHER, title="Bump MassTransit.Abstractions from 8 to 9")]
+        rows = [
+            pr(7, title="Bump MassTransit from 8.1.0 to 9.0.0"),
+            red(8, title="chore(deps): bump masstransit.rabbitmq from 8 to 9"),
+            stale(9),
+            pr(10),
+            red(11, oid=OTHER, title="Bump MassTransit.Abstractions from 8 to 9")]
         rows[2]["title"] = "Bump the nuget group with 3 updates"
         tools = FakeTools(rows, hold=("MassTransit*", "nuget"))
         repaired = []
@@ -598,12 +641,14 @@ class OnePass(unittest.TestCase):
         events = self.state["deps"]["events"]
         self.assertEqual([("merge", 10, OID)], tools.writes)
         self.assertEqual([], repaired)
-        self.assertEqual([(7, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it"),
-                          (8, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it"),
-                          (9, "report", "held: nuget is on this repository's deps_hold, so a person lands it"),
-                          (10, "merge", "merged"),
-                          (11, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it")],
-                         sorted(facts(events)))
+        self.assertEqual(
+            [
+                (7, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it"),
+                (8, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it"),
+                (9, "report", "held: nuget is on this repository's deps_hold, so a person lands it"),
+                (10, "merge", "merged"),
+                (11, "report", "held: MassTransit* is on this repository's deps_hold, so a person lands it")],
+            sorted(facts(events)))
 
     def test_a_held_pull_request_is_held_in_a_dry_run_too(self):
         self.go(FakeTools([pr(7, title="Bump left-pad from 1 to 2")], hold=("left-pad",)), dry=True)
@@ -619,8 +664,12 @@ class OnePass(unittest.TestCase):
         # Red, red after its rerun, stale, green and held alike: each would otherwise be rerun, repaired, rebased,
         # merged or prepared here, where the drift gate refuses the bump for good.
         title = "chore: bump actions/upload-pages-artifact from 5.0.0 to 5.0.1"
-        rows = [red(7, title=title), red(8, oid=OTHER, title=title), {**stale(9), "headRefOid": "c" * 40},
-                pr(10, oid="d" * 40), pr(11, oid="e" * 40, title="Bump left-pad from 1 to 2")]
+        rows = [
+            red(7, title=title),
+            red(8, oid=OTHER, title=title),
+            {**stale(9), "headRefOid": "c" * 40},
+            pr(10, oid="d" * 40),
+            pr(11, oid="e" * 40, title="Bump left-pad from 1 to 2")]
         tools = FakeTools(rows, hold=("left-pad",))
         tools.files = {7: [SITE], 8: [GATES, SITE], 9: [GATES], 10: [GATES], 11: [GATES]}
         self.state = night_state()
@@ -634,16 +683,19 @@ class OnePass(unittest.TestCase):
             prepare = __call__
         with contextlib.redirect_stdout(io.StringIO()):
             deps.one_pass(self.state, tools, Repair(), False)
-        self.assertEqual([("hand", number, row["headRefOid"], 77) for number, row in zip(range(7, 12), rows)],
-                         sorted(tools.writes))
+        self.assertEqual(
+            [("hand", number, row["headRefOid"], 77) for number, row in zip(range(7, 12), rows)],
+            sorted(tools.writes))
         self.assertEqual([], repaired)
         for event in self.state["deps"]["events"]:
-            self.assertEqual(("managed", "hand", "handed to blueprint-harness#77"),
-                             (event["state"], event["action"], event["outcome"]))
+            self.assertEqual(
+                ("managed", "hand", "handed to blueprint-harness#77"),
+                (event["state"], event["action"], event["outcome"]))
         # One bump is one issue, whichever pull requests raise it.
         self.assertEqual(3, len(tools.filed))
-        self.assertEqual("Dependabot managed: bump actions/upload-pages-artifact from 5.0.0 to 5.0.1",
-                         tools.filed[0].splitlines()[0])
+        self.assertEqual(
+            "Dependabot managed: bump actions/upload-pages-artifact from 5.0.0 to 5.0.1",
+            tools.filed[0].splitlines()[0])
         self.assertIn("- acme/widgets#7\n- acme/widgets#8\n", tools.filed[0])
         self.assertEqual(deps.ROUTE, tools.filed[0].splitlines()[-1])
 
@@ -744,8 +796,13 @@ class OnePass(unittest.TestCase):
             deps.one_pass(self.state, tools, lambda run_pass, reds: repaired.extend(reds), False)
         self.assertEqual([("rerun", 7, OID)], tools.writes)
         self.assertEqual([7], [row["number"] for row in repaired])
-        self.assertEqual([(7, "rerun", "no run of this head can be rerun: not rerun: run 51 cannot be rerun; This "
-                           "workflow run cannot be retried")], facts(self.state["deps"]["events"]))
+        self.assertEqual(
+            [(
+                7,
+                "rerun",
+                "no run of this head can be rerun: not rerun: run 51 cannot be rerun; This "
+                "workflow run cannot be retried")],
+            facts(self.state["deps"]["events"]))
 
     def test_a_rerun_that_failed_or_was_refused_is_no_rerun(self):
         for code, why in ((1, "rerun failed (exit 1): HTTP 502"), (3, "rerun refused: HTTP 502")):
@@ -758,8 +815,9 @@ class OnePass(unittest.TestCase):
     def test_the_runs_a_rerun_left_are_named_in_its_event(self):
         tools = FakeTools([red()])
         tools.results[("rerun", 7)] = (0, "not rerun: run 51 cannot be rerun")
-        self.assertEqual([(7, "rerun", "reran the failed jobs: not rerun: run 51 cannot be rerun")],
-                         facts(self.go(tools)))
+        self.assertEqual(
+            [(7, "rerun", "reran the failed jobs: not rerun: run 51 cannot be rerun")],
+            facts(self.go(tools)))
 
     def test_red_on_a_red_main_is_reported_not_repaired(self):
         repaired = []
@@ -780,23 +838,26 @@ class OnePass(unittest.TestCase):
         deps.one_pass(state, tools, lambda run_pass, reds: repaired.extend(reds), False)
         self.assertEqual([], repaired)
         event = state["deps"]["events"][-1]
-        self.assertEqual(("pending", "wait", "red, and one of its failed checks is not settled on main"),
-                         (event["state"], event["action"], event["outcome"]))
+        self.assertEqual(
+            ("pending", "wait", "red, and one of its failed checks is not settled on main"),
+            (event["state"], event["action"], event["outcome"]))
 
     def test_an_open_main_is_red_issue_stops_every_merge(self):
         tools = FakeTools([pr(7), stale(8)], red=["main is red: #90 build"])
         events = self.go(tools)
         self.assertEqual([("rebase", 8, OID)], tools.writes)
-        self.assertEqual((7, "report", "main is red (main is red: #90 build): nothing merges onto it"),
-                         facts(events)[0])
+        self.assertEqual(
+            (7, "report", "main is red (main is red: #90 build): nothing merges onto it"),
+            facts(events)[0])
 
     def test_a_main_its_own_merge_turned_red_stops_the_next_merge(self):
         tools = FakeTools([pr(7), pr(8)], [pr(8)])
         tools.turns[7] = (["main is red: #90 build"], {})
         events = self.go(tools)
         self.assertEqual([("merge", 7, OID)], tools.writes)
-        self.assertEqual([(7, "merge", "merged"),
-                          (8, "report", "main is red (main is red: #90 build): nothing merges onto it")], facts(events))
+        self.assertEqual(
+            [(7, "merge", "merged"), (8, "report", "main is red (main is red: #90 build): nothing merges onto it")],
+            facts(events))
 
     def test_a_merge_gh_called_failed_may_have_landed_so_main_is_read_again(self):
         tools = FakeTools([pr(7), pr(8)], [pr(8)])
@@ -862,8 +923,9 @@ class OnePass(unittest.TestCase):
         tools = FakeTools(deps.Unread("pr-dependabot-list.sh exited 3: cannot list the open pull requests"))
         events = self.go(tools)
         self.assertEqual([], tools.writes)
-        self.assertEqual([(None, "report", "pr-dependabot-list.sh exited 3: cannot list the open pull requests")],
-                         facts(events))
+        self.assertEqual(
+            [(None, "report", "pr-dependabot-list.sh exited 3: cannot list the open pull requests")],
+            facts(events))
         self.assertEqual(1, len(self.go(tools)), "the same unread pass was reported twice")
 
     def test_a_list_at_the_limit_merges_nothing(self):
@@ -891,8 +953,12 @@ class OnePass(unittest.TestCase):
         self.assertEqual({"wait"}, {event["action"] for event in events})
 
     def test_a_dry_run_calls_no_write_and_saves_nothing(self):
-        tools = FakeTools([pr(7), stale(8, oid=OTHER), red(9), pr(10, cross=True),
-                           pr(11, checks=(("build", "pending"),))])
+        tools = FakeTools([
+            pr(7),
+            stale(8, oid=OTHER),
+            red(9),
+            pr(10, cross=True),
+            pr(11, checks=(("build", "pending"),))])
         saved = []
         state = night_state()
         printed = io.StringIO()
@@ -900,9 +966,14 @@ class OnePass(unittest.TestCase):
             deps.one_pass(state, tools, deps.no_repair, True, saved=lambda: saved.append(1))
         self.assertEqual(["list"], tools.log)
         self.assertEqual(([], []), (saved, state["deps"]["events"]))
-        self.assertEqual(["#7 green -> merge  Bump x from 1 to 2", "#8 stale -> rebase  Bump x from 1 to 2",
-                          "#9 red-first -> rerun  Bump x from 1 to 2", "#10 foreign -> report  Bump x from 1 to 2",
-                          "#11 pending -> wait  Bump x from 1 to 2"], printed.getvalue().splitlines())
+        self.assertEqual(
+            [
+                "#7 green -> merge  Bump x from 1 to 2",
+                "#8 stale -> rebase  Bump x from 1 to 2",
+                "#9 red-first -> rerun  Bump x from 1 to 2",
+                "#10 foreign -> report  Bump x from 1 to 2",
+                "#11 pending -> wait  Bump x from 1 to 2"],
+            printed.getvalue().splitlines())
 
     def test_a_dry_run_on_a_red_main_does_not_promise_a_merge(self):
         self.go(FakeTools([pr(7)], red=["main is red: #90 build"]), dry=True)
@@ -940,8 +1011,12 @@ class OnePass(unittest.TestCase):
         saved = []
         state = night_state()
         tools = FakeTools([pr(7), stale(8)], [stale(8)])
-        deps.one_pass(state, tools, deps.no_repair, False,
-                      saved=lambda: saved.append((len(state["deps"]["events"]), state["deps"]["listed"])))
+        deps.one_pass(
+            state,
+            tools,
+            deps.no_repair,
+            False,
+            saved=lambda: saved.append((len(state["deps"]["events"]), state["deps"]["listed"])))
         self.assertEqual([(0, [7, 8]), (1, [7, 8]), (1, [8]), (2, [8])], saved)
 
 
@@ -958,8 +1033,14 @@ class TheNight(InRoot):
         self.now += timedelta(seconds=seconds)
 
     def loop(self, tools, cutoff=None):
-        return deps.night_loop(self.root, self.run_name, tools, deps.no_repair,
-                               cutoff or NOW + timedelta(hours=5), lambda: self.now, lambda s: self.sleep(s))
+        return deps.night_loop(
+            self.root,
+            self.run_name,
+            tools,
+            deps.no_repair,
+            cutoff or NOW + timedelta(hours=5),
+            lambda: self.now,
+            lambda s: self.sleep(s))
 
     def test_a_quiet_pass_with_nothing_waiting_ends_the_night(self):
         tools = FakeTools([pr(7)], [])
@@ -990,8 +1071,7 @@ class TheNight(InRoot):
         self.assertEqual("nothing left to move", self.loop(tools))
         self.assertEqual([300] * deps.BARE_PASSES, self.slept)
         last = self.state()["deps"]["events"][-1]
-        self.assertEqual(("report", "no check has started on this head in 3 passes"),
-                         (last["action"], last["outcome"]))
+        self.assertEqual(("report", "no check has started on this head in 3 passes"), (last["action"], last["outcome"]))
         self.assertEqual("Needs a human", deps.section_of([last]))
 
     def test_a_head_dependabot_never_rebases_stops_holding_the_night(self):
@@ -1000,8 +1080,9 @@ class TheNight(InRoot):
         self.assertEqual([("rebase", 7, OID)], tools.writes)
         self.assertEqual([300] * (deps.ASKED_PASSES + 1), self.slept)
         last = self.state()["deps"]["events"][-1]
-        self.assertEqual(("report", f"Dependabot has not rebased this head in {deps.ASKED_PASSES} passes"),
-                         (last["action"], last["outcome"]))
+        self.assertEqual(
+            ("report", f"Dependabot has not rebased this head in {deps.ASKED_PASSES} passes"),
+            (last["action"], last["outcome"]))
         self.assertEqual("Needs a human", deps.section_of([last]))
 
     def test_a_head_whose_mergeability_is_unknown_is_not_counted_as_bare(self):
@@ -1082,11 +1163,23 @@ class TheHelpersBehindTools(InRoot):
         # The cases below plant stand-ins, so only this one fails when a real helper is renamed or removed.
         source = Path(deps.__file__).read_text(encoding="utf-8")
         named = set(re.findall(r'"([a-z][a-z-]*\.sh)"', source))
-        self.assertEqual({"pr-dependabot-list.sh", "pr-main-checks.sh", "dependabot-own-read.sh",
-                          "gh-pr-merge-dependabot.sh", "gh-pr-dependabot-rebase.sh", "gh-pr-dependabot-rerun.sh",
-                          "gh-issue-list.sh", "gh-issue-hand.sh", "gh-issue-harness.sh", "pr-dependabot-files.sh",
-                          "gh-pr-dependabot-hand.sh", "git-worktree-fork.sh", "git-worktree-remove.sh",
-                          "git-branch-drop.sh"}, named)
+        self.assertEqual(
+            {
+                "pr-dependabot-list.sh",
+                "pr-main-checks.sh",
+                "dependabot-own-read.sh",
+                "gh-pr-merge-dependabot.sh",
+                "gh-pr-dependabot-rebase.sh",
+                "gh-pr-dependabot-rerun.sh",
+                "gh-issue-list.sh",
+                "gh-issue-hand.sh",
+                "gh-issue-harness.sh",
+                "pr-dependabot-files.sh",
+                "gh-pr-dependabot-hand.sh",
+                "git-worktree-fork.sh",
+                "git-worktree-remove.sh",
+                "git-branch-drop.sh"},
+            named)
         for name in sorted(named | {"main-red-open.sh"}):
             with self.subTest(helper=name):
                 self.assertTrue((SCRIPTS / name).is_file(), f"deps_run.py runs {name}, which is not shipped")
@@ -1104,8 +1197,14 @@ class TheHelpersBehindTools(InRoot):
     def test_a_list_of_another_shape_is_unread(self):
         short = pr(7)
         del short["headRefOid"]
-        for printed in ("oops", {}, [short], [{**pr(7), "checks": [{"name": None, "state": "success"}]}],
-                        [{**pr(7), "number": True}], [{**pr(7), "isCrossRepository": "false"}]):
+        for printed in (
+            "oops",
+            {},
+            [short],
+            [{**pr(7), "checks": [{"name": None, "state": "success"}]}],
+            [{**pr(7), "number": True}],
+            [{**pr(7), "isCrossRepository": "false"}]
+        ):
             with self.subTest(printed=printed):
                 with self.assertRaises(deps.Unread):
                     self.printing("pr-dependabot-list.sh", printed).list_prs()
@@ -1119,14 +1218,17 @@ class TheHelpersBehindTools(InRoot):
             self.printing("gh-issue-list.sh", []).issues()
             self.helper("gh-pr-merge-dependabot.sh", "exit 0\n").merge(7, OID)
             self.helper("gh-pr-dependabot-rerun.sh", "exit 0\n").rerun(7, OID)
-        self.assertEqual([deps.LIST_TIMEOUT, deps.SETTLED_TIMEOUT, db.CHILD_TIMEOUT, deps.SETTLED_TIMEOUT,
-                          db.CHILD_TIMEOUT],
-                         [call.args[2] for call in bounded.call_args_list])
+        self.assertEqual(
+            [deps.LIST_TIMEOUT, deps.SETTLED_TIMEOUT, db.CHILD_TIMEOUT, deps.SETTLED_TIMEOUT, db.CHILD_TIMEOUT],
+            [call.args[2] for call in bounded.call_args_list])
         source = (SCRIPTS / "pr-dependabot-list.sh").read_text(encoding="utf-8")
         limit = int(re.search(r"^LIMIT=(\d+)$", source, re.MULTILINE)[1])
         self.assertGreaterEqual(deps.LIST_TIMEOUT, 4 * limit, "under four seconds a head at the helper's own limit")
         settles = int(re.search(r"PR_DEPENDABOT_SETTLE_SECONDS:-(\d+)", source)[1])
-        self.assertLessEqual(settles + deps.SETTLED_TIMEOUT, deps.LIST_TIMEOUT, "the last head settled overruns the list")
+        self.assertLessEqual(
+            settles + deps.SETTLED_TIMEOUT,
+            deps.LIST_TIMEOUT,
+            "the last head settled overruns the list")
         self.assertLessEqual(2 * deps.LIST_TIMEOUT, deps.HELD_SECONDS, "a night still listing would read as dead")
 
     def test_a_list_past_its_limit_is_unread(self):
@@ -1140,25 +1242,31 @@ class TheHelpersBehindTools(InRoot):
             deps.Tools(self.root).list_prs()
 
     def test_main_s_checks_keep_a_failure_over_a_second_run_of_that_name(self):
-        rows = [{"name": "build", "state": "failure"}, {"name": "build", "state": "success"},
-                {"name": "lint", "state": "success"}]
-        self.assertEqual({"build": "failure", "lint": "success"},
-                         self.printing("pr-main-checks.sh", rows).main_checks())
-        self.assertEqual({"build": "failure", "lint": "success"},
-                         self.printing("pr-main-checks.sh", rows[::-1]).main_checks())
+        rows = [
+            {"name": "build", "state": "failure"},
+            {"name": "build", "state": "success"},
+            {"name": "lint", "state": "success"}]
+        self.assertEqual(
+            {"build": "failure", "lint": "success"},
+            self.printing("pr-main-checks.sh", rows).main_checks())
+        self.assertEqual(
+            {"build": "failure", "lint": "success"},
+            self.printing("pr-main-checks.sh", rows[::-1]).main_checks())
 
     def test_main_red_is_its_lines_and_a_read_that_cannot_say_is_unread(self):
         self.assertEqual([], self.helper("main-red-open.sh", "exit 0\n").main_red())
-        self.assertEqual(["main is red: #90 build"],
-                         self.helper("main-red-open.sh", "echo 'main is red: #90 build'\nexit 3\n").main_red())
+        self.assertEqual(
+            ["main is red: #90 build"],
+            self.helper("main-red-open.sh", "echo 'main is red: #90 build'\nexit 3\n").main_red())
         with self.assertRaises(deps.Unread):
             self.helper("main-red-open.sh", "exit 2\n").main_red()
 
     def test_own_tells_foreign_from_cannot_say_by_the_helper_s_line(self):
-        cases = (("exit 0\n", (0, "")),
-                 ("echo 'foreign: the author is someone' >&2\nexit 3\n", (3, "foreign: the author is someone")),
-                 ("echo 'cannot say: no commits' >&2\nexit 3\n", (2, "cannot say: no commits")),
-                 ("echo 'usage: x' >&2\nexit 2\n", (2, "usage: x")))
+        cases = (
+            ("exit 0\n", (0, "")),
+            ("echo 'foreign: the author is someone' >&2\nexit 3\n", (3, "foreign: the author is someone")),
+            ("echo 'cannot say: no commits' >&2\nexit 3\n", (2, "cannot say: no commits")),
+            ("echo 'usage: x' >&2\nexit 2\n", (2, "usage: x")))
         for body, verdict in cases:
             with self.subTest(body=body):
                 self.assertEqual(verdict, self.helper("dependabot-own-read.sh", body).own(7, OID))
@@ -1196,8 +1304,11 @@ class TheHelpersBehindTools(InRoot):
 
     def test_a_write_hands_the_helper_the_number_and_oid_and_returns_its_last_line(self):
         body = 'echo noise >&2\necho "refused: $1 $2" >&2\nexit 3\n'
-        for name, call in (("gh-pr-merge-dependabot.sh", "merge"), ("gh-pr-dependabot-rebase.sh", "rebase"),
-                           ("gh-pr-dependabot-rerun.sh", "rerun")):
+        for name, call in (
+            ("gh-pr-merge-dependabot.sh", "merge"),
+            ("gh-pr-dependabot-rebase.sh", "rebase"),
+            ("gh-pr-dependabot-rerun.sh", "rerun")
+        ):
             with self.subTest(helper=name):
                 self.assertEqual((3, f"refused: 7 {OID}"), getattr(self.helper(name, body), call)(7, OID))
 
@@ -1282,8 +1393,9 @@ class TheMorningReport(InRoot):
 
     def test_the_sections_come_in_the_spec_s_order(self):
         sections = self.sections(self.report())
-        self.assertEqual(["Merged", "Repaired", "Handed over", "Still waiting", "Needs a human", "Usage"],
-                         list(sections))
+        self.assertEqual(
+            ["Merged", "Repaired", "Handed over", "Still waiting", "Needs a human", "Usage"],
+            list(sections))
         for name in ("Merged", "Repaired", "Handed over", "Still waiting", "Needs a human"):
             self.assertEqual(["- none"], sections[name], name)
 
@@ -1296,15 +1408,21 @@ class TheMorningReport(InRoot):
         self.assertEqual("Still waiting", deps.section_of([]))
 
     def test_every_listed_pull_request_is_in_exactly_one_section(self):
-        events = [event(1, "merge", "merged"), event(2, "report", "repaired"), event(3, "rebase", "asked"),
-                  event(4, "report", "foreign: the head is in another repository"), event(3, "wait", "waiting"),
-                  event(5, "rerun", "reran the failed jobs"), event(5, "report", "red: no repair yet", "red")]
+        events = [
+            event(1, "merge", "merged"),
+            event(2, "report", "repaired"),
+            event(3, "rebase", "asked"),
+            event(4, "report", "foreign: the head is in another repository"),
+            event(3, "wait", "waiting"),
+            event(5, "rerun", "reran the failed jobs"),
+            event(5, "report", "red: no repair yet", "red")]
         seen = {str(number): f"Bump dep{number}" for number in range(1, 7)}
         sections = self.sections(self.report(events, seen))
         placed = {name: [int(re.match(r"- #(\d+) ", row).group(1)) for row in rows if row != "- none"]
                   for name, rows in sections.items() if name != "Usage"}
-        self.assertEqual({"Merged": [1], "Repaired": [2], "Handed over": [], "Still waiting": [3, 6],
-                          "Needs a human": [4, 5]}, placed)
+        self.assertEqual(
+            {"Merged": [1], "Repaired": [2], "Handed over": [], "Still waiting": [3, 6], "Needs a human": [4, 5]},
+            placed)
         self.assertIn("- #4 Bump dep4: foreign: the head is in another repository", sections["Needs a human"])
 
     def test_a_held_pull_request_is_under_needs_a_human(self):
@@ -1314,13 +1432,15 @@ class TheMorningReport(InRoot):
 
     def test_a_pull_request_seen_but_never_acted_on_is_still_waiting(self):
         sections = self.sections(self.report(seen={"9": "Bump y from 1 to 2"}))
-        self.assertEqual(["- #9 Bump y from 1 to 2: listed, and nothing was done about it"],
-                         sections["Still waiting"])
+        self.assertEqual(["- #9 Bump y from 1 to 2: listed, and nothing was done about it"], sections["Still waiting"])
 
     def test_a_pull_request_that_left_the_list_unmerged_is_under_no_heading(self):
         # Closed by Dependabot or merged by hand mid-night: it is neither waiting nor anyone's to act on.
-        events = [event(7, "merge", "merged"), event(8, "rebase", "asked"), event(9, "report", "blocked: x"),
-                  event(12, "hand", "handed to blueprint-harness#77")]
+        events = [
+            event(7, "merge", "merged"),
+            event(8, "rebase", "asked"),
+            event(9, "report", "blocked: x"),
+            event(12, "hand", "handed to blueprint-harness#77")]
         seen = {"7": "Bump a", "8": "Bump b", "9": "Bump c", "10": "Bump d", "11": "Bump e", "12": "Bump f"}
         text = self.report(events, seen, listed=[11])
         sections = self.sections(text)
@@ -1335,11 +1455,17 @@ class TheMorningReport(InRoot):
         self.assertEqual(["- #8 Bump b: asked"], sections["Still waiting"])
 
     def test_a_pass_that_could_not_be_read_is_named_under_needs_a_human(self):
-        unread = {"pr": None, "title": "", "oid": "", "state": "unread", "action": "report",
-                  "outcome": "pr-dependabot-list.sh exited 4: 200 rows, so it may be cut"}
+        unread = {
+            "pr": None,
+            "title": "",
+            "oid": "",
+            "state": "unread",
+            "action": "report",
+            "outcome": "pr-dependabot-list.sh exited 4: 200 rows, so it may be cut"}
         sections = self.sections(self.report([unread]))
-        self.assertEqual(["- a pass was not read: pr-dependabot-list.sh exited 4: 200 rows, so it may be cut"],
-                         sections["Needs a human"])
+        self.assertEqual(
+            ["- a pass was not read: pr-dependabot-list.sh exited 4: 200 rows, so it may be cut"],
+            sections["Needs a human"])
 
     def test_a_night_beside_dispatch_says_so_above_the_headings_and_asks_no_human(self):
         text = self.report(beside="20261203-220000")
@@ -1348,8 +1474,9 @@ class TheMorningReport(InRoot):
 
     def test_the_usage_is_the_lines_given_or_says_nothing_was_spent(self):
         self.assertEqual(["- weekly: 80% left"], self.sections(self.report(usage=["weekly: 80% left"]))["Usage"])
-        self.assertEqual(["- no executor ran, so the night spent no model usage"],
-                         self.sections(self.report())["Usage"])
+        self.assertEqual(
+            ["- no executor ran, so the night spent no model usage"],
+            self.sections(self.report())["Usage"])
 
     def test_the_report_says_how_the_night_ended(self):
         self.assertIn("Ended before its first pass.", self.report())
@@ -1382,8 +1509,11 @@ class WhatStoodSinceTheNightBefore(InRoot):
         self.assertEqual([f"{name}#7 {event(7, 'report', 'x')['title']}: blocked: x"], deps.stood_lines(self.root))
 
     def test_what_waits_merged_or_left_the_list_did_not(self):
-        for last, listed in ((event(7, "wait", "blocked: x"), (7,)), (event(7, "merge", "merged"), ()),
-                             (event(7, "report", "blocked: x"), ())):
+        for last, listed in (
+            (event(7, "wait", "blocked: x"), (7,)),
+            (event(7, "merge", "merged"), ()),
+            (event(7, "report", "blocked: x"), ())
+        ):
             with self.subTest(last=last, listed=listed):
                 self.root = Path(temp_root(self))
                 self.left(1, event(7, "report", "blocked: x"))
@@ -1412,8 +1542,15 @@ class ANightFromItsCommandLine(InRoot):
             self.night(FakeTools([pr(7, state="BLOCKED")]), at=NOW.replace(day=day))
         names = sorted(p.name for p in (self.root / "artifacts" / "dispatch").iterdir())
         stood = [dr.load_state(dr.run_dir(self.root, name))["deps"]["stood"] for name in names]
-        self.assertEqual([[], [{"pr": 7, "title": "Bump x from 1 to 2", "oid": OID,
-                                "why": "blocked: GitHub's merge state is BLOCKED"}]], stood)
+        self.assertEqual(
+            [
+                [],
+                [{
+                    "pr": 7,
+                    "title": "Bump x from 1 to 2",
+                    "oid": OID,
+                    "why": "blocked: GitHub's merge state is BLOCKED"}]],
+            stood)
 
     def night(self, tools, *flags, run_command=lambda argv: 0, beside=None, at=NOW):
         self.now = at
@@ -1422,8 +1559,14 @@ class ANightFromItsCommandLine(InRoot):
             self.now += timedelta(seconds=seconds)
         with mock.patch.object(deps, "dispatch_open", lambda root, tasks: beside), \
                 mock.patch.object(deps, "task_list", lambda root: Path("todo.md")):
-            return cli(["night", *flags], root=self.root, run_command=run_command,
-                       clock=lambda: self.now, tools=tools, sleep=sleep, kernel32=FakeKernel32())
+            return cli(
+                ["night", *flags],
+                root=self.root,
+                run_command=run_command,
+                clock=lambda: self.now,
+                tools=tools,
+                sleep=sleep,
+                kernel32=FakeKernel32())
 
     def report(self):
         return (dr.run_dir(self.root, RUN) / "report.md").read_text(encoding="utf-8")
@@ -1562,8 +1705,11 @@ class ANightFromItsCommandLine(InRoot):
         earlier = deps.start_night(self.root, 2, NOW.replace(day=3))
         directory = dr.run_dir(self.root, earlier)
         state = dr.load_state(directory)
-        state["deps"].update(unknown="could not tell whether `/dispatch` is open here: x", beside="20261203-220000",
-                             ended="the cutoff", events=[event(7, "wait", "waiting")])
+        state["deps"].update(
+            unknown="could not tell whether `/dispatch` is open here: x",
+            beside="20261203-220000",
+            ended="the cutoff",
+            events=[event(7, "wait", "waiting")])
         dr.save_state(directory, state)
         code, printed = self.night(FakeTools([pr(7)]), run_command=lambda argv: 1)
         self.assertEqual(3, code, printed)
@@ -1581,9 +1727,14 @@ class ANightFromItsCommandLine(InRoot):
             raise db.Refusal("could not read task_list")
         tools = FakeTools([pr(7)], [])
         with mock.patch.object(deps, "task_list", refuse):
-            code, printed = cli(["night"], root=self.root, run_command=lambda argv: 0,
-                                clock=lambda: NOW, tools=tools, sleep=lambda seconds: None,
-                                kernel32=FakeKernel32())
+            code, printed = cli(
+                ["night"],
+                root=self.root,
+                run_command=lambda argv: 0,
+                clock=lambda: NOW,
+                tools=tools,
+                sleep=lambda seconds: None,
+                kernel32=FakeKernel32())
         self.assertEqual(0, code, printed)
         self.assertEqual([("merge", 7, OID)], tools.writes)
         self.assertIn("could not read task_list", self.report())
@@ -1599,8 +1750,14 @@ class ANightFromItsCommandLine(InRoot):
         tools.list_prs = list_awake
         with mock.patch.object(deps, "dispatch_open", lambda root, tasks: None), \
                 mock.patch.object(deps, "task_list", lambda root: Path("todo.md")):
-            cli(["night"], root=self.root, run_command=lambda argv: 0, clock=lambda: NOW, tools=tools,
-                sleep=lambda seconds: None, kernel32=kernel32)
+            cli(
+                ["night"],
+                root=self.root,
+                run_command=lambda argv: 0,
+                clock=lambda: NOW,
+                tools=tools,
+                sleep=lambda seconds: None,
+                kernel32=kernel32)
         self.assertEqual([0x80000001, 0x80000000], kernel32.asked)
 
     def test_a_night_started_after_the_moment_it_was_given_reads_nothing_and_reports(self):
@@ -1637,8 +1794,9 @@ class ANightFromItsCommandLine(InRoot):
         tools = FakeTools([pr(7), stale(8)])
         code, printed = self.night(tools, "--dry-run")
         self.assertEqual(0, code, printed)
-        self.assertEqual(["#7 green -> merge  Bump x from 1 to 2", "#8 stale -> rebase  Bump x from 1 to 2"],
-                         printed.splitlines())
+        self.assertEqual(
+            ["#7 green -> merge  Bump x from 1 to 2", "#8 stale -> rebase  Bump x from 1 to 2"],
+            printed.splitlines())
         self.assertEqual([], tools.writes)
         self.assertFalse((self.root / "artifacts").exists())
 

@@ -510,9 +510,9 @@ target*)
    **Dispatch an audit, never invoke its command.** A command whose
    frontmatter denies `Edit` holds the deny until the turn ends, so step 5
    could not fix code after it. Spawn each pass *Ship checks* names as a
-   `check-auditor`, hand it the scope and method given there, and treat the
-   JSON as step 5 treats a finding. The PR body says the audit was
-   dispatched.
+   `check-auditor`, all in one message with `run_in_background` false, hand it
+   the scope and method given there, and treat the JSON as step 5 treats a
+   finding. The PR body says the audit was dispatched.
    (why: docs/commands/ship.md, *Step 2: checks*)
 
    **Where `HARNESS_PROCESSORS` is set, a build takes its number** by its own
@@ -624,18 +624,18 @@ target*)
       ```
 
       Exit 1 names each fault: mend it and check again, which is not a stop.
-      On exit 0, spawn `branch-reviewer` with the paths it printed and no
-      others, the symbols the diff touches and, on a recheck, the findings
-      still open. **It gets the diff, never this session's conclusions.**
+      On exit 0, spawn `branch-reviewer`, `run_in_background` false, with the
+      paths it printed and no others, the symbols the diff touches and, on a
+      recheck, the findings still open. **It gets the diff, never this
+      session's conclusions.**
       Record the `rev-parse` output as the round's reviewed head; step 6
       refuses to merge a head no round read. Where `docs/harness-local.md`
       *Documents* names no change contract, the target has no class map, so
       run no locality read, write no `.locality` file, and tell the reviewer
       there is none.
 
-      **The brief carries no index file**: a full pass reads the diff and
-      the tree, and a recheck the diff and the findings. (why:
-      docs/commands/ship.md, *Step 5: the local review*)
+      **The brief carries no index file** (why: docs/commands/ship.md,
+      *Step 5: the local review*).
 
       **The bar comes from `origin/main`, never the branch.** **A diff
       touching `.claude/agents/branch-reviewer.md`** runs under the profile
