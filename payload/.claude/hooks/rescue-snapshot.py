@@ -398,15 +398,15 @@ def jobs_of_line(jobs, moves, command):
     """`jobs` as the whole line needs them, `moves` being the class of each run that changes the stash list.
 
     The list is read before the line runs. So what a push stashes for a drop or a clear is still in the working tree,
-    saved first; an index names another entry once the list has moved, so every entry is saved; and a popped entry is
-    lost where the line then discards the tree it went to."""
+    saved first; an index names another entry once the list has moved, so every entry is saved; and a popped entry,
+    which may be the one the line pushed, is lost where the line then discards the tree it went to."""
     dropped = "stash-drop" in moves
     moved = len(moves) > 1 or REPEATS.search(command)
     discards = any(job[0] in ("tree", "clean", "worktree") and job[1] != "stash-push" for job in jobs)
     first, rest = [], []
     for kind, klass, what, cwd, extra in jobs:
         if klass == "stash-push":
-            if dropped or "stash-clear" in moves:
+            if dropped or "stash-clear" in moves or "stash-pop" in moves and discards:
                 first.append((kind, klass, what, cwd, extra))
         elif klass == "stash-pop" and discards or klass == "stash-drop" and moved:
             rest.append(("stash", "stash-drop", cwd, cwd, extra))

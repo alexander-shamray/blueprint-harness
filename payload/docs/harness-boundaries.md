@@ -1567,7 +1567,8 @@ config when it chooses, and `test_render.py` holds the list off the base.
   drop, a push, a `pop` or a `git stash branch`, or in a line with a loop or a
   function, its index may mean another entry by then, so every entry is saved,
   as for a clear. So is it where a line pops an entry and then discards a
-  working tree. A line that only stashes or pops saves nothing.
+  working tree, and there what the line stashed is saved too, since it may be
+  popped in another worktree. A line that only stashes or pops saves nothing.
 - **A worktree the line does not spell.** Where the path `git worktree
   remove` is given is unread, as from a loop's variable or `xargs`, or is no
   linked worktree's, as with a glob or the last components git also takes,
