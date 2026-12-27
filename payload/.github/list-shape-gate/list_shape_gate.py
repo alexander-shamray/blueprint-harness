@@ -718,14 +718,19 @@ class Source:
                    for first, _ in shape.items)
 
     def _as_prettier(self, shape):
-        """The two shapes Prettier gives a list past one line, beside the column: a last or a first element that
-        alone runs on, and an array of numbers filled to the width."""
+        """The shapes Prettier gives a list past one line, beside the column: a last or a first element that alone
+        runs on, a test's body before its time limit, and an array of numbers filled to the width."""
         if all(self.tokens[last].kind == "number" for _, last in shape.items):
             return self.tokens[shape.open].text == "["
         if any(self.last_line(self.significant(first - 1, -1)) < self.first_line(first) for first, _ in shape.items):
             return False
         runs = [item for item in shape.items if self.first_line(item[0]) < self.last_line(item[1])]
         if len(runs) != 1:
+            return False
+        at = shape.items.index(runs[0])
+        name, limit = (self.tokens[shape.items[end][0]].kind for end in (0, -1))
+        timed = len(shape.items) == 3 and name == "string" and limit == "number"
+        if 0 < at < len(shape.items) - 1 and not timed:
             return False
         first, last = runs[0]
         own = [self.tokens[k] for k in shape.level if first <= k <= last]
