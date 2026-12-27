@@ -160,7 +160,8 @@ hold the wait: its Bash is cut at 180 seconds and its own background task
 wakes nobody. And no tool compacts before the wait (*What every session
 loads*).
 
-**Agents take no wait of the session's own.** They are started in one
+**Agents take no wait of the session's own.** Those that run together, as
+many as *Briefing a subagent* or the command allows, are started in one
 message, in one of two forms:
 
 - **In the foreground**, `run_in_background` false, where the session has
