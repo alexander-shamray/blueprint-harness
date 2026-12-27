@@ -1009,7 +1009,8 @@ def reading(directory):
 def keep_reading(directory, read):
     """Keep the reading a pass goes by, with a line in the journal where it crosses a limit, and return `overload`'s
     word on it and whether it is the first past a limit. One after another that was is kept with `again`, by which
-    `pool` and the run viewer tell an overload from one bad reading. Under the run's lock."""
+    `pool` tells an overload from one bad reading, and `lately` is what `machine_trouble` goes by for the run viewer.
+    Under the run's lock."""
     state, over = load(directory, "state.json"), overload(read)
     before = state.get("machine")
     # A pass may go by the reading the last one kept, which does not come before itself.
