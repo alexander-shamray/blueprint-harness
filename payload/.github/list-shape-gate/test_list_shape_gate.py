@@ -161,6 +161,14 @@ class CSharp(Shapes):
         self.keeps("cs", "class A : B,\n    C\n{\n    int x;\n    void F() { }\n}\n")
         self.keeps("cs", "for (int i = 0, j = 1;\n    i < j; i++) { }\n")
 
+    def test_an_initialiser_after_a_constraint_is_a_list(self):
+        self.fixes(
+            "cs",
+            "T F<T>() where T : class => new P { A = 1,\n    B = 2 };\n",
+            "T F<T>() where T : class => new P { A = 1, B = 2 };\n",
+        )
+        self.keeps("cs", "class A<T> where T : class\n{\n    int[] x = [1, 2]; int y;\n}\n")
+
     def test_names_that_do_not_fit_one_line_are_left_to_a_hand(self):
         text = f"int {LONG} = 1,\n    {LONG}2 = 2;\n"
         fixed, left = gate.fix("cs", text)
@@ -191,6 +199,9 @@ class TypeScript(Shapes):
         for kind, (before, after) in cases.items():
             with self.subTest(kind=kind):
                 self.fixes("ts", before, after, kind)
+
+    def test_an_export_that_renames_the_default_is_a_list(self):
+        self.fixes("ts", "export { default as A,\n  B } from './x';\n", "export { default as A, B } from './x';\n")
 
     def test_a_tuple_type_is_a_list(self):
         self.fixes("ts", "type P = [a: A,\n  b: B];\n", "type P = [a: A, b: B];\n")

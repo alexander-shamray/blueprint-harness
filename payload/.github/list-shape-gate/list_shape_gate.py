@@ -584,9 +584,11 @@ class Source:
             return True
         if self.lang == "ts":
             first = texts[0] if texts else ""
-            return first in _TS_STATEMENTS and texts[1:2] not in ([":"], [","], ["("])
+            return first in _TS_STATEMENTS and texts[1:2] not in ([":"], [","], ["("], ["as"])
         head = self._head(parent)
-        return "enum" not in head and not _CS_TYPES.isdisjoint(head)
+        # The word after a constraint's colon asks for a kind of type and declares none.
+        types = [word for word, before in zip(head, [*head[1:], ""]) if before != ":"]
+        return "enum" not in head and not _CS_TYPES.isdisjoint(types)
 
     def _head(self, parent):
         """The words of the statement a bracket about to close belongs to, back to the one before it."""
