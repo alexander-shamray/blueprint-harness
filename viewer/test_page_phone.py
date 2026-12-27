@@ -30,10 +30,13 @@ const sized = (width, height = 800) => { frame.style.width = `${width}px`; frame
 const seen = e => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0;
 const known = e => `${e.tagName}#${e.id}.${e.className} ${e.textContent.slice(0, 30)}`;
 const LONG = "x".repeat(400);
+// The head with what its numbers lack told under them.
+const lacking = () => { const [run, ...rest] = given.runs.conducts; return { ...given.runs, conducts: [{ ...run, counts: { ...run.counts, unread: ["a-much-longer-shop-frontend"],
+  stale: { at: new Date(Date.now() - 2e6).toISOString(), repos: ["blueprint-harness", "a-much-longer-shop-backend"] } } }, ...rest] }; };
 const wordy = [{ kind: "say", title: "", text: LONG }, { kind: "tool", tool: "Bash", title: LONG, text: LONG }, ...given.log];
 // Each page with all it can unfold.
 const PAGES = {
-  list: async () => { await open("/", null, { log: wordy }); $("#data").click(); $("#yours h2 button").click(); $("#yours .name").click(); $("#runs button.num").click(); $("#runs .job .name").click(); $("#runs .led-by .pulls button").click(); $("#resources .cap button").click(); },
+  list: async () => { await open("/", null, { log: wordy, runs: lacking() }); same($$("#runs .lack").length, 2, "what the numbers lack"); $("#data").click(); $("#yours h2 button").click(); $("#yours .name").click(); $("#runs button.num").click(); $("#runs .job .name").click(); $("#runs .led-by .pulls button").click(); $("#resources .cap button").click(); },
   journal: async () => { await open("/", null, { log: wordy }); await run(); for (const e of $$("#log summary")) e.click(); $("#ways .pulls button").click(); },
   search: async () => { await open(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); },
   graph: async () => { const { graph } = given; await open("/", null, { graph: { ...graph, links: { ...graph.links, "shop#1": graph.links["shop#7"] } } });

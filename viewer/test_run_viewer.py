@@ -851,11 +851,50 @@ class TotalTests(ListCase):
         self.assertEqual([(4, 4, crews), (4, 3, crews), (0, 1, [])], [tuple(counts[key] for key in ("running", "agents", "crews"))
                          for counts in (shown["conducts"][0]["counts"], heads["shop"], heads["shed"])])
 
+    def test_a_reading_of_github_that_fails_says_nothing_until_the_last_good_one_is_old(self):
+        self.github()
+        today = self.one_day().isoformat()
+        for repo, number in ((self.repo, 3), (self.shed, 4)):
+            self.began("20260101-020202", ("done", number), repo=repo)
+
+        def read(name, minutes, why=""):
+            at = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+            self.pulls[f"own/{name}"] = {"today": {"day": today, "since": None, "filed": self.filed(7, 8), "gone": [20]}, "at": at}, why
+            return at
+
+        def heads():
+            shown = self.runs.overview(5)
+            wrong = [each["name"] for each in shown["sources"] if each["name"].endswith(": GitHub") and each["wrong"]]
+            return shown["conducts"][0]["counts"], {night["repo"]: night["counts"] for night in shown["nights"]}, wrong
+        read("shop", 1)
+        read("shed", 1)
+        good = heads()
+        read("shop", 14, "HTTP 502")
+        self.assertEqual(good, heads())
+        self.assertEqual((None, []), (good[0]["stale"], good[2]))
+        # Old, it keeps its numbers and says of when they are.
+        at = read("shop", 16, "HTTP 502")
+        run, cards, wrong = heads()
+        self.assertEqual([{"at": at, "repos": ["shop"]}, {"at": at, "repos": None}, None], [run["stale"], cards["shop"]["stale"], cards["shed"]["stale"]])
+        self.assertEqual(({**good[0], "stale": run["stale"]}, ["shop: GitHub"]), (run, wrong))
+        # With none of them answering no name is told, and the numbers are of the oldest reading.
+        oldest = read("shed", 30, "HTTP 502")
+        self.assertEqual({"at": oldest, "repos": None}, heads()[0]["stale"])
+        # A page nobody had open asks anew, and that nobody asked is no silence of GitHub's.
+        read("shop", 40)
+        read("shed", 1)
+        self.assertIsNone(heads()[0]["stale"])
+        # One that never answered is still being read.
+        self.pulls["own/shop"] = {}, "HTTP 502"
+        run, cards, _ = heads()
+        self.assertEqual((None, ["shop"], None), (run["stale"], run["untold"], cards["shop"]["filed"]))
+
     def test_an_open_sync_and_pull_requests_that_cannot_be_read_are_told_apart_from_the_tasks(self):
         self.tasks(remaining=[8])
         self.put(self.repo / ".harness" / "config.json", {"repo": "own/shop", "task_list": ".todo/shop.md"})
-        self.pulls["own/shop"] = {"sync": {"number": 90, "commit": "abc1234"}}, "HTTP 502"
-        self.assertEqual({"ready": 0, "done": 0, "running": 0, "standing": 1, "parts": {"tasks": ["shop#8"]}, "syncs": 1, "blind": ["shop"]},
+        at = "2026-01-01T00:00:00+00:00"
+        self.pulls["own/shop"] = {"sync": {"number": 90, "commit": "abc1234"}, "at": at}, "HTTP 502"
+        self.assertEqual({"ready": 0, "done": 0, "running": 0, "standing": 1, "parts": {"tasks": ["shop#8"]}, "syncs": 1, "stale": {"at": at, "repos": ["shop"]}},
                          self.total())
 
     def test_a_run_that_names_no_repository_has_no_total(self):
@@ -1709,6 +1748,8 @@ class GraphTests(Case):
         self.put(base / RUN / "minutes.json", {"at": ago(20), "left": None, "why": "HTTP 403", "runners": {"own/shop": {"why": "no answer"}}})
         self.put(self.tasks(repo="shed"), "# not a list")
         self.pulls["own/shop"] = self.pulls["own/shop"][0], "HTTP 502"
+        self.assertEqual("", listed()["shop: GitHub"]["wrong"])
+        self.pulls["own/shop"][0]["at"] = ago(16)
         shown = listed()
         self.assertEqual({"shop: GitHub": "HTTP 502", "shop: обзор оркестратора": "ещё не прочитано", "shed: список задач": "не читается", "shed: GitHub": "давно не читалось",
                           "absent": "репозитория нет в списке", "Минуты GitHub": "HTTP 403", "Раннер shop": "no answer"},
@@ -2929,7 +2970,7 @@ fetch = async () => ({ ok: true, json: async () => given });
   head("standing").onclick();
   Object.assign(seen, { opened: folds(), inside: under().kids.map(kid => kid.className), chips: own(run), numbers: all(run, cls("num")).map(n => [n.tag, n.className, n.textContent]),
     pieces: all(run, cls("shares")).flatMap(bar => bar.kids.map(p => [p.title, p.style.flexGrow])), aside: all(run, cls("aside")).map(line => line.textContent),
-    abouts: all(run, cls("num")).map(n => n.title), lacks: all(run, cls("lack")).map(f => [f.className, f.title]), first: look() });
+    abouts: all(run, cls("num")).map(n => n.title), lacks: all(run, cls("lack")).map(line => line.textContent), first: look() });
   press("Ждут задач"); seen.pressed = look(); drawn = ""; await runs(); seen.again = look(); press("Ждут задач"); seen.shut = look();
   if (own($("runs")).some(([text]) => text.includes("На паузе"))) { press("На паузе"); seen.paused = look().at(-1); press("На паузе"); }
   seen.table = { ...Object.fromEntries(Object.keys(TASKS).map(state => [state, state])), ...PARTS };
@@ -3644,10 +3685,13 @@ class LayoutTests(ScriptCase):
         for counts, running, done in (
                 ({}, "", ""), ({"agents": 4, "others": 0, "done_today": 0}, "", ""), ({"agents": 1}, " 1 агент", ""), ({"agents": 0}, " 0 агентов", ""),
                 ({"others": 0, "done_today": 42}, "", " сегодня 42"), ({"others": 1, "done_today": 0}, "", " сегодня 0 (+1 сторонняя)"),
-                ({"others": 12, "done_today": 3}, "", " сегодня 3 (+12 сторонних)"), ({"others": None, "done_today": 3, "untold": ["shop"]}, "", " сегодня 3 ⚠"),
-                ({"others": None, "done_today": 0, "untold": ["shop"]}, "", " ⚠"), ({"others": 0, "done_today": 0, "filed": []}, "", " сегодня 0 заведено 0"),
+                ({"others": 12, "done_today": 3}, "", " сегодня 3 (+12 сторонних)"), ({"others": None, "done_today": 3, "untold": ["shop"]}, "", " сегодня 3"),
+                ({"others": None, "done_today": 0, "untold": ["shop"]}, "", ""), ({"others": 0, "done_today": 0, "filed": []}, "", " сегодня 0 заведено 0"),
                 ({"others": 2, "done_today": 9, "filed": ["shop#1"]}, "", " сегодня 9 (+2 сторонних) заведено 1"),
-                ({"others": None, "done_today": 3, "filed": None, "untold": ["shop"]}, "", " сегодня 3 заведено н/д ⚠")):
+                ({"others": None, "done_today": 3, "filed": None, "untold": ["shop"]}, "", " сегодня 3 заведено н/д, ещё читается"),
+                ({"others": 2, "done_today": 3, "filed": ["shop#1"], "untold": ["shed"]}, "", " сегодня 3 (+2 сторонних) заведено 1, ещё читается"),
+                # A repository whose list is not read has a line of its own, and may be on no disk.
+                ({"others": None, "done_today": 3, "filed": None, "untold": ["shop"], "unread": ["shop"]}, "", " сегодня 3 заведено н/д")):
             nights = [{**self.night("shop", True), "counts": {"ready": 1, "running": 4, "standing": 0, "done": 553, **counts}}]
             with self.subTest(counts):
                 self.assertEqual([f"4 ● в работе{running}", f"553 ☑ выполнено{done}"],
@@ -3669,7 +3713,7 @@ class LayoutTests(ScriptCase):
         parts = {"tasks": ["shop#3", "shop#4"], "later": ["shop#9"], "date": ["shop#8"], "answered": ["shop#5"], "stopped": ["shop#6"],
                  "paused": ["shop#7"], "owner": []}
         counts = {"ready": 1, "running": 1, "standing": 7, "done": 5, "able": ["shed#1"], "busy": ["shop#2"], "past": ["shop#1"], "parts": parts, "tracking": 1, "syncs": 2, "syncing": 1, "unread": ["barn"],
-                  "blind": ["shed"], "filed": ["shop#8", "shop#9"], "filed_paused": 1, "filed_since": 40, "untold": ["barn"], "done_today": 2, "others": 8, "agents": 2,
+                  "stale": {"at": datetime.now().replace(hour=0, minute=7).astimezone().isoformat(), "repos": ["shed"]}, "filed": ["shop#8", "shop#9"], "filed_paused": 1, "filed_since": 40, "untold": ["barn"], "done_today": 2, "others": 8, "agents": 2,
                   "crews": [{"repo": "shop", "group": "A1", "tasks": ["shop#2", "shop#9"]}]}
         tasks = {"shop#3": {"title": "Third", "why": "ждёт #2", "url": "https://example.test/3"},
                  "shop#4": {"title": "<b>Fourth", "why": "", "url": None}, "shed#1": {"title": "First", "why": "", "url": None},
@@ -3684,7 +3728,7 @@ class LayoutTests(ScriptCase):
         self.assertEqual([["Ждут задач: 2", 2], ["later: 1", 1], ["Ждут даты: 1", 1], ["Ответ получен: 1", 1], ["Остановлены: 1", 1],
                           ["На паузе: 1", 1]], shown["pieces"])
         self.assertEqual([["button", "num lead", "1 ▸ готова"], ["button", "num", "1 ● в работе 2 агента"], ["button", "num", "7 ⊘ стоят"],
-                          ["button", "num quiet", "5 ☑ выполнено сегодня 2 (+8 сторонних) заведено 2 ⚠"]], shown["numbers"])
+                          ["button", "num quiet", "5 ☑ выполнено сегодня 2 (+8 сторонних) заведено 2"]], shown["numbers"])
         self.assertEqual(["Задачи, которые свободный агент может начать сейчас",
                           "Задачи, которые ведут агенты или которые в списке задач уже взяты\nАгентов: 2, из них с синхронизацией: 1\n"
                           "shop, группа A1, один агент: shop#2, shop#9", "Остальные открытые задачи: каждая чего-то ждёт",
@@ -3701,7 +3745,11 @@ class LayoutTests(ScriptCase):
                 self.assertIn(said, self.drive(PARTS_DRIVER, {**given, "conducts": [{**given["conducts"][0], "counts": told}]})["abouts"][3])
         self.assertRegex(shown["able"], "#1.*First")
         self.assertEqual(["отслеживаются 1 · синхронизаций идёт 1 · открытых синхронизаций 2"], shown["aside"])
-        self.assertEqual([["wait lack", "Числа без списка задач: barn; без pull request'ов: shed"]], shown["lacks"])
+        self.assertEqual(["GitHub не отвечает с 00:07, числа на это время: shed", "Без задач barn: список не читается"], shown["lacks"])
+        for told, says in (({"stale": None, "unread": None}, []), ({"stale": {**counts["stale"], "repos": None}, "unread": ["barn", "shed"]},
+                           ["GitHub не отвечает с 00:07, числа на это время", "Без задач barn, shed: списки не читаются"])):
+            with self.subTest(told):
+                self.assertEqual(says, self.drive(PARTS_DRIVER, {**given, "conducts": [{**given["conducts"][0], "counts": {**counts, **told}}]})["lacks"])
         # The lists stand under the whole row of chips, and the steps are not beside the tasks.
         self.assertEqual(["head", "parts", "parts", "reasons", "parts", "task"], shown["order"][:6])
         self.assertEqual(["shares", "chips", *["parts"] * 6], shown["inside"])

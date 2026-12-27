@@ -121,6 +121,7 @@ h1 { font-size: var(--type-l); margin: 0; } h2 { font-size: 13px; margin: var(--
 .head { display: grid; gap: 2px var(--s4); } .total > .head { margin-top: 10px; padding: 0 var(--s3); } #past .head { margin: 14px 0 var(--s1); padding: 0; } #past h2 { font-size: 13px; } #past h2 small { white-space: normal; } .head > * { min-width: 0; }
 .head h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); margin: 0; font-size: var(--type-l); overflow-wrap: anywhere; } .head h2 small { white-space: nowrap; }
 .aside { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lack { grid-column: 1 / -1; justify-self: start; font-size: var(--type-s); overflow-wrap: anywhere; cursor: pointer; }
 .figures { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 -8px 0 0; } .figures:has(.day) { padding-bottom: 20px; }
 .num { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-content: start; align-items: baseline; gap: 0 var(--s1); padding: 2px 0; border: 0; border-radius: var(--round); background: none; color: var(--dim); font-size: 11px; text-align: left; white-space: nowrap; }
 .num b { color: var(--text); font-size: var(--type-xl); font-weight: 500; line-height: 1.2; } .num .line { grid-area: 2 / 1 / auto / -1; } .num small { font-size: inherit; } .num, .chip b { font-variant-numeric: tabular-nums; }
@@ -720,12 +721,13 @@ const icon = (id, sign, name) => { $(id).replaceChildren(...signed(sign)); hint(
 const NUMBERS = { ready: TASKS.ready, running: TASKS.work,
   standing: ["⊘", "wait", "стоит", "стоят"], done: ["☑", "dim", "выполнено", "выполнено"] };
 const summed = counts => Object.entries(NUMBERS).map(([name, [sign, cls, one, many]]) => { const n = counts?.[name];
-  return { name, sign, cls, n, word: n % 10 === 1 && n % 100 !== 11 ? one : many, beside: BESIDE[name]?.(counts ?? {}) ?? [], about: ABOUT[name](counts ?? {}), untold: name === "done" ? counts?.untold : null }; });
+  return { name, sign, cls, n, word: n % 10 === 1 && n % 100 !== 11 ? one : many, beside: BESIDE[name]?.(counts ?? {}) ?? [], about: ABOUT[name](counts ?? {}) }; });
 // What stands beside a number, [class, text] each: the agents where they are not as many as the tasks; and the day's, what is
-// the run's own, what is the others', and what was filed, which is said as soon as the server tells of it, unread or not.
+// the run's own, what is the others', and what was filed, which is said as soon as the server tells of it, unread or not. A
+// repository whose list has a line of its own under the numbers is not said to be on its way.
 const BESIDE = { running: ({ running, agents }) => agents == null || agents === running ? [] : [["crew", `${agents} ${plural(agents, "агент", "агента", "агентов")}`]],
-  done: ({ done_today: own, others, filed }) => [...own || others || filed !== undefined ? [["", `сегодня ${own ?? 0}${others ? ` (+${others} ${plural(others, "сторонняя", "сторонних", "сторонних")})` : ""}`]] : [],
-    ...filed !== undefined ? [["came", `заведено ${filed?.length ?? "н/д"}`]] : []] };
+  done: ({ done_today: own, others, filed, untold, unread: lost }) => [...own || others || filed !== undefined ? [["", `сегодня ${own ?? 0}${others ? ` (+${others} ${plural(others, "сторонняя", "сторонних", "сторонних")})` : ""}`]] : [],
+    ...filed !== undefined ? [["came", `заведено ${filed?.length ?? "н/д"}${untold?.some(name => !lost?.includes(name)) ? ", ещё читается" : ""}`]] : []] };
 // What each number counts, for its tooltip.
 const ABOUT = { ready: () => "Задачи, которые свободный агент может начать сейчас", standing: () => "Остальные открытые задачи: каждая чего-то ждёт",
   running: ({ agents, syncing, crews = [] }) => ["Задачи, которые ведут агенты или которые в списке задач уже взяты", agents != null && `Агентов: ${agents}${syncing ? `, из них с синхронизацией: ${syncing}` : ""}`,
@@ -737,12 +739,11 @@ const ABOUT = { ready: () => "Задачи, которые свободный а
 const balance = more => more ? `За день задач стало ${more > 0 ? "больше" : "меньше"} на ${Math.abs(more)}` : "За день заведено столько же, сколько закончено";
 const unread = names => `Сторонние и заведённые сегодня не прочитаны: ${names.join(", ")}`;
 const numbered = counts => summed(counts).filter(({ n }) => n != null);
-const figure = ({ name, sign, cls, n, word, beside, about, untold }, tag = "span") => { const cell = el(tag, `num${{ ready: " lead", done: " quiet" }[name] ?? ""}`), mark = sketch("span", cls, sign);
+const figure = ({ name, sign, cls, n, word, beside, about }, tag = "span") => { const cell = el(tag, `num${{ ready: " lead", done: " quiet" }[name] ?? ""}`), mark = sketch("span", cls, sign);
   // One that is not known keeps its place in the row.
   if (n == null) return cell;
   const line = el("span", "line"), day = el("small", "day"), said = beside.map(([kind, text]) => el(name === "done" ? "span" : "small", kind, text));
   mark.ariaHidden = "true"; line.append(mark, ` ${word}`); cell.append(el("b", "", String(n)), " ", line);
-  if (untold) { const lack = sketch("span", "wait", "⚠"); lack.setAttribute("role", "img"); lack.setAttribute("aria-label", unread(untold)); if (said.length) said.at(-1).append(" ", lack); else said.push(lack); }
   if (name === "done") { if (said.length) { day.append(...said.flatMap((part, at) => at ? [" ", part] : [part])); cell.append(" ", day); } } else cell.append(...said.flatMap(part => [" ", part]));
   cell.title = about; return cell; };
 // The state each part of what stands is of, where the two are not called alike. The server gives the parts the most first.
@@ -832,9 +833,9 @@ const startedAt = at => at && `с ${new Date(at).toLocaleString("ru", { ...today
 function headOf(name, [words, tip], counts, key, about) {
   const head = el("div", "head"), h = el("h2", "", `${name} `), small = el("small", "", words); small.title = tip ?? ""; h.append(small); head.append(h);
   if (!counts) return [head];
-  const { cells, aside, boxes } = summary(counts, key, about), row = el("div", "figures"); h.append(...lacking(counts)); row.append(...cells);
+  const { cells, aside, boxes } = summary(counts, key, about), row = el("div", "figures"); row.append(...cells);
   if (aside) { const line = el("small", "aside", aside); line.title = aside; head.append(line); }
-  head.append(row); return [head, ...boxes];
+  head.append(row, ...lacking(counts, key)); return [head, ...boxes];
 }
 // The number of each figure as it was last shown, for one that has changed to be seen to.
 const shownOnce = new Map();
@@ -850,13 +851,11 @@ function summary(counts, key, about = {}) {
   const aside = Object.entries(ASIDE).filter(([name]) => counts[name]).map(([name, word]) => `${word} ${counts[name]}`).join(" · ");
   return { cells, aside, boxes };
 }
-// Beside a heading whose numbers lack a source, a mark: the sign in the header says what is wrong with it.
-function lacking(counts) {
-  const lacks = [counts?.unread && `списка задач: ${counts.unread.join(", ")}`, counts?.blind && `pull request'ов: ${counts.blind.join(", ")}`].filter(Boolean);
-  if (!lacks.length) return [];
-  const mark = sketch("span", "wait lack", " ⚠"); mark.title = `Числа без ${lacks.join("; без ")}`;
-  mark.setAttribute("role", "img"); mark.setAttribute("aria-label", mark.title);
-  return [mark];
+// Under the numbers, what they lack, a line each in plain words; pressed, it opens the list of the sources, where the reason is.
+function lacking({ stale, unread: lost }, key) {
+  return Object.entries({ stale: stale && `GitHub не отвечает ${startedAt(stale.at)}, числа на это время${stale.repos ? `: ${stale.repos.join(", ")}` : ""}`,
+    lost: lost && `Без задач ${lost.join(", ")}: ${lost.length > 1 ? "списки не читаются" : "список не читается"}` }).filter(([, text]) => text).map(([name, text]) => {
+    const line = el("button", "plain lack", text); line.type = "button"; line.dataset.key = `${name}/${key}`; line.onclick = toSources; return line; });
 }
 // What stands, as a bar of its shares and a chip for each part, which opens the list of its tasks under all the chips. A part
 // this page does not know yet is told by its name, or the sum would not hold.
@@ -1248,6 +1247,7 @@ function showSources() {
   opens(button, "sources", $("sources"), () => [...bad, ...all.filter(s => !s.wrong)].map(({ name, at, wrong, note }) => { const li = el("li", wrong ? "" : "dim");
     li.append(sketch("span", wrong ? "wait" : "ok", wrong ? "⚠" : "✓"), ` ${name}: ${[wrong || note, at ? `прочитано ${spent(at)} назад` : !wrong && !note && "читается при каждом ответе"].filter(Boolean).join(", ")}`); return li; }));
 }
+function toSources() { if ($("sources").hidden) $("data").onclick(); $("sources").scrollIntoView({ block: "nearest" }); $("data").focus({ preventScroll: true }); }
 const breaks = (name, wrong = "") => { if ((broken[name] ?? "") !== wrong) { broken[name] = wrong; steady(showSources); } };
 
 // A red `main` stops every launch in its repository, so it is said over both views, first of all.
