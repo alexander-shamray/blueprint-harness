@@ -802,9 +802,11 @@ every suite. Each part is owed:
 Windows' DNS client service on 2026-12-27 (#1674), one reading of the adapter
 list took 27.3 s and one bash 3.4 s to start, where 0.02 s and 0.05 s are
 usual. A thousand lookups answered at once, with "no such name", moved
-neither. A call pays the wait at each shell and each msys program it starts,
-the guard's and its own command's among them, and no limit of a hint ends
-those, so a simple one takes minutes.
+neither. A call pays the wait at each bash it starts, the guard's and its own
+command's among them, and no limit of a hint ends those, so a simple one takes
+minutes. Only a bash pays it: `sleep` and `cat`, msys programs too, never load
+`iphlpapi.dll`, which reads the list, so the `sleep` that times a hint's bound
+starts as fast as ever.
 
 **The one shell left is Claude Code's, and no form drops it in a file every
 host shares.** The exec form, `args` beside `command`, spawns a program with
