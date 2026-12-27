@@ -149,7 +149,7 @@ class RealTests(LoadCase):
     FIRST = f"import subprocess, sys, time\nexec({BURN!r})\n" \
             "subprocess.Popen([sys.argv[2], '-c', sys.argv[4], 'sh', sys.executable, '-P', '-c', sys.argv[3], '1'])\n" \
             "time.sleep(1)"
-    EXECUTOR = "import subprocess, sys, time; input(); subprocess.run(sys.argv[1:]); print('over', flush=True); input()"
+    EXECUTOR = "import subprocess, sys; print('up', flush=True); input(); subprocess.run(sys.argv[1:]); input()"
 
     def executor(self):
         child = subprocess.Popen(
@@ -173,6 +173,8 @@ class RealTests(LoadCase):
             self.addCleanup(step)
         read = tl.source(child.pid, hang_watch.Account(child.pid))
         self.addCleanup(self.end, child, read)
+        # Until its interpreter has loaded, a process holds a few hundred kilobytes.
+        self.assertEqual(b"up", child.stdout.readline().strip())
         return child, read
 
     def end(self, child, read):
