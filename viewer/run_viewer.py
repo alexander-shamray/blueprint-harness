@@ -1247,20 +1247,26 @@ class Runs:
     @staticmethod
     def _minutes(directory):
         """What the page shows of the run's last reading of the Actions minutes and of each private target's runner, None
-        before the first."""
+        before the first. The runner of a repository on pause is there only while something runs on it."""
         read = read_json(directory / "minutes.json")
         if not read:
             return None
         runners = read.get("runners") if isinstance(read.get("runners"), dict) else {}
+        try:
+            paused = conduct_board.paused(conduct_board.plan(directory))
+        except (Refusal, LookupError, TypeError, AttributeError):
+            paused = {}
+        resting = {repo: repo.rpartition("/")[2] in paused for repo in runners}
         return {
             **{key: read.get(key) for key in ("at", "left", "included", "reserve", "bound", "ends", "advice", "why")},
-            "runners": [{"name": repo.rpartition("/")[2], "why": q["why"]} if "why" in q else
+            "runners": [{"name": repo.rpartition("/")[2], "paused": resting[repo], "why": q["why"]} if "why" in q else
                         {
                             "name": repo.rpartition("/")[2],
+                            "paused": resting[repo],
                             "running": count(q.get("running")),
                             "queued": count(q.get("queued")),
                             **{key: q[key] if isinstance(q.get(key), (int, float)) else None for key in ("wait", "busy")}}
-                        for repo, q in runners.items() if isinstance(q, dict)]}
+                        for repo, q in runners.items() if isinstance(q, dict) and (not resting[repo] or count(q.get("running")))]}
 
     @staticmethod
     def _machine(directory):
