@@ -16,7 +16,7 @@ const tap = e => { for (const name of ["pointerover", "pointerenter", "pointerdo
   const on = e.closest("a, button, summary"); if (on) on.focus(); else doc.activeElement.blur(); send(e, "click"); };
 // The page on a phone, where no link is followed. Its minute is turned here and then stands: a turn draws the list
 // again, and an element a case holds would then be no longer of the page.
-const phoned = async () => { frame.style.width = "390px"; frame.style.height = "800px";
+const phoned = async (width = 390) => { frame.style.width = `${width}px`; frame.style.height = "800px";
   await open(); doc.addEventListener("click", e => { if (e.target.closest("a")) e.preventDefault(); });
   const at = win.Date.now() + 6e4; await anew(() => { win.Date.now = () => at; }); };
 // What has the list drawn again, and the list it was drawn as.
@@ -42,13 +42,14 @@ cases["a tap on a title that stands whole says nothing, and on one that is cut s
   await phoned(); const e = doc.createElement("div"); e.title = e.textContent = "all of these words"; $("#top").append(e);
   tap(e); same(told(), null, "whole"); e.style.cssText = "width: 40px; overflow: hidden; white-space: nowrap"; tap(e); same(told(), e.title, "cut");
 };
-cases["the first scroll of the page, or of a list in it, puts it away"] = async () => {
-  await phoned(); await anew(run); const part = await shown(); await pause(60); same(told(), part.title, "before a scroll");
+cases["the first scroll of the page, or of a list in a window wide enough to have one, puts it away"] = async () => {
+  await phoned(); const part = await shown(); await pause(60); same(told(), part.title, "before a scroll");
   const from = win.scrollY; win.scrollTo(0, from + (from ? -40 : 40)); await pause(60); same([win.scrollY !== from, told()], [true, null], "the page");
-  tap(part); same(told(), part.title, "again"); const was = top("#log"); $("#log").scrollTop = was + 200; await pause(60); same([top("#log") !== was, told()], [true, null], "the journal's list");
+  await phoned(1000); await anew(run); const wide = await shown(); await pause(60); same(told(), wide.title, "before a list's scroll"); const was = top("#log"); $("#log").scrollTop = was + 200; await pause(60); same([top("#log") !== was, told()], [true, null], "the journal's list");
 };
 cases["another view, and leaving the page, put it away"] = async () => {
   await phoned(); const part = await shown(); win.turnTo("graph"); same(told(), null, "the graph"); win.turnTo("log");
+  tap(part); same(told(), part.title, "on the list"); win.bring(true); same(told(), null, "a phone's journal"); win.bring(false);
   tap(part); same(told(), part.title, "again"); doc.dispatchEvent(new win.Event("visibilitychange", { bubbles: true })); same(told(), null, "left");
   tap(part); same(told(), part.title, "once more"); win.dispatchEvent(new win.Event("pagehide")); same(told(), null, "gone");
 };
