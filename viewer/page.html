@@ -608,7 +608,7 @@ function waitedOf(w) {
   const count = el("span", "", `ждут: ${w.near.length}${w.all > w.near.length ? ` (${w.all})` : ""}`);
   count.title = [waitedSaid(w), ...w.near.map(t => `${t.id} ${t.title}`)].join("\n"); return [count];
 }
-// The same in words, for a phone, which has no tooltip.
+// The same in words, for a phone, where a tap on the card opens the task and leaves its tooltip behind.
 function waitedWords(w) {
   if (!w?.all) return [];
   const box = el("div", "waited"); box.append(waitedSaid(w), ...linesOf(w.near.map(t => ({ ...t, name: t.id })), "waited")); return [box];
