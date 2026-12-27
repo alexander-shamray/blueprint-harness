@@ -2492,13 +2492,14 @@ def board(
     mode="economy",
     waiting=None,
     landing=(),
-    reserved=None
+    reserved=None,
+    red=frozenset()
 ):
     """One line per Remaining group, then a `low batch` line per wave and model where two or more groups, each ready,
     free and labelled `low`, may share one, a `Low findings batch` never among them, then, from `resumed` (group id to
     its line and its worktree), that line for each such group that is ready and a `resume held` or like one for each
     that is not. `narrow` is `_held`'s and `running` `dispatch_run.running_holds`', so a group holds here what `wake`
-    holds it to by `mode`, as do `pick`'s `landing` and `reserved`, {group id: the paths its branch claims}."""
+    holds it to by `mode`, as do `pick`'s `landing` and `reserved`, {group id: paths}, which bar all but the fix of `red`."""
     tasks = parse_tasks(text)
     held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source, narrow, bodies)
     out, resumed, ready_resumed, lows, reserved = [], resumed or {}, [], {}, reserved or {}
@@ -2521,7 +2522,8 @@ def board(
         # A running group's recorded rows hold first, as `wake` reads them, then each In progress row.
         holders = [(c, gid, issues) for gid, (c, issues) in (running or {}).items()]
         holders += [(c, c.ident or r.key, set(c.issues)) for c, r in held]
-        holders += [each for each in kept if each[1] != group.id and not each[0].unknown]
+        fixes = len(red) == 1 and own == red
+        holders += [each for each in kept if each[1] != group.id and not each[0].unknown and not fixes]
         by = next(
             (who for c, who, issues in holders
              if group.id not in landing and MODES[mode](claim, group.id, own, c, who, issues)),
@@ -3343,6 +3345,7 @@ def main(
                 waiting={**stuck, **dispatch_run.runner_waits(found)},
                 landing=dispatch_run.landing(found),
                 reserved=dispatch_run.reserving(found),
+                red=dispatch_run.awaited_red(found),
                 mode=mode_of(dispatch_run.load_state(directory) if directory is not None else {})) + holds
             if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
                 out += dispatch_run.unanswered(root, tasks, bodies)
