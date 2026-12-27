@@ -59,6 +59,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Every list of this repository's own files, as `.github/list-shape-gate/config.json` says they are clean, by the
+      # payload's gate rather than the rendered root's, which is a sync behind it. `--fix` in place mends what it names.
+      - run: python payload/.github/list-shape-gate/list_shape_gate.py --tree .
+
       # Every name the private list holds is struck out of this job's log from here on (README, *The private targets*).
       - name: Mask the private targets' names
         env:
