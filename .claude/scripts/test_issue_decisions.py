@@ -493,9 +493,10 @@ class Cli(StubGh):
 
     def test_the_default_date_is_today(self):
         (self.stub / "body.txt").write_text("x\n", encoding="utf-8")
-        self.record("5", self.write("q", "q"), self.write("a", "a"))
+        with mock.patch.object(ID, "date", mock.Mock(wraps=date, today=lambda: date(2026, 11, 3))):
+            self.record("5", self.write("q", "q"), self.write("a", "a"))
         written = (self.stub / "written.bin").read_text(encoding="utf-8")
-        self.assertIn(f"- {date.today().isoformat()}: Q: q A: a", written)
+        self.assertIn("- 2026-11-03: Q: q A: a", written)
 
     def test_a_crlf_body_keeps_crlf(self):
         question, answer = self.write("q", "q"), self.write("a", "a")

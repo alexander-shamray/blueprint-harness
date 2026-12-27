@@ -1,7 +1,7 @@
 """gh-issue-batch.sh: a low finding a pull request leaves open goes on its repository's one `Low findings batch`.
 
-A stub `gh` sits first on PATH for every case, so a check that regressed cannot touch a real issue; it answers the
-open list, the batch's body and the repository, and records each call and what it was handed on stdin.
+A stub `gh` first on PATH, so a check that regressed cannot touch a real issue, answers the open list, the batch's body
+and the repository, and records each call and its stdin. A stub `date` gives the script one day, whatever the clock.
 """
 
 import os
@@ -27,7 +27,8 @@ HERE_REPO = "someone/target"
 TITLE = "Low findings batch"
 HAND_TRAILER = "Filed by hand rather than by a sweep: no second auditor verified it at filing."
 ITEM = "`payload/a.sh:12` — left by #900, found by its review round 2: the loop reads one line too few. Fix: read to EOF."
-ADDED = f"{ITEM} (added {date.today().isoformat()})"
+DAY = date(2026, 11, 3)
+ADDED = f"{ITEM} (added {DAY.isoformat()})"
 
 
 class LowFindingsGoOnOneBatch(unittest.TestCase):
@@ -74,16 +75,20 @@ class LowFindingsGoOnOneBatch(unittest.TestCase):
             encoding="utf-8",
         )
         gh.chmod(0o755)
+        clock = d / "date"
+        clock.write_text(f'#!/usr/bin/env bash\n[ "$*" = +%F ] || exec /bin/date "$@"\necho {DAY.isoformat()}\n', encoding="utf-8")
+        clock.chmod(0o755)
 
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def run_helper(self, *args, item=ITEM + "\n"):
         env = dict(os.environ)
-        env["PATH"] = self.dir + os.pathsep + env["PATH"]
         # A dispatched run places no task-list row, so the filing writes none here either.
         env["HARNESS_DISPATCHED"] = "1"
-        return subprocess.run([BASH, str(self.helper), *args], capture_output=True, text=True,
+        # First inside the shell: Git for Windows' `bin\bash.exe` puts its own `date` ahead of the PATH it inherits.
+        first = 'PATH="$(cd "$0" && pwd):$PATH"; exec bash "$@"'
+        return subprocess.run([BASH, "-c", first, self.dir, str(self.helper), *args], capture_output=True, text=True,
                               encoding="utf-8", input=item, env=env)
 
     def calls(self):
@@ -138,7 +143,7 @@ class LowFindingsGoOnOneBatch(unittest.TestCase):
         self.assertEqual(HAND_TRAILER, lines[-1])
         self.assertEqual(f"- [ ] {ADDED}", lines[-3])
         # The board reads the item back with the day it was added, which is what its three days count from.
-        self.assertEqual([date.today()], dispatch_board.batch_items(self.read("edited")))
+        self.assertEqual([DAY], dispatch_board.batch_items(self.read("edited")))
         self.assertEqual("- [x] `b.py:3` — left by #800, round 1. Fix: x.", lines[-4])
 
     def test_the_oldest_of_two_open_batches_takes_the_item(self):

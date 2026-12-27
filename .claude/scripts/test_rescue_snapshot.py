@@ -878,6 +878,92 @@ class TheRefClasses(Fixture):
                     git(self.root, "update-ref", "-d", name)
 
 
+class TheStashesOfOneLine(Fixture):
+    """The hook runs before the line, so an entry the line itself makes or renumbers is not the one it reads."""
+
+    def setUp(self):
+        super().setUp()
+        for text in ("a\n", "b\n"):
+            (self.root / "tracked.txt").write_text(text, encoding="utf-8")
+            git(self.root, "stash", "push", "-q")
+        self.entries = git(self.root, "stash", "list", "--format=%H").split()
+
+    def jobs(self, command):
+        hook = load_hook()
+        guard = hook.guard_body()
+        guard.EVENT_CWD = str(self.root)
+        return [job[:2] for job in hook.read_jobs(guard, command, (str(self.root),))]
+
+    def test_a_stash_dropped_on_its_own_line_leaves_the_working_tree_and_the_older_entries(self):
+        for command in ("git stash -u && git stash drop", "git stash; git stash clear"):
+            with self.subTest(command=command):
+                self.dirty()
+                _, stderr = self.fire(command)
+                refs = self.rescues()
+                (tree,) = [oid for name, oid in refs.items() if name.endswith("-stash-push")]
+                self.assertEqual("one\nmodified", git(self.root, "show", f"{tree}:tracked.txt"))
+                self.assertEqual({".gitignore", "tracked.txt", "untracked.txt"}, self.files_in(tree))
+                self.assertEqual(sorted([tree, *self.entries]), sorted(refs.values()))
+                self.assertIn("the working tree of", stderr.splitlines()[0])
+                for name in refs:
+                    git(self.root, "update-ref", "-d", name)
+
+    def test_a_second_drop_on_a_line_saves_every_entry(self):
+        for command in ("git stash drop && git stash drop", "git stash drop 0 && git stash drop 1"):
+            with self.subTest(command=command):
+                self.fire(command)
+                refs = self.rescues()
+                self.assertEqual(sorted(self.entries), sorted(refs.values()))
+                for name in refs:
+                    git(self.root, "update-ref", "-d", name)
+
+    def test_a_stash_of_ignored_files_dropped_on_its_line_leaves_them_too(self):
+        (self.root / "sub").mkdir()
+        for command, cwd in (("git stash -a && git stash drop", self.root),
+                             ("git stash push --all && git stash drop", self.root / "sub")):
+            with self.subTest(command=command):
+                self.dirty()
+                self.fire(command, cwd=cwd)
+                refs = self.rescues()
+                (tree,) = [oid for name, oid in refs.items() if name.endswith("-stash-push")]
+                self.assertIn("ignored.log", self.files_in(tree))
+                for name in refs:
+                    git(self.root, "update-ref", "-d", name)
+
+    def test_each_line_that_moves_the_list_before_a_drop_saves_all_of_it(self):
+        tree, entry, every = ("tree", "stash-push"), ("revision", "stash-drop"), ("stash", "stash-drop")
+        for command, expected in (
+            ("git stash push -m drop && git stash drop 1", [tree, every]),
+            ("git stash -m drop && git stash drop", [tree, every]),
+            ("git stash -- tracked.txt && git stash drop", [tree, every]),
+            ("git stash save wip && bash -c 'git stash drop'", [tree, every]),
+            ("git stash drop && git stash", [tree, every]),
+            ("git stash pop && git stash drop", [every]),
+            ("git stash branch fix && git stash drop", [every]),
+            ("for n in 1 2; do git stash drop; done", [every]),
+            ("while git stash drop; do :; done", [every]),
+            ("f() { git stash drop; }; f; f", [every]),
+            # What a pop put in the tree is in neither the tree nor the list the hook reads.
+            ("git stash pop && git reset --hard", [every, ("tree", "reset-hard")]),
+            ("git stash pop && git clean -fdx", [every, ("clean", "clean")]),
+            ("git stash -u && git -C . stash pop && git reset --hard", [tree, every, ("tree", "reset-hard")]),
+            ("git stash store HEAD && git stash drop 1", [every]),
+            ("seq 2 | xargs -I{} sh -c 'git stash drop'", [every]),
+            # One drop of an entry nothing on the line moved is that entry alone.
+            ("git stash apply && git stash drop", [entry]),
+            ("git stash list; git stash drop 1", [entry]),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(expected, self.jobs(command))
+
+    def test_a_stash_the_line_keeps_saves_nothing(self):
+        for command in ("git stash", "git stash -a", "git stash push -u -m wip", "git stash pop",
+                        "git stash store HEAD", "git stash && git switch main && git stash pop", "git stash && git stash apply",
+                        "for n in 1 2; do git stash; done"):
+            with self.subTest(command=command):
+                self.assertEqual([], self.jobs(command))
+
+
 class FailingClosedAndRetention(Fixture):
     def assertRefusedWithReason(self, stdout):
         decision = json.loads(stdout)["hookSpecificOutput"]
