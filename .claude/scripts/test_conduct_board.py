@@ -3011,9 +3011,9 @@ class TheIdle(Workspace):
         source = (SCRIPTS / "conduct_board.py").read_text(encoding="utf-8")
         body = source[source.index("def idle_seats("):source.index("def held_heaviest(")]
         named = {
-            *re.findall(r'_why\("(\w+)"', body),
-            *re.findall(r'\("(\w+)", (?:f?"(?:for|which|until))', body),
-            *re.findall(r'part\(\w+, night, [^"\n]*"(\w+)"', body)}
+            *re.findall(r'_why\(\s*"(\w+)"', body),
+            *re.findall(r'\(\s*"(\w+)",\s*(?:f?"(?:for|which|until))', body),
+            *re.findall(r'part\(\s*\w+,\s*night,\s*[^"\n]*"(\w+)"', body)}
         self.assertEqual(set(cb.IDLE_KINDS), named)
 
     def test_wake_says_rows_a_close_freed_where_the_only_night_waits_on_another_step(self):
