@@ -470,9 +470,34 @@ class OverviewTests(Case):
                 "advice": "overflow",
                 "why": None,
                 "runners": [
-                    {"name": "secret-shop", "running": 1, "queued": 3, "wait": 14.2, "busy": 80},
-                    {"name": "secret-till", "why": "403"}]},
+                    {
+                        "name": "secret-shop",
+                        "paused": False,
+                        "running": 1,
+                        "queued": 3,
+                        "wait": 14.2,
+                        "busy": 80},
+                    {"name": "secret-till", "paused": False, "why": "403"}]},
             shown())
+        # The plan pauses both: what runs still stands there, and a queue or an unread runner does not.
+        self.put(
+            base / RUN / "plan.json",
+            [
+                {
+                    "id": "s1",
+                    "repo": None,
+                    "kind": "wait",
+                    "status": "running",
+                    "after": [],
+                    "cond": {"type": "date", "until": "2099-01-01"}},
+                *({"id": sid, "repo": repo, "kind": "run", "status": "pending", "after": ["s1"]}
+                  for sid, repo in (("s2", "secret-shop"), ("s3", "secret-till")))])
+        self.assertEqual([("secret-shop", True)], [(each["name"], each["paused"]) for each in shown()["runners"]])
+        self.put(
+            base / RUN / "minutes.json",
+            {**read, "runners": {"o/secret-shop": {"queued": 3, "running": 0, "wait": 14.2, "busy": 80}}})
+        self.assertEqual([], shown()["runners"])
+        (base / RUN / "plan.json").unlink()
         # Unread is said as unread: neither none left nor an empty queue.
         self.put(
             base / RUN / "minutes.json",
@@ -4728,7 +4753,7 @@ class LayoutTests(ScriptCase):
             {"name": "shed", "running": 0, "queued": 0, "wait": 0, "busy": 0},
             {"name": "yard", "why": "403"})
         read = {**self.MINUTES, "runners": [shed, till, yard]}
-        calm, late, unknown, empty, some, low, unread = (each["cards"]["checks"] for each in self.resources(*({"minutes": {
+        calm, late, unknown, empty, some, low, unread, resting = (each["cards"]["checks"] for each in self.resources(*({"minutes": {
             **read,
             **each}} for each in (
                 {},
@@ -4740,7 +4765,8 @@ class LayoutTests(ScriptCase):
                 {
                     "left": None,
                     "why": "GitHub answered 403",
-                    "runners": []}))))
+                    "runners": []},
+                {"runners": [shed, {**till, "wait": 14.2, "paused": True}]}))))
         self.assertEqual(
             ("ждут до 4 мин", ["fill dim", "42%"], None, "минуты закончились, новые 1 января"),
             tuple(calm[key] for key in ("figure", "bar", "sign", "line")))
@@ -4765,6 +4791,9 @@ class LayoutTests(ScriptCase):
             [(card["figure"], card["bar"]) for card in (unknown, empty)])
         self.assertEqual("использовано 2100 из 3000 минут, хватит до 30 декабря, новые 1 января", some["line"])
         self.assertIn("осталось меньше запаса в 200", low["line"])
+        # One on pause is named and asks for nothing, however long its queue waits.
+        self.assertEqual(("очереди нет", None), (resting["figure"], resting["sign"]))
+        self.assertIn("till: идёт 1, ждут 4, до 14 мин, на паузе", resting["rest"])
         self.assertEqual(
             ("нет данных", None, "минуты неизвестны: GitHub answered 403"),
             tuple(unread[key] for key in ("figure", "bar", "line")))
