@@ -83,7 +83,7 @@ jobs:
     # A hung judge ends the job at this limit with its gates' statuses still
     # pending, which holds the merge, rather than every check waiting six
     # hours.
-    timeout-minutes: 15
+    timeout-minutes: 20
     runs-on: ${{ fromJSON(vars.CI_OVERFLOW_ON || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     # The suites' job stands the commit and locality suites down on it.
     outputs:
