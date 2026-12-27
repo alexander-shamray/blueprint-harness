@@ -783,9 +783,9 @@ class Source:
             token, after, gap = self.tokens[k], self.tokens[k + 1], self.gap(k)
             if "\n" in after.text or after.kind == "directive":
                 return None
-            if token.kind == "punct" and token.text in _CLOSERS:
+            if k >= shape.open and token.text in _CLOSERS:
                 opened.append(token.text)
-            elif token.kind == "punct" and token.text in (")", "]", "}"):
+            elif k >= shape.open and token.text in (")", "]", "}"):
                 opened.pop()
             if "\n" in gap:
                 held = token.text.startswith("//") or token.kind == "comment" and self.lang == "py"
