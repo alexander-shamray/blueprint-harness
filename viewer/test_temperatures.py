@@ -339,7 +339,7 @@ const spaced = text => text.replaceAll("\u00a0", " ");
 
 class PageTests(ScriptCase):
     def shown(self, *given):
-        """The machine's card for each (heat, the conductor's reading or None with no run open)."""
+        """The machine's card for each (heat, the conductor's reading, None with no run open and "" with none made yet)."""
         run = {"run": RUN, "open": True, "questions": [], "steps": []}
         pool = {
             "working": 1,
@@ -357,7 +357,7 @@ class PageTests(ScriptCase):
                 "nights": [],
                 "limits": [],
                 "heat": warm,
-                "conducts": [] if read is None else [{**run, "pool": {**pool, "machine": read}}]}
+                "conducts": [] if read is None else [{**run, "pool": {**pool, "machine": read or None}}]}
              for warm, read in given])
 
     @staticmethod
@@ -470,7 +470,7 @@ class PageTests(ScriptCase):
             (heat(), None),
             (heat(), self.load(minutes=17)),
             (heat(), {"at": None, "why": "no counter"}),
-            (heat(), {}),
+            (heat(), ""),
             (heat(minutes=17), self.load()))
         self.assertEqual(
             ("ЦП 70° · ГП 51° · 0 %", "за 10 минут: ЦП 62–70°, ГП 50–51°", ["fill run", "79.5%"]),
@@ -480,6 +480,7 @@ class PageTests(ScriptCase):
             (late["strip"], late["line"]))
         self.assertIn(["ЦП, загрузка, данные 17 минут назад", "82 %", "82%"], late["gauges"])
         self.assertEqual("замера нет: no counter", unread["line"])
+        self.assertEqual(("ЦП 70° · ГП 51° · 0 %", "замера ещё не было"), (first["strip"], first["line"]))
         self.assertTrue(stale["strip"].endswith("0 %, данные 17 минут назад"), stale["strip"])
         self.assertIn("old", stale["state"])
 
