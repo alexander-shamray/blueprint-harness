@@ -665,12 +665,13 @@ function attend() {
 }
 addEventListener("scroll", () => { if (passing) hush(); else attend(); }, true); addEventListener("resize", attend);
 for (const name of ["visibilitychange", "pagehide"]) addEventListener(name, lapse);
-// What does something of its own when it is tapped; a task's row opens.
-const ACTS = "a, button, input, select, textarea, summary, label, [role=separator], .job > :not(.more)";
+// What does something of its own when it is tapped. A row that opens has its handler on itself, and not for what it opened.
+const ACTS = "a, button, input, select, textarea, summary, label, [role=separator]";
+const acts = e => { for (let at = e; at?.matches && !at.matches(".more"); at = at.parentElement) if (at.onclick || at.matches(ACTS)) return true; return false; };
 // Whether a title stands whole beside what it is of, where a tooltip would only say it again.
 const legible = e => (e.parentElement ?? e).innerText?.includes(e.title) && e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight;
 // A finger brings no `title` out by standing over it, so its tap does, where the tap does nothing else.
-addEventListener("click", e => { const tap = e.pointerType === "touch", of = tap && !e.target.closest?.(ACTS) && e.target.closest?.("[title]");
+addEventListener("click", e => { const tap = e.pointerType === "touch", of = tap && !acts(e.target) && e.target.closest?.("[title]");
   if (hinted && (tap || !hinted.contains(e.target))) hush();
   if (of?.title && !legible(of)) { hinted = of; $("hint").textContent = of.title; $("hint").hidden = false; attend(); passing = setTimeout(hush, LINGERS); } });
 function hint(e, text, attribute = "aria-description") {

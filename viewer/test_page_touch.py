@@ -22,10 +22,14 @@ const sign = async () => { $$("#runs button.num").find(b => b.textContent.includ
 const shown = async () => { const part = await sign(); tap(part); same(told(), part.title, "the sign's"); return part; };
 cases["a tap on what acts brings no tooltip out"] = async () => {
   await phoned(); await sign(); $("#yours h2 button").click(); $("#runs button.num").click();
-  for (const name of ["#runs .led-by .pulls a", "#runs .led-by a", "#runs .job .name", "#runs .job .grade", "#runs button.num", "#runs .chip", "#themes", "#runs .task b"]) {
+  for (const name of ["#runs .led-by .pulls a", "#runs .led-by a", "#runs .job .name", "#runs button.num", "#runs .chip", "#themes", "#runs .task b"]) {
     const e = await until(() => $(name), name); tap(e); same(told(), null, name); if (menu()) $("#theme").hidePopover(); }
   same($("#runs .chip").getAttribute("aria-description")?.length > 0, true, "what a reader says of a chip");
   await toGraph(); for (const name of ["#states button", "#centre", "#help"]) { tap($(name)); same(told(), null, name); }
+};
+cases["a tap on a badge of a row says its title where the row does not open by it, and not where it does"] = async () => {
+  await phoned(); await sign(); $("#yours h2 button").click(); $("#runs button.num").click(); const badge = await until(() => $("#runs .job .grade[title]"), "a badge"), row = badge.closest(".job");
+  row.onclick = null; tap(badge); same(told(), badge.title, "a row that stands"); row.onclick = () => {}; tap(badge); same(told(), null, "a row that opens");
 };
 cases["a tap puts away the tooltip of another, on what acts too"] = async () => {
   await phoned(); await shown(); tap($("#runs .chip")); same(told(), null, "a chip");
@@ -74,7 +78,7 @@ class TouchPageTests(unittest.TestCase):
         for name, wrong in found.items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertEqual(7, len(found))
+        self.assertEqual(8, len(found))
 
 
 if __name__ == "__main__":
