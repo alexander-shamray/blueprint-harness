@@ -1694,7 +1694,13 @@ NO_KEY = "этот браузер не показал ключ: откройте
 # What a browser with no key yet is given at the page's address, and what the link gives for the key. The step to the page
 # is this document's own, since a cookie for this site alone is not sent after a redirect that another site began.
 DOOR = '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Запуски</title>{}</html>'
-ENTER = DOOR.format('<meta http-equiv="refresh" content="0;url=/"><a href="/">Открыть</a>').encode()
+STEP = '<meta http-equiv="refresh" content="0;url={0}"><a href="{0}">Открыть</a>'
+ENTER = DOOR.format(STEP.format("/")).encode()
+# An installed app's start may count as another site's request, which leaves the cookie out, so the page's address asked
+# without it takes one such step too. `again` marks the second request, which is told why and takes no third.
+AGAIN = DOOR.format(STEP.format("/?again=1")
+                    + f"<details><summary>Страница не открылась?</summary>{NO_KEY}</details>").encode()
+SHUT = DOOR.format(f"<p>{NO_KEY}</p>").encode()
 
 
 READ_ONLY = "по этому адресу страница только читается: ответьте в Telegram или с ноутбука"
@@ -1760,7 +1766,7 @@ def handler(runs, port, key, phone=""):
                     return self._send(200, "text/html", ENTER, keep=True)
                 if not self._keyed():
                     if url.path == "/":
-                        return self._send(403, "text/html", DOOR.format(f"<p>{NO_KEY}</p>").encode())
+                        return self._send(403, "text/html", SHUT if "again" in query else AGAIN)
                     return self._json(403, {"error": NO_KEY})
                 if url.path == "/":
                     nonce = secrets.token_urlsafe(16)
