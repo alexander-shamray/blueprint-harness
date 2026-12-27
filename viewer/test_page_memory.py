@@ -8,12 +8,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 from viewer import run_viewer as rv
 from viewer.test_run_viewer import RUN, sent
@@ -981,6 +983,8 @@ def browse(only):
                     "--disable-extensions",
                     "--disable-background-networking",
                     "--disable-gpu",
+                    # A network service of its own process may die alone, and the page then waits for an answer for ever.
+                    "--enable-features=NetworkServiceInProcess2",
                     "--window-size=1600,1000",
                     f"http://127.0.0.1:{port}/suite"],
                 stdout=said,
@@ -990,12 +994,14 @@ def browse(only):
                 # The last answer has no name.
                 while "" not in done and browser.poll() is None and time.monotonic() < end:
                     time.sleep(0.05)
+                ended = browser.poll()
             finally:
                 browser.kill()
                 browser.wait()
         if "" not in done:
             log = (Path(held) / "said.txt").read_text(encoding="utf-8", errors="replace")
-            return {**done, f"the browser stopped after {list(done)[-1:]}": log[-2000:] or "with no word"}
+            how = "was silent to the bound" if ended is None else f"ended with {ended}"
+            return {**done, f"the browser {how} after {list(done)[-1:]}": log[-2000:] or "with no word"}
         return {name: wrong for name, wrong in done.items() if name}
     finally:
         server.shutdown()
@@ -1046,6 +1052,13 @@ class MemoryTests(unittest.TestCase):
 
     def test_the_rules_the_memory_goes_by(self):
         self.hold("rules")
+
+
+class BrowseTests(unittest.TestCase):
+    def test_a_browser_that_ends_before_a_case_says_with_what(self):
+        with mock.patch.object(sys.modules[__name__], "BROWSER", sys.executable):
+            found = browse("name => true")
+        self.assertEqual(["the browser ended with 2 after []"], list(found))
 
 
 if __name__ == "__main__":
