@@ -772,7 +772,9 @@ class Source:
         first = shape.open
         if self._contained(shape) and self._leads_line(first) and first:
             before = self.tokens[first - 1]
-            if before.kind != "comment" and before.text not in (",", "(", "[", "{", "}", ";"):
+            attributes = self.tokens[first].text == "[" and before.text == "]"
+            if before.kind not in ("comment", "directive") and not attributes and \
+                    before.text not in (",", "(", "[", "{", "}", ";"):
                 first -= 1
         if any(shape.open < other.open and other.close < shape.close and self._breaks(other) and self._in_column(other)
                for other in self.shapes if other.kind != "names"):

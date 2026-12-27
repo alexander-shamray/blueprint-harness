@@ -165,6 +165,11 @@ class CSharp(Shapes):
         self.fixes("cs", "var x = new P()\n{\n    A = 1, B = 2\n};\n", "var x = new P() { A = 1, B = 2 };\n")
         self.fixes("cs", "var x = new[]\n{\n    1, 2,\n    3\n};\n", "var x = new[] { 1, 2, 3 };\n")
 
+    def test_an_attribute_list_stays_under_the_line_before_it(self):
+        for before in ("#region Tests", "#pragma warning disable X", "[Fact]"):
+            with self.subTest(before=before):
+                self.fixes("cs", f"{before}\n[A,\n    B]\nvoid F() {{ }}\n", f"{before}\n[A, B]\nvoid F() {{ }}\n")
+
     def test_an_initialiser_after_a_constraint_is_a_list(self):
         self.fixes(
             "cs",
