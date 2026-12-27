@@ -153,27 +153,28 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
 .chip[aria-expanded="true"] { background: var(--dim); border-color: var(--dim); color: var(--bg); } .chip[aria-expanded="true"] span { color: inherit; }
 .chip.own[aria-expanded="true"] { background: var(--own); border-color: var(--own); } .chip.bad[aria-expanded="true"] { background: var(--bad); border-color: var(--bad); }
 .repo { margin-top: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--round-l); background: var(--card); box-shadow: var(--lift); }
-/* A list of tasks: a row each, in columns all of them share; where it is narrow the title goes under the number. */
+/* A list of tasks: a row each, in columns all of them share, of which one that no row fills takes no room; where it is narrow
+   the number, the title and what the task is at are under each other. */
 .tasks { container-type: inline-size; margin: 0 0 var(--s2); font-size: 13px; overflow-wrap: anywhere; } .tasks a { color: var(--accent); }
 .tally { display: flex; flex-wrap: wrap; gap: 0 var(--s1); color: var(--dim); font-size: var(--type-s); } .tally button { color: inherit; } .tally button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; }
-.jobs { display: grid; grid-template-columns: repeat(3, max-content) minmax(0, 1fr); gap: 3px var(--s2); margin: var(--s1) 0; padding: 0; list-style: none; }
-.jobs > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; } .jobs > .cause { display: block; margin-top: var(--s1); color: var(--dim); font-size: var(--type-s); }
-.jobs.led { grid-template-columns: repeat(3, max-content) minmax(0, 1fr) max-content; } .jobs.timed.led { grid-template-columns: repeat(3, max-content) minmax(0, 1fr) repeat(2, max-content); } .job > .age { grid-column: -2; }
+.jobs { display: grid; grid-template-columns: repeat(3, max-content) minmax(120px, 1fr) minmax(0, max-content) repeat(2, max-content); gap: 3px 0; margin: var(--s1) 0; padding: 0; list-style: none; }
+.jobs > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; } .jobs > .cause { display: block; margin-top: var(--s1); color: var(--dim); font-size: var(--type-s); }
+.job { cursor: pointer; } .job > * + * { margin-left: var(--s2); } .where { display: inline-flex; gap: var(--s1); align-items: center; } .doing { grid-column: 5; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .job > .pulls { grid-column: 6; } .job > .age { grid-column: 7; }
 .pulls { white-space: nowrap; font-size: var(--type-s); } .pulls .plain { color: var(--dim); } .pulls:has([aria-expanded="true"]), .traced .pulls { white-space: normal; } .traced, .job > .pulls:has([aria-expanded="true"]) { overflow-wrap: anywhere; } .job > .pulls:has([aria-expanded="true"]) { grid-column: 4 / -1; }
 .traced { font-size: var(--type-s); } .traced a { color: var(--accent); } .traced a, .pulls a { white-space: nowrap; } .led-by { margin: -2px 10px 6px; } #ways:empty { display: none; }
 .job > .more { grid-column: 4 / -1; } .job > .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .job > .name[aria-expanded="true"] { white-space: normal; }
-@container (max-width: 420px) { .jobs { grid-template-columns: repeat(2, max-content) minmax(0, 1fr); } .job > :is(.name, .more, .pulls) { grid-column: 1 / -1 !important; }
-  .jobs.led { grid-template-columns: repeat(2, max-content) minmax(0, 1fr); } }
+@container (max-width: 520px) { .job { display: flex !important; flex-wrap: wrap; gap: 2px var(--s2); padding: var(--s1) 0; } .job > * { margin-left: 0 !important; } .job > .grade { box-sizing: border-box; min-width: 5.4em; } .where { min-width: 0; }
+  .job > :is(.name, .doing, .pulls, .more) { order: 1; } .job > :is(.name, .more) { flex: 0 0 100%; } .job > .more { order: 2; } .job > .age { margin-left: auto !important; }
+  .job > .name:not([aria-expanded="true"]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; } }
 /* Filled for what matters most and an outline for the rest; its word says which. */
-.grade { flex: none; align-self: start; padding: 0 6px; border: 1px solid; border-radius: var(--round-s); font-size: 11px; font-weight: 600; line-height: 1.4; text-align: center; white-space: nowrap; color: var(--dim); }
+.grade { flex: none; padding: 0 6px; border: 1px solid; border-radius: var(--round-s); font-size: 11px; font-weight: 600; line-height: 1.4; text-align: center; white-space: nowrap; color: var(--dim); }
 .grade.critical { background: var(--critical); border-color: var(--critical); color: var(--bg); } .grade.high { background: var(--high); border-color: var(--high); color: var(--bg); }
 .grade.medium { color: var(--medium); } .grade.low { color: var(--low); } .kind { flex: none; width: 1.2em; color: var(--dim); text-align: center; } .top .kind:empty { display: none; }
 /* What waits for the owner is one line over the runs until it is opened, and what is asked now stands under it. */
 #mine { font-weight: 600; } #yours { margin-top: var(--s3); padding: var(--s2) var(--s3); border-left: 3px solid var(--own); border-radius: var(--round); background: var(--card); box-shadow: var(--lift); } #yours:focus { outline: none; }
 #yours h2 { margin: 0; } #yours h2 button { width: 100%; } #yours .tasks { margin: var(--s1) 0 0; } #yours .asked .name { color: var(--own); font-weight: 600; }
 /* A last column says how long a row has waited; where it is narrow it stays beside the number. */
-.jobs.timed { grid-template-columns: repeat(3, max-content) minmax(0, 1fr) max-content; } .age { color: var(--dim); font-size: var(--type-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
-@container (max-width: 420px) { .jobs.timed, .jobs.timed.led { grid-template-columns: repeat(2, max-content) minmax(0, 1fr) max-content; } .job > .age { grid-area: 1 / 4; } }
+.age { color: var(--dim); font-size: var(--type-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .owed { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s1); } .owed code { flex: 1; min-width: 0; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--round-s); background: var(--bg); font: var(--type-s) ui-monospace, Consolas, monospace; user-select: all; }
 .reply { display: grid; gap: var(--s2); margin-top: var(--s2); } .reply :is(.choice, .act) { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; } .reply .choice small { flex: 1 1 160px; } .reply :is(button, label) { cursor: pointer; } .reply button:disabled { cursor: default; opacity: .6; }
 .reply textarea { box-sizing: border-box; width: 100%; min-height: 4.5em; resize: vertical; } .given { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: baseline; margin-top: var(--s2); } .given > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
@@ -270,7 +271,7 @@ mark { background: var(--hit); color: var(--text); }
   button, input:not([type="checkbox"], [type="radio"]), select, summary, #finds li { min-width: 44px; min-height: 44px; } summary { padding-block: 12px; }
   label:has([type="checkbox"], [type="radio"]), #archive > label { display: flex; align-items: center; gap: 8px; min-height: 44px; } [type="checkbox"], [type="radio"] { width: 24px; height: 24px; }
   :is(#red, #sources, .tasks, .traced, .rest-of, #card, #foot) a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
-  .job { align-items: center !important; } #finds li { align-content: center; }
+  #finds li { align-content: center; }
   #views { grid: repeat(auto-fit, 44px) / auto-flow 44px; } #views button { width: 44px; height: 44px; }
   #how { right: 60px; width: min(420px, 100% - 68px); } @container (max-height: 299px) { #how { right: 108px; width: min(420px, 100% - 116px); } } @container (max-height: 155px) { #how { right: 156px; width: min(420px, 100% - 164px); } }
   #split { position: relative; } #split::after { content: ""; position: absolute; z-index: 1; inset: 0 -19px; }
@@ -558,6 +559,12 @@ function waysOf(ids, key) {
     if (issue) { issue.title = `Задача ${id} на GitHub`; issue.dataset.key = `issue/${key}/${id}`; }
     return [...at ? [" · "] : [], ...issue ? [issue] : [], ...issue && pulls.length ? [" "] : [], ...pulls]; });
 }
+// What the executor of each task in work is at and since when, by the task's id, as the last answer told it. What is not known is left out.
+const STAGES = { write: "пишется", review: "в ревью", checks: "ждёт проверок CI", merge: "ждёт слияния" };
+let doing = {};
+const doingOf = nights => Object.fromEntries(nights.filter(n => n.open).flatMap(n => n.groups.filter(g => g.status === "running" && !g.sync).flatMap(g => {
+  const lost = g.alive === false, word = lost ? groupState(g)[2] : STAGES[g.stage] ?? (g.launched ? TASKS.work[2] : ""), from = lost ? null : g.stage_since ?? g.launched;
+  return word ? tasksOf(n, g).map(id => [id, { word: g.stage === "review" && g.rounds && !lost ? `${word}, круг ${g.rounds}` : word, from }]) : []; })));
 const tasksOf = (n, g) => (g.sync ? [g.pr] : g.issues || []).map(number => `${n.repo}#${number}`);
 
 const groupState = g => g.status === "running" && g.alive === false ? ["✗", "bad", "процесс не найден"] : state(g.status);
@@ -689,21 +696,27 @@ function marksOf(tasks) {
 // reasons is of no one repository's place: its reasons stand in that order, each with its count, and a row always says what
 // repository it is of, how long it has waited and, opened, what its `fill` gives. One that is `bare` is its rows alone.
 const FIRST = 10;
-function taskList(key, ids, about, { order, bare } = {}) {
+function taskList(key, ids, about, { order, bare, able = [] } = {}) {
   const parted = id => { const at = id.search(/[# ]/); return at < 0 ? ["", id] : [id.slice(0, at), id.slice(at).trim()]; }, placed = t => order ? order.indexOf(t.why) : 0;
   const all = ids.map(id => ({ id, ...about[id] })).sort((a, b) => placed(a) - placed(b) || graver(a, b)), several = new Set(all.map(t => parted(t.id)[0])).size > 1;
   const traces = t => (t.tasks?.map(each => each.id) ?? [t.id]).filter(id => traced[id]?.pulls.length);
+  // Its stage, or how long it has stood where that is known and no line of its own says it.
+  const at = t => doing[t.id] ?? (t.since && !t.late && !t.rerun ? { word: "ждёт", from: t.since } : able.includes(t.id) ? { word: TASKS.ready[2] } : null);
   const why = t => t.why ?? "", shared = !order && all.every(t => why(t) === why(all[0])), present = Object.keys(GRADES).filter(name => all.some(t => gradeOf(t) === name));
-  const box = el("div", "tasks"), tally = el("div", "tally"), rows = el("ul", [order ? "jobs timed" : "jobs", all.some(t => about[t.id] && traces(t).length) && "led"].filter(Boolean).join(" ")), more = el("button", "plain dim"), only = name => `${key}/only/${name}`;
+  const box = el("div", "tasks"), tally = el("div", "tally"), rows = el("ul", "jobs"), more = el("button", "plain dim"), only = name => `${key}/only/${name}`;
   const row = t => {
-    const li = el("li", "job"), [home, number] = parted(t.ref ?? t.id), repo = home || t.repo, where = el("span"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
+    const li = el("li", "job"), [home, number] = parted(t.ref ?? t.id), repo = home || t.repo, where = el("span", "where"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
     if (repo && (several || order)) where.append(el("small", "", repo), " ");
     where.append(t.url ? leads(number, t.url) : !home || number.startsWith("#") ? number : "без номера");
-    const rest = el(t.fill ? "div" : "small", "more"); opens(name, own, rest, t.fill ?? (() => [[graded(t), t.resume && resumes(t)].filter(Boolean).join(" · ")])); li.append(...t.apart ? [el("span"), el("span")] : marksOf(t.tasks ?? [t]), where, name, ...pullsOf(traces(t), own));
+    const rest = el(t.fill ? "div" : "small", "more"); opens(name, own, rest, t.fill ?? (() => [[graded(t), t.resume && resumes(t)].filter(Boolean).join(" · ")])); li.append(...t.apart ? [el("span"), el("span")] : marksOf(t.tasks ?? [t]), where, name);
+    const now = at(t); if (now) { const said = el("small", "doing", [now.word, spent(now.from)].filter(Boolean).join(" · ")); said.title = [said.textContent, now.from && `с ${day(now.from)}`].filter(Boolean).join(", "); li.append(said); }
+    li.append(...pullsOf(traces(t), own));
     if (order) { const age = el("span", "age", t.age); age.title = t.from ?? ""; li.append(age); }
     // Opened, the title is whole where it stands.
     hint(name, t.title || t.id); const say = name.onfocus, act = name.onclick;
     name.onfocus = name.onpointerenter = () => { if (!open()) say(); }; name.onclick = () => { act(); if (open()) hush(); };
+    // The title is the row's button, and the rest of the row but a link is as good to press.
+    li.onclick = e => { if (!e.target.closest("a, button, .more")) name.click(); };
     if (t.late || t.rerun) { const late = el("small", "more"); late.append(...lateFor(t)); li.append(late); }
     li.append(rest); return li; };
   const draw = () => {
@@ -755,7 +768,7 @@ function summary(counts, key, about = {}) {
     if (one.n == null || !filed && !(one.n && (standing ? counts.parts : ids?.length))) return told(figure(one));
     const cell = figure(one, "button"), box = el("div", standing ? "reasons" : "parts");
     opens(cell, own, box, () => standing ? shares(counts.parts, key, about) : [...ids?.length ? [taskList(own, ids, about)] : [],
-      ...filed ? [el("div", "filed", `Заведены сегодня: ${filed.length}`), taskList(`${own}/filed`, filed, about)] : []]); boxes.push(box); return told(cell); });
+      ...filed ? [el("div", "filed", `Заведены сегодня: ${filed.length}`), taskList(`${own}/filed`, filed, about, { able: counts.able })] : []]); boxes.push(box); return told(cell); });
   const aside = Object.entries(ASIDE).filter(([name]) => counts[name]).map(([name, word]) => `${word} ${counts[name]}`).join(" · ");
   return { cells, aside, boxes };
 }
@@ -1173,7 +1186,7 @@ const panelled = new Promise(done => { panelDrawn = done; });
 async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
-    latest = all; Object.assign(traced, all.links);
+    latest = all; Object.assign(traced, all.links); doing = doingOf(all.nights);
     const text = JSON.stringify(all) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
       drawn = text;

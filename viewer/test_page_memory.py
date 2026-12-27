@@ -204,6 +204,16 @@ const run = async (name = "A1") => { $(`[data-key$="/${name}"]`).click(); await 
 const wears = name => $(`#theme [value=${name}]`).click(), menu = () => $("#theme").matches(":popover-open");
 const worn = () => [$("#theme :checked").value, doc.documentElement.dataset.theme ?? null, win.getComputedStyle(doc.body).backgroundColor];
 const GROUND = { light: "rgb(241, 243, 246)", dark: "rgb(18, 20, 23)" }, dressed = name => [name, name, GROUND[name]];
+// A run at work on two tasks, one of them with a title of 120 characters, and what each row of theirs shows.
+const TITLE = "Строка задачи на телефоне показывает название целиком и говорит, что с задачей происходит сейчас и с какого времени ".padEnd(120, "и");
+const ago = minutes => new Date(Date.now() - minutes * 6e4).toISOString();
+const atWork = () => { const { runs } = given, [night, ...rest] = runs.nights, [first, second, ...others] = night.groups, [run] = runs.conducts;
+  const groups = [{ ...first, alive: true, stage: "review", rounds: 2, stage_since: ago(75) }, { ...second, issues: [3], alive: true, stage: "", launched: ago(5) }, ...others.map(g => ({ ...g, issues: [] }))];
+  const tasks = { ...runs.tasks, "shop#7": { title: TITLE, url: "https://example.com/7", severity: "critical", kind: "bug", why: "" }, "shop#3": { title: "Коротко", url: "https://example.com/3", severity: "low", kind: "documentation", why: "" } };
+  return { runs: { ...runs, tasks, nights: [{ ...night, groups }, ...rest], conducts: [{ ...run, counts: { ...run.counts, running: 2, busy: ["shop#7", "shop#3"] } }] } }; };
+const middle = e => { const { top, bottom } = e.getBoundingClientRect(); return (top + bottom) / 2; };
+const rowsAtWork = async () => { button("#runs", "в работе").click(); return until(() => $$("#runs .job").length === 2 && $$("#runs .job"), "the rows"); };
+const spread = row => { const at = [".grade", ".kind", ".where > a"].map(part => middle(row.querySelector(part))); return Math.max(...at) - Math.min(...at); };
 const moved = async () => { await toGraph(); await until(() => $("#blank").hidden, "the islands"); wheel($("#space")); key($("#space"), "ArrowLeft"); await pause(60); };
 """ % POLL
 
@@ -386,18 +396,33 @@ cases["a long title is two lines in the list, and whole in the open task and in 
   const name = () => $(`[data-key$="/A1"] .top b`), line = parseFloat(win.getComputedStyle(name()).lineHeight), tall = () => Math.round(name().offsetHeight / line); same([tall(), name().title], [2, title], "in the list");
   await run("A1"); same([tall() > 2, name().scrollHeight <= name().offsetHeight + 1], [true, true], "in the open task");
 };
-cases["a task's row is one line whose whole title the pointer, the focus and a click bring out, and nothing scrolls sideways"] = async () => {
+cases["a task's row is one line, or has its title under the number, and the pointer, the focus and a click bring the whole title out"] = async () => {
   for (const [side, under] of [[620, false], [320, true]]) {
     await open("/", { side }); await ready12(); const row = $("#runs .job"), name = row.querySelector(".name"), whole = given.runs.tasks["shed#1"].title, line = parseFloat(win.getComputedStyle(name).lineHeight);
     const at = e => e.getBoundingClientRect(), tall = () => Math.round(name.offsetHeight / line), told = () => $("#hint").hidden ? null : $("#hint").textContent;
-    same([tall(), name.scrollWidth > name.clientWidth, told()], [1, true, null], `cut at ${side}`); same(at(name).top >= at(row.querySelector("a")).bottom - 1, under, `under the number at ${side}`);
+    same([tall(), name.scrollWidth > name.clientWidth || name.scrollHeight > name.clientHeight, told()], [under ? 3 : 1, true, null], `cut at ${side}`); same(at(name).top >= at(row.querySelector("a")).bottom - 1, under, `under the number at ${side}`);
     name.focus(); same(told(), whole, "on focus"); name.blur(); same(told(), null, "left"); name.dispatchEvent(new win.PointerEvent("pointerenter")); same(told(), whole, "on hover");
-    name.click(); same([tall() > 1, name.scrollWidth <= name.clientWidth + 1, told()], [true, true, null], "opened");
+    name.click(); same([tall() > (under ? 3 : 1), name.scrollWidth <= name.clientWidth + 1, told()], [true, true, null], "opened");
     same([$("#list").scrollWidth <= $("#list").clientWidth, $$("#runs .job > *").every(e => at(e).right <= at($("#runs .tasks")).right + 1)], [true, true], `sideways at ${side}`);
     // The columns of all rows line up.
     if (!under) same([".grade", ".kind", "a:not(.pulls a)", ".name"].map(part => new Set($$(`#runs .job ${part}`).map(e => Math.round(at(e).left))).size), [1, 1, 1, 1], "the columns");
     await pause(3 * POLL); same($("#runs .job .name").getAttribute("aria-expanded"), "true", "after new answers");
   }
+};
+cases["row: a desktop's is one line with its stage, since when and its pull request at the right of the title"] = async () => {
+  try { for (const width of [1100, 1500]) for (const theme of ["light", "dark"]) {
+    frame.style.width = `${width}px`; await open("/", { theme }, atWork()); const rows = await rowsAtWork(), edge = $("#list").getBoundingClientRect().right;
+    same(worn(), dressed(theme), "the theme"); same(rows.map(row => row.querySelector(".doing").textContent), ["в ревью, круг 2 · 1 ч 15 мин", "в работе · 5 мин"], "what they are at");
+    for (const row of rows) { const [name, doing, pulls] = [".name", ".doing", ".pulls"].map(part => row.querySelector(part)), all = [...row.children].filter(e => e.offsetWidth);
+      same([spread(row) <= 1, all.every(e => Math.abs(middle(e) - middle(name)) <= 2), name.offsetWidth >= 110, doing.offsetWidth >= 60, width < 1500 || doing.scrollWidth <= doing.clientWidth], [true, true, true, true, true], `one line at ${width}`);
+      const at = [name, doing, pulls].map(e => e.getBoundingClientRect()); same([at[0].right <= at[1].left, at[1].right <= at[2].left, at[2].right <= edge], [true, true, true], `in order at ${width}`); }
+    same($("#list").scrollWidth <= $("#list").clientWidth, true, `sideways at ${width}`);
+  } } finally { frame.style.width = ""; }
+};
+cases["row: a click anywhere on it but on a link opens it"] = async () => {
+  await open("/", null, atWork()); const [row] = await rowsAtWork(), name = row.querySelector(".name"), is = () => name.getAttribute("aria-expanded");
+  row.querySelector(".doing").click(); same(is(), "true", "opened"); row.querySelector(".more").click(); same(is(), "true", "what it opened is not a button");
+  row.querySelector(".grade").click(); same(is(), "false", "folded"); name.click(); same(is(), "true", "by its title once");
 };
 cases["following wins over the scroll"] = async () => {
   await open("/", { run: `shop/${RUN}/A1`, session: "s1", follow: true, read: { n: 20, by: 5 } }); same([top("#log"), $("#follow").checked], [0, true], "the log");
@@ -794,8 +819,8 @@ RUNNER = r"""
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
 PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30), "looks": ('name => /^kept: #(look|hits)/.test(name)', 6),
-         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search|owner|head|theme): /.test(name)', 30),
-         "theme": ('name => name.startsWith("theme: ")', 9),
+         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search|owner|head|theme|row): /.test(name)', 30),
+         "theme": ('name => name.startsWith("theme: ")', 9), "rows": ('name => name.startsWith("row: ")', 2),
          "owner": ('name => /^(owner|head): /.test(name)', 5),
          "filters": ('name => /^kept: filter .$/.test(name)', 10), "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
 
@@ -860,6 +885,9 @@ class MemoryTests(unittest.TestCase):
     def test_each_filter_is_as_it_was_after_a_reload_and_after_the_other_page(self):
         self.hold("filters")
         self.hold("more filters")
+
+    def test_the_row_of_a_task_at_work(self):
+        self.hold("rows")
 
     def test_the_two_searches_at_work(self):
         self.hold("search")
