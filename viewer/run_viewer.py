@@ -99,6 +99,9 @@ BOARD = threading.RLock()
 # Seconds between two passes of the search's index over the journals, and between two readings of the machine while one has
 # something to read.
 INDEX_EVERY, CALM_EVERY = 30, 60
+# The file `task_load.py` writes a running task's figures to beside its pid, and the seconds past which one is no longer
+# of now: it writes every ten.
+LOAD, LOAD_OLD = ".load.json", 60
 # The statuses of a group whose work landed, which the page folds under the same name.
 FINISHED = ("done", "verified")
 
@@ -149,6 +152,13 @@ def read_json(path, kind=dict):
 def count(value):
     """How many review rounds a result names: a list of them, or in older runs their number."""
     return len(value) if isinstance(value, list) else value if isinstance(value, int) else 0
+
+
+def amounts(value, *names):
+    """These numbers of a record, none of them negative, or None where one is missing."""
+    found = [value.get(name) if isinstance(value, dict) else None for name in names]
+    whole = all(type(each) in (int, float) and 0 <= each < 1e18 for each in found)
+    return dict(zip(names, found)) if whole else None
 
 
 def awaited(reason, repo, pr):
@@ -936,7 +946,8 @@ class Runs:
             "activity": None,
             "stage": "",
             "stage_since": None,
-            "squeezed": 0}
+            "squeezed": 0,
+            "load": self._load(directory, gid) if working else None}
         file = self.transcript(path, directory, gid, entry)
         shown.update(log=file is not None, alive=working)
         if working and file:
@@ -947,6 +958,23 @@ class Runs:
                 activity=last_write(file),
                 squeezed=squeezed(times))
         return shown
+
+    @staticmethod
+    def _load(directory, gid):
+        """What a running task takes of the machine, by its own runner's last reading, None where that is not of now, or
+        not there: the first comes some ten seconds after a start, and an older runner writes none."""
+        read = read_json(directory / f"{gid}{LOAD}")
+        found, age = amounts(read, "threads", "of", "memory", "spent"), age_of(read.get("at"))
+        if not found or not found["of"] or age is None or age > LOAD_OLD:
+            return None
+        heavy, programs = (read[name] if isinstance(read.get(name), list) else [] for name in ("heavy", "programs"))
+        return {
+            **found,
+            "at": read["at"],
+            "heavy": [why for why in ("threads", "memory") if why in heavy],
+            "programs": [{"name": cut(str(one.get("name"))), **known} for one in programs
+                         if (known := amounts(one, "threads", "memory"))],
+            "machine": amounts(read.get("machine"), "busy", "docker", "docker_memory")}
 
     @staticmethod
     def _graded(entry, issues):
