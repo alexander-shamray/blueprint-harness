@@ -11,8 +11,25 @@ from datetime import datetime, timedelta, timezone
 
 import dispatch_board
 from conduct_board import GREEN_AGAIN, LOOPS, OWNERS_LABEL, _class, _group_class, owners_days, owners_words
-from dispatch_board import (DEPENDS, LABELS, NOT_OWNERS, OWNER, TASK_AT, Group, Issue, OpenIssues, Refusal, Tasks, _refs,
-                            _row, _rows, _touch, _without_owner, group_claim, unplaced)
+from dispatch_board import (
+    DEPENDS,
+    LABELS,
+    NEEDS,
+    NOT_OWNERS,
+    OWNER,
+    TASK_AT,
+    Group,
+    Issue,
+    OpenIssues,
+    Refusal,
+    Tasks,
+    _refs,
+    _row,
+    _rows,
+    _touch,
+    _without_owner,
+    group_claim,
+    unplaced)
 from dispatch_run import ACTIVE, HANDED, PRE_LAUNCH, _runner_of, _without_sent_back, _yield_of
 
 # It comes with a sync; before one the page gives no reason but for a cell the rule cannot read.
@@ -301,6 +318,11 @@ def graded(labels):
     return {name: next((each for each in known if each in words), "") for name, known in (("severity", SEVERITIES), ("kind", KINDS))}
 
 
+def titled(cell):
+    """The title a row's *Task* cell holds, without the paths the board ends it on, which are the group's claim."""
+    return NEEDS.sub("", cell).replace("\\|", "|")
+
+
 def told(entry):
     """{key: its title, severity and kind} of a group's issues, by the rows the night took."""
     found, rows = {}, entry.get("rows")
@@ -309,7 +331,7 @@ def told(entry):
             row = _row("Remaining", line)
         except (Refusal, AttributeError):
             continue
-        found[row.key] = {"title": row.cells[TASK_AT["Remaining"]].replace("\\|", "|"), **graded(row.cells[LABELS].split(","))}
+        found[row.key] = {"title": titled(row.cells[TASK_AT["Remaining"]]), **graded(row.cells[LABELS].split(","))}
     return found
 
 
@@ -710,7 +732,7 @@ def _nodes(repo, repos, today):
     red = any(said_red)
     for row in repo.rows:
         end = repo.ends.get(row.key)
-        title = row.cells[TASK_AT[row.section]].replace("\\|", "|")
+        title = titled(row.cells[TASK_AT[row.section]])
         (kind, why), more = judged.get(row.key, ("ready", "")), {}
         if row.section == "Paused":
             cause, resume = (cell.replace("\\|", "|") for cell in row.cells[3:5])
@@ -824,16 +846,21 @@ def levels(start, following):
 
 def waited(ids, nodes):
     """{"near": the open tasks that wait for one of `ids` directly, "all": how many wait for one at any step}, by the
-    `behind` of the nodes. A task is counted once however many ways lead to it, never one of `ids`, and no sync is."""
-    steps = {}
+    `behind` of the nodes, and of several `ids` "each": {task: how many wait for it directly}. A task is counted once
+    however many ways lead to it, never one of `ids`, and no sync is."""
+    steps, direct = {}, Counter()
     for each in ids:
         for task, step in nodes.get(each, {"behind": {}})["behind"].items():
             if task not in ids and not nodes[task].get("sync"):
                 steps[task] = min(step, steps.get(task, step))
+                direct[each] += step == 1
     # A row not filed yet has no number.
     near = sorted((nodes[task] for task, step in steps.items() if step == 1),
                   key=lambda node: (node["repo"], node["number"] or float("inf"), node["id"]))
-    return {"near": [{key: node[key] for key in ("id", "title", "url")} for node in near], "all": len(steps)}
+    return {
+        "near": [{key: node[key] for key in ("id", "title", "url")} for node in near],
+        "all": len(steps),
+        **({"each": {each: direct[each] for each in ids}} if len(ids) > 1 else {})}
 
 
 def on_hold(filed):
