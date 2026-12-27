@@ -505,28 +505,35 @@ def records(path, start):
     return found, start, start + len(data), size
 
 
+# What an executor of `/ship` is at, by the helper it last ran with a pull request's number.
+STAGE = re.compile(r"\bbash \S*\b(pr-checks|main-red-guard|gh-pr-merge)\.sh \d")
+STAGES = {"pr-checks": "checks", "main-red-guard": "merge", "gh-pr-merge": "merge"}
+
+
 class Progress:
     """What a running session's transcript says so far, read on from where the last poll stopped."""
+
+    NEW = {"rounds": 0, "pr": None, "last": "", "stage": "", "stage_since": None}
 
     def __init__(self):
         self.seen, self.lock = {}, threading.Lock()
 
     def of(self, path):
         with self.lock:
-            entry = self.seen.setdefault(str(path), {"next": 0, "rounds": 0, "pr": None, "last": ""})
+            entry = self.seen.setdefault(str(path), {"next": 0, **self.NEW})
             while True:
                 try:
                     found, begun, after, size = records(path, entry["next"])
                 except OSError:
                     break
                 if begun < entry["next"]:
-                    entry.update(rounds=0, pr=None, last="")
+                    entry.update(self.NEW)
                 for record in found:
                     self._take(entry, record)
                 entry["next"] = after
                 if after == begun or after >= size:
                     break
-            return {key: entry[key] for key in ("rounds", "pr", "last")}
+            return {key: entry[key] for key in self.NEW}
 
     @staticmethod
     def _take(entry, record):
@@ -534,11 +541,18 @@ class Progress:
             entry["pr"] = record.get("prNumber")
         message = record.get("message") if isinstance(record, dict) else None
         content = message.get("content") if isinstance(message, dict) else None
-        does = {}
+        does, at = {}, record.get("timestamp") if isinstance(record, dict) else None
+        if at and not entry["stage"]:
+            entry.update(stage="write", stage_since=at)
         for block in content if isinstance(content, list) else []:
             if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("input"), dict):
                 given = block["input"]
-                entry["rounds"] += given.get("subagent_type") == "branch-reviewer"
+                if given.get("subagent_type") == "branch-reviewer":
+                    # Each round is counted from its own beginning.
+                    entry.update(rounds=entry["rounds"] + 1, stage="review", stage_since=at)
+                ran = STAGE.search(given["command"]) if isinstance(given.get("command"), str) else None
+                if ran and STAGES[ran[1]] != entry["stage"]:
+                    entry.update(stage=STAGES[ran[1]], stage_since=at)
                 if "command" in given and isinstance(given.get("description"), str):
                     does[block.get("id")] = given["description"].strip()
         for shown in entries(record):
@@ -697,13 +711,13 @@ class Runs:
                  "waits": waits, "sync": entry.get("kind") == "sync",
                  "tasks": self._graded(entry, issues), "pr": entry.get("pr") or result.get("pr"),
                  "rounds": count(result.get("rounds")),
-                 "tokens": sum(count(usage.get(k)) for k in TOKEN_KEYS) or None, "last": "", "activity": None}
+                 "tokens": sum(count(usage.get(k)) for k in TOKEN_KEYS) or None, "last": "", "activity": None,
+                 "stage": "", "stage_since": None}
         file = self.transcript(path, directory, gid, entry)
         shown.update(log=file is not None, alive=working)
         if working and file:
             live = self.progress.of(file)
-            shown.update(rounds=live["rounds"], pr=shown["pr"] or live["pr"], last=live["last"],
-                         activity=last_write(file))
+            shown.update({**live, "pr": shown["pr"] or live["pr"]}, activity=last_write(file))
         return shown
 
     @staticmethod
