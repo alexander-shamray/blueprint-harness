@@ -458,8 +458,11 @@ class WhatStands(Later):
         # Its night had lost the wake its exit made, and `has written nothing` read as a hung executor.
         self.night(live=4)
         pid = self.path.parent / "G0.pid"
-        for text, said in ((f"{os.getpid()}\n", "has written nothing"), ("999999999\n", "ended unseen"),
-                           ("no pid\n", "has written nothing")):
+        for text, said in (
+            (f"{os.getpid()}\n", "has written nothing"),
+            ("999999999\n", "ended unseen"),
+            ("no pid\n", "has written nothing")
+        ):
             with self.subTest(pid=text):
                 self.put(pid, text)
                 self.wrote()
