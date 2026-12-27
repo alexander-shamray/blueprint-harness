@@ -1006,7 +1006,9 @@ class AListener(Runs):
                          self.main("news", "--run", self.run_name))
 
     def test_an_issue_whose_day_comes_during_the_run_wakes_the_session_once(self):
-        today, tomorrow = date.today(), date.today() + timedelta(days=1)
+        today = date.today()
+        tomorrow = today + timedelta(days=1)
+        self.enterContext(mock.patch.object(cb, "date", mock.Mock(wraps=date, today=lambda: today)))
         for number, day in ((6, tomorrow), (7, tomorrow), (8, today)):
             self.bodies[BACKEND, number] = f"**Resume when.** Not before {day}."
             self.issue(BACKEND, number, "paused")

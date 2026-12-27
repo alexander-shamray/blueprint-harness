@@ -776,6 +776,9 @@ class TheAutofile(Workspace):
         super().setUp()
         self.start()
         self.created, self.result = [], None
+        # The board counts filings by the day, so a midnight inside a test would part a filing from its count.
+        now = cb.now()
+        self.enterContext(mock.patch.object(cb, "now", lambda: now))
         for patch in (mock.patch.object(issue_filing, "create", self.create),
                       mock.patch.object(issue_filing, "helper", self.listed),
                       mock.patch.object(issue_filing, "owned_issues", self.owners)):
@@ -1675,6 +1678,8 @@ class ThePrompts(Workspace):
         self.assertEqual("deny", self.prompted("curl x")["behavior"])
         self.transcript.unlink()
         (self.run_dir / cb.PROMPTS).unlink()
+        now = cb.now()
+        self.enterContext(mock.patch.object(cb, "now", lambda: now))
         event = {"tool_name": "Bash", "tool_input": {"command": "curl x"}, "transcript_path": str(self.transcript)}
         self.assertIn('"deny"', cb.permission(json.dumps(event)))
         # The owner may have answered it, so neither an end nor a time is claimed.
