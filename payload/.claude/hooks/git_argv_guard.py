@@ -6308,7 +6308,7 @@ AGENT_FILE = re.compile(
 # Read as text, since the wait may stand in a script a heredoc writes. A `for` over the files alone is a read. A single
 # `|` opens no `sleep` here: nobody pipes into one, and in a reader's pattern it is an alternation.
 WAITING = re.compile(
-    r"(?:^|(?<![\\\"'])[;&({]|\|\||\b(?:do|then|else)\b|\b(?:ba|da|k|z)?sh(?:\.exe)?[ \t]+-\w*c[ \t]+[\"'])"
+    r"(?:^|(?<!\\)[;&]|(?<![\\\"'])[({]|\|\||\b(?:do|then|else)\b|\b(?:ba|da|k|z)?sh(?:\.exe)?[ \t]+-\w*c[ \t]+[\"'])"
     r"[ \t]*sleep[ \t]"
     r"|\bsleep\([ \t]*[\w.]"
     r"|\b(?:while|until)[ \t]+(?!(?:IFS=\S*[ \t]+)?read\b)[^\n]*?[;\n][ \t]*do\b"

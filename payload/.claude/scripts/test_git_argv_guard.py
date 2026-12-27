@@ -7338,6 +7338,9 @@ class AWaitOverAnAgentsFiles(unittest.TestCase):
             f'tail -n 5 -F "{self.AGENT}"',
             f'tail --follow=name "{self.AGENT}"',
             f'bash -c "sleep 60; cat {self.AGENT}"',
+            f'cat "{self.AGENT}"; sleep 60; cat "{self.AGENT}"',
+            f'F="{self.AGENT}"; sleep 60; tail -3 "$F"',
+            f'F="{self.AGENT}"&& sleep 60; tail -3 "$F"',
             f'(sleep 60; cat "{self.AGENT}")',
             f'false || sleep 60; cat "{self.AGENT}"',
         ):
