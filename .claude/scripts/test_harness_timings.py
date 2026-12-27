@@ -71,8 +71,14 @@ class TheReader(unittest.TestCase):
         self.assertEqual(3, bad)
 
     def test_the_report_groups_by_repository_script_and_mode_and_ranks_classes(self):
-        runs = [{"repository": "r", "script": "s", "mode": "whole", "wall": w, "exit": e, "lock_wait": 0,
-                 "classes": {"m.Slow": w / 2, "m.Fast": 1.0}} for w, e in ((100, 0), (200, 1), (300, 0))]
+        runs = [{
+            "repository": "r",
+            "script": "s",
+            "mode": "whole",
+            "wall": w,
+            "exit": e,
+            "lock_wait": 0,
+            "classes": {"m.Slow": w / 2, "m.Fast": 1.0}} for w, e in ((100, 0), (200, 1), (300, 0))]
         runs.append({"repository": "r", "script": "s", "mode": "selective", "wall": 5, "exit": 0})
         lines = timings.report(runs, top=1)
         whole = next(line for line in lines if " whole " in line)
@@ -85,9 +91,14 @@ class TheReader(unittest.TestCase):
 class TheCommandLine(unittest.TestCase):
 
     def run_cli(self, path, *args):
-        return subprocess.run([sys.executable, str(CLI), *args], cwd=str(SCRIPTS), capture_output=True,
-                              text=True, encoding="utf-8", env=dict(os.environ, **{timings.ENV: str(path)}),
-                              timeout=120)
+        return subprocess.run(
+            [sys.executable, str(CLI), *args],
+            cwd=str(SCRIPTS),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=dict(os.environ, **{timings.ENV: str(path)}),
+            timeout=120)
 
     def test_record_then_report(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -95,8 +106,9 @@ class TheCommandLine(unittest.TestCase):
             made = self.run_cli(path, "record", "--script", "npm-checks.sh", "--wall", "12.34", "--exit", "1")
             self.assertEqual(0, made.returncode, made.stderr)
             line = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(("npm-checks.sh", "whole", 12.3, 1), (line["script"], line["mode"], line["wall"],
-                                                                   line["exit"]))
+            self.assertEqual(
+                ("npm-checks.sh", "whole", 12.3, 1),
+                (line["script"], line["mode"], line["wall"], line["exit"]))
             shown = self.run_cli(path, "report")
             self.assertEqual(0, shown.returncode, shown.stderr)
             self.assertIn("npm-checks.sh", shown.stdout)

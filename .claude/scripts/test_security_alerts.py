@@ -61,23 +61,35 @@ esac
 
 
 def code_alert(number, rule=RULE, path="src/a.py", severity="high"):
-    return {"number": number, "state": "open", "tool": {"name": "CodeQL"},
-            "rule": {"id": rule, "security_severity_level": severity, "severity": "error", "description": HOSTILE},
-            "most_recent_instance": {"category": "/language:python", "message": {"text": HOSTILE},
-                                     "location": {"path": path, "start_line": 3}}}
+    return {
+        "number": number,
+        "state": "open",
+        "tool": {"name": "CodeQL"},
+        "rule": {"id": rule, "security_severity_level": severity, "severity": "error", "description": HOSTILE},
+        "most_recent_instance": {
+            "category": "/language:python",
+            "message": {"text": HOSTILE},
+            "location": {"path": path, "start_line": 3}}}
 
 
 def package_alert(number, package="minimatch"):
-    return {"number": number, "dependency": {"package": {"ecosystem": "npm", "name": package},
-                                             "manifest_path": "package-lock.json"},
-            "security_vulnerability": {"severity": "high"},
-            "security_advisory": {"ghsa_id": "GHSA-HOSTILE", "summary": HOSTILE, "description": HOSTILE}}
+    return {
+        "number": number,
+        "dependency": {"package": {"ecosystem": "npm", "name": package}, "manifest_path": "package-lock.json"},
+        "security_vulnerability": {"severity": "high"},
+        "security_advisory": {"ghsa_id": "GHSA-HOSTILE", "summary": HOSTILE, "description": HOSTILE}}
 
 
 def raw_issue(number, body, state="OPEN", author="o", comments=()):
-    return {"number": number, "title": "An issue", "body": body, "state": state, "stateReason": "", "closedAt": None,
-            "author": {"login": author},
-            "comments": [{"author": {"login": who}, "body": text} for who, text in comments]}
+    return {
+        "number": number,
+        "title": "An issue",
+        "body": body,
+        "state": state,
+        "stateReason": "",
+        "closedAt": None,
+        "author": {"login": author},
+        "comments": [{"author": {"login": who}, "body": text} for who, text in comments]}
 
 
 def address(number, kind="code-scanning", repo=REPO):
@@ -94,28 +106,51 @@ class InMemory(unittest.TestCase):
     def setUp(self):
         self.root, self.acts = Path(temp_root(self)).resolve(), []
         self.code, self.dependabot, self.issues = [], [], []
-        for patch in (mock.patch.object(sa, "github", self.github), mock.patch.object(sa, "_run", self.write),
-                      mock.patch.object(sa, "managed_files", lambda root: {".github/gate.py"}),
-                      mock.patch.object(issue_filing, "create", self.create)):
+        for patch in (
+            mock.patch.object(sa, "github", self.github),
+            mock.patch.object(sa, "_run", self.write),
+            mock.patch.object(sa, "managed_files", lambda root: {".github/gate.py"}),
+            mock.patch.object(issue_filing, "create", self.create)
+        ):
             patch.start()
             self.addCleanup(patch.stop)
 
     def github(self, root):
         read = {"state": "read", "why": ""}
-        return {"repo": REPO, "visibility": "PUBLIC", "code": {**read, "alerts": self.code},
-                "dependabot": {**read, "alerts": self.dependabot}, "secret": {**read, "open": 0}, "issues": self.issues}
+        return {
+            "repo": REPO,
+            "visibility": "PUBLIC",
+            "code": {**read, "alerts": self.code},
+            "dependabot": {**read, "alerts": self.dependabot},
+            "secret": {**read, "open": 0},
+            "issues": self.issues}
 
     def alert(self, number, rule=RULE, path="src/a.py", severity="high", head=True, tool="CodeQL", **scanned):
-        self.code.append({"number": number, "tool": tool, "rule": rule, "severity": severity, "path": path, "line": 3,
-                          "scan": {"at": ago(**scanned), "head": head} if scanned else None})
+        self.code.append({
+            "number": number,
+            "tool": tool,
+            "rule": rule,
+            "severity": severity,
+            "path": path,
+            "line": 3,
+            "scan": {"at": ago(**scanned), "head": head} if scanned else None})
 
     def package(self, number):
-        self.dependabot.append({"number": number, "tool": "npm", "rule": "minimatch", "severity": "high",
-                                "path": "package-lock.json"})
+        self.dependabot.append({
+            "number": number,
+            "tool": "npm",
+            "rule": "minimatch",
+            "severity": "high",
+            "path": "package-lock.json"})
 
     def issue(self, number, *texts, title="An issue", state="OPEN", reason="", closed=None):
-        self.issues.append({"number": number, "title": title, "state": state, "reason": reason, "closed": closed,
-                            "texts": list(texts)})
+        self.issues.append({
+            "number": number,
+            "title": title,
+            "state": state,
+            "reason": reason,
+            "closed": closed,
+            "texts": list(texts)})
 
     def create(self, root, repo, text, *labels):
         number = max((each["number"] for each in self.issues), default=0) + 1
@@ -143,8 +178,13 @@ class OneIssueACause(InMemory):
         self.alert(62, path=".github/gate.py")
         self.package(4)
         self.assertEqual([f"filed #1 `{RULE}` high: alerts 61, 62", "filed #2 `minimatch` high: alert 4"], self.place())
-        self.assertEqual([("file", 1, "security", "high", "code", "hand"), ("tasks", "place", "1"),
-                          ("file", 2, "security", "high", "code", "hand"), ("tasks", "place", "2")], self.acts)
+        self.assertEqual(
+            [
+                ("file", 1, "security", "high", "code", "hand"),
+                ("tasks", "place", "1"),
+                ("file", 2, "security", "high", "code", "hand"),
+                ("tasks", "place", "2")],
+            self.acts)
         code, package = (each["texts"][0] for each in self.issues)
         for said in (address(61), "`src/a.py:3`, medium", "`.github/gate.py:3`, high; the harness's file"):
             self.assertIn(said, code)
@@ -155,8 +195,9 @@ class OneIssueACause(InMemory):
         self.alert(62, rule="py/other", severity="warning", path="docs/a.md")
         self.alert(63, tool="Semgrep", severity=None, path=".claude/hooks/a.py")
         self.place()
-        self.assertEqual([("high", "code"), ("low", "documentation"), ("low", "harness")],
-                         [act[3:5] for act in self.acts if act[0] == "file"])
+        self.assertEqual(
+            [("high", "code"), ("low", "documentation"), ("low", "harness")],
+            [act[3:5] for act in self.acts if act[0] == "file"])
 
     def test_a_new_alert_of_a_tracked_cause_is_named_on_its_issue_once(self):
         self.alert(61)
@@ -201,8 +242,9 @@ class OneIssueACause(InMemory):
         create = mock.Mock(side_effect=[sa.Refusal("no label"), (5, "")])
         with mock.patch.object(issue_filing, "create", create):
             lines, whole = sa.survey(self.root)
-        self.assertEqual([f"not done, filed `{RULE}` high: alert 61: no label", "filed #5 `minimatch` high: alert 4"],
-                         lines[1:])
+        self.assertEqual(
+            [f"not done, filed `{RULE}` high: alert 61: no label", "filed #5 `minimatch` high: alert 4"],
+            lines[1:])
         self.assertFalse(whole)
 
     def test_read_files_nothing_and_keeps_nothing(self):
@@ -234,8 +276,9 @@ class AnAlertThatStands(InMemory):
                 raise sa.Refusal("cannot comment on #7")
         with mock.patch.object(sa, "_run", failing):
             lines, whole = sa.survey(self.root)
-        self.assertEqual((False, f"not done, reopened #7 `{RULE}` high: alert 61: cannot comment on #7"),
-                         (whole, lines[1]))
+        self.assertEqual(
+            (False, f"not done, reopened #7 `{RULE}` high: alert 61: cannot comment on #7"),
+            (whole, lines[1]))
         self.assertEqual(["tasks", "sync", "7"], self.acts[-1])
 
     def test_one_no_scan_has_judged_since_waits(self):
@@ -263,8 +306,12 @@ class AnAlertThatStands(InMemory):
     def test_one_the_owner_closed_as_not_planned_stays_closed(self):
         self.closed(reason="NOT_PLANNED")
         self.alert(61, minutes=5)
-        self.assertEqual(([f"left #7 `{RULE}` high: closed as not planned with alert 61 open; dismissing it is the "
-                           "owner's"], []), (self.place(), self.acts))
+        self.assertEqual(
+            (
+                [f"left #7 `{RULE}` high: closed as not planned with alert 61 open; dismissing it is the "
+                 "owner's"],
+                []),
+            (self.place(), self.acts))
 
     def test_an_issue_the_cause_has_open_takes_no_alert_the_owner_left_or_a_scan_has_yet_to_judge(self):
         self.closed(reason="NOT_PLANNED")
@@ -272,8 +319,9 @@ class AnAlertThatStands(InMemory):
         self.alert(61, minutes=90)
         self.alert(62, minutes=90)
         self.alert(70, minutes=90)
-        standing = [f"left #7 `{RULE}` high: closed as not planned with alert 61 open; dismissing it is the owner's",
-                    f"waits #8 `{RULE}` high: alert 62, not scanned since it closed"]
+        standing = [
+            f"left #7 `{RULE}` high: closed as not planned with alert 61 open; dismissing it is the owner's",
+            f"waits #8 `{RULE}` high: alert 62, not scanned since it closed"]
         self.assertEqual([*standing, f"filed #9 `{RULE}` high: alert 70"], self.place())
         self.assertEqual([*standing, f"tracked #9 `{RULE}` high: alert 70"], self.place())
         self.assertEqual(1, len(self.issues[2]["texts"]))
@@ -294,8 +342,10 @@ class Checkout(unittest.TestCase):
         parent = Path(held.name).resolve()
         cls.root, cls.bin, cls.tasks = parent / "shop", parent / "bin", parent / "todo.md"
         cls.bin.mkdir()
-        shutil.copytree(SCRIPTS, cls.root / ".claude" / "scripts",
-                        ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+        shutil.copytree(
+            SCRIPTS,
+            cls.root / ".claude" / "scripts",
+            ignore=shutil.ignore_patterns("test_*", "__pycache__"))
         subprocess.run(["git", "init", "-q", str(cls.root)], check=True)
         cls.put(cls.root / ".harness" / "config.json", {"repo": REPO, "task_list": "todo.md"})
         (cls.bin / "gh").write_text(GH, encoding="utf-8", newline="\n")
@@ -308,15 +358,25 @@ class Checkout(unittest.TestCase):
         if (self.root / "artifacts").exists():
             shutil.rmtree(self.root / "artifacts")
         self.tasks.write_text(dispatch_board.EMPTY, encoding="utf-8", newline="\n")
-        self.gives(repo={"nameWithOwner": REPO, "visibility": "PUBLIC", "defaultBranchRef": {"name": "main"}},
-                   head={"sha": HEAD}, code=[], dependabot=[], secret=[], issues=[],
-                   scans=[{"tool": {"name": "CodeQL"}, "category": "/language:python", "commit_sha": HEAD,
-                           "created_at": ago(minutes=5)}])
+        self.gives(
+            repo={"nameWithOwner": REPO, "visibility": "PUBLIC", "defaultBranchRef": {"name": "main"}},
+            head={"sha": HEAD},
+            code=[],
+            dependabot=[],
+            secret=[],
+            issues=[],
+            scans=[{
+                "tool": {"name": "CodeQL"},
+                "category": "/language:python",
+                "commit_sha": HEAD,
+                "created_at": ago(minutes=5)}])
         self.argv = []
         path = os.pathsep.join((str(self.bin), os.environ["PATH"]))
-        for patch in (mock.patch.dict(os.environ, {"PATH": path, "GH_READ_PAUSES": ""}),
-                      mock.patch.object(sa, "run_bounded", self.child),
-                      mock.patch.object(issue_filing, "run_bounded", self.child)):
+        for patch in (
+            mock.patch.dict(os.environ, {"PATH": path, "GH_READ_PAUSES": ""}),
+            mock.patch.object(sa, "run_bounded", self.child),
+            mock.patch.object(issue_filing, "run_bounded", self.child)
+        ):
             patch.start()
             self.addCleanup(patch.stop)
         os.environ.pop(dispatch_board.DISPATCHED, None)
@@ -354,8 +414,11 @@ class TheHelpers(Checkout):
     def test_two_alerts_of_one_cause_make_one_issue_and_the_next_night_no_second(self):
         self.gives(code=[code_alert(61), code_alert(62, path="src/b.py")])
         lines = self.place()
-        self.assertEqual([f"alerts {REPO}: code scanning 2 open, Dependabot 0 open, secret scanning 0 open",
-                          f"filed #1 `{RULE}` high: alerts 61, 62"], lines)
+        self.assertEqual(
+            [
+                f"alerts {REPO}: code scanning 2 open, Dependabot 0 open, secret scanning 0 open",
+                f"filed #1 `{RULE}` high: alerts 61, 62"],
+            lines)
         self.assertEqual(f"Code scanning alert open on main: `{RULE}`", self.issues()[0]["title"])
         self.assertIn("--label security --label high --label code", self.calls("issue create")[0])
         self.assertIn("| 1 |", self.tasks.read_text(encoding="utf-8"))
@@ -363,13 +426,20 @@ class TheHelpers(Checkout):
         self.assertEqual(1, len(self.issues()))
 
     def test_only_the_owners_texts_and_the_newest_scan_of_an_alerts_own_code_reach_the_judge(self):
-        old = {"tool": {"name": "CodeQL"}, "category": "/language:python", "commit_sha": "b" * 40,
-               "created_at": ago(days=2)}
-        self.gives(code=[code_alert(61)], issues=[
-            raw_issue(7, address(61), author="stranger"),
-            raw_issue(8, "Mine.", comments=[("stranger", "x"), ("O", "y")])],
-            scans=[old, *json.loads((self.bin / "scans").read_text(encoding="utf-8")),
-                   {**old, "category": "/language:csharp", "created_at": ago(minutes=1)}])
+        old = {
+            "tool": {"name": "CodeQL"},
+            "category": "/language:python",
+            "commit_sha": "b" * 40,
+            "created_at": ago(days=2)}
+        self.gives(
+            code=[code_alert(61)],
+            issues=[
+                raw_issue(7, address(61), author="stranger"),
+                raw_issue(8, "Mine.", comments=[("stranger", "x"), ("O", "y")])],
+            scans=[
+                old,
+                *json.loads((self.bin / "scans").read_text(encoding="utf-8")),
+                {**old, "category": "/language:csharp", "created_at": ago(minutes=1)}])
         found = sa.github(self.root)
         self.assertEqual([(8, ["Mine.", "y"])], [(each["number"], each["texts"]) for each in found["issues"]])
         self.assertTrue(found["code"]["alerts"][0]["scan"]["head"])
@@ -379,16 +449,21 @@ class TheHelpers(Checkout):
         self.fails("code", REFUSED)
         self.fails("dependabot", "gh: Not Found (HTTP 404)")
         found = sa.github(self.root)
-        self.assertEqual(("unread", "the token may not read it: that takes the repository permission Code scanning "
-                          "alerts, read"), (found["code"]["state"], found["code"]["why"]))
+        self.assertEqual(
+            (
+                "unread",
+                "the token may not read it: that takes the repository permission Code scanning "
+                "alerts, read"),
+            (found["code"]["state"], found["code"]["why"]))
         self.assertEqual(("unread", "GitHub answered 404"), (found["dependabot"]["state"], found["dependabot"]["why"]))
         self.assertEqual({"state": "read", "why": "", "open": 1}, found["secret"])
         self.fails("code", "gh: no analysis found (HTTP 404)")
         self.fails("dependabot", "gh: Dependabot alerts are disabled for this repository. (HTTP 403)")
         self.fails("secret", "dial tcp: i/o timeout")
         found = sa.github(self.root)
-        self.assertEqual([("off", ""), ("off", ""), ("unread", "GitHub did not answer")],
-                         [(found[name]["state"], found[name]["why"]) for name in ("code", "dependabot", "secret")])
+        self.assertEqual(
+            [("off", ""), ("off", ""), ("unread", "GitHub did not answer")],
+            [(found[name]["state"], found[name]["why"]) for name in ("code", "dependabot", "secret")])
 
     def test_alerts_whose_scans_or_issues_do_not_read_file_nothing(self):
         self.gives(code=[code_alert(61)])
@@ -402,10 +477,20 @@ class TheHelpers(Checkout):
 
     def test_the_writer_reopens_first_and_refuses_any_other_shape(self):
         def write(*args, text="A text.\n"):
-            return subprocess.run([BASH, ".claude/scripts/gh-issue-alert.sh", *args], cwd=self.root, input=text,
-                                  capture_output=True, text=True, encoding="utf-8").returncode
-        for args, text in ((("close", "7"), "x"), (("comment", "07"), "x"), (("comment", "-R"), "x"),
-                           (("reopen",), "x"), (("comment", "7"), " \n")):
+            return subprocess.run(
+                [BASH, ".claude/scripts/gh-issue-alert.sh", *args],
+                cwd=self.root,
+                input=text,
+                capture_output=True,
+                text=True,
+                encoding="utf-8").returncode
+        for args, text in (
+            (("close", "7"), "x"),
+            (("comment", "07"), "x"),
+            (("comment", "-R"), "x"),
+            (("reopen",), "x"),
+            (("comment", "7"), " \n")
+        ):
             with self.subTest(args=args):
                 self.assertEqual(2, write(*args, text=text))
         self.assertFalse((self.bin / "log").exists())
@@ -436,8 +521,9 @@ class WhatCannotBeRead(InMemory):
                 with self.subTest(name=name):
                     lines = self.said(whole=False, **{name: ("unread", "GitHub answered 404")})
                     self.assertIn(f"{what.removesuffix(' alerts')} unread", lines[0])
-                    self.assertEqual([f"unread: {what} of {REPO}, not known to be clean: GitHub answered 404"],
-                                     lines[1:])
+                    self.assertEqual(
+                        [f"unread: {what} of {REPO}, not known to be clean: GitHub answered 404"],
+                        lines[1:])
 
     def test_a_public_repository_with_no_scan_is_named_each_time_and_a_private_one_once(self):
         off = {"code": ("off", ""), "dependabot": ("off", "")}
@@ -452,18 +538,26 @@ class WhatCannotBeRead(InMemory):
     def test_secret_scanning_is_said_once_with_what_it_needs(self):
         secret = "unread", "that takes a permission"
         self.assertIn("that takes a permission. Granting it is the owner's", self.said(secret=secret)[1])
-        self.assertEqual([f"alerts {REPO}: code scanning 0 open, Dependabot 0 open, secret scanning unread"],
-                         self.said(secret=secret))
+        self.assertEqual(
+            [f"alerts {REPO}: code scanning 0 open, Dependabot 0 open, secret scanning unread"],
+            self.said(secret=secret))
 
 
 class TheTextIsData(Checkout):
     def test_an_alerts_text_reaches_no_command_line_and_no_issue(self):
-        self.gives(code=[code_alert(61), code_alert(62, rule=f"x`{HOSTILE}`", path=f"src/{HOSTILE}.py"),
-                         code_alert(63, rule="-x --title=HOSTILE")], dependabot=[package_alert(4, package=HOSTILE)])
+        self.gives(
+            code=[
+                code_alert(61),
+                code_alert(62, rule=f"x`{HOSTILE}`", path=f"src/{HOSTILE}.py"),
+                code_alert(63, rule="-x --title=HOSTILE")],
+            dependabot=[package_alert(4, package=HOSTILE)])
         lines = self.place()
         self.assertEqual(4, len(self.issues()))
-        said = "\n".join([*lines, *(part for argv in self.argv for part in argv), *self.calls(""),
-                          (self.bin / "issues").read_text(encoding="utf-8")])
+        said = "\n".join([
+            *lines,
+            *(part for argv in self.argv for part in argv),
+            *self.calls(""),
+            (self.bin / "issues").read_text(encoding="utf-8")])
         self.assertNotIn("HOSTILE", said)
         self.assertIn("`unnamed-", said)
         self.assertEqual([], [path for path in self.root.parent.rglob("pwned")])
@@ -472,8 +566,9 @@ class TheTextIsData(Checkout):
         self.addCleanup((self.bin / "gh").write_text, GH, encoding="utf-8", newline="\n")
         self.addCleanup((self.root / "targets.json").unlink)
         self.addCleanup(shutil.rmtree, self.root.parent / ".private")
-        self.put(self.root.parent / ".private" / "harness-targets.json",
-                 [{"repo": "o/vault", "config": {"repo": "o/vault"}}])
+        self.put(
+            self.root.parent / ".private" / "harness-targets.json",
+            [{"repo": "o/vault", "config": {"repo": "o/vault"}}])
         self.put(self.root / "targets.json", [])
         stub = GH.replace('"repo view"*)', '"repo view o/vault"*) echo PRIVATE ;;\n  "repo view"*)')
         (self.bin / "gh").write_text(stub, encoding="utf-8", newline="\n")
@@ -494,8 +589,11 @@ class TheNight(Checkout):
         self.gives(code=[code_alert(61)])
         self.place(run=RUN)
         self.assertEqual([1], dispatch_run.load_state(self.directory)["placed"])
-        self.assertEqual([f"alerts {REPO}: code scanning 1 open, Dependabot 0 open, secret scanning 0 open",
-                          f"filed #1 `{RULE}` high: alert 61"], dispatch_run._security_lines(self.directory))
+        self.assertEqual(
+            [
+                f"alerts {REPO}: code scanning 1 open, Dependabot 0 open, secret scanning 0 open",
+                f"filed #1 `{RULE}` high: alert 61"],
+            dispatch_run._security_lines(self.directory))
         self.place(run=RUN)
         self.assertEqual(1, len(dispatch_run._security_lines(self.directory)))
 

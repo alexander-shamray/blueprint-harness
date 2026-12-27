@@ -38,12 +38,22 @@ VERB_WORD = re.compile(r"(?<![\w-])(?:reset|clean|checkout|switch|restore|rm|sta
                        r"(?![\w-])")
 # The snapshot is this hook's commit, not the session's, and a host with no identity configured still writes it.
 IDENTITY = {
-    "GIT_AUTHOR_NAME": "rescue-snapshot", "GIT_AUTHOR_EMAIL": "rescue-snapshot@localhost",
-    "GIT_COMMITTER_NAME": "rescue-snapshot", "GIT_COMMITTER_EMAIL": "rescue-snapshot@localhost",
+    "GIT_AUTHOR_NAME": "rescue-snapshot",
+    "GIT_AUTHOR_EMAIL": "rescue-snapshot@localhost",
+    "GIT_COMMITTER_NAME": "rescue-snapshot",
+    "GIT_COMMITTER_EMAIL": "rescue-snapshot@localhost",
 }
 REMOTE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-BRANCH_VALUED = frozenset({"-u", "--set-upstream-to", "--contains", "--no-contains", "--merged", "--no-merged",
-                           "--points-at", "--sort", "--format"})
+BRANCH_VALUED = frozenset({
+    "-u",
+    "--set-upstream-to",
+    "--contains",
+    "--no-contains",
+    "--merged",
+    "--no-merged",
+    "--points-at",
+    "--sort",
+    "--format"})
 PUSH_VALUED = frozenset({"--repo", "-o", "--push-option", "--receive-pack", "--exec"})
 RESTORE_VALUED = frozenset({"-s", "--source", "--conflict", "--pathspec-from-file", "-U", "--unified"})
 CHECKOUT_VALUED = frozenset({"-b", "-B", "--orphan", "--conflict", "--pathspec-from-file"})
@@ -239,8 +249,9 @@ def clean_reach(guard, words, literals, command):
     # behind magic such as `:(top)`, where the guard's own test does not look.
     unread = every or any(path is None or "{" in path or path.startswith("~") or guard.elsewhere(path)
                           or re.search(r"[\\/]{2}|\?\?", path) for path in paths)
-    return False, ((options, *(() if every else (f"--exclude={pattern}" for pattern in spared))),
-                   () if unread else tuple(paths))
+    return False, (
+        (options, *(() if every else (f"--exclude={pattern}" for pattern in spared))),
+        () if unread else tuple(paths))
 
 
 def subcommand_jobs(guard, words, literals, cwd, extra, command):
@@ -343,8 +354,10 @@ def subcommand_jobs(guard, words, literals, cwd, extra, command):
 def tokens_of(guard, performed):
     """`performed` as the guard tokenises it, or `[]` where it cannot be."""
     try:
-        lexer = shlex.shlex(guard.strip_dollar_quotes(guard.strip_redirections(performed)), posix=True,
-                            punctuation_chars=True)
+        lexer = shlex.shlex(
+            guard.strip_dollar_quotes(guard.strip_redirections(performed)),
+            posix=True,
+            punctuation_chars=True)
         lexer.commenters = ""
         lexer.whitespace_split = True
         return list(lexer)
@@ -473,10 +486,12 @@ def git(place, extra, *arguments, env=None, stdin=None, check=True):
     left = DEADLINE[0] - time.monotonic() if DEADLINE[0] is not None else BUDGET
     if left <= 0:
         raise SnapshotError(f"the snapshot ran past its {BUDGET} seconds")
-    done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", place, *extra, *arguments],
-                          capture_output=True, timeout=left,
-                          input=stdin.encode("utf-8", "surrogateescape") if stdin is not None else None,
-                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+    done = subprocess.run(
+        ["git", "-c", "core.fsmonitor=false", "-C", place, *extra, *arguments],
+        capture_output=True,
+        timeout=left,
+        input=stdin.encode("utf-8", "surrogateescape") if stdin is not None else None,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
     if done.returncode != 0:
         if check:
             reason = done.stderr.decode("utf-8", "replace").strip()[-400:]
@@ -509,8 +524,18 @@ def unheld_head(top, extra, head):
     """Whether `HEAD` is detached at `head` and no branch, remote-tracking ref, tag or stash holds it."""
     # A rescue ref is not counted: it ages out, and the worktree `git-rescue.sh restore` made may outlive it.
     return (git(top, extra, "symbolic-ref", "-q", "HEAD", check=False) is None
-            and not git(top, extra, "for-each-ref", "--count=1", "--contains", head, "--format=%(refname)",
-                        "refs/heads", "refs/remotes", "refs/tags", "refs/stash"))
+            and not git(
+                top,
+                extra,
+                "for-each-ref",
+                "--count=1",
+                "--contains",
+                head,
+                "--format=%(refname)",
+                "refs/heads",
+                "refs/remotes",
+                "refs/tags",
+                "refs/stash"))
 
 
 def clean_lists(place, extra, reach):
@@ -519,8 +544,16 @@ def clean_lists(place, extra, reach):
     said = None
     # A path git cannot read as this process spells it, such as Git Bash's `/c/`, widens the listing to every path.
     for behind in ([("--", *paths)] if paths else []) + [()]:
-        said = git(place, extra, "-c", "core.quotePath=true", "clean", *options, *behind,
-                   env={"LC_ALL": "C", "LANGUAGE": ""}, check=not behind)
+        said = git(
+            place,
+            extra,
+            "-c",
+            "core.quotePath=true",
+            "clean",
+            *options,
+            *behind,
+            env={"LC_ALL": "C", "LANGUAGE": ""},
+            check=not behind)
         if said is not None:
             break
     found = []
@@ -568,8 +601,17 @@ def add_ignored(place, extra, reach, env):
                             f"the {IGNORED_FILES} files or {IGNORED_BYTES // 1024 ** 2} MB a snapshot takes; "
                             "delete by name first what can be made again, or spare it from a `git clean` with `-e`")
     if left:
-        git(top, extra, "--literal-pathspecs", "add", "-f", "--sparse", "--pathspec-from-file=-",
-            "--pathspec-file-nul", env=env, stdin="".join(f"{path}\0" for path in left))
+        git(
+            top,
+            extra,
+            "--literal-pathspecs",
+            "add",
+            "-f",
+            "--sparse",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+            env=env,
+            stdin="".join(f"{path}\0" for path in left))
 
 
 def tree_commits(place, extra, klass, command, reach=None):
@@ -599,7 +641,14 @@ def tree_commits(place, extra, klass, command, reach=None):
             skipped, assumed, _ = index_marks(top, extra, env)
             for flag, paths in (("--no-skip-worktree", skipped), ("--no-assume-unchanged", assumed)):
                 if paths:
-                    git(top, extra, "update-index", flag, "-z", "--stdin", env=env,
+                    git(
+                        top,
+                        extra,
+                        "update-index",
+                        flag,
+                        "-z",
+                        "--stdin",
+                        env=env,
                         stdin="".join(f"{path}\0" for path in paths))
         # `--sparse`, or git refuses a file outside the sparse checkout.
         if git(top, extra, "add", "-A", "--sparse", env=env, check=False) is None:
@@ -678,8 +727,15 @@ def worktree_targets(guard, what, place, extra, command, klass, project, saved):
 def at_rest(path):
     """Whether the worktree at `path` is on a branch and clean, with no file ignored or marked and none nested."""
     # Two calls pass it by, where a snapshot takes a dozen; no lock, so its index stays as it is.
-    status = git(path, (), "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "--ignored",
-                 env={"GIT_OPTIONAL_LOCKS": "0"}).splitlines()
+    status = git(
+        path,
+        (),
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "--untracked-files=normal",
+        "--ignored",
+        env={"GIT_OPTIONAL_LOCKS": "0"}).splitlines()
     return (all(line.startswith("# ") for line in status) and "# branch.head (detached)" not in status
             and not any(index_marks(path, ())))
 
@@ -779,8 +835,12 @@ def save(guard, jobs, command, project):
 
 
 def refuse(reason):
-    json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                      "permissionDecisionReason": reason}}, sys.stdout)
+    json.dump(
+        {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason}},
+        sys.stdout)
     return 0
 
 

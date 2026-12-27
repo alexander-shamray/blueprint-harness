@@ -77,7 +77,11 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
             env["HARNESS_DISPATCHED"] = "1" if dispatched is True else dispatched
         return subprocess.run(
             [BASH, str(self.HELPER), *args],
-            capture_output=True, text=True, encoding="utf-8", input=body, env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            input=body,
+            env=env,
         )
 
     def calls(self):
@@ -126,8 +130,16 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         # `bug`, so docs/harness/working-rules.md, *Issues and the task list*,
         # says the issue vocabulary is wider than the helper. A near spelling of
         # `enhancement` is refused like any other word.
-        for kind in ("documentation", "feature", "Enhancement", "enhancements", "Security", "security --force",
-                     "-R other/repo", ""):
+        for kind in (
+            "documentation",
+            "feature",
+            "Enhancement",
+            "enhancements",
+            "Security",
+            "security --force",
+            "-R other/repo",
+            ""
+        ):
             with self.subTest(kind=kind):
                 self.assert_refused_before_gh(self.run_helper(kind, "high", "code", "sweep", body=self.STDIN))
 
@@ -140,8 +152,22 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         # The area becomes one `--label` per comma-separated word, so a word
         # outside the set, a second tree, `test` alone or beside documentation,
         # and a flag riding on a comma are each refused rather than labelled.
-        for area in ("Code", "codes", "test", "documentation,test", "test,code", "harness,code", "code,test,test",
-                     "code,", ",test", "code test", "code,--repo", "code,-R other/repo", "--label bug", ""):
+        for area in (
+            "Code",
+            "codes",
+            "test",
+            "documentation,test",
+            "test,code",
+            "harness,code",
+            "code,test,test",
+            "code,",
+            ",test",
+            "code test",
+            "code,--repo",
+            "code,-R other/repo",
+            "--label bug",
+            ""
+        ):
             with self.subTest(area=area):
                 result = self.run_helper("bug", "low", area, "sweep", body=self.STDIN)
                 self.assert_refused_before_gh(result)
@@ -156,15 +182,18 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         # over without its title line, and would be filed under the heading.
         for title in ("## Summary", "# Summary", "#Summary", "### Where"):
             with self.subTest(title=title):
-                result = self.run_helper("bug", "low", "code", "sweep",
-                                         body=f"{title}\n\nthe body\n\n{self.TRAILER}\n")
+                result = self.run_helper("bug", "low", "code", "sweep", body=f"{title}\n\nthe body\n\n{self.TRAILER}\n")
                 self.assert_refused_before_gh(result)
                 self.assertIn("begins with a hash", result.stderr)
 
     def test_a_title_with_a_hash_inside_is_filed(self):
         # The control: only a leading hash is refused, so a title naming C# or an issue still files.
-        result = self.run_helper("bug", "low", "code", "sweep",
-                                 body=f"fix: C# parsing of #12\n\nthe body\n\n{self.TRAILER}\n")
+        result = self.run_helper(
+            "bug",
+            "low",
+            "code",
+            "sweep",
+            body=f"fix: C# parsing of #12\n\nthe body\n\n{self.TRAILER}\n")
         self.assertEqual(0, result.returncode, result.stderr)
         create = [c for c in self.calls() if c.startswith("issue create ")]
         self.assertIn("--title fix: C# parsing of #12", create[0])
@@ -258,9 +287,11 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
 
     def test_an_enhancement_and_the_request_route_go_only_together(self):
         # Each body ends in the sentence its route requires, so the refusal is the pairing and not the trailer.
-        for kind, route, body in (("enhancement", "hand", self.HAND_STDIN),
-                                  ("enhancement", "sweep", self.STDIN),
-                                  ("bug", "request", self.REQUEST_STDIN)):
+        for kind, route, body in (
+            ("enhancement", "hand", self.HAND_STDIN),
+            ("enhancement", "sweep", self.STDIN),
+            ("bug", "request", self.REQUEST_STDIN)
+        ):
             with self.subTest(kind=kind, route=route):
                 result = self.run_helper(kind, "low", "harness", route, body=body)
                 self.assert_refused_before_gh(result)
@@ -283,8 +314,7 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         self.assertEqual(2, len(listed), self.calls())
         self.assertIn("--search low", listed[0])
         self.assertIn("--search harness", listed[1])
-        self.assertEqual(f"the body\n\n{self.REQUEST_TRAILER}\n",
-                         (Path(self.dir) / "body").read_text(encoding="utf-8"))
+        self.assertEqual(f"the body\n\n{self.REQUEST_TRAILER}\n", (Path(self.dir) / "body").read_text(encoding="utf-8"))
 
     def test_a_mutation_filing_reaches_gh_under_the_test_gap_kind(self):
         result = self.run_helper("test-gap", "low", "code,test", "mutation", body=self.MUTATION_STDIN)
@@ -293,8 +323,9 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         self.assertEqual(1, len(create), self.calls())
         self.assertIn("--label test-gap", create[0])
         self.assertIn("--label low", create[0])
-        self.assertEqual(f"the body\n\n{self.MUTATION_TRAILER}\n",
-                         (Path(self.dir) / "body").read_text(encoding="utf-8"))
+        self.assertEqual(
+            f"the body\n\n{self.MUTATION_TRAILER}\n",
+            (Path(self.dir) / "body").read_text(encoding="utf-8"))
 
     def test_a_suite_area_is_two_labels_each_ensured(self):
         # The comma is the helper's to split: each word is ensured through the sibling and passed as its own
@@ -331,14 +362,19 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         env["PATH"] = self.dir + os.pathsep + env["PATH"]
         return subprocess.run(
             [BASH, str(SCRIPTS / name), *args],
-            capture_output=True, text=True, encoding="utf-8", input=body, env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            input=body,
+            env=env,
         )
 
     # Each entry point with the words it takes and the stdin it files: the mutation route's holds the kind as well
     # as the route.
-    ENTRY_POINTS = (("gh-issue-sweep.sh", ("bug", "low", "code"), STDIN),
-                    ("gh-issue-hand.sh", ("bug", "low", "code"), HAND_STDIN),
-                    ("gh-issue-mutation.sh", ("low", "code"), MUTATION_STDIN))
+    ENTRY_POINTS = (
+        ("gh-issue-sweep.sh", ("bug", "low", "code"), STDIN),
+        ("gh-issue-hand.sh", ("bug", "low", "code"), HAND_STDIN),
+        ("gh-issue-mutation.sh", ("low", "code"), MUTATION_STDIN))
 
     def test_no_entry_point_takes_a_route_at_all(self):
         # A route word, or any word past its own, is refused by arity before `gh` runs, so a command granted an
@@ -392,8 +428,9 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         self.assertEqual(1, len(create), self.calls())
         for label in ("test-gap", "low", "code", "test"):
             self.assertIn(f"--label {label} ", create[0] + " ")
-        self.assertEqual(f"the body\n\n{self.MUTATION_TRAILER}\n",
-                         (Path(self.dir) / "body").read_text(encoding="utf-8"))
+        self.assertEqual(
+            f"the body\n\n{self.MUTATION_TRAILER}\n",
+            (Path(self.dir) / "body").read_text(encoding="utf-8"))
 
     def test_the_entry_points_do_not_file_the_request_trailer_nothing_files_under(self):
         for name, words, _ in self.ENTRY_POINTS:

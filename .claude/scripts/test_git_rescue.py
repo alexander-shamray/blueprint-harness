@@ -20,8 +20,12 @@ CRLF = b"one\r\ntwo\r\n"
 
 
 def git(root, *arguments):
-    done = subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, text=True, encoding="utf-8",
-                          timeout=TIMEOUT)
+    done = subprocess.run(
+        ["git", "-C", str(root), *arguments],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=TIMEOUT)
     if done.returncode != 0:
         raise AssertionError(f"git {' '.join(arguments)}: {done.stderr}")
     return done.stdout.strip()
@@ -53,16 +57,27 @@ class TheRescueHelper(unittest.TestCase):
     def fire(self, command):
         """Fire the hook on `command` over the tree as it stands, and return the one rescue ref it wrote."""
         event = {"tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": command}}
-        subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
-                       encoding="utf-8", timeout=TIMEOUT, check=True,
-                       env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root)})
+        subprocess.run(
+            [sys.executable, str(HOOK)],
+            input=json.dumps(event),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=TIMEOUT,
+            check=True,
+            env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root)})
         refs = git(self.root, "for-each-ref", "--format=%(refname)", "refs/rescue/").split()
         self.assertEqual(1, len(refs), refs)
         return refs[0]
 
     def helper(self, *arguments, cwd=None):
-        return subprocess.run([BASH, HELPER.as_posix(), *arguments], cwd=cwd or self.root, capture_output=True,
-                              text=True, encoding="utf-8", timeout=TIMEOUT)
+        return subprocess.run(
+            [BASH, HELPER.as_posix(), *arguments],
+            cwd=cwd or self.root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=TIMEOUT)
 
     def test_list_names_each_ref_with_its_class_and_age(self):
         self.assertEqual("no rescue refs", self.helper("list").stdout.strip())
@@ -122,8 +137,9 @@ class TheRescueHelper(unittest.TestCase):
                     self.assertTrue((place / "new.txt").is_file(), "the untracked file is not restored")
                     self.assertEqual(b"new\r\n", (place / "new.txt").read_bytes())
                     self.assertTrue((place / "sub" / "deep.txt").is_file())
-                    self.assertEqual({"?? new.txt", "?? sub/deep.txt"},
-                                     set(git(place, "status", "--porcelain", "-uall").splitlines()))
+                    self.assertEqual(
+                        {"?? new.txt", "?? sub/deep.txt"},
+                        set(git(place, "status", "--porcelain", "-uall").splitlines()))
                     self.assertEqual("", git(self.root, "status", "--porcelain"))
 
     def test_show_of_a_stash_lists_its_untracked_files(self):
@@ -145,8 +161,10 @@ class TheRescueHelper(unittest.TestCase):
         tree = git(self.root, "rev-parse", "HEAD^{tree}")
         (self.root / "third.txt").write_bytes(b"third\n")
         git(self.root, "add", "third.txt")
-        parents = [git(self.root, "rev-parse", "HEAD"), git(self.root, "commit-tree", tree, "-m", "second"),
-                   git(self.root, "commit-tree", git(self.root, "write-tree"), "-m", "third")]
+        parents = [
+            git(self.root, "rev-parse", "HEAD"),
+            git(self.root, "commit-tree", tree, "-m", "second"),
+            git(self.root, "commit-tree", git(self.root, "write-tree"), "-m", "third")]
         git(self.root, "reset", "-q", "--hard")
         tip = git(self.root, "commit-tree", tree, *(word for oid in parents for word in ("-p", oid)), "-m", "octopus")
         git(self.root, "branch", "octopus", tip)

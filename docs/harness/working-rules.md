@@ -58,6 +58,11 @@ reason and its limits.
   block makes the pull request own all of it. It reads committed state:
   run it after the commit, and amend the unpushed commit if it finds a
   block over its limit.
+- **A list is on one line or has one line for each element**, in C#,
+  TypeScript and Python: `docs/harness/list-shape.md` owns the rule and
+  `.github/list-shape-gate/` judges each list a pull request touches, whole.
+  Its `--fix` rewrites them, so run that before the commit rather than
+  laying a list out again by hand.
 
 ## Pull requests
 
@@ -295,8 +300,8 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
 - **A check red on a pull request that touched none of it belongs to
   `main`**, whether or not `main` ran red: a fix can land before `main` runs
   again, and `closure-gate`, `comment-gate`, `commit-gate`,
-  `duplication-gate` and `harness-drift` run on `pull_request` alone, so
-  `main` never runs them.
+  `duplication-gate`, `harness-drift` and `list-shape-gate` run on
+  `pull_request` alone, so `main` never runs them.
   *None of it* means a fault outside what the pull request changed, so a
   gate's refusal of its own commits, body or added lines is its own to fix.
   A rerun comes first, and one that turns green is a flake, as above. Failing

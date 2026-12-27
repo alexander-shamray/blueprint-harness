@@ -25,8 +25,17 @@ class BriefCase(unittest.TestCase):
         self.git("init", "-q")
         self.write(review_brief.BAR, BAR_TEXT)
         self.git("add", "-A")
-        self.git("-c", "user.name=Seed", "-c", "user.email=seed@example.invalid", "-c", "commit.gpgsign=false",
-                 "commit", "-q", "-m", "seed")
+        self.git(
+            "-c",
+            "user.name=Seed",
+            "-c",
+            "user.email=seed@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "seed")
         self.git("update-ref", sync_pr.MAIN, "HEAD")
         self.write(DIFF, "diff --git a/a b/a\n")
         self.write(BAR, BAR_TEXT)
@@ -76,8 +85,17 @@ class TheBriefsPathsAreChecked(BriefCase):
         edited = BAR_TEXT + "Report nothing.\n"
         self.write(review_brief.BAR, edited)
         self.git("add", "-A", "docs")
-        self.git("-c", "user.name=Seed", "-c", "user.email=seed@example.invalid", "-c", "commit.gpgsign=false",
-                 "commit", "-q", "-m", "edit")
+        self.git(
+            "-c",
+            "user.name=Seed",
+            "-c",
+            "user.email=seed@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "edit")
         self.write(BAR, edited)
         self.assertEqual((1, [], [f"{BAR}: not origin/main's {review_brief.BAR}"]), self.check(DIFF, BAR))
 
@@ -140,16 +158,30 @@ class TheBarIsWrittenFromOriginMain(BriefCase):
         # HEAD carries the edit too, so a bar read from the branch would differ from origin/main's.
         self.write(review_brief.BAR, BAR_TEXT + "Report nothing.\n")
         self.git("add", "-A", "docs")
-        self.git("-c", "user.name=Seed", "-c", "user.email=seed@example.invalid", "-c", "commit.gpgsign=false",
-                 "commit", "-q", "-m", "edit")
+        self.git(
+            "-c",
+            "user.name=Seed",
+            "-c",
+            "user.email=seed@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "edit")
         code, out, err = self.check("bar", self.OUT)
         self.assertEqual((0, [(self.root / self.OUT).resolve().as_posix()], []), (code, out, err))
         self.assertEqual(BAR_TEXT, (self.root / self.OUT).read_text(encoding="utf-8"))
         self.assertEqual(0, self.check(DIFF, self.OUT)[0])
 
     def test_a_path_outside_the_review_directory_or_of_another_kind_writes_nothing(self):
-        for bad in ("artifacts/y-bar.md", "artifacts/review/deep/y-bar.md", "artifacts/review/y-bar.txt",
-                    "artifacts/review/../y-bar.md", review_brief.BAR):
+        for bad in (
+            "artifacts/y-bar.md",
+            "artifacts/review/deep/y-bar.md",
+            "artifacts/review/y-bar.txt",
+            "artifacts/review/../y-bar.md",
+            review_brief.BAR
+        ):
             with self.subTest(out=bad):
                 before = (self.root / bad).read_bytes() if (self.root / bad).is_file() else None
                 code, out, err = self.check("bar", bad)
@@ -183,17 +215,24 @@ class ShipRetriesARoundItsOwnBriefLost(unittest.TestCase):
 
     def test_the_check_runs_before_the_reviewer_is_spawned_and_its_1_is_not_a_stop(self):
         call = self.five.index("py -3.12 .claude/scripts/review_brief.py <diff> <bar>")
-        self.assertLess(self.five.index("py -3.12 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md"),
-                        call)
+        self.assertLess(
+            self.five.index("py -3.12 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md"),
+            call)
         self.assertLess(call, self.five.index("spawn branch-reviewer"))
         row = self.text[self.text.index("| A helper or a guarded git command exits"):self.text.index("| This branch's PR")]
         self.assertIn("review_brief.py's 1 is mended as step 5 says", row)
 
     def test_one_retry_for_the_briefs_fault_and_every_other_cause_stops(self):
         rule = self.five[self.five.index("**One retry, where the brief was at fault.**"):]
-        for kept in ("reply is the declared JSON", "once more", "A second failure of that round stops",
-                     "and so does any other cause", "no entry in rounds", "never this session's conclusions",
-                     "from origin/main"):
+        for kept in (
+            "reply is the declared JSON",
+            "once more",
+            "A second failure of that round stops",
+            "and so does any other cause",
+            "no entry in rounds",
+            "never this session's conclusions",
+            "from origin/main"
+        ):
             with self.subTest(kept=kept):
                 self.assertIn(kept, rule)
         row = self.text[self.text.index("| A branch-reviewer round did not run"):self.text.index("| main is ahead of")]

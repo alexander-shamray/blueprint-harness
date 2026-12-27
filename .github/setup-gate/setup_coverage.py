@@ -25,8 +25,20 @@ SHELL_WORDS = frozenset("""
 """.split())
 # Words after which the next word is still a command: reserved words and builtins, and programs that start the
 # one they name, which are programs themselves.
-PREFIXES = frozenset({"!", "if", "then", "else", "elif", "do", "while", "until", "time", "exec", "command",
-                      "builtin", "{"})
+PREFIXES = frozenset({
+    "!",
+    "if",
+    "then",
+    "else",
+    "elif",
+    "do",
+    "while",
+    "until",
+    "time",
+    "exec",
+    "command",
+    "builtin",
+    "{"})
 RUNNERS = frozenset({"nohup", "sudo", "xargs", "env", "timeout"})
 # What a program's name looks like; a path, a variable or a quoted word is no name the manifest could hold.
 NAME = re.compile(r"[a-z][a-z0-9_.+-]*")
@@ -369,8 +381,9 @@ def kind(root: Path, rel: str) -> str:
         return "python"
     if name == "package.json":
         return "package"
-    if name.endswith((".yml", ".yaml")) and ("/.github/workflows/" in f"/{rel}" or name in ("action.yml",
-                                                                                              "action.yaml")):
+    if name.endswith((".yml", ".yaml")) and ("/.github/workflows/" in f"/{rel}" or name in (
+        "action.yml",
+        "action.yaml")):
         return "workflow"
     if "." not in name:
         try:
@@ -449,8 +462,11 @@ def missing(root: Path) -> dict[str, list[str]]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, default=Path("."),
-                        help="the clone's root, the current directory by default")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path("."),
+        help="the clone's root, the current directory by default")
     args = parser.parse_args(argv)
     try:
         gaps = missing(args.root)
