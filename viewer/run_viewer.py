@@ -565,6 +565,7 @@ SQUEEZED, SQUEEZE = 3, timedelta(minutes=30)
 # What Claude Code writes as a user's message: measure/transcript-shapes.md.
 COMMAND_NAME = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>([^<]*)</command-name>")
 COMMAND_ARGS = re.compile(r"<command-args>(.*)</command-args>", re.DOTALL)
+TYPED = re.compile(r"<bash-input>(.*)</bash-input>", re.DOTALL)
 NOTICE = "<task-notification>"
 NOT_SAID = ("<local-command", "<bash-stdout>", "<bash-stderr>", "<system-reminder>", "[Request interrupted")
 RELOADED = "(Reload of "
@@ -618,13 +619,14 @@ def received(record, text):
             "text": cut(text)}
     if text.startswith(NOT_SAID):
         return {"kind": "service", "tool": "Служебное", "title": "", "text": cut(text)}
-    called = COMMAND_NAME.match(text)
-    if called:
-        given = COMMAND_ARGS.search(text)
+    # A command line typed after `!` is somebody's as well.
+    called, typed = COMMAND_NAME.match(text), TYPED.match(text)
+    if called or typed:
+        given = typed or COMMAND_ARGS.search(text)
         first, *rest = given[1].strip().splitlines() if given and given[1].strip() else [""]
         return {
             "kind": "prompt",
-            "tool": called[1].strip(),
+            "tool": called[1].strip() if called else "!",
             "title": first[:300],
             "text": cut(given[1].strip()) if rest or len(first) > 300 else ""}
     return {"kind": "prompt", "title": "", "text": cut(text)}
