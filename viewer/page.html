@@ -487,14 +487,16 @@ const PAGES = ["log", "graph", "search"], place = () => showing() ? "graph" : $(
 const screenNow = () => place() !== "log" ? place() : opened ? "journal" : "list";
 const address = () => `#${place() === "log" && opened ? "journal" : place()}&task=${encodeURIComponent(picked ?? "")}&run=${encodeURIComponent(chosen?.key ?? "")}`;
 const named = () => { const [page, ...rest] = location.hash.slice(1).split("&"), names = new URLSearchParams(rest.join("&"));
-  return { page: page === "journal" ? "log" : PAGES.includes(page) ? page : null, journal: page === "journal", task: names.get("task"), run: names.get("run") }; };
+  // A wide window writes `#log` over an open journal, so a phone led to that address opens it; one the page wrote itself has a state.
+  const journal = page === "journal" || phone.matches && page === "log" && !!names.get("run") && history.state === null;
+  return { page: page === "journal" ? "log" : PAGES.includes(page) ? page : null, journal, task: names.get("task"), run: names.get("run") }; };
 // One click may change two of the three and is one step of the history. What the page changed by itself is none. A step keeps
-// that it was made here, so that there is one to go back by. The page puts itself where it was, for it alone knows when that is drawn.
+// that it was made here, so that there is one to go back by, and an address changed in place that the page wrote it. The page puts itself where it was, for it alone knows when that is drawn.
 history.scrollRestoration = "manual";
 let going = "";
 function go(how) {
   if (!going) queueMicrotask(() => { const to = address(), by = going; going = "";
-    if (to !== location.hash) { history[by](by === "pushState" || history.state, "", to); if (by === "pushState" || document.hasFocus()) save(); } });
+    if (to !== location.hash) { history[by](by === "pushState" || history.state || 0, "", to); if (by === "pushState" || document.hasFocus()) save(); } });
   if (going !== "replaceState") going = how;
 }
 // What the page had to let go of, said until another is chosen.
