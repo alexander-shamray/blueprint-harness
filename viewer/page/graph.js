@@ -2,8 +2,9 @@
 import { $, el, ICONS, sketch, TASKS, HELD, stateOf, FRESH, SYNC, BUMPS, titled, chip, icon, leads } from "./words.js";
 import { mem, phone } from "./record.js";
 import { lexicon, findable, searcher } from "./search.js";
+import { bring, seek } from "./journal.js";
 import {
-  go, lose, ask, traced, pullsOf, waitedOf, numbered, lateFor, resumes, GRAPH, breaks, panelled, bring, seek, turnTo
+  go, lose, ask, traced, pullsOf, waitedOf, numbered, lateFor, resumes, GRAPH, breaks, panelled, turnTo
 } from "./frame.js";
 
 // The graph of tasks.

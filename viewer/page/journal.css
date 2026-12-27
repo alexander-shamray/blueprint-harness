@@ -1,0 +1,15 @@
+#bar { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--hair); } #search { flex: 1; min-width: 140px; } #back, #whose, #sifts { display: none; }
+#log { flex: 1; overflow: auto; overflow-anchor: none; padding: var(--s2) var(--s3); }
+.entry { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s2); padding: var(--s1) 0;
+  border-bottom: 1px solid var(--hair); }
+.entry pre { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--type-s)/1.45 ui-monospace, Consolas, monospace; }
+.entry summary { cursor: pointer; overflow-wrap: anywhere; } .say { white-space: pre-wrap; overflow-wrap: anywhere; }
+.say > * { margin: 0 0 var(--s2); } .say > :last-child { margin-bottom: 0; } .say :is(li, blockquote) > * { margin: 0; }
+.say :is(h3, h4, h5, h6) { font-size: 15px; } .say :is(ul, ol) { padding-left: 22px; } .say a { color: var(--accent); }
+.say blockquote { padding-left: 10px; border-left: 3px solid var(--line); color: var(--dim); }
+.say table { display: block; overflow-x: auto; border-collapse: collapse; } .say hr { border: 0; border-top: 1px solid var(--line); }
+.say :is(th, td) { border: 1px solid var(--line); padding: var(--s1) var(--s2); text-align: left; overflow-wrap: normal; }
+.say :is(code, pre) { background: var(--bg); border: 1px solid var(--hair); border-radius: var(--round-s); }
+.say code { padding: 0 var(--s1); font: var(--type-s) ui-monospace, Consolas, monospace; } .say pre { padding: var(--s2) var(--s2); }
+.entry.at { outline: 2px solid var(--accent); outline-offset: -1px; }

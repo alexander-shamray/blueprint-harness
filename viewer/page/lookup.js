@@ -2,7 +2,8 @@
 import { $, el, sketch, day, number } from "./words.js";
 import { mem, phone } from "./record.js";
 import { lexicon, findable, searchFor, REST } from "./search.js";
-import { place, ask, bring, seek, turnTo } from "./frame.js";
+import { bring, seek } from "./journal.js";
+import { place, ask, turnTo } from "./frame.js";
 
 // The search over every journal. The server finds, by the rules the searches here go by, and gives of each entry the piece
 // that holds every word; the page says and marks by them what was found.
