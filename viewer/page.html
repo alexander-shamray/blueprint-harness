@@ -157,15 +157,19 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
    the number, the title and what the task is at are under each other. */
 .tasks { container-type: inline-size; margin: 0 0 var(--s2); font-size: 13px; overflow-wrap: anywhere; } .tasks a { color: var(--accent); }
 .tally { display: flex; flex-wrap: wrap; gap: 0 var(--s1); color: var(--dim); font-size: var(--type-s); } .tally button { color: inherit; } .tally button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; }
-.jobs { display: grid; grid-template-columns: repeat(3, max-content) minmax(120px, 1fr) minmax(0, max-content) repeat(2, max-content); gap: 3px 0; margin: var(--s1) 0; padding: 0; list-style: none; }
+.jobs { display: grid; grid-template-columns: repeat(3, max-content) minmax(80px, 1fr) minmax(0, max-content) repeat(2, max-content); gap: 3px 0; margin: var(--s1) 0; padding: 0; list-style: none; }
 .jobs > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; } .jobs > .cause { display: block; margin-top: var(--s1); color: var(--dim); font-size: var(--type-s); }
-.job { cursor: pointer; } .job > * + * { margin-left: var(--s2); } .where { display: inline-flex; gap: var(--s1); align-items: center; } .doing { grid-column: 5; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .job > .pulls { grid-column: 6; } .job > .age { grid-column: 7; }
+.job { cursor: pointer; } .job > * + * { margin-left: var(--s2); } .where { display: inline-flex; gap: var(--s1); align-items: center; } .where small { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .doing { grid-column: 5; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .job > .pulls { grid-column: 6; } .job > .age { grid-column: 7; }
 .pulls { white-space: nowrap; font-size: var(--type-s); } .pulls .plain { color: var(--dim); } .pulls:has([aria-expanded="true"]), .traced .pulls { white-space: normal; } .traced, .job > .pulls:has([aria-expanded="true"]) { overflow-wrap: anywhere; } .job > .pulls:has([aria-expanded="true"]) { grid-column: 4 / -1; }
 .traced { font-size: var(--type-s); } .traced a { color: var(--accent); } .traced a, .pulls a { white-space: nowrap; } .led-by { margin: -2px 10px 6px; } #ways:empty { display: none; }
 .job > .more { grid-column: 4 / -1; } .job > .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .job > .name[aria-expanded="true"] { white-space: normal; }
-@container (max-width: 520px) { .job { display: flex !important; flex-wrap: wrap; gap: 2px var(--s2); padding: var(--s1) 0; } .job > * { margin-left: 0 !important; } .job > .grade { box-sizing: border-box; min-width: 5.4em; } .where { min-width: 0; }
+/* A repository's card is some 500 pixels in a common window: one line, whose pull request keeps its signs alone. */
+@container (min-width: 480.02px) and (max-width: 640px) { .job > .pulls:not(:has([aria-expanded="true"])) .says { display: none; } .where small { max-width: 155px; } }
+@container (max-width: 480px) { .job { display: flex !important; flex-wrap: wrap; gap: 2px var(--s2); padding: var(--s1) 0; } .job > * { margin-left: 0 !important; } .job > .grade { box-sizing: border-box; min-width: 5.4em; } .where { min-width: 0; }
   .job > :is(.name, .doing, .pulls, .more) { order: 1; } .job > :is(.name, .more) { flex: 0 0 100%; } .job > .more { order: 2; } .job > .age { margin-left: auto !important; }
   .job > .name:not([aria-expanded="true"]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; } }
+/* Beside the journal of an opened foldable a wide typeface needs one line more for a title of 120 characters. */
+@container (max-width: 310px) { .job > .name:not([aria-expanded="true"]) { -webkit-line-clamp: 4; } }
 /* Filled for what matters most and an outline for the rest; its word says which. */
 .grade { flex: none; padding: 0 6px; border: 1px solid; border-radius: var(--round-s); font-size: 11px; font-weight: 600; line-height: 1.4; text-align: center; white-space: nowrap; color: var(--dim); }
 .grade.critical { background: var(--critical); border-color: var(--critical); color: var(--bg); } .grade.high { background: var(--high); border-color: var(--high); color: var(--bg); }
@@ -541,9 +545,9 @@ function pullsOf(ids, key) {
   if (!all.length) return [];
   const box = el("span", "pulls"), older = all.slice(0, -1), known = told.find(each => "known" in each)?.known, own = `pulls/${key}`;
   const one = p => {
-    const [icon, cls, word, says] = PULLS[p.state] ?? PULLS[""], a = leads(`PR #${p.number} `, p.url), sign = sketch("span", cls, `${icon} ${word}`);
-    a.append(sign); a.title = [says, p.title, p.now && "Работа идёт в нём сейчас"].filter(Boolean).join("\n"); a.dataset.key = `${own}/${p.number}`;
-    return p.now ? [a, sketch("b", "run", " ◂ текущий")] : [a]; };
+    const [icon, cls, word, says] = PULLS[p.state] ?? PULLS[""], a = leads(`PR #${p.number} `, p.url), sign = sketch("span", cls, icon), now = sketch("b", "run", " ◂");
+    sign.append(el("span", "says", ` ${word}`)); now.append(el("span", "says", " текущий")); a.append(sign); a.title = [says, p.title, p.now && "Работа идёт в нём сейчас"].filter(Boolean).join("\n"); a.dataset.key = `${own}/${p.number}`;
+    return p.now ? [a, now] : [a]; };
   const row = pulls => pulls.flatMap((p, at) => at ? [" · ", ...one(p)] : one(p));
   if (older.length) {
     const more = el("button", "plain", `ещё ${older.length}`), rest = el("span");
@@ -706,7 +710,7 @@ function taskList(key, ids, about, { order, bare, able = [] } = {}) {
   const box = el("div", "tasks"), tally = el("div", "tally"), rows = el("ul", "jobs"), more = el("button", "plain dim"), only = name => `${key}/only/${name}`;
   const row = t => {
     const li = el("li", "job"), [home, number] = parted(t.ref ?? t.id), repo = home || t.repo, where = el("span", "where"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
-    if (repo && (several || order)) where.append(el("small", "", repo), " ");
+    if (repo && (several || order)) { const of = el("small", "", repo); of.title = repo; where.append(of, " "); }
     where.append(t.url ? leads(number, t.url) : !home || number.startsWith("#") ? number : "без номера");
     const rest = el(t.fill ? "div" : "small", "more"); opens(name, own, rest, t.fill ?? (() => [[graded(t), t.resume && resumes(t)].filter(Boolean).join(" · ")])); li.append(...t.apart ? [el("span"), el("span")] : marksOf(t.tasks ?? [t]), where, name);
     const now = at(t); if (now) { const said = el("small", "doing", [now.word, spent(now.from)].filter(Boolean).join(" · ")); said.title = [said.textContent, now.from && `с ${day(now.from)}`].filter(Boolean).join(", "); li.append(said); }

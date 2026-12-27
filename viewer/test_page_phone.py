@@ -63,7 +63,10 @@ cases["a task's row has its signs and number on one line, its whole title, and w
     for (const row of rows) { const [name, doing, pulls, where] = [".name", ".doing", ".pulls", ".where"].map(part => row.querySelector(part)), box = e => e.getBoundingClientRect();
       same(spread(row) <= 1, true, `one line at ${width}`);
       same([name.scrollHeight <= name.clientHeight + 1, name.scrollWidth <= name.clientWidth + 1], [true, true], `the whole title at ${width}`);
-      const words = doc.createRange(); words.selectNodeContents(name); same(new Set([...words.getClientRects()].map(r => Math.round(r.top))).size <= 3, true, `three lines at ${width}`);
+      // Beside the journal of an opened foldable the list is some 300 pixels, and a wide typeface takes a fourth line there.
+      const words = doc.createRange(), most = row.closest(".tasks").offsetWidth <= 310 ? 4 : 3, lines = () => { words.selectNodeContents(name); return new Set([...words.getClientRects()].map(r => Math.round(r.top))).size; };
+      same(lines() <= most, true, `${most} lines at ${width}`);
+      wide(); same([name.scrollHeight <= name.clientHeight + 1, lines() <= most], [true, true], `the whole title at ${width} in a wide typeface`); doc.body.style.fontFamily = "";
       same([box(where).bottom <= box(name).top + 1, box(name).bottom <= box(doing).top + 1, box(name).bottom <= box(pulls).top + 1, size(doing) < size(name)], [true, true, true, true], `the parts under each other at ${width}`);
       lefts.add([".grade", ".kind", ".where", ".name", ".doing"].map(part => Math.round(box(row.querySelector(part)).left)).join()); }
     same(lefts.size, 1, `each part in one place at ${width}`); same(doc.documentElement.scrollWidth, doc.documentElement.clientWidth, `sideways at ${width}`);
