@@ -23,7 +23,9 @@ const whole = () => until(() => entries().length >= 150, "the log");
 // The row is brought to the middle, so that the list has a place of its own to come back to.
 const opens = async name => { row(name).scrollIntoView({ block: "center" }); await pause(80); const was = at(); await tap(row(name)); await whole(); await pause(80); return was; };
 const inner = () => $$("body *").filter(e => shown(e) && !e.closest("#graph") && !e.matches("textarea") && e.scrollHeight > e.clientHeight + 1 && ["auto", "scroll"].includes(win.getComputedStyle(e).overflowY));
-const entryAt = () => { const y = $("#top").getBoundingClientRect().bottom + 2, e = entries().find(each => each.getBoundingClientRect().bottom > y); return [e.textContent, Math.round(e.getBoundingClientRect().top)]; };
+const entryAt = () => { const y = $("#top").getBoundingClientRect().bottom + 2, e = entries().find(each => each.getBoundingClientRect().bottom > y); return [e.textContent, e.getBoundingClientRect().top]; };
+// The page scrolls by whole pixels and what grows need not be of them, so a place kept is one within a pixel of `was`.
+const kept = was => { const now = entryAt(); return now[0] === was[0] && Math.abs(now[1] - was[1]) < 1 ? was : now; };
 
 cases["only the page scrolls in the list, the journal and the search"] = async () => {
   for (const width of WIDTHS) { sized(width); await open(); same(inner().map(known), [], `the list at ${width}`); same([screen(), tall() > 400], [["list"], true], `the list alone at ${width}`);
@@ -52,7 +54,7 @@ cases["the newest line is followed, and a place read is kept as new ones come"] 
   sized(390); await open(); await opens("A3"); const more = [...given.log, { kind: "say", title: "", text: "the newest" }]; await post("/given", { log: more });
   await until(() => entries()[0].textContent.includes("the newest"), "the line"); await pause(80); same([at(), $("#follow").checked, shown(entries()[0])], [0, true, true], "followed");
   await goes(1200); same($("#follow").checked, false, "no longer"); const read = entryAt(); await post("/given", { log: [...more, { kind: "say", title: "", text: "later still" }] });
-  await until(() => entries()[0].textContent.includes("later still"), "the next"); await pause(80); same(entryAt(), read, "the place read");
+  await until(() => entries()[0].textContent.includes("later still"), "the next"); await pause(80); same(kept(read), read, "the place read");
 };
 cases["the selects of the journal are one line until asked for"] = async () => {
   for (const width of WIDTHS) { sized(width); await open(); await opens("A2"); const all = ["#agent", "#kind", "#search", "#follow"], inSight = () => all.map(id => shown($(id)));
@@ -67,7 +69,7 @@ cases["the search is a screen from its top, a hit opens the journal at its entry
   await tap($("#back")); await until(() => screen()[0] === "list", "the list"); await pause(80); same(at(), was, "where the list was");
 };
 cases["a journal opened by its address, and one read over a reload, go back to the list"] = async () => {
-  sized(390); await open(); await opens("A4"); await goes(1000); const read = entryAt(); await reload(); await whole(); await pause(80); same([screen(), entryAt()], [["log"], read], "after a reload");
+  sized(390); await open(); await opens("A4"); await goes(1000); const read = entryAt(); await reload(); await whole(); await pause(80); same([screen(), kept(read)], [["log"], read], "after a reload");
   const hash = win.location.hash; await open(`/${hash}`); await whole(); same([screen(), win.history.state], [["log"], 0], "by the address"); await tap($("#back")); same([screen(), at()], [["list"], 0], "the list");
   await reload(); await pause(80); same(screen(), ["list"], "the list over a reload");
   await open(`/${hash.replace("#journal", "#log")}`); await whole(); same([screen(), chosen().endsWith("/A4")], [["log"], true], "by a wide window's address"); await tap($("#back")); same(screen(), ["list"], "the list again");
@@ -83,9 +85,9 @@ cases["what grows over the list or the journal moves neither from what is read"]
   sized(390); const { runs } = given, red = ["shop#9", "shed#9"].map(id => ({ id, title: "main is red", url: "https://example.com/9", ready: 2 })), tells = () => until(() => shown($("#red")), "the red line");
   const over = name => Math.round(row(name).getBoundingClientRect().top);
   await open(); await opens("A20"); win.history.back(); await until(() => screen()[0] === "list", "the list"); await pause(80); const was = over("A20"); await tap(row("A20")); await whole(); await goes(1200); const read = entryAt();
-  await post("/given", { runs: { ...runs, red } }); await tells(); await pause(80); same(entryAt(), read, "the entry, a red line over it");
+  await post("/given", { runs: { ...runs, red } }); await tells(); await pause(80); same(kept(read), read, "the entry, a red line over it");
   const real = win.fetch, head = $("#log").offsetTop; win.fetch = async () => { throw new TypeError("Failed to fetch"); }; await until(() => $("#lost").textContent, "the word"); await pause(80);
-  same([$("#log").offsetTop > head, entryAt()], [true, read], "the entry, with no connection"); win.fetch = real; await until(() => !$("#lost").textContent, "the connection"); await pause(80); same(entryAt(), read, "and with one again");
+  same([$("#log").offsetTop > head, kept(read)], [true, read], "the entry, with no connection"); win.fetch = real; await until(() => !$("#lost").textContent, "the connection"); await pause(80); same(kept(read), read, "and with one again");
   await tap($("#back")); await until(() => screen()[0] === "list", "the list"); await pause(80); same(over("A20"), was, "the row Back returns to");
   await post("/given", { runs }); await until(() => !shown($("#red")), "no red line"); await pause(80); same(over("A20"), was, "the row, the line gone");
 };
