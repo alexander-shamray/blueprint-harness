@@ -550,8 +550,8 @@ the load's, and the heat's words are in the opened card. Where only the heat is
 past its bound, they are the heat's: the bar is that temperature against its
 bound, of the part nearer to or further past its own where both are hot, and the
 line reads like `ЦП горячо: 91 °C, предел 88 °C`. The tooltip of the figure, in
-the folded line too, says what is said of the load, what was not read and what
-the processor's number is.
+the folded line too, says what is said of the load while its reading is fresh,
+what was not read and what the processor's number is.
 
 Opened, the card has a row with a bar for each temperature, against its bound,
 for each load, and for the graphics card's memory, power and clock, against the
