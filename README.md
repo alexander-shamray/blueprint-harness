@@ -241,17 +241,19 @@ its session writes it, newest entry first, its subagents' logs included. An
 open night shows its running tasks first and folds its finished ones; finished
 runs are in an archive section, closed until it is opened. A task's title is
 cut at two lines, and is whole in its tooltip and in the open task. The last
-line of its card says in words what the session does now: a skill or a
-harness command by what it is for (`/pr` is *открывает pull request*), the
-agents it waits for by their number (*ждёт проверяющих: 2*), and a shell
-command by the description its call has. One with no description is
-*выполняет команду*, its text in the tooltip.
+line of its card says in words what the session does now: `/branch`,
+`/commit`, `/pr`, `/ship` and `code-review` by what they are for (`/pr` is
+*открывает pull request*), any other skill as *команда /<name>*, the agents it
+waits for by their number (*ждёт проверяющих: 2*), and a shell command by the
+description its call has. One with no description is *выполняет команду*, its
+text in the tooltip.
 
 The page, a night's panel and a card on it are three grounds, each a step from
-the next in both themes, so a card is told from its panel without its frame;
-the rows of *Ждёт вас* are such cards. The chosen card is the most marked, the
-one under the pointer has a firmer frame alone, and a keyboard's focus draws one
-frame round the whole card.
+the next in both themes, so a card is told from its panel without its frame.
+The dark theme of the skin Контраст alone has the panel as black as the page,
+with an edge between them. The rows of *Ждёт вас* are such cards too. The
+chosen card is the most marked, the one under the pointer has a firmer frame
+alone, and a keyboard's focus draws one frame round the whole card.
 
 A running night is told once, by its repository's card, with the id of the
 conductor's step that launched it and since when; one that has written nothing
@@ -382,16 +384,16 @@ the graph's card. A pull request is a link of its number alone, and after it a s
 and a word in its state's colour: *проверки идут*, *проверки не прошли*, *ждёт
 слияния*, *слит* or *закрыт без слияния*. Failed checks an executor is mending are
 *проверки не прошли, исправляет* and dim, since red is for what nobody works on.
-Tasks of one group with the same pull request share it, as `#81 · #82 → PR #85`,
-and a task with another has a part of its own. The newest is
-shown and `ещё 2` opens the older ones, in the order they were opened; only where a
-task has several is the one an executor works on now marked *текущий*, and a task
-with none shows nothing. Which are a
-task's is told by the groups' records of every run and by GitHub, for those that
-close its issue, so one of two issues stands under both; a harness sync has its own
-alone. The first reading takes every pull request of a repository, a later one those
-changed since. Where GitHub does not answer, what was last read stays; the
-line of the page's sources says how old that reading is.
+An open one with no checks, or with passed ones and an executor still at work on it,
+is its number alone. Tasks of one group with the same pull request share it, as `#81 ·
+#82 → PR #85`, and a task with another has a part of its own. The newest is shown and
+`ещё 2` opens the older ones, in the order they were opened; only where a task has
+several is the one an executor works on now marked *текущий*, and a task with none
+shows nothing. Which are a task's is told by the groups' records of every run and by
+GitHub, for those that close its issue, so one of two issues stands under both; a
+harness sync has its own alone. The first reading takes every pull request of a
+repository, a later one those changed since. Where GitHub does not answer, what was
+last read stays; the line of the page's sources says how old that reading is.
 
 ![The links of made-up tasks on their cards and over a journal](docs/images/viewer-pulls-list-light.png)
 
