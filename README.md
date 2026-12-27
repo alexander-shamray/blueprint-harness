@@ -1004,7 +1004,7 @@ py -3.12 -m unittest discover -s setup -t setup
 ```
 
 The viewer's `test_page_memory.py` runs the page in a headless Chrome or Edge,
-eight at once and in under two minutes, and is skipped where a machine outside
+four at once and in about two minutes, and is skipped where a machine outside
 CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
 names. `test_page_answers.py` works the cards that take an answer in one more

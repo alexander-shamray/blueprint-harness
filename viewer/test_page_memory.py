@@ -33,6 +33,8 @@ BROWSER = next(
     None)
 # How often the page asks the server, in milliseconds, in place of its own five seconds.
 POLL = 200
+# How many browsers work at once: with one for each part, a busy machine brings a long journal past the page's bound.
+AT_ONCE = 4
 
 
 def given():
@@ -250,7 +252,7 @@ const frame = document.querySelector("iframe"), POLL = %d;
 let win, doc;
 const pause = ms => new Promise(done => setTimeout(done, ms)), $$ = (selector, of = doc) => [...of.querySelectorAll(selector)], $ = selector => doc.querySelector(selector);
 const same = (got, want, what) => { const [a, b] = [got, want].map(v => JSON.stringify(v)); if (a !== b) throw new Error(`${what}: ${a}, not ${b}`); };
-const until = async (test, what) => { for (const end = performance.now() + 8000; performance.now() < end; await pause(10)) { try { const got = test(); if (got) return got; } catch {} }
+const until = async (test, what, bound = 8000) => { for (const end = performance.now() + bound; performance.now() < end; await pause(10)) { try { const got = test(); if (got) return got; } catch {} }
   throw new Error(`never came: ${what}`); };
 const post = (path, value) => fetch(path, { method: "POST", body: JSON.stringify(value) });
 const showing = () => !$("#graph").hidden, chosen = () => $('.task[aria-current="true"]')?.dataset.key ?? null;
@@ -852,7 +854,7 @@ const answered = text => new Promise((done, fail) => {
   const seen = new win.MutationObserver(() => { seen.disconnect(); done(performance.now() - from - 150); }); seen.observe(box, { childList: true });
   setTimeout(() => fail(new Error(`no answer to ${text}, ${was}`)), 5000); type($("#search"), text); });
 cases["search: a key is answered within 100 ms over 5000 entries, an exact word and a similar one"] = async () => {
-  await open("/", { run: `shop/${RUN}/A1` }, { log: journal() }); await until(() => entries().length === 5000, "the log");
+  await open("/", { run: `shop/${RUN}/A1` }, { log: journal() }); await until(() => entries().length === 5000, "the log", 60000);
   await pause(300);
   // The least of a few, since what else the machine does only adds to one.
   for (const [text, shown] of [["needles", 2500], ["needlse", 2500], ["needlse entyr", 2500], ["совсем другое", 0]]) { const times = [];
@@ -1019,7 +1021,7 @@ def browse(only):
 class MemoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        with ThreadPoolExecutor(len(PARTS)) as pool:
+        with ThreadPoolExecutor(AT_ONCE) as pool:
             cls.found = dict(zip(PARTS, pool.map(browse, [only for only, _ in PARTS.values()])))
 
     def hold(self, part):
