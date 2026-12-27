@@ -6,8 +6,10 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 from viewer import run_viewer as rv
+import conduct_run
 from viewer import test_run_viewer as pages
 from viewer.test_run_viewer import RESOURCES_DRIVER, RUN, ScriptCase
 
@@ -153,13 +155,14 @@ class StandingTests(unittest.TestCase):
     NOW = 1_798_000_000
     LIMITS = [{"level": "ok", "name": "неделя", "detail": "хватит", "text": "✓"}, {"level": "ok", "name": "5 часов"}]
 
-    def level(self, status=None, resets=None, cond=None, is_open=True):
+    def level(self, status=None, resets=None, cond=None, is_open=True, asked=()):
         at = None if resets is None else datetime.fromtimestamp(self.NOW + 60 * resets, timezone.utc).isoformat()
         nights = [{"repo": "shop", "open": is_open, "groups": [{"id": "A1", "status": status, "resets_at": at}]}]
         conducts = [{
             "open": is_open,
             "steps": [
-                {"id": "s1", "kind": "wait", "status": "running", "cond": cond and {"type": cond, "until": at}}]}]
+                {"id": "s1", "kind": "wait", "status": "running", "cond": cond and {"type": cond, "until": at}}],
+            "questions": [{"id": "q1", "text": text, "answer": answer} for text, answer in asked]}]
         first, second = rv.standing(self.LIMITS, nights, conducts, self.NOW)
         self.assertEqual(self.LIMITS[1], second)
         return first["level"]
@@ -179,6 +182,18 @@ class StandingTests(unittest.TestCase):
         ):
             with self.subTest(given=given):
                 self.assertEqual(level, self.level(**given))
+
+    def test_a_night_that_ended_with_no_known_reset_is_red_until_its_question_is_answered(self):
+        with mock.patch.object(conduct_run, "_move"), mock.patch.object(conduct_run, "_ask") as ask:
+            conduct_run._limited(None, {"id": "s1", "repo": "shop"}, None)
+        text = ask.call_args.args[2]
+        self.assertEqual(
+            ["bad", "ok", "ok", "ok"],
+            [
+                self.level(asked=[(text, None)]),
+                self.level(asked=[(text, "yes")]),
+                self.level(asked=[("May it?", None)]),
+                self.level(asked=[(text, None)], is_open=False)])
 
     def test_an_overview_of_a_run_with_steps_of_every_shape_is_read(self):
         with tempfile.TemporaryDirectory() as held:

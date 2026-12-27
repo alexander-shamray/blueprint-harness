@@ -502,6 +502,10 @@ def api_limit():
         "at": datetime.fromtimestamp(window.at, timezone.utc).isoformat()}]
 
 
+# What the question says that `conduct_run.py` asks where a night ended on such a limit. Its step waits for the answer alone.
+RESET_UNKNOWN = "whose reset is not known"
+
+
 def standing(limits, nights, conducts, now=None):
     """`limits` with the first red where an open run stands and does not go on by itself: an account refused, a reset no
     one knows, or one that passed over `weekly_limit.STALE` ago with its night still waiting."""
@@ -512,6 +516,9 @@ def standing(limits, nights, conducts, now=None):
     waits += [(step["id"], step["kind"], step["cond"].get("until")) for run in conducts if run["open"]
               for step in run["steps"] if step["status"] == "running" and isinstance(step["cond"], dict)
               and step["cond"].get("type") == "limit-reset"]
+    why += [f"лимит или отказ аккаунту, время сброса неизвестно: продолжение ждёт ответа на {asked['id']}"
+            for run in conducts if run["open"] for asked in run["questions"]
+            if asked["answer"] is None and RESET_UNKNOWN in str(asked["text"])]
     for who, status, until in waits:
         reset = _parse_stamp(until)
         if status == "account":
