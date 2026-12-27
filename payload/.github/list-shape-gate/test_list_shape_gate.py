@@ -213,6 +213,18 @@ class TypeScript(Shapes):
             with self.subTest(text=text):
                 self.keeps("ts", text)
 
+    def test_a_line_break_that_ends_a_statement_or_a_member_is_kept(self):
+        self.fixes(
+            "ts",
+            "send(a, () => {\n  b()\n  c()\n}, d, () => {\n  e()\n})\n",
+            "send(\n  a,\n  () => {\n    b()\n    c()\n  },\n  d,\n  () => {\n    e()\n  }\n)\n",
+        )
+        self.fixes(
+            "ts",
+            "function send(a: A,\n  b: {\n    c: C\n    d: D\n  }) {}\n",
+            "function send(\n  a: A,\n  b: {\n    c: C\n    d: D\n  }\n) {}\n",
+        )
+
     def test_nested_lists_and_a_comment_between_elements(self):
         self.fixes(
             "ts",
