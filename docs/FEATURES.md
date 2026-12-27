@@ -153,9 +153,10 @@ it, the residuals the owner accepted included.
 Each gate's `README.md` under
 [`payload/.github/`](../payload/.github/) opens with its claim, and
 [`gates.yml`](../payload/.github/workflows/gates.yml) runs the commit,
-closure, comment, drift, locality, duplication and setup gates. The first five
-are judged by the base commit's copy, so a pull request's own code does not
-steer its verdict by accident; the workflow's header states what that leaves.
+closure, comment, list-shape, drift, locality, duplication and setup gates.
+The first six are judged by the base commit's copy, so a pull request's own
+code does not steer its verdict by accident; the workflow's header states what
+that leaves.
 
 - **commit-gate**: every commit keeps `/commit`'s form and names its pull
   request.
@@ -163,6 +164,10 @@ steer its verdict by accident; the workflow's header states what that leaves.
   close.
 - **comment-gate**: comments and prose in added lines stay inside the style
   limits the gate names.
+- **list-shape-gate**: a list a pull request touches in C#, TypeScript or
+  Python is on one line or has one line for each element, and `--fix` lays it
+  out so, writing nothing unless every token is as it was
+  ([`list-shape.md`](../payload/docs/harness/list-shape.md)).
 - **locality gate**: every changed path is inside the class and touch set the
   pull request declares, in a target that has a change contract and its own
   judge; `pr-locality.sh` gives the verdict before the merge
