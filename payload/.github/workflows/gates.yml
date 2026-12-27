@@ -570,8 +570,8 @@ jobs:
             fi
             echo "enforcing with the gate as of $BASE_SHA"
           # The config is the target's own and may land before the sync that brings the gate.
-          elif [ -n "$(git ls-tree --name-only "$BASE_SHA" .github/list-shape-gate/ |
-            grep -vxF .github/list-shape-gate/config.json)" ]; then
+          elif git cat-file -e "$BASE_SHA:.github/list-shape-gate/README.md" 2>/dev/null ||
+            git cat-file -e "$BASE_SHA:.github/list-shape-gate/test_list_shape_gate.py" 2>/dev/null; then
             echo "::error::base commit $BASE_SHA carries .github/list-shape-gate but no $GATE"
             exit 1
           else
