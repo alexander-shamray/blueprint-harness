@@ -652,18 +652,29 @@ function chip([sign, cls, , name, means], count, loud = false) {
 }
 // A tooltip the pointer and the keyboard alike bring out, which a `title` is not. An `icon` has no name but it.
 let hinted = null;
-const hush = () => { hinted = null; $("hint").hidden = true; };
+// Whether the last thing done here was done by a finger, and the clock of a tooltip a tap brought out, which nothing else has.
+let touched = false, passing = 0;
+const LINGERS = 5000;
+const hush = () => { clearTimeout(passing); passing = 0; hinted = null; $("hint").hidden = true; };
+const lapse = () => { if (passing) hush(); };
+for (const name of ["pointerover", "pointerdown", "keydown"]) addEventListener(name, e => { touched = e.pointerType === "touch"; }, true);
 function attend() {
   if (!hinted) return;
   const box = $("hint"), at = hinted.getBoundingClientRect(), below = at.bottom + 4, room = below + box.offsetHeight <= innerHeight;
   box.style.left = `${Math.max(4, Math.min(at.left, innerWidth - box.offsetWidth - 4))}px`; box.style.top = `${room ? below : Math.max(4, at.top - box.offsetHeight - 4)}px`;
 }
-addEventListener("scroll", attend, true); addEventListener("resize", attend);
-// A finger brings no `title` out by standing over it, so its tap does.
-addEventListener("click", e => { const of = e.pointerType === "touch" && e.target.closest?.("[title]"); if (hinted && !hinted.contains(e.target)) hush();
-  if (of?.title) { hinted = of; $("hint").textContent = of.title; $("hint").hidden = false; attend(); } });
+addEventListener("scroll", () => { if (passing) hush(); else attend(); }, true); addEventListener("resize", attend);
+for (const name of ["visibilitychange", "pagehide"]) addEventListener(name, lapse);
+// What does something of its own when it is tapped; a task's row opens.
+const ACTS = "a, button, input, select, textarea, summary, label, [role=separator], .job > :not(.more)";
+// Whether a title stands whole beside what it is of, where a tooltip would only say it again.
+const legible = e => (e.parentElement ?? e).innerText?.includes(e.title) && e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight;
+// A finger brings no `title` out by standing over it, so its tap does, where the tap does nothing else.
+addEventListener("click", e => { const tap = e.pointerType === "touch", of = tap && !e.target.closest?.(ACTS) && e.target.closest?.("[title]");
+  if (hinted && (tap || !hinted.contains(e.target))) hush();
+  if (of?.title && !legible(of)) { hinted = of; $("hint").textContent = of.title; $("hint").hidden = false; attend(); passing = setTimeout(hush, LINGERS); } });
 function hint(e, text, attribute = "aria-description") {
-  const say = () => { hinted = e; $("hint").textContent = text; $("hint").hidden = false; attend(); };
+  const say = () => { if (touched) return; hinted = e; $("hint").textContent = text; $("hint").hidden = false; attend(); };
   e.setAttribute(attribute, text); e.onpointerenter = e.onfocus = say; e.onpointerleave = e.onblur = hush;
   if (hinted === e) say();
   return e;
@@ -1612,6 +1623,7 @@ function settleList() { if (listAt == null || !inSight($("list")) || !drawn) ret
 // The journal comes in place of the list, or the list in its place, each to where it was; one newly chosen has no place yet.
 function bring(journal) {
   if (journal === opened) return;
+  lapse();
   if (place() === "log") { if (journal) listAt ??= listSpot(); else readAt ??= spot(); }
   opened = journal; document.documentElement.dataset.screen = screenNow(); go("pushState");
   if (place() !== "log") return;
@@ -2377,6 +2389,7 @@ async function graph() {
 }
 
 function turnTo(to, at) {
+  lapse();
   const from = place(), page = document.documentElement;
   if (to !== "log" && from === "log") { listAt ??= listSpot(); readAt ??= spot(); }
   if (phone.matches) tops[from] = page.scrollTop;
