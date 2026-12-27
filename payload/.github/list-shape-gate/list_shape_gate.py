@@ -358,6 +358,22 @@ def _line_starts(text):
 
 _CLOSERS = {"(": ")", "[": "]", "{": "}"}
 _CS_TYPES = frozenset(("class", "struct", "interface", "namespace"))
+# What may stand before `record` where it declares a type: a statement's start, an attribute or a modifier.
+_CS_BEFORE_RECORD = frozenset((
+    "",
+    "]",
+    "abstract",
+    "file",
+    "internal",
+    "new",
+    "partial",
+    "private",
+    "protected",
+    "public",
+    "readonly",
+    "sealed",
+    "static",
+    "unsafe"))
 _CS_NO_NAMES = _CS_TYPES | {
     "record",
     "extension",
@@ -609,11 +625,11 @@ class Source:
         if "enum" in head:
             return False
         # The word after a constraint's colon asks for a kind of type and declares none. `record` and `extension` are
-        # names too: the one declares a type before a name, the other at the head of its statement.
+        # names too: the one declares a type after a modifier and before a name, the other at its statement's start.
         for after, word, before in zip(["", *head], head, [*head[1:], ""]):
             if word in _CS_TYPES and before != ":" or word == "extension" and not before and after in ("(", "<"):
                 return True
-            if word == "record" and _WORD.fullmatch(after) and after not in ("with", "is", "as", "switch"):
+            if word == "record" and before in _CS_BEFORE_RECORD and _WORD.fullmatch(after):
                 return True
         return False
 
