@@ -404,7 +404,7 @@ class OverviewTests(Case):
 
     def test_a_reading_past_a_limit_is_told_from_the_second_in_a_row(self):
         self.pooled(machine=None)
-        well, slow, queued = {"use": 44, "queue": 12, "start": 0.06}, {"use": 44, "queue": 12, "start": 1.62}, {"use": 44, "queue": 112, "start": 0.06}
+        well, slow, queued = {"use": 44, "queue": 12, "start": 0.06}, {"use": 44, "queue": 12, "start": 1.62}, {"use": 44, "queue": 112, "start": 0.25}
         for minute, (read, again) in enumerate((
                 (slow, False), (well, False), (queued, False), (slow, True), (queued, True), ({"why": "no counter"}, False), (slow, False), (well, False))):
             with self.subTest(minute=minute):
@@ -3446,11 +3446,12 @@ class LayoutTests(ScriptCase):
                 with self.subTest(values=values, again=again):
                     [shown] = self.resources({"pool": self.pool(machine={**read, "again": True} if again else read)})
                     card, level = shown["cards"]["machine"], "bad" if again else "wait" if hint else "run"
-                    once = "пока один такой замер, " if over and not again else ""
+                    # One reading holds back a new night alone: a running one goes on replacing what ends.
+                    once = (lambda text: text.replace(stops, "пока один такой замер, новые ночи не запускаются")) if over and not again else str
                     said = f"тормозит: {figure}" if again else figure
-                    self.assertEqual((said, [f"fill {level}", width], once + line), tuple(card[key] for key in ("figure", "bar", "line")))
+                    self.assertEqual((said, [f"fill {level}", width], once(line)), tuple(card[key] for key in ("figure", "bar", "line")))
                     self.assertEqual({"run": None, "wait": ["sign wait", "⚠"], "bad": ["sign bad", "✗"]}[level], card["sign"])
-                    self.assertEqual((once + hint if hint else "", [once + hint] if hint else []), (card["hint"], shown["hints"]))
+                    self.assertEqual((once(hint) if hint else "", [once(hint)] if hint else []), (card["hint"], shown["hints"]))
                     name = "Ноутбук" if again or figure.startswith("загружен") else "Ноутбук:"
                     self.assertTrue(shown["strip"].endswith(f"{name} {said}"), shown["strip"])
                     # Opened, no value is red before the card is.
