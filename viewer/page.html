@@ -578,6 +578,7 @@ function task(key, query, parts, hasLog) {
   const info = el("span", "dim", parts.info);
   for (const count of parts.waited ?? []) info.append(" · ", count);
   const state = [info, ...parts.load ?? [], ...parts.warn ? [sketch("small", "wait last", parts.warn)] : [], ...parts.last ? [el("span", "dim last", parts.last)] : []];
+  if (parts.last && parts.command) state.at(-1).title = parts.command;
   b.append(top);
   // What a card is at stands in `under` where its tasks come between, and the button is still described by it.
   if (parts.under) { parts.under.append(...state); b.setAttribute("aria-description", state.map(e => e.textContent).join(" · ")); } else b.append(...state);

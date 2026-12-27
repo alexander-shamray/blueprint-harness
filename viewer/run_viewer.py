@@ -760,12 +760,44 @@ STAGE = re.compile(r"\bbash \S*\b(pr-checks|main-red-guard|gh-pr-merge)\.sh \d")
 STAGES = {"pr-checks": "checks", "main-red-guard": "merge", "gh-pr-merge": "merge"}
 COMMIT = re.compile(r"\bgit commit\b")
 NOTES = re.compile(r"(^|[\\/])artifacts[\\/]")
+# What a card says of a skill the executor called, and of agents it started, by whether they review.
+SKILLS = {
+    "branch": "создаёт ветку",
+    "code-review": "проверяет код",
+    "commit": "записывает изменения",
+    "pr": "открывает pull request",
+    "ship": "ведёт задачу до слияния"}
+REVIEWERS = ("branch-reviewer", "check-auditor")
+
+
+def in_words(name, given, started):
+    """(what a tool call is, in the words of a card; the command, where those do not tell it) of a command, a skill or an
+    agent, the last with how many that one message has `started`; ("", "") of any other call."""
+    command, about, skill = (given.get(key) if isinstance(given.get(key), str) else "" for key in (
+        "command",
+        "description",
+        "skill"))
+    if command:
+        return (about.strip(), "") if about.strip() else ("выполняет команду", command[:1000])
+    if name == "Skill" and skill:
+        return SKILLS.get(skill, f"команда /{skill}"), ""
+    if name in ("Agent", "Task"):
+        return f"ждёт {'проверяющих' if given.get('subagent_type') in REVIEWERS else 'агентов'}: {started}", ""
+    return "", ""
 
 
 class Progress:
     """What a running session's transcript says so far, read on from where the last poll stopped."""
 
-    NEW = {"rounds": 0, "pr": None, "last": "", "stage": "", "stage_since": None, "compactions": ()}
+    NEW = {
+        "rounds": 0,
+        "pr": None,
+        "last": "",
+        "command": "",
+        "stage": "",
+        "stage_since": None,
+        "compactions": (),
+        "started": (None, 0)}
 
     def __init__(self):
         self.seen, self.lock = {}, threading.Lock()
@@ -814,11 +846,15 @@ class Progress:
                 ran = STAGE.search(command)
                 if ran and STAGES[ran[1]] != entry["stage"]:
                     entry.update(stage=STAGES[ran[1]], stage_since=at)
-                if "command" in given and isinstance(given.get("description"), str):
-                    does[block.get("id")] = given["description"].strip()
+                if block.get("name") in ("Agent", "Task"):
+                    # Those of one message were started together, and each is a record of its own.
+                    of, count = entry["started"]
+                    entry["started"] = message.get("id"), count + 1 if of and of == message.get("id") else 1
+                does[block.get("id")] = in_words(block.get("name"), given, entry["started"][1])
         for shown in entries(record):
             if shown["kind"] in ("say", "tool"):
-                said = shown["kind"] == "tool" and does.get(shown["id"]) or shown["title"] or shown["text"]
+                words, entry["command"] = does.get(shown.get("id"), ("", ""))
+                said = words or shown["title"] or shown["text"]
                 entry["last"] = said.splitlines()[0][:200] if said else shown.get("tool", "")
 
 
@@ -990,6 +1026,7 @@ class Runs:
             "rounds": count(result.get("rounds")),
             "tokens": sum(count(usage.get(k)) for k in TOKEN_KEYS) or None,
             "last": "",
+            "command": "",
             "activity": None,
             "stage": "",
             "stage_since": None,
@@ -999,7 +1036,7 @@ class Runs:
         shown.update(log=file is not None, alive=working)
         if working and file:
             live = self.progress.of(file)
-            times = live.pop("compactions")
+            times, _ = live.pop("compactions"), live.pop("started")
             shown.update(
                 {**live, "pr": shown["pr"] or live["pr"]},
                 activity=last_write(file),
