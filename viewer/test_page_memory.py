@@ -333,7 +333,7 @@ cases["head: what the numbers lack is said under them, and pressed it opens the 
     frame.style.width = `${width}px`; Object.assign(run.counts, { stale: { at, repos: ["blueprint-harness", "a-much-longer-shop-frontend"] }, unread: ["a-shop-admin"] });
     await open("/", null, told); await until(() => lines().length === 2, "the lines"); const figures = edges($("#runs .total .figures")), list = edges($("#list"));
     for (const line of lines()) { const { top, right } = edges(line); same([top >= figures.bottom - 1, right <= list.right, line.scrollWidth <= line.clientWidth], [true, true, true], `under the numbers and whole at ${width}: ${line.textContent}`); }
-    for (const day of $$("#runs .day > span")) same(day.scrollWidth <= day.clientWidth + 1, true, `whole at ${width}: ${day.textContent}`);
+    for (const day of $$("#runs .day, #runs .day > span")) same(day.scrollWidth <= day.clientWidth + 1, true, `whole at ${width}: ${day.textContent}`);
     same($("#sources").hidden, true, "closed"); for (const line of lines()) { line.click(); same([$("#sources").hidden, doc.activeElement.id], [false, "data"], "the sources"); }
     $("#data").click(); run.counts.stale = run.counts.unread = null; await post("/given", told); await until(() => !lines().length, "the lines gone"); }
   } finally { frame.style.width = ""; }
