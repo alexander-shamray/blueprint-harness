@@ -391,8 +391,9 @@ class ARemovalGitLeftHalfDone(unittest.TestCase):
         # Untracked work is git's refusal: still registered, so nothing here deletes anything.
         path = self.sweep()
         # Untracked work is refused even where the owner's config hides it from `git status`.
-        self.assertEqual(0, run_bash(
-            ': > "$P/untracked.txt" && git -C "$P" config status.showUntrackedFiles no', P=path).returncode)
+        self.assertEqual(
+            0,
+            run_bash(': > "$P/untracked.txt" && git -C "$P" config status.showUntrackedFiles no', P=path).returncode)
         result = self.drop(path, "nothing", 0)
         self.assertNotEqual(0, result.returncode, result.stderr)
         self.assertNotEqual(4, result.returncode, result.stderr)

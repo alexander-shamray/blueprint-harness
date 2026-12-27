@@ -360,14 +360,29 @@ class YamlComments(unittest.TestCase):
         self.assertEqual(said(gate.workflow, text), ["yes", "also", "sibling"])
 
     def test_a_quote_inside_a_plain_scalar_opens_nothing(self):
-        for line in ['key: tag:"value # yes', 'key: x - "y # yes', "- it's # yes",
-                     "key: one, 'two # yes", "- [a, b]\n- one, 'two # yes", "key: a [b, 'c # yes"]:
+        for line in [
+            'key: tag:"value # yes',
+            'key: x - "y # yes',
+            "- it's # yes",
+            "key: one, 'two # yes",
+            "- [a, b]\n- one, 'two # yes",
+            "key: a [b, 'c # yes"
+        ]:
             with self.subTest(line=line):
                 self.assertEqual(said(gate.yaml, line + "\n"), ["yes"])
 
     def test_a_quote_where_a_scalar_starts_opens_one(self):
-        for line in ['key: "a # no"', "- 'a # no'", '- - "a # no"', '{"a":"b # no"}', '[a, "b # no"]', '? "a # no"',
-                     "key: [a,\n  b, 'c # no']", "key: {a: [b], c: d, 'e # no': f}", "- !tag [a, 'b # no']"]:
+        for line in [
+            'key: "a # no"',
+            "- 'a # no'",
+            '- - "a # no"',
+            '{"a":"b # no"}',
+            '[a, "b # no"]',
+            '? "a # no"',
+            "key: [a,\n  b, 'c # no']",
+            "key: {a: [b], c: d, 'e # no': f}",
+            "- !tag [a, 'b # no']"
+        ]:
             with self.subTest(line=line):
                 self.assertEqual(said(gate.yaml, line + "\n"), [])
 

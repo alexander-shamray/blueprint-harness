@@ -495,8 +495,10 @@ class LinkTests(Tree):
         self.assertEqual(setup_docs.probe("https://e/", urlopen, wait=waits.append), "BadStatusLine")
 
     def test_a_loopback_url_is_no_link_and_an_escape_is_no_part_of_one(self) -> None:
-        self.write("setup/manifest.json", json.dumps({
-            "a": ["open http://localhost:8080/x", "http://127.0.0.1/", "see https://example.com/one\nthen go on"]}))
+        self.write(
+            "setup/manifest.json",
+            json.dumps({
+                "a": ["open http://localhost:8080/x", "http://127.0.0.1/", "see https://example.com/one\nthen go on"]}))
         self.assertEqual(setup_docs.links(self.root), {"https://example.com/one": ["setup/manifest.json"]})
 
     def test_the_reason_names_a_failure_s_kind_and_none_of_its_text(self) -> None:

@@ -911,8 +911,11 @@ class TheRefClasses(Fixture):
                 git(self.root, "update-ref", "-d", name)
         # Deleting the remote-tracking name loses the same tip, whether the line spells it or not.
         git(self.root, "branch", "-q", "feature-local")
-        for command in ("git branch -d -r origin/feature", "git branch -dr origin/feature",
-                        "git branch --delete --remotes origin/feature"):
+        for command in (
+            "git branch -d -r origin/feature",
+            "git branch -dr origin/feature",
+            "git branch --delete --remotes origin/feature"
+        ):
             with self.subTest(command=command):
                 self.fire(command)
                 name, oid = self.only_rescue("branch-delete")
