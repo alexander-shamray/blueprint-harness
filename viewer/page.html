@@ -503,9 +503,7 @@ addEventListener("storage", e => { if (e.key !== "viewer") return; owed = null; 
 // no scroll, so none is read of it or given to it.
 const phone = matchMedia("(max-width: 599px)"), inSight = box => box.checkVisibility();
 const rolls = box => !phone.matches ? box : inSight(box) ? document.documentElement : { scrollTop: 0 };
-// Whether a phone has the journal on its screen and not the list, where the pages the reader left had been scrolled to, and the
-// entry last read, for a window that changes its width.
-let opened = false, spotted = null;
+// Where the pages a phone's reader left had been scrolled to.
 const tops = {};
 // Whether the head has gone up from over a list or a journal on a phone, whose reader is then at a place in it and not on the page.
 const headGone = box => rolls(box).scrollTop + $("top").offsetHeight > box.offsetTop;
@@ -527,6 +525,8 @@ const named = () => { const [page, ...rest] = location.hash.slice(1).split("&"),
   // A wide window writes `#log` over an open journal, so a phone led to that address opens it; one the page wrote itself has a state.
   const journal = page === "journal" || phone.matches && page === "log" && !!names.get("run") && history.state === null;
   return { page: page === "journal" ? "log" : PAGES.includes(page) ? page : null, journal, task: names.get("task"), run: names.get("run") }; };
+// The entry last read, for a window that changes its width.
+let spotted = null;
 // One click may change two of the three and is one step of the history. What the page changed by itself is none. A step keeps
 // that it was made here, so that there is one to go back by, and any other address the page has stood at that it is the page's own. The page puts itself where it was, for it alone knows when that is drawn.
 history.scrollRestoration = "manual";
@@ -548,9 +548,11 @@ let seenYours = mem.seen;
 const drafts = mem.drafts ?? {};
 // The journal on the right is the chosen one's, and with nothing chosen the one that is `standing` in: `standby` says which,
 // by the newest answer about the runs, once `drift` answers in a row have named another.
-let standing = null, latest = null, drift = 0;
+let standing = null, drift = 0;
 const reading = () => chosen ?? standing;
-let met = 0, listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, drawn = "", pull = "", missed = 0;
+let met = 0, listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, pull = "", missed = 0;
+// Whether a phone has the journal on its screen and not the list.
+let opened = false;
 // Where the list and the log are to stand once they are there and shown; whether the whole log has come; the kept agent
 // the server has not yet answered for; and whether the run is to be found in the list, and older runs were asked for to.
 let listAt = mem.list, readAt = null, full = false, guest = "", sought = false, widened = false;
@@ -687,6 +689,7 @@ let doing = {};
 const doingOf = nights => Object.fromEntries(nights.filter(n => n.open).flatMap(n => n.groups.filter(g => g.status === "running" && !g.sync).flatMap(g => {
   const lost = g.alive === false, word = lost ? groupState(g)[2] : STAGES[g.stage] ?? (g.launched ? TASKS.work[2] : ""), from = lost ? null : g.stage_since ?? g.launched;
   return word ? tasksOf(n, g).map(id => [id, { word: g.stage === "review" && g.rounds && !lost ? `${word}, круг ${g.rounds}` : word, from }]) : []; })));
+function weigh(nights) { doing = doingOf(nights); }
 const tasksOf = (n, g) => (g.sync ? [g.pr] : g.issues || []).map(number => `${n.repo}#${number}`);
 
 const groupState = g => g.status === "running" && g.alive === false ? ["✗", "bad", "процесс не найден"] : state(g.status);
@@ -1428,10 +1431,12 @@ function showRed(red = []) {
 // a kept view would be fitted anew.
 let panelDrawn = () => {};
 const panelled = new Promise(done => { panelDrawn = done; });
+// The newest answer about the runs, and the text of what was last drawn of it.
+let latest = null, drawn = "";
 async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
-    latest = all; Object.assign(traced, all.links); doing = doingOf(all.nights);
+    latest = all; Object.assign(traced, all.links); weigh(all.nights);
     const { heat, ...rest } = all, text = JSON.stringify(rest) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
       drawn = text;
@@ -1455,19 +1460,9 @@ async function runs() {
       // A tooltip outlives neither its chip, which goes without a word, nor its being put away, which the focus given back undoes.
       if (said !== held || hinted?.isConnected === false) hush();
     } else if (heat && heat.at !== warmed) steady(() => showHeat(all));
-    if (sought && chosen) {
-      if (reveal()) sought = widened = false;
-      else if (!$("all").checked) $("all").checked = widened = true;
-    }
+    bringOut();
     settleList(); steady(showWays);
-    // The server answers as if a file were empty when it meets it half-written, so one answer without the task is not enough.
-    missed = away() ? missed + 1 : 0;
-    if (missed > 1) {
-      const { key } = chosen, there = buttons().length;
-      if (widened) $("all").checked = false;
-      leave();
-      if (!there) lose("run", `Журнал закрыт: ${key} больше нет в списке`);
-    }
+    letGo();
     stand(); breaks(SERVER);
   } catch (e) { breaks(SERVER, e.told ? e.message : "не отвечает"); }
   panelDrawn();
@@ -1835,6 +1830,8 @@ function settleLog() {
   readAt = null;
 }
 function settleList() { if (listAt == null || !inSight($("list")) || !drawn) return; rolls($("list")).scrollTop = !phone.matches ? listAt : listAt > 0 ? listAt + $("list").offsetTop - $("top").offsetHeight : -listAt; listAt = null; }
+function leavePlaces() { listAt ??= listSpot(); readAt ??= spot(); }
+function listFree() { listAt = null; }
 // The journal comes in place of the list, or the list in its place, each to where it was; one newly chosen has no place yet.
 function bring(journal) {
   if (journal === opened) return;
@@ -1844,6 +1841,7 @@ function bring(journal) {
   if (place() !== "log") return;
   if (journal) { rolls($("log")).scrollTop = 0; settleLog(); } else settleList();
 }
+function openAt(journal) { opened = journal; }
 // A window grown past a phone's width, or shrunk to it, scrolls by another box: the entry read is found again in it, and the list starts from its top.
 phone.onchange = () => { listAt = inSight($("list")) ? null : listAt ?? 0; if (!$("follow").checked) readAt ??= spotted; settleLog(); };
 
@@ -1916,12 +1914,29 @@ function reveal() {
   for (const b of all) for (let fold = b.closest("details"); fold; fold = fold.parentElement.closest("details")) fold.open = true;
   return all.length > 0;
 }
+// The list is drawn anew: the chosen task sought in it is brought out, by way of the older runs where it is not among these.
+function bringOut() {
+  if (sought && chosen) {
+    if (reveal()) sought = widened = false;
+    else if (!$("all").checked) $("all").checked = widened = true;
+  }
+}
+// And one it holds no more is let go of.
+function letGo() {
+  // The server answers as if a file were empty when it meets it half-written, so one answer without the task is not enough.
+  missed = away() ? missed + 1 : 0;
+  if (missed > 1) {
+    const { key } = chosen, there = buttons().length;
+    if (widened) $("all").checked = false;
+    leave();
+    if (!there) lose("run", `Журнал закрыт: ${key} больше нет в списке`);
+  }
+}
 // A toggle does not bubble, so the list hears its folds on the way down. A fold drawn open sends one too.
 $("list").addEventListener("toggle", e => { if (!e.target.open && away()) leave(); }, true);
 $("agent").onchange = () => { readAt = null; restart(); };
 $("search").oninput = () => hunt.soon();
 $("kind").onchange = () => hunt.soon(0);
-$("all").onchange = () => { drawn = ""; };
 // Scrolling down to read stops the jumps to the newest entry; coming back to the top starts them again. The margin is
 // less than an entry's height, so one that comes in above the reader does not start them.
 const followed = () => { if (inSight($("log"))) $("follow").checked = rolls($("log")).scrollTop < 10; };
@@ -2063,6 +2078,7 @@ const flat = p => { const [x, y, z] = facing(cam, p), s = lens() / (z + cam.dist
   return z + cam.dist < 30 ? null : { x: size[0] / 2 + x * s, y: size[1] / 2 - y * s, s, far: z + cam.dist }; };
 
 // Drawn when something changed and never on a clock: an open page that nothing happens to does no work.
+const repaint = () => { inks = null; redraw(); };
 function redraw() { if (!wanted && showing()) { wanted = true; requestAnimationFrame(() => { wanted = false; draw(); }); } }
 
 // The corners of all an island holds, its terraces and its heading.
@@ -2604,10 +2620,14 @@ async function graph() {
   clearTimeout(asking); asking = setTimeout(graph, 5000);
 }
 
+// The task an address names is chosen as the page opens, and one the graph does not hold is looked for in a new reading.
+function pickAt(task) { if (task != null) picked = task || null; linked = !!task; if (picked) bumped = null; }
+function readAnew() { linked = true; graphed = ""; graph(); }
+
 function turnTo(to, at) {
   lapse();
   const from = place(), page = document.documentElement;
-  if (to !== "log" && from === "log") { listAt ??= listSpot(); readAt ??= spot(); }
+  if (to !== "log" && from === "log") leavePlaces();
   if (phone.matches) tops[from] = page.scrollTop;
   $("graph").hidden = to !== "graph"; $("lookup").hidden = to !== "search";
   // Nothing reads the graph while it is not shown, so nothing would take back that it was not read.
@@ -2622,7 +2642,8 @@ for (const [name, page] of [["tolog", "log"], ["tograph", "graph"]]) $(name).onc
 // By the step that led here, as the phone's own Back does; a page opened at its address has none and goes to the list.
 $("back").append(...signed("◂ Назад")); $("back").onclick = () => { if (history.state) return history.back(); go("replaceState"); bring(false); if (place() !== "log") turnTo("log"); };
 $("pool").onclick = () => { if (!inSight($("resources"))) { bring(false); turnTo("log"); } $("resources").open = true; const head = document.querySelector('[data-key="card/agents"]'); head?.scrollIntoView({ block: "nearest" }); head?.focus({ preventScroll: true }); };
-$("mine").onclick = () => { bring(false); turnTo("log"); unfolded.add("yours"); showYours(latest.yours, latest.tasks); listAt = null; if (phone.matches) $("yours").scrollIntoView(); else $("list").scrollTop = 0; $("yours").focus({ preventScroll: true }); };
+$("all").onchange = () => { drawn = ""; };
+$("mine").onclick = () => { bring(false); turnTo("log"); unfolded.add("yours"); showYours(latest.yours, latest.tasks); listFree(); if (phone.matches) $("yours").scrollIntoView(); else $("list").scrollTop = 0; $("yours").focus({ preventScroll: true }); };
 
 // The search over every journal. The server finds, by the rules the searches here go by, and gives of each entry the piece
 // that holds every word; the page says and marks by them what was found.
@@ -2778,7 +2799,6 @@ space.onkeydown = e => {
 // The menu of the header. Its own Escape closes it and lets go of no task.
 const themed = $("theme").querySelectorAll("input"), menuOpen = () => $("theme").matches(":popover-open");
 const beside = () => { const { right, bottom } = $("themes").getBoundingClientRect(); $("theme").style.left = `${Math.max(8, right - 240)}px`; $("theme").style.top = `${bottom + 4}px`; };
-const repaint = () => { inks = null; redraw(); };
 function dress(next) {
   const was = Object.values(worn).join(); wear(next); if (was !== Object.values(worn).join()) repaint();
   for (const each of themed) each.checked = each.value === worn[each.name];
@@ -2801,14 +2821,13 @@ addEventListener("popstate", () => {
   if (task != null && task !== (picked ?? "")) {
     pick(task || null);
     // Whether one the page does not hold is gone is for a new reading to say.
-    if (picked && !tasks.has(picked)) { linked = true; graphed = ""; graph(); }
+    if (picked && !tasks.has(picked)) readAnew();
   }
   if (run != null && run !== (chosen?.key ?? "")) { lose("run"); if (run) seek(run); else leave(); }
 });
 {
-  const { page, journal, task, run } = named(), log = run ?? mem.run; opened = journal; go("replaceState");
-  if (task != null) picked = task || null;
-  linked = !!task; if (picked) bumped = null;
+  const { page, journal, task, run } = named(), log = run ?? mem.run; openAt(journal); go("replaceState");
+  pickAt(task);
   for (const name of ["find", "search", "kind", "look", "lookkind", "lookdays"]) $(name).value = mem[name];
   // What the boxes hold from now on is theirs; the two whose choices the server gives take theirs with its first answer.
   mem.look = mem.lookkind = "";
