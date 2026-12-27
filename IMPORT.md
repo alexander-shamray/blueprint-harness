@@ -212,6 +212,9 @@ A shape those names cannot see, such as a C# sample, rests on review.
   says how an executor's share of the processors reaches each tool. The
   dispatcher sets the variables in every target, and a tool a target does not
   run reads nothing.
+- `.github/setup-gate/doctor.py#.dotnet/tools` — the directory a .NET tool is
+  installed to, added to `PATH` as `~/.local/bin` is. A machine without .NET has
+  no such directory, and the entry finds nothing.
 - Test fixtures that use a `dotnet` command line as a sample string
   (`test_git_argv_guard.py`, `test_index_search_hint.py`,
   `test_watch_session.py`, `test_cbx.py`) — data, right in any
