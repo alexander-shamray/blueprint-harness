@@ -36,6 +36,9 @@ SLEEP, CLOCK = time.sleep, time.monotonic
 # Past either of these the machine is overloaded and nothing more is started: how many threads wait for a processor, and
 # how many seconds a process takes to start, each the median of `SAMPLES`. They were measured on the owner's laptop.
 QUEUE_LIMIT, START_LIMIT = 100, 0.3
+# A queue counts past its limit only with a second sign, a process start over `START_SLOW` seconds or the processor over
+# `USE_FULL` percent busy: a machine working well reads 101 to 120 at times. Without one it counts past `QUEUE_ALONE`.
+QUEUE_ALONE, START_SLOW, USE_FULL = 250, 0.2, 95
 # How many samples a reading takes, how many seconds apart, and after how many a process start is given up.
 SAMPLES, SAMPLE_PAUSE, START_TIMEOUT = 5, 0.4, 5
 
@@ -131,11 +134,17 @@ def _sampled():
             **({"fallback": fallback} if fallback else {})}
 
 
+def queue_limit(read):
+    """How many waiting threads this reading may show: fewer where another of its values is a sign of overload too."""
+    return QUEUE_LIMIT if read["start"] > START_SLOW or read["use"] > USE_FULL else QUEUE_ALONE
+
+
 def overload(read):
     """How the reading is past a limit, or None. With no reading there is none to be past."""
     if not isinstance(read, dict) or "why" in read:
         return None
-    past = [f"{read['queue']} threads wait for the processor, over {QUEUE_LIMIT}"] * (read["queue"] > QUEUE_LIMIT)
+    most = queue_limit(read)
+    past = [f"{read['queue']} threads wait for the processor, over {most}"] * (read["queue"] > most)
     past += [f"a process takes {read['start']:.2f} s to start, over {START_LIMIT}"] * (read["start"] > START_LIMIT)
     return f"the machine is overloaded: {' and '.join(past)}" if past else None
 
