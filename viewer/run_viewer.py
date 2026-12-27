@@ -2352,6 +2352,9 @@ def handler(runs, port, key, phone=""):
 class Server(ThreadingHTTPServer):
     # On Windows the option lets a second server listen on a port already taken, and the browser reaches either.
     allow_reuse_address = os.name != "nt"
+    # The page comes in many files, asked for at once: past the five connections Python lets wait, one is refused and the
+    # page is drawn without it.
+    request_queue_size = 128
 
 
 class Filler:
