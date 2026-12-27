@@ -87,7 +87,8 @@ EMPTY_FOR = 20
 # gap, so a load that hovers at either side moves nothing back and forth. *A range*, in docs/commands/conduct.md, has
 # what was measured.
 ROOM = {"use": 60, "queue": 20, "start": 0.15}
-# What a value is over at an overload. The processor's use has no such limit.
+# What a value is over at an overload. The processor's use has no such limit, and the queue's is higher in a reading with
+# no second sign, as `_limits` gives it.
 OVERLOADED = {"use": None, "queue": QUEUE_LIMIT, "start": START_LIMIT}
 # How the reason of the run's own move begins, by its kind.
 MOVED_FOR = {"the machine is overloaded": "overload", "the machine gives no reading": "unread",
@@ -854,8 +855,8 @@ def reading(directory):
 
 def keep_reading(directory, read):
     """Keep the reading a pass goes by, with a line in the journal where it crosses a limit, and return `overload`'s
-    word on it. One past a limit after another that was is kept with `again`, by which the run viewer tells an overload
-    from one bad reading. Under the run's lock."""
+    word on it and whether it is the first past a limit. One after another that was is kept with `again`, by which
+    `pool` and the run viewer tell an overload from one bad reading. Under the run's lock."""
     state, over = load(directory, "state.json"), overload(read)
     before = state.get("machine")
     # A pass may go by the reading the last one kept, which does not come before itself.
@@ -865,7 +866,7 @@ def keep_reading(directory, read):
         _journal(directory, [over or (machine_line(read) if "why" in read else
                                       "the machine is within its limits again")])
     save(directory, "state.json", {**state, "machine": read})
-    return over
+    return over, bool(over) and not read.get("again")
 
 
 def machine_line(read):
@@ -875,22 +876,32 @@ def machine_line(read):
         return f"machine: no reading, so no limit holds a start: {read['why']}"
     by = f" by GetSystemTimes, perhaps without a virtual machine's use ({read['fallback']})" if "fallback" in read else ""
     return (f"machine: processor {read['use']} %{by}, {read['queue']} threads waiting for it, a process start "
-            f"{read['start']:.2f} s, at {read['at']}" + (", overloaded: nothing more is started" if overload(read)
-                                                         else ""))
+            f"{read['start']:.2f} s, at {read['at']}" + (
+                "" if not overload(read) else ", overloaded: nothing more is started" if read.get("again") else
+                ", overloaded in this one reading: no night starts"))
+
+
+def _limits(read):
+    """`OVERLOADED` for this reading. A heavy_work.py a sync behind has one limit of the queue for every reading."""
+    queue_limit = getattr(heavy_work, "queue_limit", None)
+    return {**OVERLOADED, "queue": queue_limit(read)} if queue_limit and "why" not in read else OVERLOADED
 
 
 def machine_marks(read):
     """{value: `ok`, `wait` where it leaves no room for one more executor, `bad` over the limit of an overload}"""
     if "why" in read:
         return {}
-    return {key: "bad" if OVERLOADED[key] is not None and read[key] > OVERLOADED[key] else
+    limits = _limits(read)
+    return {key: "bad" if limits[key] is not None and read[key] > limits[key] else
             "ok" if read[key] < most else "wait" for key, most in ROOM.items()}
 
 
 def machine_facts(state):
     """The run's last reading with `machine_marks` and the `room` and `limits` they go by, None before the first."""
     read = state.get("machine")
-    return {**read, "marks": machine_marks(read), "room": ROOM, "limits": OVERLOADED} if isinstance(read, dict) else None
+    if not isinstance(read, dict):
+        return None
+    return {**read, "marks": machine_marks(read), "room": ROOM, "limits": _limits(read)}
 
 
 # The Actions minutes
@@ -2887,7 +2898,7 @@ def startable(directory, night):
     return Starts(count, frozenset(issues), not (count or fresh or active or owed))
 
 
-def pool(directory, steps, entries, nights, over=None, taken=None):
+def pool(directory, steps, entries, nights, over=None, taken=None, once=False):
     """({step id: its executors} for the `nights` that start now, {running step id: its new ceiling}). Each name of the
     `priority`, in its order, takes what it can use of what is free and of what those behind it hold and do not run.
     Then a running night keeps what it runs and could start, raised first where that outweighs all that waits; one left
@@ -2897,8 +2908,9 @@ def pool(directory, steps, entries, nights, over=None, taken=None):
     total, held = shared(directory, taken), holding(directory, steps, entries)
     movable = [night for night in held if night.path and not night.ending]
     if over:
-        # No night starts, and each running one goes to one, under what it runs too, so that what ends is not replaced.
-        return {}, {night.sid: 1 for night in movable if night.ceiling > 1}
+        # No night starts, and each running one goes to one, under what it runs too, so that what ends is not replaced:
+        # not at the first reading past a limit, `once`, which may be of one bad moment and moves no number.
+        return {}, {} if once else {night.sid: 1 for night in movable if night.ceiling > 1}
     starts = {night.sid: startable(directory, night) for night in movable}
     want = {night.sid: max(night.floor, min(SHARE, night.live + starts[night.sid].count)) for night in movable}
     # An overload may have left a number under what the night runs, which it holds all the same.
@@ -3096,7 +3108,9 @@ def rebalance(directory):
     with state_lock(directory):
         if stopped(directory):
             return []
-        over = keep_reading(directory, read) or gh_limit.held()
+        over, once = keep_reading(directory, read)
+        limited = gh_limit.held()
+        over, once = over or limited, once and not limited
         steps, questions, entries = plan(directory), load(directory, "questions.json"), load(directory, "children.json")
         lines = tell_mode(directory, steps, entries) + end_empty(directory, steps, entries)
         # Before `settle_asks`, whose ended steps are the next `wake`'s to write.
@@ -3105,7 +3119,7 @@ def rebalance(directory):
         nights = candidates(directory, steps, entries, questions)
         lines += move_pairs(directory, read, steps, entries, nights)
         ran = {night.sid: night.live for night in holding(directory, steps, entries)}
-        share, moves = pool(directory, steps, entries, nights, over)
+        share, moves = pool(directory, steps, entries, nights, over, once=once)
         if not share:
             heavy = lent_to_heavy(directory, steps, entries, nights, moves)
             lines += move_ceilings(directory, steps, entries, moves, ran, over, heavy)[0]
@@ -3505,7 +3519,8 @@ def wake(directory):
         settle_asks(steps, entries, waiting)
         lines, idle = [], []
         if read and not stopped(directory):
-            over = keep_reading(directory, read) or limited
+            over, once = keep_reading(directory, read)
+            over, once = over or limited, once and not limited
             lines = tell_mode(directory, steps, entries) + end_empty(directory, steps, entries)
             idle = skip_idle(directory, steps, entries, questions)
             due = _due(steps)
@@ -3522,7 +3537,7 @@ def wake(directory):
             nights = candidates(directory, steps, entries, questions)
             lines += move_pairs(directory, read, steps, entries, nights)
             ran = {night.sid: night.live for night in holding(directory, steps, entries)}
-            share, moves = pool(directory, steps, entries, nights, over)
+            share, moves = pool(directory, steps, entries, nights, over, once=once)
             heavy = lent_to_heavy(directory, steps, entries, nights, moves)
             moved, short = move_ceilings(directory, steps, entries, moves, ran, over, heavy)
             keep_reasons(directory, steps, entries, heavy, over)

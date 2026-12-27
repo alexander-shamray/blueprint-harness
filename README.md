@@ -491,10 +491,12 @@ The bar is of the value told against its own limit,
 and the line under it says what follows: amber, that there is no room for one
 more executor, which is no fault, or red, that no new ones start while those at
 work go on. Red comes with the second reading in a row over a limit, and one
-alone is amber and says so. The tooltip of the figure, in the folded line too,
-says the same with any other value in that state. Opened, the card has each
-value with its bounds; the processor's use has no limit that lowers the
-executors' number, so it is never red.
+alone is amber, says so and holds back new nights only. The limit of the
+waiting threads is higher in a reading that shows no other sign of overload. The
+tooltip of the figure, in the folded line too, says the same with any other
+value in that state. Opened, the card has each value with its bounds; the
+processor's use has no limit that lowers the executors' number, so it is never
+red.
 
 *Неделя Claude* says how much of the week's limit is used, whether what is left
 lasts until the window resets or when it runs out, at the last day's pace, or at
