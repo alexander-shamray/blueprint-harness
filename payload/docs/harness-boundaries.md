@@ -3902,10 +3902,11 @@ model* files.
 **The line reader is one scan that tracks quotes**, because each of its
 four jobs turns on whether a character sits inside one: a backslash-newline
 inside single quotes is kept, a `#` starts a comment only where it begins a
-word, a `<<` opens a heredoc only outside quotes, and a `$(…)` is never
-lifted out of its word inside single quotes. `shlex` knows none of
-this, so an indented continuation would reach it as a newline token, read
-as a separator, and an apostrophe in a comment as an unbalanced quote.
+word, and in a `${…}` only inside a substitution it holds (#1651), a `<<`
+opens a heredoc only outside quotes, and a `$(…)` is never lifted out of
+its word inside single quotes. `shlex` knows none of this, so an indented
+continuation would reach it as a newline token, read as a separator, and an
+apostrophe in a comment as an unbalanced quote.
 
 **A `$(…)` in double quotes is a context of its own**, as bash parses it:
 a quote in it closes none around it, so in
@@ -3913,9 +3914,10 @@ a quote in it closes none around it, so in
 holds, and a `sed -i` before or after that commit is still judged (#1470).
 Where a `$(…)` ends, a heredoc's body or a `case` pattern's bare `)`
 inside it passed over, is asked of `git_argv_guard.py` (*Git argv guard
-hook*), which is loaded for a line holding a `$(` alone. What is lifted
-leaves a placeholder that says whether it was quoted: a bare one may expand
-to nothing and leave the next word the command, so `$(true) sed -i …` is
+hook*), which is loaded for a line holding a `$(`, or a `${` beside a `#`,
+whose comments it places, and for no other. What is lifted leaves a
+placeholder that says whether it was quoted: a bare one may expand to
+nothing and leave the next word the command, so `$(true) sed -i …` is
 judged as `sed`, while a quoted one is a word even when empty and so is the
 command itself, but behind `env`, where it may be an assignment. In a line
 handed to a shell the quotes of that line decide. Not lifted are an

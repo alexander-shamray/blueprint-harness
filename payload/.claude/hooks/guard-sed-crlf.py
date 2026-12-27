@@ -145,7 +145,10 @@ def prepared(command, substitutions=None):
     Each body is lifted out and its opener replaced by `<< <BODY><n>`, so a shell reading it can still be handed it.
     Each `$(…)`, in double quotes or outside quotes and arithmetic, goes by number into `substitutions` where one is
     given, leaving `SUBSTITUTION`'s placeholder: bash reads it as a context whose quotes close none around it."""
-    scanned = without_bodies(command) if substitutions is not None and "$(" in command else command
+    expands = "${" in command and "#" in command
+    scanned = without_bodies(command) if expands or substitutions is not None and "$(" in command else command
+    # A `#` in a `${…}` opens no comment, and only the guard's reader follows one, so there it says where comments stand.
+    states = shell_reader().quote_states(scanned) if expands else None
     out = []
     bodies = []
     pending = []
@@ -195,8 +198,8 @@ def prepared(command, substitutions=None):
         if character in "'\"":
             quote = character
             word_start = False
-        elif character == "#" and word_start:
-            while index < len(command) and command[index] != "\n":
+        elif character == "#" and word_start and (states is None or states[index] == "comment"):
+            while index < len(command) and command[index] != "\n" and (states is None or states[index] == "comment"):
                 index += 1
             continue
         elif command.startswith("((", index) or (arithmetic and command.startswith("))", index)):
