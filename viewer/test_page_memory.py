@@ -468,7 +468,7 @@ cases["every control is kept or named as not kept"] = async () => {
   $("#sift").append(doc.createElement("button")); same(unnamed().length, 1, "a control added");
 };
 cases["all of it at once"] = async () => {
-  await open(); await run("A3"); type($("#kind"), "say prompt pr", "change"); type($("#search"), "line"); await counted(120); await scroll($("#log"), 700); await scroll($("#list"), 200);
+  await open(); await run("A3"); type($("#kind"), "say prompt pr compact", "change"); type($("#search"), "line"); await counted(120); await scroll($("#log"), 700); await scroll($("#list"), 200);
   await toGraph(); $$(FILTERS)[4].click(); pick("shop#1"); wheel($("#space")); await pause(60);
   const read = () => [boxes(), camera(), part("task"), part("run"), $("#kind").value, $("#search").value], want = read();
   await reload(); same(read(), want, "the graph"); await toLog(); same([top("#log"), top("#list"), chosen()], [700, 200, `shop/${RUN}/A3`], "the journal");
