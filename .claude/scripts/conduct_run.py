@@ -122,6 +122,8 @@ SEATS_ENV = "HARNESS_SEATS_FILE"
 SYNC_WORKFLOW = "sync.yml"
 OVERDUE = timedelta(hours=5)
 SYNC_RUNS = 20
+# How far a run's start by GitHub's clock may lie from when this machine recorded that it asked for it.
+STARTED = timedelta(minutes=5)
 # How long the mark that holds a paused target's syncs stands, and what is left of it when the listener sets it again.
 # It is set in the target, so one whose conductor died has to lapse by itself.
 HOLD_FOR, HOLD_LEFT = timedelta(days=2), timedelta(days=1)
@@ -611,6 +613,16 @@ def _put_off(directory, harness, whole):
                      "a sync there under an hour old") or None
 
 
+def _own_start(runs, sent):
+    """The run this conductor's last start for every target made, or None: the one at its commit started nearest to it,
+    since a named start may have made others there."""
+    at = moment(sent.get("at"))
+    apart = lambda run: abs(moment(run["createdAt"]) - at)  # noqa: E731
+    near = [run for run in runs if at and run["event"] == "workflow_dispatch" and run["headSha"] == sent["tip"]
+            and apart(run) < STARTED]
+    return min(near, key=apart, default=None)
+
+
 def sync_due(directory):
     """Dispatch sync.yml on main where a target's pause has ended, a sync waits on a fix that has closed, one was put
     off for the hour, or the schedule is overdue, and say why; None where none is so, or where a run is waiting or still
@@ -624,7 +636,8 @@ def sync_due(directory):
         return None
     # A start by hand or by a night may have named its targets, which no list of runs tells, so only the schedule's and
     # this run's own count for every target.
-    whole = [run for run in runs if run["event"] == "schedule" or run["headSha"] == sent.get("tip")]
+    own = _own_start(runs, sent)
+    whole = [run for run in runs if run["event"] == "schedule" or run is own]
     if said := _put_off(directory, harness, whole[0] if whole else None):
         return said
     resting = paused(plan(directory))
