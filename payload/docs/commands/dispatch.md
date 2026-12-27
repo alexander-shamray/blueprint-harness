@@ -1882,6 +1882,48 @@ A conductor's report gives a night's hangs under that night's line, and the
 conductor sends the owner a Telegram message for each group handed back over
 one, never a question.
 
+## What a task takes of the machine
+
+Six executors share one laptop, and from outside a slow night names nobody:
+the programs a task runs are `py`, `git` and `node`, like everybody's. So
+`run` writes what its own executor takes into `<group>.load.json`, by
+`.claude/scripts/task_load.py`, and the run viewer shows it on the card
+(blueprint-harness#1682). It only counts: no limit is set, and nothing is
+ended or slowed for the figure.
+
+**The count holds the programs that ended.** On Windows it is the total of the
+job object the hang watch put the executor in as it started (*A hung
+command*); a second job would count the same. A walk by parents alone would
+miss a program whose parent ended, and all that started and ended between two
+readings, which in a suite is most of the work. On Linux the executor gets a
+cgroup of its own where this user may make one, as under a systemd session,
+and that keeps the same total; an executor's child left running lives on in
+it. Elsewhere, macOS included, it is the walk, which remembers a process whose
+parent it saw, and so misses one orphaned between two readings.
+
+**A reading is made every 10 seconds, and the figure is of the last minute.**
+`threads` is the processor time of that minute over its length, out of the
+`of` the machine has; `memory` is what the live programs hold for themselves
+now, in bytes; `spent` is the processor time since the start, in seconds; and
+`programs` are the three largest by name. Two readings more than 45 seconds
+apart mean the machine slept, and the minute starts again. On Windows one call
+reads every process, so nothing is opened one by one: with 826 processes on a
+full machine a reading took 0.05 seconds of processor time, half a percent of
+one thread for each executor.
+
+**Heavy is a third of the threads, or 8 GB, for a minute.** `heavy` names
+which, `threads` or `memory`. It is set once every reading of a minute is past
+either, and lifted once every reading of a minute is under both, so a burst
+neither sets nor lifts it.
+
+**`machine` is what the tasks' own figures are taken from**: the threads busy
+in the whole machine, and Docker's threads and memory, its virtual machine
+among them. Which task a container works for cannot be told, so Docker is one
+number, and no task's. Only Windows is read so; elsewhere `machine` is null.
+
+A launch clears the file, and a reading that fails leaves it as it was, says so
+once in the output of `run` and stops nothing. So a reader goes by its `at`.
+
 ## A turn ended with no result
 
 A `claude -p` session ends with its turn, so an executor that closes a step
