@@ -46,6 +46,7 @@ from dispatch_run import (  # noqa: E402
     HANDOFF_SCRIPT,
     _created,
     _held_why,
+    _parse_stamp,
     _parts,
     _sha256,
     _superseded,
@@ -478,16 +479,54 @@ def api_limit():
     window = gh_limit.worst()
     if window is None:
         return []
-    level = "bad" if window.share >= gh_limit.HELD else "wait" if window.share >= gh_limit.SLOW else "ok"
+    now, start = time.time(), window.reset - gh_limit.HOUR
+    # A refusal that named no reset is noted under this name, with a time the harness only guessed.
+    if window == gh_limit.reading().get("unknown"):
+        level, lasts = "bad", (
+            f"GitHub отказал и не сказал, когда сбросит лимит, следующая попытка в {gh_limit.clock(window.reset)}")
+    else:
+        # Past `HELD` only a merge's reads go on. Within a window's first ten minutes there is no pace to go by.
+        pace = window.share / (window.at - start) if window.at - start >= 600 and window.share else 0
+        ends = window.at if window.share >= gh_limit.HELD else (
+            window.at + (gh_limit.HELD - window.share) / pace if pace else None)
+        level, lasts = weekly_limit.pause(ends, window.reset, now)
     most = ", ".join(f"{who} {count}" for who, count in gh_limit.askers()[:3])
-    detail = f"сброс в {gh_limit.clock(window.reset)}" + (f", больше всех спрашивали: {most}" if most else "")
+    detail = lasts + (f", больше всех спрашивали: {most}" if most else "")
     return [{
         "level": level,
         "name": "GitHub за час",
         "left": max(0, 100 - window.share),
         "detail": detail,
+        "even": None if level == "bad" else weekly_limit.even(start, window.reset, window.at),
         "text": f"{weekly_limit.SIGNS[level]} GitHub за час: использовано {window.share} %, {detail}",
         "at": datetime.fromtimestamp(window.at, timezone.utc).isoformat()}]
+
+
+def standing(limits, nights, conducts, now=None):
+    """`limits` with the first red where an open run stands and does not go on by itself: an account refused, a reset no
+    one knows, or one that passed over `weekly_limit.STALE` ago with its night still waiting."""
+    now, why = time.time() if now is None else now, []
+    waits = [(f"{night['repo']} {group['id']}", group["status"], group.get("resets_at"))
+             for night in nights if night["open"] for group in night["groups"]
+             if group["status"] in ("account", "window", "week")]
+    waits += [(step["id"], step["kind"], step["cond"].get("until")) for run in conducts if run["open"]
+              for step in run["steps"] if step["status"] == "running" and isinstance(step["cond"], dict)
+              and step["cond"].get("type") == "limit-reset"]
+    for who, status, until in waits:
+        reset = _parse_stamp(until)
+        if status == "account":
+            why.append(f"аккаунту отказано, {who} сама не продолжит: нужен новый вход")
+        elif reset is None:
+            why.append(f"время сброса неизвестно, {who} сама не продолжит")
+        elif now - reset.timestamp() > weekly_limit.STALE:
+            why.append(f"сброс {weekly_limit._clock(reset.timestamp())} прошёл, а {who} всё ещё стоит")
+    if not why:
+        return limits
+    first, *rest = limits
+    detail = "; ".join([*why, first["detail"]])
+    return [
+        {**first, "level": "bad", "detail": detail, "text": f"{weekly_limit.SIGNS['bad']} {first['name']}: {detail}"},
+        *rest]
 
 
 class Pulls:
@@ -937,6 +976,7 @@ class Runs:
             "ended": session.get("ended"),
             "reason": entry.get("reason"),
             "waits": waits,
+            "resets_at": entry.get("resets_at"),
             "sync": entry.get("kind") == "sync",
             "tasks": self._graded(entry, issues),
             "pr": entry.get("pr") or result.get("pr"),
@@ -1326,7 +1366,7 @@ class Runs:
             "links": links,
             "yours": lists()[2],
             "red": red,
-            "limits": [*limits, *api_limit()],
+            "limits": [*standing(limits, nights, conducts), *api_limit()],
             "heat": self.heat(),
             "sources": self._sources(lists()[0].values(), next((run for run in conducts if run["open"]), None), limits)}
 

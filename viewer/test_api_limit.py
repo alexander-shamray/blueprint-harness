@@ -30,14 +30,24 @@ class TheLimit(unittest.TestCase):
 
     def test_its_row_has_the_shape_of_the_others_and_names_who_asked(self):
         self.assertEqual([], rv.api_limit())
-        clock = gh_limit.clock(self.reset)
-        for share, level in ((26, "ok"), (80, "wait"), (95, "bad"), (100, "bad")):
+        # The window is 35 minutes old, so 26 percent last to its reset and 80 do not; past 95 only a merge's reads go on.
+        lasts, short = "хватит до сброса ", "пауза около "
+        for share, level, said in ((26, "ok", lasts), (80, "pause", short), (95, "pause", short), (100, "pause", short)):
             self.spend(share)
             with self.subTest(share=share):
                 row, = rv.api_limit()
                 self.assertEqual(set(rv.weekly_limit._shown("ok", "x", ["y"])), set(row))
                 self.assertEqual((level, 100 - share, "GitHub за час"), (row["level"], row["left"], row["name"]))
-                self.assertTrue(row["detail"].startswith(f"сброс в {clock}, больше всех спрашивали: pr-checks.sh "))
+                self.assertTrue(row["detail"].startswith(said), row)
+                self.assertIn(", больше всех спрашивали: pr-checks.sh ", row["detail"])
+
+    def test_a_refusal_that_names_no_reset_is_red(self):
+        gh_limit.note("pr-checks.sh", 0, "unknown", 1, 1, self.reset)
+        [row] = rv.api_limit()
+        self.assertEqual(("bad", None), (row["level"], row["even"]))
+        self.assertIn(
+            f"не сказал, когда сбросит лимит, следующая попытка в {gh_limit.clock(self.reset)}",
+            row["detail"])
 
     def test_the_page_asks_less_and_then_nothing(self):
         self.assertEqual(rv.PULLS_EVERY, self.pulls()[1])

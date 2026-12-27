@@ -3774,9 +3774,12 @@ class PageTests(unittest.TestCase):
         # The server's YOURS and AT_CONDUCTOR are among these names, in the same words.
         self.assertLessEqual({rv.task_graph.YOURS, rv.task_graph.AT_CONDUCTOR}, {each[3] for each in found})
         self.assertRegex("она готова.", r"(?<!\w)готова(?!\w)")
-        # What waits is told apart by its sign, and has one colour among the others' own.
-        self.assertEqual(1, len({each[2] for each in found if each[0] in waits}))
-        self.assertEqual(len(found) - len(waits) + 1, len({each[2] for each in found}))
+        # What waits is told apart by its sign. It has the colour of the paused, and amber where somebody has to end the wait.
+        hand, inks = {"conductor", "main"}, {each[0]: each[2] for each in found}
+        self.assertEqual({"wait"}, {inks[state] for state in hand})
+        self.assertEqual({"rest"}, {inks[state] for state in waits - hand | {"paused"}})
+        others = [ink for state, ink in inks.items() if state not in waits | {"paused"}]
+        self.assertEqual(len(others), len({*others} - {"wait", "rest"}))
 
     def test_the_colours_of_the_states_read_as_text_and_are_told_apart_by_a_colour_blind_reader(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
@@ -3819,16 +3822,9 @@ class PageTests(unittest.TestCase):
             for ground in ("bg", "card"):
                 self.assertGreaterEqual(contrast(inks["edge"][theme], inks[ground][theme]), 3, (ground, skin, theme))
                 self.assertGreaterEqual(contrast(inks["dim"][theme], inks[ground][theme]), 4.5, (ground, skin, theme))
-            # The two that recede are hollow besides, so they are not among those only a colour would part, and what waits has one colour.
-            loud = [state for state in states if state not in (
-                "paused",
-                "tracking",
-                "answered",
-                "date",
-                "files",
-                "main",
-                "unplaced",
-                "conductor")]
+            # What recedes is hollow besides, so it is not among those only a colour would part, and the two in amber have one colour.
+            loud = [state for state, ink in states.items() if ink not in ("rest", "track") and state != "main"]
+            self.assertEqual(["work", "owner", "error", "conductor", "ready"], sorted(loud, key=[*states].index))
             for sight in sights:
                 for n, one in enumerate(loud):
                     for other in loud[:n]:
@@ -4424,7 +4420,7 @@ class LayoutTests(ScriptCase):
                 "Неделя Claude",
                 None,
                 "использовано 70,5 %",
-                ["fill run", "70.5%"],
+                ["fill dim", "70.5%"],
                 "хватит до сброса, сброс 28.12 02:00",
                 ["5 часов: использовано 37,5 %, сброс 13:00"]),
             tuple(card[key] for key in ("name", "sign", "figure", "bar", "line", "rest")))
@@ -4445,7 +4441,7 @@ class LayoutTests(ScriptCase):
         self.assertEqual(
             ("нет данных", None, None, "файла нет"),
             tuple(card[key] for key in ("figure", "bar", "sign", "line")))
-        self.assertEqual(["fill run", "100%"], old["cards"]["limit"]["bar"])
+        self.assertEqual(["fill dim", "100%"], old["cards"]["limit"]["bar"])
         self.assertEqual({}, no["cards"])
 
     def test_the_cards_stand_in_the_order_of_what_limits_the_work_and_folded_they_say_the_same(self):
@@ -4536,7 +4532,7 @@ class LayoutTests(ScriptCase):
         self.assertEqual(
             (
                 "4 из 5 работают",
-                ["fill run", "80%"],
+                ["fill dim", "80%"],
                 "за сутки простаивали 3 ч 10 мин, дольше всего ждали: ноутбук перегружен"),
             tuple(full[key] for key in ("figure", "bar", "line")))
         self.assertEqual("предел меняется сам, от 4 до 8, быстрый режим", full["rest"][0])
@@ -4547,7 +4543,7 @@ class LayoutTests(ScriptCase):
             (fixed["line"], fixed["rest"][0]))
         # Lowered under what ran: the bar is full, and the words say what becomes of the one over it.
         self.assertEqual(
-            ("6 из 5 работают", ["fill wait", "100%"], ["sign wait", "⚠"], "1 сверх предела доработает и закончится"),
+            ("6 из 5 работают", ["fill dim", "100%"], None, "1 сверх предела доработает и закончится"),
             tuple(over[key] for key in ("figure", "bar", "sign", "line")))
 
     def test_a_repository_with_priority_says_what_it_holds_beside_the_limit_and_why_no_more(self):
@@ -4624,7 +4620,11 @@ class LayoutTests(ScriptCase):
     def test_the_machine_says_one_sentence_for_its_three_values_and_opens_each_with_its_bounds(self):
         read = self.pool()["machine"]
         near = {**read, "use": 85, "marks": {"use": "wait", "queue": "ok", "start": "ok"}}
-        over = {**near, "start": 0.31, "marks": {"use": "wait", "queue": "ok", "start": "bad"}, "again": True}
+        over = {
+            **near,
+            "start": 2.5,
+            "marks": {"use": "wait", "queue": "ok", "start": "bad"},
+            "trouble": {"level": "bad", "by": "start", "value": 2.5}}
         unbounded = {key: value for key, value in read.items() if key != "room"}
         cards = [each["cards"]["machine"] for each in self.resources(
             *({"pool": self.pool(machine=machine)} for machine in (
@@ -4636,20 +4636,23 @@ class LayoutTests(ScriptCase):
                 None)))]
         self.assertEqual(
             [
-                (None, "fill run", "есть место ещё одному агенту"),
-                (["sign wait", "⚠"], "fill wait", "ещё одному агенту места нет, это не сбой"),
-                (["sign bad", "✗"], "fill bad", "новые агенты не запускаются, а те, что работают, продолжают")],
+                (None, "fill dim", "есть место ещё одному агенту"),
+                (None, "fill dim", "загружен работой, все места заняты"),
+                (
+                    ["sign bad", "✗"],
+                    "fill bad",
+                    "работа стоит, программы запускаются по 2,5 с уже минуту; новых агентов не добавляю")],
             [(card["sign"], card["bar"][0], card["line"]) for card in cards[:3]])
         self.assertEqual(
-            ["загружен на 40 %", "загружен на 85 %", "тормозит: программы запускаются за 0,31 с"],
+            ["загружен на 40 %", "загружен на 85 %", "тормозит: программы запускаются за 2,5 с"],
             [card["figure"] for card in cards[:3]])
         self.assertEqual(
             (
                 [
                     "процессор занят на 85\u00a0%, место есть до 60\u00a0%",
                     "ждут процессора: 3, место есть до 20, предел 100",
-                    "процесс стартует за 0,31\u00a0с, место есть до 0,15\u00a0с, предел 0,30\u00a0с"],
-                ["wait", "", "bad"]),
+                    "процесс стартует за 2,50\u00a0с, место есть до 0,15\u00a0с, предел 0,30\u00a0с"],
+                ["", "", "bad"]),
             (cards[2]["rest"], cards[2]["marks"]))
         # A server started before the page was changed sends the limits alone.
         self.assertEqual("ждут процессора: 3, предел 100", cards[3]["rest"][1])
@@ -4669,57 +4672,51 @@ class LayoutTests(ScriptCase):
                 "ждут процессора: 3, место есть до 20, предел 100"],
             shown["cards"]["machine"]["rest"][:2])
 
-    def test_the_laptop_tells_the_value_furthest_past_its_limit_and_what_follows_from_it(self):
-        calm = self.pool()["machine"]
-        room, limits = calm["room"], {key: most or 1000 for key, most in calm["limits"].items()}
-        stops, spare = "новые агенты не запускаются, а те, что работают, продолжают", "ещё одному агенту места нет, это не сбой"
+    def test_the_laptop_tells_the_value_that_is_in_trouble_and_what_follows_from_it(self):
+        calm, more = self.pool()["machine"], "новых агентов не добавляю"
+        full = "загружен работой, все места заняты"
+        once = "последний замер выше предела, новые ночи пока не начинаю"
+        # The values of the last reading, the trouble of the last minutes, the figure, the bar and the line.
         cases = (
-            ({}, "загружен на 40 %", "40%", "есть место ещё одному агенту", None),
-            # What leaves no room for one more is no fault, in words too.
-            ({"use": 85}, "загружен на 85 %", "85%", spare, spare),
-            ({"queue": 42}, "42 потока ждут процессора", "42%", spare, spare),
-            ({"start": 0.24}, "программы запускаются за 0,24 с", "80%", spare, spare),
-            ({"use": 85, "queue": 45}, "45 потоков ждут процессора", "45%", spare, f"{spare}; ещё загружен на 85 %"),
-            ({"queue": 112}, "112 потоков ждут процессора", "100%", stops, stops),
-            ({"start": 1.62}, "программы запускаются за 1,6 с", "100%", stops, stops),
-            # The processor is past its room by more than the queue is past its limit, and it is the limit that counts.
-            ({"use": 100, "queue": 101}, "101 поток ждёт процессора", "100%", stops, stops),
+            ({}, None, "загружен на 40 %", "40%", "есть место ещё одному агенту"),
+            ({"use": 85}, None, "загружен на 85 %", "85%", full),
+            ({"queue": 42}, None, "загружен на 40 %", "40%", full),
+            ({"use": 100, "queue": 137}, None, "загружен на 100 %", "100%", once),
             (
-                {"use": 44, "queue": 112, "start": 1.62},
-                "программы запускаются за 1,6 с",
+                {"queue": 112},
+                ("wait", "queue", 112),
+                "112 потоков ждут процессора",
                 "100%",
-                stops,
-                f"{stops}; ещё 112 потоков ждут процессора"),
+                f"процессора подолгу ждут, в очереди 112 потоков; {more}"),
+            # The last reading is under the limit, and most of the five minutes' were over it.
             (
-                {"queue": 250, "start": 0.31},
-                "250 потоков ждут процессора",
+                {"queue": 90, "start": 0.24},
+                ("wait", "start", 0.24),
+                "программы запускаются за 0,24 с",
+                "80%",
+                f"программы запускаются медленно, 0,24 с; {more}"),
+            (
+                {"queue": 112, "start": 2.5},
+                ("bad", "start", 2.5),
+                "тормозит: программы запускаются за 2,5 с",
                 "100%",
-                stops,
-                f"{stops}; ещё программы запускаются за 0,31 с"))
-        for values, figure, width, line, hint in cases:
-            read = {**calm, **values}
-            read["marks"] = {key: "bad" if read[key] > limits[key] else "ok" if read[key] < room[key] else "wait" for key in room}
-            over = "bad" in read["marks"].values()
-            for again in (False, True) if over else (False,):
-                with self.subTest(values=values, again=again):
-                    [shown] = self.resources({"pool": self.pool(machine={**read, "again": True} if again else read)})
-                    card, level = shown["cards"]["machine"], "bad" if again else "wait" if hint else "run"
-                    # One reading holds back a new night alone: a running one goes on replacing what ends.
-                    once = (lambda text: text.replace(stops, "пока один такой замер, новые ночи не запускаются")) if over and not again else str
-                    said = f"тормозит: {figure}" if again else figure
-                    self.assertEqual(
-                        (said, [f"fill {level}", width], once(line)),
-                        tuple(card[key] for key in ("figure", "bar", "line")))
-                    self.assertEqual(
-                        {"run": None, "wait": ["sign wait", "⚠"], "bad": ["sign bad", "✗"]}[level],
-                        card["sign"])
-                    self.assertEqual(
-                        (once(hint) if hint else "", [once(hint)] if hint else []),
-                        (card["hint"], shown["hints"]))
-                    name = "Ноутбук" if again or figure.startswith("загружен") else "Ноутбук:"
-                    self.assertTrue(shown["strip"].endswith(f"{name} {said}"), shown["strip"])
-                    # Opened, no value is red before the card is.
-                    self.assertEqual(again, "bad" in card["marks"])
+                f"работа стоит, программы запускаются по 2,5 с уже минуту; {more}"))
+        for values, trouble, figure, width, line in cases:
+            with self.subTest(values=values):
+                read = {**calm, **values, "trouble": trouble and dict(zip(("level", "by", "value"), trouble))}
+                read["marks"] = {
+                    key: "bad" if read[key] > (calm["limits"][key] or 1000) else "ok" if read[key] < calm["room"][key] else "wait"
+                    for key in calm["room"]}
+                [shown] = self.resources({"pool": self.pool(machine=read)})
+                card, level = shown["cards"]["machine"], trouble[0] if trouble else "dim"
+                self.assertEqual((figure, [f"fill {level}", width], line), tuple(card[key] for key in ("figure", "bar", "line")))
+                self.assertEqual({"dim": None, "wait": ["sign wait", "⚠"], "bad": ["sign bad", "✗"]}[level], card["sign"])
+                self.assertEqual((line, [line]), (card["hint"], shown["hints"]))
+                name = "Ноутбук:" if level == "wait" else "Ноутбук"
+                self.assertTrue(shown["strip"].endswith(f"{name} {figure}"), shown["strip"])
+                # Opened, the value in trouble alone has a colour, and it is the card's.
+                over = trouble and read["marks"][trouble[1]] == "bad"
+                self.assertEqual([level] if over else [], [mark for mark in card["marks"] if mark])
 
     def test_the_checks_tell_the_longest_wait_a_line_a_runner_and_one_of_the_minutes(self):
         till, shed, yard = (
@@ -4741,7 +4738,7 @@ class LayoutTests(ScriptCase):
                     "why": "GitHub answered 403",
                     "runners": []}))))
         self.assertEqual(
-            ("ждут до 4 мин", ["fill run", "42%"], None, "минуты закончились, новые 1 января"),
+            ("ждут до 4 мин", ["fill dim", "42%"], None, "минуты закончились, новые 1 января"),
             tuple(calm[key] for key in ("figure", "bar", "sign", "line")))
         self.assertEqual(
             [
@@ -4760,7 +4757,7 @@ class LayoutTests(ScriptCase):
                 "очередь длинная, часть проверок можно отдать GitHub"],
             late["rest"])
         self.assertEqual(
-            [("ждут 4 проверки", None), ("очереди нет", ["fill run", "0%"])],
+            [("ждут 4 проверки", None), ("очереди нет", ["fill dim", "0%"])],
             [(card["figure"], card["bar"]) for card in (unknown, empty)])
         self.assertEqual("использовано 2100 из 3000 минут, хватит до 30 декабря, новые 1 января", some["line"])
         self.assertIn("осталось меньше запаса в 200", low["line"])
@@ -5056,10 +5053,10 @@ class LayoutTests(ScriptCase):
         self.assertEqual([[0, ["false"] * 4], ["false", "false", "true", "false"]], [shown["closed"], shown["opened"]])
         self.assertEqual(
             [
-                ["⛓ Ждут задач 2", "chip", "wait"],
+                ["⛓ Ждут задач 2", "chip", "rest"],
                 ["… later 1", "chip", "dim"],
-                ["◷ Ждут даты 1", "chip", "wait"],
-                ["✓ Ответ получен 1", "chip", "wait"],
+                ["◷ Ждут даты 1", "chip", "rest"],
+                ["✓ Ответ получен 1", "chip", "rest"],
                 ["✗ Остановлены 1", "chip bad", "bad"],
                 ["‖ На паузе 1", "chip", "rest"]],
             shown["chips"])
@@ -5134,7 +5131,7 @@ class LayoutTests(ScriptCase):
         chips = self.drive(PARTS_DRIVER, given)["chips"]
         self.assertEqual(
             [
-                ["⛓ Ждут задач 1", "chip", "wait"],
+                ["⛓ Ждут задач 1", "chip", "rest"],
                 ["? Ждут вас 1", "chip own", "own"],
                 ["✗ Остановлены 1", "chip bad", "bad"]],
             chips)

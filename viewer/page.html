@@ -88,7 +88,7 @@ body { margin: 0; height: 100vh; height: 100dvh; padding: env(safe-area-inset-to
 .res { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3); border-radius: var(--round-l); background: var(--card); box-shadow: var(--lift); font-size: 13px; overflow-wrap: anywhere; }
 .cap { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); white-space: nowrap; } .cap b { font-weight: 600; } .cap small { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .sign { display: inline-block; width: 1.4em; text-align: center; }
 .fig { font-size: 20px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; } .old :is(.fig, .shown) { color: var(--dim); }
-.fill { height: 8px; border-radius: var(--round-s); overflow: hidden; background: var(--line); } .fill span { display: block; height: 100%; background: currentColor; } .fill.unread { background: none; } .res .dim { font-size: inherit; }
+.fill { position: relative; height: 8px; border-radius: var(--round-s); overflow: hidden; background: var(--line); } .fill span { display: block; height: 100%; background: currentColor; } .fill i { position: absolute; top: 0; width: 2px; height: 100%; background: var(--text); } .fill.unread { background: none; } .res .dim { font-size: inherit; }
 .rest-of { margin: 0; padding: 0; list-style: none; } .rest-of li { margin-top: var(--s1); }
 .plain { padding: 0; border: 0; background: none; text-align: left; }
 /* A part goes to the next line whole, its sign with its words. */
@@ -397,23 +397,24 @@ const bones = n => { const e = el("div", "bones"); e.ariaHidden = "true"; e.appe
 // The one table of a task's states: a sign, a colour, its name after one and after any other number, and what it means. The
 // journal's numbers and chips, the graph's filters, marks and islands, and the card read it, so none of them can name or show
 // a state otherwise, and no name of one is written elsewhere in the page. What asks for a hand comes right after what is in work.
+// Amber, `wait`, and red are here and all over the page for what is wrong or asks somebody to act. A wait that ends by itself has neither.
 const TASKS = { work: ["●", "run", "в работе", "в работе", "Её ведёт ночь"], owner: ["?", "own", "ждёт вас", "ждут вас", "Нужно ваше решение"],
   error: ["✗", "bad", "остановлена", "остановлены", "Ночь не справилась или main красный"],
   conductor: ["◆", "wait", "ответ нужен оркестратору", "ответ нужен оркестратору", "Её вернули из-за раннера, сети, проверки или синхронизации, или не сказано, что вам решать"], ready: ["▸", "ok", "готова", "готовы", "Её ничто не держит"],
-  answered: ["✓", "wait", "ответ получен", "ответ получен", "Вы ответили, и её возьмёт следующая ночь, если ответ её не откладывает"],
-  tasks: ["⛓", "wait", "ждёт задач", "ждут задач", "Её держит другая задача, группа или иное условие, кроме даты"],
-  date: ["◷", "wait", "ждёт даты", "ждут даты", "Её черёд придёт в названный день"],
-  files: ["▤", "wait", "ждёт файлов", "ждут файлов", "Её файлы держит идущая группа, или неизвестно, какие она тронет"],
+  answered: ["✓", "rest", "ответ получен", "ответ получен", "Вы ответили, и её возьмёт следующая ночь, если ответ её не откладывает"],
+  tasks: ["⛓", "rest", "ждёт задач", "ждут задач", "Её держит другая задача, группа или иное условие, кроме даты"],
+  date: ["◷", "rest", "ждёт даты", "ждут даты", "Её черёд придёт в названный день"],
+  files: ["▤", "rest", "ждёт файлов", "ждут файлов", "Её файлы держит идущая группа, или неизвестно, какие она тронет"],
   main: ["⚑", "wait", "ждёт зелёного main", "ждут зелёного main", "main красный, и запускается только его починка"],
-  unplaced: ["◌", "wait", "не размещена", "не размещены", "Волну и группу ей выберет ночь"],
+  unplaced: ["◌", "rest", "не размещена", "не размещены", "Волну и группу ей выберет ночь"],
   paused: ["‖", "rest", "на паузе", "на паузе", "Отложена до дня, до условия или вами без срока"],
   tracking: ["◎", "track", "отслеживается", "отслеживаются", "Сама в работу не берётся"] };
 const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "готово"], verified: ["✓", "ok", "слито"],
   "merged-claimed": ["●", "run", "проверяется слияние"], closed: ["✓", "dim", "закрыто"],
-  returned: ["↩", "wait", "вернулась в очередь"], relaunch: ["●", "run", "перезапуск"],
-  window: ["⏳", "wait", "ждёт лимита"], week: ["⏳", "wait", "ждёт недельного лимита"],
-  account: ["⏳", "wait", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано на решение"], conductor: TASKS.conductor, unmerged: ["⏳", "wait", "не слито, ждёт исправления"],
-  yielded: ["⏳", "wait", "ждёт"],
+  returned: ["↩", "dim", "вернулась в очередь"], relaunch: ["●", "run", "перезапуск"],
+  window: ["⏳", "dim", "ждёт лимита"], week: ["⏳", "dim", "ждёт недельного лимита"],
+  account: ["✗", "bad", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано на решение"], conductor: TASKS.conductor, unmerged: ["⏳", "wait", "не слито, ждёт исправления"],
+  yielded: ["⏳", "dim", "ждёт"],
   stopped: ["✗", "bad", "остановлено"], "crash-hand-back": ["✗", "bad", "упало"], "crashed-before-launch": ["✗", "bad", "не запустилось"],
   pending: ["○", "dim", "в очереди"], failed: ["✗", "bad", "не вышло"],
   superseded: ["↷", "dim", "заменена следующей синхронизацией"] };
@@ -430,7 +431,8 @@ const until = cond => day(/^\d{4}-\d\d-\d\d$/.test(cond.until) ? `${cond.until}T
 const lasting = m => m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`;
 const spent = (from, to) => from ? lasting(Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 6e4)) : "";
 // How long a task has written nothing. Past QUIET minutes an executor may hang, as dispatch's hang watch counts
-// silence, but a CI wait or a long build is as silent, and only that watch, which sees the commands, judges a hang. The
+// silence, but a long build is as silent, and only that watch, which sees the commands, judges a hang. One that waits for CI
+// or a merge is silent by its work, so its age is shown and never marked. The
 // conductor waits on its steps and on the owner in silence, so its age is shown and never marked.
 const QUIET = 15;
 const quiet = (at, marked = true) => { if (!at) return null;
@@ -632,14 +634,14 @@ function waitedWords(w) {
   const box = el("div", "waited"); box.append(waitedSaid(w), ...linesOf(w.near.map(t => ({ ...t, name: t.id })), "waited")); return [box];
 }
 // What a task takes of the machine, as its runner read it: the threads it kept busy over the last minute, and its memory. A
-// tenth of the threads is little.
+// tenth of the threads is little. A heavy task is at work as any other, so its mark is a word and no warning.
 const inGigabytes = bytes => `${gigabytes(bytes)}\u00a0ГБ`, rounded = n => n >= 1 ? Math.round(n) : Math.round(n * 10) / 10;
 const threads = n => `${number(rounded(n))}\u00a0${Number.isInteger(rounded(n)) ? plural(rounded(n), "поток", "потока", "потоков") : "потока"}`;
 function takenOf(load) {
   if (!load) return [];
-  const heavy = load.heavy.length > 0, line = el("span", `load ${heavy ? "wait" : load.threads < load.of / 10 ? "dim" : ""}`), bar = el("span", "fill"), part = el("span");
+  const heavy = load.heavy.length > 0, line = el("span", `load ${!heavy && load.threads < load.of / 10 ? "dim" : ""}`), bar = el("span", "fill"), part = el("span");
   part.style.width = `${Math.min(100, 100 * load.threads / load.of).toFixed(1)}%`; bar.append(part); bar.ariaHidden = "true";
-  line.append(bar, el("span", "", `${number(rounded(load.threads))} из ${load.of} потоков · ${inGigabytes(load.memory)}`), ...heavy ? [sketch("b", "", "⚠ тяжёлая")] : []);
+  line.append(bar, el("span", "", `${number(rounded(load.threads))} из ${load.of} потоков · ${inGigabytes(load.memory)}`), ...heavy ? [el("b", "", "тяжёлая")] : []);
   line.title = ["Сколько потоков процессора задача занимала за последнюю минуту, с программами, которые уже закончились, и сколько памяти занимает сейчас",
     load.programs.length && `Больше всего: ${load.programs.map(p => `${p.name} ${threads(p.threads)}, ${inGigabytes(p.memory)}`).join("; ")}`,
     `Время процессора с начала: ${lasting(Math.round(load.spent / 60))}`, heavy && "Тяжёлая: уже минуту занимает больше трети потоков или больше 8 ГБ памяти"].filter(Boolean).join("\n");
@@ -681,7 +683,7 @@ function groupTask(n, g) {
   const row = task(key, { repo: n.repo, run: n.run, group: g.id }, { icon, cls, info, under,
     title: many ? `${ids.length} ${plural(ids.length, "задача", "задачи", "задач")} в одной работе` : g.title, waited: waitedOf(g.waited), time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason, marks: marksOf(g.tasks), load: takenOf(g.load),
     warn: g.squeezed ? `⚠ память сжимается часто: ${g.squeezed} ${plural(g.squeezed, "раз", "раза", "раз")} за 30 минут` : "",
-    quiet: quiet(g.activity) }, g.log);
+    quiet: quiet(g.activity, !["checks", "merge"].includes(g.stage)) }, g.log);
   if (!led && !many) return row;
   // Beside the button and not in it, since a button holds no link; the frame round both is as good to press, but for a link.
   const box = el("div", "deal"), told = nodes => { const ways = el("div", "traced led-by"); ways.append(...nodes); return ways; };
@@ -705,7 +707,7 @@ function stepLine(s) {
   if (!what) return sketch("div", cls, `${icon} ${s.id} ${s.repo || ""} ${KINDS[s.kind] || ""} — ${word}`);
   if (s.status !== "running") return sketch("div", cls, `${icon} ${s.id} ожидание ${what} — ${word}`);
   const limit = s.cond.until && !["date", "limit-reset"].includes(s.cond.type) ? ` (не дольше ${until(s.cond)})` : "";
-  return sketch("div", "wait", `⏳ ${s.id} ждёт ${what}${limit}`);
+  return sketch("div", "dim", `⏳ ${s.id} ждёт ${what}${limit}`);
 }
 
 // The server has one state for all that waits, and the part of what stands says for what.
@@ -758,7 +760,7 @@ const icon = (id, sign, name) => { $(id).replaceChildren(...signed(sign)); hint(
 // colour, and the word after one and after any other number. A server started before the page was changed sends none, and a
 // list it could not read leaves out what it holds. Every place takes them from `summed`, the narrow ones without the words.
 const NUMBERS = { ready: TASKS.ready, running: TASKS.work,
-  standing: ["⊘", "wait", "стоит", "стоят"], done: ["☑", "dim", "выполнено", "выполнено"] };
+  standing: ["⊘", "rest", "стоит", "стоят"], done: ["☑", "dim", "выполнено", "выполнено"] };
 const summed = counts => Object.entries(NUMBERS).map(([name, [sign, cls, one, many]]) => { const n = counts?.[name];
   return { name, sign, cls, n, word: n % 10 === 1 && n % 100 !== 11 ? one : many, beside: BESIDE[name]?.(counts ?? {}) ?? [], about: ABOUT[name](counts ?? {}) }; });
 // What stands beside a number, [class, text] each: the agents where they are not as many as the tasks; and the day's, what is
@@ -1071,7 +1073,9 @@ function conductPart(c, about, back = []) {
   if (c.open) box.append(...back.filter(b => b.rerun).map(b => el("p", "run", `${b.repo}#${b.number}: ${again(b.rerun)}`)));
   // The conductor's own plan, last what is over: a failed night or wait a later night has made good is, under its own mark.
   const order = ["run", "bad", "wait", "dim"], over = s => FINISHED.includes(s.status) || s.superseded;
-  const lines = c.steps.map(s => [over(s) ? order.length : order.indexOf(stepLine(s).className), stepLine(s)]);
+  // What is under way as a wait comes before what has not begun, though both are dim.
+  const rank = s => over(s) ? order.length + 1 : s.status === "pending" ? order.length : order.indexOf(stepLine(s).className);
+  const lines = c.steps.map(s => [rank(s), stepLine(s)]);
   if (c.open) lines.sort(([a], [b]) => a - b);
   box.append(...folded(`steps/${c.run}`, lines.map(([, line]) => line), "Шаги запуска"));
   return box;
@@ -1118,10 +1122,10 @@ function nightPart(n, about, step) {
 }
 
 // A card for each resource, in the order of what limits the work, in one panel over every view; folded, their figures stand in
-// one line. A bar is how much of a limit is used up, so a fuller one is always nearer to it, and only what is past a
-// bound has a sign and a colour: amber, which need be no fault, and red for a limit passed or all but used up. The first of `said` is the card's one line, and
+// one line. A bar is how much of a limit is used up, so a fuller one is always nearer to it, and has the colour of the line
+// under it. Amber and red, each with its sign, are for what does harm and for what stands; a pause that ends by itself has a sign alone. The first of `said` is the card's one line, and
 // the name opens the rest.
-const SIGNS = { wait: "⚠", bad: "✗" }, STALE = 15;
+const SIGNS = { pause: "‖", wait: "⚠", bad: "✗" }, STALE = 15, inkOf = level => level === "pause" || !level ? "dim" : level;
 const comma = (...said) => said.filter(Boolean).join(", ");
 const number = n => n.toLocaleString("ru", { maximumFractionDigits: 1, useGrouping: false });
 function aged(at) {
@@ -1129,17 +1133,19 @@ function aged(at) {
   return m > STALE ? `данные ${m < 60 ? `${m} ${plural(m, "минуту", "минуты", "минут")}` : m < 1440 ? lasting(m) : `${Math.floor(m / 1440)} д`} назад` : "";
 }
 const signOf = level => { const mark = sketch("span", `sign ${level}`, SIGNS[level]); mark.ariaHidden = "true"; return mark; };
-// One with no reading keeps the bar's place empty, since an empty bar would read as nothing used.
-function barOf(level, used, of) {
-  const bar = el("div", `fill ${used == null ? "unread" : level || "run"}`);
+// One with no reading keeps the bar's place empty, since an empty bar would read as nothing used. `even` is the percent an even
+// use would have come to by now, and has a mark.
+function barOf(level, used, of, even = null) {
+  const bar = el("div", `fill ${used == null ? "unread" : inkOf(level)}`);
   if (used != null) { const part = el("span"); part.style.width = `${number(used < of ? 100 * used / of : used ? 100 : 0).replace(",", ".")}%`; bar.append(part); }
+  if (used != null && even != null) { const mark = el("i"); mark.style.left = `${even}%`; bar.append(mark); }
   return bar;
 }
-function resource({ key, name, level = "", figure = "нет данных", used = null, of = 100, at = null, said = [], hint = "", colon = false }) {
+function resource({ key, name, level = "", figure = "нет данных", used = null, of = 100, at = null, said = [], hint = "", colon = false, even = null }) {
   const age = aged(at), card = el("section", age ? "res old" : "res"), cap = el("div", "cap"), title = el("span"), [line, ...rest] = said.filter(Boolean);
-  const head = rest.length ? el("button", "plain") : el("span"), words = el("div", level || "dim"), more = el("ul", "dim rest-of");
+  const head = rest.length ? el("button", "plain") : el("span"), words = el("div", inkOf(level)), more = el("ul", "dim rest-of");
   card.dataset.row = key; head.append(el("b", "", name)); title.append(head, ...SIGNS[level] ? [signOf(level)] : []); cap.append(title, el("small", "", age));
-  const fig = el("div", "fig", figure); words.append(line ?? ""); card.append(cap, fig, barOf(level, used, of), words);
+  const fig = el("div", "fig", figure); words.append(line ?? ""); card.append(cap, fig, barOf(level, used, of, even), words);
   if (rest.length) { opens(head, `card/${key}`, more, () => rest.map(part => { const li = el("li"); li.append(part); return li; })); card.append(more); }
   const brief = el("span", age ? `${level} old` : level); brief.append(...SIGNS[level] ? [signOf(level)] : [], `${name}${colon ? ":" : ""} `, el("span", "shown", comma(figure, age)));
   if (hint) fig.title = brief.title = hint;
@@ -1150,12 +1156,12 @@ function resource({ key, name, level = "", figure = "нет данных", used 
 // its own reading's age.
 const WINDOWS = { "неделя": "Неделя Claude", "5 часов": "5 часов Claude" };
 function limitCard(limits) {
-  const grave = ({ level }) => ["wait", "bad"].indexOf(level), plain = text => (text ?? "").replace(/^нет данных: /, "");
+  const grave = ({ level }) => Object.keys(SIGNS).indexOf(level), plain = text => (text ?? "").replace(/^нет данных: /, "");
   const own = [...limits].sort((a, b) => grave(b) - grave(a))[0], used = l => `использовано ${number(100 - l.left)} %`;
   const say = l => comma(`${l.name}: ${l.left == null ? "нет данных" : used(l)}`, plain(l.detail), aged(l.at) !== aged(own.at) && aged(l.at));
   // A server started before the page was changed sends the words alone.
   return resource({ key: "limit", name: WINDOWS[own.name] ?? own.name ?? "Неделя Claude", level: SIGNS[own.level] ? own.level : "", at: own.at,
-    ...own.left == null ? {} : { figure: used(own), used: 100 - own.left }, said: [plain(own.detail ?? own.text), ...limits.filter(l => l !== own).map(say)] });
+    ...own.left == null ? {} : { figure: used(own), used: 100 - own.left, even: own.even, hint: own.even != null && `при ровном расходе было бы ${number(own.even)} %` }, said: [plain(own.detail ?? own.text), ...limits.filter(l => l !== own).map(say)] });
 }
 
 const MODES = { speed: "быстрый режим", economy: "экономный режим" };
@@ -1217,8 +1223,8 @@ function agentsCard(pool) {
   if (pool.why) return resource({ key: "agents", name: "Агенты", said: [`не прочитано: ${pool.why}`] });
   const [low, high] = pool.range, over = pool.working - pool.limit;
   const moves = [...pool.moves].reverse().map(m => { const line = el("span", "", moveText(m)); line.title = m.by; return line; });
-  // Lowered under what ran: nothing is broken, and it passes as they end.
-  return resource({ key: "agents", name: "Агенты", level: over > 0 ? "wait" : "", figure: `${pool.working} из ${pool.limit} ${plural(pool.working, "работает", "работают", "работают")}`,
+  // Lowered under what ran: nothing is broken, and it passes as they end, so it has no colour.
+  return resource({ key: "agents", name: "Агенты", figure: `${pool.working} из ${pool.limit} ${plural(pool.working, "работает", "работают", "работают")}`,
     used: pool.working, of: pool.limit, said: [over > 0 && `${over} сверх предела ${plural(over, "доработает и закончится", "доработают и закончатся", "доработают и закончатся")}`,
       ...pool.idle.map(idleLine), ...(pool.priority ?? []).map(firstLine), pool.kept && "держится нижний край: нет замера ноутбука", idledLine(pool.idled),
       comma(low < high ? `предел меняется сам, от ${low} до ${high}` : "предел постоянный", MODES[pool.mode] ?? pool.mode), ...moves.length ? moves : ["предел не менялся"],
@@ -1250,51 +1256,58 @@ function checksCard(m) {
 
 // Each value of the reading with its bounds, and as the figure tells it: past the first bound there is no room for one more
 // executor, and past the second the run lowers their number.
+const seconds = v => `${v.toFixed(v < 1 ? 2 : 1).replace(".", ",")} с`, NO_MORE = "новых агентов не добавляю";
 const VALUES = { use: ["процессор занят на", v => `${number(v)}\u00a0%`, v => `загружен на ${number(v)} %`],
   queue: ["ждут процессора:", number, v => `${number(v)} ${plural(v, "поток ждёт", "потока ждут", "потоков ждут")} процессора`],
-  start: ["процесс стартует за", v => `${v.toFixed(2).replace(".", ",")}\u00a0с`, v => `программы запускаются за ${v.toFixed(v < 1 ? 2 : 1).replace(".", ",")} с`] };
-// The figure, the bar and the colour are of one value: of those in the worst state, the one furthest past the bound of that state.
-// Red waits for the second reading in a row over a limit, `again`, and one alone has the sign of `wait`.
+  start: ["процесс стартует за", v => `${v.toFixed(2).replace(".", ",")}\u00a0с`, v => `программы запускаются за ${seconds(v)}`] };
+// What the line says of trouble, by what is wrong.
+const TROUBLE = { queue: v => `процессора подолгу ждут, в очереди ${number(v)} ${plural(v, "поток", "потока", "потоков")}`, start: v => `программы запускаются медленно, ${seconds(v)}` };
+// A machine as busy as it can be is what the run aims at, so it has no sign and no colour, whatever one reading says. `trouble`
+// is the board's word on the last minutes: most readings over a limit, or a machine that stands. The third is no reading for STALE minutes.
 function loadOf(read) {
-  if (!read || read.why) return { key: "machine", name: "Ноутбук", at: read?.at, said: [read ? `замера нет: ${read.why}` : "замера ещё не было"] };
-  const names = Object.keys(VALUES), worst = ["bad", "wait"].find(mark => names.some(name => read.marks[name] === mark)), shown = mark => mark === "bad" && !read.again ? "wait" : mark;
-  const past = name => read[name] / ((worst === "bad" ? read.limits : read.room)?.[name] ?? 100), tell = name => VALUES[name][2](read[name]);
-  const [told, ...others] = worst ? names.filter(name => read.marks[name] === worst).sort((a, b) => past(b) - past(a)) : ["use"], level = shown(worst) ?? "";
-  const follows = worst === "bad" ? level === "wait" ? "пока один такой замер, новые ночи не запускаются" : "новые агенты не запускаются, а те, что работают, продолжают"
-    : worst ? "ещё одному агенту места нет, это не сбой" : "есть место ещё одному агенту";
-  return { key: "machine", name: "Ноутбук", level, figure: `${level === "bad" ? "тормозит: " : ""}${tell(told)}`, used: read[told], of: read.limits[told] ?? 100, at: read.at,
+  const base = { key: "machine", name: "Ноутбук", at: read?.at };
+  if (!read) return { ...base, said: ["замера ещё не было"] };
+  const since = read.why ? read.unread : read.at, blind = !!aged(since);
+  const lost = `замера нет ${lasting(Math.round((Date.now() - new Date(since)) / 6e4))}, число агентов не увеличиваю`;
+  if (read.why) return { ...base, level: blind ? "wait" : "", said: [...blind ? [lost] : [], `замера нет: ${read.why}`] };
+  // A server started before the page was changed sends no `trouble`.
+  const { level = "", by, value } = !blind && read.trouble || {}, past = Object.values(read.marks), told = by ?? "use", tell = VALUES[told][2](by ? value : read.use);
+  const follows = blind ? lost : level === "bad" ? `работа стоит, программы запускаются по ${seconds(value)} уже минуту; ${NO_MORE}` : level ? `${TROUBLE[by](value)}; ${NO_MORE}`
+    : past.includes("bad") ? "последний замер выше предела, новые ночи пока не начинаю" : past.includes("wait") ? "загружен работой, все места заняты" : "есть место ещё одному агенту";
+  return { ...base, level: blind ? "wait" : level, figure: `${level === "bad" ? "тормозит: " : ""}${tell}`, used: by ? value : read.use, of: read.limits[told] ?? 100,
     // The processor's share and `тормозит` are said of the laptop, and the threads and the programs of themselves.
-    colon: level !== "bad" && told !== "use", hint: worst && [follows, ...others.map(name => `ещё ${tell(name)}`)].join("; "),
-    said: [follows, ...names.map(name => { const [say, unit] = VALUES[name], mark = shown(read.marks[name]); return el("span", SIGNS[mark] ? mark : "", comma(`${say} ${unit(read[name])}`,
-      name === "use" && read.fallback && "возможно, без виртуальной машины Docker", read.room && `место есть до ${unit(read.room[name])}`, read.limits[name] != null && `предел ${unit(read.limits[name])}`)); })] };
+    colon: level !== "bad" && !!by, hint: follows,
+    said: [follows, ...Object.entries(VALUES).map(([name, [say, unit]]) => el("span", name === by && read.marks[name] === "bad" ? level : "", comma(`${say} ${unit(read[name])}`,
+      name === "use" && read.fallback && "возможно, без виртуальной машины Docker", read.room && `место есть до ${unit(read.room[name])}`, read.limits[name] != null && `предел ${unit(read.limits[name])}`)))] };
 }
 
 // The temperatures the server reads itself stand in the place of the laptop's name, each beside its load. The processor's load is
-// the reading above, so the page has one number for it. A temperature is judged by the whole degrees it is shown in, and a
-// hot one has a sign and a word beside its colour.
-const HOT = { wait: "горячо", bad: "очень горячо" }, LEVELS = ["", "wait", "bad"], CHIPS = { cpu: "ЦП", gpu: "ГП" };
+// the reading above, so the page has one number for it. A temperature is judged by the whole degrees it is shown in. One that
+// does harm has a sign and a word beside its colour, and a machine warm from its work has none.
+const HOT = "горячо", LEVELS = ["", "wait", "bad"], CHIPS = { cpu: "ЦП", gpu: "ГП" };
 const LACKS = { temp: "температура", use: "загрузка", memory: "память", power: "мощность", clock: "частота" };
-const heated = ({ limits, ...heat }, name) => LEVELS[limits[name].filter(from => heat[name].temp >= from).length];
+// A server started before the page was changed sends two bounds, and the second is the one.
+const boundOf = (limits, name) => [limits[name]].flat().at(-1), heated = ({ limits, ...heat }, name) => heat[name].temp >= boundOf(limits, name) ? "wait" : "";
 // The heaviest task stands at the end of the line in sight, and what no task holds right under it.
 function machineCard(read, heat, { heavy, rest }) {
   const beside = said => { const [line, ...others] = said.filter(Boolean); if (!heavy) return [line, rest, ...others]; const first = el("span"); first.append(...line ? [line, "; "] : [], heavy); return [first, rest, ...others]; };
   const own = loadOf(read); if (!heat) return resource({ ...own, said: beside(own.said) });
-  const { cpu, gpu, limits } = heat, late = aged(read?.at), fresh = !!read && !read.why && !late, use = fresh ? read.use : null, state = fresh && own.level || "", age = aged(heat.at);
-  const known = Object.keys(CHIPS).filter(name => heat[name].temp != null), near = name => heat[name].temp / limits[name][1], rank = level => LEVELS.indexOf(level);
+  const { cpu, gpu, limits } = heat, late = aged(read?.at), fresh = !!read && !read.why && !late, use = fresh ? read.use : null, state = own.level || "", age = aged(heat.at);
+  const known = Object.keys(CHIPS).filter(name => heat[name].temp != null), near = name => heat[name].temp / boundOf(limits, name), rank = level => LEVELS.indexOf(level);
   const hottest = [...known].sort((a, b) => rank(heated(heat, b)) - rank(heated(heat, a)) || near(b) - near(a))[0], hot = known.filter(name => heated(heat, name));
-  const leads = hottest && (!fresh || rank(heated(heat, hottest)) > rank(state)), level = leads ? heated(heat, hottest) : state;
+  const leads = hottest && (!fresh && !state || rank(heated(heat, hottest)) > rank(state)), level = leads ? heated(heat, hottest) : state;
   const parts = () => Object.entries({ cpu: use, gpu: gpu.use }).filter(([name, load]) => heat[name].temp != null || load != null).flatMap(([name, load], at) => {
     const own = heat[name].temp == null ? "" : heated(heat, name), part = el("span", `warm ${own}`);
-    part.append(...own ? [signOf(own)] : [], [CHIPS[name], [heat[name].temp != null && [`${heat[name].temp}°`, HOT[own]].filter(Boolean).join("\u00a0"), load != null && `${number(load)}\u00a0%`].filter(Boolean).join("\u00a0· ")].join("\u00a0"));
+    part.append(...own ? [signOf(own)] : [], [CHIPS[name], [heat[name].temp != null && [`${heat[name].temp}°`, own && HOT].filter(Boolean).join("\u00a0"), load != null && `${number(load)}\u00a0%`].filter(Boolean).join("\u00a0· ")].join("\u00a0"));
     return at ? [" · ", part] : [part]; });
   // What the load alone would have said in place of the processor's share.
-  const slow = fresh && (own.level === "bad" || own.colon) ? own.figure : "", [follows, ...bounds] = own.said, span = ranged(heat);
+  const slow = fresh && state ? own.figure : "", [follows, ...bounds] = own.said, span = ranged(heat);
   const unread = [...["cpu", "gpu"].filter(name => heat[name].why).map(name => `${CHIPS[name]}: ${heat[name].why}`), ...Object.entries(gpu.lacks ?? {}).filter(([key]) => LACKS[key]).map(([key, why]) => `ГП, ${LACKS[key]}: ${why}`)].map(why => `не прочитано: ${why}`);
   const zone = known.includes("cpu") && "Температура ЦП — самая горячая из зон, о которых сообщает Windows или Linux, а не самое горячее ядро";
-  const warmth = hot.map(name => `${CHIPS[name]} ${HOT[heated(heat, name)]}: ${heat[name].temp} °C, предел ${limits[name][1]} °C`).join("; ");
-  const { card, brief, fig } = resource({ ...own, level, figure: parts().length ? "" : "нет данных", at: heat.at, ...leads ? { used: heat[hottest].temp, of: limits[hottest][1] } : fresh ? {} : { used: null },
+  const warmth = hot.map(name => `${CHIPS[name]} ${HOT}: ${heat[name].temp} °C, предел ${boundOf(limits, name)} °C`).join("; ");
+  const { card, brief, fig } = resource({ ...own, level, figure: parts().length ? "" : "нет данных", at: heat.at, ...leads ? { used: heat[hottest].temp, of: boundOf(limits, hottest) } : fresh ? {} : { used: null },
     hint: [fresh && own.hint, ...unread, zone].filter(Boolean).join("; "),
-    said: beside([leads && warmth, read !== undefined && comma(slow, follows, late), !leads && warmth, !read && !hot.length && span, ...rowsOf(read, heat, late),
+    said: beside([leads && warmth, read !== undefined && comma(slow, follows), !leads && warmth, !read && !hot.length && span, ...rowsOf(read, heat, late),
       known.length && heatChart(heat, span), ...unread, ...bounds, zone]) });
   if (!parts().length) return { card, brief };
   const shown = el("span", "shown"); shown.append(...parts(), ...[slow, age].filter(Boolean).map(said => `, ${said}`));
@@ -1304,7 +1317,7 @@ function machineCard(read, heat, { heavy, rest }) {
 // The rows of the panel, each with its bar against its limit; one whose number was not read is left out.
 const gigabytes = bytes => number(bytes / 2 ** 30);
 function rowsOf(read, heat, late) {
-  const { cpu, gpu, limits } = heat, of = (value, most, unit) => `${value}${most ? ` из ${most}` : ""}\u00a0${unit}`, temp = name => [`${CHIPS[name]}, температура`, `${heat[name].temp}\u00a0°C`, heat[name].temp, limits[name][1], heated(heat, name)];
+  const { cpu, gpu, limits } = heat, of = (value, most, unit) => `${value}${most ? ` из ${most}` : ""}\u00a0${unit}`, temp = name => [`${CHIPS[name]}, температура`, `${heat[name].temp}\u00a0°C`, heat[name].temp, boundOf(limits, name), heated(heat, name)];
   return [cpu.temp != null && temp("cpu"), read && !read.why && [`ЦП, загрузка${late && `, ${late}`}`, `${number(read.use)}\u00a0%`, read.use, 100], gpu.temp != null && temp("gpu"), gpu.use != null && ["ГП, загрузка", `${gpu.use}\u00a0%`, gpu.use, 100],
     gpu.memory && ["ГП, память", of(gigabytes(gpu.memory[0]), gigabytes(gpu.memory[1]), "ГБ"), ...gpu.memory], gpu.power != null && ["ГП, мощность", of(Math.round(gpu.power), gpu.power_limit && Math.round(gpu.power_limit), "Вт"), gpu.power_limit && gpu.power, gpu.power_limit],
     gpu.clock != null && ["ГП, частота", of(gpu.clock, gpu.clock_limit, "МГц"), gpu.clock_limit && gpu.clock, gpu.clock_limit]].filter(Boolean).map(([name, text, used, most, level = ""]) => {
@@ -1917,8 +1930,8 @@ split.onfocus = split.onkeyup = () => split.setAttribute("aria-valuenow", Math.r
 const UNREAD = ["⚠ список не прочитан", "⚠ PR не прочитаны"], lack = r => r.outside ? "dim" : "wait";
 // What an island is red for: its `main`, or a harness sync that failed there.
 const faulty = r => !!r.red?.length || [...tasks.values()].some(t => t.repo === r.name && t.sync && t.state === "error");
-// The states named in the first view, and those drawn hollow and small.
-const LOUD = ["work", "error", "owner", "ready"], PALE = ["paused", "tracking"];
+// The states named in the first view, and those drawn hollow: what waits by itself has a grey too near the green of a ready one.
+const LOUD = ["work", "error", "owner", "ready"], PALE = Object.keys(TASKS).filter(state => ["rest", "track"].includes(TASKS[state][1]));
 // An island is a table of cells of UNIT by ROW: a named task takes WIDE cells, so that its label has room. Each level of a
 // chain is a terrace of its own, DROP lower and nearer than the one it waits on. TILT is the first view's, by which a
 // layout measured in the plane of the screen is stood up in depth.

@@ -16,8 +16,8 @@ from pathlib import Path
 OPEN_EVERY, IDLE_EVERY, OPEN_FOR = 5, 30, 15
 # Seconds of readings that are kept.
 KEPT = 600
-# From these whole degrees on the page shows a temperature as amber and as red.
-LIMITS = {"cpu": (78, 88), "gpu": (65, 78)}
+# From these whole degrees on the heat does harm, and the page warns of it. Below them a machine at work is only warm.
+LIMITS = {"cpu": 88, "gpu": 78}
 # A sensor that is there and does not work reads zero kelvin, or a number no machine runs at.
 SANE = range(1, 150)
 ZONES = r"\Thermal Zone Information(*)\High Precision Temperature"
