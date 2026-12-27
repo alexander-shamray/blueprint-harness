@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from viewer import run_viewer as rv  # puts dispatch_board on the path
+from viewer import run_viewer as rv
 from harness_sync import weekly_limit as wl
 
 DAY, HOUR = 86400, 3600

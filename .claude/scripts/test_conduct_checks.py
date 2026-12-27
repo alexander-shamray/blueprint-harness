@@ -282,7 +282,6 @@ class ARerun(Checks):
 
     def test_status_tells_a_hand_back_by_its_rerun_and_counts_its_wait_from_the_end(self):
         # `conduct_board.py` said on 2026-12-25 that a hand-back had stood 50 minutes while its checks ran again.
-        from viewer import run_viewer
         ago = lambda minutes: (cb.now() - timedelta(minutes=minutes)).isoformat()  # noqa: E731
         night = self.parent / BACKEND / "artifacts" / "dispatch" / "20200101-000000"
         self.tasks(BACKEND, task_row(8, "OWNER"))
@@ -298,7 +297,7 @@ class ARerun(Checks):
                 "reason": "checks: ci",
                 "pr": 7}}}))
         self.put(night / "A1.session.json", json.dumps({"ended": ago(50)}))
-        github = mock.patch.object(run_viewer.sync_pr, "run", lambda argv, timeout: (0, json.dumps(self.runs[0]), ""))
+        github = mock.patch("sync_pr.run", lambda argv, timeout: (0, json.dumps(self.runs[0]), ""))
         github.start()
         self.addCleanup(github.stop)
 

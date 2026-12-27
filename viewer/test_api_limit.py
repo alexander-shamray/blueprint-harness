@@ -6,8 +6,11 @@ import time
 import unittest
 from unittest import mock
 
-import viewer.run_viewer as rv
-from viewer.run_viewer import gh_limit, sync_pr
+from viewer import run_viewer as rv
+import conduct_board
+from harness_sync import weekly_limit
+import gh_limit
+import sync_pr
 
 
 class TheLimit(unittest.TestCase):
@@ -36,7 +39,7 @@ class TheLimit(unittest.TestCase):
             self.spend(share)
             with self.subTest(share=share):
                 row, = rv.api_limit()
-                self.assertEqual(set(rv.weekly_limit._shown("ok", "x", ["y"])), set(row))
+                self.assertEqual(set(weekly_limit._shown("ok", "x", ["y"])), set(row))
                 self.assertEqual((level, 100 - share, "GitHub за час"), (row["level"], row["left"], row["name"]))
                 self.assertTrue(row["detail"].startswith(said), row)
                 self.assertIn(", больше всех спрашивали: pr-checks.sh ", row["detail"])
@@ -62,7 +65,7 @@ class TheLimit(unittest.TestCase):
 
     def test_an_executor_it_keeps_idle_is_told_of_in_the_pages_words(self):
         self.spend(96)
-        board = rv.conduct_board
+        board = conduct_board
         idle = [{"why": [{"kind": board.LIMITED, "text": "GitHub's"}, {"kind": "held", "text": "as it is"}]}]
         runs = rv.Runs("root", "projects")
         with mock.patch.object(board, "pool_facts", return_value={"idle": idle}):

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from viewer import run_viewer as rv, test_run_viewer as base
+import sync_pr
 
 
 def ago(minutes):
@@ -36,7 +37,7 @@ class RerunTests(base.Case):
         self.conductor = self.root / "artifacts" / "conduct"
         self.put(self.conductor / "open", base.RUN)
         self.github, self.asked = {}, []
-        patch = mock.patch.object(rv.sync_pr, "run", self.gh)
+        patch = mock.patch.object(sync_pr, "run", self.gh)
         patch.start()
         self.addCleanup(patch.stop)
         self.runs = rv.Runs(self.root, self.projects, rv.Unasked, reruns=rv.AtOnce)
