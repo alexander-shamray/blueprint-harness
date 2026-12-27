@@ -2138,17 +2138,5 @@ addEventListener("popstate", () => {
   }
   if (run != null && run !== (chosen?.key ?? "")) { lose("run"); if (run) seek(run); else leave(); }
 });
-{
-  const { page, journal, task, run } = named(), log = run ?? mem.run; openAt(journal); go("replaceState");
-  pickAt(task);
-  for (const name of ["find", "search", "kind", "look", "lookkind", "lookdays"]) $(name).value = mem[name];
-  // What the boxes hold from now on is theirs; the two whose choices the server gives take theirs with its first answer.
-  mem.look = mem.lookkind = "";
-  // A choice the page no longer offers leaves the box with none.
-  for (const [name, first] of [["kind", ""], ["lookkind", ""], ["lookdays", NEW.lookdays]]) if ($(name).selectedIndex < 0) $(name).value = first;
-  for (const name of ["all", "follow"]) $(name).checked = mem[name];
-  $("archive").open = mem.archive;
-  if (log) seek(log, log === mem.run ? mem : {});
-  turnTo(page ?? (PAGES.includes(mem.page) ? mem.page : "log"));
-}
-runs();
+
+export { PAGES, named, go, runs, openAt, seek, pickAt, turnTo };
