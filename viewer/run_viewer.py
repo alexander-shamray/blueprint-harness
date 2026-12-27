@@ -847,12 +847,12 @@ class Runs:
         """`task_graph.total` of these repositories as the graph has them, with what a heading says beside it: the syncs,
         the ids of the issues `filed` today, None where that is known of no repository, how many of them are paused, how
         many were `filed_since` the open conductor run began, and the names of those whose list cannot be read, `untold`
-        those whose issues of today are not known, and `stale`, since when GitHub does not answer, {"at": the oldest of the
-        last good readings, "repos": the names of whose, None for all, "held": whether it is the viewer that does not ask, for
-        the hourly limit}, None where it does or never did."""
+        those whose issues of today are not known, and `stale`, since when GitHub does not answer, None where it does."""
         read = [(repo["name"], repo["today"]) for repo in repos if repo["today"]]
         filed = [(name, each) for name, today in read for each in today["filed"]]
         since = [today["since"] for _, today in read if today["since"] is not None]
+        # One GitHub never told of has no such time. `at` is the oldest of theirs, `repos` None where that is all of them, and
+        # `held` that the viewer itself does not ask, for the hourly limit.
         late = [repo for repo in repos if repo["unread"] and repo["asked"]]
         return {**task_graph.total([repo["summary"] for repo in repos]),
                 "syncing": sum(repo["syncing"] for repo in repos) or None,
