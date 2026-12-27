@@ -724,10 +724,10 @@ const summed = counts => Object.entries(NUMBERS).map(([name, [sign, cls, one, ma
   return { name, sign, cls, n, word: n % 10 === 1 && n % 100 !== 11 ? one : many, beside: BESIDE[name]?.(counts ?? {}) ?? [], about: ABOUT[name](counts ?? {}) }; });
 // What stands beside a number, [class, text] each: the agents where they are not as many as the tasks; and the day's, what is
 // the run's own, what is the others', and what was filed, which is said as soon as the server tells of it, unread or not. A
-// repository whose list has a line of its own under the numbers is not said to be on its way.
+// repository that has a line of its own under the numbers, for its list or for its age, is not said to be on its way.
 const BESIDE = { running: ({ running, agents }) => agents == null || agents === running ? [] : [["crew", `${agents} ${plural(agents, "агент", "агента", "агентов")}`]],
-  done: ({ done_today: own, others, filed, untold, unread: lost }) => [...own || others || filed !== undefined ? [["", `сегодня ${own ?? 0}${others ? ` (+${others} ${plural(others, "сторонняя", "сторонних", "сторонних")})` : ""}`]] : [],
-    ...filed !== undefined ? [["came", `заведено ${filed?.length ?? "н/д"}${untold?.some(name => !lost?.includes(name)) ? ", ещё читается" : ""}`]] : []] };
+  done: ({ done_today: own, others, filed, untold, unread: lost, stale }) => [...own || others || filed !== undefined ? [["", `сегодня ${own ?? 0}${others ? ` (+${others} ${plural(others, "сторонняя", "сторонних", "сторонних")})` : ""}`]] : [],
+    ...filed !== undefined ? [["came", `заведено ${filed?.length ?? "н/д"}${untold?.some(name => !lost?.includes(name) && !(stale && (stale.repos ?? untold).includes(name))) ? ", ещё читается" : ""}`]] : []] };
 // What each number counts, for its tooltip.
 const ABOUT = { ready: () => "Задачи, которые свободный агент может начать сейчас", standing: () => "Остальные открытые задачи: каждая чего-то ждёт",
   running: ({ agents, syncing, crews = [] }) => ["Задачи, которые ведут агенты или которые в списке задач уже взяты", agents != null && `Агентов: ${agents}${syncing ? `, из них с синхронизацией: ${syncing}` : ""}`,
@@ -853,7 +853,7 @@ function summary(counts, key, about = {}) {
 }
 // Under the numbers, what they lack, a line each in plain words; pressed, it opens the list of the sources, where the reason is.
 function lacking({ stale, unread: lost }, key) {
-  return Object.entries({ stale: stale && `GitHub не отвечает ${startedAt(stale.at)}, числа на это время${stale.repos ? `: ${stale.repos.join(", ")}` : ""}`,
+  return Object.entries({ stale: stale && `GitHub ${stale.held ? "не спрашивают из-за лимита" : "не отвечает"} ${startedAt(stale.at)}, числа на это время${stale.repos ? `: ${stale.repos.join(", ")}` : ""}`,
     lost: lost && `Без задач ${lost.join(", ")}: ${lost.length > 1 ? "списки не читаются" : "список не читается"}` }).filter(([, text]) => text).map(([name, text]) => {
     const line = el("button", "plain lack", text); line.type = "button"; line.dataset.key = `${name}/${key}`; line.onclick = toSources; return line; });
 }

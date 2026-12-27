@@ -848,7 +848,8 @@ class Runs:
         the ids of the issues `filed` today, None where that is known of no repository, how many of them are paused, how
         many were `filed_since` the open conductor run began, and the names of those whose list cannot be read, `untold`
         those whose issues of today are not known, and `stale`, since when GitHub does not answer, {"at": the oldest of the
-        last good readings, "repos": the names of whose, None for all}, None where it does or never did."""
+        last good readings, "repos": the names of whose, None for all, "held": whether it is the viewer that does not ask, for
+        the hourly limit}, None where it does or never did."""
         read = [(repo["name"], repo["today"]) for repo in repos if repo["today"]]
         filed = [(name, each) for name, today in read for each in today["filed"]]
         since = [today["since"] for _, today in read if today["since"] is not None]
@@ -858,7 +859,8 @@ class Runs:
                 "syncs": sum(repo["syncs"] for repo in repos) or None,
                 "unread": sorted({*absent, *(repo["name"] for repo in repos if repo["error"])}) or None,
                 "stale": {"at": min(repo["asked"] for repo in late),
-                          "repos": None if len(late) == len(repos) else [repo["name"] for repo in late]} if late else None,
+                          "repos": None if len(late) == len(repos) else [repo["name"] for repo in late],
+                          "held": bool(unasked())} if late else None,
                 "filed": [f"{name}#{each['number']}" for name, each in filed] if read else None,
                 "filed_paused": sum(task_graph.on_hold(each) for _, each in filed) or None,
                 "filed_since": sum(since) if since else None,
