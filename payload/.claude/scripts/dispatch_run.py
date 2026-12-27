@@ -5874,7 +5874,9 @@ def _wake(
         # No file is kept from the red's own fix, which every group that waits on the red waits for.
         chosen, reserved = choose([g for g in candidates if g.id in fixes]) if fixes else [], {}
     elif reserved:
-        chosen = choose(candidates, due, waited, reserved)
+        beside = choose(candidates, due, waited, reserved)
+        # With nothing running, a wake that launched nothing would end the night over a wait that is soon to end.
+        chosen, reserved = (beside, reserved) if beside or active else (chosen, {})
     # Why each ready group this wake leaves waiting did not start, so `status` can say it while a pair stands free.
     held = held_back(
         candidates + running,

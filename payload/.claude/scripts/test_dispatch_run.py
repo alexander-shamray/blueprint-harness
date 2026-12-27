@@ -8632,6 +8632,12 @@ class ReadyToMergeTests(TwoAtWork):
         with mock.patch.object(dr, "_read_github", return_value=(0, "", "")):
             self.assertEqual("launch: B1", self.wake()[-1], "rerun and green")
 
+    def test_a_night_with_nothing_else_to_do_takes_its_files_and_does_not_end(self):
+        self.came_back(reason=YieldTests.RUNNER)
+        todo = Path("todo.md")
+        todo.write_text(tasks_of(self.rows["B1"], self.rows["C1"]), encoding="utf-8", newline="")
+        self.assertEqual("launch: C1", self.wake()[-1])
+
     def test_one_github_ended_goes_first_at_the_next_wake(self):
         self.came_back(reason=YieldTests.NETWORK)
         self.beside()
