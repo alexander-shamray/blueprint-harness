@@ -535,9 +535,11 @@ started:
 `machine` in `heavy_work.py` is the one place the load is read, and
 `state.json`'s `machine` keeps the last reading, by which `status`, the idle
 reason and the idle count go: an executor idle under an overload is not one
-ready work could take. A reading under two minutes old is used again, so the
-session's `wake` agrees with the pass that woke it. A crossing of a limit is a
-line in `journal.md`.
+ready work could take. Its `lately` keeps the readings of the last five
+minutes, by which the viewer warns: amber where most of them are past a limit,
+red where every start took over 2 s for a minute, and nothing for one reading.
+A reading under two minutes old is used again, so the session's `wake` agrees
+with the pass that woke it. A crossing of a limit is a line in `journal.md`.
 
 A reading is the processor's use over its span and the medians of five samples
 of its queue and of a start of Git's `dash`, which hooks and helpers start all

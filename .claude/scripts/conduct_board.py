@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
+from statistics import median
 
 sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
 # Last, so it answers only for one of the payload's until a sync renders it beside this file.
@@ -154,6 +155,10 @@ MOVED_FOR = {
     "the machine is overloaded": "overload",
     "the machine gives no reading": "unread",
     "every executor at work": "room"}
+# The machine is in trouble where most readings of so many minutes are past a limit of an overload, and stands where a
+# process takes over `STALL` seconds to start in every reading for `STALL_FOR` minutes; by *Overload*, in
+# docs/commands/conduct.md, one bad reading is neither.
+TROUBLE_FOR, STALL, STALL_FOR = 5, 2, 1
 # For how many hours `day.json` keeps the count of executors; how many minutes apart two equal counts are kept; and how
 # far apart two counts may be before nothing is known between them.
 DAY_HOURS, DAY_EVERY, DAY_GAP = 24, 10, 25
@@ -1010,12 +1015,15 @@ def keep_reading(directory, read):
     # A pass may go by the reading the last one kept, which does not come before itself.
     if over and overload(before) and before.get("at") != read.get("at"):
         read = {**read, "again": True}
+    if "why" in read:
+        read = {**read, "unread": (before or read).get("unread") or (before or read)["at"]}
     if bool(over) != bool(overload(before)):
         _journal(
             directory,
             [over or (machine_line(read) if "why" in read else
                       "the machine is within its limits again")])
-    save(directory, "state.json", {**state, "machine": read})
+    lately = [each for each in state.get("lately", []) if each["at"] != read["at"] and _apart(each, read) <= TROUBLE_FOR]
+    save(directory, "state.json", {**state, "machine": read, "lately": [*lately, read]})
     return over, bool(over) and not read.get("again")
 
 
@@ -1046,12 +1054,40 @@ def machine_marks(read):
             "ok" if read[key] < most else "wait" for key, most in ROOM.items()}
 
 
+def _apart(one, other):
+    """How many minutes lie between two readings."""
+    return abs((moment(other["at"]) - moment(one["at"])).total_seconds()) / 60
+
+
+def machine_trouble(lately):
+    """What is wrong with the machine by its readings of the last `TROUBLE_FOR` minutes, or None where it only works:
+    `level`, `bad` where it stands and `wait` where it is slow, and `by` which value, `start` or `queue`, with the
+    `value`."""
+    reads = [each for each in lately if "why" not in each]
+    if len(reads) < 2 or reads[-1] is not lately[-1]:
+        return None
+    first = next((n for n in range(len(reads), 0, -1) if reads[n - 1]["start"] <= STALL), 0)
+    if first < len(reads) and _apart(reads[first], reads[-1]) >= STALL_FOR:
+        return {"level": "bad", "by": "start", "value": reads[-1]["start"]}
+    past = {key: [each[key] for each in reads if machine_marks(each)[key] == "bad"] for key in ("start", "queue")}
+    if 2 * sum(map(bool, map(overload, reads))) <= len(reads):
+        return None
+    by = max(past, key=lambda key: len(past[key]))
+    return {"level": "wait", "by": by, "value": median(past[by])}
+
+
 def machine_facts(state):
-    """The run's last reading with `machine_marks` and the `room` and `limits` they go by, None before the first."""
+    """The run's last reading with `machine_marks`, the `room` and `limits` they go by and its `machine_trouble`, None
+    before the first."""
     read = state.get("machine")
     if not isinstance(read, dict):
         return None
-    return {**read, "marks": machine_marks(read), "room": ROOM, "limits": _limits(read)}
+    return {
+        **read,
+        "marks": machine_marks(read),
+        "room": ROOM,
+        "limits": _limits(read),
+        "trouble": machine_trouble(state.get("lately", []))}
 
 
 # The Actions minutes

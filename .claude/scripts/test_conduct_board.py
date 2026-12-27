@@ -2489,8 +2489,50 @@ class TheMachine(Workspace):
                 **self.SLOW,
                 "marks": {"use": "wait", "queue": "ok", "start": "bad"},
                 "room": cb.ROOM,
-                "limits": cb.OVERLOADED},
+                "limits": cb.OVERLOADED,
+                "trouble": None},
             cb.machine_facts({"machine": self.SLOW}))
+
+    @staticmethod
+    def reads(*values, every=30):
+        """Readings `every` seconds apart, the last now, each {"queue": …, "start": …} over an easy one."""
+        last = cb.now()
+        return [{**EASY, **each, "at": (last - timedelta(seconds=every * back)).isoformat()}
+                for back, each in zip(range(len(values) - 1, -1, -1), values)]
+
+    def test_a_machine_is_in_trouble_by_most_readings_and_stands_by_a_minute_of_them(self):
+        slow, stalled, queued = {"start": 0.4}, {"start": 2.5}, {"queue": 260}
+        for values, trouble in (
+            ([], None),
+            ([slow], None),
+            ([{}, {}, slow], None),
+            ([slow, {}], None),
+            ([slow, {}, slow], {"level": "wait", "by": "start", "value": 0.4}),
+            ([queued, slow, queued], {"level": "wait", "by": "queue", "value": 260}),
+            ([{"use": 100, "queue": 90}] * 5, None),
+            # Two seconds is no stall yet, and neither is half a minute past it.
+            ([{"start": 2}] * 4, {"level": "wait", "by": "start", "value": 2}),
+            ([{}, {}, {}, stalled, stalled], None),
+            ([{}, {}, {}, stalled, stalled, stalled], {"level": "bad", "by": "start", "value": 2.5}),
+            ([stalled, stalled, stalled, {}], {"level": "wait", "by": "start", "value": 2.5})
+        ):
+            with self.subTest(values=values):
+                self.assertEqual(trouble, cb.machine_trouble(self.reads(*values)))
+        # With no reading now, nothing is known of now.
+        self.assertIsNone(cb.machine_trouble([*self.reads(slow, slow), {"at": cb.stamp(), "why": "no counter"}]))
+
+    def test_the_state_keeps_five_minutes_of_readings_and_since_when_there_is_none(self):
+        self.start()
+        state = lambda: cb.load(self.run_dir, "state.json")  # noqa: E731
+        reads = self.reads(*[{}] * 7, every=60)
+        for read in [*reads, reads[-1]]:
+            cb.keep_reading(self.run_dir, read)
+        self.assertEqual([read["at"] for read in reads[1:]], [read["at"] for read in state()["lately"]])
+        for _ in range(2):
+            cb.keep_reading(self.run_dir, {"at": cb.stamp(), "why": "no counter"})
+            self.assertEqual(reads[-1]["at"], state()["machine"]["unread"])
+        cb.keep_reading(self.run_dir, self.reads({})[0])
+        self.assertNotIn("unread", state()["machine"])
 
     def test_status_says_where_the_processors_use_is_not_the_counters(self):
         read = {**EASY, "at": "12:00"}
@@ -3734,7 +3776,7 @@ class AnOlderRun(Workspace):
         state = cb.load(self.run_dir, "state.json")
         self.assertEqual(
             {**OLD_FILES["state.json"], "repos": [BACKEND, FRONTEND, HARNESS]},
-            {key: value for key, value in state.items() if key not in ("added", "idle", "machine")})
+            {key: value for key, value in state.items() if key not in ("added", "idle", "machine", "lately")})
         self.assertEqual((0, "mode speed"), self.main("mode", "speed", "--by", "telegram", "--run", OLD_RUN))
         code, path = self.main("report", "--run", OLD_RUN)
         self.assertEqual(0, code, path)
