@@ -358,7 +358,17 @@ def _line_starts(text):
 
 _CLOSERS = {"(": ")", "[": "]", "{": "}"}
 _CS_TYPES = frozenset(("class", "struct", "interface", "namespace"))
-_CS_NO_NAMES = _CS_TYPES | {"record", "extension", "enum", "where", "delegate", "using", "case", "return", "from", "orderby"}
+_CS_NO_NAMES = _CS_TYPES | {
+    "record",
+    "extension",
+    "enum",
+    "where",
+    "delegate",
+    "using",
+    "case",
+    "return",
+    "from",
+    "orderby"}
 _CS_QUERY = frozenset(("ascending", "descending", "from", "group", "join", "let", "orderby", "select", "where"))
 _CS_BEFORE_CALL = frozenset((
     "and",
