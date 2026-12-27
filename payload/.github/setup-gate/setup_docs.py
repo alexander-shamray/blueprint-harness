@@ -17,6 +17,7 @@ import sys
 import textwrap
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -493,6 +494,20 @@ def print_tools(report: dict, headed: bool) -> None:
             print(("  ".join(cell.ljust(width) for cell, width in zip(row, widths)) + "  " + row[4]).rstrip())
 
 
+def strings(value: object) -> list[str]:
+    """Every string a JSON value holds, its keys aside."""
+    if isinstance(value, str):
+        return [value]
+    inner = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return [text for each in inner for text in strings(each)]
+
+
+def loopback(url: str) -> bool:
+    """Whether a URL is of the reader's own machine, where nothing answers the check."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return host == "localhost" or host.startswith("127.")
+
+
 def links(root: Path) -> dict[str, list[str]]:
     """Each external URL the manifest and the setup documents name, with the files that name it, in file order."""
     found: dict[str, list[str]] = {}
@@ -501,7 +516,13 @@ def links(root: Path) -> dict[str, list[str]]:
         path = root / rel
         if not path.is_file():
             continue
-        for url in URL.findall(path.read_text(encoding="utf-8")):
+        text = path.read_text(encoding="utf-8")
+        if rel == MANIFEST:
+            # Read as JSON, since an escape such as `\n` behind a URL is no part of it.
+            text = "\n".join(strings(json.loads(text)))
+        for url in URL.findall(text):
+            if loopback(url):
+                continue
             named = found.setdefault(url.rstrip(".,;:"), [])
             if rel not in named:
                 named.append(rel)
@@ -523,7 +544,9 @@ def probe(url: str, opener=urllib.request.urlopen, attempts: int = 2, wait=time.
             reason = f"HTTP {exc.code}"
             continue
         except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
-            reason = f"{type(exc).__name__}: {getattr(exc, 'reason', exc)}"
+            # The kind alone: its text can hold what the server sent, and the reason goes into a public issue.
+            inner = getattr(exc, "reason", None)
+            reason = type(inner if isinstance(inner, BaseException) else exc).__name__
             continue
         if 200 <= status < 300:
             return ""

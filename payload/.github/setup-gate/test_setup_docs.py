@@ -492,7 +492,21 @@ class LinkTests(Tree):
         self.assertEqual(waits, [30])
         self.assertEqual(setup_docs.probe("https://c/", urlopen, wait=waits.append), "")
         self.assertEqual(setup_docs.probe("https://d/", urlopen, wait=waits.append), "HTTP 301")
-        self.assertEqual(setup_docs.probe("https://e/", urlopen, wait=waits.append), "BadStatusLine: junk")
+        self.assertEqual(setup_docs.probe("https://e/", urlopen, wait=waits.append), "BadStatusLine")
+
+    def test_a_loopback_url_is_no_link_and_an_escape_is_no_part_of_one(self) -> None:
+        self.write("setup/manifest.json", json.dumps({
+            "a": ["open http://localhost:8080/x", "http://127.0.0.1/", "see https://example.com/one\nthen go on"]}))
+        self.assertEqual(setup_docs.links(self.root), {"https://example.com/one": ["setup/manifest.json"]})
+
+    def test_the_reason_names_a_failure_s_kind_and_none_of_its_text(self) -> None:
+        for error, reason in (
+            (urllib.error.URLError(TimeoutError("sent by the server")), "TimeoutError"),
+            (urllib.error.URLError("sent by the server"), "URLError")
+        ):
+            with self.subTest(reason=reason):
+                urlopen = opener({"https://a/": [error]})
+                self.assertEqual(setup_docs.probe("https://a/", urlopen, wait=lambda _: None), reason)
 
     def test_each_dead_url_is_filed_once_and_one_already_open_is_not_filed_again(self) -> None:
         calls = []
