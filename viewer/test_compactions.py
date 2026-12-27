@@ -279,7 +279,8 @@ cases["a hit in what stands under a compaction opens its line"] = async () => {
 cases["the warning of a card is whole on a phone"] = async () => {
   frame.style.width = "360px"; const night = given.runs.nights[0], group = { ...night.groups[0], status: "running", squeezed: 12, last: "now" };
   await open("/", null, { runs: { ...given.runs, nights: [{ ...night, groups: [group] }] } });
-  const said = await until(() => $$("#runs small.wait").find(e => /память/.test(e.textContent)), "the warning"); same(said.scrollWidth <= said.clientWidth, true, "none of it is cut");
+  const said = await until(() => $$("#runs small.wait").find(e => /память/.test(e.textContent)), "the warning");
+  said.style.letterSpacing = "3px"; same(said.scrollWidth <= said.clientWidth, true, "none of it is cut");
   same(win.getComputedStyle(said).color !== win.getComputedStyle($("#runs .task .dim")).color, true, "it stands out");
 };
 """
