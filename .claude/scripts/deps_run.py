@@ -264,7 +264,8 @@ def chain(checkouts: list[str], run_child, kernel32=None) -> int:
                 except OSError as error:
                     code, why = 2, f" ({error})"
                 print(f"{checkout}: exit {code}{why}", flush=True)
-                worst = max(worst, code)
+                # On POSIX a child a signal ended has a negative code, which would count as better than 0.
+                worst = max(worst, code if code >= 0 else 128 - code)
         # Last, so the end of the log is what has waited for a person since the night before.
         stood = [line for checkout in checkouts for line in stood_lines(checkout)]
         if stood:
@@ -400,8 +401,11 @@ class Tools:
             raise Unread(f"pr-main-checks.sh printed {problem}")
         checks = {}
         for row in rows:
-            # A name run twice on one commit is failed when either run is: that is the one a bump is excused by.
-            if checks.get(row["name"]) not in FAILED_STATES:
+            # A name run twice on one commit is failed when either run is: that is the one a bump is excused by. Then one
+            # still unsettled outranks a green one, since it may yet fail.
+            held = checks.get(row["name"])
+            if held is None or (held not in FAILED_STATES
+                                and (row["state"] in FAILED_STATES or held in GREEN_STATES)):
                 checks[row["name"]] = row["state"]
         return checks
 
@@ -557,7 +561,7 @@ class NoRepair:
     def busy(self):
         return False
 
-    def cut(self):
+    def cut(self, why=None):
         pass
 
     def leave(self):
@@ -894,7 +898,7 @@ def night_loop(root, run: str, tools, repair, cutoff: datetime, clock, sleep) ->
             break
         _wait(repair, sleep, saved)
     # An executor already running is left to finish, and the report waits for its exit; nothing new starts.
-    repair.cut()
+    repair.cut(why)
     left = LINGER_SECONDS
     while repair.busy() and left > 0:
         sleep(CHILD_SECONDS)
@@ -1705,9 +1709,10 @@ class Repairs:
             self.saved()
         return bool(done)
 
-    def cut(self):
-        """At the night's end a window's wait is ended, its repair left for the next night, and a merge that
-        could not be verified is asked about once more."""
+    def cut(self, why=None):
+        """At the night's end, for the reason `why`, nothing new starts, a window's wait is ended, its repair left for
+        the next night, and a merge that could not be verified is asked about once more."""
+        self.ended = self.ended or why
         for item in [item for item in self.children if item[1] == "wait"]:
             self.children.remove(item)
             item[0].kill()
@@ -2127,8 +2132,13 @@ def usage_lines(root, run: str, tools) -> list[str]:
 def cutoff_after(start: datetime, cutoff: str) -> datetime:
     """The next moment the clock reads `cutoff` after `start`: today, or tomorrow when today's has passed."""
     hour, minute = (int(part) for part in cutoff.split(":"))
-    end = start.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    return end if end > start else end + timedelta(days=1)
+    local = start.replace(tzinfo=None)
+    end = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    end = end if end > local else end + timedelta(days=1)
+    if start.tzinfo and start.utcoffset() == local.astimezone().utcoffset():
+        # This machine's clock: the offset is that of the end, which a clock change in the night makes another.
+        return end.astimezone()
+    return end.replace(tzinfo=start.tzinfo)
 
 
 def night_argv(until: datetime, pairs: int | None = None) -> list[str]:

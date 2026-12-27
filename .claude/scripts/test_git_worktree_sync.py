@@ -90,6 +90,23 @@ class SyncShape(unittest.TestCase):
         fetched, seed = tips.stdout.split()
         self.assertEqual(seed, fetched, "the fetch wrote origin's tip into the tracking ref")
 
+    def test_a_failed_add_takes_its_branch_back_so_a_retry_succeeds(self):
+        # Git refuses to add a worktree whose registration is locked, though its directory has gone.
+        root = self.fixture()
+        locked = run_bash(
+            'git -C "$C" worktree add -q --detach "$P" && git -C "$C" worktree lock "$P" && rm -rf "$C/$P"',
+            C=f"{root}/checkout",
+            P=PATH)
+        self.assertEqual(0, locked.returncode, locked.stderr)
+        failed = self.sync(f"{root}/checkout")
+        self.assertNotIn(failed.returncode, (0, 2, 3, 4), failed.stderr)
+        self.assertIn(f"removed {BRANCH}", failed.stderr)
+        left = run_bash('git -C "$C" config --get-regexp "^branch\\.chore"', C=f"{root}/checkout")
+        self.assertEqual("", left.stdout)
+        run_bash('git -C "$C" worktree unlock "$P" && git -C "$C" worktree prune', C=f"{root}/checkout", P=PATH)
+        again = self.sync(f"{root}/checkout")
+        self.assertEqual(0, again.returncode, again.stderr)
+
     def test_the_add_spells_core_longpaths_in_a_code_line(self):
         # Only a Windows run can fail on a path past 260 characters, so the spelling is held on every platform,
         # against code lines a comment cannot satisfy.

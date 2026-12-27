@@ -94,12 +94,15 @@ def command(tool: str, given: dict) -> str:
     if any(value is not None and key not in known for key, value in given.items()) or (
             kind is not None and kind not in ("callers", "all")):
         return bare
-    words = [CBX, sub]
+    words, terms = [CBX, sub], []
     for key in positional:
         value = given.get(key)
         if not carried(value):
             return bare
-        words.append(shlex.quote(value))
+        terms.append(shlex.quote(value))
+    # A term that starts with a dash is an option to the CLI unless it stands behind `--`, and so behind every option.
+    dashed = any(given[key].startswith("-") for key in positional)
+    words += [] if dashed else terms
     if kind is not None:
         words += ["--kind", kind]
     for key, option in options.items():
@@ -113,7 +116,7 @@ def command(tool: str, given: dict) -> str:
         if not carried(session):
             return bare
         words += ["--session", shlex.quote(session)]
-    return "`" + " ".join(words + ["--json"]) + "`"
+    return "`" + " ".join([*words, "--json", *(("--", *terms) if dashed else ())]) + "`"
 
 
 def unopenable(roots: list[Path]) -> str | None:

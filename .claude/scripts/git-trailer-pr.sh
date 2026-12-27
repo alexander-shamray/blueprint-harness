@@ -53,7 +53,10 @@ fi
 
 # The exec skips a commit that has the trailer, so a rerun after a failed push changes nothing already done.
 if [ "$owned" -lt "$total" ]; then
-  exec_cmd="git log -1 --format=%B | git interpret-trailers --parse | grep -qx '$wanted' || git commit --amend --no-edit --trailer '$wanted'"
+  # Not `git commit --trailer`, which writes below a `---` line, where no reader of trailers looks: Dependabot's have one.
+  exec_cmd="git log -1 --format=%B | git interpret-trailers --parse | grep -qx '$wanted' || \
+git log -1 --format=%B | git interpret-trailers --trailer '$wanted' | \
+git commit --quiet --amend --allow-empty --cleanup=whitespace -F -"
   replay "adding the trailer" "$exec_cmd" "$base_oid"
 fi
 

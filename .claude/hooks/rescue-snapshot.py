@@ -34,7 +34,7 @@ QUOTED = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.""", re.S)
 # A command none of whose words could name a class leaves before the argv reader loads, so `git status` costs two
 # searches. Loose on purpose: a false hit costs the reader, never a snapshot.
 GIT_WORD = re.compile(r"(?i)(?<![\w.-])git(?![\w-])")
-VERB_WORD = re.compile(r"(?<![\w-])(?:reset|clean|checkout|switch|restore|rm|stash|worktree|branch|push)"
+VERB_WORD = re.compile(r"(?<![\w-])(?:reset|clean|checkout|switch|restore|rm|mv|merge|stash|worktree|branch|push)"
                        r"(?![\w-])")
 # The snapshot is this hook's commit, not the session's, and a host with no identity configured still writes it.
 IDENTITY = {
@@ -139,9 +139,9 @@ def global_reach(guard, words, literals, cwd, command):
 
 def push_jobs(options, operands):
     """The remote-tracking tips a forced or deleting push replaces, as `(kind, class, what)`."""
-    force = "--force" in options or short_letter(options, "f") or any(
+    force = long_option(options, "--force") or short_letter(options, "f") or any(
         option.startswith("--force-with-lease") for option in options)
-    delete = "--delete" in options or short_letter(options, "d")
+    delete = long_option(options, "--delete") or short_letter(options, "d")
     names = [literal for _, literal in operands]
     if not names or names[0] is None or not REMOTE_NAME.match(names[0]):
         return [("revision", "push-force", "@{push}")] if force and not names else []
@@ -284,13 +284,23 @@ def subcommand_jobs(guard, words, literals, cwd, extra, command):
         # Unforced, git refuses to remove what differs from `HEAD`; `--cached` leaves the file where it is.
         options, _, _ = split_arguments(words, literals)
         forced = long_option(options, "--force") or short_letter(options, "f")
-        spared = "--cached" in options or "--dry-run" in options or short_letter(options, "n")
+        spared = long_option(options, "--cached", "--dry-run") or short_letter(options, "n")
         return [("tree", "rm", cwd)] if forced and not spared else []
+    if sub == "mv":
+        # Unforced, git refuses a destination that exists.
+        options, _, _ = split_arguments(words, literals)
+        forced = long_option(options, "--force") or short_letter(options, "f")
+        spared = long_option(options, "--dry-run") or short_letter(options, "n")
+        return [("tree", "mv", cwd)] if forced and not spared else []
+    if sub == "merge":
+        # While a merge is in progress it is `git reset --merge`.
+        options, _, _ = split_arguments(words, literals)
+        return [("tree", "reset-merge", cwd)] if long_option(options, "--abort") else []
     if sub == "restore":
         options, _, _ = split_arguments(words, literals, RESTORE_VALUED)
         letters = before_value(options, "s")
-        staged = "--staged" in options or short_letter(letters, "S")
-        worktree = "--worktree" in options or short_letter(letters, "W")
+        staged = long_option(options, "--staged") or short_letter(letters, "S")
+        worktree = long_option(options, "--worktree") or short_letter(letters, "W")
         return [] if staged and not worktree else [("tree", "restore", cwd)]
     if sub == "stash":
         options, operands, _ = split_arguments(words, literals)
@@ -322,16 +332,16 @@ def subcommand_jobs(guard, words, literals, cwd, extra, command):
         return [("worktree", "worktree-remove", place) for place in ([None] if None in places else places)]
     if sub == "branch":
         options, operands, after = split_arguments(words, literals, BRANCH_VALUED)
-        if "--delete" in options or short_letter(options, "dD"):
+        if long_option(options, "--delete") or short_letter(options, "dD"):
             klass = "branch-delete"
-        elif "--move" in options or short_letter(options, "mM"):
+        elif long_option(options, "--move") or short_letter(options, "mM"):
             klass = "branch-move"
-        elif "--copy" in options or short_letter(options, "cC"):
+        elif long_option(options, "--copy") or short_letter(options, "cC"):
             # Only a forced copy overwrites its target; `-c` alone refuses one that exists.
-            if not ("--force" in options or short_letter(options, "Cf")):
+            if not (long_option(options, "--force") or short_letter(options, "Cf")):
                 return []
             klass = "branch-copy"
-        elif "--force" in options or short_letter(options, "f"):
+        elif long_option(options, "--force") or short_letter(options, "f"):
             klass = "branch-force"
         else:
             return []
@@ -342,9 +352,12 @@ def subcommand_jobs(guard, words, literals, cwd, extra, command):
             names = names[:1]
         elif klass == "branch-copy":
             names = names[-1:]
+        # `-r` beside a delete names remote-tracking tips.
+        remote = klass == "branch-delete" and (long_option(options, "--remotes") or short_letter(options, "r"))
+        prefix = "refs/remotes/" if remote else "refs/heads/"
         if any(name is None or RENAMED.search(name) for name in names):
-            return [("branches", klass, "refs/heads/")]
-        return [("revision", klass, f"refs/heads/{name}") for name in names if name]
+            return [("branches", klass, prefix)]
+        return [("revision", klass, f"{prefix}{name}") for name in names if name]
     if sub == "push":
         options, operands, after = split_arguments(words, literals, PUSH_VALUED)
         return push_jobs(options, operands + after)

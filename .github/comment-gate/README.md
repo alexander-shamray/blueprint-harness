@@ -9,7 +9,8 @@ to a C# file runs past `WIDTH_LIMIT` columns; and no prose line it adds to a
 Markdown file runs past `PROSE_LIMIT`.**
 The style guide `docs/harness-local.md` *Documents* names owns the rule:
 its section on comments, and the widths of code and of prose; this gate is
-their mechanical half.
+their mechanical half. `PROSE_LIMIT` is an upper bound every target shares:
+a guide may set a narrower width for prose, which this gate does not hold.
 
 ## What it reads
 

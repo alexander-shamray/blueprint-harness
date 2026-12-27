@@ -1106,6 +1106,52 @@ class PathTests(unittest.TestCase):
         self.assertEqual(["A1"], db.pick(waves, ok, claims, [], [], 4))
         self.assertEqual(["A1"], db.pick(groups, ok, claims, [], [], 4, weights={"A1": db.Weight(1)}))
 
+    def test_one_ready_to_merge_goes_first_past_every_claim_and_a_reserved_one_keeps_its_files(self):
+        groups = db.groups(db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}") for n in range(1, 5)))))
+        claims = {
+            "A1": self.claim({"a.cs"}),
+            "A2": self.claim({"b.cs"}),
+            "A3": self.claim({"a.cs", "b.cs"}),
+            "A4": self.claim({"b.cs"})}
+        ok = {g.id: (True, "") for g in groups}
+        for slots, chosen, held in (
+            (1, ["A3"], {"A2": "overlaps A3", "A4": "overlaps A3"}),
+            (0, [], {"A2": "no slot left", "A3": "no slot left", "A4": "no slot left"})
+        ):
+            with self.subTest(slots):
+                picked = db.pick(groups, ok, claims, ["A1"], [], slots, first=("A2",), urgent={"A4"}, landing={"A3"})
+                self.assertEqual(chosen, picked)
+                self.assertEqual(held, db.held_back(groups, ok, claims, ["A1"], [], picked, landing={"A3"}))
+        waits = {**ok, "A2": (False, "ready to merge: waits on the red main, #7, until it closes")}
+        for claim, chosen, held in (
+            (
+                claims["A2"],
+                ["A1"],
+                {
+                   "A3": "overlaps A1",
+                   "A4": "A2 goes next, it is ready to merge"}),
+            # One whose paths nobody knows would hold the whole board.
+            (self.claim({"b.cs"}, unknown=True), ["A1", "A4"], {"A3": "overlaps A1, A4"})
+        ):
+            with self.subTest(claim):
+                known = {**claims, "A2": claim}
+                picked = db.pick(groups, waits, known, [], [], 4, reserved={"A2"})
+                self.assertEqual(chosen, picked)
+                self.assertEqual(held, db.held_back(groups, waits, known, [], [], picked, reserved={"A2"}))
+
+    def test_a_rest_that_only_a_reserved_group_holds_still_goes_next(self):
+        groups = db.groups(db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}") for n in range(1, 4)))))
+        claims = {"A1": self.claim({"a.cs"}), "A2": self.claim({"a.cs", "b.cs"}), "A3": self.claim({"b.cs"})}
+        ok = {"A1": (False, "it waits"), "A2": (True, ""), "A3": (True, "")}
+        rests = {"A2": db.REST_PASSES}
+        picked = db.pick(groups, ok, claims, [], [], 4, rests=rests, reserved={"A1"})
+        self.assertEqual([], picked)
+        self.assertEqual(
+            {
+                "A2": "A1 goes next, it is ready to merge",
+                "A3": f"A2 goes next, a rest passed over {db.REST_PASSES} times"},
+            db.held_back(groups, ok, claims, [], [], picked, rests, reserved={"A1"}))
+
     def test_a_later_wave_runs_beside_an_earlier_one_when_free(self):
         groups = db.groups(db.parse_tasks(tasks_of(
             line(number=1, gid="A1", wave=1),

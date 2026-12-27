@@ -127,7 +127,8 @@ forget() {
 # delete one, unregisters the worktree anyway and leaves its directory behind.
 # The status is captured, so the checks below run whatever git exits.
 status=0
-git -c core.longpaths=true worktree remove "$path" || status=$?
+# Untracked work is seen whatever status.showUntrackedFiles says: under `no` git deletes it with the tree.
+git -c status.showUntrackedFiles=all -c core.longpaths=true worktree remove "$path" || status=$?
 # Git still registering the worktree is the dirty-tree refusal; one it no longer
 # registers is a failed delete. Asked by branch, so no spellings are compared.
 if [ -e "$path" ]; then
