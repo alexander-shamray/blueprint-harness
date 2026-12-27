@@ -501,12 +501,13 @@ const named = () => { const [page, ...rest] = location.hash.slice(1).split("&"),
   const journal = page === "journal" || phone.matches && page === "log" && !!names.get("run") && history.state === null;
   return { page: page === "journal" ? "log" : PAGES.includes(page) ? page : null, journal, task: names.get("task"), run: names.get("run") }; };
 // One click may change two of the three and is one step of the history. What the page changed by itself is none. A step keeps
-// that it was made here, so that there is one to go back by, and an address changed in place that the page wrote it. The page puts itself where it was, for it alone knows when that is drawn.
+// that it was made here, so that there is one to go back by, and any other address the page has stood at that it is the page's own. The page puts itself where it was, for it alone knows when that is drawn.
 history.scrollRestoration = "manual";
 let going = "";
 function go(how) {
   if (!going) queueMicrotask(() => { const to = address(), by = going; going = "";
-    if (to !== location.hash) { history[by](by === "pushState" || history.state || 0, "", to); if (by === "pushState" || document.hasFocus()) save(); } });
+    if (to !== location.hash) { history[by](by === "pushState" || history.state || 0, "", to); if (by === "pushState" || document.hasFocus()) save(); }
+    else if (history.state === null) history.replaceState(0, "", to); });
   if (going !== "replaceState") going = how;
 }
 // What the page had to let go of, said until another is chosen.
