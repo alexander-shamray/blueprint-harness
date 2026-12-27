@@ -40,9 +40,10 @@ class HintBound(unittest.TestCase):
         env["HINT_BOUND_SECONDS"] = bound
         env["CLAUDE_PROJECT_DIR"] = str(SCRIPTS.parent.parent)
         if start is not None:
-            # What bash reads before the wrapper alone: a start that took its time, which the shell's own clock counts.
+            # A start that took its time, which the shell's own clock counts. The wrapper's shell reads it first and
+            # drops the name, so no stub's shell does: bash 3.2 has not put the script in `$0` yet to be told by.
             slow = Path(d) / "start.sh"
-            slow.write_text(f'case "$0" in *hint-bound.sh) {start} ;; esac\n', encoding="utf-8", newline="\n")
+            slow.write_text(f"unset BASH_ENV\n{start}\n", encoding="utf-8", newline="\n")
             env["BASH_ENV"] = slow.as_posix()
         began = time.monotonic()
         r = subprocess.run(
