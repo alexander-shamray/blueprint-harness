@@ -2163,7 +2163,7 @@ class TheMachine(Workspace):
     """Past a limit of the machine's load nothing more is started, and nothing that runs is stopped."""
 
     dispatched, surveyed, ceiling = ThePool.dispatched, ThePool.surveyed, ThePool.ceiling
-    QUEUED, SLOW = {**EASY, "queue": 137}, {**EASY, "start": 1.2}
+    QUEUED, SLOW = {**EASY, "queue": 137, "start": 0.25}, {**EASY, "start": 1.2}
     WAITS = "the machine is overloaded: 137 threads wait for the processor, over 100"
 
     def status(self):
@@ -2225,8 +2225,11 @@ class TheMachine(Workspace):
         self.surveyed(BACKEND, 1, 2)
         night = self.dispatched("s1", BACKEND, 4, running=3)
         self.load = self.QUEUED
-        self.assertEqual([], cb.rebalance(self.run_dir))
-        self.assertEqual(1, self.ceiling(night))
+        # The first reading past a limit lowers no number, and the second in a row does.
+        for most in (4, 1):
+            with mock.patch.object(cb, "FRESH", 0):
+                self.assertEqual([], cb.rebalance(self.run_dir))
+            self.assertEqual(most, self.ceiling(night))
         self.assertFalse((night.parent / "STOP").exists())
         self.assertEqual(3, cb._live(json.loads(night.read_text(encoding="utf-8"))))
         # The night's own wake counts what is free by that number: none, though one of its three has ended.
@@ -2236,7 +2239,7 @@ class TheMachine(Workspace):
         said = self.status()
         self.assertEqual("pairs 6, free 4", said[1])
         self.assertEqual(f"idle 4: 4 free: {self.WAITS}", said[2])
-        self.assertTrue(said[3].startswith("machine: processor 60 %, 137 threads waiting for it, a process start 0.06 s"))
+        self.assertTrue(said[3].startswith("machine: processor 60 %, 137 threads waiting for it, a process start 0.25 s"))
         self.assertTrue(said[3].endswith(", overloaded: nothing more is started"))
         idle = cb.load(self.run_dir, "state.json")["idle"]
         self.assertEqual((4, 0), (idle["idle"], idle["usable"]))
