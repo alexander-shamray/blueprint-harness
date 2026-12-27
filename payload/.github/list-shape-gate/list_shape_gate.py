@@ -571,8 +571,8 @@ class Source:
             return
         if ";" in texts and self.lang != "py":
             return
-        frame.commas = [k for k in frame.level if self.tokens[k].text == ","]
-        frame.commas = [k for k in frame.commas if k not in self._inner_commas(frame.level)]
+        inner = self._inner_commas(frame.level)
+        frame.commas = [k for k in frame.level if self.tokens[k].text == "," and k not in inner]
         frame.items = self._items(frame.level, frame.commas)
         if len(frame.items) > 1:
             frame.kind = self._kind(frame, parent)
@@ -618,7 +618,7 @@ class Source:
         return found
 
     def _items(self, level, commas):
-        items, parts = [], []
+        items, parts, commas = [], [], set(commas)
         for k in [*level, None]:
             if k is None or k in commas:
                 if parts:
