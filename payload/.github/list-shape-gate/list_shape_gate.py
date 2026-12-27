@@ -55,6 +55,10 @@ def _line_end(text, i):
     return i
 
 
+def _lost(language, text, i, what):
+    return Unreadable(f"{language} with {what} at line {text.count(chr(10), 0, i) + 1}")
+
+
 def _cs_lex(text, i, out, hole=False):
     """The tokens from `i` to the end, or past the `}` that closes an interpolation's hole."""
     depth = nest = 0
@@ -71,7 +75,9 @@ def _cs_lex(text, i, out, hole=False):
             kind, i = "comment", _line_end(text, i)
         elif text.startswith("/*", i):
             close = text.find("*/", i + 2)
-            kind, i = "comment", n if close < 0 else close + 2
+            if close < 0:
+                raise _lost("C#", text, i, "an unclosed comment")
+            kind, i = "comment", close + 2
         elif c == "'":
             kind, i = "string", _cs_char(text, i)
         elif c in "$@\"" and (end := _cs_string(text, i)):
@@ -112,11 +118,13 @@ def _cs_directive(text, i):
     return len(text)
 
 
-def _cs_char(text, i):
-    i += 1
+def _cs_char(text, start):
+    i = start + 1
     while i < len(text) and text[i] not in "'\r\n":
         i += 2 if text[i] == "\\" else 1
-    return min(i + 1, len(text))
+    if text[i:i + 1] != "'":
+        raise _lost("C#", text, start, "an unclosed character")
+    return i + 1
 
 
 def _run(text, i, character):
@@ -142,6 +150,7 @@ def _cs_string(text, i):
 
 
 def _cs_quoted(text, i, verbatim, dollars):
+    start = i
     while i < len(text):
         c = text[i]
         if c == '"':
@@ -152,17 +161,18 @@ def _cs_quoted(text, i, verbatim, dollars):
         if c == "\\" and not verbatim:
             i += 2
         elif c in "\r\n" and not verbatim:
-            return i
+            break
         elif dollars and text.startswith("{{", i):
             i += 2
         elif dollars and c == "{":
             i = _cs_lex(text, i + 1, [], hole=True)
         else:
             i += 1
-    return len(text)
+    raise _lost("C#", text, start, "an unclosed string")
 
 
 def _cs_raw(text, i, quotes, dollars):
+    start = i
     while i < len(text):
         if text.startswith('"' * quotes, i):
             return i + quotes
@@ -171,7 +181,7 @@ def _cs_raw(text, i, quotes, dollars):
             i = _cs_lex(text, i + run, [], hole=True) + dollars - 1
         else:
             i += run or 1
-    return len(text)
+    raise _lost("C#", text, start, "an unclosed string")
 
 
 def csharp(text):
@@ -208,7 +218,7 @@ _TS_BLOCK = frozenset(("", ";", "{", "}", ")", ">", "=>", "do", "else"))
 
 
 def _ts_lost(text, i, what):
-    return Unreadable(f"TypeScript with {what} at line {text.count(chr(10), 0, i) + 1}")
+    return _lost("TypeScript", text, i, what)
 
 
 def _ts_lex(text, i, out, hole=None):

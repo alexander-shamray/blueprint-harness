@@ -178,6 +178,11 @@ class CSharp(Shapes):
             with self.subTest(head=head):
                 self.keeps("cs", f"{head}\n{{\n    int a = 1,\n        b = 2, c;\n}}\n".replace("\n        b", " b"))
 
+    def test_what_does_not_close_refuses_the_run(self):
+        for text in ("var x = \"a\n;\n", "var x = @\"a;\n", 'var x = """a;\n', "var x = 'a\n;\n", "/* a\n", 'x = $"{a;\n'):
+            with self.subTest(text=text), self.assertRaises(gate.Unreadable):
+                gate.judge("cs", text)
+
     def test_an_initialiser_after_a_constraint_is_a_list(self):
         self.fixes(
             "cs",
