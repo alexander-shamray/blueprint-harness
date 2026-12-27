@@ -161,6 +161,10 @@ class CSharp(Shapes):
         self.keeps("cs", "class A : B,\n    C\n{\n    int x;\n    void F() { }\n}\n")
         self.keeps("cs", "for (int i = 0, j = 1;\n    i < j; i++) { }\n")
 
+    def test_an_initialiser_joins_the_line_of_the_bracket_before_it(self):
+        self.fixes("cs", "var x = new P()\n{\n    A = 1, B = 2\n};\n", "var x = new P() { A = 1, B = 2 };\n")
+        self.fixes("cs", "var x = new[]\n{\n    1, 2,\n    3\n};\n", "var x = new[] { 1, 2, 3 };\n")
+
     def test_an_initialiser_after_a_constraint_is_a_list(self):
         self.fixes(
             "cs",
