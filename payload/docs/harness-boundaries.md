@@ -803,11 +803,13 @@ every suite. Each part is owed:
 Windows' DNS client service on 2026-12-27 (#1674), one reading of the adapter
 list took 27.3 s and one bash 3.4 s to start, where 0.02 s and 0.05 s are
 usual. A thousand lookups answered at once, with "no such name", moved
-neither. A call pays the wait at each bash it starts, the guard's and its own
-command's among them, and no limit of a hint ends those, so a simple one takes
-minutes. Only a bash pays it: `sleep` and `cat`, msys programs too, never load
-`iphlpapi.dll`, which reads the list, so the `sleep` that times a hint's bound
-starts as fast as ever.
+neither. In a wave of the network's own that day the list took 2 to 6 s and a
+bash 8 to 16 s, and two minutes later each stage of a simple `Bash` call took
+2.5 to 7 s: the guard, the hint, the command's own shell and the hook after
+it. Each bash a call starts pays the wait, and calls of one message queue, so
+a simple one takes minutes. Only a bash pays it: `sleep`, which times a hint's
+bound, never loads `iphlpapi.dll`, which reads the list, and started in under
+0.1 s throughout.
 
 **The one shell left is Claude Code's, and no form drops it in a file every
 host shares.** The exec form, `args` beside `command`, spawns a program with
