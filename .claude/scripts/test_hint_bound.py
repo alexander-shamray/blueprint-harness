@@ -15,14 +15,19 @@ import unittest
 from pathlib import Path
 
 from review_helpers import (  # noqa: F401 - unittest calls setUpModule
-    BASH, SCRIPTS, SETTINGS, assert_starts_no_program_the_shell_replaces, interpreter_stand_ins, setUpModule)
+    BASH,
+    SCRIPTS,
+    SETTINGS,
+    assert_starts_no_program_the_shell_replaces,
+    interpreter_stand_ins,
+    setUpModule)
 
 WRAPPER = SCRIPTS.parent / "hooks" / "hint-bound.sh"
 HINTS = (("UserPromptSubmit", "index-query-hint.py"), ("PreToolUse", "index-search-hint.py"))
 
 
 class HintBound(unittest.TestCase):
-    def run_wrapper(self, event, hook, py_body, stdin="", bound="10", stand_ins=None):
+    def run_wrapper(self, event, hook, py_body, stdin="", bound="10", stand_ins=None, start=None):
         # A `py` shim on PATH, the shape every stubbed helper test here uses, whose `py_body` is the hook's run and
         # proves its start as pick-python.sh's `run_hook` reads it; or its stand-ins, named as
         # review_helpers.interpreter_stand_ins takes them.
@@ -39,12 +44,22 @@ class HintBound(unittest.TestCase):
         env["PATH"] = d + os.pathsep + env["PATH"]
         env["HINT_BOUND_SECONDS"] = bound
         env["CLAUDE_PROJECT_DIR"] = str(SCRIPTS.parent.parent)
-        start = time.monotonic()
+        if start is not None:
+            # A start that took its time, which the shell's own clock counts. The wrapper's shell reads it first and
+            # drops the name, so no stub's shell does: bash 3.2 has not put the script in `$0` yet to be told by.
+            slow = Path(d) / "start.sh"
+            slow.write_text(f"unset BASH_ENV\n{start}\n", encoding="utf-8", newline="\n")
+            env["BASH_ENV"] = slow.as_posix()
+        began = time.monotonic()
         r = subprocess.run(
             [BASH, str(WRAPPER), event, hook],
-            input=stdin, capture_output=True, text=True, encoding="utf-8", env=env,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
         )
-        return r, time.monotonic() - start
+        return r, time.monotonic() - began
 
     def test_a_stalled_hook_leaves_a_line_naming_it_at_the_bound(self):
         for event, hook in HINTS:
@@ -57,6 +72,16 @@ class HintBound(unittest.TestCase):
                 self.assertIn(hook, out["additionalContext"])
                 self.assertIn("did not run", out["additionalContext"])
 
+    def test_a_shell_slow_to_start_leaves_the_hook_what_is_left_of_the_limit(self):
+        # The harness counts its limit from before the shell starts: the whole bound on top of a slow start
+        # passed it, and the line was discarded with the hook. `SECONDS=9` is a start of nine seconds, not waited for.
+        for start, least, most in (("sleep 5", 1, 8), ("SECONDS=9", 1, 4), ("SECONDS=40", 1, 1), ("SECONDS=0", 9, 10)):
+            with self.subTest(start=start):
+                r, _ = self.run_wrapper("PreToolUse", "index-search-hint.py", "printf '\\n2'; exit 92\n", start=start)
+                self.assertEqual(0, r.returncode, r.stderr)
+                said = re.search(r"after at most (\d+) s", r.stdout)
+                self.assertTrue(said and least <= int(said[1]) <= most, r.stdout)
+
     def test_the_hint_runs_under_the_python_the_shared_rule_chooses(self):
         # A `py` with no 3.12 failed every hint under a blind `py -3.12`,
         # and so did a 3.13 `python3` beside a `py` that runs none.
@@ -66,8 +91,11 @@ class HintBound(unittest.TestCase):
                 self.assertEqual((0, f"RAN {chosen}\n"), (r.returncode, r.stdout), r.stderr)
 
     def test_no_python_on_the_floor_leaves_the_line(self):
-        r, _ = self.run_wrapper("PreToolUse", "index-search-hint.py", "",
-                                stand_ins={"py": {"-3": (3, 11, 0)}, "python3": (3, 11, 0)})
+        r, _ = self.run_wrapper(
+            "PreToolUse",
+            "index-search-hint.py",
+            "",
+            stand_ins={"py": {"-3": (3, 11, 0)}, "python3": (3, 11, 0)})
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("did not run (exit 127", r.stdout)
 
@@ -100,8 +128,13 @@ class HintBound(unittest.TestCase):
         self.assertIsNone(shutil.which("py", path=tools), "the shell's tools directories hold a `py`")
         env = dict(os.environ, PATH=d + os.pathsep + tools, CLAUDE_PROJECT_DIR=str(SCRIPTS.parent.parent))
         payload = '{"prompt":"where is the saga"}\n'
-        r = subprocess.run([BASH, str(WRAPPER), "UserPromptSubmit", "index-query-hint.py"], input=payload,
-                           capture_output=True, text=True, encoding="utf-8", env=env)
+        r = subprocess.run(
+            [BASH, str(WRAPPER), "UserPromptSubmit", "index-query-hint.py"],
+            input=payload,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env)
         self.assertEqual((0, payload), (r.returncode, r.stdout), r.stderr)
 
     def test_a_hook_that_answers_with_nothing_leaves_nothing(self):
@@ -140,6 +173,11 @@ class HintHooksAreWired(unittest.TestCase):
         for hook in wrapped:
             with self.subTest(command=hook["command"]):
                 self.assertLess(default, hook["timeout"])
+
+    def test_the_limit_the_wrapper_counts_down_is_the_one_the_harness_holds(self):
+        limit = re.search(r"^HINT_LIMIT_SECONDS=(\d+)$", WRAPPER.read_text(encoding="utf-8"), re.M)
+        wrapped = {h["timeout"] for _, h in self.commands() if "hint-bound.sh" in h["command"]}
+        self.assertEqual(wrapped, {int(limit[1])} if limit else None)
 
 
 if __name__ == "__main__":

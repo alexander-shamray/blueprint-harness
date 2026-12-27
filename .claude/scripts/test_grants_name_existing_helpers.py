@@ -58,30 +58,42 @@ class TheScanSeesWhatItLooksFor(unittest.TestCase):
     """The scan's subject is the scan: a pattern that matched nothing would leave the cases above green."""
 
     def test_both_interpreters_and_both_grant_shapes_are_read(self):
-        tools = ["Read", "Bash(bash .claude/scripts/a.sh:*)", "Bash(bash .claude/scripts/b.sh)",
-                 "Bash(py -3.12 .claude/scripts/c.py:*)", "Bash(py -3.12 -m unittest discover:*)",
-                 "Bash(git status:*)", "Bash(bash .claude/scripts/sub/d.sh:*)", "Agent(branch-reviewer)"]
+        tools = [
+            "Read",
+            "Bash(bash .claude/scripts/a.sh:*)",
+            "Bash(bash .claude/scripts/b.sh)",
+            "Bash(py -3.12 .claude/scripts/c.py:*)",
+            "Bash(py -3.12 -m unittest discover:*)",
+            "Bash(git status:*)",
+            "Bash(bash .claude/scripts/sub/d.sh:*)",
+            "Agent(branch-reviewer)"]
         self.assertEqual(["a.sh", "b.sh", "c.py", "sub/d.sh"], granted_helpers(tools))
 
     def test_a_grant_that_carries_arguments_is_read(self):
-        tools = ["Bash(py -3.12 .claude/scripts/dispatch_board.py tasks start:*)",
-                 "Bash(py -3.12 .claude/scripts/dispatch_board.py tasks init)",
-                 "Bash(py -3.12 .claude/scripts/shard.py --selective)",
-                 "Bash(bash .claude/scripts/e.sh <n> start:*)",
-                 "Bash(bash .claude/scripts/sub/f.sh tasks:*)", "Bash(bash .claude/scripts/g.shx)"]
-        self.assertEqual(["dispatch_board.py", "dispatch_board.py", "shard.py", "e.sh", "sub/f.sh", "g.shx"],
-                         granted_helpers(tools))
+        tools = [
+            "Bash(py -3.12 .claude/scripts/dispatch_board.py tasks start:*)",
+            "Bash(py -3.12 .claude/scripts/dispatch_board.py tasks init)",
+            "Bash(py -3.12 .claude/scripts/shard.py --selective)",
+            "Bash(bash .claude/scripts/e.sh <n> start:*)",
+            "Bash(bash .claude/scripts/sub/f.sh tasks:*)",
+            "Bash(bash .claude/scripts/g.shx)"]
+        self.assertEqual(
+            ["dispatch_board.py", "dispatch_board.py", "shard.py", "e.sh", "sub/f.sh", "g.shx"],
+            granted_helpers(tools))
 
     def test_a_grant_with_arguments_for_a_file_that_is_gone_is_found(self):
         with tempfile.TemporaryDirectory() as holder:
-            self.assertEqual(["renamed.py"],
-                             missing(["Bash(py -3.12 .claude/scripts/renamed.py tasks start:*)"], Path(holder)))
+            self.assertEqual(
+                ["renamed.py"],
+                missing(["Bash(py -3.12 .claude/scripts/renamed.py tasks start:*)"], Path(holder)))
 
     def test_a_grant_for_a_file_that_is_gone_is_found(self):
         with tempfile.TemporaryDirectory() as holder:
             (Path(holder) / "here.sh").write_text("", encoding="utf-8")
-            tools = ["Bash(bash .claude/scripts/here.sh:*)", "Bash(bash .claude/scripts/gone.sh:*)",
-                     "Bash(py -3.12 .claude/scripts/also-gone.py)"]
+            tools = [
+                "Bash(bash .claude/scripts/here.sh:*)",
+                "Bash(bash .claude/scripts/gone.sh:*)",
+                "Bash(py -3.12 .claude/scripts/also-gone.py)"]
             self.assertEqual(["also-gone.py", "gone.sh"], missing(tools, Path(holder)))
 
     def test_a_gone_helper_in_a_subdirectory_is_found(self):

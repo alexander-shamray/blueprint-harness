@@ -93,7 +93,7 @@ git worktree list --porcelain                        # AFTER — the new `worktr
 
 ```
 worktree D:/tmp/alexa/secsweep-nlPuf1
-HEAD 34bb526dd8e01aac01275b05530937275427f7e9
+HEAD 7e4c92ede86f7873d63c4f0c273dc6afde25015e
 detached
 ```
 

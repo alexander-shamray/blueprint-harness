@@ -67,8 +67,7 @@ class ForkShape(unittest.TestCase):
         return root
 
     def fork(self, where, path, branch="feat/probe"):
-        return run_bash('cd "$WHERE" && bash "$FORK" "$P" "$B"',
-                        WHERE=where, FORK=str(FORK), P=path, B=branch)
+        return run_bash('cd "$WHERE" && bash "$FORK" "$P" "$B"', WHERE=where, FORK=str(FORK), P=path, B=branch)
 
     def remove_once_left(self, directory):
         """Remove `directory`, waiting up to 30 seconds for the processes standing in it to end.
@@ -85,13 +84,14 @@ class ForkShape(unittest.TestCase):
                 time.sleep(0.1)
 
     def local_settings(self, root, text):
-        made = run_bash('mkdir -p "$C/.claude" && printf %s "$T" > "$C/.claude/settings.local.json"',
-                        C=f"{root}/checkout", T=text)
+        made = run_bash(
+            'mkdir -p "$C/.claude" && printf %s "$T" > "$C/.claude/settings.local.json"',
+            C=f"{root}/checkout",
+            T=text)
         self.assertEqual(0, made.returncode, made.stderr)
 
     def probe_settings(self, root):
-        return run_bash('cat "$W/.claude/settings.local.json"',
-                        W=f"{root}/checkout/.claude/worktrees/probe")
+        return run_bash('cat "$W/.claude/settings.local.json"', W=f"{root}/checkout/.claude/worktrees/probe")
 
     def checkout_file(self, root, name, text):
         made = run_bash('printf %s "$T" > "$C/$N"', C=f"{root}/checkout", N=name, T=text)
@@ -116,8 +116,7 @@ class ForkShape(unittest.TestCase):
         for setting in ("always", "inherit"):
             with self.subTest(setting=setting):
                 root = self.fixture()
-                configured = run_bash('git -C "$C" config branch.autoSetupMerge "$S"',
-                                      C=f"{root}/checkout", S=setting)
+                configured = run_bash('git -C "$C" config branch.autoSetupMerge "$S"', C=f"{root}/checkout", S=setting)
                 self.assertEqual(0, configured.returncode, configured.stderr)
                 result = self.fork(f"{root}/checkout", ".claude/worktrees/probe")
                 self.assertEqual(0, result.returncode, result.stderr)
@@ -150,16 +149,17 @@ class ForkShape(unittest.TestCase):
         # A session started in the worktree reads that directory's local
         # settings, so the main checkout's approval is carried there alone.
         root = self.fixture()
-        self.local_settings(root, json.dumps({
-            "enableAllProjectMcpServers": True,
-            "enabledMcpjsonServers": ["codebase-index"],
-            "permissions": {"allow": ["Bash(ls:*)"]}}))
+        self.local_settings(
+            root,
+            json.dumps({
+                "enableAllProjectMcpServers": True,
+                "enabledMcpjsonServers": ["codebase-index"],
+                "permissions": {"allow": ["Bash(ls:*)"]}}))
         result = self.fork(f"{root}/checkout", ".claude/worktrees/probe")
         self.assertEqual(0, result.returncode, result.stderr)
         copied = self.probe_settings(root)
         self.assertEqual(0, copied.returncode, copied.stderr)
-        self.assertEqual({"enabledMcpjsonServers": ["codebase-index"]},
-                         json.loads(copied.stdout))
+        self.assertEqual({"enabledMcpjsonServers": ["codebase-index"]}, json.loads(copied.stdout))
 
     def test_the_approval_is_not_written_through_a_link_the_branch_carries(self):
         probe = Path(temp_root(self))
@@ -171,18 +171,22 @@ class ForkShape(unittest.TestCase):
         self.local_settings(root, json.dumps({"enabledMcpjsonServers": ["codebase-index"]}))
         result = self.fork(f"{root}/checkout", ".claude/worktrees/probe")
         self.assertEqual(0, result.returncode, result.stderr)
-        linked = run_bash('[ -L "$W/.claude/settings.local.json" ]',
-                          W=f"{root}/checkout/.claude/worktrees/probe")
+        linked = run_bash('[ -L "$W/.claude/settings.local.json" ]', W=f"{root}/checkout/.claude/worktrees/probe")
         self.assertEqual(0, linked.returncode, "git checked the link out as a file")
-        self.assertNotEqual(0, run_bash('[ -e "$R/outside.json" ]', R=root).returncode,
-                            "the approval was written through the link")
+        self.assertNotEqual(
+            0,
+            run_bash('[ -e "$R/outside.json" ]', R=root).returncode,
+            "the approval was written through the link")
 
     def fork_with(self, root, **stand_ins):
         shim = Path(root) / "shim"
         shim.mkdir()
         log = interpreter_stand_ins(shim, **stand_ins)
-        return log, run_bash('cd "$WHERE" && PATH="$SHIM:$PATH" bash "$FORK" .claude/worktrees/probe feat/probe',
-                             WHERE=f"{root}/checkout", FORK=str(FORK), SHIM=bash_path(shim))
+        return log, run_bash(
+            'cd "$WHERE" && PATH="$SHIM:$PATH" bash "$FORK" .claude/worktrees/probe feat/probe',
+            WHERE=f"{root}/checkout",
+            FORK=str(FORK),
+            SHIM=bash_path(shim))
 
     def test_the_approval_is_copied_under_the_python_the_shared_rule_chooses(self):
         # A `py` with no 3.12 copied nothing under a blind `py -3.12`,
@@ -234,19 +238,19 @@ class ForkShape(unittest.TestCase):
 
     def test_approving_every_server_crosses_as_the_servers_defined(self):
         # Names cross, not the approve-all, so a server defined later still asks.
-        for local in ({"enableAllProjectMcpServers": True},
-                      {"enableAllProjectMcpServers": True, "enabledMcpjsonServers": ["codebase-index"]}):
+        for local in (
+            {"enableAllProjectMcpServers": True},
+            {"enableAllProjectMcpServers": True, "enabledMcpjsonServers": ["codebase-index"]}
+        ):
             with self.subTest(local=local):
                 root = self.fixture()
-                self.checkout_file(root, ".mcp.json", json.dumps(
-                    {"mcpServers": {"codebase-index": {}, "other": {}}}))
+                self.checkout_file(root, ".mcp.json", json.dumps({"mcpServers": {"codebase-index": {}, "other": {}}}))
                 self.local_settings(root, json.dumps(local))
                 result = self.fork(f"{root}/checkout", ".claude/worktrees/probe")
                 self.assertEqual(0, result.returncode, result.stderr)
                 copied = self.probe_settings(root)
                 self.assertEqual(0, copied.returncode, copied.stderr)
-                self.assertEqual({"enabledMcpjsonServers": ["codebase-index", "other"]},
-                                 json.loads(copied.stdout))
+                self.assertEqual({"enabledMcpjsonServers": ["codebase-index", "other"]}, json.loads(copied.stdout))
 
     def test_a_json_module_at_the_checkout_root_is_not_imported(self):
         # The approval is read by a Python run from the checkout root, whose
@@ -258,26 +262,25 @@ class ForkShape(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         copied = self.probe_settings(root)
         self.assertEqual(0, copied.returncode, copied.stderr)
-        self.assertEqual({"enabledMcpjsonServers": ["codebase-index"]},
-                         json.loads(copied.stdout))
+        self.assertEqual({"enabledMcpjsonServers": ["codebase-index"]}, json.loads(copied.stdout))
 
     def test_a_disabled_server_does_not_cross(self):
         # The worktree may approve no server the main checkout refuses.
         root = self.fixture()
-        self.local_settings(root, json.dumps({
-            "enabledMcpjsonServers": ["codebase-index", "other"],
-            "disabledMcpjsonServers": ["other"]}))
+        self.local_settings(
+            root,
+            json.dumps({
+                "enabledMcpjsonServers": ["codebase-index", "other"],
+                "disabledMcpjsonServers": ["other"]}))
         result = self.fork(f"{root}/checkout", ".claude/worktrees/probe")
         self.assertEqual(0, result.returncode, result.stderr)
         copied = self.probe_settings(root)
         self.assertEqual(0, copied.returncode, copied.stderr)
-        self.assertEqual({"enabledMcpjsonServers": ["codebase-index"]},
-                         json.loads(copied.stdout))
+        self.assertEqual({"enabledMcpjsonServers": ["codebase-index"]}, json.loads(copied.stdout))
 
     def test_any_other_path_is_refused(self):
         root = self.fixture()
-        for path in ("../sibling", ".claude/worktrees/../x", ".claude/worktrees/a/b",
-                     "/tmp/x", ".claude/worktrees/-f"):
+        for path in ("../sibling", ".claude/worktrees/../x", ".claude/worktrees/a/b", "/tmp/x", ".claude/worktrees/-f"):
             with self.subTest(path=path):
                 result = self.fork(f"{root}/checkout", path)
                 self.assertEqual(2, result.returncode)
@@ -299,8 +302,7 @@ class ForkShape(unittest.TestCase):
         root = self.fixture()
         first = self.fork(f"{root}/checkout", ".claude/worktrees/first", "feat/first")
         self.assertEqual(0, first.returncode, first.stderr)
-        result = self.fork(f"{root}/checkout/.claude/worktrees/first",
-                           ".claude/worktrees/second", "feat/second")
+        result = self.fork(f"{root}/checkout/.claude/worktrees/first", ".claude/worktrees/second", "feat/second")
         self.assertEqual(2, result.returncode)
         self.assertIn("not a linked worktree", result.stderr)
 
@@ -375,8 +377,12 @@ class NeitherCreatorTakesMain(unittest.TestCase):
         for spelling in self.SPELLINGS:
             for base in ("HEAD", "origin/main"):
                 with self.subTest(spelling=spelling, base=base):
-                    result = run_bash('cd "$C" && bash "$H" "$B" "$S"', C=f"{root}/checkout", H=str(self.CREATE),
-                                      B=spelling, S=base)
+                    result = run_bash(
+                        'cd "$C" && bash "$H" "$B" "$S"',
+                        C=f"{root}/checkout",
+                        H=str(self.CREATE),
+                        B=spelling,
+                        S=base)
                     self.assertEqual(3, result.returncode, f"{spelling!r}: {result.stderr}")
                     self.assertIn("refusing to create main", result.stderr)
                     self.assertEqual(before, self.refs(root))
@@ -424,8 +430,11 @@ class NeitherCreatorShadowsAPackedBranch(unittest.TestCase):
         before = self.refs(root)
         for spelling in self.SPELLINGS:
             with self.subTest(spelling=spelling):
-                result = run_bash('cd "$C" && bash "$H" "$B" HEAD', C=f"{root}/checkout", H=str(self.CREATE),
-                                  B=spelling)
+                result = run_bash(
+                    'cd "$C" && bash "$H" "$B" HEAD',
+                    C=f"{root}/checkout",
+                    H=str(self.CREATE),
+                    B=spelling)
                 self.assertEqual(3, result.returncode, f"{spelling!r}: {result.stderr}")
                 self.assertIn("branch already exists", result.stderr)
                 self.assertEqual(before, self.refs(root))
@@ -441,11 +450,15 @@ class NeitherCreatorShadowsAPackedBranch(unittest.TestCase):
         header, *lines = packed.read_text(encoding="utf-8").splitlines(keepends=True)
         self.assertTrue(header.startswith("# pack-refs with:") and " sorted" in header, header)
         lines += [f"{head} refs/heads/zz/filler-{n:04d}-{'x' * 80}\n" for n in range(3000)]
-        packed.write_text(header + "".join(sorted(lines, key=lambda line: line.split(" ", 1)[1])), encoding="utf-8",
-                          newline="\n")
+        packed.write_text(
+            header + "".join(sorted(lines, key=lambda line: line.split(" ", 1)[1])),
+            encoding="utf-8",
+            newline="\n")
         before = self.refs(root)
-        self.assertEqual(3000, sum(line.startswith("refs/heads/zz/filler-") for line in before.splitlines()),
-                         "git does not read the heads written into packed-refs")
+        self.assertEqual(
+            3000,
+            sum(line.startswith("refs/heads/zz/filler-") for line in before.splitlines()),
+            "git does not read the heads written into packed-refs")
         result = run_bash('cd "$C" && bash "$H" Feat/Probe HEAD', C=f"{root}/checkout", H=str(self.CREATE))
         self.assertEqual(3, result.returncode, result.stderr)
         self.assertIn("branch already exists", result.stderr)
@@ -464,8 +477,11 @@ class NeitherCreatorShadowsAPackedBranch(unittest.TestCase):
             for name in ("feat/prob", "feat/probe-two", "feat/axb"):
                 with self.subTest(creator=creator, name=name):
                     if creator == "create":
-                        result = run_bash('cd "$C" && bash "$H" "$B" HEAD', C=f"{root}/checkout",
-                                          H=str(self.CREATE), B=name)
+                        result = run_bash(
+                            'cd "$C" && bash "$H" "$B" HEAD',
+                            C=f"{root}/checkout",
+                            H=str(self.CREATE),
+                            B=name)
                     else:
                         result = self.fork(f"{root}/checkout", f".claude/worktrees/{name.split('/')[1]}", name)
                     self.assertEqual(0, result.returncode, result.stderr)
@@ -475,8 +491,9 @@ class TheAddAsksForLongPaths(unittest.TestCase):
     def test_the_add_spells_core_longpaths_in_a_code_line(self):
         # Only a Windows run can fail on a path past 260 characters, so the spelling is held on every platform,
         # against code lines a comment cannot satisfy.
-        self.assertIn("git -c core.longpaths=true worktree add",
-                      "\n".join(code_lines(FORK.read_text(encoding="utf-8"))))
+        self.assertIn(
+            "git -c core.longpaths=true worktree add",
+            "\n".join(code_lines(FORK.read_text(encoding="utf-8"))))
 
 
 class FailedFork(unittest.TestCase):
@@ -490,9 +507,12 @@ class FailedFork(unittest.TestCase):
 
     def fork(self, root, shim=""):
         # On PATH inside bash, and in bash's own form, as test_git_worktree_remove.py's shim says why.
-        return run_bash('cd "$root/checkout" && PATH="${SHIM:+$SHIM:}$PATH" '
-                        'bash "$FORK" .claude/worktrees/probe feat/probe',
-                        root=root, FORK=str(FORK), SHIM=shim)
+        return run_bash(
+            'cd "$root/checkout" && PATH="${SHIM:+$SHIM:}$PATH" '
+            'bash "$FORK" .claude/worktrees/probe feat/probe',
+            root=root,
+            FORK=str(FORK),
+            SHIM=shim)
 
     def branch(self, root):
         return run_bash('git -C "$root/checkout" branch --list feat/probe', root=root).stdout.strip()
@@ -538,8 +558,10 @@ class FailedFork(unittest.TestCase):
         # survivor would refuse. A file where the directory goes fails the same
         # step an unwritable one does, and a root user cannot bypass it.
         root = self.fixture()
-        made = run_bash('printf ".claude/\\n" > "$root/checkout/.gitignore"; mkdir -p "$root/checkout/.claude"; '
-                        ': > "$root/checkout/.claude/worktrees"', root=root)
+        made = run_bash(
+            'printf ".claude/\\n" > "$root/checkout/.gitignore"; mkdir -p "$root/checkout/.claude"; '
+            ': > "$root/checkout/.claude/worktrees"',
+            root=root)
         self.assertEqual(0, made.returncode, made.stderr)
         result = self.fork(root)
         self.assertNotEqual(0, result.returncode)
@@ -562,8 +584,10 @@ class FailedFork(unittest.TestCase):
     def test_a_branch_moved_off_the_start_point_is_kept(self):
         # Its commit is on no other ref, so removing it would lose the commit.
         root = self.fixture()
-        shim = self.stub(root, '"$real" update-ref refs/heads/feat/probe "$("$real" -c user.name=t -c user.email=t@t '
-                               'commit-tree -m moved -p HEAD "HEAD^{tree}")"')
+        shim = self.stub(
+            root,
+            '"$real" update-ref refs/heads/feat/probe "$("$real" -c user.name=t -c user.email=t@t '
+            'commit-tree -m moved -p HEAD "HEAD^{tree}")"')
         result = self.fork(root, shim)
         self.assertEqual(128, result.returncode, result.stderr)
         self.assertIn("feat/probe", self.branch(root))
@@ -582,8 +606,10 @@ class FailedFork(unittest.TestCase):
         # The other fork passes the same check this one did, then makes the
         # branch before this one's git does, and has no worktree registered yet.
         root = self.fixture()
-        shim = self.stub(root, '"$real" branch --no-track feat/probe origin/main; exec "$real" "$@"',
-                         when=f'[ "$1" = branch ] || {{ {WORKTREE_ADD}; }}')
+        shim = self.stub(
+            root,
+            '"$real" branch --no-track feat/probe origin/main; exec "$real" "$@"',
+            when=f'[ "$1" = branch ] || {{ {WORKTREE_ADD}; }}')
         result = self.fork(root, shim)
         self.assertEqual(128, result.returncode, result.stderr)
         self.assertIn("already exists", result.stderr)
@@ -597,16 +623,22 @@ class FailedFork(unittest.TestCase):
         # Another session's fetch lands after the start point is read and before
         # the branch is cut: the branch must sit where the cleanup compares it.
         root = self.fixture()
-        moved = run_bash('git -C "$root/origin" -c user.name=t -c user.email=t@t '
-                         'commit -q --allow-empty -m moved', root=root)
+        moved = run_bash(
+            'git -C "$root/origin" -c user.name=t -c user.email=t@t '
+            'commit -q --allow-empty -m moved',
+            root=root)
         self.assertEqual(0, moved.returncode, moved.stderr)
-        shim = self.stub(root, 'if [ "$1" = branch ]; then "$real" fetch -q origin; exec "$real" "$@"; fi',
-                         when=f'[ "$1" = branch ] || {{ {WORKTREE_ADD}; }}')
+        shim = self.stub(
+            root,
+            'if [ "$1" = branch ]; then "$real" fetch -q origin; exec "$real" "$@"; fi',
+            when=f'[ "$1" = branch ] || {{ {WORKTREE_ADD}; }}')
         result = self.fork(root, shim)
         self.assertEqual(128, result.returncode, result.stderr)
         # The positive control: origin/main did move under the running fork.
-        heads = run_bash('git -C "$root/origin" rev-parse HEAD; '
-                         'git -C "$root/checkout" rev-parse origin/main', root=root)
+        heads = run_bash(
+            'git -C "$root/origin" rev-parse HEAD; '
+            'git -C "$root/checkout" rev-parse origin/main',
+            root=root)
         self.assertEqual(0, heads.returncode, heads.stderr)
         origin_head, tracked = heads.stdout.split()
         self.assertEqual(origin_head, tracked)

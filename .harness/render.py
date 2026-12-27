@@ -115,11 +115,23 @@ def _reach(path: str, root: bool = False) -> str:
 # them may keep a copy the target cannot drop alone: its suite on main asks for the deny and the sync's for its
 # absence. So the copy renders as nothing, and the target's config drops it at leisure.
 RETIRED_DENIES = frozenset({
-    "Bash(git push --force:*)", "Bash(git push --force-with-lease:*)", "Bash(git push -f:*)",
-    "Bash(git push --delete:*)", "Bash(git reset --hard:*)", "Bash(git clean:*)",
-    "Bash(git branch -d:*)", "Bash(git branch -D:*)", "Bash(git branch -m:*)", "Bash(git branch -M:*)",
-    "Bash(git branch --delete:*)", "Bash(git branch --move:*)", "Bash(git branch --force:*)",
-    "Bash(git worktree remove:*)", "Bash(gh pr merge:*)", "Bash(git branch --list *--no-l*)", "Bash(git *--output*)",
+    "Bash(git push --force:*)",
+    "Bash(git push --force-with-lease:*)",
+    "Bash(git push -f:*)",
+    "Bash(git push --delete:*)",
+    "Bash(git reset --hard:*)",
+    "Bash(git clean:*)",
+    "Bash(git branch -d:*)",
+    "Bash(git branch -D:*)",
+    "Bash(git branch -m:*)",
+    "Bash(git branch -M:*)",
+    "Bash(git branch --delete:*)",
+    "Bash(git branch --move:*)",
+    "Bash(git branch --force:*)",
+    "Bash(git worktree remove:*)",
+    "Bash(gh pr merge:*)",
+    "Bash(git branch --list *--no-l*)",
+    "Bash(git *--output*)",
 })
 
 

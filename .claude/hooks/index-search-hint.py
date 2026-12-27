@@ -51,8 +51,7 @@ NAMES = 3
 
 # The subcommands and tools that answer a question; stats, health and upkeep
 # read the index without asking it anything.
-ASKING = ("search", "explain", "architecture", "symbol", "refs", "impact",
-          "diff-impact", "path", "describe", "verify")
+ASKING = ("search", "explain", "architecture", "symbol", "refs", "impact", "diff-impact", "path", "describe", "verify")
 UPKEEP = {"healthcheck", "index_stats"}
 CLIS = {"cbx", "cbx.ps1", "codebase-index", "codebase_index"}
 
@@ -66,7 +65,8 @@ SHELLS = {"Bash": "\\", "PowerShell": ""}
 POWERSHELLS = {"pwsh", "powershell"}
 PYTHONS = {"py", "python", "python3"}
 INTERPRETERS = {
-    "bash": {"-o", "-O", "+o", "+O"}, "sh": {"-o", "+o"},
+    "bash": {"-o", "-O", "+o", "+O"},
+    "sh": {"-o", "+o"},
     **dict.fromkeys(POWERSHELLS, {"-executionpolicy", "-ep", "-workingdirectory", "-wd"}),
     **dict.fromkeys(PYTHONS, {"-X", "-W"}),
 }
@@ -81,10 +81,31 @@ HEREDOC = re.compile(r"(?<!<)<<(-?)[ \t]*(['\"]?)([A-Za-z_][\w.-]*)\2")
 EXPANSION = re.compile(r"\$\{(?![ \t\n|])")
 
 # The options of grep, rg and git grep that consume the next word.
-VALUED = {"-e", "-f", "-A", "-B", "-C", "-m", "-g", "-t", "-T", "-M",
-          "--glob", "--iglob", "--type", "--type-not", "--max-count", "--max-depth",
-          "--include", "--exclude", "--exclude-dir",
-          "--regexp", "--file", "--context", "--before-context", "--after-context"}
+VALUED = {
+    "-e",
+    "-f",
+    "-A",
+    "-B",
+    "-C",
+    "-m",
+    "-g",
+    "-t",
+    "-T",
+    "-M",
+    "--glob",
+    "--iglob",
+    "--type",
+    "--type-not",
+    "--max-count",
+    "--max-depth",
+    "--include",
+    "--exclude",
+    "--exclude-dir",
+    "--regexp",
+    "--file",
+    "--context",
+    "--before-context",
+    "--after-context"}
 
 # The prose half of the tree is a grep question: which section owns a rule is
 # not one the index answers, as the skill says.

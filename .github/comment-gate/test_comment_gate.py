@@ -32,9 +32,7 @@ class CSharpComments(unittest.TestCase):
                 "Call(); // trailing\n"
                 "// line\n"
                 "/* block */ Call();\n")
-        self.assertEqual(said(gate.csharp, text),
-                         ["<summary>doc</summary>", "trailing", "line",
-                          "block"])
+        self.assertEqual(said(gate.csharp, text), ["<summary>doc</summary>", "trailing", "line", "block"])
 
     def test_strings_of_every_kind_are_code(self):
         text = ('var a = "// no";\n'
@@ -74,8 +72,7 @@ class TypeScriptComments(unittest.TestCase):
                 "call(); // trailing\n"
                 "/// <reference types='x' />\n"
                 "/* block */ call(); /**/\n")
-        self.assertEqual(said(gate.typescript, text),
-                         ["doc", "trailing", "<reference types='x' />", "block", ""])
+        self.assertEqual(said(gate.typescript, text), ["doc", "trailing", "<reference types='x' />", "block", ""])
 
     def test_strings_are_code(self):
         text = ("const a = '// no';\n"
@@ -101,16 +98,28 @@ class TypeScriptComments(unittest.TestCase):
         self.assertEqual(said(gate.typescript, text), ["markup", "sheet", "after"])
 
     def test_every_literal_form_of_the_two_keys_is_read(self):
-        for text in ["{ template: '<!-- yes -->' }", '{ template: "<!-- yes -->" }', "{ styles: ['/* yes */'] }",
-                     "{ styles: [`a {}`, `/* yes */`] }", "{ a, template: `<!-- yes -->` }",
-                     "{ template: /* yes */ `<p></p>` }", "{ template: `${a}<!-- yes -->` }"]:
+        for text in [
+            "{ template: '<!-- yes -->' }",
+            '{ template: "<!-- yes -->" }',
+            "{ styles: ['/* yes */'] }",
+            "{ styles: [`a {}`, `/* yes */`] }",
+            "{ a, template: `<!-- yes -->` }",
+            "{ template: /* yes */ `<p></p>` }",
+            "{ template: `${a}<!-- yes -->` }"
+        ]:
             with self.subTest(text=text):
                 self.assertEqual(said(gate.typescript, f"f({text});\n"), ["yes"])
 
     def test_a_literal_under_neither_key_is_code(self):
-        for text in ["f({ templateUrl: '<!-- no -->' })", "x = a ? template : '<!-- no -->'", "x = `<!-- no -->`",
-                     "f({ template: html`<!-- no -->` })", "f({ template: a(`<!-- no -->`) })",
-                     "f({ styles: [], text: ['/* no */'] })", "f({ styles: '', text: '/* no */' })"]:
+        for text in [
+            "f({ templateUrl: '<!-- no -->' })",
+            "x = a ? template : '<!-- no -->'",
+            "x = `<!-- no -->`",
+            "f({ template: html`<!-- no -->` })",
+            "f({ template: a(`<!-- no -->`) })",
+            "f({ styles: [], text: ['/* no */'] })",
+            "f({ styles: '', text: '/* no */' })"
+        ]:
             with self.subTest(text=text):
                 self.assertEqual(said(gate.typescript, text + ";\n"), [])
 
@@ -119,15 +128,17 @@ class TypeScriptComments(unittest.TestCase):
         self.assertEqual(said(gate.typescript, text), ["yes", "also"])
 
     def test_an_inline_literal_is_read_with_its_escapes_resolved(self):
-        for text, found in [(r"{ template: '<script>f(\'// no\'); // yes\n g();<\/script>' }", ["yes"]),
-                            (r"{ styles: 'a { content: \'/* no */\' } /* yes */' }", ["yes"]),
-                            (r'''{ styles: "a { content: \"it's\" } /* yes */" }''', ["yes"]),
-                            (r"{ styles: `a { content: '\\'/* no */' } /* yes *\/` }", ["yes"]),
-                            (r"{ template: '<script>f(a=>{\n\treturn /\'/.test(a); // yes\r\n})</script>' }", ["yes"]),
-                            (r"{ styles: 'a { content: \u0027/*no*/\x27 \u{27}/*no*/\u{0027} } /* yes */' }", ["yes"]),
-                            (r"{ template: '<script>f(); // yes\x0Ag();</script>' }", ["yes"]),
-                            (r"{ template: '\u{FFFFFFFF}<!-- yes -->' }", ["yes"]),
-                            (r"{ template: '<p a=\'<!-- no -->\'></p><!--' }", [""])]:
+        for text, found in [
+            (r"{ template: '<script>f(\'// no\'); // yes\n g();<\/script>' }", ["yes"]),
+            (r"{ styles: 'a { content: \'/* no */\' } /* yes */' }", ["yes"]),
+            (r'''{ styles: "a { content: \"it's\" } /* yes */" }''', ["yes"]),
+            (r"{ styles: `a { content: '\\'/* no */' } /* yes *\/` }", ["yes"]),
+            (r"{ template: '<script>f(a=>{\n\treturn /\'/.test(a); // yes\r\n})</script>' }", ["yes"]),
+            (r"{ styles: 'a { content: \u0027/*no*/\x27 \u{27}/*no*/\u{0027} } /* yes */' }", ["yes"]),
+            (r"{ template: '<script>f(); // yes\x0Ag();</script>' }", ["yes"]),
+            (r"{ template: '\u{FFFFFFFF}<!-- yes -->' }", ["yes"]),
+            (r"{ template: '<p a=\'<!-- no -->\'></p><!--' }", [""])
+        ]:
             with self.subTest(text=text):
                 self.assertEqual(said(gate.typescript, f"f({text});\n"), found)
 
@@ -137,21 +148,52 @@ class TypeScriptComments(unittest.TestCase):
 
     def test_a_comment_in_an_inline_template_is_judged_at_its_own_line(self):
         text = "@Component({\n  template: `\n    <p>#12</p>\n    <!-- see #12 -->\n  `,\n})\n"
-        self.assertEqual(judged("src/a.ts", text),
-                         [("src/a.ts", 4, "a comment names an issue or pull request number")])
+        self.assertEqual(judged("src/a.ts", text), [("src/a.ts", 4, "a comment names an issue or pull request number")])
 
     def test_a_regular_expression_is_code_wherever_one_may_start(self):
-        for before, after in [("x = ", ""), ("f(", ")"), ("[", "]"), ("a, ", ""), ("a && ", ""), ("!", ""),
-                              ("return ", ""), ("typeof ", ""), ("case ", ""), ("() => ", ""), ("a ? ", ""), ("", ""),
-                              ("if (a) ", ""), ("while (f(a)) ", ""), ("for await (const a of b) ", ""),
-                              ("if (a) { b(); } ", ""), ("else ", ""), ("foo()\n!", ""), ("f(...new Set(a), ", ")")]:
+        for before, after in [
+            ("x = ", ""),
+            ("f(", ")"),
+            ("[", "]"),
+            ("a, ", ""),
+            ("a && ", ""),
+            ("!", ""),
+            ("return ", ""),
+            ("typeof ", ""),
+            ("case ", ""),
+            ("() => ", ""),
+            ("a ? ", ""),
+            ("", ""),
+            ("if (a) ", ""),
+            ("while (f(a)) ", ""),
+            ("for await (const a of b) ", ""),
+            ("if (a) { b(); } ", ""),
+            ("else ", ""),
+            ("foo()\n!", ""),
+            ("f(...new Set(a), ", ")")
+        ]:
             for pattern in [r"/'/", r"/[/*]/g", r"/\/\/*/u", r"/`[^/]/"]:
                 with self.subTest(before=before, pattern=pattern):
                     self.assertEqual(said(gate.typescript, f"{before}{pattern}{after}; // yes\n"), ["yes"])
 
     def test_a_division_opens_no_regular_expression(self):
-        for before in ["a", "1", "1.", "f(a)", "a[0]", "a++", "a!", "this.#a", "a.return", "a?.in", "a.if(b)", "`a`",
-                       "'a'", "this", "x = {}"]:
+        for before in [
+            "a",
+            "1",
+            "1.",
+            "f(a)",
+            "a[0]",
+            "a++",
+            "a!",
+            "this.#a",
+            "a.return",
+            "a?.in",
+            "a.if(b)",
+            "`a`",
+            "'a'",
+            "this",
+            "x = {}"
+        ]:
             with self.subTest(before=before):
                 self.assertEqual(said(gate.typescript, f"{before} / 2; b = '/'; // yes\n"), ["yes"])
 
@@ -159,16 +201,26 @@ class TypeScriptComments(unittest.TestCase):
         self.assertEqual(said(gate.typescript, "#!/usr/bin/env -S node //no\n// yes\n"), ["yes"])
 
     def test_typescript_it_loses_its_place_in_refuses_the_file(self):
-        for text in ["x = `a\n// no\n", "x = `${a`;\n", "x = `${a\n", "/* a\n", "f(a;\n", "f(a];\n", "a }\n",
-                     "x = 'a\n"]:
+        for text in [
+            "x = `a\n// no\n",
+            "x = `${a`;\n",
+            "x = `${a\n",
+            "/* a\n",
+            "f(a;\n",
+            "f(a];\n",
+            "a }\n",
+            "x = 'a\n"
+        ]:
             with self.subTest(text=text), self.assertRaisesRegex(gate.Unreadable, "line 2"):
                 gate.typescript("a();\n" + text)
 
     def test_the_patterns_and_the_block_limit_hold_on_it(self):
         over = "/**\n" + " * why\n" * 4 + " */\n"
-        self.assertEqual(judged("src/a.ts", over + "a(); // see #12\n"),
-                         [("src/a.ts", 1, "a comment block runs 6 lines, over 5"),
-                          ("src/a.ts", 7, "a comment names an issue or pull request number")])
+        self.assertEqual(
+            judged("src/a.ts", over + "a(); // see #12\n"),
+            [
+                ("src/a.ts", 1, "a comment block runs 6 lines, over 5"),
+                ("src/a.ts", 7, "a comment names an issue or pull request number")])
         self.assertEqual(judged("src/a.ts", over.replace(" * why\n", "", 1) + "a('see #12');\n"), [])
 
 
@@ -178,8 +230,7 @@ class PythonComments(unittest.TestCase):
                 "def f():\n"
                 "    '''function'''\n"
                 "    return 1  # trailing\n")
-        self.assertEqual(sorted(said(gate.python, text)),
-                         ["function", "module", "trailing"])
+        self.assertEqual(sorted(said(gate.python, text)), ["function", "module", "trailing"])
 
     def test_other_strings_are_code(self):
         text = ('x = 1\n'
@@ -189,10 +240,8 @@ class PythonComments(unittest.TestCase):
         self.assertEqual(said(gate.python, text), [])
 
     def test_a_docstring_ends_where_its_expression_does(self):
-        self.assertEqual(said(gate.python, 'def f(): "doc"; v = "PR-7"\n'),
-                         ["doc"])
-        self.assertEqual(said(gate.python, 'def f(): "é"; v = "#1"\n'),
-                         ["é"])
+        self.assertEqual(said(gate.python, 'def f(): "doc"; v = "PR-7"\n'), ["doc"])
+        self.assertEqual(said(gate.python, 'def f(): "é"; v = "#1"\n'), ["é"])
         self.assertEqual(judged("m.py", 'def f(): "doc"; v = "PR-7"\n'), [])
 
     def test_python_that_does_not_parse_refuses_the_file(self):
@@ -235,8 +284,7 @@ class ShellComments(unittest.TestCase):
     def test_a_substitution_inside_arithmetic_is_code(self):
         text = ("v=$(( $(count # yes@) + 1 )) # also@"
                 "((w = `count # third@` << 2)) # last@").replace("@", "\n")
-        self.assertEqual(said(gate.shell, text),
-                         ["yes", "also", "third", "last"])
+        self.assertEqual(said(gate.shell, text), ["yes", "also", "third", "last"])
 
     def test_an_escape_in_a_heredoc_word_refuses_the_file(self):
         with self.assertRaises(gate.Unreadable):
@@ -269,8 +317,7 @@ class ShellComments(unittest.TestCase):
         self.assertEqual(said(gate.shell, text), ["after"])
 
     def test_an_arithmetic_shift_is_not_a_heredoc(self):
-        for line in ["((mask << shift))", "x=$((1 << width))",
-                     "if ((a << (b + 1))); then :; fi"]:
+        for line in ["((mask << shift))", "x=$((1 << width))", "if ((a << (b + 1))); then :; fi"]:
             with self.subTest(line=line):
                 text = f"{line} # yes\n# after\n"
                 self.assertEqual(said(gate.shell, text), ["yes", "after"])
@@ -313,14 +360,12 @@ class YamlComments(unittest.TestCase):
         self.assertEqual(said(gate.workflow, text), ["yes", "also", "sibling"])
 
     def test_a_quote_inside_a_plain_scalar_opens_nothing(self):
-        for line in ['key: tag:"value # yes', 'key: x - "y # yes',
-                     "- it's # yes"]:
+        for line in ['key: tag:"value # yes', 'key: x - "y # yes', "- it's # yes"]:
             with self.subTest(line=line):
                 self.assertEqual(said(gate.yaml, line + "\n"), ["yes"])
 
     def test_a_quote_where_a_scalar_starts_opens_one(self):
-        for line in ['key: "a # no"', "- 'a # no'", '- - "a # no"',
-                     '{"a":"b # no"}', '[a, "b # no"]', '? "a # no"']:
+        for line in ['key: "a # no"', "- 'a # no'", '- - "a # no"', '{"a":"b # no"}', '[a, "b # no"]', '? "a # no"']:
             with self.subTest(line=line):
                 self.assertEqual(said(gate.yaml, line + "\n"), [])
 
@@ -331,8 +376,7 @@ class YamlComments(unittest.TestCase):
                 self.assertEqual(said(gate.workflow, text), ["yes"])
 
     def test_a_node_property_comes_before_the_scalar_it_decorates(self):
-        for line in ['key: &name "x #12"', 'key: !!str "x #12"',
-                     "- !tag &a 'x #12'"]:
+        for line in ['key: &name "x #12"', 'key: !!str "x #12"', "- !tag &a 'x #12'"]:
             with self.subTest(line=line):
                 self.assertEqual(said(gate.yaml, line + "\n"), [])
         self.assertEqual(said(gate.yaml, 'key: a !b "c # yes' + "\n"), ["yes"])
@@ -348,17 +392,14 @@ class YamlComments(unittest.TestCase):
                 self.assertEqual(said(gate.yaml, text), [])
 
     def test_an_indentation_indicator_says_where_a_block_ends(self):
-        for text in ["key: |2@   # no@ # yes@", "- |2@   # no@ # yes@",
-                     "- key: >2-@     # no@   # yes@"]:
+        for text in ["key: |2@   # no@ # yes@", "- |2@   # no@ # yes@", "- key: >2-@     # no@   # yes@"]:
             with self.subTest(text=text):
-                self.assertEqual(said(gate.yaml, text.replace("@", "\n")),
-                                 ["yes"])
+                self.assertEqual(said(gate.yaml, text.replace("@", "\n")), ["yes"])
 
     def test_a_folded_run_block_is_read_folded(self):
         folded = ("- run: >@    true # yes@    echo '#12'@"
                   "      kept # own@@    last # end@").replace("@", "\n")
-        self.assertEqual(said(gate.workflow, folded),
-                         ["yes\n    echo '#12'", "own", "end"])
+        self.assertEqual(said(gate.workflow, folded), ["yes\n    echo '#12'", "own", "end"])
         self.assertEqual(len(judged(".github/workflows/w.yml", folded)), 1)
         literal = folded.replace(">", "|", 1)
         self.assertEqual(judged(".github/workflows/w.yml", literal), [])
@@ -409,8 +450,13 @@ class HtmlComments(unittest.TestCase):
         self.assertEqual(said(gate.html, text), ["yes"])
 
     def test_a_less_than_sign_or_an_unclosed_element_hides_no_comment(self):
-        for text in ["@if (a < b) { <!-- yes --> }", "@if (a <b) { <!-- yes --> }", "<svg><title/><!-- yes --></svg>",
-                     "<textarea><!-- yes -->", "<!-- yes"]:
+        for text in [
+            "@if (a < b) { <!-- yes --> }",
+            "@if (a <b) { <!-- yes --> }",
+            "<svg><title/><!-- yes --></svg>",
+            "<textarea><!-- yes -->",
+            "<!-- yes"
+        ]:
             with self.subTest(text=text):
                 self.assertEqual(said(gate.html, text), ["yes"])
 
@@ -420,9 +466,11 @@ class HtmlComments(unittest.TestCase):
 
     def test_the_patterns_and_the_block_limit_hold_on_it(self):
         text = "<!--\n" + "why\n" * 4 + "-->\n<p>#12</p> <!-- see #12 -->\n"
-        self.assertEqual(judged("src/a.html", text),
-                         [("src/a.html", 1, "a comment block runs 6 lines, over 5"),
-                          ("src/a.html", 7, "a comment names an issue or pull request number")])
+        self.assertEqual(
+            judged("src/a.html", text),
+            [
+                ("src/a.html", 1, "a comment block runs 6 lines, over 5"),
+                ("src/a.html", 7, "a comment names an issue or pull request number")])
 
 
 class StylesheetComments(unittest.TestCase):
@@ -453,9 +501,11 @@ class StylesheetComments(unittest.TestCase):
 
     def test_the_patterns_and_the_block_limit_hold_on_it(self):
         text = "// why\n" * 6 + "a { color: #123 } /* see #12 */\n"
-        self.assertEqual(judged("src/a.scss", text),
-                         [("src/a.scss", 1, "a comment block runs 6 lines, over 5"),
-                          ("src/a.scss", 7, "a comment names an issue or pull request number")])
+        self.assertEqual(
+            judged("src/a.scss", text),
+            [
+                ("src/a.scss", 1, "a comment block runs 6 lines, over 5"),
+                ("src/a.scss", 7, "a comment names an issue or pull request number")])
         self.assertEqual([line for _, line, _ in judged("src/a.css", text)], [7])
 
 
@@ -467,15 +517,26 @@ class EditorconfigComments(unittest.TestCase):
 
 class WhichFilesAreRead(unittest.TestCase):
     def test_each_language_the_rule_names_has_a_reader(self):
-        cases = {"a/B.cs": gate.csharp, "x.py": gate.python,
-                 "run.sh": gate.shell, "ci.yml": gate.yaml,
-                 "v.yaml": gate.yaml, "A.csproj": gate.msbuild,
-                 "Directory.Build.props": gate.msbuild,
-                 "x.targets": gate.msbuild, ".editorconfig": gate.editorconfig,
-                 "src/a.page.ts": gate.typescript, "x.d.ts": gate.typescript,
-                 "vitest.config.mts": gate.typescript, "x.cts": gate.typescript,
-                 "src/index.html": gate.html, "src/app.css": gate.css, "src/theme.scss": gate.scss,
-                 "x.tsx": None, "docs/README.md": None, "Dockerfile": None}
+        cases = {
+            "a/B.cs": gate.csharp,
+            "x.py": gate.python,
+            "run.sh": gate.shell,
+            "ci.yml": gate.yaml,
+            "v.yaml": gate.yaml,
+            "A.csproj": gate.msbuild,
+            "Directory.Build.props": gate.msbuild,
+            "x.targets": gate.msbuild,
+            ".editorconfig": gate.editorconfig,
+            "src/a.page.ts": gate.typescript,
+            "x.d.ts": gate.typescript,
+            "vitest.config.mts": gate.typescript,
+            "x.cts": gate.typescript,
+            "src/index.html": gate.html,
+            "src/app.css": gate.css,
+            "src/theme.scss": gate.scss,
+            "x.tsx": None,
+            "docs/README.md": None,
+            "Dockerfile": None}
         for path, reader in cases.items():
             with self.subTest(path=path):
                 self.assertIs(gate.reader_for(path), reader)
@@ -483,8 +544,7 @@ class WhichFilesAreRead(unittest.TestCase):
 
 class ThePayloadsPaths(unittest.TestCase):
     def test_a_payload_workflow_is_read_as_the_workflow_it_renders_to(self):
-        found = judged("payload/.github/workflows/w.yml",
-                       "- run: |\n    true\n    # PR-1\n")
+        found = judged("payload/.github/workflows/w.yml", "- run: |\n    true\n    # PR-1\n")
         self.assertEqual([line for _, line, _ in found], [3])
 
     def test_the_payloads_harness_tree_may_name_its_reviewer(self):
@@ -503,19 +563,24 @@ class ThePayloadsPaths(unittest.TestCase):
 
 class ThePatterns(unittest.TestCase):
     def test_each_pattern_fails_a_comment_and_passes_as_code(self):
-        samples = ["see #12", "PR-7", "Copilot said so", "found in review",
-                   "it used to", "Used to be one", "went stale",
-                   "this comment said",
-                   "**stress**", "<b>stress</b>"]
+        samples = [
+            "see #12",
+            "PR-7",
+            "Copilot said so",
+            "found in review",
+            "it used to",
+            "Used to be one",
+            "went stale",
+            "this comment said",
+            "**stress**",
+            "<b>stress</b>"]
         for sample in samples:
             with self.subTest(sample=sample):
-                self.assertEqual(len(judged("A.cs", f"x(); // {sample}\n")),
-                                 1)
+                self.assertEqual(len(judged("A.cs", f"x(); // {sample}\n")), 1)
                 self.assertEqual(judged("A.cs", f'x("{sample}");\n'), [])
 
     def test_a_number_named_without_its_hash_fails(self):
-        for sample in ["Issue 528: only -o took a value", "see issues 12",
-                       "pull request 576", "PR 7", "fixed in pr 9"]:
+        for sample in ["Issue 528: only -o took a value", "see issues 12", "pull request 576", "PR 7", "fixed in pr 9"]:
             with self.subTest(sample=sample):
                 self.assertEqual(
                     [message for _, _, message
@@ -523,10 +588,18 @@ class ThePatterns(unittest.TestCase):
                     ["a comment names an issue or pull request number"])
 
     def test_innocent_neighbours_pass(self):
-        for sample in ["refused to", "C# 14", "§13.2", "a*b*c",
-                       "the key is used for signing", "an issue with 2 heads",
-                       "the pull request's 3 checks", "PRs open", "tissue 4",
-                       "sprite 12"]:
+        for sample in [
+            "refused to",
+            "C# 14",
+            "§13.2",
+            "a*b*c",
+            "the key is used for signing",
+            "an issue with 2 heads",
+            "the pull request's 3 checks",
+            "PRs open",
+            "tissue 4",
+            "sprite 12"
+        ]:
             with self.subTest(sample=sample):
                 self.assertEqual(judged("A.cs", f"// {sample}\n"), [])
 
@@ -538,8 +611,7 @@ class ThePatterns(unittest.TestCase):
 
     def test_only_added_lines_are_judged(self):
         text = "// PR-1\n// PR-2\n"
-        self.assertEqual([line for _, line, _ in judged("A.cs", text, {2})],
-                         [2])
+        self.assertEqual([line for _, line, _ in judged("A.cs", text, {2})], [2])
 
 
 class TheBlockRule(unittest.TestCase):
@@ -552,20 +624,16 @@ class TheBlockRule(unittest.TestCase):
     def test_the_limit_passes_and_one_more_fails_at_the_first_line(self):
         limit = gate.BLOCK_LIMIT
         self.assertEqual(judged("A.cs", self.block(limit)), [])
-        self.assertEqual([line for _, line, _ in
-                          judged("A.cs", "x();\n" + self.block(limit + 1))],
-                         [2])
+        self.assertEqual([line for _, line, _ in judged("A.cs", "x();\n" + self.block(limit + 1))], [2])
 
     def test_one_added_line_judges_the_whole_old_block(self):
         over = gate.BLOCK_LIMIT + 1
         self.assertEqual(len(judged("A.cs", self.block(over), {3})), 1)
-        self.assertEqual(
-            judged("A.cs", self.block(over) + "x();\n", {over + 1}), [])
+        self.assertEqual(judged("A.cs", self.block(over) + "x();\n", {over + 1}), [])
 
     def test_a_blank_line_or_code_ends_a_block(self):
         limit = gate.BLOCK_LIMIT
-        self.assertEqual(
-            judged("A.cs", self.block(limit) + "\n" + self.block(limit)), [])
+        self.assertEqual(judged("A.cs", self.block(limit) + "\n" + self.block(limit)), [])
         trailing = "".join(f"x(); // {k}\n" for k in range(limit * 2))
         self.assertEqual(judged("A.cs", trailing), [])
 
@@ -583,12 +651,16 @@ class TheRemarksRule(unittest.TestCase):
 
     def test_a_remarks_that_cites_nothing_fails_at_its_opening_line(self):
         found = judged("A.cs", "x();\n" + self.remarks("Because it is."))
-        self.assertEqual(found, [("A.cs", 2, "a <remarks> cites no section, "
-                                             "ADR or cref")])
+        self.assertEqual(
+            found,
+            [(
+                "A.cs",
+                2,
+                "a <remarks> cites no section, "
+                "ADR or cref")])
 
     def test_a_section_an_adr_or_a_cref_is_a_citation(self):
-        for cited in ("Per §9.4.", "ADR-019 says so.", "Per E.6.13.",
-                      'See <see cref="Outbox"/>.'):
+        for cited in ("Per §9.4.", "ADR-019 says so.", "Per E.6.13.", 'See <see cref="Outbox"/>.'):
             with self.subTest(cited=cited):
                 self.assertEqual(judged("A.cs", self.remarks(cited)), [])
 
@@ -597,8 +669,7 @@ class TheRemarksRule(unittest.TestCase):
         self.assertEqual(len(found), 1)
 
     def test_a_one_line_remarks_is_judged_too(self):
-        self.assertEqual(len(judged("A.cs", "/// <remarks>So.</remarks>\n")),
-                         1)
+        self.assertEqual(len(judged("A.cs", "/// <remarks>So.</remarks>\n")), 1)
 
     def test_an_old_remarks_is_judged_only_when_a_line_in_it_is_added(self):
         text = "x();\n" + self.remarks("Because.")
@@ -622,8 +693,7 @@ class TheRemarksRule(unittest.TestCase):
 
     def test_only_csharp_and_only_comments_are_read(self):
         self.assertEqual(judged("m.py", "# <remarks>x</remarks>\n"), [])
-        self.assertEqual(
-            judged("A.cs", 'var s = "<remarks>x</remarks>";\n'), [])
+        self.assertEqual(judged("A.cs", 'var s = "<remarks>x</remarks>";\n'), [])
 
 
 class TheWidthRule(unittest.TestCase):
@@ -636,31 +706,29 @@ class TheWidthRule(unittest.TestCase):
     def test_the_budget_passes_and_one_column_more_fails(self):
         self.assertEqual(len(self.line(121).rstrip("\n")), 121)
         self.assertEqual(judged("A.cs", self.line(120)), [])
-        self.assertEqual(judged("A.cs", "x();\n" + self.line(121)),
-                         [("A.cs", 2, "a line runs 121 columns, over 120")])
+        self.assertEqual(judged("A.cs", "x();\n" + self.line(121)), [("A.cs", 2, "a line runs 121 columns, over 120")])
 
     def test_comments_and_literals_are_measured_as_code_is(self):
-        for lead, tail in (("// ", "."), ("/// ", "."),
-                           ('var s = """', '""";'), ('var s = $"', '";')):
+        for lead, tail in (("// ", "."), ("/// ", "."), ('var s = """', '""";'), ('var s = $"', '";')):
             with self.subTest(lead=lead):
-                self.assertEqual(
-                    len(judged("A.cs", self.line(121, lead, tail))), 1)
+                self.assertEqual(len(judged("A.cs", self.line(121, lead, tail))), 1)
 
     def test_a_line_break_is_not_a_column(self):
-        self.assertEqual(judged("A.cs", self.line(120).replace("\n", "\r\n")),
-                         [])
+        self.assertEqual(judged("A.cs", self.line(120).replace("\n", "\r\n")), [])
 
     def test_only_added_lines_are_measured(self):
         text = self.line(121) + "x();\n"
         self.assertEqual(judged("A.cs", text, {2}), [])
 
     def test_generated_migrations_and_designers_are_exempt(self):
-        for path in ("src/A.Infrastructure/Persistence/Migrations/1_Init.cs",
-                     "Migrations/Snapshot.cs", "src/Form.Designer.cs"):
+        for path in (
+            "src/A.Infrastructure/Persistence/Migrations/1_Init.cs",
+            "Migrations/Snapshot.cs",
+            "src/Form.Designer.cs"
+        ):
             with self.subTest(path=path):
                 self.assertEqual(judged(path, self.line(121)), [])
-        self.assertEqual(len(judged("src/MigrationsRunner.cs",
-                                    self.line(121))), 1)
+        self.assertEqual(len(judged("src/MigrationsRunner.cs", self.line(121))), 1)
 
     def test_only_csharp_is_measured(self):
         for path in ("a.py", "a.sh", "a.yml", "A.csproj"):
@@ -680,24 +748,34 @@ class TheProseWidth(unittest.TestCase):
         self.assertEqual(gate.PROSE_LIMIT, 120)
         self.assertEqual(len(self.prose(121)), 121)
         self.assertEqual(self.wide(self.prose(120) + "\n"), [])
-        self.assertEqual(self.wide("x\n" + self.prose(121) + "\n"),
-                         [("docs/a.md", 2, "a prose line runs 121 columns, over 120")])
+        self.assertEqual(
+            self.wide("x\n" + self.prose(121) + "\n"),
+            [("docs/a.md", 2, "a prose line runs 121 columns, over 120")])
 
     def test_a_line_break_is_not_a_column(self):
         self.assertEqual(self.wide(self.prose(120) + "\r\n"), [])
 
     def test_the_guides_exemptions_are_not_prose(self):
         long = "x" * 130
-        lines = ["| " + self.prose(130), "<p>" + self.prose(130), "# " + self.prose(130), "[a]: " + self.prose(130),
-                 "see [the page](" + long + ") for more", "see https://x.example/" + long + " ok",
-                 "see [a](b_(" + long + ").md) for more", "<https://x.example/" + long + "> is the page"]
+        lines = [
+            "| " + self.prose(130),
+            "<p>" + self.prose(130),
+            "# " + self.prose(130),
+            "[a]: " + self.prose(130),
+            "see [the page](" + long + ") for more",
+            "see https://x.example/" + long + " ok",
+            "see [a](b_(" + long + ").md) for more",
+            "<https://x.example/" + long + "> is the page"]
         for line in lines:
             with self.subTest(line=line[:12]):
                 self.assertEqual(self.wide(line + "\n"), [])
 
     def test_prose_around_a_link_or_an_address_is_still_measured(self):
-        lines = (self.prose(130) + " [a](b.md)", self.prose(130) + " https://x.example",
-                 "[" + self.prose(130) + "](b.md)", "<https://x.example> " + self.prose(130))
+        lines = (
+            self.prose(130) + " [a](b.md)",
+            self.prose(130) + " https://x.example",
+            "[" + self.prose(130) + "](b.md)",
+            "<https://x.example> " + self.prose(130))
         for line in lines:
             with self.subTest(line=line[:12]):
                 self.assertEqual(len(self.wide(line + "\n")), 1)
@@ -742,8 +820,13 @@ class TheProseWidth(unittest.TestCase):
 
     def test_a_fence_never_closed_is_a_finding_when_it_is_added(self):
         text = f"x\n```\n{self.prose(130)}\n"
-        self.assertEqual(self.wide(text), [("docs/a.md", 2, "a code fence opens here and is never closed, "
-                                                             "so the lines after it are unread")])
+        self.assertEqual(
+            self.wide(text),
+            [(
+                "docs/a.md",
+                2,
+                "a code fence opens here and is never closed, "
+                 "so the lines after it are unread")])
         self.assertEqual(self.wide(text, added={3}), self.wide(text), "an added line after it is unread too")
         self.assertEqual(self.wide(text, added={1}), [])
 
@@ -756,8 +839,14 @@ class TheProseWidth(unittest.TestCase):
         self.assertEqual([n for _, n, _ in self.wide(text, added={2})], [2])
 
     def test_which_paths_are_prose(self):
-        for path, expected in (("docs/a.md", True), ("README.md", True), (".claude/commands/x.md", True),
-                               ("docs/superpowers/specs/a.md", False), ("a.cs", False), ("a.txt", False)):
+        for path, expected in (
+            ("docs/a.md", True),
+            ("README.md", True),
+            (".claude/commands/x.md", True),
+            ("docs/superpowers/specs/a.md", False),
+            ("a.cs", False),
+            ("a.txt", False)
+        ):
             with self.subTest(path=path):
                 self.assertEqual(gate.is_prose(path), expected)
 
@@ -774,8 +863,7 @@ class TheDiff(unittest.TestCase):
                 "@@ -20,2 +20,0 @@\n-x\n-y\n"
                 "diff --git a/B.cs b/B.cs\n--- /dev/null\n+++ b/B.cs\n"
                 "@@ -0,0 +1 @@\n+z\n")
-        self.assertEqual(gate.added_lines(diff),
-                         {"A.cs": {2, 3, 10}, "B.cs": {1}})
+        self.assertEqual(gate.added_lines(diff), {"A.cs": {2, 3, 10}, "B.cs": {1}})
 
     def test_the_tab_git_ends_a_spaced_name_with_is_not_part_of_it(self):
         diff = "+++ b/my file.cs\t\n@@ -0,0 +1 @@\n+x\n"
@@ -796,9 +884,10 @@ class LineNumbersCountLineFeeds(unittest.TestCase):
 
 
 def git(repo, *args):
-    subprocess.run(["git", "-C", repo, "-c", "user.name=t",
-                    "-c", "user.email=t@t", "-c", "core.autocrlf=false",
-                    *args], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", *args],
+        check=True,
+        capture_output=True)
 
 
 class TheGateOnARepository(unittest.TestCase):
@@ -807,8 +896,7 @@ class TheGateOnARepository(unittest.TestCase):
         self.addCleanup(holder.cleanup)
         self.repo = holder.name
         git(self.repo, "init", "-q", "-b", "main")
-        self.write("Old.cs", "// PR-1\n" + "".join(
-            f"// {k}\n" for k in range(11)))
+        self.write("Old.cs", "// PR-1\n" + "".join(f"// {k}\n" for k in range(11)))
         self.write("Moved.cs", "// PR-2\n")
         self.commit("base")
 
@@ -820,8 +908,11 @@ class TheGateOnARepository(unittest.TestCase):
     def commit(self, message):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "--allow-empty", "-m", message)
-        return subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD"],
-                              capture_output=True, text=True, encoding="utf-8").stdout.strip()
+        return subprocess.run(
+            ["git", "-C", self.repo, "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8").stdout.strip()
 
     def run_gate(self, base="main~1", head="HEAD", title=None, labels=None):
         env = {name: value for name, value in os.environ.items()
@@ -832,7 +923,10 @@ class TheGateOnARepository(unittest.TestCase):
             env["PR_LABELS"] = labels
         return subprocess.run(
             [sys.executable, str(GATE), "--base", base, "--head", head],
-            cwd=self.repo, capture_output=True, text=True, encoding="utf-8",
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
             env=env)
 
     def test_an_added_prose_line_past_120_columns_fails_and_an_old_one_does_not(self):
@@ -869,10 +963,8 @@ class TheGateOnARepository(unittest.TestCase):
         self.commit("change")
         result = self.run_gate()
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("my tools/my file.cs:1: a comment names an issue",
-                      result.stdout)
-        self.assertIn("docs/my notes.md:1: a prose line runs 122 columns",
-                      result.stdout)
+        self.assertIn("my tools/my file.cs:1: a comment names an issue", result.stdout)
+        self.assertIn("docs/my notes.md:1: a prose line runs 122 columns", result.stdout)
 
     def test_a_link_turned_into_a_file_has_its_added_lines_judged(self):
         # Index plumbing rather than the filesystem, so the link is recorded
@@ -880,8 +972,12 @@ class TheGateOnARepository(unittest.TestCase):
         # a typechange, `T`, rather than a modification.
         def plumb(*args, text=None):
             return subprocess.run(
-                ["git", "-C", self.repo, *args], input=text, check=True,
-                capture_output=True, text=True, encoding="utf-8").stdout.strip()
+                ["git", "-C", self.repo, *args],
+                input=text,
+                check=True,
+                capture_output=True,
+                text=True,
+                encoding="utf-8").stdout.strip()
         link = plumb("hash-object", "-w", "--stdin", text="Old.cs")
         plumb("update-index", "--add", "--cacheinfo", f"120000,{link},Link.cs")
         git(self.repo, "commit", "-q", "-m", "link")
@@ -894,14 +990,12 @@ class TheGateOnARepository(unittest.TestCase):
         self.assertIn("Link.cs:1: a comment names an issue", result.stdout)
 
     def test_a_line_added_inside_an_old_block_fails_it(self):
-        text = Path(self.repo, "Old.cs").read_text().replace(
-            "// 5\n", "// 5\n// five\n")
+        text = Path(self.repo, "Old.cs").read_text().replace("// 5\n", "// 5\n// five\n")
         self.write("Old.cs", text)
         self.commit("change")
         result = self.run_gate()
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("Old.cs:1: a comment block runs 13 lines",
-                      result.stdout)
+        self.assertIn("Old.cs:1: a comment block runs 13 lines", result.stdout)
 
     def test_a_clean_change_passes_and_says_what_it_read(self):
         self.write("New.cs", "// why, in one line\nx();\n")
@@ -930,8 +1024,10 @@ class TheGateOnARepository(unittest.TestCase):
             with self.subTest(title=title):
                 result = self.run_gate(title=title, labels="[]")
                 self.assertEqual(result.returncode, 0, result.stdout)
-                self.assertIn(f"{self.OUTWEIGHED}, excepted because its "
-                              "title is of the docs type", result.stdout)
+                self.assertIn(
+                    f"{self.OUTWEIGHED}, excepted because its "
+                    "title is of the docs type",
+                    result.stdout)
                 self.assertNotIn("::error::", result.stdout)
         for title in ("docsify: cut", "fix: docs(gate) cut"):
             with self.subTest(title=title):
@@ -940,11 +1036,12 @@ class TheGateOnARepository(unittest.TestCase):
 
     def test_the_sweep_label_excepts_the_ratio_and_says_so(self):
         self.outweigh()
-        result = self.run_gate(title="refactor(catalog): cut",
-                               labels='["bug", "comment-sweep"]')
+        result = self.run_gate(title="refactor(catalog): cut", labels='["bug", "comment-sweep"]')
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn(f"{self.OUTWEIGHED}, excepted because it is labelled "
-                      "comment-sweep", result.stdout)
+        self.assertIn(
+            f"{self.OUTWEIGHED}, excepted because it is labelled "
+            "comment-sweep",
+            result.stdout)
         self.assertNotIn("::error::", result.stdout)
         result = self.run_gate(labels='["sweep"]')
         self.assertEqual(result.returncode, 1, result.stdout)
@@ -955,8 +1052,7 @@ class TheGateOnARepository(unittest.TestCase):
         self.commit("change")
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("added, C#: 2 comment line(s), 2 code line(s)",
-                      result.stdout)
+        self.assertIn("added, C#: 2 comment line(s), 2 code line(s)", result.stdout)
         self.assertNotIn("more comment than code", result.stdout)
 
     def test_more_added_typescript_comment_than_code_fails_the_run(self):
@@ -987,8 +1083,7 @@ class TheGateOnARepository(unittest.TestCase):
         self.commit("change")
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("added, scripts: 2 comment line(s), 1 code line(s)",
-                      result.stdout)
+        self.assertIn("added, scripts: 2 comment line(s), 1 code line(s)", result.stdout)
         self.assertNotIn("more comment than code", result.stdout)
 
     def test_labels_that_are_not_a_json_list_refuse_the_run(self):
@@ -1011,15 +1106,22 @@ class TheGateOnARepository(unittest.TestCase):
         self.commit("change")
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("added, C#: 2 comment line(s), 2 code line(s), "
-                      "50% comment", result.stdout)
-        self.assertIn("added, scripts: 1 comment line(s), 1 code line(s), "
-                      "50% comment", result.stdout)
+        self.assertIn(
+            "added, C#: 2 comment line(s), 2 code line(s), "
+            "50% comment",
+            result.stdout)
+        self.assertIn(
+            "added, scripts: 1 comment line(s), 1 code line(s), "
+            "50% comment",
+            result.stdout)
 
     def run_tree(self, *roots):
         return subprocess.run(
             [sys.executable, str(GATE), "--tree", *roots],
-            cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8")
 
     def test_the_tree_mode_judges_every_line_under_the_roots(self):
         Path(self.repo, "src").mkdir()
@@ -1027,11 +1129,12 @@ class TheGateOnARepository(unittest.TestCase):
         self.commit("change")
         result = self.run_tree("src")
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("src/In.cs:1: a comment names a delivery-plan row",
-                      result.stdout)
+        self.assertIn("src/In.cs:1: a comment names a delivery-plan row", result.stdout)
         self.assertNotIn("Old.cs", result.stdout)
-        self.assertIn("the tree, C#: 1 comment line(s), 1 code line(s), "
-                      "50% comment", result.stdout)
+        self.assertIn(
+            "the tree, C#: 1 comment line(s), 1 code line(s), "
+            "50% comment",
+            result.stdout)
         self.assertIn("judged every line of 1 file(s)", result.stdout)
 
     def test_the_tree_mode_judges_lines_no_commit_added(self):
@@ -1039,17 +1142,17 @@ class TheGateOnARepository(unittest.TestCase):
         self.commit("change")
         result = self.run_tree("Old.cs")
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("Old.cs:1: a comment names a delivery-plan row",
-                      result.stdout)
-        self.assertIn("Old.cs:1: a comment block runs 12 lines",
-                      result.stdout)
+        self.assertIn("Old.cs:1: a comment names a delivery-plan row", result.stdout)
+        self.assertIn("Old.cs:1: a comment block runs 12 lines", result.stdout)
 
     def test_the_report_counts_only_the_lines_a_change_adds(self):
         self.write("Moved.cs", "// PR-2\nx();\n")
         self.commit("change")
         result = self.run_gate()
-        self.assertIn("added, C#: 0 comment line(s), 1 code line(s), "
-                      "0% comment", result.stdout)
+        self.assertIn(
+            "added, C#: 0 comment line(s), 1 code line(s), "
+            "0% comment",
+            result.stdout)
 
     def test_the_tree_mode_refuses_a_head(self):
         result = self.run_tree("Old.cs", "--head", "HEAD")
@@ -1061,8 +1164,7 @@ class TheGateOnARepository(unittest.TestCase):
         self.commit("change")
         result = self.run_tree("README.md")
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("README.md:1: a prose line runs 122 columns, over 120",
-                      result.stdout)
+        self.assertIn("README.md:1: a prose line runs 122 columns, over 120", result.stdout)
 
     def test_the_tree_mode_reads_the_working_tree(self):
         self.write("Moved.cs", "x();\n")
@@ -1082,7 +1184,9 @@ class TheGateOnARepository(unittest.TestCase):
         self.commit("change")
         result = subprocess.run(
             [sys.executable, str(GATE), "--tree", "."],
-            cwd=Path(self.repo, ".claude"), capture_output=True, text=True,
+            cwd=Path(self.repo, ".claude"),
+            capture_output=True,
+            text=True,
             encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("judged every line of 1 file(s)", result.stdout)
@@ -1099,8 +1203,10 @@ class TheGateOnARepository(unittest.TestCase):
         self.commit("change")
         result = self.run_gate()
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("::error file=Wide.cs,line=1::a line runs 121 columns, "
-                      "over 120", result.stdout)
+        self.assertIn(
+            "::error file=Wide.cs,line=1::a line runs 121 columns, "
+            "over 120",
+            result.stdout)
         self.assertNotIn("Marked.cs", result.stdout)
 
     def test_a_file_that_is_not_utf8_refuses_the_run(self):
@@ -1154,8 +1260,10 @@ class TheGateOnARepository(unittest.TestCase):
 class TheShippedTree(unittest.TestCase):
     def test_every_tracked_file_it_reads_can_be_read(self):
         def ls_files(*args):
-            listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", *args],
-                                    capture_output=True, check=True).stdout
+            listed = subprocess.run(
+                ["git", "-C", str(ROOT), "ls-files", "-z", *args],
+                capture_output=True,
+                check=True).stdout
             return {p for p in listed.decode("utf-8").split("\0") if p}
 
         # A tracked file the tree no longer holds is not shipped: a sync's apply

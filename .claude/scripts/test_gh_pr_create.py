@@ -46,8 +46,7 @@ GATE = textwrap.dedent("""\
 
 
 def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
-                          encoding="utf-8")
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, encoding="utf-8")
 
 
 class APullRequestToOpen(unittest.TestCase):
@@ -85,7 +84,8 @@ class APullRequestToOpen(unittest.TestCase):
     def stub_gh(self, create_exit):
         record = self.dir.as_posix()
         gh = self.stub / "gh"
-        gh.write_text(GH_STUB + textwrap.dedent(f"""\
+        gh.write_text(
+            GH_STUB + textwrap.dedent(f"""\
             case "$*" in *visibility*) echo visibility >> {(record + '/calls')!r}; echo PRIVATE; exit 0 ;; esac
             echo "$1 $2" >> {(record + '/calls')!r}
             case "$1 $2" in
@@ -102,7 +102,8 @@ class APullRequestToOpen(unittest.TestCase):
             esac
             echo "stub gh: unexpected call: $*" >&2
             exit 99
-            """), encoding="utf-8")
+            """),
+            encoding="utf-8")
         gh.chmod(0o755)
 
     def run_helper(self, *args, cwd=None, helper=HELPER, issues=None):
@@ -111,8 +112,13 @@ class APullRequestToOpen(unittest.TestCase):
         env["PATH"] = str(self.stub) + os.pathsep + env["PATH"]
         if issues is not None:
             env["HARNESS_DISPATCH_ISSUES"] = issues
-        return subprocess.run([BASH, str(helper), *args], capture_output=True, text=True, encoding="utf-8",
-                              cwd=str(cwd or self.repo), env=env)
+        return subprocess.run(
+            [BASH, str(helper), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=str(cwd or self.repo),
+            env=env)
 
     def gh_calls(self):
         return self.calls.read_text(encoding="utf-8").splitlines() if self.calls.exists() else []
@@ -169,10 +175,16 @@ class PrCreateHelper(APullRequestToOpen):
         self.assert_refused(self.run_helper(BODY, "artifacts/pr/../pr/body.md"), 2, "are one file")
 
     def test_a_title_that_is_not_one_line_is_refused(self):
-        for title, words in (("a\nb\n", "more than one line"), ("a\nb", "more than one line"),
-                             ("a\rb\n", "more than one line"), ("a\r\r\n", "more than one line"),
-                             ("a\n\n", "more than one line"), ("", "the title is empty"),
-                             ("\n", "the title is empty"), ("\r\n", "the title is empty")):
+        for title, words in (
+            ("a\nb\n", "more than one line"),
+            ("a\nb", "more than one line"),
+            ("a\rb\n", "more than one line"),
+            ("a\r\r\n", "more than one line"),
+            ("a\n\n", "more than one line"),
+            ("", "the title is empty"),
+            ("\n", "the title is empty"),
+            ("\r\n", "the title is empty")
+        ):
             with self.subTest(title=title):
                 (self.repo / TITLE).write_bytes(title.encode("utf-8"))
                 self.assert_refused(self.run_helper(TITLE, BODY), 2, words)
@@ -199,7 +211,15 @@ class PrCreateHelper(APullRequestToOpen):
         # On a case-insensitive filesystem `Main` is `main`'s ref; `symbolic-ref` takes every spelling on every one.
         git(self.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
         tip = git(self.repo, "rev-parse", "HEAD").stdout.strip()
-        for spelling in ("main", "Main", "MAIN", "heads/main", "refs/heads/main", "origin/main", "refs/remotes/origin/main"):
+        for spelling in (
+            "main",
+            "Main",
+            "MAIN",
+            "heads/main",
+            "refs/heads/main",
+            "origin/main",
+            "refs/remotes/origin/main"
+        ):
             with self.subTest(spelling=spelling):
                 git(self.repo, "update-ref", f"refs/heads/{spelling}", tip)
                 git(self.repo, "symbolic-ref", "HEAD", f"refs/heads/{spelling}")
@@ -227,8 +247,21 @@ class WhatTheCreateSendsAndWhoJudgesIt(APullRequestToOpen):
         self.assertIn("/pull/7", out.stdout)
         self.assertEqual(["repo view", "visibility", "pr create"], self.gh_calls())
         argv = (self.dir / "argv").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(["pr", "create", "--repo", "acme/widgets", "--base", "main", "--head", "feat/x",
-                          "--title", "fix(harness): read `guard.py`", "--body-file", BODY], argv)
+        self.assertEqual(
+            [
+                "pr",
+                "create",
+                "--repo",
+                "acme/widgets",
+                "--base",
+                "main",
+                "--head",
+                "feat/x",
+                "--title",
+                "fix(harness): read `guard.py`",
+                "--body-file",
+                BODY],
+            argv)
         # The relative body path is read from the checkout, where the helper runs gh, whatever the caller's cwd.
         self.assertEqual("The body.\n", (self.dir / "body").read_text(encoding="utf-8"))
         self.assertEqual("*", (self.dir / "conv").read_text(encoding="utf-8"))
@@ -249,8 +282,11 @@ class WhatTheCreateSendsAndWhoJudgesIt(APullRequestToOpen):
 
     def test_a_body_whose_closes_row_and_lines_differ_opens_nothing(self):
         row, line = "| Closes | #5 (high) |\n", "\nCloses #5\n"
-        for body, words in ((line, "the `| Closes |` row does not say so"), (row, "GitHub links nothing for it"),
-                            (row + "\nCloses #6\n", "merging closes #6")):
+        for body, words in (
+            (line, "the `| Closes |` row does not say so"),
+            (row, "GitHub links nothing for it"),
+            (row + "\nCloses #6\n", "merging closes #6")
+        ):
             with self.subTest(body=body):
                 self.write(BODY, body)
                 self.calls.unlink(missing_ok=True)
@@ -264,8 +300,10 @@ class WhatTheCreateSendsAndWhoJudgesIt(APullRequestToOpen):
 
     def test_a_dispatched_body_that_passes_over_an_issue_of_its_group_opens_nothing(self):
         # A night's executor opened a body with no `| Closes |` row, and its issue stayed open after a green merge.
-        for body, words in (("Fixes the gate for #F2-27.\n", "group holds #5"),
-                            ("| Closes | #5 |\n\nCloses #5\n", "group holds #6")):
+        for body, words in (
+            ("Fixes the gate for #F2-27.\n", "group holds #5"),
+            ("| Closes | #5 |\n\nCloses #5\n", "group holds #6")
+        ):
             with self.subTest(body=body):
                 self.write(BODY, body)
                 self.calls.unlink(missing_ok=True)
@@ -340,10 +378,13 @@ class WhatTheCreateSendsAndWhoJudgesIt(APullRequestToOpen):
         self.assertEqual(0, out.returncode, out.stderr)
 
     def test_a_locality_gate_that_cannot_judge_opens_nothing_and_asks_for_no_new_body(self):
-        for name, files in (("map missing", {"classes.yml": None}), ("map empty", {"classes.yml": ""}),
-                            ("gate died", {"locality_gate.py": "import os\nos._exit(7)\n"}),
-                            ("policy missing", {"locality_gate.py": "# reads policy.yml\n"}),
-                            ("gate raised", {"locality_gate.py": "raise KeyError('E')\n"})):
+        for name, files in (
+            ("map missing", {"classes.yml": None}),
+            ("map empty", {"classes.yml": ""}),
+            ("gate died", {"locality_gate.py": "import os\nos._exit(7)\n"}),
+            ("policy missing", {"locality_gate.py": "# reads policy.yml\n"}),
+            ("gate raised", {"locality_gate.py": "raise KeyError('E')\n"})
+        ):
             with self.subTest(name):
                 git(self.repo, "rm", "-rfq", "--ignore-unmatch", ".github", "old.txt", "deploy")
                 self.base_gate(**files)
@@ -407,14 +448,22 @@ class TheCommandsOpenThroughTheHelper(unittest.TestCase):
         for path in sorted(COMMANDS.glob("*.md")):
             seen += 1
             with self.subTest(command=path.name):
-                self.assertEqual([], [grant for grant in frontmatter_grants(path.name)
-                                      if grants_raw(grant) or grants_raw(grant, RAW_EDIT)])
+                self.assertEqual(
+                    [],
+                    [grant for grant in frontmatter_grants(path.name)
+                     if grants_raw(grant) or grants_raw(grant, RAW_EDIT)])
         self.assertGreater(seen, 5, "found almost no commands")
 
     def test_a_prefix_grant_that_reaches_the_raw_form_is_caught(self):
         # The subject of the case above: `gh:*` and `gh pr:*` admit `gh pr create` as surely as its own spelling.
-        for grant in ("Bash(gh:*)", "Bash(gh pr:*)", "Bash(gh pr create:*)", "Bash(gh pr create --fill)",
-                      "Bash(gh pr *)", "Bash(gh *)"):
+        for grant in (
+            "Bash(gh:*)",
+            "Bash(gh pr:*)",
+            "Bash(gh pr create:*)",
+            "Bash(gh pr create --fill)",
+            "Bash(gh pr *)",
+            "Bash(gh *)"
+        ):
             with self.subTest(grant=grant):
                 self.assertTrue(grants_raw(grant))
         for grant in ("Bash(gh pr:*)", "Bash(gh pr edit:*)", "Bash(gh pr *)"):
@@ -434,8 +483,9 @@ class TheCommandsOpenThroughTheHelper(unittest.TestCase):
     def test_pr_runs_the_helper_with_two_artifacts_paths(self):
         text = (COMMANDS / "pr.md").read_text(encoding="utf-8")
         calls = re.findall(r"(?m)^\s*bash \.claude/scripts/gh-pr-create\.sh.*$", text)
-        self.assertEqual(["bash .claude/scripts/gh-pr-create.sh artifacts/pr/title.txt artifacts/pr/body.md"],
-                         [c.strip() for c in calls])
+        self.assertEqual(
+            ["bash .claude/scripts/gh-pr-create.sh artifacts/pr/title.txt artifacts/pr/body.md"],
+            [c.strip() for c in calls])
         self.assertNotRegex(text, r"(?m)^\s*gh pr create")
 
 

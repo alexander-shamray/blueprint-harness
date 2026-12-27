@@ -77,16 +77,15 @@ class SweepWorktreeShape(unittest.TestCase):
         # The path is made here, so no caller supplies one and neither sweep
         # needs a `Bash(mktemp:*)` grant, which takes an arbitrary template and
         # is a filesystem-write primitive.
-        result = subprocess.run(
-            [BASH, str(DETACH)], capture_output=True, text=True, encoding="utf-8", cwd=str(SCRIPTS)
-        )
+        result = subprocess.run([BASH, str(DETACH)], capture_output=True, text=True, encoding="utf-8", cwd=str(SCRIPTS))
         self.assertEqual(2, result.returncode)
         self.assertIn("usage: git-worktree-detach.sh <commit-sha>", result.stderr)
 
         two_args = subprocess.run(
             [BASH, str(DETACH), "/tmp/anywhere", "0" * 40],
             capture_output=True,
-            text=True, encoding="utf-8",
+            text=True,
+            encoding="utf-8",
             cwd=str(SCRIPTS),
         )
         self.assertEqual(2, two_args.returncode)
@@ -122,7 +121,10 @@ class SweepWorktreeShape(unittest.TestCase):
 
         made = run_bash(
             'cd "$REPO" && bash "$DETACH" "$SHA" 2>/dev/null',
-            REPO=repo, DETACH=str(DETACH), SHA=pinned, TMPDIR=root,
+            REPO=repo,
+            DETACH=str(DETACH),
+            SHA=pinned,
+            TMPDIR=root,
         )
         path = made.stdout.strip()
         # Registered before anything is asserted, so a failing assertion below
@@ -130,12 +132,16 @@ class SweepWorktreeShape(unittest.TestCase):
         self.addCleanup(
             lambda: run_bash(
                 'cd "$REPO" && bash "$DROP" "$TARGET" >/dev/null 2>&1 || true',
-                REPO=repo, DROP=str(DROP), TARGET=path, TMPDIR=root,
+                REPO=repo,
+                DROP=str(DROP),
+                TARGET=path,
+                TMPDIR=root,
             )
         )
         self.assertEqual(0, made.returncode, made.stderr)
         self.assertEqual(
-            path + "\n", made.stdout,
+            path + "\n",
+            made.stdout,
             "stdout must be the path and nothing else — no banner, no commit subject",
         )
         self.assertEqual(1, len(made.stdout.strip().split("\n")))
@@ -154,8 +160,9 @@ class TheAddAsksForLongPaths(unittest.TestCase):
     def test_the_add_spells_core_longpaths_in_a_code_line(self):
         # A checkout holding a path past Windows' 260 characters cannot be created without it, and only a Windows run
         # can fail on that, so the spelling is held on every platform, against code lines a comment cannot satisfy.
-        self.assertIn("git -c core.longpaths=true worktree add --detach",
-                      "\n".join(code_lines(DETACH.read_text(encoding="utf-8"))))
+        self.assertIn(
+            "git -c core.longpaths=true worktree add --detach",
+            "\n".join(code_lines(DETACH.read_text(encoding="utf-8"))))
 
 
 class StaleSweepWorktrees(unittest.TestCase):
@@ -178,7 +185,9 @@ class StaleSweepWorktrees(unittest.TestCase):
     def detach(self):
         return run_bash(
             'cd "$R" && bash "$DETACH" "$(git rev-parse HEAD)"',
-            R=self.repo, DETACH=str(DETACH), TMPDIR=self.root,
+            R=self.repo,
+            DETACH=str(DETACH),
+            TMPDIR=self.root,
         )
 
     def made(self):
@@ -276,7 +285,10 @@ class ARemovalGitLeftHalfDone(unittest.TestCase):
     def sweep(self):
         """A sweep worktree with its slice list and mutation report beside it."""
         made = run_bash(
-            'cd "$R" && bash "$DETACH" "$(git rev-parse HEAD)"', R=self.repo, DETACH=str(DETACH), TMPDIR=self.root)
+            'cd "$R" && bash "$DETACH" "$(git rev-parse HEAD)"',
+            R=self.repo,
+            DETACH=str(DETACH),
+            TMPDIR=self.root)
         self.assertEqual(0, made.returncode, made.stderr)
         path = made.stdout.strip()
         beside = run_bash('mkdir "$P.slices" "$P.mutation" && : > "$P.slices/list" && : > "$P.mutation/report"', P=path)
@@ -285,8 +297,14 @@ class ARemovalGitLeftHalfDone(unittest.TestCase):
 
     def drop(self, path, leaves, git_exit):
         return run_bash(
-            'cd "$R" && bash "$DROP" "$P"', R=self.repo, DROP=str(DROP), P=path, TMPDIR=self.root,
-            BASH_ENV=self.shim, SHIM_LEAVES=leaves, SHIM_EXIT=str(git_exit))
+            'cd "$R" && bash "$DROP" "$P"',
+            R=self.repo,
+            DROP=str(DROP),
+            P=path,
+            TMPDIR=self.root,
+            BASH_ENV=self.shim,
+            SHIM_LEAVES=leaves,
+            SHIM_EXIT=str(git_exit))
 
     def exists(self, path):
         return run_bash('[ -e "$P" ]', P=path).returncode == 0
@@ -354,13 +372,20 @@ class ARemovalGitLeftHalfDone(unittest.TestCase):
         self.assertEqual(0, made.returncode, made.stderr)
         self.assertGreater(len(f"{path}/{deep}"), 260)
         result = run_bash(
-            'cd "$R" && bash "$DROP" "$P"', R=self.repo, DROP=str(DROP), P=path, TMPDIR=self.root,
-            GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.longpaths", GIT_CONFIG_VALUE_0="false")
+            'cd "$R" && bash "$DROP" "$P"',
+            R=self.repo,
+            DROP=str(DROP),
+            P=path,
+            TMPDIR=self.root,
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0="core.longpaths",
+            GIT_CONFIG_VALUE_0="false")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse(self.exists(path))
         self.assertFalse(self.registered(path))
-        self.assertIn("git -c core.longpaths=true worktree remove",
-                      "\n".join(code_lines(DROP.read_text(encoding="utf-8"))))
+        self.assertIn(
+            "git -c core.longpaths=true worktree remove",
+            "\n".join(code_lines(DROP.read_text(encoding="utf-8"))))
 
     def test_a_tree_git_refused_keeps_its_work_and_its_lists_and_git_says_why(self):
         # Untracked work is git's refusal: still registered, so nothing here deletes anything.
@@ -400,7 +425,10 @@ class ATrackedLinkIsRefusedBeforeAnythingIsMade(unittest.TestCase):
     def detach(self, revision):
         return run_bash(
             'cd "$R" && bash "$DETACH" "$(git rev-parse "$REV")"',
-            R=self.repo, DETACH=str(DETACH), TMPDIR=self.root, REV=revision,
+            R=self.repo,
+            DETACH=str(DETACH),
+            TMPDIR=self.root,
+            REV=revision,
         )
 
     def sweep_dirs(self):
@@ -452,8 +480,10 @@ class ATrackedLinkIsRefusedBeforeAnythingIsMade(unittest.TestCase):
         self.assertEqual(0, run_bash(OLD_TOUCH, P=old).returncode)
         result = self.detach("HEAD~1")
         self.assertEqual(5, result.returncode, result.stderr)
-        self.assertEqual("yes", run_bash('[ -d "$P" ] && echo yes', P=old).stdout.strip(),
-                         "a refused call dropped a worktree")
+        self.assertEqual(
+            "yes",
+            run_bash('[ -d "$P" ] && echo yes', P=old).stdout.strip(),
+            "a refused call dropped a worktree")
 
     def test_both_sweeps_state_the_half_that_is_closed(self):
         for name in ("security-sweep.md", "bug-sweep.md"):

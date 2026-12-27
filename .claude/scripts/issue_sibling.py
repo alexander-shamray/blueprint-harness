@@ -24,10 +24,13 @@ SLUG = re.compile(r"[A-Za-z0-9][\w-]*/[A-Za-z0-9][\w.-]*", re.ASCII)
 FILE = re.compile(r"[\w.@+-]+(?:/[\w.@+-]+)*", re.ASCII)
 SYMBOL_CAP = 200
 # gh-issue-create.sh's closed sets and the last lines of its two routes, held here as well: a comment never reaches it.
-SETS = {"kind": ("security", "bug", "test-gap", "enhancement"), "severity": ("critical", "high", "medium", "low"),
-        "area": ("harness", "code", "documentation", "harness,test", "code,test")}
-TRAILERS = {"hand": "Filed by hand rather than by a sweep: no second auditor verified it at filing.",
-            "request": "Filed by hand as a requested change, not a finding: nothing was verified at filing."}
+SETS = {
+    "kind": ("security", "bug", "test-gap", "enhancement"),
+    "severity": ("critical", "high", "medium", "low"),
+    "area": ("harness", "code", "documentation", "harness,test", "code,test")}
+TRAILERS = {
+    "hand": "Filed by hand rather than by a sweep: no second auditor verified it at filing.",
+    "request": "Filed by hand as a requested change, not a finding: nothing was verified at filing."}
 LIMIT = 1000
 # Each holds many defects by design, so a comment there would bury this one.
 COLLECTIONS = ("low findings batch", "low findings left by ", "flaky tests tracker", "red main tracker")
@@ -44,8 +47,11 @@ class Stop(Exception):
 def _bash(script, *args, stdin=b"", unanswered=3):
     """(code, stdout, stderr) of `script` under Git's bash, where the tests' `gh` is found as well as the real one."""
     try:
-        code, out, err = run_bounded([git_bash(), "-c", script, "issue_sibling", *args], ROOT, CHILD_TIMEOUT,
-                                     stdin=stdin)
+        code, out, err = run_bounded(
+            [git_bash(), "-c", script, "issue_sibling", *args],
+            ROOT,
+            CHILD_TIMEOUT,
+            stdin=stdin)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Stop(unanswered, f"{args[0]} {args[1]} did not answer: {type(error).__name__}") from None
     return code, out.decode("utf-8", errors="replace"), one_line(err.decode("utf-8", errors="replace"))
@@ -129,8 +135,17 @@ def _flat(text):
 def tracked(slug, text, path, symbol):
     """The oldest open issue of `slug` that tracks this defect, as GitHub gives it, or None. Only the owner's counts:
     a stranger's, under a title or a symbol they guessed, would swallow the finding."""
-    code, out, err = _gh("issue", "list", "--repo", slug, "--state", "open", "--limit", str(LIMIT),
-                         "--json", "number,author,title,body,labels,url")
+    code, out, err = _gh(
+        "issue",
+        "list",
+        "--repo",
+        slug,
+        "--state",
+        "open",
+        "--limit",
+        str(LIMIT),
+        "--json",
+        "number,author,title,body,labels,url")
     try:
         issues = json.loads(out) if not code else None
         if issues is None or len(issues) >= LIMIT:
@@ -151,8 +166,11 @@ def tracked(slug, text, path, symbol):
 
 def _refuse_private_names(slug, text):
     # One further try of a dropped read, since the shell's own pauses outlast CHILD_TIMEOUT.
-    code, _, err = _bash(': "${GH_READ_PAUSES=10}"; . "$1/private-names.sh" && refuse_private_names "$2" "$(cat)"',
-                         (ROOT / ".claude" / "scripts").as_posix(), slug, stdin=text.encode("utf-8"))
+    code, _, err = _bash(
+        ': "${GH_READ_PAUSES=10}"; . "$1/private-names.sh" && refuse_private_names "$2" "$(cat)"',
+        (ROOT / ".claude" / "scripts").as_posix(),
+        slug,
+        stdin=text.encode("utf-8"))
     if code:
         raise Stop(5 if code == 5 else 3, err)
 
@@ -197,14 +215,23 @@ def file_there(name, kind, severity, area, path, symbol, text):
             raise Stop(3, f"could not read {slug}'s open issues")
         whole = f"{issue['title']}\n\n{issue['body']}"
         if issue_filing.digest(whole) != issue_filing.digest(text):
-            code, _, err = _gh("issue", "comment", str(number), "--repo", slug, "--body-file", "-",
-                               stdin=text.encode("utf-8"), unanswered=1)
+            code, _, err = _gh(
+                "issue",
+                "comment",
+                str(number),
+                "--repo",
+                slug,
+                "--body-file",
+                "-",
+                stdin=text.encode("utf-8"),
+                unanswered=1)
             if code:
                 raise Stop(1, f"the comment on {name}#{number} did not end well, so look there first: {err}")
             done = "commented on"
-    return [f"{done} {name}#{number} {url}",
-            f'in the result\'s filed: "{name}#{number}"; an issue here for what is left here says: '
-            f"Depends on {slug}#{number}"]
+    return [
+        f"{done} {name}#{number} {url}",
+        f'in the result\'s filed: "{name}#{number}"; an issue here for what is left here says: '
+        f"Depends on {slug}#{number}"]
 
 
 def main(argv):

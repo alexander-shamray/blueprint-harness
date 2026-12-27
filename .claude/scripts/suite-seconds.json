@@ -1,5 +1,5 @@
 {
-  "commit": {"darwin": "4f12c47f4b30028f39f9fccf68298f6198b0892d", "linux": "4f12c47f4b30028f39f9fccf68298f6198b0892d", "win32": "4f12c47f4b30028f39f9fccf68298f6198b0892d"},
+  "commit": {"darwin": "7e529a3c3320ac4e20ea3a88cfa48201671d6025", "linux": "7e529a3c3320ac4e20ea3a88cfa48201671d6025", "win32": "7e529a3c3320ac4e20ea3a88cfa48201671d6025"},
   "seconds": {
     "test_cbx.CbxWrapper": {"darwin": 19.3, "linux": 26.9, "win32": 26.6},
     "test_checks_token_refused.AJobGitHubLeftUnfinished": {"darwin": 6.6, "linux": 3.6, "win32": 53.1},
