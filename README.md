@@ -760,7 +760,8 @@ every browser then needs the new link.
 Under 600 px only the page scrolls, and in the graph the graph. The list, the
 journal and the search are a screen each: a tap on a task opens its journal from
 the newest line, and the phone's own Back, or *Назад* at the top, returns to the
-same place in the list. The journal's selects, its search and *следить за
+same place in the list. The signs of the header stand at the top of each, and
+the resources over the list and the graph alone. The journal's selects, its search and *следить за
 новым* are one line that says what is chosen, and a tap on it unfolds them. The
 title in a night's row has a line of its own.
 

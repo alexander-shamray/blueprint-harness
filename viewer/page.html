@@ -261,8 +261,8 @@ mark { background: var(--hit); color: var(--text); }
 /* A phone scrolls the page and nothing in it but the graph, so the list, the open journal and the search are a screen each. */
 @media (max-width: 599px) { html { scroll-padding-top: calc(env(safe-area-inset-top) + 68px); } body { display: block; height: auto; min-height: 100vh; min-height: 100dvh; } #resources, #sources, #sift, #foot, #card { max-height: none; }
   nav, #log, #hits { overflow: visible; } nav, main, #lookup, #resources { overflow-anchor: none; } main { margin: var(--s2); } #scene { height: 72vh; height: 72dvh; } #seek, #search { flex: 1 1 100%; } kbd { display: none; }
-  [data-screen="list"] main, [data-screen="journal"] nav, :is([data-screen="journal"], [data-screen="search"]) :is(h1, #resources, #rest > :not(#seek, #lost)), [data-screen="journal"] #seek { display: none; }
-  :is([data-screen="journal"], [data-screen="search"]) #back { display: block; } [data-screen="journal"] #rest:has(#lost:empty) { display: none; }
+  [data-screen="list"] main, [data-screen="journal"] nav, :is([data-screen="journal"], [data-screen="search"]) :is(h1, #resources), [data-screen="journal"] #seek { display: none; }
+  :is([data-screen="journal"], [data-screen="search"]) #back { display: block; }
   #whose { display: block; flex: 1 0 100%; margin: 0; font-size: 15px; overflow-wrap: anywhere; } #sifts { display: flex; flex: 1; align-items: center; min-width: 0; } #sifts span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #sifts::after { flex: none; } #sifts[aria-expanded="true"] { flex: 1 0 100%; }
   #bar:has(#sifts[aria-expanded="false"]) > :is(select, #search, label) { display: none; }
   .task .top { flex-wrap: wrap; } .task .top b { order: 1; flex: 1 0 100%; }
@@ -2379,7 +2379,7 @@ function turnTo(to, at) {
 for (const [name, page] of [["tolog", "log"], ["tograph", "graph"]]) $(name).onclick = () => { if (place() !== page) turnTo(page); else if (phone.matches && page === "log") bring(false); };
 // By the step that led here, as the phone's own Back does; a page opened at its address has none and goes to the list.
 $("back").append(...signed("◂ Назад")); $("back").onclick = () => { if (history.state) return history.back(); go("replaceState"); bring(false); if (place() !== "log") turnTo("log"); };
-$("pool").onclick = () => { $("resources").open = true; const head = document.querySelector('[data-key="card/agents"]'); head?.scrollIntoView({ block: "nearest" }); head?.focus({ preventScroll: true }); };
+$("pool").onclick = () => { if (!inSight($("resources"))) { bring(false); turnTo("log"); } $("resources").open = true; const head = document.querySelector('[data-key="card/agents"]'); head?.scrollIntoView({ block: "nearest" }); head?.focus({ preventScroll: true }); };
 $("mine").onclick = () => { bring(false); turnTo("log"); unfolded.add("yours"); showYours(latest.yours, latest.tasks); listAt = null; if (phone.matches) $("yours").scrollIntoView(); else $("list").scrollTop = 0; $("yours").focus({ preventScroll: true }); };
 
 // The search over every journal. The server finds, by the rules the searches here go by, and gives of each entry the piece
