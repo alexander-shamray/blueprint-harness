@@ -55,8 +55,8 @@ PATHSPEC = re.compile(r"[*?\[]|(?<!@)\{|^:")
 RENAMED = re.compile(r"[\s*?\[{]")
 # A word that may leave the checked-out branch before the line deletes it, a helper's name among them.
 LEAVES = re.compile(r"\b(?:switch|checkout|worktree)\b")
-# What may run one drop more than once: a loop, or a function called twice.
-REPEATS = re.compile(r"\b(?:for|while|until|function)\b|\(\s*\)")
+# What may run one drop more than once: a loop, `xargs`, or a function called twice.
+REPEATS = re.compile(r"\b(?:for|while|until|xargs|function)\b|\(\s*\)")
 
 
 class SnapshotError(Exception):
