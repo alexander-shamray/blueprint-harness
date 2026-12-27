@@ -80,7 +80,10 @@ class GhShim:
             env["GH_READ_TIMEOUT"] = timeout_program
         return subprocess.run(
             [BASH, str(scripts / helper), *([] if arg is None else [arg])],
-            capture_output=True, text=True, encoding="utf-8", env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
         )
 
 
@@ -170,7 +173,8 @@ class NoCommandReadsAPullRequestFeedUnfiltered(LocalityRun):
                     continue
                 with self.subTest(command=path.name, grant=grant):
                     self.assertIn(
-                        command, self.GH_GRANTS_THAT_CANNOT_REACH_A_FEED,
+                        command,
+                        self.GH_GRANTS_THAT_CANNOT_REACH_A_FEED,
                         f"{path.name} grants `{grant}`, which is not on the list of "
                         "gh subcommands established not to reach --json "
                         "reviews/comments. Add a fixed helper, or extend the list "
@@ -191,9 +195,23 @@ class NoCommandReadsAPullRequestFeedUnfiltered(LocalityRun):
             self.assertNotIn(banned, self.GH_GRANTS_THAT_CANNOT_REACH_A_FEED)
 
     def test_a_gh_grant_is_seen_in_every_spelling(self):
-        for grant in ("gh:*", "gh", "gh*", "gh issue:*", "gh api:*", "gh.exe:*", "gh.cmd:*", "gh.cmd pr view",
-                      "GH.BAT:*", "GH:*", "GH_TOKEN=x gh:*", "env gh:*", "command gh issue:*", "/usr/bin/gh:*",
-                      "env GH_TOKEN=x gh"):
+        for grant in (
+            "gh:*",
+            "gh",
+            "gh*",
+            "gh issue:*",
+            "gh api:*",
+            "gh.exe:*",
+            "gh.cmd:*",
+            "gh.cmd pr view",
+            "GH.BAT:*",
+            "GH:*",
+            "GH_TOKEN=x gh:*",
+            "env gh:*",
+            "command gh issue:*",
+            "/usr/bin/gh:*",
+            "env GH_TOKEN=x gh"
+        ):
             command = grant[:-2] if grant.endswith(":*") else grant
             with self.subTest(grant=grant):
                 self.assertTrue(GH_GRANT.search(command))
@@ -251,7 +269,9 @@ class NoCommandReadsAPullRequestFeedUnfiltered(LocalityRun):
             with self.subTest(branch=bad):
                 result = subprocess.run(
                     [BASH, str(SCRIPTS / "pr-for-branch.sh"), bad],
-                    capture_output=True, text=True, encoding="utf-8")
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8")
                 self.assertEqual(2, result.returncode)
                 self.assertNotIn("reviews", result.stdout)
 
@@ -266,8 +286,7 @@ class NoCommandReadsAPullRequestFeedUnfiltered(LocalityRun):
         helper = SCRIPTS / "pr-state.sh"
         # It prints gh's JSON raw, so a field appended to the list reaches the
         # caller: the list is compared whole, and the feed scan applies here too.
-        self.assertEqual(["state,mergeable,mergeStateStatus,headRefOid,mergeCommit"],
-                         self.json_fields(helper))
+        self.assertEqual(["state,mergeable,mergeStateStatus,headRefOid,mergeCommit"], self.json_fields(helper))
         self.assert_no_feed_field(helper)
         self.assertNotIn("$2", helper.read_text(encoding="utf-8"))
 
@@ -297,12 +316,14 @@ class NoCommandReadsAPullRequestFeedUnfiltered(LocalityRun):
             with self.subTest(command=name):
                 frontmatter = (COMMANDS / name).read_text(encoding="utf-8")
                 frontmatter = frontmatter.split("---")[1]
-                self.assertIn(
-                    "bash .claude/scripts/pr-locality.sh:*", frontmatter)
+                self.assertIn("bash .claude/scripts/pr-locality.sh:*", frontmatter)
         for bad in ("--json", "12x", "-1", "1 --json reviews"):
             with self.subTest(arg=bad):
                 out = subprocess.run(
-                    [BASH, str(helper), bad], capture_output=True, text=True, encoding="utf-8",
+                    [BASH, str(helper), bad],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
                 )
                 self.assertEqual(out.returncode, 2, out.stderr)
 
@@ -319,15 +340,26 @@ class NoCommandReadsAPullRequestFeedUnfiltered(LocalityRun):
             with self.subTest(rc=rc):
                 d = self.enterContext(tempfile.TemporaryDirectory())
                 gh = Path(d) / "gh"
-                gh.write_text('#!/usr/bin/env bash\nprintf "out:%s" "$(cat)"\nexit "$STUB_RC"\n',
-                              encoding="utf-8", newline="\n")
+                gh.write_text(
+                    '#!/usr/bin/env bash\nprintf "out:%s" "$(cat)"\nexit "$STUB_RC"\n',
+                    encoding="utf-8",
+                    newline="\n")
                 gh.chmod(0o755)
-                env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"], STUB_RC=rc, BOUND=bound,
-                           GH_READ_TIMEOUT="no-such-timeout", GH_READ_BOUND_SECONDS="30")
+                env = dict(
+                    os.environ,
+                    PATH=d + os.pathsep + os.environ["PATH"],
+                    STUB_RC=rc,
+                    BOUND=bound,
+                    GH_READ_TIMEOUT="no-such-timeout",
+                    GH_READ_BOUND_SECONDS="30")
                 start = time.monotonic()
                 r = subprocess.run(
                     [BASH, "-c", 'set -e; . "$BOUND"; got=$(gh_read pr view) || exit "$?"; printf "%s" "$got"'],
-                    input="the stdin", capture_output=True, text=True, encoding="utf-8", env=env)
+                    input="the stdin",
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=env)
                 self.assertLess(time.monotonic() - start, 20, "the caller waited on the watchdog's sleep")
                 self.assertEqual(int(rc), r.returncode, r.stderr)
                 self.assertNotIn("did not answer", r.stderr)
@@ -358,8 +390,7 @@ class NoCommandReadsAPullRequestFeedUnfiltered(LocalityRun):
                 if not line.lstrip().startswith("#")
             ]
             with self.subTest(helper=path.name):
-                self.assertIn(
-                    '. "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"', code)
+                self.assertIn('. "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"', code)
                 self.assertEqual([], [line for line in code if BARE_GH.search(line)])
 
     def test_the_bare_gh_pattern_sees_a_quoted_gh(self):
@@ -384,7 +415,9 @@ class TheLocalityVerdictIsPerChangedPath(LocalityRun):
                 r = self._run_locality_with_gh(self._gh_printing(body, "docs/a.md\n", changed=changed))
                 self.assertEqual(3, r.returncode, r.stderr)
                 self.assertEqual("", r.stdout)
-                self.assertEqual(f"the files endpoint returned {names} names against changedFiles {changed}\n", r.stderr)
+                self.assertEqual(
+                    f"the files endpoint returned {names} names against changedFiles {changed}\n",
+                    r.stderr)
 
     def test_a_changed_files_value_that_is_not_a_count_is_refused(self):
         body = "| Class | D |\n| Touch set | docs/** |\n"
@@ -405,8 +438,9 @@ class TheLocalityVerdictIsPerChangedPath(LocalityRun):
         r = self._run_locality_with_gh(self._gh_printing("| Class | d |\n| Touch set | docs/** |\n"))
         self.assertEqual((3, "the Class row is not a class\n"), (r.returncode, r.stderr))
         body = "| Class | D |\n| Touch set | docs/** |\n"
-        r = self._run_locality_with_gh(self._gh_printing(body),
-                                       scripts=self._scripts_with_map(CLASSES + "d:\n  - 'other/**'\n"))
+        r = self._run_locality_with_gh(
+            self._gh_printing(body),
+            scripts=self._scripts_with_map(CLASSES + "d:\n  - 'other/**'\n"))
         self.assertEqual((3, "classes.yml has a line outside its grammar\n"), (r.returncode, r.stderr))
 
     def test_a_pull_request_with_no_changed_files_is_refused(self):
@@ -417,8 +451,9 @@ class TheLocalityVerdictIsPerChangedPath(LocalityRun):
         r = self._run_locality_with_gh(self._gh_printing(body, ""))
         self.assertEqual(3, r.returncode, r.stderr)
         self.assertEqual("", r.stdout)
-        self.assertEqual("the pull request has no changed files, which is an empty subject rather than a pass\n",
-                         r.stderr)
+        self.assertEqual(
+            "the pull request has no changed files, which is an empty subject rather than a pass\n",
+            r.stderr)
 
     def test_a_failing_gh_is_not_an_empty_body(self):
         # `gh … | grep … || true` masks the whole pipeline, so an
@@ -536,11 +571,13 @@ class TheLocalityVerdictIsPerChangedPath(LocalityRun):
         files = ".MCP.json\n.claude/Settings.Local.json\ndocs/x.md\n"
         for policy, owners in ((self.POLICY, "outside-class"), (None, "inside")):
             with self.subTest(policy=policy is not None):
-                r = self._run_locality_with_gh(self._gh_printing(body, files),
-                                               scripts=self._scripts_with_map(map_, policy))
+                r = self._run_locality_with_gh(
+                    self._gh_printing(body, files),
+                    scripts=self._scripts_with_map(map_, policy))
                 self.assertEqual(0, r.returncode, r.stderr)
-                self.assertEqual(["class D", f"{owners} .MCP.json", f"{owners} .claude/Settings.Local.json",
-                                  "inside docs/x.md"], r.stdout.splitlines())
+                self.assertEqual(
+                    ["class D", f"{owners} .MCP.json", f"{owners} .claude/Settings.Local.json", "inside docs/x.md"],
+                    r.stdout.splitlines())
 
     def test_a_three_member_class_stands_only_where_the_policy_admits_it(self):
         # blueprint-admin's gate admits no three-member class; blueprint-backend's admits A+D+E and has no policy.
@@ -571,15 +608,24 @@ class TheLocalityVerdictIsPerChangedPath(LocalityRun):
         # The gates refuse a force-added path the tree's ignore rules match read case-folded, with no user excludes
         # file; a path the diff removes leaves nothing to ignore, and an owner's path is judged as the owner's.
         body = "| Class | D |\n| Touch set | docs/**, .mcp.json |\n"
-        api = [{"filename": "docs/Gen/a.md", "status": "added"},
-               {"filename": "docs/gen/old.md", "status": "removed"},
-               {"filename": "docs/x.md", "status": "modified"},
-               {"filename": "docs/y.md", "previous_filename": "docs/gen/y.md", "status": "renamed"}]
-        r = self._run_locality_with_gh(self._gh_running_jq(body, api),
-                                       scripts=self._scripts_with_map(CLASSES, ignore="docs/gen/\n"))
+        api = [
+            {"filename": "docs/Gen/a.md", "status": "added"},
+            {"filename": "docs/gen/old.md", "status": "removed"},
+            {"filename": "docs/x.md", "status": "modified"},
+            {"filename": "docs/y.md", "previous_filename": "docs/gen/y.md", "status": "renamed"}]
+        r = self._run_locality_with_gh(
+            self._gh_running_jq(body, api),
+            scripts=self._scripts_with_map(CLASSES, ignore="docs/gen/\n"))
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertEqual(["class D", "outside-class docs/Gen/a.md", "inside docs/gen/old.md",
-                          "inside docs/x.md", "inside docs/y.md", "inside docs/gen/y.md"], r.stdout.splitlines())
+        self.assertEqual(
+            [
+                "class D",
+                "outside-class docs/Gen/a.md",
+                "inside docs/gen/old.md",
+                "inside docs/x.md",
+                "inside docs/y.md",
+                "inside docs/gen/y.md"],
+            r.stdout.splitlines())
 
     def test_the_developers_own_excludes_ignore_nothing(self):
         # info/exclude is the developer's, as the user excludes file is, and a fresh CI checkout has neither, so a
@@ -649,8 +695,13 @@ class TheLocalityRowsAreOnePlainTable(LocalityRun):
         r = self._run_locality_with_gh(self._gh_printing(body, files))
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual(
-            ["class D", "inside docs/x.md", "inside docs/a.md", "inside docs/b.md",
-             "inside docs/y.md", "outside docs/z.md"],
+            [
+                "class D",
+                "inside docs/x.md",
+                "inside docs/a.md",
+                "inside docs/b.md",
+                "inside docs/y.md",
+                "outside docs/z.md"],
             r.stdout.splitlines())
         for cell, message in (
             ("docs/x.md (the reason)", "the Touch set row is not a path list"),
@@ -796,8 +847,9 @@ class ARowGitHubWouldNotShowIsRefused(LocalityRun):
             ("a quoted opener refuses, as a precaution", "the `<!--` marker\n" + table),
             ("a fence line inside a comment", "<!--\n```\n-->\n" + table + "```\n" + hidden + "```\n"),
             ("an opener in a fence GitHub may have ended", "- note\n\n  ```\n<!--\n```\n" + hidden + "-->\n"),
-            ("a quoted opener before a fenced example",
-             "Use the `<!--` marker.\n\n```\n-->\n" + hidden + "```\n\n" + table),
+            (
+                "a quoted opener before a fenced example",
+                "Use the `<!--` marker.\n\n```\n-->\n" + hidden + "```\n\n" + table),
         ):
             with self.subTest(name=name):
                 r = self._run_locality_with_gh(self._gh_printing(body))
@@ -826,18 +878,45 @@ class ARowGitHubWouldNotShowIsRefused(LocalityRun):
         refusal = ("a Class or Touch set row is indented, quoted, listed, marked up, in another case or in look-alike "
                    "letters, has no leading pipe or has a tab beside its label, which GitHub may still show as the "
                    "table\n")
-        for row in (" | Class | E |", "   | Touch set | src/y.py |", "Class | E |", "Touch set | src/y.py |",
-                    "|\tClass | E |", "\t| Class | E |", "| Touch set\t| src/y.py |", "| class | E |",
-                    "| CLASS | E |", "| Touch Set | src/y.py |", "| Touch  set | src/y.py |", "> | Class | E |",
-                    ">| Class | E |", "> > | Touch set | src/y.py |", "- | Class | E |", "1. | Class | E |",
-                    "| **Class** | E |", "| `Class` | E |", "| _Touch set_ | src/y.py |", "| <b>Class</b> | E |",
-                    "| Class<!-- x --> | E |", "| Class<!-- a > b --> | E |", "| Cl\\ass | E |", "> - | Class | E |",
-                    "| Class: | E |", "| <a <!-- >Class --> | E |",
-                    "| [Class](x) | E |", "| CIass | E |", "| C1ass | E |", "| Touch-set | src/y.py |",
-                    "| \\| Class | E |", "| Cl\\|ass | E |",
-                    # An autolink shows what it holds, so the label is judged with its markup kept as well.
-                    "| <Class:> | E |", "| <Touch:set> | src/y.py |", "| <Class:><br> | E |",
-                    "| <b></b><Touch:set> | src/y.py |"):
+        for row in (
+            " | Class | E |",
+            "   | Touch set | src/y.py |",
+            "Class | E |",
+            "Touch set | src/y.py |",
+            "|\tClass | E |",
+            "\t| Class | E |",
+            "| Touch set\t| src/y.py |",
+            "| class | E |",
+            "| CLASS | E |",
+            "| Touch Set | src/y.py |",
+            "| Touch  set | src/y.py |",
+            "> | Class | E |",
+            ">| Class | E |",
+            "> > | Touch set | src/y.py |",
+            "- | Class | E |",
+            "1. | Class | E |",
+            "| **Class** | E |",
+            "| `Class` | E |",
+            "| _Touch set_ | src/y.py |",
+            "| <b>Class</b> | E |",
+            "| Class<!-- x --> | E |",
+            "| Class<!-- a > b --> | E |",
+            "| Cl\\ass | E |",
+            "> - | Class | E |",
+            "| Class: | E |",
+            "| <a <!-- >Class --> | E |",
+            "| [Class](x) | E |",
+            "| CIass | E |",
+            "| C1ass | E |",
+            "| Touch-set | src/y.py |",
+            "| \\| Class | E |",
+            "| Cl\\|ass | E |",
+            # An autolink shows what it holds, so the label is judged with its markup kept as well.
+            "| <Class:> | E |",
+            "| <Touch:set> | src/y.py |",
+            "| <Class:><br> | E |",
+            "| <b></b><Touch:set> | src/y.py |"
+        ):
             for body in (table + row + "\n", row + "\n\n" + table):
                 with self.subTest(row=row, first=body.startswith(row)):
                     r = self._run_locality_with_gh(self._gh_printing(body))
@@ -1097,8 +1176,11 @@ class TheLocalityGrammarOfClassesAndGlobs(LocalityRun):
 
     def test_a_row_with_no_closing_pipe_is_not_one_cell(self):
         # The CI gate's `_cell` refuses a row whose cell is not closed by a `|`, so the local verdict must too.
-        for body in ("| Class | D\n| Touch set | docs/x.md |\n", "| Class | D |\n| Touch set | docs/x.md\n",
-                     "| Class | D\n| Touch set | docs/x.md\n"):
+        for body in (
+            "| Class | D\n| Touch set | docs/x.md |\n",
+            "| Class | D |\n| Touch set | docs/x.md\n",
+            "| Class | D\n| Touch set | docs/x.md\n"
+        ):
             with self.subTest(body=body):
                 r = self._run_locality_with_gh(self._gh_printing(body))
                 self.assertEqual(3, r.returncode, r.stderr)
@@ -1127,11 +1209,20 @@ class TheLocalityGrammarOfClassesAndGlobs(LocalityRun):
         # the edit-target guard judges only where an edit inside the checkout
         # lands — a path naming the outside is refused here, at the door.
         for path in (
-            "/etc/passwd", "../x", "docs/../../x", "./docs/x.md", "docs/..",
-            "`docs/x.md", "docs/x.md`", "``",
+            "/etc/passwd",
+            "../x",
+            "docs/../../x",
+            "./docs/x.md",
+            "docs/..",
+            "`docs/x.md",
+            "docs/x.md`",
+            "``",
             # A brace alternative is a segment start too.
-            "{../outside,docs/x.md}", "docs/{a,../b}", "{/etc,docs}/x",
-            "docs/{./x,y}", "src/{a,b}/../../x",
+            "{../outside,docs/x.md}",
+            "docs/{a,../b}",
+            "{/etc,docs}/x",
+            "docs/{./x,y}",
+            "src/{a,b}/../../x",
         ):
             with self.subTest(path=path):
                 body = f"| Class | D |\n| Touch set | docs/a.md, {path} |\n"
@@ -1207,8 +1298,9 @@ class TheLocalityGrammarOfClassesAndGlobs(LocalityRun):
 
     def _verdicts(self, touch_set, files, scripts=None):
         body = f"| Class | D |\n| Touch set | {touch_set} |\n"
-        r = self._run_locality_with_gh(self._gh_printing(body, files),
-                                       scripts=scripts or self._scripts_with_map(self.EVERYTHING))
+        r = self._run_locality_with_gh(
+            self._gh_printing(body, files),
+            scripts=scripts or self._scripts_with_map(self.EVERYTHING))
         self.assertEqual(0, r.returncode, r.stderr)
         return r.stdout.splitlines()[1:]
 
@@ -1221,16 +1313,19 @@ class TheLocalityGrammarOfClassesAndGlobs(LocalityRun):
 
     def test_a_plus_in_a_token_is_a_character_and_not_a_quantifier(self):
         # An unescaped `docs/a+b.md` matches `docs/aab.md`: a wrong `inside` for a caller that acts on verdicts.
-        self.assertEqual(["outside docs/aab.md", "outside docs/ab.md"],
-                         self._verdicts("docs/a+b.md", "docs/aab.md\ndocs/ab.md\n"))
+        self.assertEqual(
+            ["outside docs/aab.md", "outside docs/ab.md"],
+            self._verdicts("docs/a+b.md", "docs/aab.md\ndocs/ab.md\n"))
 
     def test_a_class_map_item_may_spell_an_at_and_a_plus_and_the_plus_is_a_character(self):
         # The class tree set takes the same token grammar and the same translation as the row.
         tree = "A:\n  - 'src/**'\nB:\n  - 'src/**'\nC:\n  - 'src/**'\nD:\n  - 'docs/a+b.md'\n  - 'pkg/@scope/**'\nE:\n  - 'x.props'\n"
         self.assertEqual(
             ["inside docs/a+b.md", "outside-class docs/aab.md", "inside pkg/@scope/x.ts"],
-            self._verdicts("docs/**, pkg/**", "docs/a+b.md\ndocs/aab.md\npkg/@scope/x.ts\n",
-                           scripts=self._scripts_with_map(tree)))
+            self._verdicts(
+                "docs/**, pkg/**",
+                "docs/a+b.md\ndocs/aab.md\npkg/@scope/x.ts\n",
+                scripts=self._scripts_with_map(tree)))
 
     def test_the_globstar_placeholder_cannot_be_spelled_by_a_token(self):
         # BSD sed reads `\x01` as the literal `x01`, so the sentinel was an escape on one platform
@@ -1244,8 +1339,9 @@ class TheLocalityGrammarOfClassesAndGlobs(LocalityRun):
         r = self._run_locality_with_gh(self._gh_printing(body, "docs/a.md\n"))
         self.assertEqual(3, r.returncode, r.stderr)
         self.assertEqual("", r.stdout)
-        self.assertEqual(["inside docs/x01/a.md", "outside docs/other/a.md"],
-                         self._verdicts("docs/x01/**", "docs/x01/a.md\ndocs/other/a.md\n"))
+        self.assertEqual(
+            ["inside docs/x01/a.md", "outside docs/other/a.md"],
+            self._verdicts("docs/x01/**", "docs/x01/a.md\ndocs/other/a.md\n"))
 
     def test_an_empty_brace_alternative_is_refused_on_every_platform(self):
         # `{a,}` and `{}` became an empty ERE alternative, which GNU grep and BSD grep read differently, so the
@@ -1262,8 +1358,9 @@ class TheLocalityGrammarOfClassesAndGlobs(LocalityRun):
         body = "| Class | D |\n| Touch set | docs/{,a}.md |\n"
         r = self._run_locality_with_gh(self._gh_printing(body, files))
         self.assertEqual("the Touch set row names a path outside the repository\n", r.stderr)
-        self.assertEqual(["inside docs/a.md", "outside docs/.md", "inside src/x.ts", "inside src/ax.ts"],
-                         self._verdicts("docs/{a,b}.md, src/{x,ax}.ts", files))
+        self.assertEqual(
+            ["inside docs/a.md", "outside docs/.md", "inside src/x.ts", "inside src/ax.ts"],
+            self._verdicts("docs/{a,b}.md, src/{x,ax}.ts", files))
 
     def test_an_empty_brace_alternative_in_a_class_map_item_is_refused(self):
         body = "| Class | D |\n| Touch set | docs/x.md |\n"
@@ -1293,8 +1390,12 @@ class TheLocalityGrammarOfClassesAndGlobs(LocalityRun):
         env["PATH"] = str(d) + os.pathsep + env["PATH"]
         env["BASH_ENV"] = (d / "counting.sh").as_posix()
         env["LOCALITY_SPAWN_LOG"] = log.as_posix()
-        r = subprocess.run([BASH, str(scripts / "pr-locality.sh"), "187"],
-                           capture_output=True, text=True, encoding="utf-8", env=env)
+        r = subprocess.run(
+            [BASH, str(scripts / "pr-locality.sh"), "187"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env)
         self.assertEqual(code, r.returncode, r.stderr)
         return r, log.read_text(encoding="utf-8").splitlines()
 
@@ -1364,11 +1465,15 @@ class TheLocalityGrammarOfClassesAndGlobs(LocalityRun):
         # The gate's read_map strips every kind of whitespace before it tests for a blank line or a comment, so a
         # map holding these is read whole in CI and must be here too.
         body = "| Class | D |\n| Touch set | docs/** |\n"
-        for name, line in (("a tab-indented comment", "\t# a note\n"), ("a tab-only line", "\t\n"),
-                           ("a space and a tab", " \t\n")):
+        for name, line in (
+            ("a tab-indented comment", "\t# a note\n"),
+            ("a tab-only line", "\t\n"),
+            ("a space and a tab", " \t\n")
+        ):
             with self.subTest(line=name):
-                r = self._run_locality_with_gh(self._gh_printing(body, "docs/a.md\n"),
-                                               scripts=self._scripts_with_map(line + CLASSES))
+                r = self._run_locality_with_gh(
+                    self._gh_printing(body, "docs/a.md\n"),
+                    scripts=self._scripts_with_map(line + CLASSES))
                 self.assertEqual(0, r.returncode, r.stderr)
                 self.assertIn("inside docs/a.md", r.stdout.splitlines())
 
@@ -1381,8 +1486,10 @@ class TheLocalityGrammarOfClassesAndGlobs(LocalityRun):
         rest = "B:\n  - 'src/**'\nC:\n  - 'src/**'\nD:\n  - 'docs/**'\nE:\n  - 'x.props'\n"
         for name, text, reason in (
             ("absent", None, "cannot be read"),
-            ("no items", "A:\n  - 'src/**'\nB:\n  - 'src/**'\nC:\n  - 'src/**'\nD:\nE:\n  - 'x.props'\n",
-             "class D no tree set"),
+            (
+                "no items",
+                "A:\n  - 'src/**'\nB:\n  - 'src/**'\nC:\n  - 'src/**'\nD:\nE:\n  - 'x.props'\n",
+                "class D no tree set"),
             ("a class missing", "A:\n  - 'src/**'\nD:\n  - 'docs/**'\n", "class B no tree set"),
             ("a class twice", "A:\n  - 'src/**'\n" + rest + "D:\n  - 'x/**'\n", "names class D twice"),
             ("outside the grammar", "A:\n  - src/**\n" + rest, "outside its grammar"),
@@ -1420,15 +1527,23 @@ class AStalledGhReadEndsAtTheBound(GhShim, unittest.TestCase):
         helpers = sorted(p.name for p in SCRIPTS.glob("pr-*.sh"))
         # Named, so a glob that stopped finding one fails rather than passing on fewer.
         self.assertLessEqual(
-            {"pr-checks.sh", "pr-closure-input.sh", "pr-dependabot-list.sh", "pr-for-branch.sh", "pr-locality.sh",
-             "pr-main-checks.sh", "pr-state.sh"},
+            {
+                "pr-checks.sh",
+                "pr-closure-input.sh",
+                "pr-dependabot-list.sh",
+                "pr-for-branch.sh",
+                "pr-locality.sh",
+                "pr-main-checks.sh",
+                "pr-state.sh"},
             set(helpers),
         )
         # Under GNU `timeout`, and under the watchdog a host without it runs, as macOS, which ships none.
         for helper, program in itertools.product(helpers, (None, "no-such-timeout")):
             # A helper that takes no argument refuses one before its first read, which would leave the bound unasked.
-            arg = {"pr-for-branch.sh": "some-branch", "pr-dependabot-list.sh": None,
-                   "pr-main-checks.sh": None}.get(helper, "187")
+            arg = {
+                "pr-for-branch.sh": "some-branch",
+                "pr-dependabot-list.sh": None,
+                "pr-main-checks.sh": None}.get(helper, "187")
             with self.subTest(helper=helper, timeout=program or "timeout"):
                 start = time.monotonic()
                 r = self._run_helper_with_gh(helper, arg, "exec sleep 30\n", bound="1", timeout_program=program)
@@ -1460,17 +1575,45 @@ class NoHelperNeedsBash4(unittest.TestCase):
 
     def test_the_pattern_sees_each_construct(self):
         # The positive control: a pattern that matched nothing would pass every script.
-        for line in ("mapfile -d '' tree < x", "readarray -t a", "declare -A seen=()", "local -rA x",
-                     "declare -g -A seen=()", "local -r -A x",
-                     'echo "${name,,}"', 'echo "${name^^}"', 'echo "${name^}"',
-                     "local -n ref=$1", "declare -rn ref=x", 'echo "${list[-1]}"', 'echo "${#list[ -1]}"',
-                     "git log |& head", "make &>> log", "  a) x ;;&", "coproc cat", "shopt -s globstar",
-                     'echo "${name@Q}"', 'echo "${list[0]@E}"'):
+        for line in (
+            "mapfile -d '' tree < x",
+            "readarray -t a",
+            "declare -A seen=()",
+            "local -rA x",
+            "declare -g -A seen=()",
+            "local -r -A x",
+            'echo "${name,,}"',
+            'echo "${name^^}"',
+            'echo "${name^}"',
+            "local -n ref=$1",
+            "declare -rn ref=x",
+            'echo "${list[-1]}"',
+            'echo "${#list[ -1]}"',
+            "git log |& head",
+            "make &>> log",
+            "  a) x ;;&",
+            "coproc cat",
+            "shopt -s globstar",
+            'echo "${name@Q}"',
+            'echo "${list[0]@E}"'
+        ):
             with self.subTest(line=line):
                 self.assertRegex(line, BASH_4)
-        for line in ('echo "${name}"', 'echo "${name:-a,b}"', "declare -a list=()", 'echo "${#list[@]}"',
-                     'echo "${name/,/;}"', 'echo "${list[@]}"', 'echo "${@}"', "a || b &", "x &> log",
-                     "  a) x ;;", 'echo "${list[i-1]}"', "local -r x", "declare -i n"):
+        for line in (
+            'echo "${name}"',
+            'echo "${name:-a,b}"',
+            "declare -a list=()",
+            'echo "${#list[@]}"',
+            'echo "${name/,/;}"',
+            'echo "${list[@]}"',
+            'echo "${@}"',
+            "a || b &",
+            "x &> log",
+            "  a) x ;;",
+            'echo "${list[i-1]}"',
+            "local -r x",
+            "declare -i n"
+        ):
             with self.subTest(line=line):
                 self.assertNotRegex(line, BASH_4)
 

@@ -56,8 +56,13 @@ class ATarget(unittest.TestCase):
         self.write(".harness/manifest.json", MANIFEST)
         self.write(".harness/config.json", CONFIG)
         self.commit("base")
-        self.base = subprocess.run([GIT, "rev-parse", "HEAD"], cwd=self.root, check=True, capture_output=True,
-                                   text=True, encoding="utf-8").stdout.strip()
+        self.base = subprocess.run(
+            [GIT, "rev-parse", "HEAD"],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8").stdout.strip()
 
     def git(self, *args: str) -> None:
         subprocess.run([GIT, *args], cwd=self.root, check=True, capture_output=True, env={**os.environ, **IDENTITY})
@@ -93,10 +98,21 @@ class PullRequestTests(ATarget):
 
     def test_each_path_the_suite_reads_tests(self) -> None:
         # `.harness/settings.base.json`, not the config: writing over the config would test by the unread-config rule.
-        for rel in (".claude/hooks/guard.py", ".claude/scripts/test_x_target.py", ".harness/settings.base.json",
-                    "docs/harness-local.md", "docs/harness/working-rules.md", ".github/x-gate/gate.py",
-                    "docs/commands/review-branch.md", ".github/x-gate/test_y_target.py", ".github/workflows/ci.yml",
-                    ".github/workflows/reusable-legs.yml", ".gitignore", "src/scratch/.gitignore", "src/.gitattributes"):
+        for rel in (
+            ".claude/hooks/guard.py",
+            ".claude/scripts/test_x_target.py",
+            ".harness/settings.base.json",
+            "docs/harness-local.md",
+            "docs/harness/working-rules.md",
+            ".github/x-gate/gate.py",
+            "docs/commands/review-branch.md",
+            ".github/x-gate/test_y_target.py",
+            ".github/workflows/ci.yml",
+            ".github/workflows/reusable-legs.yml",
+            ".gitignore",
+            "src/scratch/.gitignore",
+            "src/.gitattributes"
+        ):
             with self.subTest(rel=rel):
                 self.git("switch", "-q", "main")
                 self.git("reset", "-q", "--hard", self.base)
@@ -105,8 +121,14 @@ class PullRequestTests(ATarget):
 
     def test_the_reach_folds_case_as_a_checkout_may(self) -> None:
         read = LEGS.reach(self.root)
-        for rel in ("Docs/Harness-Local.md", ".CLAUDE/x.py", "DOCS/HARNESS/WORKING-RULES.MD",
-                    "Docs/Commands/Review-Branch.md", ".github/Workflows/CI.yml", "src/.GitIgnore"):
+        for rel in (
+            "Docs/Harness-Local.md",
+            ".CLAUDE/x.py",
+            "DOCS/HARNESS/WORKING-RULES.MD",
+            "Docs/Commands/Review-Branch.md",
+            ".github/Workflows/CI.yml",
+            "src/.GitIgnore"
+        ):
             with self.subTest(rel=rel):
                 self.assertTrue(LEGS.reaches(rel, *read))
 
@@ -127,8 +149,13 @@ class PullRequestTests(ATarget):
         # Built from git's own trees, since no Windows file system holds such a name: HEAD becomes a merge whose
         # second parent adds `.claude/\xff.py`, and the work tree is never checked out.
         def out(*args: str, data: bytes = b"") -> bytes:
-            return subprocess.run([GIT, *args], cwd=self.root, input=data, check=True, capture_output=True,
-                                  env={**os.environ, **IDENTITY}).stdout
+            return subprocess.run(
+                [GIT, *args],
+                cwd=self.root,
+                input=data,
+                check=True,
+                capture_output=True,
+                env={**os.environ, **IDENTITY}).stdout
 
         blob = out("hash-object", "-w", "--stdin", data=b"x\n").strip()
         claude = out("ls-tree", "-z", f"{self.base}:.claude")
@@ -165,9 +192,13 @@ class PullRequestTests(ATarget):
 
     def test_a_manifest_or_config_it_cannot_read_tests(self) -> None:
         self.merge_branch_holding(lambda: self.write("src/app.ts", "product\n"))
-        for rel, text in ((".harness/manifest.json", "not json"), (".harness/manifest.json", '{"files": []}'),
-                          (".harness/config.json", '{"local": "docs/**"}'), (".harness/config.json", '{"local": [1]}'),
-                          (".harness/config.json", "[]")):
+        for rel, text in (
+            (".harness/manifest.json", "not json"),
+            (".harness/manifest.json", '{"files": []}'),
+            (".harness/config.json", '{"local": "docs/**"}'),
+            (".harness/config.json", '{"local": [1]}'),
+            (".harness/config.json", "[]")
+        ):
             with self.subTest(rel=rel, text=text):
                 original = (self.root / rel).read_text(encoding="utf-8")
                 self.write(rel, text)
@@ -186,11 +217,21 @@ class PullRequestTests(ATarget):
         for event, expected in (("pull_request", "test=false\n"), ("push", "test=true\n")):
             with self.subTest(event=event):
                 env = {**os.environ, "GITHUB_EVENT_NAME": event}
-                done = subprocess.run([sys.executable, str(helper)], cwd=self.root, capture_output=True, text=True,
-                                      encoding="utf-8", env=env, check=False)
+                done = subprocess.run(
+                    [sys.executable, str(helper)],
+                    cwd=self.root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=env,
+                    check=False)
                 self.assertEqual((0, expected), (done.returncode, done.stdout), done.stderr)
-        done = subprocess.run([sys.executable, str(helper), "--event", "push"], capture_output=True, text=True,
-                              encoding="utf-8", check=False)
+        done = subprocess.run(
+            [sys.executable, str(helper), "--event", "push"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False)
         self.assertEqual(2, done.returncode)
         self.assertEqual("", done.stdout)
 
@@ -210,9 +251,16 @@ class AProvedLegTests(ATarget):
         self.summary, self.output = self.temp / "summary.md", self.temp / "output"
 
     def step(self, name: str, **env: str) -> int:
-        done = subprocess.run([BASH, "-e", "-c", _sample_script(name)], capture_output=True, check=False, env={
-            **os.environ, "RUNNER_TEMP": self.temp.as_posix(), "GITHUB_OUTPUT": self.output.as_posix(),
-            "GITHUB_STEP_SUMMARY": self.summary.as_posix(), **env})
+        done = subprocess.run(
+            [BASH, "-e", "-c", _sample_script(name)],
+            capture_output=True,
+            check=False,
+            env={
+                **os.environ,
+                "RUNNER_TEMP": self.temp.as_posix(),
+                "GITHUB_OUTPUT": self.output.as_posix(),
+                "GITHUB_STEP_SUMMARY": self.summary.as_posix(),
+                **env})
         return done.returncode
 
     def record(self, key: str) -> None:
@@ -238,9 +286,16 @@ class AProvedLegTests(ATarget):
 
     def test_every_path_the_reach_names_moves_the_key_and_a_product_path_does_not(self) -> None:
         before = self.key()
-        for rel, moves in ((".claude/scripts/new.py", True), ("docs/harness-local.md", True), (".gitignore", True),
-                           (".github/workflows/ci.yml", True), ("docs/harness/working-rules.md", True),
-                           ("docs/commands/review-branch.md", True), ("src/app.ts", False), ("README.md", False)):
+        for rel, moves in (
+            (".claude/scripts/new.py", True),
+            ("docs/harness-local.md", True),
+            (".gitignore", True),
+            (".github/workflows/ci.yml", True),
+            ("docs/harness/working-rules.md", True),
+            ("docs/commands/review-branch.md", True),
+            ("src/app.ts", False),
+            ("README.md", False)
+        ):
             with self.subTest(rel=rel):
                 self.write(rel, "changed\n")
                 self.commit(rel)
@@ -250,18 +305,23 @@ class AProvedLegTests(ATarget):
 
     def test_a_mode_a_move_and_a_deletion_move_the_key(self) -> None:
         keys = [self.key()]
-        for args in (("update-index", "--chmod=+x", ".claude/hooks/guard.py"),
-                     ("mv", ".claude/hooks/guard.py", ".claude/hooks/other.py"),
-                     ("rm", "-q", "-f", ".claude/hooks/other.py")):
+        for args in (
+            ("update-index", "--chmod=+x", ".claude/hooks/guard.py"),
+            ("mv", ".claude/hooks/guard.py", ".claude/hooks/other.py"),
+            ("rm", "-q", "-f", ".claude/hooks/other.py")
+        ):
             self.git(*args)
             self.git("commit", "-q", "-m", args[0])
             keys.append(self.key())
         self.assertEqual(4, len(set(keys)), keys)
 
     def test_the_leg_the_image_and_the_python_move_the_key(self) -> None:
-        keys = {self.key(), self.key("windows-latest-slice-2-of-3"), self.key("windows-latest-slice-1-of-5"),
-                self.key(env={**self.IMAGE, "ImageVersion": "20261227.1.0"}),
-                self.key(env={**self.IMAGE, "ImageOS": "win22"})}
+        keys = {
+            self.key(),
+            self.key("windows-latest-slice-2-of-3"),
+            self.key("windows-latest-slice-1-of-5"),
+            self.key(env={**self.IMAGE, "ImageVersion": "20261227.1.0"}),
+            self.key(env={**self.IMAGE, "ImageOS": "win22"})}
         with mock.patch.object(LEGS.platform, "python_version", return_value="3.12.99"):
             keys.add(self.key())
         self.assertEqual(6, len(keys))
@@ -308,9 +368,14 @@ class AProvedLegTests(ATarget):
         helper = str(self.root / ".claude" / "scripts" / "harness-legs.py")
 
         def run(*args: str, **change: str) -> tuple[int, str]:
-            done = subprocess.run([sys.executable, helper, *args], cwd=self.root, capture_output=True, text=True,
-                                  encoding="utf-8", check=False,
-                                  env={**os.environ, **self.IMAGE, "GITHUB_EVENT_NAME": "push", **change})
+            done = subprocess.run(
+                [sys.executable, helper, *args],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+                env={**os.environ, **self.IMAGE, "GITHUB_EVENT_NAME": "push", **change})
             return done.returncode, done.stdout
 
         code, out = run(self.LEG)
@@ -386,8 +451,10 @@ class WhatTheDecisionLooksAtTests(unittest.TestCase):
         # path, a name held in a variable and a path run as a string are not seen. `review_helpers` is read for its suites.
         sources = [*SCRIPTS.glob("test_*.py"), SCRIPTS / "review_helpers.py"]
         spelt = {rel for source in sources for rel in _spelt(source.read_text(encoding="utf-8"))}
-        self.assertLessEqual({".claude/settings.json", ".harness/config.json", "docs/harness-boundaries.md"}, spelt,
-                             "the pattern stopped finding what the suites read")
+        self.assertLessEqual(
+            {".claude/settings.json", ".harness/config.json", "docs/harness-boundaries.md"},
+            spelt,
+            "the pattern stopped finding what the suites read")
         files = sorted({rel for spelling in spelt for rel in _files(spelling)})
         self.assertIn("docs/harness-local.md", files)
         for rel in files:
@@ -397,15 +464,35 @@ class WhatTheDecisionLooksAtTests(unittest.TestCase):
     def test_the_pattern_reads_each_base_a_suite_spells(self) -> None:
         # The positive control for the case above: each spelling of the root, and `.claude/` off SCRIPTS. Built from
         # parts, so `harness_sync/tests/test_legs.py`, which scans this file the same way, reads no path in it.
-        spellings = [("SCRIPTS.parent", "settings.json"), ("ROOT", "docs", "x.md"), ("self.ROOT", ".harness", "c.json"),
-                     ("SCRIPTS.parent.parent", ".github", "w.yml"), ("SCRIPTS.parents[1]", "a"), ("REPO", "b"),
-                     ("(Path(__file__).resolve().parents[2]", ".harness", "r.py"),
-                     ("Path(__file__).resolve().parent.parent", "skills"), ("Path(dr.__file__).parent.parent", "c"),
-                     ("Path(__file__).parents[1]", "hooks"), ("CLAUDE.parent", ".mcp.json"), ("CLAUDE", "skills")]
+        spellings = [
+            ("SCRIPTS.parent", "settings.json"),
+            ("ROOT", "docs", "x.md"),
+            ("self.ROOT", ".harness", "c.json"),
+            ("SCRIPTS.parent.parent", ".github", "w.yml"),
+            ("SCRIPTS.parents[1]", "a"),
+            ("REPO", "b"),
+            ("(Path(__file__).resolve().parents[2]", ".harness", "r.py"),
+            ("Path(__file__).resolve().parent.parent", "skills"),
+            ("Path(dr.__file__).parent.parent", "c"),
+            ("Path(__file__).parents[1]", "hooks"),
+            ("CLAUDE.parent", ".mcp.json"),
+            ("CLAUDE", "skills")]
         text = "\n".join(" / ".join([base, *(f'"{part}"' for part in parts)]) for base, *parts in spellings)
-        self.assertEqual([".claude/settings.json", "docs/x.md", ".harness/c.json", ".github/w.yml", "a", "b",
-                          ".harness/r.py", ".claude/skills", ".claude/c", ".claude/hooks", ".mcp.json",
-                          ".claude/skills"], _spelt(text))
+        self.assertEqual(
+            [
+                ".claude/settings.json",
+                "docs/x.md",
+                ".harness/c.json",
+                ".github/w.yml",
+                "a",
+                "b",
+                ".harness/r.py",
+                ".claude/skills",
+                ".claude/c",
+                ".claude/hooks",
+                ".mcp.json",
+                ".claude/skills"],
+            _spelt(text))
 
     def test_a_product_path_is_not_reached(self) -> None:
         # The negative control: a reach that took everything would pass both cases above and skip nothing.

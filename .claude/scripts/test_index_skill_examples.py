@@ -56,8 +56,11 @@ class EverySearchExampleCarriesTheOwnedLimit(unittest.TestCase):
         self.assertEqual({"SKILL.md", "commands.md"}, files)
 
     def test_the_owner_is_read_by_the_rule_it_owns(self):
-        for sentence in ("**`search` takes `--limit 3 --limit 30`**", "**`search` takes `--limit 3oops`**",
-                         "**`search` takes `--limit`**"):
+        for sentence in (
+            "**`search` takes `--limit 3 --limit 30`**",
+            "**`search` takes `--limit 3oops`**",
+            "**`search` takes `--limit`**"
+        ):
             with self.subTest(sentence=sentence), self.assertRaises(AssertionError):
                 owned_limit(sentence)
         self.assertEqual("3", owned_limit("**`search` takes `--limit 3`**"))

@@ -38,9 +38,12 @@ COMMANDS = {
 # The options a subcommand's own `--help` lists a flag for, as option: (flag,
 # what it holds); an option missing here leaves its call the bare form.
 OPTIONS = {
-    "search": {"limit": ("--limit", "count"), "offset": ("--offset", "count"),
-               "token_budget": ("--token-budget", "count"), "mode": ("--mode", ("hybrid", "fts", "symbol", "vector")),
-               "raw": ("--raw", "switch")},
+    "search": {
+        "limit": ("--limit", "count"),
+        "offset": ("--offset", "count"),
+        "token_budget": ("--token-budget", "count"),
+        "mode": ("--mode", ("hybrid", "fts", "symbol", "vector")),
+        "raw": ("--raw", "switch")},
     "explain": {"token_budget": ("--token-budget", "count"), "raw": ("--raw", "switch")},
 }
 

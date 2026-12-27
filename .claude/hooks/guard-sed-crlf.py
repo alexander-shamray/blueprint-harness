@@ -53,7 +53,15 @@ PUNCTUATION = ";&|()<>\n"
 # Words that run the command after them, so `sed` behind one is still the command: the reserved words that open a
 # group or a clause, as in `if …; then sed -i …; fi`. They take no options.
 PREFIXES = {
-    "{", "!", "if", "then", "elif", "else", "while", "until", "do",
+    "{",
+    "!",
+    "if",
+    "then",
+    "elif",
+    "else",
+    "while",
+    "until",
+    "do",
 }
 
 # Programs and prefix commands that run the command after their own options, each with the options that take a
@@ -85,8 +93,23 @@ LIFTED = itertools.count()
 LIFT_DEPTH = 16
 # Bash's long options, which it reads before any cluster with one dash or two, and those that take the next word as
 # their value; a short option's value is the next word for each `o` and `O` in its cluster.
-SHELL_LONG = {"debug", "debugger", "dump-po-strings", "dump-strings", "help", "login", "noediting", "noprofile", "norc",
-              "posix", "pretty-print", "protected", "restricted", "verbose", "version", "wordexp"}
+SHELL_LONG = {
+    "debug",
+    "debugger",
+    "dump-po-strings",
+    "dump-strings",
+    "help",
+    "login",
+    "noediting",
+    "noprofile",
+    "norc",
+    "posix",
+    "pretty-print",
+    "protected",
+    "restricted",
+    "verbose",
+    "version",
+    "wordexp"}
 SHELL_VALUED = {"rcfile", "init-file"}
 MAX_DEPTH = 3
 
@@ -99,8 +122,23 @@ SEQUENCE = re.compile(r"([-+]?\d+|[A-Za-z])\.\.([-+]?\d+|[A-Za-z])(?:\.\.([-+]?\
 
 # GNU sed's long options, matched as `getopt_long` matches them: an exact name, or a prefix only one name has.
 LONG_OPTIONS = (
-    "binary", "debug", "expression", "file", "follow-symlinks", "help", "in-place", "line-length", "null-data",
-    "posix", "quiet", "regexp-extended", "sandbox", "separate", "silent", "unbuffered", "version",
+    "binary",
+    "debug",
+    "expression",
+    "file",
+    "follow-symlinks",
+    "help",
+    "in-place",
+    "line-length",
+    "null-data",
+    "posix",
+    "quiet",
+    "regexp-extended",
+    "sandbox",
+    "separate",
+    "silent",
+    "unbuffered",
+    "version",
     "zero-terminated",
 )
 LONG_WITH_ARGUMENT = {"expression", "file", "line-length"}
@@ -753,10 +791,22 @@ def tracked(path, git):
         result = subprocess.run(
             # `literal`, or an untracked `x[ab].txt` would match a tracked `xa.txt`; `icase`, since NTFS opens the file
             # whatever case is typed, and the index may keep another than the disk does.
-            [git, "--no-literal-pathspecs", "-c", "core.fsmonitor=false", "-C", directory,
-             "ls-files", "--error-unmatch", "--", f":(icase,literal){name}"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"}, timeout=GIT_TIMEOUT,
+            [
+                git,
+                "--no-literal-pathspecs",
+                "-c",
+                "core.fsmonitor=false",
+                "-C",
+                directory,
+                "ls-files",
+                "--error-unmatch",
+                "--",
+                f":(icase,literal){name}"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
+            timeout=GIT_TIMEOUT,
         )
     except (OSError, subprocess.SubprocessError):
         return False

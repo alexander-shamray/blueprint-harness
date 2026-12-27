@@ -112,8 +112,13 @@ class AWorktreeToRemove(unittest.TestCase):
         return root, Path(root)
 
     def remove(self, where, path=".claude/worktrees/probe", branch="feat/probe", script=REMOVE, **env):
-        return run_bash('cd "$WHERE" && bash "$REMOVE" "$P" "$B"', WHERE=where, REMOVE=str(script), P=path,
-                        B=branch, **env)
+        return run_bash(
+            'cd "$WHERE" && bash "$REMOVE" "$P" "$B"',
+            WHERE=where,
+            REMOVE=str(script),
+            P=path,
+            B=branch,
+            **env)
 
     def present(self, root, name="probe"):
         return run_bash('[ -f "$W/tracked.txt" ]', W=f"{root}/checkout/.claude/worktrees/{name}").returncode == 0
@@ -136,15 +141,21 @@ class RemoveShape(AWorktreeToRemove):
         # and leaves the directory unregistered. The fixture's git commands ask for long paths, so only the helper's
         # removal is tested, with long paths set off above every config file, which only the helper's -c outranks. Only
         # a Windows run can fail on the removal itself, so the helper's spelling is held on every platform too.
-        self.assertIn("git -c core.longpaths=true worktree remove",
-                      "\n".join(code_lines(REMOVE.read_text(encoding="utf-8"))))
+        self.assertIn(
+            "git -c core.longpaths=true worktree remove",
+            "\n".join(code_lines(REMOVE.read_text(encoding="utf-8"))))
         root, _ = self.fixture()
         deep = "/".join(["d" * 60] * 5) + "/deep.txt"
         made = run_bash(DEEP, C=f"{root}/checkout", O=f"{root}/origin", F=deep)
         self.assertEqual(0, made.returncode, made.stderr)
         self.assertGreater(len(f"{root}/checkout/.claude/worktrees/deep/{deep}"), 260)
-        result = self.remove(f"{root}/checkout", ".claude/worktrees/deep", "feat/deep", GIT_CONFIG_COUNT="1",
-                             GIT_CONFIG_KEY_0="core.longpaths", GIT_CONFIG_VALUE_0="false")
+        result = self.remove(
+            f"{root}/checkout",
+            ".claude/worktrees/deep",
+            "feat/deep",
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0="core.longpaths",
+            GIT_CONFIG_VALUE_0="false")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse(run_bash('[ -e "$W" ]', W=f"{root}/checkout/.claude/worktrees/deep").returncode == 0)
         self.assertNotIn("feat/deep", run_bash('git -C "$C" worktree list --porcelain', C=f"{root}/checkout").stdout)
@@ -159,9 +170,15 @@ class RemoveShape(AWorktreeToRemove):
 
     def test_any_other_shape_is_refused_before_git_is_asked(self):
         root, _ = self.fixture()
-        for path in ("-f", ".claude/worktrees/probe/", ".claude/worktrees/../probe",
-                     ".claude/worktrees/a/b", f"{root}/checkout/.claude/worktrees/probe", "probe",
-                     ".claude/worktrees/-f"):
+        for path in (
+            "-f",
+            ".claude/worktrees/probe/",
+            ".claude/worktrees/../probe",
+            ".claude/worktrees/a/b",
+            f"{root}/checkout/.claude/worktrees/probe",
+            "probe",
+            ".claude/worktrees/-f"
+        ):
             with self.subTest(path=path):
                 result = self.remove(f"{root}/checkout", path)
                 self.assertEqual(2, result.returncode, result.stderr)
@@ -184,8 +201,9 @@ class RemoveShape(AWorktreeToRemove):
 
     def test_a_directory_that_is_no_worktree_is_left_alone(self):
         root, _ = self.fixture()
-        run_bash('mkdir -p "$C/.claude/worktrees/plain" && printf x > "$C/.claude/worktrees/plain/f"',
-                 C=f"{root}/checkout")
+        run_bash(
+            'mkdir -p "$C/.claude/worktrees/plain" && printf x > "$C/.claude/worktrees/plain/f"',
+            C=f"{root}/checkout")
         result = self.remove(f"{root}/checkout", ".claude/worktrees/plain")
         self.assertEqual(3, result.returncode, result.stderr)
         self.assertIn("not a linked worktree of this repository", result.stderr)
@@ -193,16 +211,21 @@ class RemoveShape(AWorktreeToRemove):
 
     def fork(self, root, name, branch):
         """A second /branch worktree, as the fixture's first one was made."""
-        made = run_bash('git -C "$C" worktree add -q --no-track -b "$B" ".claude/worktrees/$N" origin/main',
-                        C=f"{root}/checkout", B=branch, N=name)
+        made = run_bash(
+            'git -C "$C" worktree add -q --no-track -b "$B" ".claude/worktrees/$N" origin/main',
+            C=f"{root}/checkout",
+            B=branch,
+            N=name)
         self.assertEqual(0, made.returncode, made.stderr)
 
     def test_the_path_alone_is_refused(self):
         # Registration is not ownership: a path without the branch it was forked for would remove any clean
         # forked worktree, another run's included.
         root, _ = self.fixture()
-        result = run_bash('cd "$WHERE" && bash "$REMOVE" .claude/worktrees/probe', WHERE=f"{root}/checkout",
-                          REMOVE=str(REMOVE))
+        result = run_bash(
+            'cd "$WHERE" && bash "$REMOVE" .claude/worktrees/probe',
+            WHERE=f"{root}/checkout",
+            REMOVE=str(REMOVE))
         self.assertEqual(2, result.returncode, result.stderr)
         self.assertIn("usage: git-worktree-remove.sh <path> <branch>", result.stderr)
         self.assertTrue(self.present(root))
@@ -219,10 +242,12 @@ class RemoveShape(AWorktreeToRemove):
     def test_a_worktree_is_removed_only_with_the_branch_it_holds(self):
         root, _ = self.fixture()
         self.fork(root, "other", "feat/other")
-        for path, branch in ((".claude/worktrees/probe", "feat/other"),
-                             (".claude/worktrees/other", "feat/probe"),
-                             (".claude/worktrees/probe", "feat/absent"),
-                             (".claude/worktrees/probe", "feat/prob")):
+        for path, branch in (
+            (".claude/worktrees/probe", "feat/other"),
+            (".claude/worktrees/other", "feat/probe"),
+            (".claude/worktrees/probe", "feat/absent"),
+            (".claude/worktrees/probe", "feat/prob")
+        ):
             with self.subTest(path=path, branch=branch):
                 result = self.remove(f"{root}/checkout", path, branch)
                 self.assertEqual(3, result.returncode, result.stderr)
@@ -250,8 +275,10 @@ class RemoveShape(AWorktreeToRemove):
         # and not the branch's.
         root, _ = self.fixture()
         self.fork(root, "masstransit", "feat(template)/masstransit-registration")
-        result = self.remove(f"{root}/checkout", ".claude/worktrees/masstransit",
-                             "feat(template)/masstransit-registration")
+        result = self.remove(
+            f"{root}/checkout",
+            ".claude/worktrees/masstransit",
+            "feat(template)/masstransit-registration")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse(self.present(root, "masstransit"))
         self.assertTrue(self.present(root))
@@ -282,9 +309,13 @@ class RemoveShape(AWorktreeToRemove):
         shim_dir = shim.resolve()
         if os.name == "nt":
             shim_dir = "/" + shim_dir.drive[0].lower() + shim_dir.as_posix()[2:]
-        return run_bash('cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
-                        WHERE=f"{root}/checkout", REMOVE=str(REMOVE), SHIM=str(shim_dir),
-                        SHIM_EXIT=str(git_exit), SHIM_FILE="1" if content else "")
+        return run_bash(
+            'cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
+            WHERE=f"{root}/checkout",
+            REMOVE=str(REMOVE),
+            SHIM=str(shim_dir),
+            SHIM_EXIT=str(git_exit),
+            SHIM_FILE="1" if content else "")
 
     def test_a_directory_git_unregistered_but_left_holding_something_is_reported(self):
         # Git for Windows, failing to delete a file another process holds open, has already unregistered the
@@ -297,8 +328,10 @@ class RemoveShape(AWorktreeToRemove):
                 self.assertEqual(4, result.returncode, result.stderr)
                 self.assertIn("unregistered but not deleted", result.stderr)
                 self.assertIn(".claude/worktrees/probe", result.stderr)
-                self.assertEqual(0, run_bash('[ -f "$W/held" ]', W=f"{root}/checkout/.claude/worktrees/probe").returncode,
-                                 "what the directory held was removed")
+                self.assertEqual(
+                    0,
+                    run_bash('[ -f "$W/held" ]', W=f"{root}/checkout/.claude/worktrees/probe").returncode,
+                    "what the directory held was removed")
                 self.assertFalse(self.registered(root), "git still registers it")
 
     def test_an_empty_directory_git_left_behind_is_removed_and_the_removal_succeeded(self):
@@ -309,8 +342,10 @@ class RemoveShape(AWorktreeToRemove):
                 root, _ = self.fixture()
                 result = self.leftover(root, git_exit, content=False)
                 self.assertEqual(0, result.returncode, result.stderr)
-                self.assertEqual(1, run_bash('[ -e "$W" ]', W=f"{root}/checkout/.claude/worktrees/probe").returncode,
-                                 "the empty directory is still there")
+                self.assertEqual(
+                    1,
+                    run_bash('[ -e "$W" ]', W=f"{root}/checkout/.claude/worktrees/probe").returncode,
+                    "the empty directory is still there")
                 self.assertFalse(self.registered(root))
 
     def test_an_empty_directory_a_process_holds_is_named_apart_from_one_holding_files(self):
@@ -354,8 +389,11 @@ class RemoveShape(AWorktreeToRemove):
         shim_dir = shim.resolve()
         if os.name == "nt":
             shim_dir = "/" + shim_dir.drive[0].lower() + shim_dir.as_posix()[2:]
-        result = run_bash('cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
-                          WHERE=f"{root}/checkout", REMOVE=str(REMOVE), SHIM=str(shim_dir))
+        result = run_bash(
+            'cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
+            WHERE=f"{root}/checkout",
+            REMOVE=str(REMOVE),
+            SHIM=str(shim_dir))
         self.assertNotIn(result.returncode, (0, 4), result.stderr)
         self.assertNotIn("not deleted", result.stderr)
         self.assertIn("contains modified or untracked files", result.stderr)
@@ -400,9 +438,18 @@ class ARefreshIsWaitedForBeforeTheRemoval(AWorktreeToRemove):
     def hold(self, native, seconds, delay=0.0, wait=True, put_back=False, give_up=False, ready="ready"):
         ready = native / ready
         lock, pending = self.state(native)
-        holder = subprocess.Popen([sys.executable, "-P", "-c", HOLDER, str(lock), str(pending), str(delay),
-                                   str(seconds), str(ready), *(["put-back"] if put_back else []),
-                                   *(["give-up"] if give_up else [])])
+        holder = subprocess.Popen([
+            sys.executable,
+            "-P",
+            "-c",
+            HOLDER,
+            str(lock),
+            str(pending),
+            str(delay),
+            str(seconds),
+            str(ready),
+            *(["put-back"] if put_back else []),
+            *(["give-up"] if give_up else [])])
         self.addCleanup(holder.wait)
         self.addCleanup(holder.kill)
         if not wait:
@@ -536,9 +583,13 @@ class ARefreshIsWaitedForBeforeTheRemoval(AWorktreeToRemove):
             shim_dir = "/" + shim_dir.drive[0].lower() + shim_dir.as_posix()[2:]
         saw = native / "saw"
         self.assertFalse(pending.exists())
-        result = run_bash('cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
-                          WHERE=f"{root}/checkout", REMOVE=str(REMOVE), SHIM=str(shim_dir),
-                          SHIM_PENDING=pending.as_posix(), SHIM_SAW=saw.as_posix())
+        result = run_bash(
+            'cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
+            WHERE=f"{root}/checkout",
+            REMOVE=str(REMOVE),
+            SHIM=str(shim_dir),
+            SHIM_PENDING=pending.as_posix(),
+            SHIM_SAW=saw.as_posix())
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertTrue(saw.exists(), "the shim never wrote the marker, so the case tests nothing")
         self.assertFalse(self.present(root))
@@ -571,8 +622,11 @@ class ARefreshIsWaitedForBeforeTheRemoval(AWorktreeToRemove):
         shim_dir = shim.resolve()
         if os.name == "nt":
             shim_dir = "/" + shim_dir.drive[0].lower() + shim_dir.as_posix()[2:]
-        result = run_bash('cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
-                          WHERE=f"{root}/checkout", REMOVE=str(REMOVE), SHIM=str(shim_dir))
+        result = run_bash(
+            'cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
+            WHERE=f"{root}/checkout",
+            REMOVE=str(REMOVE),
+            SHIM=str(shim_dir))
         self.assertEqual(5, result.returncode, result.stderr)
         self.assertIn("nothing removed", result.stderr)
         self.assertTrue(self.present(root))
@@ -589,8 +643,11 @@ class ARefreshIsWaitedForBeforeTheRemoval(AWorktreeToRemove):
                 shim = native / "shim"
                 shim.mkdir()
                 log = interpreter_stand_ins(shim, **stand_ins)
-                result = run_bash('cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
-                                  WHERE=f"{root}/checkout", REMOVE=str(REMOVE), SHIM=bash_path(shim))
+                result = run_bash(
+                    'cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
+                    WHERE=f"{root}/checkout",
+                    REMOVE=str(REMOVE),
+                    SHIM=bash_path(shim))
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertFalse(self.present(root))
                 self.assertTrue(log.read_text(encoding="utf-8").startswith(f"{chosen} -I -c"))
@@ -606,8 +663,11 @@ class ARefreshIsWaitedForBeforeTheRemoval(AWorktreeToRemove):
         shim_dir = shim.resolve()
         if os.name == "nt":
             shim_dir = "/" + shim_dir.drive[0].lower() + shim_dir.as_posix()[2:]
-        result = run_bash('cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
-                          WHERE=f"{root}/checkout", REMOVE=str(REMOVE), SHIM=str(shim_dir))
+        result = run_bash(
+            'cd "$WHERE" && PATH="$SHIM:$PATH" bash "$REMOVE" .claude/worktrees/probe feat/probe',
+            WHERE=f"{root}/checkout",
+            REMOVE=str(REMOVE),
+            SHIM=str(shim_dir))
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse(self.present(root))
         self.assertTrue(lock.exists(), "the shim did not stop the removal of the state file")

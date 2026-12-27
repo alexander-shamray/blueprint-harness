@@ -31,8 +31,14 @@ LEG = re.compile(r"[a-z0-9][a-z0-9-]*")
 def _git(root, *args):
     # A name git holds is bytes, so one that is not UTF-8 is carried through rather than raised.
     try:
-        done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8",
-                              errors="surrogateescape", check=False)
+        done = subprocess.run(
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="surrogateescape",
+            check=False)
     except OSError:
         return None
     return done.stdout if done.returncode == 0 else None
@@ -103,8 +109,10 @@ def target_key(leg, root, env):
 
 def main(argv):
     if len(argv) > 2 or len(argv) == 2 and not LEG.fullmatch(argv[1]):
-        print("usage: harness-legs.py [<leg>]        (GITHUB_EVENT_NAME says which event it decides; <leg> adds the key "
-              "of what that leg reads)", file=sys.stderr)
+        print(
+            "usage: harness-legs.py [<leg>]        (GITHUB_EVENT_NAME says which event it decides; <leg> adds the key "
+            "of what that leg reads)",
+            file=sys.stderr)
         return 2
     event = os.environ.get("GITHUB_EVENT_NAME")
     print(f"test={'true' if should_test(event, ROOT) else 'false'}")

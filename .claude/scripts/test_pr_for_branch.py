@@ -52,7 +52,8 @@ class OnlyThisCheckoutsPullRequestsSurvive(unittest.TestCase):
             'if [ "$1 $2" = "repo view" ]; then printf "%s" "$STUB_OWNER"; exit 0; fi\n'
             'if [ "$1 $2" = "pr list" ]; then echo "$*" >> "$STUB_CALLS"; cat "$STUB_ROWS_FILE"; exit 0; fi\n'
             'echo "unexpected gh call: $*" >&2; exit 9\n',
-            encoding="utf-8", newline="\n")
+            encoding="utf-8",
+            newline="\n")
         stub.chmod(0o755)
 
     def run_helper(self, owner=None, rows=None, cwd=None, branch="some-branch"):
@@ -67,15 +68,25 @@ class OnlyThisCheckoutsPullRequestsSurvive(unittest.TestCase):
         }
         return subprocess.run(
             [BASH, str(self.HELPER), branch],
-            capture_output=True, text=True, encoding="utf-8", env=env, cwd=cwd)
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            cwd=cwd)
 
     def listing(self, rows, **kw):
         return self.run_helper(rows=json.dumps(rows), **kw)
 
     @staticmethod
     def row(number, state, base="main", owner="acme/widgets", **more):
-        return {"number": number, "state": state, "url": f"u{number}", "headRefOid": f"h{number}",
-                "baseRefName": base, "headRepository": {"nameWithOwner": owner}, **more}
+        return {
+            "number": number,
+            "state": state,
+            "url": f"u{number}",
+            "headRefOid": f"h{number}",
+            "baseRefName": base,
+            "headRepository": {"nameWithOwner": owner},
+            **more}
 
     def numbers(self, result):
         self.assertEqual(0, result.returncode, result.stderr)
@@ -87,7 +98,10 @@ class OnlyThisCheckoutsPullRequestsSurvive(unittest.TestCase):
         def git(*args):
             return subprocess.run(
                 [GIT, "-C", path, "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
-                check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+                check=True,
+                capture_output=True,
+                text=True,
+                encoding="utf-8").stdout.strip()
 
         git("init", "-q", "-b", "main")
         git("commit", "-q", "--allow-empty", "-m", "root")
@@ -165,13 +179,17 @@ class OnlyThisCheckoutsPullRequestsSurvive(unittest.TestCase):
         for dies_on in ("length", "--arg", "-r", "--argjson"):
             with self.subTest(dies_on=dies_on):
                 shim = Path(self.bin, "jq")
-                shim.write_text(f'#!/usr/bin/env bash\ncase "$1" in {dies_on}) echo "Child exited" >&2; exit 148 ;; esac\n'
-                                'PATH=${PATH#*:}\nexec jq "$@"\n', encoding="utf-8", newline="\n")
+                shim.write_text(
+                    f'#!/usr/bin/env bash\ncase "$1" in {dies_on}) echo "Child exited" >&2; exit 148 ;; esac\n'
+                    'PATH=${PATH#*:}\nexec jq "$@"\n',
+                    encoding="utf-8",
+                    newline="\n")
                 shim.chmod(0o755)
                 path, git = self.make_repo()
                 git("branch", "some-branch")
-                result = self.listing([self.row(1, "MERGED", mergeCommit={"oid": "a" * 40}), self.row(2, "OPEN")],
-                                      cwd=path)
+                result = self.listing(
+                    [self.row(1, "MERGED", mergeCommit={"oid": "a" * 40}), self.row(2, "OPEN")],
+                    cwd=path)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn("Child exited", result.stderr, "the stand-in jq was not the one the helper ran")
                 self.assertEqual("", result.stdout)

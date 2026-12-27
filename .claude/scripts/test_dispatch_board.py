@@ -123,7 +123,8 @@ class ParseTests(unittest.TestCase):
         with self.assertRaisesRegex(db.Refusal, "section 'Paused' is missing"):
             db.parse_tasks(FIXTURE.split("## Paused")[0])
         swapped = FIXTURE.replace("## Tracking", "## Tmp").replace("## Paused", "## Tracking").replace(
-            "## Tmp", "## Paused")
+            "## Tmp",
+            "## Paused")
         with self.assertRaisesRegex(db.Refusal, "not In progress, Remaining"):
             db.parse_tasks(swapped)
 
@@ -182,12 +183,15 @@ class ReadyTests(unittest.TestCase):
                 self.assertEqual((False, f"model {model!r} is not one of Opus, Sonnet"), self.ready(row))
         self.assertEqual((True, ""), self.ready(line().replace("| Opus |", "| Sonnet |")))
         # What a human owes is the first thing to say, as the row cannot run either way.
-        self.assertEqual((False, "waits on a human"), self.ready(line(depends="OWNER").replace("| Opus |", "| Haiku |")))
+        self.assertEqual(
+            (False, "waits on a human"),
+            self.ready(line(depends="OWNER").replace("| Opus |", "| Haiku |")))
 
     def test_the_berserk_flag_does_not_lift_a_model_launch_would_refuse(self):
         group = group_of(line().replace("| Opus |", "| Haiku |"))
-        self.assertEqual((False, "model 'Haiku' is not one of Opus, Sonnet"),
-                         db.ready(group, set(), TODAY, berserk=True))
+        self.assertEqual(
+            (False, "model 'Haiku' is not one of Opus, Sonnet"),
+            db.ready(group, set(), TODAY, berserk=True))
 
     def test_owner_in_depends_on_waits_on_a_human(self):
         self.assertEqual((False, "waits on a human"), self.ready(line(depends="OWNER")))
@@ -214,8 +218,11 @@ class ReadyTests(unittest.TestCase):
 
     def test_a_label_is_read_whatever_its_case(self):
         # GitHub's label names are case-insensitive, so a hand-made `Question` is the label `question`.
-        for labels, why in (("Question, low", "waits on a human"), ("Paused", "labelled paused"),
-                            ("code, TRACKING", "labelled tracking")):
+        for labels, why in (
+            ("Question, low", "waits on a human"),
+            ("Paused", "labelled paused"),
+            ("code, TRACKING", "labelled tracking")
+        ):
             with self.subTest(labels=labels):
                 self.assertEqual((False, why), self.ready(line(labels=labels)))
 
@@ -226,8 +233,12 @@ class ReadyTests(unittest.TestCase):
     def test_another_repositorys_issue_in_depends_on_is_text_the_helper_cannot_judge(self):
         # Only this repository's issues are listed, so a `<repo>#n` read as a local #n would pass as closed.
         why = (False, "depends on text the helper cannot judge")
-        for text in ("after blueprint-backend#857", "backend#857's fix", "#1440 and blueprint-backend#857",
-                     "github.com/own/api#857"):
+        for text in (
+            "after blueprint-backend#857",
+            "backend#857's fix",
+            "#1440 and blueprint-backend#857",
+            "github.com/own/api#857"
+        ):
             with self.subTest(text=text):
                 self.assertEqual(why, self.ready(line(depends=text), {99}))
         self.assertEqual((False, "depends on open #857"), self.ready(line(depends="after #857"), {857}))
@@ -244,22 +255,30 @@ class ReadyTests(unittest.TestCase):
 
     def test_cross_repo_dependency_holds_row(self):
         cell, backend = "after alexander-shamray/blueprint-backend#12", [("alexander-shamray/blueprint-backend", 12)]
-        self.assertEqual(((False, "depends on open alexander-shamray/blueprint-backend#12"), backend),
-                         self.elsewhere(cell, "OPEN"))
+        self.assertEqual(
+            ((False, "depends on open alexander-shamray/blueprint-backend#12"), backend),
+            self.elsewhere(cell, "OPEN"))
         self.assertEqual(((True, ""), backend), self.elsewhere(cell))
         self.assertEqual(((True, ""), backend), self.elsewhere(f"{cell}, #1440; 2026-10-30"))
 
     def test_another_repositorys_issue_that_cannot_be_read_holds_its_row(self):
         (ok, why), _ = self.elsewhere("own/api#12", "gh-issue-state.sh own/api 12 exited 3: gone")
-        self.assertEqual((False, "depends on own/api#12, which could not be read: gh-issue-state.sh own/api 12 exited "
-                                 "3: gone"), (ok, why))
-        self.assertEqual((False, "depends on own/api#12, which could not be read: no reader"),
-                         self.ready(line(depends="own/api#12")))
+        self.assertEqual(
+            (
+                False,
+                "depends on own/api#12, which could not be read: gh-issue-state.sh own/api 12 exited "
+                "3: gone"),
+            (ok, why))
+        self.assertEqual(
+            (False, "depends on own/api#12, which could not be read: no reader"),
+            self.ready(line(depends="own/api#12")))
 
     def test_another_repositorys_issue_is_not_read_while_something_here_holds_the_row(self):
-        for text, why in (("own/api#12, #1440", "depends on open #1440"),
-                          ("own/api#12 2026-11-09", "waits until 2026-11-09"),
-                          ("OWNER; own/api#12", "waits on a human")):
+        for text, why in (
+            ("own/api#12, #1440", "depends on open #1440"),
+            ("own/api#12 2026-11-09", "waits until 2026-11-09"),
+            ("OWNER; own/api#12", "waits on a human")
+        ):
             with self.subTest(text=text):
                 self.assertEqual(((False, why), []), self.elsewhere(text, opened={1440}))
 
@@ -293,34 +312,44 @@ class ReadyTests(unittest.TestCase):
 
     def test_a_range_of_issues_is_text_the_helper_cannot_judge(self):
         # Its two ends are not every issue it names, so a range read as two would pass with one between them open.
-        self.assertEqual((False, "depends on text the helper cannot judge"),
-                         self.ready(line(depends="#1440-#1442"), {1441}))
+        self.assertEqual(
+            (False, "depends on text the helper cannot judge"),
+            self.ready(line(depends="#1440-#1442"), {1441}))
 
     def test_a_depends_on_number_the_issue_list_does_not_hold_is_not_ready(self):
         # gh-issue-list.sh lists issues alone, so a pull request's number is as unknown as a typo or a deleted issue.
-        listed = json.dumps([{"number": 1440, "title": "x", "state": "OPEN", "labels": []},
-                             {"number": 99, "title": "y", "state": "CLOSED", "labels": []}])
+        listed = json.dumps([
+            {"number": 1440, "title": "x", "state": "OPEN", "labels": []},
+            {"number": 99, "title": "y", "state": "CLOSED", "labels": []}])
         with mock.patch.object(db, "helper", return_value=listed):
             issues = db.open_issues(".")
-        for text, verdict in (("after #1441", (False, "depends on #1441, which no issue in the list holds")),
-                              ("after #99", (True, "")), ("after #1440", (False, "depends on open #1440"))):
+        for text, verdict in (
+            ("after #1441", (False, "depends on #1441, which no issue in the list holds")),
+            ("after #99", (True, "")),
+            ("after #1440", (False, "depends on open #1440"))
+        ):
             with self.subTest(text=text):
                 self.assertEqual(verdict, db.ready(group_of(line(depends=text)), issues, TODAY))
 
     def test_a_live_label_added_after_the_row_was_placed_holds_it(self):
         # The Labels cell is written when the row is placed and nothing rewrites it, so the live labels decide too.
-        listed = json.dumps([{"number": 1700, "title": "x", "state": "OPEN",
-                              "labels": [{"name": "code"}, {"name": "Question"}]},
-                             {"number": 1701, "title": "y", "state": "OPEN", "labels": [{"name": "paused"}]},
-                             {"number": 1702, "title": "z", "state": "OPEN", "labels": [{"name": "code"}]}])
+        listed = json.dumps([
+            {"number": 1700, "title": "x", "state": "OPEN", "labels": [{"name": "code"}, {"name": "Question"}]},
+            {"number": 1701, "title": "y", "state": "OPEN", "labels": [{"name": "paused"}]},
+            {"number": 1702, "title": "z", "state": "OPEN", "labels": [{"name": "code"}]}])
         with mock.patch.object(db, "helper", return_value=listed):
             issues = db.open_issues(".")
-        for number, verdict in ((1700, (False, "waits on a human")), (1701, (False, "labelled paused")),
-                                (1702, (True, ""))):
+        for number, verdict in (
+            (1700, (False, "waits on a human")),
+            (1701, (False, "labelled paused")),
+            (1702, (True, ""))
+        ):
             with self.subTest(number=number):
                 self.assertEqual(verdict, db.ready(group_of(line(number=number, labels="code")), issues, TODAY))
-        self.assertEqual((True, ""), db.ready(group_of(line(labels="code")), issues, TODAY, berserk=True),
-                         "--berserk lifts a live question as it lifts one in the cell")
+        self.assertEqual(
+            (True, ""),
+            db.ready(group_of(line(labels="code")), issues, TODAY, berserk=True),
+            "--berserk lifts a live question as it lifts one in the cell")
 
     def test_a_question_label_or_an_owed_row_is_not_ready(self):
         self.assertEqual((False, "waits on a human"), self.ready(line(labels="question, low")))
@@ -331,9 +360,12 @@ class ReadyTests(unittest.TestCase):
 
     def test_a_row_that_reaches_claude_is_ready_without_the_flag(self):
         # An executor makes an edit under `.claude/` and hands back only a refused one, so the reach holds no row.
-        for row, body in ((line(task="Edit `.claude/scripts/x.py`"), ""), (line(conflicts="`.claude/`"), ""),
-                          (line(conflicts="`staging/.claude/commands`"), ""),
-                          (line(), "fix `payload/.claude/scripts/dispatch_board.py`")):
+        for row, body in (
+            (line(task="Edit `.claude/scripts/x.py`"), ""),
+            (line(conflicts="`.claude/`"), ""),
+            (line(conflicts="`staging/.claude/commands`"), ""),
+            (line(), "fix `payload/.claude/scripts/dispatch_board.py`")
+        ):
             with self.subTest(row=row, body=body):
                 self.assertEqual((True, ""), self.ready(row))
                 first = db.board(tasks_of(row), TODAY, {1700: body}, set(), owned=frozenset({1700}))[0]
@@ -395,25 +427,29 @@ class BerserkTests(unittest.TestCase):
         self.assertEqual((False, why), self.ready(line(depends="OWNER, first a PR in backend")))
         self.assertEqual((False, why), self.ready(line(depends="taken by H7, OWNER")))
         self.assertEqual((False, why), self.ready(line(depends="")), "an empty cell never held OWNER to drop")
-        self.assertEqual((False, "depends on an impossible date 2026-13-01"),
-                         self.ready(line(depends="OWNER; 2026-13-01")))
+        self.assertEqual(
+            (False, "depends on an impossible date 2026-13-01"),
+            self.ready(line(depends="OWNER; 2026-13-01")))
 
     def test_berserk_holds_a_row_that_waits_on_another_repositorys_issue(self):
         # The cell a --berserk run once released as unblocked while the other repository's issue was open.
         cell = "OWNER: after blueprint-backend#857, paused until its #845 exits (owner, 2026-11-10)"
         after = date(2026, 11, 14)
         self.assertEqual((False, "waits on a human"), self.ready(line(depends=cell), today=after, berserk=False))
-        self.assertEqual((False, "depends on text the helper cannot judge"),
-                         self.ready(line(depends=cell), today=after))
+        self.assertEqual(
+            (False, "depends on text the helper cannot judge"),
+            self.ready(line(depends=cell), today=after))
 
     def test_without_the_flag_every_blocker_stands(self):
-        for row, opened, why in ((line(labels="question"), (), "waits on a human"),
-                                 (line(depends="OWNER"), (), "waits on a human"),
-                                 (line(labels="paused"), (), "labelled paused"),
-                                 (line(labels="tracking"), (), "labelled tracking"),
-                                 (line(depends="2026-11-09"), (), "waits until 2026-11-09"),
-                                 (line(depends="#1440"), (1440,), "depends on open #1440"),
-                                 (line(depends="free text"), (), "depends on text the helper cannot judge")):
+        for row, opened, why in (
+            (line(labels="question"), (), "waits on a human"),
+            (line(depends="OWNER"), (), "waits on a human"),
+            (line(labels="paused"), (), "labelled paused"),
+            (line(labels="tracking"), (), "labelled tracking"),
+            (line(depends="2026-11-09"), (), "waits until 2026-11-09"),
+            (line(depends="#1440"), (1440,), "depends on open #1440"),
+            (line(depends="free text"), (), "depends on text the helper cannot judge")
+        ):
             with self.subTest(row=row):
                 self.assertEqual((False, why), db.ready(group_of(row), set(opened), TODAY))
 
@@ -423,9 +459,12 @@ class BerserkTests(unittest.TestCase):
         self.assertEqual((True, ""), db.ready(group_of(row), set(), TODAY, True, {"#1"}))
 
     def test_back_on_a_flagged_run_keeps_the_rest_of_the_cell_beside_its_mark(self):
-        for depends, marked in (("none", f"OWNER; {db.SENT_BACK}"), ("OWNER", f"OWNER; {db.SENT_BACK}"),
-                                ("OWNER; 2026-10-01", f"OWNER; {db.SENT_BACK}; 2026-10-01"),
-                                (f"OWNER; {db.SENT_BACK}", f"OWNER; {db.SENT_BACK}")):
+        for depends, marked in (
+            ("none", f"OWNER; {db.SENT_BACK}"),
+            ("OWNER", f"OWNER; {db.SENT_BACK}"),
+            ("OWNER; 2026-10-01", f"OWNER; {db.SENT_BACK}; 2026-10-01"),
+            (f"OWNER; {db.SENT_BACK}", f"OWNER; {db.SENT_BACK}")
+        ):
             with self.subTest(depends=depends):
                 group = group_of(line(depends=depends))
                 text = tasks_of(line(depends=depends), line(number=1701, gid="Z2"))
@@ -437,20 +476,26 @@ class BerserkTests(unittest.TestCase):
                 self.assertEqual((False, "waits on a human"), db.ready(row, set(), TODAY))
 
     def test_released_names_what_only_the_flag_made_ready_and_why(self):
-        found = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), line(number=2, gid="A2", depends="OWNER"),
-                                                  line(number=3, gid="A3", labels="paused"))))
+        found = db.groups(db.parse_tasks(tasks_of(
+            line(number=1, gid="A1"),
+            line(number=2, gid="A2", depends="OWNER"),
+            line(number=3, gid="A3", labels="paused"))))
         ready_map = {g.id: db.ready(g, set(), TODAY, True) for g in found}
         self.assertEqual({"A2": "waits on a human"}, db.released(found, ready_map, set(), TODAY))
 
     def test_a_ready_group_launches_before_a_released_one(self):
-        found = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), line(number=2, gid="A2"),
-                                                  line(number=3, gid="B1", wave=2))))
+        found = db.groups(db.parse_tasks(tasks_of(
+            line(number=1, gid="A1"),
+            line(number=2, gid="A2"),
+            line(number=3, gid="B1", wave=2))))
         claims = {g.id: db.Claim(frozenset({g.id.lower() + ".cs"}), frozenset(), frozenset(), False) for g in found}
         ok = {g.id: (True, "") for g in found}
         self.assertEqual(["A2", "A1", "B1"], db.pick(found, ok, claims, [], [], 3, {"A1": "waits on a human"}))
         self.assertEqual(["A2"], db.pick(found, ok, claims, [], [], 1, {"A1": "waits on a human"}))
-        self.assertEqual(["A1", "A2", "B1"], db.pick(found, ok, claims, [], [], 3, {"B1": "waits on a human"}),
-                         "the order is within a wave: a released group still goes before a later wave")
+        self.assertEqual(
+            ["A1", "A2", "B1"],
+            db.pick(found, ok, claims, [], [], 3, {"B1": "waits on a human"}),
+            "the order is within a wave: a released group still goes before a later wave")
 
 
 class DependsFormTests(unittest.TestCase):
@@ -468,17 +513,22 @@ class DependsFormTests(unittest.TestCase):
             for berserk in (False, True):
                 for labels in ("security, agent-skip", "Agent-Skip"):
                     with self.subTest(depends=depends, berserk=berserk):
-                        self.assertEqual((False, "waits on a human"),
-                                         self.ready(line(depends=depends, labels=labels), berserk=berserk))
+                        self.assertEqual(
+                            (False, "waits on a human"),
+                            self.ready(line(depends=depends, labels=labels), berserk=berserk))
         live = db.OpenIssues({1700}, labels={1700: frozenset({"agent-skip"})})
         self.assertEqual((False, "waits on a human"), db.ready(group_of(line()), live, TODAY, True))
 
     def test_the_forms_take_a_reason_nothing_judges(self):
         reason = "look whether #1440 shipped by 2027-01-01"
-        for depends, opened, why in ((f"none; {reason}", {1440}, ""), (f"2026-10-01; {reason}", {1440}, ""),
-                                     (f"2026-11-09; {reason}", (), "waits until 2026-11-09"),
-                                     (f"#7; {reason}", {7, 1440}, "depends on open #7"), (f"#7; {reason}", {1440}, ""),
-                                     (f"OWNER; {reason}", (), "waits on a human")):
+        for depends, opened, why in (
+            (f"none; {reason}", {1440}, ""),
+            (f"2026-10-01; {reason}", {1440}, ""),
+            (f"2026-11-09; {reason}", (), "waits until 2026-11-09"),
+            (f"#7; {reason}", {7, 1440}, "depends on open #7"),
+            (f"#7; {reason}", {1440}, ""),
+            (f"OWNER; {reason}", (), "waits on a human")
+        ):
             with self.subTest(depends=depends):
                 self.assertIsNone(db.depends_problem(depends))
                 self.assertEqual((not why, why), self.ready(line(depends=depends), opened))
@@ -486,8 +536,13 @@ class DependsFormTests(unittest.TestCase):
         self.assertEqual((True, ""), self.ready(line(depends=f"OWNER; {reason}"), berserk=True))
 
     def test_a_dependency_misspelt_after_a_semicolon_is_no_reason(self):
-        for text in ("OWNER; and after blueprint-backend#857", "2026-10-01; #1440-#1442", "#7; depends on 1440",
-                     "#7; until 1440", "#7; after 8"):
+        for text in (
+            "OWNER; and after blueprint-backend#857",
+            "2026-10-01; #1440-#1442",
+            "#7; depends on 1440",
+            "#7; until 1440",
+            "#7; after 8"
+        ):
             with self.subTest(text=text):
                 self.assertIsNotNone(db.depends_problem(text))
                 self.assertFalse(self.ready(line(depends=text), berserk=True)[0])
@@ -498,20 +553,38 @@ class DependsFormTests(unittest.TestCase):
             self.assertEqual(reason, db.depends_reason(f"2026-10-01; {reason}"))
 
     def test_the_old_way_is_refused_and_held(self):
-        for text in ("one release of overlap", "done by hand by a person on 2026-10-01; no session rewrites history",
-                     "2026-10-01 or later", "until the 2026-10-01 release", "OWNER, by hand", "2026-13-01", "14 days",
-                     "same files as #7"):
+        for text in (
+            "one release of overlap",
+            "done by hand by a person on 2026-10-01; no session rewrites history",
+            "2026-10-01 or later",
+            "until the 2026-10-01 release",
+            "OWNER, by hand",
+            "2026-13-01",
+            "14 days",
+            "same files as #7"
+        ):
             with self.subTest(text=text):
                 self.assertFalse(self.ready(line(depends=text), berserk=True)[0])
-                for write in (lambda: db._caller_cells({"depends": text}),
-                              lambda: db.place(FIXTURE, 3, "Q1", 1701, depends=text),
-                              lambda: db.rewrite(FIXTURE, FIXTURE, FIXTURE.replace("| 2026-11-09 |", f"| {text} |")),
-                              lambda: db.rewrite_day(FIXTURE, FIXTURE,
-                                                     FIXTURE.replace("| 2026-11-09 |", f"| {text} |"))):
+                for write in (
+                    lambda: db._caller_cells({"depends": text}),
+                    lambda: db.place(FIXTURE, 3, "Q1", 1701, depends=text),
+                    lambda: db.rewrite(FIXTURE, FIXTURE, FIXTURE.replace("| 2026-11-09 |", f"| {text} |")),
+                    lambda: db.rewrite_day(FIXTURE, FIXTURE, FIXTURE.replace("| 2026-11-09 |", f"| {text} |"))
+                ):
                     with self.assertRaisesRegex(db.Refusal, "any words after a `;`"):
                         write()
-        for text in ("none", "#7", "after 1440 and #7", "own/api#12, #7", "2026-11-09", "waits until 2026-11-09, OWNER",
-                     "#7 (same files); #8", db.UNPLACED, f"OWNER; {db.SENT_BACK}; #7; words", "OWNER; one; two"):
+        for text in (
+            "none",
+            "#7",
+            "after 1440 and #7",
+            "own/api#12, #7",
+            "2026-11-09",
+            "waits until 2026-11-09, OWNER",
+            "#7 (same files); #8",
+            db.UNPLACED,
+            f"OWNER; {db.SENT_BACK}; #7; words",
+            "OWNER; one; two"
+        ):
             with self.subTest(text=text):
                 self.assertIsNone(db.depends_problem(text))
 
@@ -540,15 +613,22 @@ class DependsFormTests(unittest.TestCase):
         self.assertEqual(text, db.lift(text, {1700}))
 
     def test_a_dropped_reference_leaves_the_reason(self):
-        for cell, left in (("#7; both need #8", "none; both need #8"), ("#7, #9; r", "#9; r"), ("r; #7", "none; r"),
-                           ("#7; r, #7", "none; r, #7")):
+        for cell, left in (
+            ("#7; both need #8", "none; both need #8"),
+            ("#7, #9; r", "#9; r"),
+            ("r; #7", "none; r"),
+            ("#7; r, #7", "none; r, #7")
+        ):
             with self.subTest(cell=cell):
                 self.assertEqual(left if cell != "r; #7" else "r", db._without_refs(cell, {("o/r", 7)}, "o/r"))
 
     def test_reconcile_names_the_old_way_and_a_date_that_came(self):
-        rows = (line(depends="one release", number=1), line(depends="2026-10-01; one release", number=2),
-                line(depends="2026-10-01", number=3), line(depends="2026-12-01; r", number=4),
-                line(depends="2026-10-01; r", labels="agent-skip", number=5))
+        rows = (
+            line(depends="one release", number=1),
+            line(depends="2026-10-01; one release", number=2),
+            line(depends="2026-10-01", number=3),
+            line(depends="2026-12-01; r", number=4),
+            line(depends="2026-10-01; r", labels="agent-skip", number=5))
         found = db.odd_depends(db.parse_tasks(tasks_of(*rows)), date(2026, 11, 1))
         self.assertEqual(2, len(found), found)
         self.assertIn("#1's Depends on 'one release' is written the old way", found[0])
@@ -564,8 +644,13 @@ class PathTests(unittest.TestCase):
 
     # The directories a case's dotless tokens are judged against, laid out as a checkout of its own: the walk is the
     # subject, and the checkout this suite sits in is a different tree in every target.
-    CHECKOUT = ("src/Services/Ordering", "src/Services/Catalog", "deploy/rabbitmq", "tools/quality-sets", "docs",
-                "android/app")
+    CHECKOUT = (
+        "src/Services/Ordering",
+        "src/Services/Catalog",
+        "deploy/rabbitmq",
+        "tools/quality-sets",
+        "docs",
+        "android/app")
 
     def in_checkout(self):
         tmp = tempfile.TemporaryDirectory()
@@ -592,9 +677,10 @@ class PathTests(unittest.TestCase):
         (db.ROOT / ".harness" / "config.json").write_text(json.dumps({"shared_documents": documents}), encoding="utf-8")
 
     def test_two_groups_that_share_only_a_named_document_launch_together(self):
-        rows = [line(number=1, gid="A1", task=f"Add to `a.cs` and `{self.INDEX}`"),
-                line(number=2, gid="A2", task="Add to `b.cs` and adrs.md"),
-                line(number=3, gid="A3", task=f"Change `a.cs` and `{self.INDEX}`")]
+        rows = [
+            line(number=1, gid="A1", task=f"Add to `a.cs` and `{self.INDEX}`"),
+            line(number=2, gid="A2", task="Add to `b.cs` and adrs.md"),
+            line(number=3, gid="A3", task=f"Change `a.cs` and `{self.INDEX}`")]
         found = db.groups(db.parse_tasks(tasks_of(*rows)))
         ok = {g.id: (True, "") for g in found}
 
@@ -708,8 +794,24 @@ class PathTests(unittest.TestCase):
         self.in_checkout()
         found = db.extract_paths("Edit src/app/core/api/client.ts and `app.component.html`, then theme.scss.")
         self.assertEqual({"src/app/core/api/client.ts", "app.component.html", "theme.scss"}, found)
-        for name in ("a.tsx", "src/a.js", "src/a.mjs", "src/a.cjs", "a.css", "a.xml", "a.gradle", "a.kts", "a.kt", "a.java",
-                     "a.swift", "a.plist", "gradle.properties", "project.pbxproj", "debug.xcconfig", "main.storyboard"):
+        for name in (
+            "a.tsx",
+            "src/a.js",
+            "src/a.mjs",
+            "src/a.cjs",
+            "a.css",
+            "a.xml",
+            "a.gradle",
+            "a.kts",
+            "a.kt",
+            "a.java",
+            "a.swift",
+            "a.plist",
+            "gradle.properties",
+            "project.pbxproj",
+            "debug.xcconfig",
+            "main.storyboard"
+        ):
             with self.subTest(name=name):
                 self.assertEqual({name}, db.extract_paths(f"see {name} here"))
 
@@ -765,8 +867,10 @@ class PathTests(unittest.TestCase):
         body = "The shared part goes in `android/`, as `android/app/build.gradle`."
         other = db.group_claim(group_of(line(task="Fix `android/app/main.kt`", number=1701)), {1701: ""})
         row = db._row("In progress", "| C1 | 1700 | Think hard | `fix/a` | dispatched 2026-11-01 |")
-        for claim in (db.group_claim(group_of(line(task="Think hard")), {1700: body}),
-                      db.in_progress_claim(row, {1700: body})):
+        for claim in (
+            db.group_claim(group_of(line(task="Think hard")), {1700: body}),
+            db.in_progress_claim(row, {1700: body})
+        ):
             self.assertEqual({"android/app/build.gradle"}, claim.paths)
             self.assertFalse(self.over(claim, other))
             self.assertFalse(self.over(other, claim))
@@ -899,12 +1003,22 @@ class PathTests(unittest.TestCase):
         held = db.in_progress_claim(row, {1690: "no files named"}, frozenset({"src/gateway/program.cs"}))
         self.assertFalse(held.unknown)
         self.assertEqual({"src/gateway/program.cs"}, held.paths)
-        bodies = {1682: "a1.cs", 1683: "a2.cs", 1681: "src/gateway/program.cs", 1685: "a.cs", 1686: "b.cs",
-                  1440: "docs/x.md", 1690: "no files named"}
+        bodies = {
+            1682: "a1.cs",
+            1683: "a2.cs",
+            1681: "src/gateway/program.cs",
+            1685: "a.cs",
+            1686: "b.cs",
+            1440: "docs/x.md",
+            1690: "no files named"}
         asked = []
-        lines = db.board(text, TODAY, bodies, set(),
-                         lambda branch: asked.append(branch) or frozenset({"src/gateway/program.cs"}),
-                         owned=OWNED())
+        lines = db.board(
+            text,
+            TODAY,
+            bodies,
+            set(),
+            lambda branch: asked.append(branch) or frozenset({"src/gateway/program.cs"}),
+            owned=OWNED())
         self.assertEqual(["fix/other"], asked)
         self.assertIn("S3 | wave 1 | ready | taken by #1690", lines[1])
         self.assertIn("S1 | wave 1 | ready | free", lines[0])
@@ -922,17 +1036,19 @@ class PathTests(unittest.TestCase):
             def held(*paths, bodies=None):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
-                    code = db.main(["held", "A1", *paths, "--tasks", str(tasks)],
-                                   body_source=(bodies or {1010: "", 1690: "no files named"}).get,
-                                   branch_source=lambda branch: branches.get(branch, frozenset()))
+                    code = db.main(
+                        ["held", "A1", *paths, "--tasks", str(tasks)],
+                        body_source=(bodies or {1010: "", 1690: "no files named"}).get,
+                        branch_source=lambda branch: branches.get(branch, frozenset()))
                 return code, out.getvalue().splitlines()
 
             self.assertEqual((1, ["B2 holds src/gateway/program.cs"]), held("src/Gateway/Program.cs", "docs/x.md"))
             # The group's own rows hold nothing against it, and the dispatcher's owed row names its plan.
             self.assertEqual((0, ["free"]), held("docs/mine.md", "src/gateway/other.cs"))
             key = db.parse_tasks(text).in_progress[0].key
-            self.assertEqual((1, [f"{key} holds docs/superpowers/plans/2026-11-01-dispatch.md"]),
-                             held("docs/superpowers/plans/2026-11-01-dispatch.md"))
+            self.assertEqual(
+                (1, [f"{key} holds docs/superpowers/plans/2026-11-01-dispatch.md"]),
+                held("docs/superpowers/plans/2026-11-01-dispatch.md"))
             # A claim that names no path is held in doubt, as the board holds one.
             branches["fix/other"] = frozenset()
             self.assertEqual((1, ["B2 holds paths it does not name"]), held("docs/x.md"))
@@ -947,9 +1063,11 @@ class PathTests(unittest.TestCase):
             return "src/Gateway/Program.cs\0docs/A.md\0\0"
         with mock.patch.object(db, "git", fake):
             self.assertEqual({"src/gateway/program.cs", "docs/a.md"}, db.branch_paths(".", "fix/other"))
-        self.assertEqual([("diff", "--name-only", "--no-renames", "-z", "origin/main...fix/other", "--"),
-                          ("diff", "--name-only", "--no-renames", "-z", "origin/main...origin/fix/other", "--")],
-                         calls)
+        self.assertEqual(
+            [
+                ("diff", "--name-only", "--no-renames", "-z", "origin/main...fix/other", "--"),
+                ("diff", "--name-only", "--no-renames", "-z", "origin/main...origin/fix/other", "--")],
+            calls)
         with mock.patch.object(db, "git", side_effect=db.Refusal("no such ref")):
             self.assertEqual(frozenset(), db.branch_paths(".", "fix/other"))
         with mock.patch.object(db, "git", side_effect=AssertionError("git was asked")):
@@ -958,7 +1076,9 @@ class PathTests(unittest.TestCase):
 
     def test_pick_takes_the_earliest_wave_then_table_order(self):
         groups = db.groups(db.parse_tasks(tasks_of(
-            line(number=1, gid="B1", wave=2), line(number=2, gid="A1", wave=1), line(number=3, gid="A2", wave=1))))
+            line(number=1, gid="B1", wave=2),
+            line(number=2, gid="A1", wave=1),
+            line(number=3, gid="A2", wave=1))))
         claims = {g.id: self.claim({g.id.lower() + ".cs"}) for g in groups}
         ok = {g.id: (True, "") for g in groups}
         self.assertEqual(["A1", "A2", "B1"], db.pick(groups, ok, claims, [], [], 3))
@@ -966,8 +1086,11 @@ class PathTests(unittest.TestCase):
 
     def test_pick_takes_the_group_that_holds_the_fewest_others_before_table_order(self):
         groups = db.groups(db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}") for n in range(1, 5)))))
-        claims = {"A1": self.claim({"b.cs", "c.cs", "d.cs"}), "A2": self.claim({"b.cs"}), "A3": self.claim({"c.cs"}),
-                  "A4": self.claim({"d.cs"})}
+        claims = {
+            "A1": self.claim({"b.cs", "c.cs", "d.cs"}),
+            "A2": self.claim({"b.cs"}),
+            "A3": self.claim({"c.cs"}),
+            "A4": self.claim({"d.cs"})}
         ok = {g.id: (True, "") for g in groups}
         # The first in the table would hold the three others, which can all run at once.
         self.assertEqual(["A2", "A3", "A4"], db.pick(groups, ok, claims, [], [], 4))
@@ -976,14 +1099,18 @@ class PathTests(unittest.TestCase):
         running = db.groups(db.parse_tasks(tasks_of(line(number=9, gid="R1"))))
         self.assertEqual(["A1"], db.pick(groups + running, ok, held, ["R1"], [], 4))
         # An earlier wave and a heavier group still go first.
-        waves = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), *(
-            line(number=n, gid=f"A{n}", wave=2) for n in range(2, 5)))))
+        waves = db.groups(db.parse_tasks(tasks_of(
+            line(number=1, gid="A1"),
+            *(
+                line(number=n, gid=f"A{n}", wave=2) for n in range(2, 5)))))
         self.assertEqual(["A1"], db.pick(waves, ok, claims, [], [], 4))
         self.assertEqual(["A1"], db.pick(groups, ok, claims, [], [], 4, weights={"A1": db.Weight(1)}))
 
     def test_a_later_wave_runs_beside_an_earlier_one_when_free(self):
         groups = db.groups(db.parse_tasks(tasks_of(
-            line(number=1, gid="A1", wave=1), line(number=2, gid="B1", wave=2), line(number=3, gid="B2", wave=2))))
+            line(number=1, gid="A1", wave=1),
+            line(number=2, gid="B1", wave=2),
+            line(number=3, gid="B2", wave=2))))
         claims = {"A1": self.claim({"a.cs"}), "B1": self.claim({"a.cs"}), "B2": self.claim({"b.cs"})}
         ok = {g.id: (True, "") for g in groups}
         self.assertEqual(["B2"], db.pick(groups, ok, claims, ["A1"], [], 2))
@@ -1017,13 +1144,17 @@ class PathTests(unittest.TestCase):
             self.assertEqual({g.id for g in groups} - set(picked), set(held))
             return sorted(picked)
         # Four parts of one file, the last a rewrite of the function the first rewrites.
-        board = [("`src/run.py`: rewrite `load_state()`", "none"), ("`src/run.py`: the docstring", "none"),
-                 ("`src/run.py`: add `save_all`", "none"), ("`src/run.py`: `load_state` drops a key", "none")]
+        board = [
+            ("`src/run.py`: rewrite `load_state()`", "none"),
+            ("`src/run.py`: the docstring", "none"),
+            ("`src/run.py`: add `save_all`", "none"),
+            ("`src/run.py`: `load_state` drops a key", "none")]
         self.assertEqual(["A1"], chosen("economy", *board))
         self.assertEqual(["A1", "A2", "A3"], chosen("speed", *board))
         for why, pairs in {
-            "two migrations of one table": [("a migration in `db/schema.sql` adds a column to `orders`", "none"),
-                                            ("another migration in `db/schema.sql` drops one of `orders`", "none")],
+            "two migrations of one table": [
+                ("a migration in `db/schema.sql` adds a column to `orders`", "none"),
+                ("another migration in `db/schema.sql` drops one of `orders`", "none")],
             "a path nobody can name": [("Do it", "none"), ("`src/run.py`", "none")],
             "kept apart for more than a file": [("`src/a.py`", "none"), ("`src/b.py`", "conflicts with A1")],
             "an issue it is kept apart from": [("`src/a.py`", "none"), ("`src/b.py`", "conflicts with #1: one fix")],
@@ -1032,8 +1163,9 @@ class PathTests(unittest.TestCase):
                 with self.subTest(why=why, mode=mode):
                     self.assertEqual(["A1"], chosen(mode, *pairs))
         for why, pairs in {
-            "migrations of two tables": [("a migration in `db/schema.sql` for `orders`", "none"),
-                                         ("a migration in `db/schema.sql` for `refunds`", "none")],
+            "migrations of two tables": [
+                ("a migration in `db/schema.sql` for `orders`", "none"),
+                ("a migration in `db/schema.sql` for `refunds`", "none")],
             "kept apart over a file alone": [("`src/a.py`", "none"), ("`src/a.py`", "conflicts with A1 on `src/a.py`")],
         }.items():
             with self.subTest(why=why):
@@ -1041,29 +1173,43 @@ class PathTests(unittest.TestCase):
                 self.assertEqual(["A1", "A2"], chosen("speed", *pairs))
 
     def test_a_conflicts_cell_is_firm_unless_it_names_a_shared_file_alone(self):
-        for cell, firm in (("conflicts with T1, N1 and C6 on `src/a.py`", set()),
-                           ("conflicts with B20: both change src/a.py.", set()), ("conflicts with #34", {34}),
-                           ("conflicts with A1: both rewrite the launch flow of `src/a.py`", {"A1"}),
-                           ("conflicts with T1 on src/a.py and with P2, which changes how it resumes", {"P2"}),
-                           ("conflicts with A1 on `src/a.py`; both rewrite the launch flow", {"A1"}),
-                           ("conflicts with A1; touches `src/a.py`", {"A1"}),
-                           ("conflicts with A1 on `src/a.py`; touches `src/b.py`", set()),
-                           ("conflicts with A1 on `src/a.py`; conflicts with B2 on `src/b.py`", set()),
-                           ("touches `src/a.py`", set()), ("none", set())):
+        for cell, firm in (
+            ("conflicts with T1, N1 and C6 on `src/a.py`", set()),
+            ("conflicts with B20: both change src/a.py.", set()),
+            ("conflicts with #34", {34}),
+            ("conflicts with A1: both rewrite the launch flow of `src/a.py`", {"A1"}),
+            ("conflicts with T1 on src/a.py and with P2, which changes how it resumes", {"P2"}),
+            ("conflicts with A1 on `src/a.py`; both rewrite the launch flow", {"A1"}),
+            ("conflicts with A1; touches `src/a.py`", {"A1"}),
+            ("conflicts with A1 on `src/a.py`; touches `src/b.py`", set()),
+            ("conflicts with A1 on `src/a.py`; conflicts with B2 on `src/b.py`", set()),
+            ("touches `src/a.py`", set()),
+            ("none", set())
+        ):
             with self.subTest(cell=cell):
                 self.assertEqual(firm, db._firm(cell))
 
     def test_a_code_name_is_read_however_it_is_spelled(self):
-        for text, names in (("`load_state(directory)`", {"load_state"}), ("`Refunds.Add(order, sum)`:", {"Add"}),
-                            ("`load_state(run_dir(root, run), now())`", {"load_state"}),
-                            ("`IClock`, `URLParser` and `runBoard`", {"IClock", "URLParser", "runBoard"}),
-                            ("`README.md`, `low`, `CI` and `src/run.py`", set()), ("IClock outside", set())):
+        for text, names in (
+            ("`load_state(directory)`", {"load_state"}),
+            ("`Refunds.Add(order, sum)`:", {"Add"}),
+            ("`load_state(run_dir(root, run), now())`", {"load_state"}),
+            ("`IClock`, `URLParser` and `runBoard`", {"IClock", "URLParser", "runBoard"}),
+            ("`README.md`, `low`, `CI` and `src/run.py`", set()),
+            ("IClock outside", set())
+        ):
             with self.subTest(text=text):
                 self.assertEqual(names, db.code_names(text))
 
     def test_brackets_that_do_not_pair_stay_and_those_that_do_are_cut_whole(self):
-        for span, cut in (("f(a(b)c, (d))", "f()"), ("f((a)", "f(()"), ("a)(b)", "a)()"), ("(a)(b c)", "()()"),
-                          ("f(", "f("), ("", "")):
+        for span, cut in (
+            ("f(a(b)c, (d))", "f()"),
+            ("f((a)", "f(()"),
+            ("a)(b)", "a)()"),
+            ("(a)(b c)", "()()"),
+            ("f(", "f("),
+            ("", "")
+        ):
             with self.subTest(span=span):
                 self.assertEqual(cut, db._bare_calls(span))
 
@@ -1071,12 +1217,13 @@ class PathTests(unittest.TestCase):
         # Processor time, since a loaded runner stretches the wall clock.
         self.in_checkout()
         size, segments = 65536, db.SEGMENT_CAP
-        bodies = {"nested brackets": f"`{'(' * (size // 2 - 1)}{')' * (size // 2 - 1)}`",
-                  "open brackets": f"`{'(' * (size - 2)}`",
-                  "a file at each segment": "/".join(f"a{n}.md" for n in range(size))[:size - 8] + "/last.md",
-                  "a path that opens ./": f"`{'./' * (size // 2 - 4)}a.md`",
-                  "paths beside a directory": "`android/` " + " ".join(f"`docs/{n}.md`" for n in range(4400)),
-                  "a text of breaks": db.TEXT_BREAK * (size // len(db.TEXT_BREAK))}
+        bodies = {
+            "nested brackets": f"`{'(' * (size // 2 - 1)}{')' * (size // 2 - 1)}`",
+            "open brackets": f"`{'(' * (size - 2)}`",
+            "a file at each segment": "/".join(f"a{n}.md" for n in range(size))[:size - 8] + "/last.md",
+            "a path that opens ./": f"`{'./' * (size // 2 - 4)}a.md`",
+            "paths beside a directory": "`android/` " + " ".join(f"`docs/{n}.md`" for n in range(4400)),
+            "a text of breaks": db.TEXT_BREAK * (size // len(db.TEXT_BREAK))}
         for shape, body in bodies.items():
             with self.subTest(shape=shape):
                 self.assertLessEqual(len(body), size)
@@ -1105,12 +1252,19 @@ class PathTests(unittest.TestCase):
             with self.subTest(state=state):
                 row = db.Row("In progress", None, "B1", 2, "#2", ("B1", "2", "Do `src/run.py`", "`fix/b`", state), "")
                 taken = db.in_progress_claim(row, {2: ""})
-                self.assertEqual([] if waits else ["A1"], db.pick(
-                    [group], {"A1": (True, "")}, {"A1": db.group_claim(group, {1: ""})}, [], [taken], 1, mode="speed"))
+                self.assertEqual(
+                    [] if waits else ["A1"],
+                    db.pick(
+                        [group],
+                        {"A1": (True, "")},
+                        {"A1": db.group_claim(group, {1: ""})},
+                        [],
+                        [taken],
+                        1,
+                        mode="speed"))
 
     def test_a_running_groups_issue_named_by_a_candidate_holds_it_back(self):
-        groups = db.groups(db.parse_tasks(tasks_of(
-            line(number=1, gid="A1"), line(number=2, gid="A2"))))
+        groups = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), line(number=2, gid="A2"))))
         claims = {"A1": self.claim({"a.cs"}), "A2": db.Claim(frozenset({"b.cs"}), frozenset(), frozenset({1}), False)}
         ok = {g.id: (True, "") for g in groups}
         self.assertEqual([], db.pick(groups, ok, claims, ["A1"], [], 2))
@@ -1124,10 +1278,12 @@ def three_lists():
     on, through each other."""
     return {
         HARNESS: db.parse_tasks(tasks_of(line(number=10, gid="A1", wave=1), line(number=20, gid="B1", wave=2))),
-        BACKEND: db.parse_tasks(tasks_of(line(number=30, gid="A1", depends=f"after {HARNESS}#20"),
-                                         line(number=31, gid="A2", depends="#30"))),
-        FRONTEND: db.parse_tasks(tasks_of(line(number=40, gid="A1", depends=f"{BACKEND}#30 and #41"),
-                                          line(number=41, gid="A2", depends="2026-12-01"))),
+        BACKEND: db.parse_tasks(tasks_of(
+            line(number=30, gid="A1", depends=f"after {HARNESS}#20"),
+            line(number=31, gid="A2", depends="#30"))),
+        FRONTEND: db.parse_tasks(tasks_of(
+            line(number=40, gid="A1", depends=f"{BACKEND}#30 and #41"),
+            line(number=41, gid="A2", depends="2026-12-01"))),
     }
 
 
@@ -1153,15 +1309,20 @@ class WeightTests(unittest.TestCase):
         self.assertEqual(["A1"], db.pick(groups, ok, self.claims(groups), [], [], 1, first=("A1",), weights=weighed))
         # A recurring red main's cause goes before the heaviest, and after a resumed group.
         self.assertEqual(["A1"], db.pick(groups, ok, self.claims(groups), [], [], 1, weights=weighed, urgent={"A1"}))
-        self.assertEqual(["B1"], db.pick(groups, ok, self.claims(groups), [], [], 1, first=("B1",), weights=weighed,
-                                         urgent={"A1"}))
+        self.assertEqual(
+            ["B1"],
+            db.pick(groups, ok, self.claims(groups), [], [], 1, first=("B1",), weights=weighed, urgent={"A1"}))
 
     def test_a_group_holding_a_recurring_red_mains_cause_is_named_by_its_owned_issues_live_title(self):
-        groups = db.groups(db.parse_tasks(tasks_of(line(number=10, gid="A1"), line(number=11, gid="A1"),
-                                                   line(number=20, gid="B1"), line(number=30, gid="C1"))))
-        bodies = {11: "A red main's cause recurs: FAIL: test_x (m.C)\nThe test failed again.",
-                  20: "Do the thing\nA red main's cause recurs: FAIL: test_x (m.C)",
-                  30: "A red main's cause recurs: the Windows runner image\nFiled by hand."}
+        groups = db.groups(db.parse_tasks(tasks_of(
+            line(number=10, gid="A1"),
+            line(number=11, gid="A1"),
+            line(number=20, gid="B1"),
+            line(number=30, gid="C1"))))
+        bodies = {
+            11: "A red main's cause recurs: FAIL: test_x (m.C)\nThe test failed again.",
+            20: "Do the thing\nA red main's cause recurs: FAIL: test_x (m.C)",
+            30: "A red main's cause recurs: the Windows runner image\nFiled by hand."}
         self.assertEqual({"A1", "C1"}, db.recurring(groups, bodies, {10, 11, 20, 30}))
         # Its title only, not a line of its body; and a workflow's issue its helper did not admit moves nothing up.
         self.assertEqual({"C1"}, db.recurring(groups, bodies, {10, 20, 30}))
@@ -1174,24 +1335,26 @@ class WeightTests(unittest.TestCase):
         weights = db.Weights(lists)
         # One frontend row waits on it, and one backend row; the other frontend row waits on a date alone.
         self.assertEqual(db.Weight(cross=1, same=1, chain=1), weights.of(BACKEND, [30]))
-        lists[HARNESS] = db.parse_tasks(tasks_of(line(number=10, gid="A1"), line(number=11, gid="A2", depends="#10"),
-                                                 line(number=12, gid="A3", depends="#11 and #10"),
-                                                 line(number=50, gid="A4", depends=f"{BACKEND}#31")))
+        lists[HARNESS] = db.parse_tasks(tasks_of(
+            line(number=10, gid="A1"),
+            line(number=11, gid="A2", depends="#10"),
+            line(number=12, gid="A3", depends="#11 and #10"),
+            line(number=50, gid="A4", depends=f"{BACKEND}#31")))
         weights = db.Weights(lists)
         self.assertEqual(db.Weight(cross=0, same=2, chain=2), weights.of(HARNESS, [10]))
         self.assertLess(db.Weight(cross=1).rank, weights.of(HARNESS, [10]).rank)
         # The heaviest first: the backend's first row has a frontend row, its second, and through that a harness
         # row behind it. A row waiting on two frees only the one it alone waits on.
-        self.assertEqual([((BACKEND, 30), db.Weight(2, 1, 2)), ((BACKEND, 31), db.Weight(1, 0, 1))],
-                         weights.top(2))
+        self.assertEqual([((BACKEND, 30), db.Weight(2, 1, 2)), ((BACKEND, 31), db.Weight(1, 0, 1))], weights.top(2))
         self.assertEqual([(HARNESS.casefold(), 11)], weights.freed((HARNESS, 10)))
         self.assertTrue(weights.critical(BACKEND, [30, 31]))
         self.assertFalse(weights.critical(BACKEND, [31]))
 
     def test_a_closed_issue_holds_no_weight_and_a_ring_counts_finitely(self):
-        lists = {HARNESS: db.parse_tasks(tasks_of(line(number=1, gid="A1", depends="#2"),
-                                                  line(number=2, gid="A2", depends="#1"),
-                                                  line(number=3, gid="A3", depends="#99")))}
+        lists = {HARNESS: db.parse_tasks(tasks_of(
+            line(number=1, gid="A1", depends="#2"),
+            line(number=2, gid="A2", depends="#1"),
+            line(number=3, gid="A3", depends="#99")))}
         weights = db.Weights(lists)
         self.assertEqual(db.Weight(same=1, chain=1), weights.of(HARNESS, [1]))
         self.assertEqual(db.Weight(), weights.of(HARNESS, [99]))
@@ -1201,8 +1364,10 @@ class WeightTests(unittest.TestCase):
         text = tasks_of(*(line(number=n, gid=f"A{n}", depends="#60") for n in (61, 62)))
         lists[BACKEND] = db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}", depends=f"{HARNESS}#60")
                                                    for n in (71, 72, 73))))
-        self.assertEqual(["#60: no row; heavy: 5 open wait on it, 3 in other repositories, chain 1: split it where "
-                          "its parts stand alone"], db.to_place(text, {60, 61, 62}, scope=(HARNESS, lists)))
+        self.assertEqual(
+            ["#60: no row; heavy: 5 open wait on it, 3 in other repositories, chain 1: split it where "
+             "its parts stand alone"],
+            db.to_place(text, {60, 61, 62}, scope=(HARNESS, lists)))
         # With no scope only this list's two count, and two is not many.
         self.assertEqual(["#60: no row"], db.to_place(text, {60, 61, 62}))
 
@@ -1220,8 +1385,9 @@ class WeightTests(unittest.TestCase):
             own = db.parse_tasks(tasks_of(line(number=10)))
             with mock.patch.object(db, "main_checkout", lambda _root: parent / "blueprint-harness"):
                 slug, lists = db.scope_lists(".", own)
-            self.assertEqual(("o/blueprint-harness", {"o/blueprint-harness", "o/blueprint-backend"}),
-                             (slug, set(lists)))
+            self.assertEqual(
+                ("o/blueprint-harness", {"o/blueprint-harness", "o/blueprint-backend"}),
+                (slug, set(lists)))
             self.assertIs(own, lists[slug])
             with mock.patch.object(db, "main_checkout", side_effect=db.Refusal("not a checkout")):
                 self.assertEqual(("", {"": own}), db.scope_lists(".", own))
@@ -1251,8 +1417,16 @@ class WriteTests(unittest.TestCase):
     def cli(self, *args):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = db.main(["tasks", args[0], "--tasks", str(self.path), "--root", str(self.dir), "--run", RUN,
-                            *args[1:]])
+            code = db.main([
+                "tasks",
+                args[0],
+                "--tasks",
+                str(self.path),
+                "--root",
+                str(self.dir),
+                "--run",
+                RUN,
+                *args[1:]])
         return code, err.getvalue()
 
     def s1(self):
@@ -1294,9 +1468,14 @@ class WriteTests(unittest.TestCase):
         self.assertEqual((False, "waits on a human"), db.ready(s1, set(), TODAY))
         # A row with a dependency keeps it behind the mark; one returning to a later wave lands in it.
         late = db.return_to_remaining(
-            db.move_to_in_progress(FIXTURE, next(g for g in db.groups(db.parse_tasks(FIXTURE)) if g.id == "J1"),
-                                   "b", "w", TODAY),
-            [r.line for r in db.parse_tasks(FIXTURE).remaining[-1:]], {"#1440"})
+            db.move_to_in_progress(
+                FIXTURE,
+                next(g for g in db.groups(db.parse_tasks(FIXTURE)) if g.id == "J1"),
+                "b",
+                "w",
+                TODAY),
+            [r.line for r in db.parse_tasks(FIXTURE).remaining[-1:]],
+            {"#1440"})
         back_row = next(r for r in db.parse_tasks(late).remaining if r.number == 1440)
         self.assertEqual("OWNER; 2026-11-09", back_row.cells[db.DEPENDS])
 
@@ -1311,9 +1490,13 @@ class WriteTests(unittest.TestCase):
         self.assertEqual([1701], [r.number for r in db.parse_tasks(placed).remaining])
 
     def test_a_move_refuses_a_branch_or_worktree_start_issue_refuses(self):
-        for branch, worktree, why in (("fix/a|b", "w", "is not a branch name"), ("-x", "w", "is not a branch name"),
-                                      ("b", "w|x", "without a pipe"), ("b", " ", "without a pipe"),
-                                      ("b", "w`x", "holds a backtick")):
+        for branch, worktree, why in (
+            ("fix/a|b", "w", "is not a branch name"),
+            ("-x", "w", "is not a branch name"),
+            ("b", "w|x", "without a pipe"),
+            ("b", " ", "without a pipe"),
+            ("b", "w`x", "holds a backtick")
+        ):
             with self.subTest(branch=branch, worktree=worktree), self.assertRaisesRegex(db.Refusal, why):
                 db.move_to_in_progress(FIXTURE, self.s1(), branch, worktree, TODAY)
 
@@ -1349,9 +1532,13 @@ class WriteTests(unittest.TestCase):
             self.write(FIXTURE.replace("| 1683 | ", "| 1683 | x "))
             return "a.cs"
         with contextlib.redirect_stdout(io.StringIO()):
-            db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01"],
-                    body_source=fetch, open_source=set, branch_source=NO_BRANCH, owned_source=OWNED,
-                    resumes_source=NO_RESUMES)
+            db.main(
+                ["board", "--tasks", str(self.path), "--today", "2026-11-01"],
+                body_source=fetch,
+                open_source=set,
+                branch_source=NO_BRANCH,
+                owned_source=OWNED,
+                resumes_source=NO_RESUMES)
         events = []
         real_read, real_write = db._read, db._write
         with mock.patch.object(db, "_read", lambda p: events.append(("read", Path(p).name)) or real_read(p)), \
@@ -1494,8 +1681,10 @@ class WriteTests(unittest.TestCase):
         with mock.patch.object(db, "_write", refuse_the_list), mock.patch.object(dr, "_write", refuse_the_undo):
             code, err = self.cli("move", "S1")
         self.assertEqual(2, code)
-        self.assertIn("refused: could not write todo.md: held open; and the move's record in state.json was not "
-                      "undone: could not write state.json: locked", err)
+        self.assertIn(
+            "refused: could not write todo.md: held open; and the move's record in state.json was not "
+            "undone: could not write state.json: locked",
+            err)
 
     def test_a_move_records_the_rows_in_the_runs_state_and_back_reads_them_there(self):
         self.start()
@@ -1553,18 +1742,23 @@ class WriteTests(unittest.TestCase):
         with self.assertRaisesRegex(db.Refusal, "S1 is held by an In progress row"):
             db.unheld(db.parse_tasks(moved), db.parse_tasks(tracked))
         # A row that carried the letter before keeps it: the rule is about a re-cut, not the group's own rows.
-        db.unheld(db.parse_tasks(moved), db.parse_tasks(db.return_to_remaining(
-            moved, [self.s1().rows[0].line], {"#1682"})))
+        db.unheld(
+            db.parse_tasks(moved),
+            db.parse_tasks(db.return_to_remaining(moved, [self.s1().rows[0].line], {"#1682"})))
         self.assertIsNone(db.rewrite_day(moved, moved, moved))
         # An owed row's key is its wording, so a rewrite rewording one that sits in a held group is no re-cut.
         owed = "| 1 | S1 | owed (not filed) | Write the note | docs | none | Opus | none |\n"
         with_owed = moved.replace("| 1 | S3 | 1681 |", owed + "| 1 | S3 | 1681 |")
-        self.assertIsNotNone(db.rewrite_day(with_owed, with_owed,
-                                            with_owed.replace("Write the note", "Write the long note")))
+        self.assertIsNotNone(db.rewrite_day(
+            with_owed,
+            with_owed,
+            with_owed.replace("Write the note", "Write the long note")))
         # But a held group never gains an owed row, however many it already has.
         with self.assertRaisesRegex(db.Refusal, "S1 is held by an In progress row"):
-            db.rewrite_day(with_owed, with_owed,
-                           with_owed.replace(owed, owed + owed.replace("Write the note", "Another")))
+            db.rewrite_day(
+                with_owed,
+                with_owed,
+                with_owed.replace(owed, owed + owed.replace("Write the note", "Another")))
 
     def test_a_night_back_refuses_a_list_board_would_refuse(self):
         # back wrote its result unchecked, so returned rows joined a re-cut group of their letter in another wave.
@@ -1586,8 +1780,13 @@ class WriteTests(unittest.TestCase):
             db.parse_tasks(old)
 
     def test_a_running_group_no_longer_a_candidate_still_holds_the_group_naming_it(self):
-        moved = db.move_to_in_progress(FIXTURE, next(g for g in db.groups(db.parse_tasks(FIXTURE))
-                                                      if g.id == "M1"), "b", "w", TODAY)
+        moved = db.move_to_in_progress(
+            FIXTURE,
+            next(g for g in db.groups(db.parse_tasks(FIXTURE))
+                  if g.id == "M1"),
+            "b",
+            "w",
+            TODAY)
         tasks = db.parse_tasks(moved)
         running = [r for r in tasks.in_progress if r.group == "M1"][0]
         held = db.in_progress_claim(running, {1685: "src/m1.cs"})
@@ -1602,12 +1801,14 @@ class WriteTests(unittest.TestCase):
         # `start_issue` refuses these spellings; a move wrote them into the row as given.
         self.start()
         self.write(FIXTURE)
-        for option, value, why in (("--branch", "fix/a|b", "is not a branch name"),
-                                   ("--branch", "fix/a`b", "is not a branch name"),
-                                   ("--branch", "fix/a\nb", "is not a branch name"),
-                                   ("--worktree", "wt | x", "is not one line of text without a pipe"),
-                                   ("--worktree", "wt\n| 9 | S9 |", "is not one line of text without a pipe"),
-                                   ("--worktree", "wt`, `fix/other", "holds a backtick")):
+        for option, value, why in (
+            ("--branch", "fix/a|b", "is not a branch name"),
+            ("--branch", "fix/a`b", "is not a branch name"),
+            ("--branch", "fix/a\nb", "is not a branch name"),
+            ("--worktree", "wt | x", "is not one line of text without a pipe"),
+            ("--worktree", "wt\n| 9 | S9 |", "is not one line of text without a pipe"),
+            ("--worktree", "wt`, `fix/other", "holds a backtick")
+        ):
             with self.subTest(option=option, value=value):
                 code, err = self.cli("move", "S1", option, value)
                 self.assertEqual(2, code)
@@ -1645,8 +1846,9 @@ class WriteTests(unittest.TestCase):
     def test_the_cli_places_a_row(self):
         self.start()
         self.write(FIXTURE)
-        (self.run_dir / "place-1700.json").write_text('{"task": "Read `$(id)` as text", "depends": "none"}',
-                                                      encoding="utf-8")
+        (self.run_dir / "place-1700.json").write_text(
+            '{"task": "Read `$(id)` as text", "depends": "none"}',
+            encoding="utf-8")
         self.assertEqual((0, ""), self.cli("place", "1", "S3", "1700"))
         rows = db.groups(db.parse_tasks(self.read()))[1].rows
         self.assertEqual([1681, 1700], [r.number for r in rows])
@@ -1688,19 +1890,26 @@ class WriteTests(unittest.TestCase):
         tasks = db.parse_tasks(self.read())
         placed = [r for r in db._rows(tasks) if r.number == 1700]
         self.assertEqual(1, len(placed), "a row lives in one table only")
-        self.assertEqual(("Z1", "none", "Split `src/Late.cs`", "code", "Sonnet"),
-                         (placed[0].group, placed[0].cells[db.DEPENDS], placed[0].cells[db.TASK],
-                          placed[0].cells[db.LABELS], placed[0].cells[db.MODEL]))
+        self.assertEqual(
+            ("Z1", "none", "Split `src/Late.cs`", "code", "Sonnet"),
+            (
+                placed[0].group,
+                placed[0].cells[db.DEPENDS],
+                placed[0].cells[db.TASK],
+                placed[0].cells[db.LABELS],
+                placed[0].cells[db.MODEL]))
         self.assertTrue(db.ready(next(g for g in db.groups(tasks) if g.id == "Z1"), set(), TODAY)[0])
         self.assertEqual([], db.to_place(self.read(), {1700, 1681, 1682}))
         self.assertEqual([1700], dr.load_state(self.run_dir)["placed"])
 
     def test_a_dependency_beside_the_mark_is_printed_and_kept_by_a_placement_that_names_none(self):
         self.start()
-        for cell, said, kept in ((f"{db.UNPLACED}; #1681", "; depends on #1681", "#1681"),
-                                 (f"OWNER; {db.UNPLACED}; #1681", "; depends on OWNER; #1681", "OWNER; #1681"),
-                                 (f"{db.UNPLACED}; same files", "; depends on none; same files", "OWNER; same files"),
-                                 (db.UNPLACED, "", "OWNER")):
+        for cell, said, kept in (
+            (f"{db.UNPLACED}; #1681", "; depends on #1681", "#1681"),
+            (f"OWNER; {db.UNPLACED}; #1681", "; depends on OWNER; #1681", "OWNER; #1681"),
+            (f"{db.UNPLACED}; same files", "; depends on none; same files", "OWNER; same files"),
+            (db.UNPLACED, "", "OWNER")
+        ):
             with self.subTest(cell=cell):
                 self.write(FIXTURE)
                 self.filed()
@@ -1729,8 +1938,9 @@ class WriteTests(unittest.TestCase):
         listed = db.OpenIssues({1681, 1682, 1700, 1702}, known={1681, 1682, 1700, 1701, 1702})
         # 1701 closed since its filing; 1702 has no row; 1703, filed after the read, is in no list and still named.
         self.filed(1703)
-        self.assertEqual(["#1700: unplaced as U1", "#1702: no row", "#1703: unplaced as U3"],
-                         db.to_place(self.read(), listed))
+        self.assertEqual(
+            ["#1700: unplaced as U1", "#1702: no row", "#1703: unplaced as U3"],
+            db.to_place(self.read(), listed))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = db.main(["to-place", "--tasks", str(self.path), "--root", str(self.dir)], open_source=lambda: listed)
@@ -1747,35 +1957,62 @@ class WriteTests(unittest.TestCase):
         self.write(FIXTURE)
         self.start()
         state = dr.load_state(self.run_dir)
-        state["groups"] = {"S1": {"status": "running", "launched": "2026-11-01T22:10:00+00:00"},
-                           "S2": {"status": "running", "launched": "2026-11-01T23:00:00+00:00"},
-                           "S4": {"status": "done", "launched": "2026-11-01T22:00:00+00:00", "filed": [1704]}}
+        state["groups"] = {
+            "S1": {"status": "running", "launched": "2026-11-01T22:10:00+00:00"},
+            "S2": {"status": "running", "launched": "2026-11-01T23:00:00+00:00"},
+            "S4": {"status": "done", "launched": "2026-11-01T22:00:00+00:00", "filed": [1704]}}
         dr.save_state(self.run_dir, state)
         # 1702 changed before any running launch; 1703 after S1's; 1705 after both; 1704 a read result names;
         # 1706's time is unknown, so it may be a filing too.
-        listed = db.OpenIssues({1681, 1682, 1702, 1703, 1704, 1705, 1706},
-                               updated={1702: "2026-11-01T22:05:00Z", 1703: "2026-11-01T22:30:00Z",
-                                        1704: "2026-11-01T23:30:00Z", 1705: "2026-11-01T23:30:00Z"})
+        listed = db.OpenIssues(
+            {1681, 1682, 1702, 1703, 1704, 1705, 1706},
+            updated={
+                1702: "2026-11-01T22:05:00Z",
+                1703: "2026-11-01T22:30:00Z",
+                1704: "2026-11-01T23:30:00Z",
+                1705: "2026-11-01T23:30:00Z"})
 
         def to_place():
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                code = db.main(["to-place", "--tasks", str(self.path), "--root", str(self.dir), "--run", RUN],
-                               open_source=lambda: listed)
+                code = db.main(
+                    ["to-place", "--tasks", str(self.path), "--root", str(self.dir), "--run", RUN],
+                    open_source=lambda: listed)
             return code, out.getvalue().splitlines()
 
-        self.assertEqual((0, ["#1702: no row", "#1703: held until S1 exit", "#1704: no row",
-                              "#1705: held until S1, S2 exit", "#1706: held until S1, S2 exit"]), to_place())
+        self.assertEqual(
+            (
+                0,
+                [
+                    "#1702: no row",
+                    "#1703: held until S1 exit",
+                    "#1704: no row",
+                    "#1705: held until S1, S2 exit",
+                    "#1706: held until S1, S2 exit"]),
+            to_place())
         # S1's result read, naming 1703 as filed: it is placed, and what S2 may still have filed waits on S2 alone.
         state["groups"]["S1"].update(status="done", filed=[1703])
         dr.save_state(self.run_dir, state)
-        self.assertEqual((0, ["#1702: no row", "#1703: no row", "#1704: no row", "#1705: held until S2 exit",
-                              "#1706: held until S2 exit"]), to_place())
+        self.assertEqual(
+            (
+                0,
+                [
+                    "#1702: no row",
+                    "#1703: no row",
+                    "#1704: no row",
+                    "#1705: held until S2 exit",
+                    "#1706: held until S2 exit"]),
+            to_place())
         # A group read as `relaunch` or `window` runs again tonight and still holds; one read as `week` or `account`
         # ends the night, so nothing it holds would be placed: it holds none.
         placed = ["#1702: no row", "#1703: no row", "#1704: no row", "#1705: no row", "#1706: no row"]
-        for status, held in (("relaunch", True), ("window", True), ("week", False), ("account", False),
-                             ("handed-back", False)):
+        for status, held in (
+            ("relaunch", True),
+            ("window", True),
+            ("week", False),
+            ("account", False),
+            ("handed-back", False)
+        ):
             with self.subTest(status=status):
                 state["groups"]["S2"]["status"] = status
                 dr.save_state(self.run_dir, state)
@@ -1788,9 +2025,12 @@ class WriteTests(unittest.TestCase):
 
     def board(self):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            return db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01", "--root", str(self.dir),
-                            "--run", RUN], body_source=lambda n: "", open_source=set, branch_source=NO_BRANCH,
-                           owned_source=OWNED)
+            return db.main(
+                ["board", "--tasks", str(self.path), "--today", "2026-11-01", "--root", str(self.dir), "--run", RUN],
+                body_source=lambda n: "",
+                open_source=set,
+                branch_source=NO_BRANCH,
+                owned_source=OWNED)
 
     def start(self):
         dr.save_state(self.run_dir, {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
@@ -1803,8 +2043,11 @@ class WriteTests(unittest.TestCase):
     def test_every_tasks_action_refuses_a_run_start_never_opened_and_writes_nothing(self):
         # A mistyped run name would otherwise create a phantom run, and `done` would delete whatever the letter held.
         self.write(FIXTURE)
-        actions = {"move": ["move", "S1"], "done": ["done", "S1"], "back": ["back", "S1"],
-                   "place": ["place", "1", "S3", "1700"]}
+        actions = {
+            "move": ["move", "S1"],
+            "done": ["done", "S1"],
+            "back": ["back", "S1"],
+            "place": ["place", "1", "S3", "1700"]}
         for name, args in actions.items():
             with self.subTest(action=name, state="missing"):
                 code, err = self.cli(*args)
@@ -1904,13 +2147,15 @@ class WriteTests(unittest.TestCase):
         moved = self.read()
         held = [line for line in moved.split("\n") if line.startswith("| S1 | #")]
         self.assertEqual(2, len(held))
-        cases = {"the note above the sections": moved.replace("Rules for filling", "Rules"),
-                 "changes the In progress section": moved.replace(held[0] + "\n", ""),
-                 "unexpected section 'Done'": moved + "\n## Done\n\nnone\n",
-                 # Adding, dropping and moving an issue's row are GitHub's to decide, through tasks reconcile.
-                 "adds, drops or moves #1999 in Remaining": moved.replace(REMAINING_ROWS.splitlines()[-1],
-                                                                         REMAINING_ROWS.splitlines()[-1] + "\n"
-                                                                         + line(number=1999, gid="J1", wave=2))}
+        cases = {
+            "the note above the sections": moved.replace("Rules for filling", "Rules"),
+            "changes the In progress section": moved.replace(held[0] + "\n", ""),
+            "unexpected section 'Done'": moved + "\n## Done\n\nnone\n",
+            # Adding, dropping and moving an issue's row are GitHub's to decide, through tasks reconcile.
+            "adds, drops or moves #1999 in Remaining": moved.replace(
+                REMAINING_ROWS.splitlines()[-1],
+                REMAINING_ROWS.splitlines()[-1] + "\n"
+                + line(number=1999, gid="J1", wave=2))}
         for why, rebuilt in cases.items():
             with self.subTest(why=why):
                 code, err = self.rebuild(rebuilt)
@@ -1924,8 +2169,9 @@ class WriteTests(unittest.TestCase):
         self.write(FIXTURE)
         self.board()
         foreign = next(line for line in FIXTURE.split("\n") if line.startswith("| — | owed"))
-        cases = {"dropped": FIXTURE.replace(foreign + "\n", "", 1),
-                 "edited": FIXTURE.replace(foreign, foreign.replace("| started |", "| done |"), 1)}
+        cases = {
+            "dropped": FIXTURE.replace(foreign + "\n", "", 1),
+            "edited": FIXTURE.replace(foreign, foreign.replace("| started |", "| done |"), 1)}
         for why, rebuilt in cases.items():
             with self.subTest(row=why):
                 self.assertNotEqual(FIXTURE, rebuilt)
@@ -1955,17 +2201,30 @@ class WriteTests(unittest.TestCase):
             with self.subTest(run=run):
                 err = io.StringIO()
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                    code = db.main(["board", "--tasks", str(self.path), "--root", str(self.dir), "--run", run],
-                                   body_source=fetched.append, open_source=set, branch_source=NO_BRANCH,
-                                   owned_source=OWNED)
+                    code = db.main(
+                        ["board", "--tasks", str(self.path), "--root", str(self.dir), "--run", run],
+                        body_source=fetched.append,
+                        open_source=set,
+                        branch_source=NO_BRANCH,
+                        owned_source=OWNED)
                 self.assertEqual(2, code)
                 self.assertIn("is not a yyyymmdd-hhmmss timestamp", err.getvalue())
         self.assertEqual([], fetched)
         self.assertEqual(["todo.md"], sorted(p.name for p in self.dir.iterdir()))
         bad = io.StringIO()
         with contextlib.redirect_stderr(bad):
-            code = db.main(["tasks", "place", "--tasks", str(self.path), "--root", str(self.dir), "--run", "../x",
-                            "1", "S3", "1700"])
+            code = db.main([
+                "tasks",
+                "place",
+                "--tasks",
+                str(self.path),
+                "--root",
+                str(self.dir),
+                "--run",
+                "../x",
+                "1",
+                "S3",
+                "1700"])
         self.assertEqual(2, code)
         self.assertIn("is not a yyyymmdd-hhmmss timestamp", bad.getvalue())
         self.assertEqual(FIXTURE, self.read())
@@ -2016,8 +2275,7 @@ class WriteTests(unittest.TestCase):
         self.assertIn("M1 was sent back in this run with other issues", err)
 
     def test_an_issue_a_merge_left_open_is_placed_as_sent_back_and_not_as_filed(self):
-        for flag, depends in ((False, "OWNER; 2026-11-02"),
-                              (True, f"OWNER; {db.SENT_BACK}; 2026-11-02")):
+        for flag, depends in ((False, "OWNER; 2026-11-02"), (True, f"OWNER; {db.SENT_BACK}; 2026-11-02")):
             with self.subTest(berserk=flag):
                 self.start()
                 self.write(FIXTURE)
@@ -2062,15 +2320,23 @@ class WriteTests(unittest.TestCase):
         # The dispatcher comments on the issue the line names, so one the group does not hold is never printed.
         self.start()
         self.write(FIXTURE)
-        said = self.merge("S1", ["kept the name", "#1683 part landed: the address; left: the migration,\nafter #1700",
-                                 "#9 part landed: a; left: b"])
+        said = self.merge(
+            "S1",
+            [
+                "kept the name",
+                "#1683 part landed: the address; left: the migration,\nafter #1700",
+                "#9 part landed: a; left: b"])
         self.assertEqual("part landed #1683: the address; left: the migration, after #1700\n", said)
 
     def test_the_rest_after_a_landed_part_is_placed_by_what_it_depends_on(self):
         back = {False: "OWNER", True: f"OWNER; {db.SENT_BACK}"}
         for flag in back:
-            for given, depends in (("none", "none"), ("after #1700", "after #1700"), (None, back[flag]),
-                                   ("OWNER", back[flag])):
+            for given, depends in (
+                ("none", "none"),
+                ("after #1700", "after #1700"),
+                (None, back[flag]),
+                ("OWNER", back[flag])
+            ):
                 with self.subTest(berserk=flag, given=given):
                     self.start()
                     self.write(FIXTURE)
@@ -2080,16 +2346,27 @@ class WriteTests(unittest.TestCase):
                     self.assertEqual([], dr.load_state(self.run_dir)["placed"], "the rest of an issue is no filing")
 
     def test_a_merge_that_names_no_part_of_the_issue_leaves_it_to_the_owner(self):
-        for decisions in (None, [], ["#1683 left open: needs a provider key"], [self.PART.replace("1683", "1682")],
-                          ["#1683 part landed: the address"], ["#1683 part landed: ; left: the migration"],
-                          ["#1683 part landed: the address; left: "], [f"as asked, {self.PART}"],
-                          [self.PART, "#1683 left open: the migration needs a provider key"]):
+        for decisions in (
+            None,
+            [],
+            ["#1683 left open: needs a provider key"],
+            [self.PART.replace("1683", "1682")],
+            ["#1683 part landed: the address"],
+            ["#1683 part landed: ; left: the migration"],
+            ["#1683 part landed: the address; left: "],
+            [f"as asked, {self.PART}"],
+            [self.PART, "#1683 left open: the migration needs a provider key"]
+        ):
             with self.subTest(decisions=decisions):
                 self.start()
                 self.write(FIXTURE)
                 self.merge("S1", decisions)
-                self.assertEqual(("OWNER", "#1683 waits on the owner: S1 merged without saying that a part of it "
-                                           "landed\n"), self.placed("S9"))
+                self.assertEqual(
+                    (
+                        "OWNER",
+                        "#1683 waits on the owner: S1 merged without saying that a part of it "
+                        "landed\n"),
+                    self.placed("S9"))
 
     def left(self, words):
         return f"#1683 part landed: the address; left: {' '.join(['step'] * words)}"
@@ -2109,8 +2386,13 @@ class WriteTests(unittest.TestCase):
     def test_a_part_that_leaves_no_less_to_do_than_the_one_before_it_holds_the_rest(self):
         # On 2026-12-10 a fourth part that waited on nothing went to the owner after three that each left less.
         # Rests past the 600 characters the report shows are counted whole.
-        for rests, depends in (((5, 3, 2), "none"), ((200, 150), "none"), ((3, 3), "OWNER"), ((3, 4), "OWNER"),
-                               ((5, 3, 3), "OWNER")):
+        for rests, depends in (
+            ((5, 3, 2), "none"),
+            ((200, 150), "none"),
+            ((3, 3), "OWNER"),
+            ((3, 4), "OWNER"),
+            ((5, 3, 3), "OWNER")
+        ):
             with self.subTest(rests=rests):
                 self.start()
                 self.write(FIXTURE)
@@ -2169,8 +2451,9 @@ class WriteTests(unittest.TestCase):
         # An unreviewed merge's reason says how it merged, not why its rest waits.
         self.assertEqual([limit], unanswered([self.left(3)], reason=dr.UNREVIEWED))
         self.assertEqual([], unanswered([self.left(2)], reason=dr.UNREVIEWED))
-        self.assertEqual([f"{given}#1683 left open: needs a provider key"],
-                         unanswered(["#1683 left open: needs a provider key"]))
+        self.assertEqual(
+            [f"{given}#1683 left open: needs a provider key"],
+            unanswered(["#1683 left open: needs a provider key"]))
         # Nothing the run recorded held it: its OWNER is the placement's own, an ordinary owner's row.
         self.assertEqual([], unanswered([self.left(2)]))
 
@@ -2249,9 +2532,12 @@ class DayTests(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                 mock.patch.object(db, "task_list", lambda _root: self.path):
-            code = db.main(["tasks", *args], issues_source=lambda: self.issues,
-                           merged_source=lambda branch: branch in self.merged, owned_source=lambda: self.owned,
-                           sections_source=lambda: self.sections)
+            code = db.main(
+                ["tasks", *args],
+                issues_source=lambda: self.issues,
+                merged_source=lambda branch: branch in self.merged,
+                owned_source=lambda: self.owned,
+                sections_source=lambda: self.sections)
         return code, out.getvalue() + err.getvalue()
 
     def start(self, number, branch="feat/x", *more):
@@ -2265,8 +2551,10 @@ class DayTests(unittest.TestCase):
         self.assertEqual(0, self.start(1681)[0])
         row = self.row(1681)
         self.assertEqual(("In progress", "S3"), (row.section, row.group))
-        self.assertEqual("| S3 | #1681 | Bind only the switch keys in `src/Gateway/Program.cs` | "
-                         "`feat/x`, `.claude/worktrees/x` | started |", row.line)
+        self.assertEqual(
+            "| S3 | #1681 | Bind only the switch keys in `src/Gateway/Program.cs` | "
+            "`feat/x`, `.claude/worktrees/x` | started |",
+            row.line)
         self.assertNotIn("| 1681 |", section(self.read(), "Remaining"))
         db.groups(db.parse_tasks(self.read()))
 
@@ -2316,8 +2604,9 @@ class DayTests(unittest.TestCase):
         self.start(1681)
         saved = self.saved / "1683.md"
         self.start(1683)
-        saved.write_text(saved.read_text(encoding="utf-8").replace("| 1 | S1 | 1683 |", "| 1 | S3 | 1683 |"),
-                         encoding="utf-8")
+        saved.write_text(
+            saved.read_text(encoding="utf-8").replace("| 1 | S1 | 1683 |", "| 1 | S3 | 1683 |"),
+            encoding="utf-8")
         started = self.read()
         code, out = self.cli("back", "1683")
         self.assertEqual((2, started), (code, self.read()))
@@ -2329,35 +2618,49 @@ class DayTests(unittest.TestCase):
         self.issues = {1700: issue(1700, "Its title")}
         self.start(1700, "feat/x", "--what", "Do it")
         code, out = self.cli("back", "1700")
-        self.assertEqual((0, "back #1700: no saved line, placed in Remaining as U1; it waits unplaced until a "
-                             "session regroups it\n"), (code, out))
+        self.assertEqual(
+            (
+                0,
+                "back #1700: no saved line, placed in Remaining as U1; it waits unplaced until a "
+                "session regroups it\n"),
+            (code, out))
         row = self.row(1700)
-        self.assertEqual(("Remaining", "U1", "Do it", db.UNPLACED, "bug, medium, code"),
-                         (row.section, row.group, row.cells[3], row.cells[5], row.cells[4]))
+        self.assertEqual(
+            ("Remaining", "U1", "Do it", db.UNPLACED, "bug, medium, code"),
+            (row.section, row.group, row.cells[3], row.cells[5], row.cells[4]))
         self.assertNotIn("#1700", section(self.read(), "In progress"))
         db.groups(db.parse_tasks(self.read()))
         self.start(1700, "feat/x", "--what", "Do it")
         self.assertEqual(0, self.cli("done", "1700")[0])
         self.start(1700, "feat/x", "--what", "Do it")
-        self.assertEqual((0, "back #1700: no saved line, placed in Remaining as M1\n"),
-                         self.cli("back", "1700", "--wave", "2", "--group", "M1"))
+        self.assertEqual(
+            (0, "back #1700: no saved line, placed in Remaining as M1\n"),
+            self.cli("back", "1700", "--wave", "2", "--group", "M1"))
         row = self.row(1700)
-        self.assertEqual(("Remaining", 2, "M1", "none", "Sonnet"),
-                         (row.section, row.wave, row.group, row.cells[5], row.cells[6]))
+        self.assertEqual(
+            ("Remaining", 2, "M1", "none", "Sonnet"),
+            (row.section, row.wave, row.group, row.cells[5], row.cells[6]))
         # A question waits on OWNER as well, and is still named as unplaced.
         self.issues[1701] = issue(1701, "Ask", "OPEN", "question")
         self.start(1701, "feat/q", "--what", "Ask it")
-        self.assertEqual((0, "back #1701: no saved line, placed in Remaining as U1; it waits unplaced until a "
-                             "session regroups it\n"), self.cli("back", "1701"))
+        self.assertEqual(
+            (
+                0,
+                "back #1701: no saved line, placed in Remaining as U1; it waits unplaced until a "
+                "session regroups it\n"),
+            self.cli("back", "1701"))
         self.assertEqual(f"OWNER; {db.UNPLACED}", self.row(1701).cells[5])
         # A row written by hand has no saved line either, and goes the same way.
         by_hand = FIXTURE.replace("| started |\n", "| started |\n| S3 | #1681 | Bind | `fix/b` | started |\n", 1)
-        self.write(by_hand.replace("| 1 | S3 | 1681 | Bind only the switch keys in `src/Gateway/Program.cs` | "
-                                   "security, code | none | Opus | none |\n", ""))
+        self.write(by_hand.replace(
+            "| 1 | S3 | 1681 | Bind only the switch keys in `src/Gateway/Program.cs` | "
+            "security, code | none | Opus | none |\n",
+            ""))
         self.issues[1681] = issue(1681, "Bind", "OPEN", "tracking")
         self.assertEqual((0, "back #1681: no saved line, placed in Tracking as —\n"), self.cli("back", "1681"))
-        self.assertEqual("| 5 | — | 1681 | Bind | tracking | none | — | none |",
-                         next(r for r in db.parse_tasks(self.read()).tracking if r.number == 1681).line)
+        self.assertEqual(
+            "| 5 | — | 1681 | Bind | tracking | none | — | none |",
+            next(r for r in db.parse_tasks(self.read()).tracking if r.number == 1681).line)
 
     def test_back_with_no_saved_line_refuses_a_closed_or_unknown_issue_and_keeps_the_row(self):
         self.start(1700, "feat/x", "--what", "Do it")
@@ -2392,8 +2695,12 @@ class DayTests(unittest.TestCase):
                 self.assertIn(why, out)
 
     def test_a_row_a_dispatch_run_moved_is_left_to_it(self):
-        moved = db.move_to_in_progress(FIXTURE, next(g for g in db.groups(db.parse_tasks(FIXTURE)) if g.id == "S3"),
-                                       "chore/dispatch-s3", "wt", TODAY)
+        moved = db.move_to_in_progress(
+            FIXTURE,
+            next(g for g in db.groups(db.parse_tasks(FIXTURE)) if g.id == "S3"),
+            "chore/dispatch-s3",
+            "wt",
+            TODAY)
         self.write(moved)
         for args in (("done", "1681"), ("back", "1681"), ("state", "1681", "x")):
             with self.subTest(args=args):
@@ -2404,16 +2711,26 @@ class DayTests(unittest.TestCase):
     def test_each_defect_board_refuses_is_refused_and_named(self):
         held = "| S3 | #1681 | Bind | `fix/b` | started |\n"
         defects = {
-            "in both tables": (FIXTURE.replace("| started |\n", "| started |\n" + held, 1),
-                               "#1681 is in In progress and Remaining"),
-            "two issues in one row": (FIXTURE.replace("| started |\n", "| started |\n| — | #1690, #1691 | x | `b` | "
-                                                      "started |\n", 1), "names no issue number"),
+            "in both tables": (
+                FIXTURE.replace("| started |\n", "| started |\n" + held, 1),
+                "#1681 is in In progress and Remaining"),
+            "two issues in one row": (
+                FIXTURE.replace(
+                    "| started |\n",
+                    "| started |\n| — | #1690, #1691 | x | `b` | "
+                    "started |\n",
+                    1),
+                "names no issue number"),
             "no group": (tasks_of(*REMAINING_ROWS.splitlines(), line(gid="")), "with no group"),
-            "a wave that is a word": (tasks_of(*REMAINING_ROWS.splitlines(), line(wave="Blocked")),
-                                      "has wave 'Blocked'"),
-            "six columns": (FIXTURE.replace("| Group | # | What | Branch or PR | State |\n|---|---|---|---|---|",
-                                            "| Group | # | What | Branch or PR | State | Notes |\n"
-                                            "|---|---|---|---|---|---|"), "In progress header"),
+            "a wave that is a word": (
+                tasks_of(*REMAINING_ROWS.splitlines(), line(wave="Blocked")),
+                "has wave 'Blocked'"),
+            "six columns": (
+                FIXTURE.replace(
+                    "| Group | # | What | Branch or PR | State |\n|---|---|---|---|---|",
+                    "| Group | # | What | Branch or PR | State | Notes |\n"
+                    "|---|---|---|---|---|---|"),
+                "In progress header"),
         }
         for name, (text, why) in defects.items():
             with self.subTest(defect=name):
@@ -2498,9 +2815,12 @@ class DayTests(unittest.TestCase):
 
     def test_a_day_action_takes_no_path_and_no_checkout_from_its_command_line(self):
         # Every session holds these grants, so a line naming its own file would write wherever it pointed.
-        for args in (("done", "1681", "--tasks", str(self.path)), ("back", "1681", "--root", str(self.dir)),
-                     ("start", "1681", "--branch", "b", "--worktree", "w", "--root", str(self.dir)),
-                     ("state", "1681", "x", "--root", str(self.dir))):
+        for args in (
+            ("done", "1681", "--tasks", str(self.path)),
+            ("back", "1681", "--root", str(self.dir)),
+            ("start", "1681", "--branch", "b", "--worktree", "w", "--root", str(self.dir)),
+            ("state", "1681", "x", "--root", str(self.dir))
+        ):
             with self.subTest(args=args):
                 code, out = self.cli(*args)
                 self.assertEqual((2, FIXTURE), (code, self.read()))
@@ -2557,8 +2877,13 @@ class EventTests(unittest.TestCase):
     """Every other event the working rules list, each one helper call: a filing, a close, a reopen, a pause, a
     tracking label, a reconcile from GitHub, a regrouping, and work with no issue. Each writes a list `board` reads."""
 
-    setUp, write, read, cli, start, row = (DayTests.setUp, DayTests.write, DayTests.read, DayTests.cli,
-                                           DayTests.start, DayTests.row)
+    setUp, write, read, cli, start, row = (
+        DayTests.setUp,
+        DayTests.write,
+        DayTests.read,
+        DayTests.cli,
+        DayTests.start,
+        DayTests.row)
 
     def find(self, number):
         tasks = db.parse_tasks(self.read())
@@ -2572,12 +2897,12 @@ class EventTests(unittest.TestCase):
         code, out = self.cli("place", "1700")
         self.assertEqual(0, code, out)
         row = self.find(1700)
-        self.assertEqual(("Remaining", 5, "U1", "Fix \\| the pipe", "bug, medium, code", db.UNPLACED, "Opus"),
-                         (row.section, row.wave, row.group, row.cells[3], row.cells[4], row.cells[5], row.cells[6]))
+        self.assertEqual(
+            ("Remaining", 5, "U1", "Fix \\| the pipe", "bug, medium, code", db.UNPLACED, "Opus"),
+            (row.section, row.wave, row.group, row.cells[3], row.cells[4], row.cells[5], row.cells[6]))
         self.readable()
         group = next(g for g in db.groups(db.parse_tasks(self.read())) if g.id == "U1")
-        self.assertEqual((False, "unplaced: no session has chosen its wave and group"),
-                         db.ready(group, {1700}, TODAY))
+        self.assertEqual((False, "unplaced: no session has chosen its wave and group"), db.ready(group, {1700}, TODAY))
 
     def test_a_batchs_row_counts_its_open_items(self):
         def batch(items, *labels):
@@ -2594,8 +2919,9 @@ class EventTests(unittest.TestCase):
         # A row a label moves keeps one count, not two.
         self.issues[1700] = batch(7, "paused")
         self.assertEqual(0, self.cli("reconcile")[0])
-        self.assertEqual(("Paused", "Low findings batch (7 open items)"),
-                         (self.find(1700).section, self.find(1700).cells[1]))
+        self.assertEqual(
+            ("Paused", "Low findings batch (7 open items)"),
+            (self.find(1700).section, self.find(1700).cells[1]))
 
     def test_a_strangers_title_never_reaches_the_list_the_dispatcher_reads(self):
         self.owned = {1701}
@@ -2610,29 +2936,39 @@ class EventTests(unittest.TestCase):
         code, out = self.cli("place", "1700", "--wave", "2", "--group", "M1", "--conflicts", "M2: same file")
         self.assertEqual(0, code, out)
         row = self.find(1700)
-        self.assertEqual((2, "M1", "none", "Sonnet", "M2: same file"),
-                         (row.wave, row.group, row.cells[5], row.cells[6], row.cells[7]))
+        self.assertEqual(
+            (2, "M1", "none", "Sonnet", "M2: same file"),
+            (row.wave, row.group, row.cells[5], row.cells[6], row.cells[7]))
         rows = db.parse_tasks(self.read()).remaining
         self.assertEqual([1685, 1700], [r.number for r in rows if r.group == "M1"])
         self.readable()
 
     def test_a_filed_issue_goes_where_its_labels_put_it(self):
-        self.issues = {1700: issue(1700, "Parked", "OPEN", "bug", "paused"),
-                       1701: issue(1701, "Measured", "OPEN", "enhancement", "tracking"),
-                       1702: issue(1702, "Ask", "OPEN", "question")}
+        self.issues = {
+            1700: issue(1700, "Parked", "OPEN", "bug", "paused"),
+            1701: issue(1701, "Measured", "OPEN", "enhancement", "tracking"),
+            1702: issue(1702, "Ask", "OPEN", "question")}
         for n in (1700, 1701, 1702):
             self.assertEqual(0, self.cli("place", str(n))[0])
-        self.assertEqual(("Paused", "Parked", db.PAUSED_WHY, db.PAUSED_RESUME),
-                         (self.find(1700).section, *self.find(1700).cells[1:2], *self.find(1700).cells[3:]))
-        self.assertEqual(("Tracking", None, "none"), (self.find(1701).section, None if self.find(1701).group == "—"
-                                                       else self.find(1701).group, self.find(1701).cells[5]))
+        self.assertEqual(
+            ("Paused", "Parked", db.PAUSED_WHY, db.PAUSED_RESUME),
+            (self.find(1700).section, *self.find(1700).cells[1:2], *self.find(1700).cells[3:]))
+        self.assertEqual(
+            ("Tracking", None, "none"),
+            (
+                self.find(1701).section,
+                None if self.find(1701).group == "—"
+                 else self.find(1701).group,
+                self.find(1701).cells[5]))
         self.assertEqual("OWNER; " + db.UNPLACED, self.find(1702).cells[5])
         self.readable()
 
     def test_a_capitalised_label_files_a_row_as_its_lowercase_name(self):
         # Through issues_from, which reads gh-issue-list.sh's JSON, as `tasks` reads it.
-        listed = [(1700, "Parked", ["bug", "Paused"]), (1701, "Measured", ["enhancement", "Tracking"]),
-                  (1702, "Ask", ["QUESTION"])]
+        listed = [
+            (1700, "Parked", ["bug", "Paused"]),
+            (1701, "Measured", ["enhancement", "Tracking"]),
+            (1702, "Ask", ["QUESTION"])]
         self.issues = db.issues_from([{"number": n, "title": t, "state": "OPEN", "labels": [{"name": x} for x in names]}
                                       for n, t, names in listed])
         for n in (1700, 1701, 1702):
@@ -2654,17 +2990,22 @@ class EventTests(unittest.TestCase):
         self.assertIn("is closed", out)
 
     def test_place_with_a_run_takes_three_values_and_without_one_takes_one(self):
-        for args, why in ((("place", "1700", "S1"), "takes one issue number"),
-                          (("place", "1", "S1", "1700", "--run", RUN, "--tasks", str(self.path), "--wave", "2"),
-                           "reads its cells from place-<n>.json")):
+        for args, why in (
+            (("place", "1700", "S1"), "takes one issue number"),
+            (
+                ("place", "1", "S1", "1700", "--run", RUN, "--tasks", str(self.path), "--wave", "2"),
+                "reads its cells from place-<n>.json")
+        ):
             with self.subTest(args=args):
                 code, out = self.cli(*args)
                 self.assertEqual((2, FIXTURE), (code, self.read()))
                 self.assertIn(why, out)
 
     def test_a_closed_issue_loses_its_row_wherever_it_is(self):
-        self.issues = every_fixture_issue(n1681=issue(1681, state="CLOSED"), n1406=issue(1406, state="CLOSED"),
-                                          n1677=issue(1677, state="CLOSED"))
+        self.issues = every_fixture_issue(
+            n1681=issue(1681, state="CLOSED"),
+            n1406=issue(1406, state="CLOSED"),
+            n1677=issue(1677, state="CLOSED"))
         for n in (1681, 1406, 1677):
             code, out = self.cli("sync", str(n))
             self.assertEqual(0, code, out)
@@ -2694,27 +3035,32 @@ class EventTests(unittest.TestCase):
         self.assertIn("M1 spans waves", out)
 
     def test_a_label_moves_a_row_between_remaining_tracking_and_paused(self):
-        self.issues = every_fixture_issue(n1685=issue(1685, "x", "OPEN", "test-gap", "code", "tracking"),
-                                          n1677=issue(1677, "x", "OPEN", "bug"),
-                                          n1406=issue(1406, "x", "OPEN", "bug", "flaky"),
-                                          n1681=issue(1681, "x", "OPEN", "security", "paused"))
+        self.issues = every_fixture_issue(
+            n1685=issue(1685, "x", "OPEN", "test-gap", "code", "tracking"),
+            n1677=issue(1677, "x", "OPEN", "bug"),
+            n1406=issue(1406, "x", "OPEN", "bug", "flaky"),
+            n1681=issue(1681, "x", "OPEN", "security", "paused"))
         for n in (1685, 1677, 1406, 1681):
             code, out = self.cli("sync", str(n))
             self.assertEqual(0, code, out)
         tracked = self.find(1685)
         # Its wave, group, depends, model and conflicts stay: only the section and the labels change.
-        self.assertEqual(("Tracking", 2, "M1", "test-gap, code, tracking", "none", "Sonnet", "M2: separate projects"),
-                         (tracked.section, tracked.wave, tracked.group, *tracked.cells[4:]))
+        self.assertEqual(
+            ("Tracking", 2, "M1", "test-gap, code, tracking", "none", "Sonnet", "M2: separate projects"),
+            (tracked.section, tracked.wave, tracked.group, *tracked.cells[4:]))
         unpaused = self.find(1677)
-        self.assertEqual(("Remaining", "Record k6 timings", db.UNPLACED),
-                         (unpaused.section, unpaused.cells[3], unpaused.cells[5]))
+        self.assertEqual(
+            ("Remaining", "Record k6 timings", db.UNPLACED),
+            (unpaused.section, unpaused.cells[3], unpaused.cells[5]))
         untracked = self.find(1406)
-        self.assertEqual(("Remaining", db.UNPLACED, "Opus"),
-                         (untracked.section, untracked.cells[5], untracked.cells[6]))
+        self.assertEqual(
+            ("Remaining", db.UNPLACED, "Opus"),
+            (untracked.section, untracked.cells[5], untracked.cells[6]))
         self.assertNotEqual(untracked.group, unpaused.group)
         paused = self.find(1681)
-        self.assertEqual(("Paused", "Bind only the switch keys in `src/Gateway/Program.cs`", "security, paused"),
-                         (paused.section, paused.cells[1], paused.cells[2]))
+        self.assertEqual(
+            ("Paused", "Bind only the switch keys in `src/Gateway/Program.cs`", "security, paused"),
+            (paused.section, paused.cells[1], paused.cells[2]))
         self.readable()
 
     def test_an_in_progress_row_stays_on_a_label_and_on_a_close_until_done_ends_it(self):
@@ -2733,9 +3079,11 @@ class EventTests(unittest.TestCase):
         self.assertIsNone(self.find(1681))
 
     def test_a_dispatched_row_is_the_runs_to_end(self):
-        self.write(FIXTURE.replace("| `chore/dispatch-command` | started |", "| `chore/dispatch-command` | started |\n"
-                                   "| S9 | #1690 | Run | `chore/dispatch-s9`, `.claude/worktrees/dispatch-s9` | "
-                                   "dispatched 2026-11-01 |"))
+        self.write(FIXTURE.replace(
+            "| `chore/dispatch-command` | started |",
+            "| `chore/dispatch-command` | started |\n"
+            "| S9 | #1690 | Run | `chore/dispatch-s9`, `.claude/worktrees/dispatch-s9` | "
+            "dispatched 2026-11-01 |"))
         before = self.read()
         self.issues = {1690: issue(1690, state="CLOSED")}
         for args in (("sync", "1690"), ("reconcile",)):
@@ -2744,14 +3092,19 @@ class EventTests(unittest.TestCase):
                 self.assertEqual((0, before), (code, self.read()))
 
     def test_reconcile_applies_every_deterministic_rule_at_once(self):
-        self.write(FIXTURE.replace("| `chore/dispatch-command` | started |", "| `chore/dispatch-command` | started |\n"
-                                   "| — | #1500 | Closed under way | `fix/done`, `.claude/worktrees/done` | PR #9 |\n"
-                                   "| — | #1501 | Open, merged | `fix/half`, `.claude/worktrees/half` | PR #10 |"))
-        self.issues = every_fixture_issue(n1681=issue(1681, state="CLOSED"), n1677=issue(1677, "x", "OPEN", "bug"),
-                                          n1500=issue(1500, state="CLOSED"), n1501=issue(1501),
-                                          n1800=issue(1800, "New finding"),
-                                          n1801=issue(1801, "Parked", "OPEN", "paused"),
-                                          n1802=issue(1802, "Shut long ago", "CLOSED"))
+        self.write(FIXTURE.replace(
+            "| `chore/dispatch-command` | started |",
+            "| `chore/dispatch-command` | started |\n"
+            "| — | #1500 | Closed under way | `fix/done`, `.claude/worktrees/done` | PR #9 |\n"
+            "| — | #1501 | Open, merged | `fix/half`, `.claude/worktrees/half` | PR #10 |"))
+        self.issues = every_fixture_issue(
+            n1681=issue(1681, state="CLOSED"),
+            n1677=issue(1677, "x", "OPEN", "bug"),
+            n1500=issue(1500, state="CLOSED"),
+            n1501=issue(1501),
+            n1800=issue(1800, "New finding"),
+            n1801=issue(1801, "Parked", "OPEN", "paused"),
+            n1802=issue(1802, "Shut long ago", "CLOSED"))
         del self.issues[1440]
         self.merged = {"chore/dispatch-command", "fix/half"}
         before = section(self.read(), "In progress")
@@ -2765,11 +3118,17 @@ class EventTests(unittest.TestCase):
         self.assertEqual(("Remaining", db.UNPLACED), (self.find(1800).section, self.find(1800).cells[5]))
         self.assertEqual("Paused", self.find(1801).section)
         self.assertEqual("Remaining", self.find(1440).section)
-        for said in ("deleted #1681", "kept #1500 in In progress: the issue is closed; tasks done 1500 ends it",
-                     "kept the owed row on chore/dispatch-command in In progress: its pull request merged; "
-                     "tasks done owed --branch chore/dispatch-command ends it",
-                     "kept #1501 in In progress: its pull request merged", "kept #1440 in Remaining: no such issue",
-                     "added #1800 to Remaining, unplaced", "added #1801 to Paused", "moved #1677 from Paused"):
+        for said in (
+            "deleted #1681",
+            "kept #1500 in In progress: the issue is closed; tasks done 1500 ends it",
+            "kept the owed row on chore/dispatch-command in In progress: its pull request merged; "
+            "tasks done owed --branch chore/dispatch-command ends it",
+            "kept #1501 in In progress: its pull request merged",
+            "kept #1440 in Remaining: no such issue",
+            "added #1800 to Remaining, unplaced",
+            "added #1801 to Paused",
+            "moved #1677 from Paused"
+        ):
             self.assertIn(said, out)
         self.readable()
         before = self.read()
@@ -2793,8 +3152,9 @@ class EventTests(unittest.TestCase):
         code, out = self.cli("sync", "1681", "--depends", "none")
         self.assertEqual((0, "changed #1681 in Remaining: Depends on was 'own/api#12'"), (code, out.strip()))
         self.assertEqual(before.replace("own/api#12", "none"), self.read())
-        self.assertIn("already in Remaining with those cells; nothing written",
-                      self.cli("sync", "1681", "--depends", "none")[1])
+        self.assertIn(
+            "already in Remaining with those cells; nothing written",
+            self.cli("sync", "1681", "--depends", "none")[1])
         self.assertIn("already in Remaining; nothing written", self.cli("sync", "1681")[1])
 
     def test_sync_with_a_group_moves_the_row_within_its_section(self):
@@ -2816,9 +3176,11 @@ class EventTests(unittest.TestCase):
         # The given text took the mark's place, so the row could launch in the group the helper made up.
         self.issues = {1700: issue(1700), 1701: issue(1701, "Ask", "OPEN", "question"), 1702: issue(1702)}
         self.assertEqual(0, self.cli("place", "1702")[0])
-        for number, action, held in ((1700, "sync", f"{db.UNPLACED}; #1681"),
-                                     (1701, "place", f"OWNER; {db.UNPLACED}; #1681"),
-                                     (1702, "sync", f"{db.UNPLACED}; #1681")):
+        for number, action, held in (
+            (1700, "sync", f"{db.UNPLACED}; #1681"),
+            (1701, "place", f"OWNER; {db.UNPLACED}; #1681"),
+            (1702, "sync", f"{db.UNPLACED}; #1681")
+        ):
             with self.subTest(number=number):
                 code, out = self.cli(action, str(number), "--depends", "#1681")
                 self.assertEqual((0, held), (code, self.find(number).cells[db.DEPENDS]), out)
@@ -2841,14 +3203,17 @@ class EventTests(unittest.TestCase):
         self.assertEqual(("Tracking", "#1681"), (self.find(1700).section, self.find(1700).cells[db.DEPENDS]))
         self.issues = {1700: issue(1700)}
         self.assertEqual(0, self.cli("sync", "1700")[0])
-        self.assertEqual(("Remaining", f"{db.UNPLACED}; #1681"),
-                         (self.find(1700).section, self.find(1700).cells[db.DEPENDS]))
+        self.assertEqual(
+            ("Remaining", f"{db.UNPLACED}; #1681"),
+            (self.find(1700).section, self.find(1700).cells[db.DEPENDS]))
 
     def test_sync_with_a_cell_the_section_has_no_place_for_is_refused(self):
         self.issues = every_fixture_issue()
         before = self.read()
-        for args, said in ((("1677", "--depends", "none"), "#1677 is in Paused, whose rows have no cell for --depends"),
-                           (("1681", "--why", "x"), "#1681 is in Remaining, whose rows have no cell for --why")):
+        for args, said in (
+            (("1677", "--depends", "none"), "#1677 is in Paused, whose rows have no cell for --depends"),
+            (("1681", "--why", "x"), "#1681 is in Remaining, whose rows have no cell for --why")
+        ):
             with self.subTest(args=args):
                 code, out = self.cli("sync", *args)
                 self.assertEqual((2, before), (code, self.read()))
@@ -2873,15 +3238,17 @@ class EventTests(unittest.TestCase):
             code, out = self.cli("reconcile")
             self.assertEqual(0, code, out)
             self.assertEqual("OWNER; #1682 (same files); #1686", self.find(1681).cells[db.DEPENDS])
-            self.assertEqual([
-                "dropped #1683 from #1681's Depends on: its issue named it there and no longer does",
-                "dropped own/api#12 from #1681's Depends on: its issue named it there and no longer does",
-                "kept #1682 in #1681's Depends on: its issue no longer names it there, but the cell gives it words of "
-                "a session's",
-                "kept #1686 in #1681's Depends on: a session wrote it, its issue never named it there",
-                "#1681's issue depends on open #1440, which its row does not name"],
-                sorted(out.splitlines(), key=lambda said: (not said.startswith("dropped"),
-                                                           not said.startswith("kept"), said)))
+            self.assertEqual(
+                [
+                    "dropped #1683 from #1681's Depends on: its issue named it there and no longer does",
+                    "dropped own/api#12 from #1681's Depends on: its issue named it there and no longer does",
+                    "kept #1682 in #1681's Depends on: its issue no longer names it there, but the cell gives it words of "
+                    "a session's",
+                    "kept #1686 in #1681's Depends on: a session wrote it, its issue never named it there",
+                    "#1681's issue depends on open #1440, which its row does not name"],
+                sorted(
+                    out.splitlines(),
+                    key=lambda said: (not said.startswith("dropped"), not said.startswith("kept"), said)))
             before = self.read()
             self.assertNotIn("dropped", self.cli("reconcile")[1])
             self.assertEqual(before, self.read())
@@ -2922,9 +3289,16 @@ class EventTests(unittest.TestCase):
 
     def test_only_whole_entries_leave_a_cell(self):
         gone = {("o/r", 71), ("own/api", 3)}
-        for cell, left in (("#71", "none"), ("after 71", "none"), ("#71 and #72", "#72"), ("#72, #71", "#72"),
-                           ("waits on #71; 2026-12-01", "2026-12-01"), ("own/api#3; OWNER", "OWNER"),
-                           ("#71: same files", "#71: same files"), ("tea and cake; #71", "tea and cake")):
+        for cell, left in (
+            ("#71", "none"),
+            ("after 71", "none"),
+            ("#71 and #72", "#72"),
+            ("#72, #71", "#72"),
+            ("waits on #71; 2026-12-01", "2026-12-01"),
+            ("own/api#3; OWNER", "OWNER"),
+            ("#71: same files", "#71: same files"),
+            ("tea and cake; #71", "tea and cake")
+        ):
             with self.subTest(cell=cell):
                 self.assertEqual(left, db._without_refs(cell, gone, "o/r"))
 
@@ -2932,7 +3306,13 @@ class EventTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             stub(root, "gh-issue-depends.sh", """echo '[{"number": 7, "texts": ["a", "b"]}]'\n""")
             self.assertEqual({7: ["a", "b"]}, db.issue_sections(root))
-            for out in ("no", "{}x", '[{"number": 7}]', '[{"number": 7, "texts": [null]}]', '[{"number": "7", "texts": []}]'):
+            for out in (
+                "no",
+                "{}x",
+                '[{"number": 7}]',
+                '[{"number": 7, "texts": [null]}]',
+                '[{"number": "7", "texts": []}]'
+            ):
                 with self.subTest(out=out):
                     stub(root, "gh-issue-depends.sh", f"echo '{out}'\n")
                     with self.assertRaisesRegex(db.Refusal, "did not print a list of issues with their texts"):
@@ -2940,9 +3320,11 @@ class EventTests(unittest.TestCase):
 
     def test_reconcile_names_a_runs_stale_row_with_the_call_that_ends_it(self):
         # A /deps night stopped between its verified merge and `tasks done`, and its row held three groups unnamed.
-        self.write(FIXTURE.replace("| `chore/dispatch-command` | started |", "| `chore/dispatch-command` | started |\n"
-                                   "| D2 | #1500 | Repair | `fix/d2`, `.claude/worktrees/d2` | dispatched 2026-11-01 |\n"
-                                   "| D3 | #1501 | Open | `fix/d3`, `.claude/worktrees/d3` | dispatched 2026-11-01 |"))
+        self.write(FIXTURE.replace(
+            "| `chore/dispatch-command` | started |",
+            "| `chore/dispatch-command` | started |\n"
+            "| D2 | #1500 | Repair | `fix/d2`, `.claude/worktrees/d2` | dispatched 2026-11-01 |\n"
+            "| D3 | #1501 | Open | `fix/d3`, `.claude/worktrees/d3` | dispatched 2026-11-01 |"))
         self.issues = every_fixture_issue(n1500=issue(1500, state="CLOSED"), n1501=issue(1501))
         self.merged = {"fix/d3"}
         runs = self.dir / "artifacts" / "dispatch"
@@ -2952,10 +3334,20 @@ class EventTests(unittest.TestCase):
         done = f"tasks done --tasks {listed} --run {RUN} D2"
 
         def said(status, keys=("#1500",)):
-            dr.save_state(runs / older, {"run": older, "groups": {
-                "D2": {"keys": ["#1500"], "status": "returned"}, "D3": {"keys": ["#1501"], "status": "verified"}}})
-            dr.save_state(runs / RUN, {"run": RUN, "kind": "deps", "groups": {
-                "D2": {"keys": list(keys), **({"status": status} if status else {})}}})
+            dr.save_state(
+                runs / older,
+                {
+                    "run": older,
+                    "groups": {
+                        "D2": {"keys": ["#1500"], "status": "returned"},
+                        "D3": {"keys": ["#1501"], "status": "verified"}}})
+            dr.save_state(
+                runs / RUN,
+                {
+                    "run": RUN,
+                    "kind": "deps",
+                    "groups": {
+                       "D2": {"keys": list(keys), **({"status": status} if status else {})}}})
             before = section(self.read(), "In progress")
             with mock.patch.object(db, "main_checkout", lambda _root: self.dir):
                 code, out = self.cli("reconcile")
@@ -2964,11 +3356,15 @@ class EventTests(unittest.TestCase):
             return out
         self.assertIn(f"{kept}from the main checkout, {done} ends it", said("verified"))
         self.assertIn(f"{kept}from the main checkout, verify {RUN} D2 and then {done} end it", said("merged-claimed"))
-        self.assertIn(f"{kept}from the main checkout, tasks back --tasks {listed} --run {RUN} D2 ends it, and the next "
-                      "reconcile deletes the row it returns", said("handed-back"))
+        self.assertIn(
+            f"{kept}from the main checkout, tasks back --tasks {listed} --run {RUN} D2 ends it, and the next "
+            "reconcile deletes the row it returns",
+            said("handed-back"))
         for status in (None, "running"):
-            self.assertIn(f"{kept}run {RUN} holds D2 as {status or 'moved, never launched'}; from the main checkout, "
-                          f"resume {RUN} names what it needs", said(status))
+            self.assertIn(
+                f"{kept}run {RUN} holds D2 as {status or 'moved, never launched'}; from the main checkout, "
+                f"resume {RUN} names what it needs",
+                said(status))
         self.assertIn(f"{kept}no run under artifacts/dispatch that can be read holds D2", said("verified", ["#9"]))
         pid.write_text(str(os.getpid()), encoding="utf-8")
         self.assertNotIn("#1500", said("running"), "a live executor's row is not stale")
@@ -3037,8 +3433,18 @@ class EventTests(unittest.TestCase):
         self.assertEqual((2, FIXTURE), (code, self.read()))
         self.assertIn("is the list itself", out)
         # Under a run the base is the copy `board` kept, so a second one is refused rather than ignored.
-        code, out = self.cli("rewrite", "--tasks", str(self.path), "--root", str(self.dir), "--run", RUN,
-                             "--from", str(source), "--read", str(self.path))
+        code, out = self.cli(
+            "rewrite",
+            "--tasks",
+            str(self.path),
+            "--root",
+            str(self.dir),
+            "--run",
+            RUN,
+            "--from",
+            str(source),
+            "--read",
+            str(self.path))
         self.assertEqual((2, FIXTURE), (code, self.read()))
         self.assertIn("not --read", out)
 
@@ -3060,14 +3466,20 @@ class EventTests(unittest.TestCase):
         self.assertIn("already opens on the preamble", out)
 
     def test_a_hand_written_dash_row_is_refused_by_board_and_by_every_write(self):
-        dashed = FIXTURE.replace("| `chore/dispatch-command` | started |", "| `chore/dispatch-command` | started |\n"
-                                 "| sync | — | Harness sync #481 | PR #481 | done 2026-11-11: merged |")
+        dashed = FIXTURE.replace(
+            "| `chore/dispatch-command` | started |",
+            "| `chore/dispatch-command` | started |\n"
+            "| sync | — | Harness sync #481 | PR #481 | done 2026-11-11: merged |")
         self.write(dashed)
         with self.assertRaisesRegex(db.Refusal, "names no issue number and is not owed"):
             db.board(dashed, TODAY, {}, set(), owned=OWNED())
         self.issues = {1700: issue(1700)}
-        for args in (("place", "1700"), ("sync", "1700"), ("reconcile",), ("start", "1681", "--branch", "b",
-                                                                            "--worktree", "w")):
+        for args in (
+            ("place", "1700"),
+            ("sync", "1700"),
+            ("reconcile",),
+            ("start", "1681", "--branch", "b", "--worktree", "w")
+        ):
             with self.subTest(args=args):
                 code, out = self.cli(*args)
                 self.assertEqual((2, dashed), (code, self.read()))
@@ -3079,16 +3491,30 @@ class EventTests(unittest.TestCase):
         run.mkdir(parents=True)
         (run / "state.json").write_text("{}", encoding="utf-8")
         # Every action the built parser gives --run, so one added later fails here until its case is written.
-        given = {"move": ("S1",), "back": ("S1",), "done": ("S1",), "place": ("1", "S3", "1700"),
-                 "rewrite": ("--from", "x"), "lift": (), "split": ("1700",)}
+        given = {
+            "move": ("S1",),
+            "back": ("S1",),
+            "done": ("S1",),
+            "place": ("1", "S3", "1700"),
+            "rewrite": ("--from", "x"),
+            "lift": (),
+            "split": ("1700",)}
         self.assertEqual(run_actions(), set(given))
         with mock.patch.dict(os.environ, {db.DISPATCHED: ""}):
             for args in ((action, *given[action]) for action in sorted(given)):
                 with self.subTest(args=args):
                     err = io.StringIO()
                     with contextlib.redirect_stderr(err):
-                        code = db.main(["tasks", args[0], "--tasks", str(self.path), "--root", str(self.dir),
-                                        "--run", RUN, *args[1:]])
+                        code = db.main([
+                            "tasks",
+                            args[0],
+                            "--tasks",
+                            str(self.path),
+                            "--root",
+                            str(self.dir),
+                            "--run",
+                            RUN,
+                            *args[1:]])
                     self.assertEqual(2, code)
                     self.assertIn("writes no run", err.getvalue())
         self.assertEqual(["state.json"], [p.name for p in run.iterdir()])
@@ -3101,16 +3527,28 @@ class EventTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {db.DISPATCHED: value}):
                 self.assertEqual(2, self.cli("place", "1700")[0], repr(value))
         with mock.patch.dict(os.environ, {db.DISPATCHED: "1"}):
-            for args in (("place", "1700"), ("reconcile",), ("init",), ("done", "1681"),
-                         ("start", "1681", "--branch", "b", "--worktree", "w")):
+            for args in (
+                ("place", "1700"),
+                ("reconcile",),
+                ("init",),
+                ("done", "1681"),
+                ("start", "1681", "--branch", "b", "--worktree", "w")
+            ):
                 with self.subTest(args=args):
                     code, out = self.cli(*args)
                     self.assertEqual((2, FIXTURE), (code, self.read()))
                     self.assertIn("writes no task list", out)
 
     def test_work_with_no_issue_is_written_ended_and_found_by_its_branch(self):
-        code, out = self.cli("start", "owed", "--branch", "chore/tidy", "--worktree", ".claude/worktrees/tidy",
-                             "--what", "Tidy the README")
+        code, out = self.cli(
+            "start",
+            "owed",
+            "--branch",
+            "chore/tidy",
+            "--worktree",
+            ".claude/worktrees/tidy",
+            "--what",
+            "Tidy the README")
         self.assertEqual(0, code, out)
         row = next(r for r in db.parse_tasks(self.read()).in_progress if db.row_branch(r) == "chore/tidy")
         self.assertEqual(("—", "owed (not filed)", "Tidy the README", "started"), (*row.cells[:3], row.cells[4]))
@@ -3153,13 +3591,22 @@ class BoardTests(unittest.TestCase):
     def run_board(self, calls, extra=()):
         def fetch(n):
             calls.append(n)
-            return {1682: "touches definitions.json", 1683: "deploy/rabbitmq/definitions.json",
-                    1681: "src/gateway/program.cs", 1685: "a.cs", 1686: "b.cs", 1440: "docs/x.md"}.get(n, "")
+            return {
+                1682: "touches definitions.json",
+                1683: "deploy/rabbitmq/definitions.json",
+                1681: "src/gateway/program.cs",
+                1685: "a.cs",
+                1686: "b.cs",
+                1440: "docs/x.md"}.get(n, "")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01", *extra],
-                           body_source=fetch, open_source=lambda: {1440}, branch_source=NO_BRANCH,
-                           owned_source=OWNED, resumes_source=NO_RESUMES)
+            code = db.main(
+                ["board", "--tasks", str(self.path), "--today", "2026-11-01", *extra],
+                body_source=fetch,
+                open_source=lambda: {1440},
+                branch_source=NO_BRANCH,
+                owned_source=OWNED,
+                resumes_source=NO_RESUMES)
         return code, out.getvalue().splitlines()
 
     def test_board_prints_one_line_per_group(self):
@@ -3170,21 +3617,31 @@ class BoardTests(unittest.TestCase):
         self.assertIn("J1 | wave 2 | not ready: waits until 2026-11-09", lines[4])
 
     def low_batches(self, *rows, open_issues=frozenset(), berserk=False, resumed=None):
-        lines = db.board(tasks_of(*rows), TODAY, {n: f"`a/{n}.cs`" for n in range(1700, 1710)}, open_issues,
-                         berserk=berserk, owned=EveryIssue(), resumed=resumed)
+        lines = db.board(
+            tasks_of(*rows),
+            TODAY,
+            {n: f"`a/{n}.cs`" for n in range(1700, 1710)},
+            open_issues,
+            berserk=berserk,
+            owned=EveryIssue(),
+            resumed=resumed)
         return [text for text in lines if text.startswith("low batch: ")]
 
     def test_board_names_the_ready_lows_cut_one_to_a_group(self):
         rows = [line(labels="bug, low", number=1700 + k, gid=f"Z{k}") for k in range(3)]
         self.assertEqual(["low batch: Z0, Z1, Z2 are each one ready low in wave 1 on Opus"], self.low_batches(*rows))
-        for name, other in (("alone", None), ("in another wave", line(labels="low", number=1701, gid="Z1", wave=2)),
-                            ("on another model", line(labels="low", number=1701, gid="Z1").replace("Opus", "Sonnet")),
-                            ("beside a medium", line(labels="medium", number=1701, gid="Z1")),
-                            ("beside a held low", line(labels="low", depends="OWNER", number=1701, gid="Z1")),
-                            ("beside a dated low", line(labels="low", depends="2026-11-09", number=1701, gid="Z1")),
-                            # The fixture's In progress row is an owed one naming this plan.
-                            ("beside a taken low", line(labels="low", number=1701, gid="Z1",
-                                                        task="Fix `docs/superpowers/plans/2026-11-01-dispatch.md`"))):
+        for name, other in (
+            ("alone", None),
+            ("in another wave", line(labels="low", number=1701, gid="Z1", wave=2)),
+            ("on another model", line(labels="low", number=1701, gid="Z1").replace("Opus", "Sonnet")),
+            ("beside a medium", line(labels="medium", number=1701, gid="Z1")),
+            ("beside a held low", line(labels="low", depends="OWNER", number=1701, gid="Z1")),
+            ("beside a dated low", line(labels="low", depends="2026-11-09", number=1701, gid="Z1")),
+            # The fixture's In progress row is an owed one naming this plan.
+            (
+                "beside a taken low",
+                line(labels="low", number=1701, gid="Z1", task="Fix `docs/superpowers/plans/2026-11-01-dispatch.md`"))
+        ):
             with self.subTest(name):
                 self.assertEqual([], self.low_batches(rows[0], *([other] if other else [])))
 
@@ -3201,8 +3658,9 @@ class BoardTests(unittest.TestCase):
         # A group holding it launches at once, so joined to other lows its few items would never wait.
         rows = [line(labels="bug, low", number=1700 + k, gid=f"Z{k}") for k in range(3)]
         listed = db.OpenIssues({1700, 1701, 1702}, batches={1700}, items=lambda n: [None])
-        self.assertEqual(["low batch: Z1, Z2 are each one ready low in wave 1 on Opus"],
-                         self.low_batches(*rows, open_issues=listed))
+        self.assertEqual(
+            ["low batch: Z1, Z2 are each one ready low in wave 1 on Opus"],
+            self.low_batches(*rows, open_issues=listed))
 
     def test_a_low_is_read_from_github_before_the_cell(self):
         rows = [line(labels="low", number=1700, gid="Z0"), line(labels="medium", number=1701, gid="Z1")]
@@ -3215,18 +3673,26 @@ class BoardTests(unittest.TestCase):
         """The board's line of Z0, a batch of an open item added on each of `days`, with Z1 ready beside it."""
         listed = db.OpenIssues({1700, 1701}, batches={1700, *beside}, items=items or (lambda n: list(days)))
         rows = [line(labels="bug, low", number=1700, gid="Z0"), line(labels="medium", number=1701, gid="Z1")]
-        return db.board(tasks_of(*rows[:2 if other else 1]), TODAY, {1700: "`a/0.cs`", 1701: "`a/1.cs`"}, listed,
-                        owned=EveryIssue(), resumed=resumed)[0].split(" | ")[2]
+        return db.board(
+            tasks_of(*rows[:2 if other else 1]),
+            TODAY,
+            {1700: "`a/0.cs`", 1701: "`a/1.cs`"},
+            listed,
+            owned=EveryIssue(),
+            resumed=resumed)[0].split(" | ")[2]
 
     def test_a_small_new_batch_waits_while_other_work_is_ready(self):
         fresh, two_days, three_days = (TODAY - timedelta(days=n) for n in (0, 2, 3))
         held = "not ready: a low findings batch of {}, held while other work is ready"
         self.assertEqual(held.format("1 open item"), self.batch_line(fresh))
         self.assertEqual(held.format("4 open items"), self.batch_line(fresh, two_days, fresh, two_days))
-        for name, days, also in (("five items", [fresh] * 5, {}), ("three days old", [fresh, three_days], {}),
-                                 ("an item with no day", [fresh, None], {}),
-                                 ("nothing else ready", [fresh], {"other": False}),
-                                 ("only another small batch ready", [fresh], {"beside": {1701}})):
+        for name, days, also in (
+            ("five items", [fresh] * 5, {}),
+            ("three days old", [fresh, three_days], {}),
+            ("an item with no day", [fresh, None], {}),
+            ("nothing else ready", [fresh], {"other": False}),
+            ("only another small batch ready", [fresh], {"beside": {1701}})
+        ):
             with self.subTest(name):
                 self.assertEqual("ready", self.batch_line(*days, **also))
         self.assertEqual("resumed", self.batch_line(fresh, resumed={"Z0": ("resumed Z0: x", ".claude/worktrees/z0")}))
@@ -3234,8 +3700,9 @@ class BoardTests(unittest.TestCase):
     def test_a_batch_whose_items_cannot_be_read_waits_and_the_board_still_prints(self):
         def unread(_number):
             raise db.Refusal("gh-issue-text.sh exited 1")
-        self.assertEqual("not ready: a low findings batch whose items could not be read: gh-issue-text.sh exited 1",
-                         self.batch_line(items=unread))
+        self.assertEqual(
+            "not ready: a low findings batch whose items could not be read: gh-issue-text.sh exited 1",
+            self.batch_line(items=unread))
 
     def test_a_batch_is_read_from_github_by_its_title_and_its_open_items(self):
         body = ("Left open.\n\n- [x] `a.py:1` — done. (added 2026-10-01)\r\n- [ ] `b.py:2` — x. (added 2026-10-31)\r\n"
@@ -3246,7 +3713,8 @@ class BoardTests(unittest.TestCase):
                 return json.dumps({"number": int(args[0]), "title": db.BATCH_TITLE, "body": body})
             return json.dumps([{"number": n, "title": title, "state": state, "labels": [{"name": label}]}
                                for n, title, state, label in (
-                                   (1, db.BATCH_TITLE, "OPEN", "Low"), (2, db.BATCH_TITLE, "CLOSED", "low"),
+                                   (1, db.BATCH_TITLE, "OPEN", "Low"),
+                                   (2, db.BATCH_TITLE, "CLOSED", "low"),
                                    (3, "Low findings left by #9: x", "OPEN", "low"),
                                    (4, db.BATCH_TITLE, "OPEN", "bug"))])
         with mock.patch.object(db, "helper", side_effect=helper):
@@ -3254,21 +3722,25 @@ class BoardTests(unittest.TestCase):
             self.assertEqual({1, 4}, listed.batches)
             self.assertEqual([db.date(2026, 10, 31), None, None], listed.items(1))
             # The task list reads the text of the labelled one alone, so a stranger's copies of the title cost nothing.
-            self.assertEqual({1: 3, 2: None, 3: None, 4: None},
-                             {n: each.items for n, each in db.all_issues(".").items()})
+            self.assertEqual(
+                {1: 3, 2: None, 3: None, 4: None},
+                {n: each.items for n, each in db.all_issues(".").items()})
 
     def test_a_dry_run_prints_what_the_flag_releases(self):
         with open(self.path, "w", encoding="utf-8", newline="") as handle:
-            handle.write(FIXTURE.replace("`src/Gateway/Program.cs` | security, code | none |",
-                                         "`src/Gateway/Program.cs` | security, code | OWNER |"))
+            handle.write(FIXTURE.replace(
+                "`src/Gateway/Program.cs` | security, code | none |",
+                "`src/Gateway/Program.cs` | security, code | OWNER |"))
         before = self.path.read_bytes()
         _, plain = self.run_board([])
         self.assertTrue(next(ln for ln in plain if ln.startswith("S3")).startswith(
             "S3 | wave 1 | not ready: waits on a human | "))
         code, lines = self.run_board([], ["--berserk"])
         self.assertEqual(0, code)
-        self.assertTrue(next(ln for ln in lines if ln.startswith("S3")).startswith(
-            "S3 | wave 1 | released: waits on a human | free | "), lines)
+        self.assertTrue(
+            next(ln for ln in lines if ln.startswith("S3")).startswith(
+                "S3 | wave 1 | released: waits on a human | free | "),
+            lines)
         self.assertTrue(lines[0].startswith("S1 | wave 1 | ready | "), lines[0])
         self.assertIn("J1 | wave 2 | not ready: waits until 2026-11-09", lines[-1])
         self.assertEqual(before, self.path.read_bytes(), "a dry run writes nothing")
@@ -3281,36 +3753,60 @@ class BoardTests(unittest.TestCase):
         os.chdir(self.tmp.name)
         self.addCleanup(os.chdir, here)
         tree, branch, script = ".claude/worktrees/stray", "fix/stray", "artifacts/handoff/stray.py"
-        record = {"group": "Z1", "issues": [1700], "branch": branch, "head": "a" * 40, "script": script,
-                  "receipt": f"{script}.receipt", "paths": ["docs/x.md"]}
+        record = {
+            "group": "Z1",
+            "issues": [1700],
+            "branch": branch,
+            "head": "a" * 40,
+            "script": script,
+            "receipt": f"{script}.receipt",
+            "paths": ["docs/x.md"]}
         (Path(tree) / "artifacts" / "handoff").mkdir(parents=True)
         (Path(tree) / "artifacts" / "handoff" / "resume.json").write_text(json.dumps(record), encoding="utf-8")
         (Path(tree) / record["receipt"]).write_text("dry-run\n", encoding="utf-8")
-        dr.save_state(Path("artifacts") / "dispatch" / RUN, {"run": RUN, "pairs": 2, "lang": "en", "groups": {
-            "Z1": {"status": "returned", "worktree": tree, "branch": branch, "issues": [1700]}}})
-        Path(dr.HANDBACKS).write_text(json.dumps({tree: {**record, "run": RUN, "sha256": "0" * 64,
-                                                         "rows": {"Z1": {"before": "none", "marked": "OWNER"}}}}),
-                                      encoding="utf-8")
+        dr.save_state(
+            Path("artifacts") / "dispatch" / RUN,
+            {
+                "run": RUN,
+                "pairs": 2,
+                "lang": "en",
+                "groups": {
+                   "Z1": {"status": "returned", "worktree": tree, "branch": branch, "issues": [1700]}}})
+        Path(dr.HANDBACKS).write_text(
+            json.dumps({tree: {
+                **record,
+                "run": RUN,
+                "sha256": "0" * 64,
+                "rows": {"Z1": {"before": "none", "marked": "OWNER"}}}}),
+            encoding="utf-8")
         # The real scan sees the stray, so the board below is unchanged because run_board does not ask for it.
-        self.assertEqual([f"resume held {tree}: {script}.receipt's last line is 'dry-run', not applied"],
-                         dr.resumes(".", db.groups(db.parse_tasks(FIXTURE)))[1])
+        self.assertEqual(
+            [f"resume held {tree}: {script}.receipt's last line is 'dry-run', not applied"],
+            dr.resumes(".", db.groups(db.parse_tasks(FIXTURE)))[1])
         self.assertEqual(expected, self.run_board([]))
 
     def test_a_question_added_on_github_after_the_row_was_placed_holds_its_group(self):
         # S3's row says `security, code`; the owner then labels its issue `question`, and no reconcile rewrites the cell.
         def listed(labels):
-            data = json.dumps([{"number": 1681, "title": "x", "state": "OPEN", "labels": labels},
-                               {"number": 1440, "title": "y", "state": "OPEN", "labels": []}])
+            data = json.dumps([
+                {"number": 1681, "title": "x", "state": "OPEN", "labels": labels},
+                {"number": 1440, "title": "y", "state": "OPEN", "labels": []}])
             with mock.patch.object(db, "helper", return_value=data):
                 return db.open_issues(".")
-        for labels, readiness in (([{"name": "security"}], "ready"),
-                                  ([{"name": "security"}, {"name": "question"}], "not ready: waits on a human")):
+        for labels, readiness in (
+            ([{"name": "security"}], "ready"),
+            ([{"name": "security"}, {"name": "question"}], "not ready: waits on a human")
+        ):
             with self.subTest(labels=labels):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
-                    code = db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01"],
-                                   body_source=lambda n: "", open_source=lambda: listed(labels),
-                                   branch_source=NO_BRANCH, owned_source=OWNED, resumes_source=NO_RESUMES)
+                    code = db.main(
+                        ["board", "--tasks", str(self.path), "--today", "2026-11-01"],
+                        body_source=lambda n: "",
+                        open_source=lambda: listed(labels),
+                        branch_source=NO_BRANCH,
+                        owned_source=OWNED,
+                        resumes_source=NO_RESUMES)
                 self.assertEqual(0, code)
                 s3 = next(ln for ln in out.getvalue().splitlines() if ln.startswith("S3"))
                 self.assertTrue(s3.startswith(f"S3 | wave 1 | {readiness} | "), s3)
@@ -3331,8 +3827,9 @@ class BoardTests(unittest.TestCase):
             handle.write(tasks_of(line(labels="question, code")))
         for berserk, readiness in ((False, "not ready: waits on a human"), (True, "released: waits on a human")):
             with self.subTest(berserk=berserk):
-                dr.save_state(run, {"run": RUN, "pairs": 2, "lang": "en", "berserk": berserk, "conducted": True,
-                                    "groups": {}})
+                dr.save_state(
+                    run,
+                    {"run": RUN, "pairs": 2, "lang": "en", "berserk": berserk, "conducted": True, "groups": {}})
                 _, lines = self.run_board([], ["--run", RUN, "--root", self.tmp.name])
                 self.assertTrue(lines[0].startswith(f"Z1 | wave 1 | {readiness} | "), lines)
 
@@ -3351,8 +3848,13 @@ class BoardTests(unittest.TestCase):
         # The run's copy is served only while the list's `updatedAt` is the one it was read at.
         run = Path(self.tmp.name) / "artifacts" / "dispatch" / RUN
         dr.save_state(run, {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
-        texts = {1682: "touches definitions.json", 1683: "deploy/rabbitmq/definitions.json",
-                 1681: "src/gateway/program.cs", 1685: "a.cs", 1686: "b.cs", 1440: "docs/x.md"}
+        texts = {
+            1682: "touches definitions.json",
+            1683: "deploy/rabbitmq/definitions.json",
+            1681: "src/gateway/program.cs",
+            1685: "a.cs",
+            1686: "b.cs",
+            1440: "docs/x.md"}
         stamps = {n: "2026-11-01T00:00:00Z" for n in texts}
 
         def board():
@@ -3364,9 +3866,21 @@ class BoardTests(unittest.TestCase):
             listed = db.OpenIssues({1440}, known=set(texts), updated=dict(stamps))
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                code = db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01", "--root",
-                                self.tmp.name, "--run", RUN], body_source=fetch, open_source=lambda: listed,
-                               branch_source=NO_BRANCH, owned_source=OWNED)
+                code = db.main(
+                    [
+                        "board",
+                        "--tasks",
+                        str(self.path),
+                        "--today",
+                        "2026-11-01",
+                        "--root",
+                        self.tmp.name,
+                        "--run",
+                        RUN],
+                    body_source=fetch,
+                    open_source=lambda: listed,
+                    branch_source=NO_BRANCH,
+                    owned_source=OWNED)
             self.assertEqual(0, code)
             return sorted(calls), out.getvalue().splitlines()
 
@@ -3405,14 +3919,19 @@ class BoardTests(unittest.TestCase):
         # current body before the earlier ones, and each earlier one before the next in `<n>.earlier.txt`.
         tasks = db.parse_tasks(self.path.read_text("utf-8"))
         number = sorted({r.number for r in tasks.remaining if r.number is not None})[0]
-        for run, versions in (("current", ("touches `docs/harness/`", "edited, `half quoted")),
-                              ("earlier", ("edited, `half quoted", "touches `docs/harness/`", "edited again"))):
+        for run, versions in (
+            ("current", ("touches `docs/harness/`", "edited, `half quoted")),
+            ("earlier", ("edited, `half quoted", "touches `docs/harness/`", "edited again"))
+        ):
             with self.subTest(run=run):
                 texts = {}
                 for stamp, text in enumerate(versions):
                     texts[number] = text
-                    bodies = db._bodies(tasks, Path(self.tmp.name) / run, lambda n: texts.get(n, ""),
-                                        {number: str(stamp)})
+                    bodies = db._bodies(
+                        tasks,
+                        Path(self.tmp.name) / run,
+                        lambda n: texts.get(n, ""),
+                        {number: str(stamp)})
                 joined = db._every_text(Path(self.tmp.name) / run, bodies)[number]
                 self.assertIn("docs/harness", db.extract_paths(joined), joined)
 
@@ -3430,11 +3949,11 @@ class BoardTests(unittest.TestCase):
             self.assertEqual({"android", "x.md", "y.md"}, db.group_claim(group, db._every_text(run, bodies)).paths)
 
     def test_the_open_list_carries_each_issues_update_stamp(self):
-        data = json.dumps([{"number": 1681, "title": "x", "state": "OPEN", "labels": [],
-                            "updatedAt": "2026-11-01T00:00:00Z"},
-                           {"number": 1440, "title": "y", "state": "CLOSED", "labels": [], "updatedAt": "t2"},
-                           {"number": 1683, "title": "z", "state": "OPEN", "labels": [], "updatedAt": 7},
-                           {"number": 1685, "title": "w", "state": "OPEN", "labels": []}])
+        data = json.dumps([
+            {"number": 1681, "title": "x", "state": "OPEN", "labels": [], "updatedAt": "2026-11-01T00:00:00Z"},
+            {"number": 1440, "title": "y", "state": "CLOSED", "labels": [], "updatedAt": "t2"},
+            {"number": 1683, "title": "z", "state": "OPEN", "labels": [], "updatedAt": 7},
+            {"number": 1685, "title": "w", "state": "OPEN", "labels": []}])
         with mock.patch.object(db, "helper", return_value=data):
             listed = db.open_issues(".")
         self.assertEqual({1681: "2026-11-01T00:00:00Z", 1440: "t2"}, listed.updated)
@@ -3442,21 +3961,28 @@ class BoardTests(unittest.TestCase):
     def test_board_reads_bodies_the_open_set_and_the_authors_through_the_helpers(self):
         # No source injected: the real ones run the repository's helpers through Git's bash, here stubs.
         root = Path(self.tmp.name)
-        bodies = {1682: "touches definitions.json", 1683: "deploy/rabbitmq/definitions.json",
-                  1681: "src/gateway/program.cs", 1685: "a.cs", 1686: "b.cs", 1440: "docs/x.md"}
+        bodies = {
+            1682: "touches definitions.json",
+            1683: "deploy/rabbitmq/definitions.json",
+            1681: "src/gateway/program.cs",
+            1685: "a.cs",
+            1686: "b.cs",
+            1440: "docs/x.md"}
         cases = "".join(f"  {n}) echo '{json.dumps({'number': n, 'title': 't', 'state': 'OPEN', 'body': b})}' ;;\n"
                         for n, b in bodies.items())
         stub(root, "gh-issue-text.sh", f'case "$1" in\n{cases}esac\n')
-        listed = [{"number": 1440, "title": "t", "state": "OPEN", "labels": []},
-                  {"number": 1682, "title": "t", "state": "CLOSED", "labels": []}]
+        listed = [
+            {"number": 1440, "title": "t", "state": "OPEN", "labels": []},
+            {"number": 1682, "title": "t", "state": "CLOSED", "labels": []}]
         stub(root, "gh-issue-list.sh", f"echo '{json.dumps(listed)}'\n")
         stub(root, "gh-issue-owned.sh", f"echo '{json.dumps(sorted(set(bodies) - {1681}))}'\n")
         run = root / "artifacts" / "dispatch" / RUN
         dr.save_state(run, {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = db.main(["board", "--tasks", str(self.path), "--today", "2026-11-01", "--root", str(root),
-                            "--run", RUN], branch_source=NO_BRANCH)
+            code = db.main(
+                ["board", "--tasks", str(self.path), "--today", "2026-11-01", "--root", str(root), "--run", RUN],
+                branch_source=NO_BRANCH)
         self.assertEqual(0, code, err.getvalue())
         lines = out.getvalue().splitlines()
         self.assertTrue(lines[0].startswith("S1 | wave 1 | ready | free | "), lines[0])
@@ -3474,10 +4000,13 @@ class BoardTests(unittest.TestCase):
         # blueprint-backend's night of 2026-12-10: GitHub answered 503 and 504 for minutes, and each launch read that
         # met one sent its group back onto the owner, as a refusal nobody but GitHub had made.
         root = Path(self.tmp.name)
-        stub(root, "gh-issue-owned.sh", 'n=$(cat count 2> /dev/null || echo 0); echo $((n + 1)) > count\n'
-                                        '[ "$n" -lt 2 ] || { echo "[1682]"; exit 0; }\n'
-                                        'echo "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)" >&2\n'
-                                        'exit 1\n')
+        stub(
+            root,
+            "gh-issue-owned.sh",
+            'n=$(cat count 2> /dev/null || echo 0); echo $((n + 1)) > count\n'
+            '[ "$n" -lt 2 ] || { echo "[1682]"; exit 0; }\n'
+            'echo "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)" >&2\n'
+            'exit 1\n')
         stub(root, "gh-issue-list.sh", 'echo "non-200 OK status code: 503 Service Unavailable body: x" >&2\nexit 1\n')
         stub(root, "main-red-open.sh", 'echo "HTTP 502: Bad Gateway (https://api.github.com/graphql)" >&2\nexit 2\n')
         stub(root, "gh-issue-text.sh", 'echo "HTTP 404: Not Found" >&2\nexit 1\n')
@@ -3487,15 +4016,22 @@ class BoardTests(unittest.TestCase):
         with mock.patch.object(db, "RETRY_SLEEP", pauses.append):
             self.assertEqual(frozenset({1682}), db.owned_issues(str(root)))
             self.assertEqual([5, 15], pauses, "a 5xx was not read again after each pause")
-            for read, said in ((lambda: db.open_issues(str(root)), "gh-issue-list.sh exited 1: non-200 OK status "
-                                                                   "code: 503"),
-                               (lambda: db.main_red(str(root)), "main-red-open.sh exited 2: HTTP 502")):
+            for read, said in (
+                (
+                    lambda: db.open_issues(str(root)),
+                    "gh-issue-list.sh exited 1: non-200 OK status "
+                    "code: 503"),
+                (lambda: db.main_red(str(root)), "main-red-open.sh exited 2: HTTP 502")
+            ):
                 pauses.clear()
                 with self.subTest(said=said), self.assertRaisesRegex(db.GitHubDown, said):
                     read()
                 self.assertEqual([5, 15], pauses)
             pauses.clear()
-            stub(root, "gh-issue-list.sh", 'echo "net/http: TLS handshake timeout; pauses=${GH_READ_PAUSES-unset}." >&2\nexit 1\n')
+            stub(
+                root,
+                "gh-issue-list.sh",
+                'echo "net/http: TLS handshake timeout; pauses=${GH_READ_PAUSES-unset}." >&2\nexit 1\n')
             # The board makes the tries itself: the helper's own would outlast the limit its child is held to.
             with self.assertRaisesRegex(db.GitHubDown, r"TLS handshake timeout; pauses=\.$"):
                 db.open_issues(str(root))
@@ -3538,16 +4074,26 @@ class OnlyTheOwnersIssuesRun(unittest.TestCase):
         self.assertEqual((False, "owed, not filed"), db.runnable(group, frozenset(), set(), TODAY))
 
     def test_the_board_names_the_issue_and_a_dry_run_cannot_release_it(self):
-        lines = db.board(tasks_of(line(number=1700)), TODAY, {1700: "docs/a.md"}, set(), berserk=True,
-                         owned=frozenset())
+        lines = db.board(
+            tasks_of(line(number=1700)),
+            TODAY,
+            {1700: "docs/a.md"},
+            set(),
+            berserk=True,
+            owned=frozenset())
         self.assertIn(f"not ready: {db.NOT_OWNERS}: #1700", lines[0])
         self.assertNotIn("released", lines[0])
 
     def test_the_board_reads_no_claim_of_a_strangers_group(self):
         text = tasks_of(line(number=1700), line(number=1701, gid="Z2"))
         with mock.patch.object(db, "group_claim", wraps=db.group_claim) as read:
-            lines = db.board(text, TODAY, {1700: "docs/a.md", 1701: "docs/a.md"}, set(), owned=frozenset({1701}),
-                             resumed={"Z1": ("approved Z1: PR #5", ".claude/worktrees/a")})
+            lines = db.board(
+                text,
+                TODAY,
+                {1700: "docs/a.md", 1701: "docs/a.md"},
+                set(),
+                owned=frozenset({1701}),
+                resumed={"Z1": ("approved Z1: PR #5", ".claude/worktrees/a")})
         self.assertEqual(["Z2"], [call.args[0].id for call in read.call_args_list])
         self.assertEqual(f"Z1 | wave 1 | not ready: {db.NOT_OWNERS}: #1700 | no claim read", lines[0])
         self.assertIn("Z2 | wave 1 | ready | free | 2 paths", lines)
@@ -3595,16 +4141,21 @@ class ChildTimeout(unittest.TestCase):
         return outcome, time.monotonic() - started
 
     def test_a_hung_child_with_a_grandchild_on_its_stdout_is_refused_in_time(self):
-        with (tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory,
-              mock.patch.object(db, "CHILD_TIMEOUT", 2), mock.patch.object(db, "DRAIN_TIMEOUT", self.DRAIN)):
+        with (
+            tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory,
+            mock.patch.object(db, "CHILD_TIMEOUT", 2),
+            mock.patch.object(db, "DRAIN_TIMEOUT", self.DRAIN)
+        ):
             outcome, took = self.call_in_thread(lambda: db._child([BASH, str(hung_child(directory))], directory))
         self.assertIsInstance(outcome.get("error"), db.Refusal, outcome)
         self.assertIn("took over 2 s", str(outcome["error"]))
         self.assertLess(took, self.DRAIN - 15, "the call waited out the drain, so the grandchild outlived the timeout")
 
     def test_a_hung_child_given_input_is_ended_in_time_too(self):
-        with (tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory,
-              mock.patch.object(db, "DRAIN_TIMEOUT", self.DRAIN)):
+        with (
+            tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory,
+            mock.patch.object(db, "DRAIN_TIMEOUT", self.DRAIN)
+        ):
             script = str(hung_child(directory))
             outcome, took = self.call_in_thread(lambda: db.run_bounded([BASH, script], directory, 2, None, b"title\n"))
         self.assertIsInstance(outcome.get("error"), db.subprocess.TimeoutExpired, outcome)
@@ -3614,8 +4165,9 @@ class ChildTimeout(unittest.TestCase):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             script = Path(directory) / "echo.sh"
             script.write_bytes(b"#!/usr/bin/env bash\ncat\n")
-            self.assertEqual((0, "один\n".encode("utf-8"), b""),
-                             db.run_bounded([BASH, str(script)], directory, self.LIMIT, None, "один\n".encode("utf-8")))
+            self.assertEqual(
+                (0, "один\n".encode("utf-8"), b""),
+                db.run_bounded([BASH, str(script)], directory, self.LIMIT, None, "один\n".encode("utf-8")))
             piped = []
             with mock.patch.object(db.subprocess, "Popen", side_effect=lambda *a, **k: piped.append(k) or 1 / 0):
                 with self.assertRaises(ZeroDivisionError):
@@ -3640,7 +4192,9 @@ class ChildTimeout(unittest.TestCase):
         self.assertTrue(flags[0] & db.CREATE_SUSPENDED, flags)
         inside = ctypes.c_int(0)
         self.assertTrue(ctypes.WinDLL("kernel32").IsProcessInJob(
-            ctypes.c_void_p(int(process._handle)), ctypes.c_void_p(job), ctypes.byref(inside)))
+            ctypes.c_void_p(int(process._handle)),
+            ctypes.c_void_p(job),
+            ctypes.byref(inside)))
         self.assertTrue(inside.value)
 
     def test_an_interrupt_ends_the_tree_too(self):
@@ -3651,9 +4205,11 @@ class ChildTimeout(unittest.TestCase):
             ended.append(process.pid)
             real(process, job)
 
-        with (tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory,
-              mock.patch.object(db.subprocess.Popen, "communicate", side_effect=KeyboardInterrupt),
-              mock.patch.object(db, "_end_tree", spy)):
+        with (
+            tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory,
+            mock.patch.object(db.subprocess.Popen, "communicate", side_effect=KeyboardInterrupt),
+            mock.patch.object(db, "_end_tree", spy)
+        ):
             with self.assertRaises(KeyboardInterrupt):
                 db.run_bounded([BASH, str(hung_child(directory))], directory, self.LIMIT)
         self.assertEqual(1, len(ended))

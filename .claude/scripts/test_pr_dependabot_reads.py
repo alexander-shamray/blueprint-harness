@@ -16,8 +16,18 @@ from test_dependabot_own import StubbedGh
 LIST = SCRIPTS / "pr-dependabot-list.sh"
 MAIN = SCRIPTS / "pr-main-checks.sh"
 SHA = "c" * 40
-WORDS = ("success", "skipped", "neutral", "failure", "cancelled", "timed_out", "action_required", "startup_failure",
-         "stale", "error", "pending")
+WORDS = (
+    "success",
+    "skipped",
+    "neutral",
+    "failure",
+    "cancelled",
+    "timed_out",
+    "action_required",
+    "startup_failure",
+    "stale",
+    "error",
+    "pending")
 
 STUB = """#!/usr/bin/env bash
 echo "$*" >> "$STUB_CALLS"
@@ -47,9 +57,13 @@ class StubbedReads:
         for name, body in files.items():
             text = body if isinstance(body, str) else json.dumps(body)
             (self.bin / f"{name}.json").write_text(text, encoding="utf-8", newline="\n")
-        env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
-               **{f"STUB_{name}_FILE": (self.bin / f"{name}.json").as_posix() for name in files},
-               "STUB_CALLS": self.calls.as_posix(), "STUB_SHA": SHA, **more}
+        env = {
+            **os.environ,
+            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+            **{f"STUB_{name}_FILE": (self.bin / f"{name}.json").as_posix() for name in files},
+            "STUB_CALLS": self.calls.as_posix(),
+            "STUB_SHA": SHA,
+            **more}
         return subprocess.run([BASH, str(helper), *args], capture_output=True, text=True, encoding="utf-8", env=env)
 
     def assert_exit(self, result, code, message):
@@ -67,10 +81,18 @@ def status_context(name="legacy", state="SUCCESS"):
 
 
 def row(number, login="app/dependabot", base="main", owner="acme/widgets", cross=False, checks=()):
-    return {"number": number, "title": f"bump x to {number}", "author": {"is_bot": True, "login": login},
-            "baseRefName": base, "headRefName": f"dependabot/nuget/x-{number}", "headRefOid": f"{number:040x}",
-            "headRepository": None if owner is None else {"nameWithOwner": owner}, "isCrossRepository": cross,
-            "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "statusCheckRollup": list(checks)}
+    return {
+        "number": number,
+        "title": f"bump x to {number}",
+        "author": {"is_bot": True, "login": login},
+        "baseRefName": base,
+        "headRefName": f"dependabot/nuget/x-{number}",
+        "headRefOid": f"{number:040x}",
+        "headRepository": None if owner is None else {"nameWithOwner": owner},
+        "isCrossRepository": cross,
+        "mergeable": "MERGEABLE",
+        "mergeStateStatus": "CLEAN",
+        "statusCheckRollup": list(checks)}
 
 
 class TheOpenDependabotPullRequests(StubbedReads, unittest.TestCase):
@@ -85,9 +107,17 @@ class TheOpenDependabotPullRequests(StubbedReads, unittest.TestCase):
 
     def test_a_row_is_printed_with_exactly_its_fields(self):
         printed = self.listed(row(7, checks=[check_run()]))
-        self.assertEqual([{"number": 7, "title": "bump x to 7", "headRefName": "dependabot/nuget/x-7",
-                           "headRefOid": f"{7:040x}", "isCrossRepository": False, "mergeable": "MERGEABLE",
-                           "mergeStateStatus": "CLEAN", "checks": [{"name": "ci", "state": "success"}]}], printed)
+        self.assertEqual(
+            [{
+                "number": 7,
+                "title": "bump x to 7",
+                "headRefName": "dependabot/nuget/x-7",
+                "headRefOid": f"{7:040x}",
+                "isCrossRepository": False,
+                "mergeable": "MERGEABLE",
+                "mergeStateStatus": "CLEAN",
+                "checks": [{"name": "ci", "state": "success"}]}],
+            printed)
 
     def test_the_listing_asks_for_open_dependabot_pull_requests_into_main_here(self):
         self.listed()
@@ -114,22 +144,39 @@ class TheOpenDependabotPullRequests(StubbedReads, unittest.TestCase):
         self.assertEqual([True, True, True], [r["isCrossRepository"] for r in printed])
 
     def test_states_are_normalised(self):
-        graphql = {"SUCCESS": "success", "SKIPPED": "skipped", "NEUTRAL": "neutral", "FAILURE": "failure",
-                   "CANCELLED": "cancelled", "TIMED_OUT": "timed_out", "ACTION_REQUIRED": "action_required",
-                   "STARTUP_FAILURE": "startup_failure", "STALE": "stale"}
+        graphql = {
+            "SUCCESS": "success",
+            "SKIPPED": "skipped",
+            "NEUTRAL": "neutral",
+            "FAILURE": "failure",
+            "CANCELLED": "cancelled",
+            "TIMED_OUT": "timed_out",
+            "ACTION_REQUIRED": "action_required",
+            "STARTUP_FAILURE": "startup_failure",
+            "STALE": "stale"}
         checks = [check_run(word, conclusion=conclusion) for conclusion, word in graphql.items()]
-        checks += [check_run("unsettled", status="IN_PROGRESS", conclusion=None),
-                   check_run("queued", status="QUEUED", conclusion=""),
-                   check_run("settled-late", status="IN_PROGRESS", conclusion="SUCCESS"),
-                   check_run("no-conclusion", conclusion=None),
-                   status_context("context-success"), status_context("context-error", "ERROR"),
-                   status_context("context-failure", "FAILURE"), status_context("context-pending", "PENDING"),
-                   status_context("context-expected", "EXPECTED")]
+        checks += [
+            check_run("unsettled", status="IN_PROGRESS", conclusion=None),
+            check_run("queued", status="QUEUED", conclusion=""),
+            check_run("settled-late", status="IN_PROGRESS", conclusion="SUCCESS"),
+            check_run("no-conclusion", conclusion=None),
+            status_context("context-success"),
+            status_context("context-error", "ERROR"),
+            status_context("context-failure", "FAILURE"),
+            status_context("context-pending", "PENDING"),
+            status_context("context-expected", "EXPECTED")]
         states = {check["name"]: check["state"] for check in self.listed(row(1, checks=checks))[0]["checks"]}
         expected = {word: word for word in graphql.values()}
-        expected.update({"unsettled": "pending", "queued": "pending", "settled-late": "pending",
-                         "no-conclusion": "pending", "context-success": "success", "context-error": "error",
-                         "context-failure": "failure", "context-pending": "pending", "context-expected": "pending"})
+        expected.update({
+            "unsettled": "pending",
+            "queued": "pending",
+            "settled-late": "pending",
+            "no-conclusion": "pending",
+            "context-success": "success",
+            "context-error": "error",
+            "context-failure": "failure",
+            "context-pending": "pending",
+            "context-expected": "pending"})
         self.assertEqual(expected, states)
         self.assertEqual(set(WORDS), set(states.values()), "a word of the vocabulary has no case")
 
@@ -142,16 +189,20 @@ class TheOpenDependabotPullRequests(StubbedReads, unittest.TestCase):
         # The rollup keeps a run Gates' concurrency group cancelled beside the run that superseded it.
         def started(at, **kw):
             return {**check_run("gates", **kw), "workflowName": "Gates", "startedAt": at}
-        checks = [started("2026-12-10T01:00:00Z", conclusion="CANCELLED"), started("2026-12-10T01:00:05Z"),
-                  {**started("2026-12-10T01:00:01Z", conclusion="FAILURE"), "workflowName": "ci"}]
+        checks = [
+            started("2026-12-10T01:00:00Z", conclusion="CANCELLED"),
+            started("2026-12-10T01:00:05Z"),
+            {**started("2026-12-10T01:00:01Z", conclusion="FAILURE"), "workflowName": "ci"}]
         printed = self.listed(row(1, checks=checks))[0]["checks"]
         self.assertEqual(sorted(["success", "failure"]), sorted(check["state"] for check in printed))
 
     def test_a_cancelled_duplicate_is_left_out_though_it_started_last(self):
         def of(run_id, conclusion):
-            return {**check_run("gates", conclusion=conclusion), "workflowName": "Gates",
-                    "startedAt": f"2026-12-10T01:00:{run_id}Z",
-                    "detailsUrl": f"https://github.com/acme/widgets/actions/runs/{run_id}/job/1"}
+            return {
+                **check_run("gates", conclusion=conclusion),
+                "workflowName": "Gates",
+                "startedAt": f"2026-12-10T01:00:{run_id}Z",
+                "detailsUrl": f"https://github.com/acme/widgets/actions/runs/{run_id}/job/1"}
         printed = self.listed(row(1, checks=[of(11, "SUCCESS"), of(12, "CANCELLED")]))
         self.assertEqual([{"name": "gates", "state": "success"}], printed[0]["checks"])
 
@@ -199,15 +250,20 @@ def runs_page(*runs, total=None):
 
 
 def status_page(*statuses):
-    return {"state": "success", "total_count": len(statuses),
-            "statuses": [{"context": name, "state": state} for name, state in statuses]}
+    return {
+        "state": "success",
+        "total_count": len(statuses),
+        "statuses": [{"context": name, "state": state} for name, state in statuses]}
 
 
 class TheChecksOnMain(StubbedReads, unittest.TestCase):
 
     def read(self, runs=None, status=None, **more):
-        return self.run_helper(MAIN, runs=runs_page(rest_run()) if runs is None else runs,
-                               status=status_page() if status is None else status, **more)
+        return self.run_helper(
+            MAIN,
+            runs=runs_page(rest_run()) if runs is None else runs,
+            status=status_page() if status is None else status,
+            **more)
 
     def checks(self, **kw):
         result = self.read(**kw)
@@ -215,10 +271,15 @@ class TheChecksOnMain(StubbedReads, unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_runs_and_statuses_are_one_list(self):
-        printed = self.checks(runs=runs_page(rest_run(), rest_run("build", conclusion="failure")),
-                              status=status_page(("legacy", "success")))
-        self.assertEqual([{"name": "ci", "state": "success"}, {"name": "build", "state": "failure"},
-                          {"name": "legacy", "state": "success"}], printed)
+        printed = self.checks(
+            runs=runs_page(rest_run(), rest_run("build", conclusion="failure")),
+            status=status_page(("legacy", "success")))
+        self.assertEqual(
+            [
+                {"name": "ci", "state": "success"},
+                {"name": "build", "state": "failure"},
+                {"name": "legacy", "state": "success"}],
+            printed)
 
     def test_main_is_resolved_once_and_both_reads_name_that_commit(self):
         # `heads/main`, since a bare `main` is also what a tag of that name answers to; and one commit for both
@@ -242,15 +303,25 @@ class TheChecksOnMain(StubbedReads, unittest.TestCase):
     def test_states_are_normalised(self):
         conclusions = [word for word in WORDS if word not in ("error", "pending")]
         runs = [rest_run(word, conclusion=word) for word in conclusions]
-        runs += [rest_run("unsettled", status="in_progress", conclusion=None),
-                 rest_run("queued", status="queued", conclusion=None), rest_run("no-conclusion", conclusion=None)]
-        status = status_page(("context-success", "success"), ("context-error", "error"),
-                             ("context-failure", "failure"), ("context-pending", "pending"))
+        runs += [
+            rest_run("unsettled", status="in_progress", conclusion=None),
+            rest_run("queued", status="queued", conclusion=None),
+            rest_run("no-conclusion", conclusion=None)]
+        status = status_page(
+            ("context-success", "success"),
+            ("context-error", "error"),
+            ("context-failure", "failure"),
+            ("context-pending", "pending"))
         states = {check["name"]: check["state"] for check in self.checks(runs=runs_page(*runs), status=status)}
         expected = {word: word for word in conclusions}
-        expected.update({"unsettled": "pending", "queued": "pending", "no-conclusion": "pending",
-                         "context-success": "success", "context-error": "error", "context-failure": "failure",
-                         "context-pending": "pending"})
+        expected.update({
+            "unsettled": "pending",
+            "queued": "pending",
+            "no-conclusion": "pending",
+            "context-success": "success",
+            "context-error": "error",
+            "context-failure": "failure",
+            "context-pending": "pending"})
         self.assertEqual(expected, states)
         self.assertEqual(set(WORDS), set(states.values()), "a word of the vocabulary has no case")
 
@@ -299,13 +370,21 @@ class TheFilesOfAPullRequest(StubbedGh, unittest.TestCase):
         result = self.run_helper("pr-dependabot-files.sh", "7", files=pages)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(["a.yml", "b.yml", "old.yml", "c"], json.loads(result.stdout))
-        self.assertIn("api repos/acme/widgets/pulls/7/files?per_page=100 --paginate",
-                      self.calls.read_text(encoding="utf-8"))
+        self.assertIn(
+            "api repos/acme/widgets/pulls/7/files?per_page=100 --paginate",
+            self.calls.read_text(encoding="utf-8"))
 
     def test_a_list_that_is_not_whole_is_refused(self):
         cut = [{"filename": f"f{n}"} for n in range(3000)]
-        for files, code in (("oops", 3), ("", 3), ([], 3), ({"message": "Not Found"}, 3), ([{"name": "x"}], 3),
-                            ([{"filename": None}], 3), (cut, 4)):
+        for files, code in (
+            ("oops", 3),
+            ("", 3),
+            ([], 3),
+            ({"message": "Not Found"}, 3),
+            ([{"name": "x"}], 3),
+            ([{"filename": None}], 3),
+            (cut, 4)
+        ):
             with self.subTest(files=str(files)[:40]):
                 result = self.run_helper("pr-dependabot-files.sh", "7", files=files)
                 self.assertEqual((code, ""), (result.returncode, result.stdout), result.stderr)
