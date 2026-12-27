@@ -160,13 +160,19 @@ def command(script, digest):
 OLD, SURVEY_OLD = 15 * 60, 60 * 60
 
 
+def age_of(at):
+    """How many seconds ago the time `at` was, None where it is none."""
+    try:
+        return time.time() - datetime.fromisoformat(at).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
 def source(name, at=None, wrong="", old=None, note=""):
     """One of what the page is read from, as its sign lists them: `at`, when it was read, None for what is read anew for each
     answer; `wrong`, why it is not read or that it is `old` seconds old, "" where all is well; and a `note` that is no fault."""
-    try:
-        age = time.time() - datetime.fromisoformat(at).timestamp()
-    except (TypeError, ValueError):
-        at, age = None, None
+    age = age_of(at)
+    at = None if age is None else at
     if old and not wrong:
         wrong = "ещё не прочитано" if age is None else "давно не читалось" if age > old else ""
     return {"name": name, "at": at, "wrong": wrong, "note": note}
@@ -840,16 +846,19 @@ class Runs:
     def _heading(repos, absent=()):
         """`task_graph.total` of these repositories as the graph has them, with what a heading says beside it: the syncs,
         the ids of the issues `filed` today, None where that is known of no repository, how many of them are paused, how
-        many were `filed_since` the open conductor run began, and the names of those whose list, or whose pull requests,
-        cannot be read, `untold` those whose issues of today are not known."""
+        many were `filed_since` the open conductor run began, and the names of those whose list cannot be read, `untold`
+        those whose issues of today are not known, and `stale`, since when GitHub does not answer, {"at": the oldest of the
+        last good readings, "repos": the names of whose, None for all}, None where it does or never did."""
         read = [(repo["name"], repo["today"]) for repo in repos if repo["today"]]
         filed = [(name, each) for name, today in read for each in today["filed"]]
         since = [today["since"] for _, today in read if today["since"] is not None]
+        late = [repo for repo in repos if repo["unread"] and repo["asked"]]
         return {**task_graph.total([repo["summary"] for repo in repos]),
                 "syncing": sum(repo["syncing"] for repo in repos) or None,
                 "syncs": sum(repo["syncs"] for repo in repos) or None,
                 "unread": sorted({*absent, *(repo["name"] for repo in repos if repo["error"])}) or None,
-                "blind": [repo["name"] for repo in repos if repo["unread"]] or None,
+                "stale": {"at": min(repo["asked"] for repo in late),
+                          "repos": None if len(late) == len(repos) else [repo["name"] for repo in late]} if late else None,
                 "filed": [f"{name}#{each['number']}" for name, each in filed] if read else None,
                 "filed_paused": sum(task_graph.on_hold(each) for _, each in filed) or None,
                 "filed_since": sum(since) if since else None,
@@ -1480,6 +1489,9 @@ class Runs:
             slug = slug if isinstance(slug, str) and SLUG.fullmatch(slug) else None
             pulls, unread = self.pulls.of(self.root, path, slug) if slug else ({}, "")
             read_at[name] = pulls.get("at")
+            age = age_of(read_at[name])
+            # A reading that failed is tried again, and until the last good one is old its numbers stand and nothing is said.
+            unread = "" if age is not None and age <= OLD else unread
             today = pulls.get("today")
             sync = self._sync(path, self._left_sync(path, held) if self.pulls is Unasked else pulls.get("sync"), held)
             linked[name] = self._link(path, slug, held, made, pulls, sync, unread)

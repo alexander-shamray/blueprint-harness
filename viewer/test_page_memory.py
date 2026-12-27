@@ -51,7 +51,8 @@ def given():
             "idle": [], "machine": None, "idled": None, "at": "2026-01-01T12:00:00+00:00"}
     # More that are ready than a list shows at first, the longest title first.
     able = [f"shed#{n}" for n in range(1, 13)]
-    counts = {"ready": 12, "running": 1, "standing": 2, "done": 1, "able": able, "parts": {"tasks": ["shop#2"], "paused": ["shop#3"]}}
+    counts = {"ready": 12, "running": 1, "standing": 2, "done": 1, "able": able, "parts": {"tasks": ["shop#2"], "paused": ["shop#3"]},
+              "stale": {"at": "2026-01-01T12:00:00+00:00", "repos": ["shop"]}}
     tasks = {**{key: {"title": f"title {n} {'of many words ' * (20 if n == 0 else 1)}".strip(), "why": "ready", "url": f"https://example.com/{n}",
                       "severity": "low" if n > 9 else "high", "kind": "bug"} for n, key in enumerate(able)},
              "shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
@@ -274,7 +275,7 @@ const KEPT = {
 };
 // Each chip of the filters is a control of its own.
 const FILTERS = "#states button, #islands button";
-const PASSED = { "a": "leads out of the page", "#themes": "opens the menu, which closes by itself", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#back": "leads back a step", "#sifts": "unfolds the journal's selects, which are kept as their own", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
+const PASSED = { "a": "leads out of the page", ".lack": "opens the sources, kept as #data's", "#themes": "opens the menu, which closes by itself", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#back": "leads back a step", "#sifts": "unfolds the journal's selects, which are kept as their own", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
 const CONTROL = "button, input, select, textarea, summary, a, canvas, [tabindex], [contenteditable]";
 const unnamed = () => $$(CONTROL).filter(e => ![...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].some(names => e.matches(names)));
 """
@@ -326,6 +327,17 @@ const fourHeads = () => { const { nights, conducts, ...runs } = given.runs, week
   const cards = [card("blueprint-harness", { ready: 114, running: 12, standing: 126, done: 548, done_today: 42, others: 8, filed: week, tracking: 2, syncs: 1 }),
     card("shop", { ready: 1, running: 1, standing: 7, done: 4, done_today: 0, others: 0, filed: [] }), card("shed", { ready: 0, running: 0, standing: 21, done: 13, done_today: 1, others: null, filed: null, untold: ["shed"] })];
   return { runs: { ...runs, nights: cards, conducts: [{ ...conducts[0], started: "2026-01-01T10:00:00Z", counts: { ...some, ready: 115, running: 13, standing: 154, done: 565, done_today: 43, others: 8, filed: week, untold: ["shed"], tracking: 2 } }] } }; };
+cases["head: what the numbers lack is said under them, and pressed it opens the sources"] = async () => {
+  const told = fourHeads(), [run] = told.runs.conducts, at = new Date(Date.now() - 2e6).toISOString(), lines = () => $$("#runs .total > .head .lack");
+  try { for (const width of [1920, 1050, 360]) {
+    frame.style.width = `${width}px`; Object.assign(run.counts, { stale: { at, repos: ["blueprint-harness", "a-much-longer-shop-frontend"] }, unread: ["a-shop-admin"] });
+    await open("/", null, told); await until(() => lines().length === 2, "the lines"); const figures = edges($("#runs .total .figures")), list = edges($("#list"));
+    for (const line of lines()) { const { top, right } = edges(line); same([top >= figures.bottom - 1, right <= list.right, line.scrollWidth <= line.clientWidth], [true, true, true], `under the numbers and whole at ${width}: ${line.textContent}`); }
+    for (const day of $$("#runs .day > span")) same(day.scrollWidth <= day.clientWidth + 1, true, `whole at ${width}: ${day.textContent}`);
+    same($("#sources").hidden, true, "closed"); for (const line of lines()) { line.click(); same([$("#sources").hidden, doc.activeElement.id], [false, "data"], "the sources"); }
+    $("#data").click(); run.counts.stale = run.counts.unread = null; await post("/given", told); await until(() => !lines().length, "the lines gone"); }
+  } finally { frame.style.width = ""; }
+};
 const edges = e => e.getBoundingClientRect(), whole = n => Math.round(n), heads = () => $$("#runs .head");
 cases["head: the figures stand in the same columns on one line in every card, and nothing wraps, at every width"] = async () => {
   try { for (const [width, side, lines] of [[1920, null, 2], [1050, null, 4], [360, null, 5]]) {
@@ -511,7 +523,7 @@ cases["the numbers stand under one another whatever the names and what cannot be
 };
 cases["a chip says its state, opens its list under them all, and is found again after a refresh"] = async () => {
   frame.style.height = "300px"; await open("/", null, headed()); const repo = () => $("#runs .repo"), chips = () => $$(".chip", repo()), lists = () => $$(".parts:not([hidden])", repo());
-  const numbers = () => $$(".num", repo()); same([chips().length, numbers().map(n => n.textContent)], [0, ["10 ▸ готовы", "4 ● в работе 3 агента", "202 ⊘ стоят", "503 ☑ выполнено сегодня 24 (+128 сторонних) ⚠"]], "the numbers");
+  const numbers = () => $$(".num", repo()); same([chips().length, numbers().map(n => n.textContent)], [0, ["10 ▸ готовы", "4 ● в работе 3 агента", "202 ⊘ стоят", "503 ☑ выполнено сегодня 24 (+128 сторонних)"]], "the numbers");
   const heavy = numbers().map(n => Number(win.getComputedStyle(n.querySelector("b")).fontWeight)); same(heavy.slice(1).every(each => each < heavy[0]), true, "the first is the heaviest"); same(heavy.slice(0, 3).every(each => each > heavy[3]), true, "what is done is the lightest");
   numbers()[2].click(); same(chips().map(b => b.textContent), ["⛓ Ждут задач 200", "◷ Ждут даты 1", "? Ждут вас 1"], "the chips");
   same([chips().every(b => b.tagName === "BUTTON" && b.tabIndex === 0), $(".shares").ariaHidden], [true, "true"], "what the keyboard and a reader reach");
