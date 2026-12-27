@@ -113,6 +113,16 @@ class GateTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual([], self.refused(path, text))
 
+    def test_a_changelog_is_a_document_and_a_file_named_after_one_is_read(self) -> None:
+        self.write("a.md", "py -3.12\n")
+        for path in ("CHANGELOG", "docs/changelog-2025.md"):
+            with self.subTest(path=path):
+                self.assertEqual([], self.refused(path, "py -3.11\n"))
+        for path, text in ((".github/workflows/changelog.yml", STEP + "'3.11'\n"), ("tools/changelog.sh", "py -3.11\n")):
+            with self.subTest(path=path):
+                line, = self.refused(path, text)
+                self.assertIn("names 3.11", line)
+
     def test_an_ignored_file_is_not_read_and_an_untracked_one_is(self) -> None:
         self.write("a.md", "py -3.12\n")
         self.write(".gitignore", "artifacts/\n")
