@@ -38,6 +38,12 @@ The required checks, which `/ship` step 6's wait holds the list to: `sync-tool`,
 and `rulesets`. There is no change contract, so no `locality-gate`, and step 5
 runs no locality read.
 
+`.github/workflows/python-next.yml` runs `ci.yml` whole a second time on each
+pull request, on Python 3.14, the version every repository moves to (#1498).
+Its checks are named `next / …` and none is required, but `/ship` waits for
+every check, so one that fails there is mended in the same pull request. It
+runs on no push, and the move to 3.14 deletes it.
+
 Step 6's merge-time guard is `.github/workflows/main-red-guard.yml`, which
 is no required check. On the pull request's merge ref it calls `ci.yml`
 whole where the pull request's own run skipped the windows and macos legs,

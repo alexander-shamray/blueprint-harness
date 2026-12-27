@@ -1,0 +1,26 @@
+name: Python next
+
+# The harness's suites on the Python the repositories move to, beside `ci.yml`'s run on the one they use. It
+# calls `ci.yml` whole, so a suite added there runs on both. The move itself deletes this file and `ci.yml`'s `python`
+# input. No check here is required; `/ship` waits for every check of a pull request all the same. Nothing runs on a
+# push, since `main` moves by pull requests alone and `main-red` watches the version in use.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  next:
+    # The union of `ci.yml`'s jobs' grants, or the run fails to start. `main-red`, the one job that writes, files only
+    # on a push, which starts nothing here.
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      python: '3.14'
+    secrets:
+      PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}

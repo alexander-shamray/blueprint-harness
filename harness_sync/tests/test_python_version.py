@@ -25,7 +25,12 @@ class ThisRepositoryTests(unittest.TestCase):
 
     def test_no_file_names_another_version(self) -> None:
         version = gate.expected(ROOT / "payload")
-        self.assertEqual([], [place for place in self.places if place.version != version])
+        # `python-next.yml` hands `ci.yml` the version to come, so there the one version is what no input leaves.
+        either = f"python-version: ${{{{ inputs.python || '{version}' }}}}"
+        self.assertEqual(
+            [],
+            [place for place in self.places if place.version != version
+             and (place.path, place.says) != (".github/workflows/ci.yml", either)])
 
     def test_the_gate_reads_every_kind_of_file_that_names_one(self) -> None:
         # Its subject, not its findings: a kind that dropped out of the scan would pass every run.
