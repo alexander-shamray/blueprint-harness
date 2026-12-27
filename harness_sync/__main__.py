@@ -48,6 +48,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "the directory holding --payload")
     opr.add_argument("--run-url", help="the workflow run that opens the pull request, linked from its body")
     opr.add_argument(
+        "--asked",
+        action="store_true",
+        help="the start named this target: open its sync though it is on hold or got one within the hour")
+    opr.add_argument(
         "--private-label",
         help="what a public log calls a private target: print it with the outcome's or "
         "the error's kind, and nothing else")
@@ -143,7 +147,8 @@ def _sync(args: argparse.Namespace) -> SyncOutcome:
         GhCli(args.target, args.repo),
         payload=args.payload,
         harness=args.harness,
-        run_url=args.run_url)
+        run_url=args.run_url,
+        asked=args.asked)
 
 
 def _open_pr(args: argparse.Namespace) -> int:

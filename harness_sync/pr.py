@@ -43,6 +43,12 @@ LANDING_ENDS = timedelta(hours=2)
 # Anyone may comment on a public repository, and a stranger's comment must not stop its syncs.
 LANDERS = ("OWNER", "MEMBER", "COLLABORATOR")
 
+# Set in a target by /conduct while its plan pauses that repository's nights: a ref, so that a private target's mark is in
+# the target alone, ending in the second it lapses at, so that a dead conductor's holds nothing for long.
+HOLD = "refs/harness/sync-hold/"
+# How long a sync stands before another replaces it, where no night asked for the newer one.
+SETTLED = timedelta(hours=1)
+
 
 class SyncError(Exception):
     """The target checkout, git or gh is not in a state the sync can work from."""
@@ -170,6 +176,21 @@ def pr_body(harness_commit: str, written: list[str], deleted: list[str], run_url
         f"**Deleted ({len(deleted)})**\n\n{listing(deleted)}\n\n"
         f"{FOOTER}{f', in run {run_url}' if run_url else ''}.\n"
     )
+
+
+def _on_hold(target: Path) -> bool:
+    """Whether the conductor holds this target's syncs now."""
+    ends = [line.rpartition("/")[2] for line in _git(target, "ls-remote", "origin", f"{HOLD}*").splitlines()]
+    return any(end.isdecimal() and int(end) > time.time() for end in ends)
+
+
+def _young(gh: GhRunner, numbers: list[int]) -> int | None:
+    """One of `numbers` opened less than `SETTLED` ago."""
+    for number in numbers:
+        opened = json.loads(gh.run(["pr", "view", str(number), "--json", "createdAt"]))["createdAt"]
+        if datetime.now(timezone.utc) - datetime.fromisoformat(opened) < SETTLED:
+            return number
+    return None
 
 
 def _open_sync_prs(gh: GhRunner) -> list[tuple[int, str]]:
@@ -406,8 +427,10 @@ def open_sync_pr(
     payload: Path | None = None,
     harness: Path | None = None,
     run_url: str | None = None,
+    asked: bool = False,
 ) -> SyncOutcome:
-    """`harness` is the checkout whose history judges forward and older; by default the one holding `payload`."""
+    """`harness` is the checkout whose history judges forward and older; by default the one holding `payload`. `asked`
+    is a start that named this target: neither a hold nor a sync opened within the hour stops that one."""
     target = Path(target_checkout)
     payload = Path(payload) if payload is not None else Path(__file__).resolve().parent.parent / "payload"
     harness = Path(harness) if harness is not None else payload.parent
@@ -416,6 +439,8 @@ def open_sync_pr(
     if not (target / CONFIG).is_file():
         # Onboarding is the target's own change (its config); until then a sync has nothing to render from.
         return SyncOutcome("current", None, [], f"not onboarded (no {CONFIG}); nothing to sync")
+    if not asked and _on_hold(target):
+        return SyncOutcome("held", None, [], "its nights are paused, so it gets no sync until the pause ends")
     if _git(target, "status", "--porcelain", "--untracked-files=all"):
         raise SyncError("the target checkout is not clean, so what apply changed could not be told apart")
     base = _git(target, "branch", "--show-current").strip()
@@ -488,6 +513,19 @@ def open_sync_pr(
             number,
             stale,
             f"#{number} already carries this payload at {_short(theirs)}; nothing to open")
+
+    try:
+        young = None if asked else _young(gh, others)
+    except BaseException:
+        _restore(target)
+        raise
+    if young is not None:
+        _restore(target)
+        return SyncOutcome(
+            "held",
+            young,
+            [],
+            f"#{young} was opened within the hour, so a newer sync waits for a start after it")
 
     # 3-5. Branch from the checkout's HEAD, commit exactly what apply changed, publish.
     _git(target, "checkout", "-q", "-B", branch)
