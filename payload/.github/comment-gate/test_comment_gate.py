@@ -360,12 +360,14 @@ class YamlComments(unittest.TestCase):
         self.assertEqual(said(gate.workflow, text), ["yes", "also", "sibling"])
 
     def test_a_quote_inside_a_plain_scalar_opens_nothing(self):
-        for line in ['key: tag:"value # yes', 'key: x - "y # yes', "- it's # yes"]:
+        for line in ['key: tag:"value # yes', 'key: x - "y # yes', "- it's # yes",
+                     "key: one, 'two # yes", "- [a, b]\n- one, 'two # yes", "key: a [b, 'c # yes"]:
             with self.subTest(line=line):
                 self.assertEqual(said(gate.yaml, line + "\n"), ["yes"])
 
     def test_a_quote_where_a_scalar_starts_opens_one(self):
-        for line in ['key: "a # no"', "- 'a # no'", '- - "a # no"', '{"a":"b # no"}', '[a, "b # no"]', '? "a # no"']:
+        for line in ['key: "a # no"', "- 'a # no'", '- - "a # no"', '{"a":"b # no"}', '[a, "b # no"]', '? "a # no"',
+                     "key: [a,\n  b, 'c # no']", "key: {a: [b], c: d, 'e # no': f}", "- !tag [a, 'b # no']"]:
             with self.subTest(line=line):
                 self.assertEqual(said(gate.yaml, line + "\n"), [])
 
@@ -788,6 +790,10 @@ class TheProseWidth(unittest.TestCase):
         front = f"---\ndescription: {self.prose(130)}\n---\n{self.prose(130)}\n"
         self.assertEqual([n for _, n, _ in self.wide(front)], [4])
         self.assertEqual([n for _, n, _ in self.wide(f"x\n---\n{self.prose(130)}\n")], [3])
+
+    def test_a_line_that_opens_with_an_inline_span_of_three_backticks_is_prose(self):
+        text = f"```a``` {self.prose(130)}\n{self.prose(130)}\n"
+        self.assertEqual([n for _, n, _ in self.wide(text)], [1, 2])
 
     def test_a_fence_ends_on_its_own_character_and_length(self):
         nested = f"````md\n```\n{self.prose(130)}\n```\n{self.prose(130)}\n````\n{self.prose(130)}\n"
