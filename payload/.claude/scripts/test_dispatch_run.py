@@ -4793,7 +4793,7 @@ class WatchTests(InRoot):
 
     def test_the_rebases_counted_are_those_onto_main_and_not_a_rewrite_of_messages(self):
         log = ("rebase (finish): returning to refs/heads/fix/a\nrebase (start): checkout refs/remotes/origin/main\n"
-               "rebase (finish): returning to refs/heads/fix/a\nrebase (start): checkout 30ad8adf\ncommit: x\n")
+               "rebase (finish): returning to refs/heads/fix/a\nrebase (start): checkout f40a9fa7a\ncommit: x\n")
         with mock.patch.object(dr, "git", lambda tree, *args: log):
             self.assertEqual(1, dr._rebases("."))
         with mock.patch.object(dr, "git", side_effect=dr.Refusal("no tree")):

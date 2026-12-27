@@ -214,7 +214,7 @@ line.** The format is three lines per worktree —
 
 ```
 worktree D:/tmp/alexa/secsweep-nlPuf1
-HEAD 34bb526dd8e01aac01275b05530937275427f7e9
+HEAD 7e4c92ede86f7873d63c4f0c273dc6afde25015e
 detached
 ```
 
@@ -228,8 +228,8 @@ everything else.
 
 **`--porcelain`, and it is the difference between a set and a table.** The
 default output is column-aligned for a human, so adding a longer path *repads
-every existing row* — `C:/dev/ashamray             611d97e` becomes
-`C:/dev/ashamray               611d97e` when a `D:/tmp/...` row arrives. A
+every existing row* — `C:/dev/ashamray             b65701fdc` becomes
+`C:/dev/ashamray               b65701fdc` when a `D:/tmp/...` row arrives. A
 textual difference over those lines reports **every** row as new, so the
 selector that was supposed to yield one answer yields all of them. Porcelain
 emits one `worktree <path>` record per line with no padding and no alignment,
@@ -249,7 +249,7 @@ does not resolve, reported under *Never fail open*.
 **`-z` is the machine answer and is deliberately not taken here.** It emits
 verbatim pathnames, which is exactly right — and it emits them NUL-separated in
 a single line:
-`worktree C:/dev/ashamray^@HEAD 611d97e…^@branch refs/heads/main^@^@`. A
+`worktree C:/dev/ashamray^@HEAD b65701fdc…^@branch refs/heads/main^@^@`. A
 terminal capture strips the separators, so the records run together and the
 path abuts the `HEAD` line with nothing between them; the fix would cost more
 than the defect. Stopping on a quoted path is fail-closed and needs no parsing,
