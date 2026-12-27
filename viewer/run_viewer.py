@@ -952,7 +952,7 @@ class Runs:
     def _title(gid, entry):
         rows = [r for r in entry.get("rows") if isinstance(r, str)] if isinstance(entry.get("rows"), list) else []
         cells = [[c.strip() for c in row.strip().strip("|").split(" | ")] for row in rows]
-        titles = [row[3] for row in cells if len(row) > 3]
+        titles = [task_graph.titled(row[3]) for row in cells if len(row) > 3]
         return "; ".join(titles) or ("синхронизация harness" if entry.get("kind") == "sync" else gid)
 
     def _group(self, path, directory, gid, entry):

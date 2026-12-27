@@ -568,8 +568,6 @@ async function ask(path) {
   return value;
 }
 
-// A group's title is its rows' own, joined, and the board ends a row on the paths its work needs, which are no part of a title.
-const untailed = title => title?.replace(/; needs `[^`]+`(?:, `[^`]+`)*(?=; |$)/g, "");
 function task(key, query, parts, hasLog) {
   const b = el("button", "task");
   b.dataset.key = key; b.disabled = !hasLog; b.setAttribute("aria-current", String(chosen?.key === key));
@@ -1410,7 +1408,6 @@ const panelled = new Promise(done => { panelDrawn = done; });
 async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
-    for (const g of all.nights.flatMap(n => n.groups)) g.title = untailed(g.title);
     latest = all; Object.assign(traced, all.links); doing = doingOf(all.nights);
     const { heat, ...rest } = all, text = JSON.stringify(rest) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
@@ -2660,7 +2657,7 @@ function showHits({ groups, cut, full }, text) {
   $("looksaid").textContent = !quest.terms.length ? "" : [!hits.length && !cut && "ничего не найдено", quest.said(),
     full && `показаны ${hits.length} новейших`, cut && "поиск прерван по времени, сузьте его"].filter(Boolean).join(" · ");
   $("hits").replaceChildren(...groups.map(g => {
-    const box = el("section"), h = el("h2", "", g.group ? `${g.repo} · ${untailed(g.title)} ` : `${g.title} `);
+    const box = el("section"), h = el("h2", "", g.group ? `${g.repo} · ${g.title} ` : `${g.title} `);
     h.append(el("small", "", [runName(g.run), g.group].filter(Boolean).join(" · "))); box.append(h);
     for (const hit of g.hits) {
       const b = el("button", "hit"), [cls, word] = ENTRY[hit.kind] || ENTRY.say, said = el("span"); let from = 0;
