@@ -359,7 +359,11 @@ def refresh_path(system: str) -> None:
             except OSError:
                 continue
     else:
-        found = [str(Path.home() / ".local/bin"), str(Path.home() / ".dotnet/tools"), "/opt/homebrew/bin", "/usr/local/bin"]
+        found = [
+            str(Path.home() / ".local/bin"),
+            str(Path.home() / ".dotnet/tools"),
+            "/opt/homebrew/bin",
+            "/usr/local/bin"]
     have = os.environ.get("PATH", "").split(os.pathsep)
     os.environ["PATH"] = os.pathsep.join(have + [path for path in found if path and path not in have])
 
