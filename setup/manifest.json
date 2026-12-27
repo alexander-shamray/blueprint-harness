@@ -97,7 +97,7 @@
       "name": "Python",
       "for": "The sync tool, the counters, the viewer, the CI runner switch and most helpers; standard library only.",
       "os": ["windows", "macos", "linux"],
-      "version": {"pin": {"file": ".github/workflows/ci.yml", "pattern": "python-version: '([0-9.]+)'"}},
+      "version": {"pin": {"file": ".github/workflows/ci.yml", "pattern": "python-version: (?:\\$\\{\\{ inputs\\.python \\|\\| )?'([0-9.]+)'"}},
       "check": {"windows": ["py", "-3.12", "--version"], "all": ["python3.12", "--version"]},
       "output": "Python <version>",
       "provides": ["python3"],
