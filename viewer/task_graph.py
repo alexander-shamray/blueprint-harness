@@ -830,7 +830,9 @@ def waited(ids, nodes):
         for task, step in nodes.get(each, {"behind": {}})["behind"].items():
             if task not in ids and not nodes[task].get("sync"):
                 steps[task] = min(step, steps.get(task, step))
-    near = sorted((nodes[task] for task, step in steps.items() if step == 1), key=lambda node: (node["repo"], node["number"]))
+    # A row not filed yet has no number.
+    near = sorted((nodes[task] for task, step in steps.items() if step == 1),
+                  key=lambda node: (node["repo"], node["number"] or float("inf"), node["id"]))
     return {"near": [{key: node[key] for key in ("id", "title", "url")} for node in near], "all": len(steps)}
 
 
