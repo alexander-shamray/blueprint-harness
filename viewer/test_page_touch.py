@@ -14,9 +14,13 @@ const send = (e, name, pointerType = "touch") => e.dispatchEvent(new win.Pointer
 // A tap as the browser tells of one, with the focus it gives.
 const tap = e => { for (const name of ["pointerover", "pointerenter", "pointerdown", "pointerup", "pointerout", "pointerleave"]) send(e, name);
   const on = e.closest("a, button, summary"); if (on) on.focus(); else doc.activeElement.blur(); send(e, "click"); };
-// The page on a phone, where no link is followed.
+// The page on a phone, where no link is followed. Its minute is turned here and then stands: a turn draws the list
+// again, and an element a case holds would then be no longer of the page.
 const phoned = async () => { frame.style.width = "390px"; frame.style.height = "800px";
-  await open(); doc.addEventListener("click", e => { if (e.target.closest("a")) e.preventDefault(); }); };
+  await open(); doc.addEventListener("click", e => { if (e.target.closest("a")) e.preventDefault(); });
+  const at = win.Date.now() + 6e4; await anew(() => { win.Date.now = () => at; }); };
+// What has the list drawn again, and the list it was drawn as.
+const anew = async change => { const was = $("#runs h2"); await change(); await until(() => !was.isConnected && $("#runs h2"), "the list drawn again"); };
 // A part of the bar of what stands: a sign with nothing to tap.
 const sign = async () => { $$("#runs button.num").find(b => b.textContent.includes("стоят")).click(); const part = await until(() => $("#runs .shares span"), "the bar"); await pause(60); return part; };
 const shown = async () => { const part = await sign(); tap(part); same(told(), part.title, "the sign's"); return part; };
@@ -39,7 +43,7 @@ cases["a tap on a title that stands whole says nothing, and on one that is cut s
   tap(e); same(told(), null, "whole"); e.style.cssText = "width: 40px; overflow: hidden; white-space: nowrap"; tap(e); same(told(), e.title, "cut");
 };
 cases["the first scroll of the page, or of a list in it, puts it away"] = async () => {
-  await phoned(); await run(); await pause(3 * POLL); const part = await shown(); await pause(60); same(told(), part.title, "before a scroll");
+  await phoned(); await anew(run); const part = await shown(); await pause(60); same(told(), part.title, "before a scroll");
   const from = win.scrollY; win.scrollTo(0, from + (from ? -40 : 40)); await pause(60); same([win.scrollY !== from, told()], [true, null], "the page");
   tap(part); same(told(), part.title, "again"); const was = top("#log"); $("#log").scrollTop = was + 200; await pause(60); same([top("#log") !== was, told()], [true, null], "the journal's list");
 };
