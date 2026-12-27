@@ -1463,15 +1463,17 @@ its exit began was refused, and the night stood for 48 minutes, its group
 hand (blueprint-harness#1725). So the watch looks at each active group too: one
 whose process is gone and whose session record no `result` has read, or whose
 `run` died before it wrote one, ends it on `ended unseen: <g>, …`, two minutes
-after it was first found so, which leaves the exit's own wake to come first. The
-dispatcher asks `resume <run> <g>`, as after a stopped task, so a group a late
-wake did read is not read twice. Where such a session's limit resets later, the
-watch goes on until just past that, since a wake before it would be refused
-again; a reset further off than the watch's own limit is left to the watch that
-follows. A stop file waits for it too: `stop file: yes` starts no wake, and the
-exit that was to follow has passed. A group whose pid file cannot be read or
-whose worktree is gone ends no watch, since `resume` could only refuse it and
-the next watch would end on it again.
+after it was first found so, which leaves the exit's own wake to come first.
+The dispatcher asks `resume <run> <g>`, as after a stopped task, so a group a
+late wake did read is not read twice. Where such a session's limit resets
+later, nothing ends the watch until just past that, neither other news nor its
+own 110 minutes, since a wake before it would be refused again. Where an unread
+session names no reset, as when the limit met the dispatcher alone, the two
+minutes stand: no file says when that limit resets. A stop file waits for it
+too: `stop file: yes` starts no wake, and the exit that was to follow has
+passed. A group whose pid file cannot be read or whose worktree is gone ends no
+watch, since `resume` could only refuse it and the next watch would end on it
+again.
 
 **A refused wake is woken from again.** A `wake` records what it was woken by,
 as `woke_pairs`, before its reads, so one GitHub refused used up a raise it had

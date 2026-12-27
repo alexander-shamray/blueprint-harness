@@ -5851,6 +5851,18 @@ class WatchTests(InRoot):
         self.assertEqual("ended unseen: S8, S9", self.watch(passes))
         self.assertEqual(NOW + timedelta(minutes=31), self.clock)
 
+    def test_a_reset_past_the_watchs_own_limit_is_waited_for_and_no_other_news_ends_it_first(self):
+        # A window is five hours: a wake at the watch's own limit, or on a raise, would be the last one, and refused.
+        reset = NOW + timedelta(seconds=2 * dr.WATCH_LIMIT)
+        self.ended(envelope={**LIMIT_429, "resetsAt": reset.isoformat()})
+
+        def passes(step):
+            self.clock += timedelta(seconds=dr.WATCH_STEP)
+            if step == 5:
+                dr.save_state(state_dir(), {**dr.load_state(state_dir()), "pairs": 3})
+        self.assertEqual("ended unseen: S9", self.watch(passes))
+        self.assertEqual(reset + timedelta(seconds=dr.WATCH_STEP), self.clock)
+
     def test_a_stop_file_beside_an_exit_nobody_read_still_brings_the_wake(self):
         # `stop file: yes` starts nothing, since an executor's exit follows it; here that exit has passed.
         self.ended()

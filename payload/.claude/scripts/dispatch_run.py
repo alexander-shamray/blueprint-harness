@@ -5588,16 +5588,21 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
             running = sum(1 for e in state.get("groups", {}).values()
                           if isinstance(e, dict) and e.get("status") in ACTIVE)
             refused_at = (waited if refused_at is None else refused_at) if state.get("woke_refused") is True else None
+            # An exit whose wake was lost, as to the limit that ended the executor, wakes nobody a second time. Any wake
+            # before the reset would be lost to the same limit, whichever group met it, so nothing ends the watch till
+            # then, its own limit included.
+            unseen = _ended_unseen(root, directory, state)
+            gone = {gid: gone.get(gid, waited) for gid in sorted(unseen)}
+            if any(resets and resets >= now() for resets in unseen.values()):
+                SLEEP(WATCH_STEP)
+                waited += WATCH_STEP
+                continue
+            due = [gid for gid, since in gone.items() if waited - since >= UNSEEN_GRACE]
+            if due:
+                return f"ended unseen: {', '.join(due)}"
             # With none at work no exit follows, so the stop file is for the next wake to read.
             if refused_at is not None and (waited - refused_at >= UNREAD_WAIT or stop and not running):
                 return f"watched {waited:.0f} s: the last wake was refused"
-            # An exit whose wake was lost, as to the limit that ended the executor, wakes nobody a second time. A wake
-            # before the reset would be lost to the same limit, whichever group met it.
-            unseen = _ended_unseen(root, directory, state)
-            gone = {gid: gone.get(gid, waited) for gid in sorted(unseen)}
-            due = [gid for gid, since in gone.items() if waited - since >= UNSEEN_GRACE]
-            if due and not any(resets and resets >= now() for resets in unseen.values()):
-                return f"ended unseen: {', '.join(due)}"
             # Heavy work that ends gives its seats back, which reads as the raise it is.
             pairs = shared_pairs(state)
             heavy = heavy_wait(state) is not None and state.get("woke_end") is not True
