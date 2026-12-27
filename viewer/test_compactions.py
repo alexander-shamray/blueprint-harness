@@ -237,6 +237,7 @@ class SqueezedTests(Case):
         with open(self.folder / f"{SESSION}.jsonl", "a", encoding="utf-8") as handle:
             handle.write(json.dumps(compacted(datetime.now(timezone.utc).isoformat())) + "\n" + json.dumps(compacted("no time")) + "\n")
         self.assertEqual(3, self.group()["squeezed"])
+        self.assertNotIn("compactions", self.group())
         self.state(status="done")
         self.assertEqual(0, self.group()["squeezed"])
 
