@@ -347,8 +347,8 @@ def _line_starts(text):
 # Finding the lists
 
 _CLOSERS = {"(": ")", "[": "]", "{": "}"}
-_CS_TYPES = frozenset(("class", "struct", "interface", "record", "namespace", "extension"))
-_CS_NO_NAMES = _CS_TYPES | {"enum", "where", "delegate", "using", "case", "return", "from", "orderby"}
+_CS_TYPES = frozenset(("class", "struct", "interface", "namespace"))
+_CS_NO_NAMES = _CS_TYPES | {"record", "extension", "enum", "where", "delegate", "using", "case", "return", "from", "orderby"}
 _CS_QUERY = frozenset(("ascending", "descending", "from", "group", "join", "let", "orderby", "select", "where"))
 _CS_BEFORE_CALL = frozenset((
     "and",
@@ -586,9 +586,16 @@ class Source:
             first = texts[0] if texts else ""
             return first in _TS_STATEMENTS and texts[1:2] not in ([":"], [","], ["("], ["as"])
         head = self._head(parent)
-        # The word after a constraint's colon asks for a kind of type and declares none.
-        types = [word for word, before in zip(head, [*head[1:], ""]) if before != ":"]
-        return "enum" not in head and not _CS_TYPES.isdisjoint(types)
+        if "enum" in head:
+            return False
+        # The word after a constraint's colon asks for a kind of type and declares none. `record` and `extension` are
+        # names too: the one declares a type before a name, the other at the head of its statement.
+        for after, word, before in zip(["", *head], head, [*head[1:], ""]):
+            if word in _CS_TYPES and before != ":" or word == "extension" and not before and after in ("(", "<"):
+                return True
+            if word == "record" and _WORD.fullmatch(after) and after not in ("with", "is", "as", "switch"):
+                return True
+        return False
 
     def _head(self, parent):
         """The words of the statement a bracket about to close belongs to, back to the one before it."""
