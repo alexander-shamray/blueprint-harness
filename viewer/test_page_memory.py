@@ -743,6 +743,8 @@ cases["search: the page of it says how far the index has come and what an answer
   const told = async (search, want) => { await post("/given", { search: { ...given.search, ...search } }); type($("#look"), "line"); key($("#look"), "Enter");
     await until(() => want.every(words => $("#where").textContent.includes(words)), want.join()); };
   const state = given.search.state, now = new Date(); await open("/#search"); await toSearch(); same(place(), "search", "a link");
+  // The page's clock stands at `now`: past a midnight it would say the day beside the time.
+  win.Date = class extends win.Date { constructor(...at) { super(...at.length ? at : [now.getTime()]); } };
   await told({ state: { ...state, until: now.getTime() } }, [`проиндексировано до ${now.toLocaleTimeString("ru", { timeStyle: "short" })}`]);
   await told({ state: { ...state, left: 1234e6 } }, ["проиндексировано не всё, осталось 1,2 ГБ"]); await told({ state: null }, ["индекс ещё не создан"]);
   await told({ state: { ...state, floor: now.getTime() - 2 * 864e5 } }, ["записи раньше"]); await told({ full: true }, ["показаны 2 новейших"]);

@@ -50,6 +50,17 @@ def brief(counts):
                        and (value or key not in ("done_today", "others", "tracking"))}
 
 
+@contextlib.contextmanager
+def fixed_day():
+    day = date.today()
+    with mock.patch.object(rv, "date", mock.Mock(wraps=date, today=lambda: day)):
+        yield day
+
+
+def noon(day):
+    return datetime.combine(day, datetime.min.time().replace(hour=12)).astimezone(timezone.utc).isoformat()
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         held = tempfile.TemporaryDirectory()
@@ -72,6 +83,10 @@ class Case(unittest.TestCase):
         reader = types.SimpleNamespace(of=lambda root, path, slug: self.pulls.get(slug, ({}, "")))
         self.runs = rv.Runs(self.root, self.projects, reader)
         self.ask = {"repo": "shop", "run": RUN, "group": "A1"}
+
+    def one_day(self):
+        """Today, which the viewer takes for today until the test ends, so a midnight between the two reads changes nothing."""
+        return self.enterContext(fixed_day())
 
     def put(self, path, value):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -762,7 +777,8 @@ class TotalTests(ListCase):
             self.put(self.root.parent / name / ".harness" / "config.json", {"repo": f"own/{name}", "task_list": f".todo/{name}.md"})
 
     def test_what_came_and_what_others_closed_today_is_told_with_the_repositories_it_is_not_known_of(self):
-        today, before = date.today().isoformat(), (date.today() - timedelta(days=1)).isoformat()
+        day = self.one_day()
+        today, before = day.isoformat(), (day - timedelta(days=1)).isoformat()
         self.github()
         self.assertEqual([(None, 0, 0, None, ["shed", "shop"])], self.day())
         self.pulls["own/shop"] = {"today": {"day": today, "since": None, "filed": self.filed(1, 2, 3), "gone": [1]}}, ""
@@ -781,7 +797,7 @@ class TotalTests(ListCase):
 
     def test_what_was_filed_today_adds_up_over_the_cards_and_is_told_by_its_tasks(self):
         self.github()
-        today = date.today().isoformat()
+        today = self.one_day().isoformat()
         for repo, number in ((self.repo, 3), (self.shed, 4), (self.barn, 5)):
             self.began("20260101-020202", ("done", number), repo=repo)
         self.pulls["own/shop"] = {"today": {"day": today, "since": 40, "filed": self.filed(7, 8, 9, closed=(7, 9), paused=(8, 9)), "gone": [7, 9]}}, ""
@@ -799,26 +815,27 @@ class TotalTests(ListCase):
 
     def test_what_others_closed_is_counted_by_the_issues_numbers(self):
         self.github()
+        today = self.one_day()
         night = self.began("20260101-020202", ("running", 1), ("done", 3, 4), ("done", 5), ("merged-claimed", 6), ("handed-back", 7), ("verified", 8))
         for group in ("A1", "A5"):
-            self.put(night / f"{group}.session.json", {"ended": datetime.now(timezone.utc).isoformat()})
-        self.pulls["own/shed"] = {"today": {"day": date.today().isoformat(), "since": None, "filed": [], "gone": []}}, ""
+            self.put(night / f"{group}.session.json", {"ended": noon(today)})
+        self.pulls["own/shed"] = {"today": {"day": today.isoformat(), "since": None, "filed": [], "gone": []}}, ""
         # The third group ended before today, the fourth's merge is claimed, and the first's issue closes as its executor ends.
         for gone, others in (([], 0), ([3], 0), ([3, 4, 5, 6, 8], 0), ([1], 0), ([7], 1), ([3, 20, 21], 2), ([20, 21, 22, 23, 24], 5)):
-            self.pulls["own/shop"] = {"today": {"day": date.today().isoformat(), "since": None, "filed": [], "gone": gone}}, ""
+            self.pulls["own/shop"] = {"today": {"day": today.isoformat(), "since": None, "filed": [], "gone": gone}}, ""
             with self.subTest(gone):
                 self.assertEqual([(0, 4, 3, others, None)] * 2, self.day("shop"))
         # An executor that has ended keeps its group's status until the dispatcher reads its result.
-        self.pulls["own/shop"] = {"today": {"day": date.today().isoformat(), "since": None, "filed": [], "gone": [1, 20, 21, 22, 23, 24]}}, ""
-        self.put(night / "A0.session.json", {"ended": datetime.now(timezone.utc).isoformat()})
+        self.pulls["own/shop"] = {"today": {"day": today.isoformat(), "since": None, "filed": [], "gone": [1, 20, 21, 22, 23, 24]}}, ""
+        self.put(night / "A0.session.json", {"ended": noon(today)})
         self.assertEqual([(0, 4, 3, 5, None)] * 2, self.day("shop"))
         # The same number of another repository is another issue.
-        self.pulls["own/shed"] = {"today": {"day": date.today().isoformat(), "since": None, "filed": [], "gone": [3]}}, ""
+        self.pulls["own/shed"] = {"today": {"day": today.isoformat(), "since": None, "filed": [], "gone": [3]}}, ""
         self.assertEqual([(0, 4, 3, 6, None), (0, 4, 3, 5, None)], self.day("shop"))
         # One the night left open and somebody closed later is not the night's.
         self.put(night / "result.json", {"left": [{"issue": 3}, {"issue": 6}]})
         self.put(night / "report.md", "")
-        self.pulls["own/shop"] = {"today": {"day": date.today().isoformat(), "since": None, "filed": [], "gone": [3, 4, 6]}}, ""
+        self.pulls["own/shop"] = {"today": {"day": today.isoformat(), "since": None, "filed": [], "gone": [3, 4, 6]}}, ""
         self.assertEqual([(0, 3, 2, 3, None)], self.day())
 
     def test_the_agents_in_work_are_told_with_the_groups_of_several_tasks(self):
@@ -1430,7 +1447,7 @@ class GraphTests(Case):
         self.put(self.night / "report.md", "")
         self.put(night / "state.json", {"groups": {"A1": {"status": "running", "keys": ["#1"]}, "A2": {"status": "done", "keys": ["#22"]}}})
         self.put(night / "A1.pid", f"{os.getpid()}\n")
-        self.put(night / "A2.session.json", {"ended": datetime.now(timezone.utc).isoformat()})
+        self.put(night / "A2.session.json", {"ended": noon(self.one_day())})
         shown, island = self.runs.overview(5), self.runs.graph()["repos"][0]["summary"]
         self.assertEqual({"ready": 1, "running": 1, "standing": 3, "done": 3, "done_today": 1, "tracking": 1, "able": ["shop#2"],
                           "others": None, "agents": 1, "crews": [],
@@ -1793,8 +1810,9 @@ class GraphTests(Case):
         self.assertIn("не прошли проверки: the runner cancelled web", nodes["shop#4"]["why"])
 
     def test_a_day_agreed_is_the_owners_once_it_comes(self):
+        today = self.one_day()
         for days, place in ((1, "dated"), (0, "now"), (-3, "now")):
-            day = (date.today() + timedelta(days=days)).isoformat()
+            day = (today + timedelta(days=days)).isoformat()
             self.tasks(self.row(1, f"OWNER, {day}; rewrite the history"))
             found = self.yours()
             with self.subTest(days):
@@ -2011,11 +2029,12 @@ class PullsTests(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, {"GH_LIMIT_DIR": self.enterContext(tempfile.TemporaryDirectory())}))
 
     def test_what_came_and_went_is_counted_from_the_local_midnight(self):
-        at = datetime.combine(date.today(), datetime.min.time()).astimezone(timezone.utc)
+        today = self.enterContext(fixed_day())
+        at = datetime.combine(today, datetime.min.time()).astimezone(timezone.utc)
         before, after = ((at + timedelta(seconds=n)).strftime("%Y-%m-%dT%H:%M:%SZ") for n in (-1, 0))
         rows = [[*row, f"T{row[0]}", ["bug"]] for row in ([1, after, None], [2, after, after], [3, before, after], [4, before, None], [5, before, before])]
         with mock.patch.object(rv.sync_pr, "read", return_value="".join(json.dumps(row) + "\n" for row in rows)) as read:
-            self.assertEqual({"day": date.today().isoformat(), "since": None, "gone": [2, 3], "filed": [
+            self.assertEqual({"day": today.isoformat(), "since": None, "gone": [2, 3], "filed": [
                 {"number": n, "at": after, "title": f"T{n}", "labels": ["bug"], "closed": n == 2} for n in (1, 2)]}, self.moved("own/shop"))
             self.assertIn(f"since={after}", " ".join(read.call_args.args[0]))
             read.return_value = ""
@@ -2026,7 +2045,7 @@ class PullsTests(unittest.TestCase):
                     self.moved("own/shop")
 
     def test_what_came_since_the_run_began_is_the_days_before_and_today(self):
-        at = datetime.combine(date.today(), datetime.min.time()).astimezone(timezone.utc)
+        at = datetime.combine(self.enterContext(fixed_day()), datetime.min.time()).astimezone(timezone.utc)
         said = lambda hours: (at + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
         rows = "".join(json.dumps([n, said(hour), None, "T", []]) + "\n" for n, hour in ((1, 0), (2, 5)))
         # A run of an earlier day has GitHub count up to midnight; one of today needs no more than what is read already.
@@ -3190,9 +3209,15 @@ process.stdout.write(JSON.stringify(given.map(([query, ...rounds]) => {
 # A runner without Node would pass over the page's script unseen, so only a machine outside CI may skip this.
 @unittest.skipUnless(shutil.which("node") or os.environ.get("CI"), "needs Node")
 class ScriptCase(unittest.TestCase):
+    # Where a test sets it, the ISO time the page's clock stands at, so a midnight before Node starts changes nothing.
+    clock = None
+
     def drive(self, driver, given):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
         script = scripts(page)
+        if self.clock:
+            script = ("globalThis.Date = class extends Date { constructor(...at) { super(...at.length ? at : [%s]); } };\n"
+                      % json.dumps(self.clock)) + script
         with tempfile.TemporaryDirectory() as held:
             path = Path(held) / "page.js"
             path.write_text(DOCUMENT + script + driver, encoding="utf-8")
@@ -3341,6 +3366,7 @@ class LayoutTests(ScriptCase):
 
     def test_the_moves_of_the_limit_are_told_newest_first_with_their_time_and_reason(self):
         first, last = self.ago(3 * 24 * 60), self.ago(0)
+        self.clock = last
         clock = datetime.fromisoformat(last).astimezone().strftime("%H:%M")
         by_owner = {"at": first, "from": 5, "to": "4-8", "by": "the owner in Telegram", "kind": "telegram"}
         by_run = {"at": last, "from": 6, "to": 5, "by": "the run: the machine is overloaded: 127", "kind": "overload"}
@@ -3706,7 +3732,8 @@ class LayoutTests(ScriptCase):
                  {"id": "s3", "repo": "shed", "kind": "run", "status": "running", "launched": "2026-01-01T01:00:00+00:00"},
                  {"id": "s4", "repo": "barn", "kind": "run", "status": "running", "night": "20251201-010101", "launched": "2026-01-01T01:00:00+00:00"},
                  {"id": "s5", "repo": "yard", "kind": "run", "status": "running", "launched": "2026-01-01T01:00:00+00:00"}]
-        begun = {"started": datetime.now(timezone.utc).isoformat()}
+        self.clock = datetime.now(timezone.utc).isoformat()
+        begun = {"started": self.clock}
         nights = [{**self.night("shop", True), **begun}, {**self.night("mine", True), **begun},
                   # A night a step went on with began before it; the last one of `shed` ended before its step; `yard`'s has just ended.
                   {**self.night("barn", True), "run": "20251201-010101", "started": "2025-12-01T01:01:01+00:00"},
