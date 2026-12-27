@@ -5459,7 +5459,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         with open(os.path.join(worktree, ".git"), "w", encoding="utf-8") as handle:
             handle.write("gitdir: elsewhere\n")
         written = ("git checkout chore/prep -- .claude/scripts/x.py",
-                   "git checkout 39772d4 -- .harness/config.json",
+                   "git checkout 0930270cf -- .harness/config.json",
                    "git rm -q -r .claude/scripts/artifacts", "git mv .harness/a .harness/b",
                    "git restore --source=x .claude/settings.json")
         self.admitted(*written, cwd=worktree)

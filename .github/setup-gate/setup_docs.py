@@ -51,6 +51,8 @@ DEAD = "Dead link in the setup documents: {url}"
 LABELS = "bug,low,documentation"
 # The open issues read for one already filed; a page this long may be cut, so it is refused rather than trusted.
 LIMIT = 1000
+# The columns the prose and the site's banner are wrapped to, the comment gate's PROSE_LIMIT.
+WRAP = 120
 # A tool check's columns, and its JSON's keys for each tool.
 TOOL_FIELDS = ("tool", "found", "wanted", "status", "fix")
 
@@ -149,8 +151,8 @@ def pattern(tool: dict) -> re.Pattern[str]:
 
 
 def wrap(text: str, indent: str = "") -> list[str]:
-    """Prose at 80 columns, inside the comment gate's PROSE_LIMIT; a list item's later lines indented under its text."""
-    return textwrap.wrap(text, width=80, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False)
+    """Prose at WRAP columns; a list item's later lines indented under its text."""
+    return textwrap.wrap(text, width=WRAP, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False)
 
 
 def role_document(root: Path, manifest: dict, role: str) -> str:
@@ -310,7 +312,7 @@ def site_document(manifest: dict, home: str) -> str:
     the strict build."""
     owner, name = manifest["repo"].split("/")
     banner = BANNER.format(inputs="", generator=generator(manifest))
-    comment = textwrap.wrap(banner, width=78, break_long_words=False, break_on_hyphens=False)
+    comment = textwrap.wrap(banner, width=WRAP - len("# "), break_long_words=False, break_on_hyphens=False)
     out = [*(f"# {line}" for line in comment), "",
            f"site_name: {name} setup", f"site_url: {pages_url(manifest['repo'])}",
            f"repo_url: https://github.com/{owner}/{name}", "edit_uri: ''", f"docs_dir: {DOCS}", f"site_dir: {SITE_DIR}",
