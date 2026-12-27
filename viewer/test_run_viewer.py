@@ -875,11 +875,14 @@ class TotalTests(ListCase):
         # Old, it keeps its numbers and says of when they are.
         at = read("shop", 16, "HTTP 502")
         run, cards, wrong = heads()
-        self.assertEqual([{"at": at, "repos": ["shop"]}, {"at": at, "repos": None}, None], [run["stale"], cards["shop"]["stale"], cards["shed"]["stale"]])
+        self.assertEqual([{"at": at, "repos": ["shop"], "held": False}, {"at": at, "repos": None, "held": False}, None], [run["stale"], cards["shop"]["stale"], cards["shed"]["stale"]])
         self.assertEqual(({**good[0], "stale": run["stale"]}, ["shop: GitHub"]), (run, wrong))
         # With none of them answering no name is told, and the numbers are of the oldest reading.
         oldest = read("shed", 30, "HTTP 502")
-        self.assertEqual({"at": oldest, "repos": None}, heads()[0]["stale"])
+        self.assertEqual({"at": oldest, "repos": None, "held": False}, heads()[0]["stale"])
+        # The viewer asks nothing near the end of the hourly limit, which is no silence of GitHub's either.
+        with mock.patch.object(rv, "unasked", lambda: "GitHub не спрашивают до 12:00"):
+            self.assertTrue(heads()[0]["stale"]["held"])
         # A page nobody had open asks anew, and that nobody asked is no silence of GitHub's.
         read("shop", 40)
         read("shed", 1)
@@ -894,7 +897,7 @@ class TotalTests(ListCase):
         self.put(self.repo / ".harness" / "config.json", {"repo": "own/shop", "task_list": ".todo/shop.md"})
         at = "2026-01-01T00:00:00+00:00"
         self.pulls["own/shop"] = {"sync": {"number": 90, "commit": "abc1234"}, "at": at}, "HTTP 502"
-        self.assertEqual({"ready": 0, "done": 0, "running": 0, "standing": 1, "parts": {"tasks": ["shop#8"]}, "syncs": 1, "stale": {"at": at, "repos": ["shop"]}},
+        self.assertEqual({"ready": 0, "done": 0, "running": 0, "standing": 1, "parts": {"tasks": ["shop#8"]}, "syncs": 1, "stale": {"at": at, "repos": ["shop"], "held": False}},
                          self.total())
 
     def test_a_run_that_names_no_repository_has_no_total(self):
@@ -3690,6 +3693,9 @@ class LayoutTests(ScriptCase):
                 ({"others": 2, "done_today": 9, "filed": ["shop#1"]}, "", " сегодня 9 (+2 сторонних) заведено 1"),
                 ({"others": None, "done_today": 3, "filed": None, "untold": ["shop"]}, "", " сегодня 3 заведено н/д, ещё читается"),
                 ({"others": 2, "done_today": 3, "filed": ["shop#1"], "untold": ["shed"]}, "", " сегодня 3 (+2 сторонних) заведено 1, ещё читается"),
+                # The day turned while GitHub did not answer: the line says of when the numbers are, for these repositories or for all.
+                *(({"others": None, "done_today": 3, "filed": None, "untold": ["shop"], "stale": {"at": "2026-01-01T00:00:00+00:00", "repos": repos}}, "", f" сегодня 3 заведено н/д{more}")
+                  for repos, more in ((["shop"], ""), (None, ""), (["shed"], ", ещё читается"))),
                 # A repository whose list is not read has a line of its own, and may be on no disk.
                 ({"others": None, "done_today": 3, "filed": None, "untold": ["shop"], "unread": ["shop"]}, "", " сегодня 3 заведено н/д")):
             nights = [{**self.night("shop", True), "counts": {"ready": 1, "running": 4, "standing": 0, "done": 553, **counts}}]
@@ -3746,7 +3752,8 @@ class LayoutTests(ScriptCase):
         self.assertRegex(shown["able"], "#1.*First")
         self.assertEqual(["отслеживаются 1 · синхронизаций идёт 1 · открытых синхронизаций 2"], shown["aside"])
         self.assertEqual(["GitHub не отвечает с 00:07, числа на это время: shed", "Без задач barn: список не читается"], shown["lacks"])
-        for told, says in (({"stale": None, "unread": None}, []), ({"stale": {**counts["stale"], "repos": None}, "unread": ["barn", "shed"]},
+        for told, says in (({"stale": None, "unread": None}, []), ({"stale": {**counts["stale"], "held": True}, "unread": None},
+                           ["GitHub не спрашивают из-за лимита с 00:07, числа на это время: shed"]), ({"stale": {**counts["stale"], "repos": None}, "unread": ["barn", "shed"]},
                            ["GitHub не отвечает с 00:07, числа на это время", "Без задач barn, shed: списки не читаются"])):
             with self.subTest(told):
                 self.assertEqual(says, self.drive(PARTS_DRIVER, {**given, "conducts": [{**given["conducts"][0], "counts": {**counts, **told}}]})["lacks"])
