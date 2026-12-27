@@ -17,7 +17,7 @@ GATE = ".github/comment-gate/comment_gate.py"
 
 # The limits a target may still hold below the payload's gate, by the value it holds. CI has no checkout of another
 # target to read, so an entry goes only once a run beside every target's fetched checkout passes without it.
-OLDER = {"PROSE_LIMIT": 80}
+OLDER: dict[str, int] = {}
 
 
 def limits(source: str) -> dict[str, int]:
