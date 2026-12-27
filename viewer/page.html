@@ -30,8 +30,10 @@ wear(stored());
 /* The skin a page opens with, Графит. Each of the others is a block of the same tokens and nothing else, and says what it has
    otherwise; a swatch of the menu wears its skin as the page does. */
 :root, [data-skin] {
-  /* The surfaces by their height: the page, what lies on it, and what floats over both; and the shadow of each of the last two. */
+  /* The surfaces by their height: the page, what lies on it, and what floats over both; and the shadow of each of the last two.
+     A card of a task lies on a panel of its own, a step from the page and a longer one from the card. */
   --bg: light-dark(#f1f3f6, #121417); --card: light-dark(#fff, #1b1e23); --over: light-dark(#fff, #24282f);
+  --panel: light-dark(#e8ebf0, #181a1e); --tile: light-dark(#fff, #24282f);
   --lift: 0 1px 3px light-dark(#1c1f2429, #00000066); --shadow: 0 8px 28px light-dark(#1c1f2438, #000000a6);
   --pick: light-dark(#eaf0fe, #1a2a44); --hit: light-dark(#ffe28a, #6b5200);
   /* The text of two strengths; a line parts two places, and an edge is what a control is known by. */
@@ -39,7 +41,7 @@ wear(stored());
   --line: light-dark(#d9dde3, #343941); --hair: color-mix(in srgb, var(--line) 55%, transparent); --edge: light-dark(#7f8691, #757e8d);
   --accent: var(--run); --focus: var(--accent);
   /* The states of a task, and the severities. */
-  --run: light-dark(#3a5ac7, #5290f8); --ok: light-dark(#037c61, #66fdbf); --bad: light-dark(#8f0913, #ff505f); --wait: light-dark(#995e01, #fbac03);
+  --run: light-dark(#3a5ac7, #5290f8); --ok: light-dark(#03785e, #66fdbf); --bad: light-dark(#8f0913, #ff505f); --wait: light-dark(#975d01, #fbac03);
   --own: light-dark(#671572, #e0acfd); --rest: light-dark(#5f6773, #9aa3b0); --track: light-dark(#6b6459, #a89f90);
   --critical: light-dark(#003b4a, #c2f4ff); --high: light-dark(#00586c, #7ddff2); --medium: light-dark(#147188, #4cb3c9); --low: light-dark(#257186, #63b0c8);
   /* The two lines of the temperatures, of no state's colour and told apart by colour-blind eyes too. */
@@ -50,27 +52,30 @@ wear(stored());
 /* Полночь: near black, for a screen whose black is no light at all. */
 [data-skin="midnight"] {
   --bg: light-dark(#e9edf6, #000); --card: light-dark(#f8faff, #0c0e13); --over: light-dark(#fff, #161922); --pick: light-dark(#deecfe, #102048); --hit: light-dark(#ffe08a, #5c4700);
+  --panel: light-dark(#e1e6f1, #08090c); --tile: light-dark(#fff, #181b25);
   --lift: 0 0 0 1px light-dark(#141a2a14, #ffffff14);
   --text: light-dark(#141a2a, #e4e6ea); --dim: light-dark(#565f75, #9aa3b0); --line: light-dark(#cfd7e8, #262b36); --edge: light-dark(#6f7a94, #757e8d);
-  --run: light-dark(#325fd5, #4686fa); --ok: light-dark(#21775c, #66fdbf); --bad: light-dark(#880b18, #fd4560); --wait: light-dark(#955a00, #fbac03);
+  --run: light-dark(#325ed3, #4686fa); --ok: light-dark(#20745a, #66fdbf); --bad: light-dark(#880b18, #fd4560); --wait: light-dark(#945900, #fbac03);
   --own: light-dark(#690c79, #e0acfd); --rest: light-dark(#565f75, #9aa3b0); --track: light-dark(#6c5e4e, #a89f90);
   --critical: light-dark(#013a49, #c2f4ff); --high: light-dark(#0c566c, #7ddff2); --medium: light-dark(#10617a, #4cb3c9); --low: light-dark(#1f6a8c, #63b0c8); }
 /* Бумага: warm, a sheet by day and a lamp by night. */
 [data-skin="paper"] {
   --bg: light-dark(#f3ecdd, #1b1712); --card: light-dark(#fdf9ef, #26211a); --over: light-dark(#fffdf7, #312b22); --pick: light-dark(#f4ecc4, #382814); --hit: light-dark(#ffd97a, #6e5200);
+  --panel: light-dark(#ece4d2, #201c16); --tile: light-dark(#fffdf7, #312b22);
   --lift: 0 1px 3px light-dark(#2b241a2e, #00000059); --shadow: 0 8px 28px light-dark(#2b241a40, #00000099);
   --text: light-dark(#2b241a, #efe6d5); --dim: light-dark(#6b5f4d, #b3a68f); --line: light-dark(#e0d5bd, #463d30); --edge: light-dark(#8a7a62, #8f836e);
-  --run: light-dark(#3c5bcb, #6890ff); --ok: light-dark(#29775d, #66fdbf); --bad: light-dark(#880d1f, #fe5964); --wait: light-dark(#9a5503, #fbac03);
+  --run: light-dark(#3c5bcb, #6890ff); --ok: light-dark(#277259, #66fdbf); --bad: light-dark(#880d1f, #fe5964); --wait: light-dark(#995503, #fbac03);
   --own: light-dark(#661275, #e0acfd); --rest: light-dark(#6b5f4d, #b3a68f); --track: light-dark(#825936, #a3a08c);
   --critical: light-dark(#053a44, #c2f4ff); --high: light-dark(#1a566a, #7ddff2); --medium: light-dark(#10697e, #4cb3c9); --low: light-dark(#296b82, #63b0c8);
   --round-s: 3px; --round: 5px; --round-l: 8px; }
 /* Контраст: every text at 7:1 at least, and an edge where the others have a shadow. */
 [data-skin="contrast"] {
   --bg: light-dark(#fff, #000); --card: light-dark(#fff, #000); --over: light-dark(#fff, #0d0d0d); --pick: light-dark(#f4f8fe, #000a32); --hit: light-dark(#ffe600, #5a4500);
+  --panel: light-dark(#ededed, #000); --tile: light-dark(#fff, #161616);
   --lift: 0 0 0 1px var(--edge); --shadow: 0 0 0 1px var(--edge);
   --text: light-dark(#000, #fff); --dim: light-dark(#424242, #c3cad4); --line: light-dark(#8a8f98, #6b7280); --edge: light-dark(#52535c, #a4acb8);
-  --run: light-dark(#1a41c1, #599eff); --ok: light-dark(#026051, #66fdbf); --bad: light-dark(#6a0010, #f2777d); --wait: light-dark(#7d4808, #fbac03);
-  --own: light-dark(#4c0060, #e0acfd); --rest: light-dark(#424242, #c3cad4); --track: light-dark(#5e4a2e, #a89f90);
+  --run: light-dark(#1a40bf, #5fa5ff); --ok: light-dark(#02594b, #66fdbf); --bad: light-dark(#550006, #f38085); --wait: light-dark(#7a3e08, #fbac03);
+  --own: light-dark(#4c0060, #e1b4ff); --rest: light-dark(#424242, #c3cad4); --track: light-dark(#5e4a2e, #aba293);
   --critical: light-dark(#062c37, #c2f4ff); --high: light-dark(#004a5e, #7ddff2); --medium: light-dark(#0d4f70, #61c8c7); --low: light-dark(#0a5078, #7ccdcb); }
 /* The density is the step every space is made of. */
 :root { --step: 4px; } :root[data-density="tight"] { --step: 3px; }
@@ -127,7 +132,7 @@ h1 { font-size: var(--type-l); margin: 0; } h2 { font-size: 13px; margin: var(--
 #runs { container-type: inline-size; }
 /* The head of a run and of a repository's card: the name over what is in no number, and the numbers in columns as wide in
    every head, so that they line up. Where they have no room beside the name they stand under it, and the day's under them. */
-.head { display: grid; gap: 2px var(--s4); } .total > .head { margin-top: 10px; padding: 0 var(--s3); } #past .head { margin: 14px 0 var(--s1); padding: 0; } #past h2 { font-size: 13px; } #past h2 small { white-space: normal; } .head > * { min-width: 0; }
+.head { display: grid; gap: 2px var(--s4); } #past .head { margin: 0 0 var(--s1); } #past h2 { font-size: 13px; } #past h2 small { white-space: normal; } .head > * { min-width: 0; }
 .head h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); margin: 0; font-size: var(--type-l); overflow-wrap: anywhere; } .head h2 small { white-space: nowrap; }
 .aside { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lack { grid-column: 1 / -1; justify-self: start; font-size: var(--type-s); overflow-wrap: anywhere; cursor: pointer; }
@@ -162,7 +167,7 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
 .chip { padding: 1px var(--s2); border-color: var(--edge); font-size: var(--type-s); cursor: pointer; } .chip:is(.own, .bad) { border-color: currentColor; }
 .chip[aria-expanded="true"] { background: var(--dim); border-color: var(--dim); color: var(--bg); } .chip[aria-expanded="true"] span { color: inherit; }
 .chip.own[aria-expanded="true"] { background: var(--own); border-color: var(--own); } .chip.bad[aria-expanded="true"] { background: var(--bad); border-color: var(--bad); }
-.repo { margin-top: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--round-l); background: var(--card); box-shadow: var(--lift); }
+:is(.repo, .total, #past > section) { margin-top: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--round-l); background: var(--panel); box-shadow: var(--lift); }
 /* A list of tasks: a row each, in columns all of them share, of which one that no row fills takes no room; where it is narrow
    the number, the title and what the task is at are under each other. */
 .tasks { container-type: inline-size; margin: 0 0 var(--s2); font-size: 13px; overflow-wrap: anywhere; } .tasks a { color: var(--accent); }
@@ -185,8 +190,9 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
 .grade.critical { background: var(--critical); border-color: var(--critical); color: var(--bg); } .grade.high { background: var(--high); border-color: var(--high); color: var(--bg); }
 .grade.medium { color: var(--medium); } .grade.low { color: var(--low); } .kind { flex: none; width: 1.2em; color: var(--dim); text-align: center; } .top .kind:empty { display: none; }
 /* What waits for the owner is one line over the runs until it is opened, and what is asked now stands under it. */
-#mine { font-weight: 600; } #yours { margin-top: var(--s3); padding: var(--s2) var(--s3); border-left: 3px solid var(--own); border-radius: var(--round); background: var(--card); box-shadow: var(--lift); } #yours:focus { outline: none; }
+#mine { font-weight: 600; } #yours { margin-top: var(--s3); padding: var(--s2) var(--s3); border-left: 3px solid var(--own); border-radius: var(--round); background: var(--panel); box-shadow: var(--lift); } #yours:focus { outline: none; }
 #yours h2 { margin: 0; } #yours h2 button { width: 100%; } #yours .tasks { margin: var(--s1) 0 0; } #yours .asked .name { color: var(--own); font-weight: 600; }
+#yours .jobs { row-gap: var(--s2); } #yours .job { padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--round); background: var(--tile); } #yours .job:hover { border-color: var(--edge); }
 /* A last column says how long a row has waited; where it is narrow it stays beside the number. */
 .age { color: var(--dim); font-size: var(--type-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .owed { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s1); } .owed code { flex: 1; min-width: 0; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--round-s); background: var(--bg); font: var(--type-s) ui-monospace, Consolas, monospace; user-select: all; }
@@ -204,9 +210,13 @@ button:where(:hover:not(:disabled)) { background: var(--pick); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .task, .hit { display: block; width: 100%; text-align: left; margin: var(--s1) 0; padding: var(--s2) var(--s3); border-color: transparent; cursor: pointer; } .hit { box-shadow: var(--lift); }
 /* One frame holds a card with all that is told of it, and is chosen with it; from the next one it stands further off than its own lines from each other. */
-.task, .deal { margin: var(--s2) 0; border: 1px solid var(--line); } .deal { padding: var(--s2) var(--s3); border-radius: var(--round); background: var(--card); }
+.task, .deal { margin: var(--s2) 0; border: 1px solid var(--line); background: var(--tile); } .deal { padding: var(--s2) var(--s3); border-radius: var(--round); }
+/* Under the pointer its frame alone is a step stronger, so that the chosen one, of a ground of its own, stays the most marked. */
+:where(.task:enabled, .deal:has(> .task:enabled)):hover { border-color: var(--edge); }
 .task[aria-current="true"], .deal:has(> .task[aria-current="true"]) { background: var(--pick); border-color: var(--accent); }
-.deal:has(> .task:enabled) { cursor: pointer; } .deal:has(> .task:enabled):hover { background: var(--pick); } .deal > .task { margin: 0; padding: 0; border: 0; background: none; }
+.deal:has(> .task:enabled) { cursor: pointer; } .deal > .task { margin: 0; padding: 0; border: 0; background: none; }
+/* The keyboard's focus is one frame, the card's own, and never one within the other. */
+:is(.task:focus-visible, .deal:has(> .task:focus-visible)) { outline: 2px solid var(--focus); outline-offset: -1px; } .deal > .task:focus-visible { outline: none; }
 .task:disabled { cursor: default; }
 .top { display: flex; align-items: flex-start; gap: var(--s2); } .top b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 /* A long title is whole in its tooltip and in the open task. */

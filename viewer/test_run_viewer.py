@@ -3725,11 +3725,11 @@ class PageTests(unittest.TestCase):
 
     def test_text_edges_and_signs_stand_out_on_every_surface_in_every_skin_and_both_themes(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
-        surfaces, states = ("bg", "card", "over", "pick"), ("run", "ok", "bad", "wait", "own", "rest", "track")
+        surfaces, states = ("bg", "card", "over", "pick", "panel", "tile"), ("run", "ok", "bad", "wait", "own", "rest", "track")
         # A state is text on each of them: a chip under the pointer and the row of the chosen task are of the ground of what is picked.
         least = {
             4.5: [(ink, ground) for ink in ("text", "dim", "low", "medium", "high", "critical", *states) for ground in surfaces]
-            + [("text", "hit")] + [("accent", ground) for ground in ("bg", "card", "over")],
+            + [("text", "hit")] + [("accent", ground) for ground in ("bg", "card", "over", "panel", "tile")],
             3: [(ink, ground) for ink in ("edge", "focus", "accent") for ground in surfaces]}
         for skin in SKINS:
             inks = colours(page, skin)
@@ -3746,6 +3746,21 @@ class PageTests(unittest.TestCase):
                         self.assertGreaterEqual(
                             contrast(inks["bg"][theme], inks[ink][theme]),
                             7 if skin == "contrast" else 4.5)
+
+    def test_a_card_is_a_step_from_its_panel_and_the_panel_from_the_page(self):
+        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        for skin, theme in itertools.product(SKINS, (0, 1)):
+            inks = colours(page, skin)
+            with self.subTest(skin=skin, theme=("light", "dark")[theme]):
+                self.assertGreaterEqual(contrast(inks["tile"][theme], inks["panel"][theme]), 1.15)
+                # Контраст has an edge there, and black has nothing under it.
+                if (skin, theme) != ("contrast", 1):
+                    self.assertGreaterEqual(contrast(inks["panel"][theme], inks["bg"][theme]), 1.05)
+                # In the light the card is the lightest, and in the dark each is lighter than the one under it.
+                shades = [times([[0.2126, 0.7152, 0.0722]], light(inks[name][theme]))[0] for name in ("panel", "bg", "tile")]
+                self.assertGreater(shades[2], shades[0])
+                self.assertGreaterEqual(shades[2], shades[1])
+                self.assertEqual(bool(theme) and skin != "contrast", shades[0] > shades[1])
 
     def test_a_skin_is_a_block_of_tokens_and_nothing_else(self):
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
