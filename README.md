@@ -524,8 +524,9 @@ temperature has one bound past which it is hot, 88 °C for the processor and
 78 °C for the graphics card, by whole degrees: from it the number is amber,
 never red, with its sign and the word *горячо*. The processor's number is the
 hottest zone Windows or Linux reports, not its hottest core, and the card says
-so. What cannot be read is told in the opened card as *не прочитано* with why,
-and its row is left out; with no temperature and no load read, the figure is
+so. A temperature, or the card's load, memory, power or clock, that cannot be
+read is told in the opened card as *не прочитано* with why, and its row is left
+out; with no temperature and no load read, the figure is
 *нет данных*. `viewer/temperatures.py` reads the two temperatures and the
 card's load in the server's own process, each 5 s with a page open and each
 30 s otherwise, and starts no other.
