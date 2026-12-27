@@ -81,9 +81,9 @@ loads*).
   not the tree.
 - **A wait wakes once.** CI or a scheduled check-in is waited for in one
   background task whose exit is the only wake; a headless session names
-  its `timeout`. Agents take none: start a batch in one message, in the
-  foreground, or in the background beside other work, where notices
-  wake. Never poll an agent's transcript, nor hand a wait to a subagent,
+  its `timeout`. Agents take none: a batch starts in one message, in the
+  foreground, or beside other work in the background, and notices
+  wake. Never poll a transcript, nor hand a wait to a subagent,
   whose background task wakes nobody (`docs/harness/token-rules.md`,
   *Waits*).
 - **A comment sweep** hands each agent what `.github/comment-gate/` finds
