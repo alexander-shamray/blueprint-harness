@@ -84,10 +84,11 @@ class LowFindingsGoOnOneBatch(unittest.TestCase):
 
     def run_helper(self, *args, item=ITEM + "\n"):
         env = dict(os.environ)
-        env["PATH"] = self.dir + os.pathsep + env["PATH"]
         # A dispatched run places no task-list row, so the filing writes none here either.
         env["HARNESS_DISPATCHED"] = "1"
-        return subprocess.run([BASH, str(self.helper), *args], capture_output=True, text=True,
+        # First inside the shell: Git for Windows' `bin\bash.exe` puts its own `date` ahead of the PATH it inherits.
+        first = 'PATH="$(cd "$0" && pwd):$PATH"; exec bash "$@"'
+        return subprocess.run([BASH, "-c", first, self.dir, str(self.helper), *args], capture_output=True, text=True,
                               encoding="utf-8", input=item, env=env)
 
     def calls(self):
