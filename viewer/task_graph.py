@@ -822,6 +822,18 @@ def levels(start, following):
     return found
 
 
+def waited(ids, nodes):
+    """{"near": the open tasks that wait for one of `ids` directly, "all": how many wait for one at any step}, by the
+    `behind` of the nodes. A task is counted once however many ways lead to it, never one of `ids`, and no sync is."""
+    steps = {}
+    for each in ids:
+        for task, step in nodes.get(each, {"behind": {}})["behind"].items():
+            if task not in ids and not nodes[task].get("sync"):
+                steps[task] = min(step, steps.get(task, step))
+    near = sorted((nodes[task] for task, step in steps.items() if step == 1), key=lambda node: (node["repo"], node["number"]))
+    return {"near": [{key: node[key] for key in ("id", "title", "url")} for node in near], "all": len(steps)}
+
+
 def on_hold(filed):
     """Whether an issue filed today is paused by its label, which a closed one may still have."""
     return not filed["closed"] and "paused" in {label.strip().casefold() for label in filed["labels"]}
@@ -924,7 +936,7 @@ def yours(repos, nodes, questions, now):
 def build(repos, today, questions=None):
     """{"repos", "nodes", "yours"}: a repository's `counts` are of its tasks by state and its `summary` the numbers of them, and an
     open sync is no task, so it is in neither and in `syncs`. A node's `level` is its height, one under the lowest task it waits on, and `ahead` and
-    `behind` are the steps to each task it waits on and to each that waits on it. `held`, the tasks of the groups that
+    `behind` are the steps to each task it waits on and to each that waits on it, which `waited` counts. `held`, the tasks of the groups that
     hold it, is in none of these: that ends with the group, and is no dependency."""
     by_key = {repo.key: repo for repo in repos}
     nodes = [node for repo in repos for node in _nodes(repo, by_key, today)]
@@ -943,6 +955,9 @@ def build(repos, today, questions=None):
     for node in nodes:
         node["ahead"].pop(node["id"], None)
         node["behind"].pop(node["id"], None)
+    known = {node["id"]: node for node in nodes}
+    for node in nodes:
+        node["waited"] = waited([node["id"]], known)
     for repo in repos:
         _decided_once([node for node in nodes if node["repo"] == repo.name])
     waiting, shown = yours(repos, nodes, questions or {}, datetime.now(timezone.utc)), []

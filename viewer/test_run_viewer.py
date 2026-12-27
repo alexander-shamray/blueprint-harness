@@ -1235,6 +1235,55 @@ class GraphTests(Case):
         self.assertEqual({"shop#3": 1, "shop#4": 2, "shop#5": 3}, nodes["shop#2"]["behind"])
         self.assertGreater(nodes["shop#5"]["level"], nodes["shop#4"]["level"])
 
+    def waited(self, *ids):
+        """(the tasks that wait for these directly, how many wait at any step), as one card counts them."""
+        nodes = self.nodes()
+        found = task_graph.waited(ids, nodes)
+        if len(ids) == 1:
+            self.assertEqual(found, nodes[ids[0]]["waited"])
+        return [each["id"] for each in found["near"]], found["all"]
+
+    def test_what_waits_is_counted_along_a_chain(self):
+        self.tasks(self.row(1), self.row(2, "#1"), self.row(3, "#2"), self.row(4, "#3"))
+        self.assertEqual([(["shop#2"], 3), (["shop#3"], 2), (["shop#4"], 1), ([], 0)], [self.waited(f"shop#{n}") for n in range(1, 5)])
+
+    def test_a_task_two_ways_lead_to_is_counted_once(self):
+        self.tasks(self.row(1), self.row(2, "#1"), self.row(3, "#1"), self.row(4, "#2, #3"), self.row(5, "#4, #1"))
+        self.assertEqual((["shop#2", "shop#3", "shop#5"], 4), self.waited("shop#1"))
+
+    def test_a_circle_ends_the_count(self):
+        self.tasks(self.row(1, "#3"), self.row(2, "#1"), self.row(3, "#2"), self.row(4, "#4"))
+        self.assertEqual([(["shop#2"], 2), ([], 0)], [self.waited("shop#1"), self.waited("shop#4")])
+
+    def test_what_waits_in_another_repository_is_counted(self):
+        self.tasks(self.row(1, "after own/shed#5"), self.row(2, "#1"))
+        self.tasks(self.row(5), self.row(6, "#5"), repo="shed")
+        self.assertEqual((["shed#6", "shop#1"], 3), self.waited("shed#5"))
+        self.assertEqual([{"id": "shop#2", "title": "T", "url": "https://github.com/own/shop/issues/2"}], self.nodes()["shop#1"]["waited"]["near"])
+
+    def test_a_closed_task_neither_waits_nor_is_waited_for(self):
+        # 2 waited for 1 and 3 for 2: 2 is closed, so its row is gone.
+        self.tasks(self.row(1), self.row(3, "#2"), self.row(4, "#1"))
+        self.assertEqual([(["shop#4"], 1), ([], 0)], [self.waited("shop#1"), self.waited("shop#3")])
+        self.assertEqual({"near": [], "all": 0}, task_graph.waited(["shop#2"], self.nodes()))
+
+    def test_a_group_is_counted_as_one_and_without_its_own_tasks(self):
+        self.tasks(self.row(1), self.row(2, "#1"), self.row(3, "#2"), self.row(4, "#3, #1", group="B1"), self.row(5, "#4", group="B2"),
+                   self.row(6, "#5", group="B3"))
+        self.assertEqual((["shop#4"], 3), self.waited("shop#1", "shop#2", "shop#3"))
+        self.held("#1", "#2", "#3", issues=[1, 2, 3])
+        group = self.runs.overview(5)["nights"][0]["groups"][0]
+        self.assertEqual((["shop#4"], 3), ([each["id"] for each in group["waited"]["near"]], group["waited"]["all"]))
+        self.assertEqual(["T", "T", "T"], [each["title"] for each in group["tasks"]])
+
+    def test_a_sync_and_a_task_held_over_files_wait_for_nothing_that_is_counted(self):
+        nodes = {key: {"id": key, "repo": "shop", "number": int(key[5:]), "title": "T", "url": None, "behind": behind, **more}
+                 for key, behind, more in (("shop#1", {"shop#2": 1, "shop#90": 1}, {}), ("shop#2", {}, {}), ("shop#90", {}, {"sync": True}))}
+        self.assertEqual((["shop#2"], 1), (lambda w: ([each["id"] for each in w["near"]], w["all"]))(task_graph.waited(["shop#1"], nodes)))
+        self.tasks(("In progress", "| A1 | 1 | T | b | s |"), self.row(2, group="B1"))
+        self.waiting("overlaps A1")
+        self.assertEqual((["shop#1"], ([], 0)), (self.nodes()["shop#2"]["held"], self.waited("shop#1")))
+
     def test_an_unreadable_list_leaves_the_others(self):
         self.tasks(self.row(1))
         for text in ("", "# not a list"):
@@ -1515,7 +1564,7 @@ class GraphTests(Case):
         shown = self.runs.overview(5)
         self.assertEqual(("low", "security"), tuple(shown["tasks"]["shop#2"][key] for key in ("severity", "kind")))
         self.state(status="running", keys=["#2"], issues=[2], rows=[rows[2]])
-        self.assertEqual([{"id": "#2", "severity": "low", "kind": "security"}], self.runs.overview(5)["nights"][0]["groups"][0]["tasks"])
+        self.assertEqual([{"id": "#2", "title": "T2", "severity": "low", "kind": "security"}], self.runs.overview(5)["nights"][0]["groups"][0]["tasks"])
 
     def test_a_paused_task_says_in_short_what_it_waits_for(self):
         for cell, said in (("Not before 2027-01-21 (owner, 2026-11-03); then a deployed store exists", "отложена до 21.01.2027"),
