@@ -114,6 +114,7 @@ from dispatch_board import (
 import awake
 import gh_limit
 import hang_watch
+import private_names
 import task_load
 from issue_decisions import PART_LIMIT, entries, holds
 from sync_pr import HARNESS_REPO, SYNC_HEAD
@@ -3421,6 +3422,19 @@ def start_landing(root, pr, oid):
     return None
 
 
+def _sync_name(root):
+    """What a start of the sync workflow, whose run is public, calls this repository, or None where that is not known: a
+    private one is its place in the owner's list, as `harness_sync/private.py` labels it."""
+    try:
+        said = json.loads(_landing_gh(root, "repo", "view", "--json", "nameWithOwner,visibility"))
+        if said["visibility"] == "PUBLIC":
+            return said["nameWithOwner"]
+        listed = json.loads(private_names.listed(Path(root)).read_text(encoding="utf-8"))
+        return f"private target {[each['repo'] for each in listed].index(said['nameWithOwner']) + 1}"
+    except (Refusal, OSError, ValueError, LookupError, TypeError, AttributeError):
+        return None
+
+
 def end_landing(root, entry):
     """Take an ended sync's mark away and start the next sync where the harness has moved past it. Returns the lines
     to print; a failure is one of them, since the mark ages out and the workflow runs on its schedule."""
@@ -3434,8 +3448,21 @@ def end_landing(root, entry):
     try:
         tip = _landing_gh(root, "api", f"repos/{HARNESS_REPO}/commits/main", "--jq", ".sha").strip()
         if not tip.startswith(entry["branch"].rpartition("-")[2]):
-            _landing_gh(root, "workflow", "run", "sync.yml", "--repo", HARNESS_REPO, "--ref", "main", again=False)
-            said.append(f"next sync: started at {tip[:7]}")
+            name = _sync_name(root)
+            named = ("-f", f"targets={name}") if name else ()
+            _landing_gh(
+                root,
+                "workflow",
+                "run",
+                "sync.yml",
+                "--repo",
+                HARNESS_REPO,
+                "--ref",
+                "main",
+                *named,
+                again=False)
+            said.append(f"next sync: started at {tip[:7]}" + ("" if name else
+                                                              " for every target, since this one's name is not known"))
     except Refusal as error:
         said.append(f"next sync: left to the workflow's schedule: {error}")
     return said

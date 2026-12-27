@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from harness_sync import pr
+from harness_sync import pr, private
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "payload/.claude/scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -44,6 +44,7 @@ class GitHub:
 
     def __init__(self):
         self.comments, self.main, self.started, self.refused, self.next = [], NEWER, 0, (), 1
+        self.visibility, self.targets = "PUBLIC", []
 
     def comment(self, body, mine=True):
         self.comments.append({
@@ -69,8 +70,11 @@ class GitHub:
             self.comments.remove(self._one(args[3]))
         elif args[:2] == ["api", f"repos/{pr.HARNESS}/commits/main"]:
             return 0, f"{self.main}\n", ""
-        elif args == ["workflow", "run", "sync.yml", "--repo", pr.HARNESS, "--ref", "main"]:
+        elif args[:2] == ["repo", "view"]:
+            return 0, json.dumps({"nameWithOwner": "o/r", "visibility": self.visibility}), ""
+        elif args[:7] == ["workflow", "run", "sync.yml", "--repo", pr.HARNESS, "--ref", "main"]:
             self.started += 1
+            self.targets.append(args[7:])
         else:
             raise AssertionError(f"unexpected gh call {args}")
         return 0, "", ""
@@ -138,6 +142,21 @@ class LandingMark(unittest.TestCase):
         self.github.main = SHA + "0" * 33
         self.assertEqual([], dr.end_landing(self.root, self.entry()))
         self.assertEqual(1, self.github.started)
+
+    def test_the_next_sync_names_this_target_and_a_private_one_by_its_place_alone(self):
+        dr.end_landing(self.root, self.entry())
+        self.github.visibility = "PRIVATE"
+        # No list, so no name: the start is for every target, and says so.
+        said = dr.end_landing(self.root, self.entry())
+        self.assertIn("for every target", said[0])
+        listed = self.root.parent / dr.private_names.LIST
+        with mock.patch.object(dr.private_names, "listed", lambda root: listed), \
+                mock.patch.object(
+                    Path,
+                    "read_text",
+                    lambda path, encoding: json.dumps([{"repo": "o/a"}, {"repo": "o/r"}])):
+            dr.end_landing(self.root, self.entry())
+        self.assertEqual([["-f", "targets=o/r"], [], ["-f", f"targets={private.label(2)}"]], self.github.targets)
 
     def test_a_refused_write_is_said_and_stops_nothing(self):
         self.github.refused = (("pr", "comment"),)
