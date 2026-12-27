@@ -5469,6 +5469,8 @@ WATCH_LIMIT = 6600.0
 # How long a watch leaves alone an approval the last wake could not read: ended on at once, it would start a wake for
 # each step an outage lasts.
 UNREAD_WAIT = 600.0
+# How long an executor may be gone with its exit unread before a watch ends on it: the exit's own wake comes first.
+UNSEEN_GRACE = 2 * WATCH_STEP
 WATCH_PID = "watch.pid"
 
 
@@ -5478,6 +5480,30 @@ def _watching(directory):
     except (OSError, ValueError):
         return False
     return pid != os.getpid() and alive(pid)
+
+
+def _ended_unseen(root, directory, state):
+    """{each active group whose executor is gone and whose exit no `result` has read: when the limit its session met
+    resets, or None}. A group `resume` can only refuse, its pid file unreadable or its worktree gone, is left out: a
+    watch that ended on one would end on it again and again."""
+    found = {}
+    for gid, entry in state.get("groups", {}).items():
+        if not isinstance(entry, dict) or entry.get("status") not in ACTIVE:
+            continue
+        try:
+            # With no pid file nothing was started, or its `run` refused.
+            if _pid(directory, gid) is None or _running(directory, gid) or _read_already(directory, gid, entry):
+                continue
+        except Refusal:
+            continue
+        if not entry.get("worktree") or not (Path(root) / entry["worktree"]).is_dir():
+            continue
+        try:
+            raw = json.loads(_read(directory / f"{gid}.session.json"))
+        except (OSError, ValueError):
+            raw = None
+        found[gid] = session_end(raw).resets_at if isinstance(raw, dict) else None
+    return found
 
 
 def _unplaced_numbers(tasks_path):
@@ -5532,11 +5558,11 @@ def _answered_now(root, directory, state, tasks, listed, rows, body_source):
 
 
 def watch(root, run, tasks_path, open_source=None, today=None, body_source=None):
-    """Wait for a row a filing helper adds unplaced that was not there when the watch began; an issue with no row, as
-    an executor's filing is, waits for the next exit. It ends too on `pairs` raised past its lowest since the last wake
-    and what runs; on a row lifted from Paused or Tracking; while a pair is free, by one read of `open_source` a step, on
-    a row whose last open issue or red `main` closed and on an answer, an approval, a claim narrowed or a turn to `speed`
-    since the last wake; on the stop file, its limit, a refused wake's UNREAD_WAIT or, with none, no executor active."""
+    """Wait for a row a filing helper adds unplaced that was not there when the watch began, an executor's filing with
+    no row aside; for `pairs` raised past its lowest since the last wake and what runs; for a row lifted from Paused or
+    Tracking; for an executor gone UNSEEN_GRACE with its exit unread and no limit such a one met still ahead; while a
+    pair is free, for a row a close frees, an answer, an approval, a claim narrowed or a turn to `speed`; or for the
+    stop file, its limit, a refused wake's UNREAD_WAIT or, with none, no executor active."""
     directory = run_dir(root, run)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
@@ -5554,6 +5580,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
         waits = None
         # The rows an open issue held at a step with a pair free; None until such a step has read the list.
         waiting = None
+        # {group whose executor ended unseen: what `waited` was when it was first found so}
+        gone = {}
         while True:
             state = load_state(directory)
             stop = (directory / "STOP").exists()
@@ -5563,12 +5591,20 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
             # With none at work no exit follows, so the stop file is for the next wake to read.
             if refused_at is not None and (waited - refused_at >= UNREAD_WAIT or stop and not running):
                 return f"watched {waited:.0f} s: the last wake was refused"
+            # An exit whose wake was lost, as to the limit that ended the executor, wakes nobody a second time. A wake
+            # before the reset would be lost to the same limit, whichever group met it.
+            unseen = _ended_unseen(root, directory, state)
+            gone = {gid: gone.get(gid, waited) for gid in sorted(unseen)}
+            due = [gid for gid, since in gone.items() if waited - since >= UNSEEN_GRACE]
+            if due and not any(resets and resets >= now() for resets in unseen.values()):
+                return f"ended unseen: {', '.join(due)}"
             # Heavy work that ends gives its seats back, which reads as the raise it is.
             pairs = shared_pairs(state)
             heavy = heavy_wait(state) is not None and state.get("woke_end") is not True
             waits = not running and state.get("woke_end") is not True and (
                 heavy or (lowest == 0 if waits is None else waits))
-            if stop:
+            # `stop file: yes` wakes nothing, since an exit is to follow it, and one of these has passed already.
+            if stop and not unseen:
                 return f"watched {waited:.0f} s: the stop file is there" if waits else "stop file: yes"
             if not running and refused_at is None and not heavy:
                 if not waits:
