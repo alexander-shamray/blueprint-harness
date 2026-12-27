@@ -68,9 +68,11 @@ cases["the search is a screen from its top, a hit opens the journal at its entry
 };
 cases["a journal opened by its address, and one read over a reload, go back to the list"] = async () => {
   sized(390); await open(); await opens("A4"); await goes(1000); const read = entryAt(); await reload(); await whole(); await pause(80); same([screen(), entryAt()], [["log"], read], "after a reload");
-  const hash = win.location.hash; await open(`/${hash}`); await whole(); same([screen(), win.history.state], [["log"], null], "by the address"); await tap($("#back")); same([screen(), at()], [["list"], 0], "the list");
+  const hash = win.location.hash; await open(`/${hash}`); await whole(); same([screen(), win.history.state], [["log"], 0], "by the address"); await tap($("#back")); same([screen(), at()], [["list"], 0], "the list");
   await reload(); await pause(80); same(screen(), ["list"], "the list over a reload");
   await open(`/${hash.replace("#journal", "#log")}`); await whole(); same([screen(), chosen().endsWith("/A4")], [["log"], true], "by a wide window's address"); await tap($("#back")); same(screen(), ["list"], "the list again");
+  sized(900); await open(`/${hash.replace("#journal", "#log")}`); await whole(); sized(390); await pause(80); same(screen(), ["list"], "a wide window made narrow");
+  await opens("A7"); win.history.back(); await until(() => screen()[0] === "list", "the list, and not the journal of the address"); await reload(); await pause(80); same(screen(), ["list"], "and over a reload");
 };
 cases["the signs of the head stand over each screen, and the count of agents leads to its card from any"] = async () => {
   sized(390); const red = [{ id: "shop#9", title: "main is red", url: "https://example.com/9", ready: 2 }], signs = () => ["red", "data", "pool", "mine"].filter(id => shown($(`#${id}`)));
