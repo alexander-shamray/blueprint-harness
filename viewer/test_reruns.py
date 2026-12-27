@@ -8,7 +8,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from viewer import run_viewer as rv, test_run_viewer as base
+from viewer import read_pulls, run_viewer as rv, test_run_viewer as base
 import sync_pr
 
 
@@ -40,7 +40,7 @@ class RerunTests(base.Case):
         patch = mock.patch.object(sync_pr, "run", self.gh)
         patch.start()
         self.addCleanup(patch.stop)
-        self.runs = rv.Runs(self.root, self.projects, rv.Unasked, reruns=rv.AtOnce)
+        self.runs = rv.Runs(self.root, self.projects, read_pulls.Unasked, reruns=read_pulls.AtOnce)
 
     def gh(self, argv, cwd=None, timeout=None):
         self.asked.append(argv[-1])
