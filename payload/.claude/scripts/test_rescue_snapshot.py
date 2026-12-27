@@ -947,6 +947,7 @@ class TheStashesOfOneLine(Fixture):
             ("git stash pop && git reset --hard", [every, ("tree", "reset-hard")]),
             ("git stash pop && git clean -fdx", [every, ("clean", "clean")]),
             ("git stash -u && git -C . stash pop && git reset --hard", [tree, every, ("tree", "reset-hard")]),
+            ("git stash store HEAD && git stash drop 1", [every]),
             # One drop of an entry nothing on the line moved is that entry alone.
             ("git stash apply && git stash drop", [entry]),
             ("git stash list; git stash drop 1", [entry]),
@@ -956,7 +957,7 @@ class TheStashesOfOneLine(Fixture):
 
     def test_a_stash_the_line_keeps_saves_nothing(self):
         for command in ("git stash", "git stash -a", "git stash push -u -m wip", "git stash pop",
-                        "git stash && git switch main && git stash pop", "git stash && git stash apply",
+                        "git stash store HEAD", "git stash && git switch main && git stash pop", "git stash && git stash apply",
                         "for n in 1 2; do git stash; done"):
             with self.subTest(command=command):
                 self.assertEqual([], self.jobs(command))

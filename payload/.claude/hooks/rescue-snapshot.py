@@ -292,6 +292,8 @@ def subcommand_jobs(guard, words, literals, cwd, extra, command):
             return [("tree", "stash-push", cwd)]
         if action in ("pop", "branch"):
             return [("stash", "stash-pop", cwd)]
+        if action == "store":
+            return [("stash", "stash-store", cwd)]
         if action == "clear":
             return [("stash", "stash-clear", cwd)]
         if action == "drop":
@@ -410,7 +412,7 @@ def jobs_of_line(jobs, moves, command):
                 first.append((kind, klass, what, cwd, extra))
         elif klass == "stash-pop" and discards or klass == "stash-drop" and moved:
             rest.append(("stash", "stash-drop", cwd, cwd, extra))
-        elif klass != "stash-pop":
+        elif klass not in ("stash-pop", "stash-store"):
             rest.append((kind, klass, what, cwd, extra))
     return list(dict.fromkeys(first + rest))
 
