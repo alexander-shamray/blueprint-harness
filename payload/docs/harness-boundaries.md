@@ -1553,11 +1553,14 @@ config when it chooses, and `test_render.py` holds the list off the base.
   run; `git checkout` of a path, with `--` or without, and with `-f`,
   `--force`, `--ours` or `--theirs`; `git switch` with `-f`, `--force` or
   `--discard-changes`; `git restore` of the working tree; `git rm -f` but a
-  dry run or `--cached`; `git stash drop` and `git stash clear`;
+  dry run or `--cached`; `git mv -f` but a dry run; `git merge --abort`,
+  which is `git reset --merge` while a merge is in progress;
+  `git stash drop` and `git stash clear`;
   `git worktree remove`; `git branch` with `-d`, `-D`, `--delete`, `-m`,
   `-M`, `--move`, `-f` or `--force`, and a copy forced by `-C` or by
   `--copy` or `-c` beside `--force` or `-f`, which saves the target it
-  overwrites; and a `git push` forced by `-f`, `--force`,
+  overwrites, and with `-r` or `--remotes` beside a delete the
+  remote-tracking tip it names; and a `git push` forced by `-f`, `--force`,
   `--force-with-lease` or a `+` refspec, or deleting by `-d`, `--delete` or
   a `:branch` refspec. The argv is read by `git_argv_guard.py`'s own
   functions, so `-C`, `--git-dir`, `--work-tree`, `cd` chains, `env -C` and
