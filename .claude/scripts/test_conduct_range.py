@@ -454,6 +454,23 @@ class WhatStands(Later):
         self.wrote()
         self.assertEqual([f"stands: s1 {BACKEND} G0 has written nothing, for 30 min"], self.looks(40))
 
+    def test_an_executor_whose_process_is_gone_is_told_as_ended_unseen(self):
+        # Its night had lost the wake its exit made, and `has written nothing` read as a hung executor.
+        self.night(live=4)
+        pid = self.path.parent / "G0.pid"
+        for text, said in ((f"{os.getpid()}\n", "has written nothing"), ("999999999\n", "ended unseen"),
+                           ("no pid\n", "has written nothing")):
+            with self.subTest(pid=text):
+                self.put(pid, text)
+                self.wrote()
+                self.assertIn(f"s1 {BACKEND} G0 {said}, for 30 min", " ".join(self.looks(32)))
+        # A relaunched group's read record says nothing of the session its relaunch is to start.
+        self.put(self.path.parent / "G0.session.json", json.dumps({"started": "earlier"}))
+        self.executor(absorbed="earlier")
+        self.put(pid, "999999999\n")
+        self.wrote()
+        self.assertIn(f"s1 {BACKEND} G0 has written nothing, for 30 min", " ".join(self.looks(32)))
+
     def test_a_break_in_the_looks_counts_for_nothing_and_tells_nothing_twice(self):
         self.night()
         self.assertEqual(1, len(self.looks(14, writes="a.jsonl")))

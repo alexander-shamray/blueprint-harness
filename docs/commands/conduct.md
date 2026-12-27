@@ -935,7 +935,8 @@ past its bound, and the listener ends with `stands: …`:
   counts), but not under an overload;
 - the machine overloaded for 10 minutes;
 - an executor at work that has written nothing for 30 minutes, neither its
-  transcript nor a subagent's.
+  transcript nor a subagent's, told as `ended unseen` where its process is gone
+  and its night has not read its exit (#1725).
 
 `stands.json` keeps since when each stands and whether it was told: it is told
 once, and again only after it has passed and come back, an executor's silence
@@ -950,7 +951,8 @@ hung command is `run`'s to end (`docs/commands/dispatch.md`, *A hung command*),
 and the session only looks.
 
 Of a silent executor it reads the night's `state.json` and the group's result:
-one that has ended, and whose end its night has still to read, is that night's.
+one that `ended unseen` is that night's, whose `watch` ends on it by itself, once
+the limit that ended it has reset (`docs/commands/dispatch.md`, *Waking*).
 Idle executors wait for what `status` names.
 
 **A red `main` wakes the session at once, night or no night** (#1405). On
