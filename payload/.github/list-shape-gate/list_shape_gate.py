@@ -770,18 +770,25 @@ class Source:
         if any(shape.open < other.open and other.close < shape.close and self._breaks(other) and self._in_column(other)
                for other in self.shapes if other.kind != "names"):
             return None
-        edits = []
+        edits, opened = [], []
         line = self.text[self.starts[self.first_line(first) - 1]:self.tokens[first].end]
         for k in range(first, shape.close):
             token, after, gap = self.tokens[k], self.tokens[k + 1], self.gap(k)
             if "\n" in after.text or after.kind == "directive":
                 return None
+            if token.kind == "punct" and token.text in _CLOSERS:
+                opened.append(token.text)
+            elif token.kind == "punct" and token.text in (")", "]", "}"):
+                opened.pop()
             if "\n" in gap:
                 held = token.text.startswith("//") or token.kind == "comment" and self.lang == "py"
                 if held or token.text in (",", ";") and k + 1 == shape.close or token.text == ";":
                     return None
                 if after.text in _CHAIN or token.kind == after.kind == "string" or after.text in ("}",) and \
                         token.text == ",":
+                    return None
+                # A line break between braces may end a statement of TypeScript or a member of a type.
+                if self.lang == "ts" and opened[-1:] == ["{"] and token.text not in ("{", ",") and after.text != "}":
                     return None
                 edits.append((token.end, after.start, self._blank(k)))
                 gap = self._blank(k)
