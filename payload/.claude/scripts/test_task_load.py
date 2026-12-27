@@ -215,11 +215,12 @@ class RealTests(LoadCase):
         self.assertAlmostEqual(own.cpu, table[os.getpid()].cpu, delta=1)
 
     @unittest.skipUnless(os.name == "nt", "only Windows tells Docker's")
-    def test_a_docker_the_executor_started_is_its_own(self):
-        table = {1: tl.Taken("vmmemWSL", 1, 9), 2: tl.Taken("docker.exe", 1, 1), 3: tl.Taken("a.exe", 1, 1)}
+    def test_a_docker_the_executor_started_is_its_own_and_a_client_is_nobodys(self):
+        names = ("vmmemWSL", "com.docker.build.exe", "a.exe", "Docker Desktop.exe", "docker.exe", "docker-compose.exe")
+        table = {pid: tl.Taken(name, 1, 9) for pid, name in enumerate(names, 1)}
         account = mock.Mock(spent=lambda procs, tree: (1.0, {2: procs[2]}))
         with mock.patch.object(tl, "_windows_table", lambda: table):
-            self.assertEqual({1: table[1]}, tl._windows(account)().docker)
+            self.assertEqual({1: table[1], 4: table[4]}, tl._windows(account)().docker)
 
     @unittest.skipUnless(os.name == "nt", "a job object is Windows' own")
     def test_an_executor_in_no_job_has_no_reading(self):
