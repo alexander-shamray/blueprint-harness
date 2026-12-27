@@ -23,8 +23,9 @@ READ_EVERY, SPAN, GAP = 10.0, 60.0, 45.0
 # A task is heavy once every reading of a SPAN is past either, and no more once none of a SPAN is.
 HEAVY_SHARE, HEAVY_MEMORY = 1 / 3, 8 << 30
 PROGRAMS = 3
-# Docker's own programs, and the machine its containers run in, which Windows names `vmmem` or `vmmemWSL`.
-DOCKER = re.compile(r"vmmem|docker|com\.docker\.", re.IGNORECASE)
+# Docker's own programs, not the clients a task runs, `docker` and its plugins, and the machine its containers run in,
+# which Windows names `vmmem` or `vmmemWSL`.
+DOCKER = re.compile(r"vmmem|com\.docker\.|dockerd|docker[ -](desktop|agent)", re.IGNORECASE)
 CGROUPS = Path("/sys/fs/cgroup")
 
 
@@ -94,7 +95,7 @@ def _windows(account):
         counted = account.spent(table, {}) if account else None
         if counted is None:
             return None
-        # A `docker` the executor started is its own.
+        # One the executor started is its own.
         docker = {pid: one for pid, one in table.items() if DOCKER.match(one.name) and pid not in counted[1]}
         return Reading(*counted, _windows_busy(), docker)
     return read
