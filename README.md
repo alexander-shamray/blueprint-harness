@@ -410,8 +410,15 @@ a rerun of a hand-back's checks has ended, so it does not see that a row waits o
 the pull request of an open sync, nor an approval only a label tells.
 
 Where the task list cannot be read, only what runs and what is done has a
-number; there, and where the last reading from GitHub failed, a mark beside the
-heading names what the numbers lack. The run and every repository's card have
+number, and a line under the numbers says so: *Без задач blueprint-backend:
+список не читается*. A failed reading from GitHub is silent at first, and the
+numbers stand as last read. Once the last good one is over 15 minutes old, a
+plain line under them says *GitHub не отвечает с 16:52, числа на это время*, with
+the oldest such time and, where not all of them are concerned, the repositories.
+Where the viewer itself has stopped asking, near the end of GitHub's hourly
+limit, the line says *GitHub не спрашивают из-за лимита* instead. A repository
+never read has no such line. Pressed, either line opens the list of what the page
+is read from, where the reason is. The run and every repository's card have
 one head: the name, with the step and the time the night began, its date too where
 that is another day's, and the four numbers in one size on one line, in columns as
 wide in every head, so that they stand under one another. Each has one line under
@@ -435,8 +442,10 @@ closed on another day, changes nothing in it. With none the brackets are left ou
 *Заведено* is the issues filed on GitHub since that midnight, whoever filed them,
 those closed again included, so that a card says whether its repository's work
 grows or shrinks; the run's is the sum of its repositories'. Where a repository's
-issues have not been read today it says *н/д*, a mark stands there, and the tooltip
-names the repository. The tooltip also says how many were filed since the open
+issues have not been read today its card says *н/д*, and the run's number counts
+the other repositories alone. Either is followed by *ещё читается*, unless a line
+under the numbers already names the repository, and the tooltip names it. The
+tooltip also says how many were filed since the open
 conductor run began, how many of today's are paused, and by how many the day made
 the work more or less. The button opens what was finished, and under it what was
 filed today. An agent takes a whole group, so where the agents are not as many as
@@ -474,8 +483,10 @@ task list, its reading from GitHub and its place in the conductor's survey, the
 limits, the minutes, the runners, the executors, the machine, and the page's own
 server where it is silent. A reading is old after 15 minutes, and the survey,
 which the conductor makes as its nights go on, after an hour. What is not read
-is amber there and turns nothing red. A task list, a reading from GitHub and a
-resource have a mark at their own place too.
+is amber there and turns nothing red. A failed reading from GitHub turns amber
+there only once the last good one is old, or at once where none ever worked. A
+task list, a reading from GitHub and a resource have a mark at their own place
+too.
 
 While a run is open, a repository whose `main` is red is named first of all, at
 the top of the page over either view, with its issue and the number of tasks
@@ -702,8 +713,9 @@ issue closed on GitHub, or a label changed there other than `agent-merge-ok`,
 moves no task, since the page asks GitHub only for the pull requests, the
 labels of the open issues, for that one, the severity and the kind, and, for the
 day's two numbers alone, the issues changed since the local midnight: every two minutes for each repository,
-by `gh` and in the background, while the page is open. Where that fails a mark
-on the island says so, and what the last reading gave stays. A list that cannot
+by `gh` and in the background, while the page is open. Where that fails, what the
+last reading gave stays, and a mark on the island says so once that reading is
+over 15 minutes old, or at once where there has been none. A list that cannot
 be read is marked under the scene, or on its island where the page has drawn it
 before. In a repository outside the open run the marks are dim, and with no
 list its island's name is too. An island is outlined in red for a red `main` or
