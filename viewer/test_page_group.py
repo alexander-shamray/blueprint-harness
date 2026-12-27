@@ -89,11 +89,12 @@ cases["a command with no description is in the tooltip of what the card is at"] 
   same(["A2", "A3"].map(id => cardOf(id).querySelector(".last")).map(e => [e.textContent, e.title]), [["выполняет команду", "sed -i x"], ["Run the suite", ""]], "the lines");
 };
 cases["the tooltip of the graph tells a task's pull request in the same words"] = async () => {
-  sized(1400); const { graph } = given, pull = { number: 9, title: "nine", url: "https://example.com/pull/9", state: "red" };
+  sized(1400); const { graph } = given, pull = { number: 1234, title: "p", url: "https://example.com/pull/1234", state: "red", now: true };
   await open("/", null, { graph: { ...graph, links: Object.fromEntries(graph.nodes.map(t => [t.id, { url: null, pulls: [{ ...pull, number: 8, url: "https://example.com/pull/8" }, pull] }])) } }); await toGraph(); await until(() => $("#blank").hidden, "the islands");
   const space = $("#space"), at = space.getBoundingClientRect(), over = (x, y) => { space.dispatchEvent(new win.PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true })); return !$("#tip").hidden; };
   let met = false; for (let y = at.top + 4; y < at.bottom && !met; y += 6) for (let x = at.left + 4; x < at.right && !met; x += 6) met = over(x, y);
-  same([met, $("#tip .pulls").innerText.replace(/\s+/g, " ").trim(), $$("#tip button").length], [true, "PR #9 проверки не прошли", 0], "the tooltip");
+  same([met, $("#tip .pulls").innerText.replace(/\s+/g, " ").trim(), $$("#tip button").length], [true, "PR #1234 проверки не прошли, исправляет текущий", 0], "the tooltip");
+  const tip = $("#tip"); tip.style.left = 0; tip.style.fontSize = "14px"; same(tip.scrollWidth <= tip.clientWidth, true, "its line in its frame, in a wider type too");
 };
 cases["one task is as it was, and nothing that waits is not told"] = async () => {
   sized(1400); await open("/", null, shown({ ...one, waited: { near: [], all: 0 } }, { ...one, id: "A3", waited: undefined }));
