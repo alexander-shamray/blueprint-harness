@@ -948,6 +948,7 @@ class TheStashesOfOneLine(Fixture):
             ("git stash pop && git clean -fdx", [every, ("clean", "clean")]),
             ("git stash -u && git -C . stash pop && git reset --hard", [tree, every, ("tree", "reset-hard")]),
             ("git stash store HEAD && git stash drop 1", [every]),
+            ("seq 2 | xargs -I{} sh -c 'git stash drop'", [every]),
             # One drop of an entry nothing on the line moved is that entry alone.
             ("git stash apply && git stash drop", [entry]),
             ("git stash list; git stash drop 1", [entry]),
