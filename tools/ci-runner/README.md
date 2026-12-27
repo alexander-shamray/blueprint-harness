@@ -43,7 +43,8 @@ overflows (*The included minutes*).
   and only then stops it.
   After half an hour of jobs still wanting it, `off` leaves the runner
   running, exits 1, and stops it when run again once they end. `cache` fetches
-  the actions' archives and the pinned git checkouts and changes nothing else.
+  the actions' archives, the pinned git checkouts and the next Python (*The
+  next Python*) and changes nothing else.
   `overflow on` sets a second variable, `CI_OVERFLOW_ON`, to `"ubuntu-latest"`,
   and `overflow off` deletes it; neither touches a runner (*The included
   minutes*).
@@ -153,6 +154,23 @@ only reads there, so the switch fills it (#1320).
 A runner started before its `compose.yml` had the mount does not read the
 archives until it is recreated, by an `off` and an `on`.
 
+## The next Python
+
+`setup-python` downloads a Python its tool cache lacks inside the job that
+first asks for it. So `on` and `cache` put the versions `PYTHONS` in
+`ci-runner.py` names, 3.14 now, in each runner's `_hostedtoolcache` before a
+target's workflows ask for them (#1498).
+
+- **What it fetches**: the newest stable build for the image's Ubuntu that the
+  manifest `setup-python` reads names, installed by the build's own
+  `setup.sh`. Where any 3.14 is there whole, nothing is fetched, and a newer
+  3.14 replaces none: the action takes what the cache holds.
+- **Beside a running runner**: the fetch runs in a container of its own over
+  the same directory, so a runner that is on needs no `off` and `on`; `cache`
+  is enough.
+- **A fetch that fails** costs nothing but what it would have saved, as an
+  archive's does.
+
 ## The home caches
 
 Five caches lie in the runner's work directory on the host, so a recreated
@@ -222,7 +240,7 @@ Each `<repo>` is a private target with a runner, as `name` or
 `alexander-shamray/name`; `status` or `cache` with none takes every one, and
 `status` and `off` take one off the owner's list that still has a container. The
 first `on` builds the image, which takes a few minutes. `on` over a runner
-already running and online only fetches the archives and checkouts it lacks and
+already running and online only fetches the archives, checkouts and Python it lacks and
 sets the variable, so the job it holds runs on. A runner stopped by `off` keeps
 its registration, and `restart: unless-stopped` brings a
 running one back after a reboot and leaves a stopped one stopped.
@@ -373,7 +391,7 @@ repository it serves, under the label it sets, with its work directory off
 `/tmp` and Testcontainers pointed at `host.docker.internal` and its tool cache,
 Android SDK and home caches kept on the host, and that an older container's
 caches are copied out before it is replaced, and what the prune deletes and
-leaves, and which actions' archives and git checkouts it fetches and that a
+leaves, and which actions' archives, git checkouts and Python it fetches and that a
 failed fetch stops no `on`, and that `overflow on` sets nothing on an
 unread or a low amount, and that the image carries the `shellcheck` a
 target's `workflow-lint` job needs (#1051).

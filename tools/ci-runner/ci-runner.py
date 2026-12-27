@@ -1,7 +1,7 @@
 """Turn a private target's CI onto the runner on this machine, or back: `on|off|status|cache|overflow on|off <repo>...`.
 
 `on` sets `CI_RUNS_ON` once the runner is online; `off` deletes it, then stops the runner once no job wants it. `cache`
-fetches the pinned actions and git checkouts, as `on` does. `overflow` turns `CI_OVERFLOW_ON`. Token: `CI_RUNNER_TOKEN`.
+fetches the pinned actions and git checkouts and the next Python, as `on` does. `overflow` turns `CI_OVERFLOW_ON`. Token: `CI_RUNNER_TOKEN`.
 """
 
 import argparse
@@ -63,6 +63,10 @@ CACHES = (
     ("_gradle", "/root/.gradle", "/root/.gradle"),
     ("_docker-compose", "/root/.cache/docker-compose", "/root/.cache/docker-compose"),
     ("_dotnet", "/usr/share/dotnet", "/opt/dotnet"))
+# The runner's tool cache, as compose.yml mounts it. A Python build carries this path inside it and runs from no other.
+TOOLS = "/opt/hostedtoolcache"
+# The versions `setup-python` is to find there before a target's workflows name them.
+PYTHONS = ("3.14",)
 # The files that name actions: the workflows, and each composite action the repository keeps.
 USES_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml|(?:.*/)?action\.ya?ml")
 # `owner/repo[/path]@<commit>`. A tag or a branch is not matched: its archive would be kept under a commit it leaves.
@@ -125,6 +129,35 @@ for pin; do
     rm -rf "$part"
   fi
   echo "missing $pin" ${why:-timed out}
+done
+"""
+# The newest stable build of each version, from the manifest `setup-python` reads, put in place by the build's own
+# `setup.sh`. It leaves the `.complete` mark the action looks for last, so a cut install is not taken for a whole one.
+FETCH_PYTHONS = r"""
+cache=$1; shift
+export AGENT_TOOLSDIRECTORY=$cache RUNNER_TOOL_CACHE=$cache
+manifest=https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json
+for pin; do
+  if compgen -G "$cache/Python/$pin.*/x64.complete" > /dev/null; then echo "kept $pin"; continue; fi
+  if ! part=$(mktemp -d 2>&1); then echo "missing $pin" $part; continue; fi
+  if why=$(
+    exec 2>&1
+    set -o pipefail
+    . /etc/os-release
+    url=$(curl --silent --show-error --fail --connect-timeout 20 --max-time 120 "$manifest" |
+      jq -r --arg v "$pin." --arg os "$VERSION_ID" 'first(.[] | select(.stable and (.version | startswith($v)))
+        | .files[] | select(.platform == "linux" and .arch == "x64" and .platform_version == $os) | .download_url)') ||
+      { echo "$url"; exit 1; }
+    [ -n "$url" ] || { echo "no stable build for Ubuntu $VERSION_ID"; exit 1; }
+    curl --silent --show-error --fail --location --connect-timeout 20 --speed-limit 1000 --speed-time 30 \
+      --max-time 600 --output "$part/python.tar.gz" "$url" &&
+      tar -xzf "$part/python.tar.gz" -C "$part" && cd "$part" && bash ./setup.sh
+  ) && compgen -G "$cache/Python/$pin.*/x64.complete" > /dev/null; then
+    echo "fetched $pin"
+  else
+    echo "missing $pin" $why
+  fi
+  rm -rf "$part"
 done
 """
 # Copy each `<path in the container>:<directory>` out of a container, running or stopped, through the engine's socket.
@@ -373,8 +406,8 @@ def carry_caches(repo: str, name: str, held: dict | None, run_docker) -> None:
     print(f"{repo}: caches carried to the host: {', '.join(line.removeprefix('carried ') for line in lines) or 'none'}")
 
 
-def fetch(repo: str, what: str, pins: list[str], script: str, cache: str, run_docker) -> None:
-    """Fetch each pin the cache does not hold yet. It touches no runner's container."""
+def fetch(repo: str, what: str, pins: list[str], script: str, cache: str, run_docker, at: str = "/cache") -> None:
+    """Fetch each pin the cache, mounted `at`, does not hold yet. It touches no runner's container."""
     if not pins:
         print(f"{repo}: it pins no {what} by commit")
         return
@@ -382,14 +415,14 @@ def fetch(repo: str, what: str, pins: list[str], script: str, cache: str, run_do
         "run",
         "--rm",
         "--volume",
-        f"{cache}:/cache",
+        f"{cache}:{at}",
         "--entrypoint",
         "bash",
         IMAGE,
         "-c",
         script,
         "fetch",
-        "/cache",
+        at,
         *pins]).splitlines()
     done = {word: [line.split(" ", 1)[1] for line in lines if line.startswith(word + " ")]
             for word in ("kept", "fetched", "missing")}
@@ -399,7 +432,7 @@ def fetch(repo: str, what: str, pins: list[str], script: str, cache: str, run_do
 
 
 def fill(github, repo: str, name: str, run_docker) -> None:
-    """Fetch the pinned actions' archives and git checkouts, the second whether or not the first came."""
+    """Fetch the pinned actions' archives, git checkouts and the next Python, each whether or not the last came."""
     failures = []
     for what, read, script, cache in (
             ("action archive", github.action_pins, FETCH, f"{ARCHIVES}/{name}"),
@@ -413,6 +446,10 @@ def fill(github, repo: str, name: str, run_docker) -> None:
             fetch(repo, what, pins, script, cache, run_docker)
         except Failed as failure:
             failures.append(str(failure))
+    try:
+        fetch(repo, "Python", list(PYTHONS), FETCH_PYTHONS, f"{RUNNERS}/{name}/_hostedtoolcache", run_docker, TOOLS)
+    except Failed as failure:
+        failures.append(str(failure))
     if failures:
         raise Failed("; ".join(failures))
 
