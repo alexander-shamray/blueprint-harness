@@ -114,8 +114,11 @@ def _verdict(hook, event, project):
     """The hook's refusal reason, `None` for admitted; asserts the protocol."""
     result = subprocess.run(
         [sys.executable, str(HOOKS / hook)],
-        input=json.dumps(event), capture_output=True, text=True,
-        encoding="utf-8", timeout=HOOK_TIMEOUT,
+        input=json.dumps(event),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=HOOK_TIMEOUT,
         env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
     )
     if result.returncode != 0:
@@ -129,8 +132,11 @@ def _verdict(hook, event, project):
 
 
 def _refused_by_git_argv(row):
-    event = {"hook_event_name": "PreToolUse", "cwd": str(ROOT),
-             "tool_name": "Bash", "tool_input": {"command": row.example}}
+    event = {
+        "hook_event_name": "PreToolUse",
+        "cwd": str(ROOT),
+        "tool_name": "Bash",
+        "tool_input": {"command": row.example}}
     verdict = _verdict("guard-git-argv.py", event, ROOT)
     return None if verdict == "refused" else verdict or "the hook admitted it"
 
@@ -171,9 +177,11 @@ def _refused_by_edit_target(row):
     if match is None:
         return "an example for this hook is spelled `Edit(<path>)`"
     with scratch_checkout() as root:
-        event = {"hook_event_name": "PreToolUse", "cwd": root,
-                 "tool_name": match.group(1),
-                 "tool_input": {"file_path": match.group(2)}}
+        event = {
+            "hook_event_name": "PreToolUse",
+            "cwd": root,
+            "tool_name": match.group(1),
+            "tool_input": {"file_path": match.group(2)}}
         verdict = _verdict("guard-edit-target.py", event, root)
     return None if verdict == "refused" else verdict or "the hook admitted it"
 
@@ -186,17 +194,14 @@ def crlf_checkout():
     with tempfile.TemporaryDirectory(prefix="destructive-crlf-") as root:
         with open(os.path.join(root, "crlf.txt"), "wb") as handle:
             handle.write(b"one\r\ntwo\r\n")
-        for arguments in (["init", "-q"],
-                          ["-c", "core.autocrlf=false", "add", "crlf.txt"]):
-            subprocess.run(["git", "-C", root, *arguments], check=True,
-                           capture_output=True, timeout=HOOK_TIMEOUT)
+        for arguments in (["init", "-q"], ["-c", "core.autocrlf=false", "add", "crlf.txt"]):
+            subprocess.run(["git", "-C", root, *arguments], check=True, capture_output=True, timeout=HOOK_TIMEOUT)
         yield root
 
 
 def sed_guard():
     """The hook as a module: run as a process it judges on Windows alone."""
-    spec = importlib.util.spec_from_file_location(
-        "guard_sed_crlf", HOOKS / "guard-sed-crlf.py")
+    spec = importlib.util.spec_from_file_location("guard_sed_crlf", HOOKS / "guard-sed-crlf.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -204,8 +209,11 @@ def sed_guard():
 
 def _refused_by_sed_crlf(row):
     with crlf_checkout() as root:
-        event = {"hook_event_name": "PreToolUse", "cwd": root,
-                 "tool_name": "Bash", "tool_input": {"command": row.example}}
+        event = {
+            "hook_event_name": "PreToolUse",
+            "cwd": root,
+            "tool_name": "Bash",
+            "tool_input": {"command": row.example}}
         reason = sed_guard().offence(event, strips_cr=True)
     return None if reason else "the hook admitted it"
 
@@ -255,8 +263,7 @@ _RESCUE_CHECKOUT = []
 
 
 def _git(root, *arguments, check=True):
-    done = subprocess.run(["git", "-C", root, *arguments], capture_output=True, encoding="utf-8",
-                          timeout=HOOK_TIMEOUT)
+    done = subprocess.run(["git", "-C", root, *arguments], capture_output=True, encoding="utf-8", timeout=HOOK_TIMEOUT)
     if check and done.returncode != 0:
         raise AssertionError(f"git {' '.join(arguments)}: {done.stderr}")
     return done.stdout.strip()
@@ -308,8 +315,7 @@ def rescue_checkout():
 def _refused_by_rescue(row):
     """`None` when the hook, fed the example, decides nothing and leaves a rescue commit holding both files."""
     root = rescue_checkout()
-    event = {"hook_event_name": "PreToolUse", "cwd": root, "tool_name": "Bash",
-             "tool_input": {"command": row.example}}
+    event = {"hook_event_name": "PreToolUse", "cwd": root, "tool_name": "Bash", "tool_input": {"command": row.example}}
     try:
         verdict = _verdict("rescue-snapshot.py", event, root)
         refs = _git(root, "for-each-ref", "--format=%(refname)", "refs/rescue/").split()
@@ -359,20 +365,15 @@ class DestructiveClasses(unittest.TestCase):
 
     def test_the_table_is_read(self):
         rows = table()
-        self.assertGreaterEqual(
-            len(rows), 15,
-            f"{SECTION} parsed to {len(rows)} rows: renamed or emptied?")
-        self.assertLessEqual(
-            {row.refused_by for row in rows}, set(REFUSERS))
+        self.assertGreaterEqual(len(rows), 15, f"{SECTION} parsed to {len(rows)} rows: renamed or emptied?")
+        self.assertLessEqual({row.refused_by for row in rows}, set(REFUSERS))
 
     def test_every_base_deny_has_a_row(self):
         examples = [row.example for row in table()
                     if row.refused_by == "deny"]
         missing = [rule for rule in base_denies()
                    if not any(deny_matches(rule, e) for e in examples)]
-        self.assertEqual(
-            [], missing,
-            f"base deny entries with no `deny` row in {SECTION}")
+        self.assertEqual([], missing, f"base deny entries with no `deny` row in {SECTION}")
 
     def test_every_row_is_refused(self):
         problems = []
@@ -394,27 +395,32 @@ class DestructiveClasses(unittest.TestCase):
         # went missing is a boundary nobody reads.
         examples = {row.example for row in table() if row.refused_by == "helper"}
         self.assertLessEqual(
-            {"bash .claude/scripts/git-push-force.sh",
-             "bash .claude/scripts/git-trailer-pr.sh 7",
-             "bash .claude/scripts/git-reword-pr.sh 7 0123abc artifacts/pr/message.txt",
-             "bash .claude/scripts/git-branch-drop.sh main"}, examples)
+            {
+                "bash .claude/scripts/git-push-force.sh",
+                "bash .claude/scripts/git-trailer-pr.sh 7",
+                "bash .claude/scripts/git-reword-pr.sh 7 0123abc artifacts/pr/message.txt",
+                "bash .claude/scripts/git-branch-drop.sh main"},
+            examples)
 
     def test_a_helper_row_must_name_a_test_its_suite_defines(self):
         helper = "bash .claude/scripts/git-branch-drop.sh main"
         suite = "test_git_branch_drop.py"
         self.assertIsNone(refusal_problem(
             Row("control", helper, "helper", f"{suite}::{HELPER_TEST}")))
-        for test in (f"{suite}::test_no_such_test",
-                     f"test_git_push_force.py::{HELPER_TEST}",
-                     suite,
-                     f"test_no_such_suite.py::{HELPER_TEST}"):
+        for test in (
+            f"{suite}::test_no_such_test",
+            f"test_git_push_force.py::{HELPER_TEST}",
+            suite,
+            f"test_no_such_suite.py::{HELPER_TEST}"
+        ):
             with self.subTest(test=test):
                 self.assertIsNotNone(refusal_problem(Row("planted", helper, "helper", test)))
         self.assertIsNotNone(refusal_problem(Row(
-            "planted", "bash .claude/scripts/no-such-helper.sh", "helper",
+            "planted",
+            "bash .claude/scripts/no-such-helper.sh",
+            "helper",
             f"test_no_such_helper.py::{HELPER_TEST}")))
-        self.assertIsNotNone(refusal_problem(Row(
-            "planted", "git branch -D main", "helper", f"{suite}::{HELPER_TEST}")))
+        self.assertIsNotNone(refusal_problem(Row("planted", "git branch -D main", "helper", f"{suite}::{HELPER_TEST}")))
 
     def test_a_planted_unrefused_row_fails(self):
         for layer in ("guard-git-argv", "deny"):
@@ -423,12 +429,10 @@ class DestructiveClasses(unittest.TestCase):
                 refusal_problem(planted),
                 f"a `git status` row passed as refused by {layer}")
         self.assertIsNotNone(refusal_problem(
-            Row("planted", "Edit(linked/chapter.md)", "guard-edit-target",
-                "none")))
+            Row("planted", "Edit(linked/chapter.md)", "guard-edit-target", "none")))
         # `--binary` keeps the CR, so the hook admits it on this very file.
         self.assertIsNotNone(refusal_problem(
-            Row("planted", "sed --binary -i s/one/uno/ crlf.txt",
-                "guard-sed-crlf", "none")))
+            Row("planted", "sed --binary -i s/one/uno/ crlf.txt", "guard-sed-crlf", "none")))
         # A form that loses nothing writes no ref, and neither does one the hook does not read.
         for command in ("git reset --soft HEAD", "git clean -n", "git branch --list"):
             self.assertIsNotNone(refusal_problem(Row("planted", command, "rescue", "none")), command)
@@ -437,13 +441,23 @@ class DestructiveClasses(unittest.TestCase):
         # The subject is the table: a `rescue` row is the class the base no longer denies, so each one is checked
         # against the hook, and every row the owner's decision moved is among them.
         examples = {row.example for row in table() if row.refused_by == "rescue"}
-        self.assertLessEqual({"git reset --hard origin/main", "git clean -fdx", "git branch -D feature",
-                              "git worktree remove -f .claude/worktrees/x", "git push --force origin feature",
-                              "git push --delete origin feature", "git checkout tracked.txt",
-                              "git checkout -f", "git checkout --ours tracked.txt",
-                              "git checkout --theirs tracked.txt", "git switch -f feature",
-                              "git switch --discard-changes feature", "git rm -f tracked.txt",
-                              "git reset --merge"}, examples)
+        self.assertLessEqual(
+            {
+                "git reset --hard origin/main",
+                "git clean -fdx",
+                "git branch -D feature",
+                "git worktree remove -f .claude/worktrees/x",
+                "git push --force origin feature",
+                "git push --delete origin feature",
+                "git checkout tracked.txt",
+                "git checkout -f",
+                "git checkout --ours tracked.txt",
+                "git checkout --theirs tracked.txt",
+                "git switch -f feature",
+                "git switch --discard-changes feature",
+                "git rm -f tracked.txt",
+                "git reset --merge"},
+            examples)
 
     def test_deny_matches_follows_the_prefix_semantics(self):
         self.assertTrue(deny_matches("Bash(git clean:*)", "git clean"))
@@ -451,14 +465,10 @@ class DestructiveClasses(unittest.TestCase):
         self.assertFalse(deny_matches("Bash(git clean:*)", "git cleanup"))
         self.assertTrue(deny_matches("Bash(git *--exec*)", "git log --exec=x"))
         self.assertFalse(deny_matches("Bash(git branch)", "git branch -D x"))
-        self.assertTrue(deny_matches("Edit(./.claude/hooks/**)",
-                                     "Edit(.claude/hooks/x.py)"))
-        self.assertFalse(deny_matches("Edit(.claude/hooks/**)",
-                                      "Edit(docs/x.md)"))
-        self.assertTrue(deny_matches("Edit(/.harness/**)",
-                                     "Edit(.harness/config.json)"))
-        self.assertFalse(deny_matches("Edit(/.harness/**)",
-                                      "Edit(payload/.harness/config.json)"))
+        self.assertTrue(deny_matches("Edit(./.claude/hooks/**)", "Edit(.claude/hooks/x.py)"))
+        self.assertFalse(deny_matches("Edit(.claude/hooks/**)", "Edit(docs/x.md)"))
+        self.assertTrue(deny_matches("Edit(/.harness/**)", "Edit(.harness/config.json)"))
+        self.assertFalse(deny_matches("Edit(/.harness/**)", "Edit(payload/.harness/config.json)"))
         self.assertFalse(deny_matches("Edit(//notes/**)", "Edit(notes/x.md)"))
 
 

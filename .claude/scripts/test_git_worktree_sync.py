@@ -48,8 +48,7 @@ class SyncShape(unittest.TestCase):
         return root
 
     def sync(self, where, path=PATH, branch=BRANCH):
-        return run_bash('cd "$WHERE" && bash "$SYNC" "$P" "$B"',
-                        WHERE=where, SYNC=str(SYNC), P=path, B=branch)
+        return run_bash('cd "$WHERE" && bash "$SYNC" "$P" "$B"', WHERE=where, SYNC=str(SYNC), P=path, B=branch)
 
     def test_the_worktree_tracks_the_origin_tip(self):
         root = self.fixture()
@@ -59,7 +58,9 @@ class SyncShape(unittest.TestCase):
             'git -C "$W" rev-parse --abbrev-ref "@{upstream}" && '
             '[ "$(git -C "$W" rev-parse HEAD)" = "$(git -C "$C" rev-parse "origin/$B")" ] && '
             'cat "$W/f"',
-            W=f"{root}/checkout/{PATH}", C=f"{root}/checkout", B=BRANCH)
+            W=f"{root}/checkout/{PATH}",
+            C=f"{root}/checkout",
+            B=BRANCH)
         self.assertEqual(0, read.returncode, read.stderr)
         self.assertEqual(f"origin/{BRANCH}\none", read.stdout.strip())
         status = run_bash('git -C "$C" status --porcelain', C=f"{root}/checkout")
@@ -72,15 +73,19 @@ class SyncShape(unittest.TestCase):
         made = run_bash(
             'git -C "$C" update-ref "refs/remotes/origin/$B" main && '
             'git -C "$C" config remote.origin.fetch "+refs/heads/main:refs/remotes/origin/main"',
-            C=checkout, B=BRANCH)
+            C=checkout,
+            B=BRANCH)
         self.assertEqual(0, made.returncode, made.stderr)
         result = self.sync(checkout)
         self.assertNotEqual(0, result.returncode, result.stdout)
         self.assertIn("is not a branch", result.stderr)
         listed = run_bash('git -C "$C" worktree list --porcelain', C=checkout)
         self.assertNotIn("sync-abcdef0", listed.stdout)
-        tips = run_bash('git -C "$C" rev-parse "refs/remotes/origin/$B" && git -C "$S" rev-parse "$B"',
-                        C=checkout, S=f"{root}/seed", B=BRANCH)
+        tips = run_bash(
+            'git -C "$C" rev-parse "refs/remotes/origin/$B" && git -C "$S" rev-parse "$B"',
+            C=checkout,
+            S=f"{root}/seed",
+            B=BRANCH)
         self.assertEqual(0, tips.returncode, tips.stderr)
         fetched, seed = tips.stdout.split()
         self.assertEqual(seed, fetched, "the fetch wrote origin's tip into the tracking ref")
@@ -88,14 +93,24 @@ class SyncShape(unittest.TestCase):
     def test_the_add_spells_core_longpaths_in_a_code_line(self):
         # Only a Windows run can fail on a path past 260 characters, so the spelling is held on every platform,
         # against code lines a comment cannot satisfy.
-        self.assertIn("git -c core.longpaths=true worktree add",
-                      "\n".join(code_lines(SYNC.read_text(encoding="utf-8"))))
+        self.assertIn(
+            "git -c core.longpaths=true worktree add",
+            "\n".join(code_lines(SYNC.read_text(encoding="utf-8"))))
 
     def test_only_a_sync_head_is_accepted(self):
         root = self.fixture()
-        for branch in ("chore/harness-sync-abcdef", "chore/harness-sync-abcdef01", "chore/harness-sync-ABCDEF0",
-                       "chore/harness-sync-abcdefg", "feat/probe", "xchore/harness-sync-abcdef0",
-                       "chore/harness-sync-abcdef0x", "chore/harness-sync-abcdef0/more", "-f", ""):
+        for branch in (
+            "chore/harness-sync-abcdef",
+            "chore/harness-sync-abcdef01",
+            "chore/harness-sync-ABCDEF0",
+            "chore/harness-sync-abcdefg",
+            "feat/probe",
+            "xchore/harness-sync-abcdef0",
+            "chore/harness-sync-abcdef0x",
+            "chore/harness-sync-abcdef0/more",
+            "-f",
+            ""
+        ):
             with self.subTest(branch=branch):
                 result = self.sync(f"{root}/checkout", branch=branch)
                 self.assertEqual(2, result.returncode)
@@ -152,18 +167,17 @@ class SyncShape(unittest.TestCase):
         # From a linked worktree the relative path would nest a second one.
         first = self.sync(f"{root}/checkout")
         self.assertEqual(0, first.returncode, first.stderr)
-        pushed = run_bash('git -C "$W" push -q origin HEAD:refs/heads/chore/harness-sync-1234567',
-                          W=f"{root}/checkout/{PATH}")
+        pushed = run_bash(
+            'git -C "$W" push -q origin HEAD:refs/heads/chore/harness-sync-1234567',
+            W=f"{root}/checkout/{PATH}")
         self.assertEqual(0, pushed.returncode, pushed.stderr)
-        result = self.sync(f"{root}/checkout/{PATH}", ".claude/worktrees/sync-1234567",
-                           "chore/harness-sync-1234567")
+        result = self.sync(f"{root}/checkout/{PATH}", ".claude/worktrees/sync-1234567", "chore/harness-sync-1234567")
         self.assertEqual(2, result.returncode)
         self.assertIn("not a linked worktree", result.stderr)
 
     def test_any_other_path_is_refused(self):
         root = self.fixture()
-        for path in ("../sibling", ".claude/worktrees/../x", ".claude/worktrees/a/b", "/tmp/x",
-                     ".claude/worktrees/-f"):
+        for path in ("../sibling", ".claude/worktrees/../x", ".claude/worktrees/a/b", "/tmp/x", ".claude/worktrees/-f"):
             with self.subTest(path=path):
                 result = self.sync(f"{root}/checkout", path)
                 self.assertEqual(2, result.returncode)

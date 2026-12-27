@@ -51,6 +51,8 @@ DEAD = "Dead link in the setup documents: {url}"
 LABELS = "bug,low,documentation"
 # The open issues read for one already filed; a page this long may be cut, so it is refused rather than trusted.
 LIMIT = 1000
+# The columns the prose and the site's banner are wrapped to, the comment gate's PROSE_LIMIT.
+WRAP = 120
 # A tool check's columns, and its JSON's keys for each tool.
 TOOL_FIELDS = ("tool", "found", "wanted", "status", "fix")
 
@@ -149,30 +151,45 @@ def pattern(tool: dict) -> re.Pattern[str]:
 
 
 def wrap(text: str, indent: str = "") -> list[str]:
-    """Prose at 80 columns, inside the comment gate's PROSE_LIMIT; a list item's later lines indented under its text."""
-    return textwrap.wrap(text, width=80, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False)
+    """Prose at WRAP columns; a list item's later lines indented under its text."""
+    return textwrap.wrap(text, width=WRAP, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False)
 
 
 def role_document(root: Path, manifest: dict, role: str) -> str:
     spec = manifest["roles"][role]
     tools = [(name, manifest["tools"][name]) for name in spec["tools"]]
     repo = manifest["repo"].split("/")[-1]
-    out = [f"# {spec['title']} setup: {repo}", "", *wrap(BANNER.format(inputs="", generator=generator(manifest))), "",
-           *wrap(f"For: {spec['who']}"), "",
-           *wrap("Commands are spelt as on Windows: on macOS and Linux, run `python3.12` where they say `py -3.12`."),
-           ""]
+    out = [
+        f"# {spec['title']} setup: {repo}",
+        "",
+        *wrap(BANNER.format(inputs="", generator=generator(manifest))),
+        "",
+        *wrap(f"For: {spec['who']}"),
+        "",
+        *wrap("Commands are spelt as on Windows: on macOS and Linux, run `python3.12` where they say `py -3.12`."),
+        ""]
 
-    out += ["## Set up with the doctor", "",
-            *wrap("On a machine with Git and this clone ([Clone](#clone)), the doctor does this page's work: `check` "
-                  "reports every tool, variable and sign-in, `install` installs what is missing once you agree, "
-                  "`secrets` runs each missing sign-in and reads each missing token it has a place for with a masked "
-                  "prompt, and `smoke` runs the first steps, each bounded in time. Its script installs Python 3.12 first where there is none. The sections after this one "
-                  "are the same steps by hand."), ""]
-    for label, shell, line in (("Windows", "powershell", "powershell -ExecutionPolicy Bypass -File {}.ps1"),
-                               ("macOS and Linux", "bash", "bash {}.sh")):
+    out += [
+        "## Set up with the doctor",
+        "",
+        *wrap("On a machine with Git and this clone ([Clone](#clone)), the doctor does this page's work: `check` "
+              "reports every tool, variable and sign-in, `install` installs what is missing once you agree, "
+              "`secrets` runs each missing sign-in and reads each missing token it has a place for with a masked "
+              "prompt, and `smoke` runs the first steps, each bounded in time. Its script installs Python 3.12 first where there is none. The sections after this one "
+              "are the same steps by hand."),
+        ""]
+    for label, shell, line in (
+        ("Windows", "powershell", "powershell -ExecutionPolicy Bypass -File {}.ps1"),
+        ("macOS and Linux", "bash", "bash {}.sh")
+    ):
         start = line.format(beside(manifest, "doctor"))
-        out += [f"### On {label}", "", f"```{shell}",
-                *(f"{start} {verb} --role {role}" for verb in ("check", "install", "secrets", "smoke")), "```", ""]
+        out += [
+            f"### On {label}",
+            "",
+            f"```{shell}",
+            *(f"{start} {verb} --role {role}" for verb in ("check", "install", "secrets", "smoke")),
+            "```",
+            ""]
 
     out += ["## Install", "", "| Tool | For | Version | Set by | Systems |", "|---|---|---|---|---|"]
     for _, tool in tools:
@@ -201,10 +218,18 @@ def role_document(root: Path, manifest: dict, role: str) -> str:
             out += wrap(f"- {text}", "  ")
         out.append("")
 
-    out += ["## Check", "", *wrap(f"Run the role's check from the clone's root; it prints each tool, the version "
-                                  f"found and wanted, and the install line of each one missing."), "",
-            "```bash", f"py -3.12 {generator(manifest)} check-tools --role {role}", "```", "",
-            "| Tool | Command | Expected output |", "|---|---|---|"]
+    out += [
+        "## Check",
+        "",
+        *wrap(f"Run the role's check from the clone's root; it prints each tool, the version "
+              f"found and wanted, and the install line of each one missing."),
+        "",
+        "```bash",
+        f"py -3.12 {generator(manifest)} check-tools --role {role}",
+        "```",
+        "",
+        "| Tool | Command | Expected output |",
+        "|---|---|---|"]
     for _, tool in tools:
         spellings: dict[str, list[str]] = {}
         for key, label, _ in SYSTEMS:
@@ -224,9 +249,14 @@ def role_document(root: Path, manifest: dict, role: str) -> str:
     for step in clone.get("steps", ()):
         out += [*wrap(step["text"]), "", f"```{step.get('shell', 'bash')}", *step["commands"], "```", ""]
 
-    out += ["## Secrets and tokens", "", *wrap("Each is named here and never valued: none is ever committed, "
-                                               "pasted into a session or echoed."), "",
-            "| Name | What it is | Where and how |", "|---|---|---|"]
+    out += [
+        "## Secrets and tokens",
+        "",
+        *wrap("Each is named here and never valued: none is ever committed, "
+              "pasted into a session or echoed."),
+        "",
+        "| Name | What it is | Where and how |",
+        "|---|---|---|"]
     for secret in spec["secrets"]:
         create = f". Create it at <{secret['create']}>" if "create" in secret else ""
         purpose = ("Optional. " if secret.get("optional") else "") + secret["what"]
@@ -254,13 +284,21 @@ def index_document(root: Path, manifest: dict) -> str:
     own, repos = manifest["repo"], ordered(root, manifest)
     roles = list(manifest["roles"])
     banner = BANNER.format(inputs=f", `{TARGETS}`", generator=generator(manifest))
-    out = ["# Setting up a machine for the Blueprint repositories", "", *wrap(banner), "",
-           *wrap("Set up in this order. The machine comes first: the package manager, Git, Bash, Python, the "
-                 "GitHub CLI and Claude Code are the tools every repository needs, and this harness's developer "
-                 "document installs and checks them. Then each repository, for the role you hold in it."), "",
-           "## Order", "",
-           *wrap("1. The machine: [Install](developer.md#install) and [Check](developer.md#check) in this "
-                 "harness's developer document.", "   ")]
+    out = [
+        "# Setting up a machine for the Blueprint repositories",
+        "",
+        *wrap(banner),
+        "",
+        *wrap("Set up in this order. The machine comes first: the package manager, Git, Bash, Python, the "
+              "GitHub CLI and Claude Code are the tools every repository needs, and this harness's developer "
+              "document installs and checks them. Then each repository, for the role you hold in it."),
+        "",
+        "## Order",
+        "",
+        *wrap(
+            "1. The machine: [Install](developer.md#install) and [Check](developer.md#check) in this "
+            "harness's developer document.",
+            "   ")]
     for number, repo in enumerate(repos, start=2):
         name = repo.split("/")[-1]
         if repo == own:
@@ -268,16 +306,24 @@ def index_document(root: Path, manifest: dict) -> str:
         else:
             links = ", ".join(f"{manifest['roles'][role]['title'].lower()} `{DOCS}/{role}.md`" for role in roles)
         out += wrap(f"{number}. `{name}`: {links}.", "   ")
-    out += ["", "## All of them at once", "",
-            *wrap(f"From this harness's clone, the doctor's `clone` puts every repository above beside it, in this "
-                  f"order, and runs each one's first-time steps; `check --all` and `smoke --all` then read them all. "
-                  f"The lines are spelt for Windows: elsewhere, run `bash {beside(manifest, 'doctor.sh')}` with the "
-                  f"same words after it."), "", "```powershell",
-            *(f"powershell -ExecutionPolicy Bypass -File {beside(manifest, 'doctor.ps1')} {verb}"
-              for verb in ("clone", "check --all", "smoke --all")), "```"]
-    out += ["", *wrap("A repository other than this one is named with the path its documents take there, not "
-                      "linked: each one's manifest and documents land under an issue of its own. A private "
-                      "target is not listed here: this repository is public.")]
+    out += [
+        "",
+        "## All of them at once",
+        "",
+        *wrap(f"From this harness's clone, the doctor's `clone` puts every repository above beside it, in this "
+              f"order, and runs each one's first-time steps; `check --all` and `smoke --all` then read them all. "
+              f"The lines are spelt for Windows: elsewhere, run `bash {beside(manifest, 'doctor.sh')}` with the "
+              f"same words after it."),
+        "",
+        "```powershell",
+        *(f"powershell -ExecutionPolicy Bypass -File {beside(manifest, 'doctor.ps1')} {verb}"
+          for verb in ("clone", "check --all", "smoke --all")),
+        "```"]
+    out += [
+        "",
+        *wrap("A repository other than this one is named with the path its documents take there, not "
+              "linked: each one's manifest and documents land under an issue of its own. A private "
+              "target is not listed here: this repository is public.")]
     return "\n".join(out) + "\n"
 
 
@@ -290,12 +336,21 @@ def home_document(manifest: dict) -> str:
     """A target's home page: what the repository is, its roles, and the harness's index for the machine and the
     order across the repositories."""
     owner, name = manifest["repo"].split("/")
-    out = [f"# Setting up {name}", "", *wrap(BANNER.format(inputs="", generator=generator(manifest))), "",
-           *wrap(manifest["about"]), "", "## Roles", ""]
+    out = [
+        f"# Setting up {name}",
+        "",
+        *wrap(BANNER.format(inputs="", generator=generator(manifest))),
+        "",
+        *wrap(manifest["about"]),
+        "",
+        "## Roles",
+        ""]
     for role, spec in manifest["roles"].items():
         out += wrap(f"- [{spec['title']}]({role}.md): {spec['who']}", "  ")
-    out += ["", *wrap(f"The machine itself, and the order to set the repositories up in, are in the harness's "
-                      f"index: <{pages_url(f'{owner}/{FIRST[0]}')}>.")]
+    out += [
+        "",
+        *wrap(f"The machine itself, and the order to set the repositories up in, are in the harness's "
+              f"index: <{pages_url(f'{owner}/{FIRST[0]}')}>.")]
     return "\n".join(out) + "\n"
 
 
@@ -310,16 +365,36 @@ def site_document(manifest: dict, home: str) -> str:
     the strict build."""
     owner, name = manifest["repo"].split("/")
     banner = BANNER.format(inputs="", generator=generator(manifest))
-    comment = textwrap.wrap(banner, width=78, break_long_words=False, break_on_hyphens=False)
-    out = [*(f"# {line}" for line in comment), "",
-           f"site_name: {name} setup", f"site_url: {pages_url(manifest['repo'])}",
-           f"repo_url: https://github.com/{owner}/{name}", "edit_uri: ''", f"docs_dir: {DOCS}", f"site_dir: {SITE_DIR}",
-           "theme:", "  name: material", "  features:", "    - navigation.footer", "    - content.code.copy",
-           "    - search.highlight", "nav:", f"  - {quoted(home)}: README.md"]
+    comment = textwrap.wrap(banner, width=WRAP - len("# "), break_long_words=False, break_on_hyphens=False)
+    out = [
+        *(f"# {line}" for line in comment),
+        "",
+        f"site_name: {name} setup",
+        f"site_url: {pages_url(manifest['repo'])}",
+        f"repo_url: https://github.com/{owner}/{name}",
+        "edit_uri: ''",
+        f"docs_dir: {DOCS}",
+        f"site_dir: {SITE_DIR}",
+        "theme:",
+        "  name: material",
+        "  features:",
+        "    - navigation.footer",
+        "    - content.code.copy",
+        "    - search.highlight",
+        "nav:",
+        f"  - {quoted(home)}: README.md"]
     out += [f"  - {quoted(spec['title'])}: {role}.md" for role, spec in manifest["roles"].items()]
-    out += ["validation:", "  nav:", "    omitted_files: warn", "    not_found: warn", "    absolute_links: warn",
-            "  links:", "    not_found: warn", "    anchors: warn", "    absolute_links: warn",
-            "    unrecognized_links: warn"]
+    out += [
+        "validation:",
+        "  nav:",
+        "    omitted_files: warn",
+        "    not_found: warn",
+        "    absolute_links: warn",
+        "  links:",
+        "    not_found: warn",
+        "    anchors: warn",
+        "    absolute_links: warn",
+        "    unrecognized_links: warn"]
     return "\n".join(out) + "\n"
 
 
@@ -345,8 +420,14 @@ def run(argv: list[str]) -> tuple[int, str] | None:
     if program is None:
         return None
     try:
-        done = subprocess.run([program, *argv[1:]], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=60, env={**os.environ, "WSL_UTF8": "1"})
+        done = subprocess.run(
+            [program, *argv[1:]],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+            env={**os.environ, "WSL_UTF8": "1"})
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.returncode, (done.stdout + done.stderr).replace("\x00", "")
@@ -459,20 +540,34 @@ def dead_body(url: str, reason: str, named: list[str], run_url: str) -> str:
     where = ", ".join(f"`{rel}`" for rel in named)
     found = f"the scheduled link check, in {run_url}" if run_url else "`setup_docs.py links`"
     return "\n".join([
-        f"{url} does not answer 2xx after its redirects: {reason}, on two tries 30 seconds apart.", "",
-        f"Where: {where}.", "",
-        "Severity: low. A setup step's page is gone, and the step still names the tool and its install line.", "",
-        f"How it was found: {found}.", "",
+        f"{url} does not answer 2xx after its redirects: {reason}, on two tries 30 seconds apart.",
+        "",
+        f"Where: {where}.",
+        "",
+        "Severity: low. A setup step's page is gone, and the step still names the tool and its install line.",
+        "",
+        f"How it was found: {found}.",
+        "",
         "Fix: point `setup/manifest.json` at the page's new address, or drop the link, then regenerate the "
-        "documents as their banner says and commit them.", ""])
+        "documents as their banner says and commit them.",
+        ""])
 
 
 def file_dead(dead: dict[str, tuple[str, list[str]]], run_url: str, runner=gh) -> tuple[list[str], str]:
     """File one issue per dead URL that no open issue is titled for: the titles filed, and an error or ''.
 
     Only an issue the owner or the workflow token opened counts, so a stranger's of that title silences nothing."""
-    code, out = runner(["issue", "list", "--state", "open", "--label", "documentation", "--limit", str(LIMIT),
-                        "--json", "title,author"])
+    code, out = runner([
+        "issue",
+        "list",
+        "--state",
+        "open",
+        "--label",
+        "documentation",
+        "--limit",
+        str(LIMIT),
+        "--json",
+        "title,author"])
     if code != 0:
         return [], f"cannot list the open issues: {out.strip()}"
     try:
@@ -494,8 +589,9 @@ def file_dead(dead: dict[str, tuple[str, list[str]]], run_url: str, runner=gh) -
         title = DEAD.format(url=url)
         if title in open_titles:
             continue
-        code, out = runner(["issue", "create", "--title", title, "--label", LABELS, "--body-file", "-"],
-                           dead_body(url, reason, named, run_url))
+        code, out = runner(
+            ["issue", "create", "--title", title, "--label", LABELS, "--body-file", "-"],
+            dead_body(url, reason, named, run_url))
         if code != 0:
             return filed, f"cannot file {title!r}: {out.strip()}"
         filed.append(title)
@@ -504,8 +600,11 @@ def file_dead(dead: dict[str, tuple[str, list[str]]], run_url: str, runner=gh) -
 
 def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, default=Path("."),
-                        help="the clone's root, the current directory by default")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path("."),
+        help="the clone's root, the current directory by default")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("generate", help="write the setup documents")
     sub.add_parser("check", help="exit 1 when a setup document differs from what generate writes")
@@ -545,8 +644,14 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     return 0
 
 
-def check_link_command(root: Path, file: bool, run_url: str, opener=urllib.request.urlopen, wait=time.sleep,
-                       runner=gh) -> int:
+def check_link_command(
+    root: Path,
+    file: bool,
+    run_url: str,
+    opener=urllib.request.urlopen,
+    wait=time.sleep,
+    runner=gh
+) -> int:
     """0 when every link answers, or `--file` filed each dead one; 1 when one is dead and not filed; 2 on a failure."""
     found = links(root)
     if not found:

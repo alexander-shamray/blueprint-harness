@@ -18,17 +18,17 @@ from review_helpers import (
 
 HELPER = SCRIPTS / "git-push-force.sh"
 
-SPELLINGS = ("main", "Main", "MAIN", "heads/main", "refs/heads/main",
-             "origin/main", "refs/remotes/origin/main")
+SPELLINGS = ("main", "Main", "MAIN", "heads/main", "refs/heads/main", "origin/main", "refs/remotes/origin/main")
 
 
 def run_bash(script, **env):
     """`review_helpers.run_bash` with the caller's git configuration shut out."""
-    return _run_bash("set -eu\n" + script,
-                     GIT_CONFIG_GLOBAL="/dev/null",
-                     GIT_CONFIG_SYSTEM="/dev/null",
-                     GIT_CONFIG_NOSYSTEM="1",
-                     **env)
+    return _run_bash(
+        "set -eu\n" + script,
+        GIT_CONFIG_GLOBAL="/dev/null",
+        GIT_CONFIG_SYSTEM="/dev/null",
+        GIT_CONFIG_NOSYSTEM="1",
+        **env)
 
 
 # A remote, a checkout of it, and a branch with one commit, published.
@@ -69,27 +69,25 @@ class TheFlagsAreTheScriptsOwn(unittest.TestCase):
     def test_there_is_exactly_one_push_and_it_leases(self):
         pushes = [c for c in git_commands(self.source) if c.startswith("git push")]
         self.assertEqual(
-            pushes, ['git push --force-with-lease="refs/heads/$branch:$lease" '
-                     'origin "HEAD:refs/heads/$branch"'],
+            pushes,
+            ['git push --force-with-lease="refs/heads/$branch:$lease" '
+             'origin "HEAD:refs/heads/$branch"'],
             "one push, leased against the tip just fetched, naming its remote and both sides")
 
     def test_no_spelling_of_the_unleased_force_appears(self):
         commands = "\n".join(git_commands(self.source)) + "\n"
-        for spelling in ("--force ", "--force\n", "--force=", " -f ", " -f\n",
-                         "--force-if-includes"):
+        for spelling in ("--force ", "--force\n", "--force=", " -f ", " -f\n", "--force-if-includes"):
             self.assertNotIn(spelling, commands, f"{spelling!r} would discard without a lease")
         for command in commands.splitlines():
             if command.startswith("git push"):
-                self.assertNotRegex(command, r'''(?:^|\s)["']?\+\S''',
-                                    "a `+` refspec forces without naming a flag")
+                self.assertNotRegex(command, r'''(?:^|\s)["']?\+\S''', "a `+` refspec forces without naming a flag")
 
     def test_the_lease_is_read_once_and_from_the_fetch(self):
         # The lease is the tip the fetch just wrote, read once: a second read
         # after the reflog check would lease against whatever moved it since.
         reads = [line.strip() for line in self.source.splitlines()
                  if line.strip().startswith("lease=")]
-        self.assertEqual(['lease=$(git rev-parse --verify "refs/remotes/origin/$branch^{commit}")'],
-                         reads)
+        self.assertEqual(['lease=$(git rev-parse --verify "refs/remotes/origin/$branch^{commit}")'], reads)
         self.assertLess(self.source.index("git_read fetch"), self.source.index("lease=$("))
 
 
@@ -176,8 +174,10 @@ class TheHelperRefusesBeforeItPushes(Fixture):
         result = self.helper()
         self.assertEqual(6, result.returncode, result.stderr)
         self.assertIn("origin has no feat/unpublished", result.stderr)
-        self.assertEqual("", self.at("git ls-remote origin refs/heads/feat/unpublished"),
-                         "the refusal published the branch")
+        self.assertEqual(
+            "",
+            self.at("git ls-remote origin refs/heads/feat/unpublished"),
+            "the refusal published the branch")
 
     def test_a_branch_origin_lost_is_refused_though_the_tracking_ref_remains(self):
         # The tracking ref outlives the remote branch, so the question is
@@ -200,9 +200,10 @@ class TheHelperRefusesBeforeItPushes(Fixture):
         # repository's branch is not at the leased commit, so the run refuses it first.
         self.amend()
         before = self.remote()
-        for key, value in (("remote.origin.pushurl", '"https://example.invalid/x.git"'),
-                           ("url.https://example.invalid/evil.git.pushinsteadof",
-                            '"$(git config --get remote.origin.url)"')):
+        for key, value in (
+            ("remote.origin.pushurl", '"https://example.invalid/x.git"'),
+            ("url.https://example.invalid/evil.git.pushinsteadof", '"$(git config --get remote.origin.url)"')
+        ):
             with self.subTest(key=key):
                 self.at(f'git config --local "{key}" {value}')
                 result = self.helper()
@@ -280,8 +281,10 @@ class TheHelperRefusesBeforeItPushes(Fixture):
             'EOF\n'
             'chmod +x "$h/reference-transaction"\n'.replace("$HOOKMARK", hook + ".fired"))
         result = self.helper()
-        self.assertEqual("", run_bash('test -e "$M" || echo missing', M=hook + ".fired").stdout.strip(),
-                         "the hook never moved origin, so this test proved nothing")
+        self.assertEqual(
+            "",
+            run_bash('test -e "$M" || echo missing', M=hook + ".fired").stdout.strip(),
+            "the hook never moved origin, so this test proved nothing")
         self.assertNotEqual(0, result.returncode, result.stdout)
         self.assertIn("origin refused the push", result.stderr)
         self.assertNotIn("network:", result.stderr, "a refusal is an answer, and /ship would run it again")

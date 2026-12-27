@@ -50,12 +50,20 @@ def matching_ignore_file(root, directory):
             shutil.copyfile(root / ".gitignore", Path(tmp) / ".gitignore")
         (Path(tmp) / probe).mkdir(parents=True)
         # The excludes file git reads for `root` still applies, so its rules and their parsing are judged as before.
-        excludes = subprocess.run([GIT, "config", "core.excludesFile"], cwd=str(root), capture_output=True,
-                                  text=True, encoding="utf-8").stdout.strip()
+        excludes = subprocess.run(
+            [GIT, "config", "core.excludesFile"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8").stdout.strip()
         setting = ["-c", f"core.excludesFile={excludes}"] if excludes else []
         result = subprocess.run(
-            [GIT, *setting, "check-ignore", "-v", "-z", "--stdin", "--no-index"], input=probe + chr(0),
-            cwd=tmp, capture_output=True, text=True, encoding="utf-8",
+            [GIT, *setting, "check-ignore", "-v", "-z", "--stdin", "--no-index"],
+            input=probe + chr(0),
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         )
     if result.returncode != 0:
         return None
@@ -77,7 +85,8 @@ class EveryBlankedDirectoryIsNamedAtTheRoot(unittest.TestCase):
         for directory in blanking_directories(REPO):
             with self.subTest(directory=directory.relative_to(REPO).as_posix()):
                 self.assertEqual(
-                    matching_ignore_file(REPO, directory), ".gitignore",
+                    matching_ignore_file(REPO, directory),
+                    ".gitignore",
                     "name this directory in the repository's root .gitignore",
                 )
 
@@ -96,10 +105,8 @@ class TheCheckFailsWhereTheRootRuleIsAbsent(unittest.TestCase):
         subprocess.run([GIT, "init", "-q", str(root)], check=True)
         scratch = root / "scratch"
         scratch.mkdir()
-        (scratch / ".gitignore").write_text(
-            "*" + NEWLINE, encoding="utf-8", newline=NEWLINE)
-        (root / ".gitignore").write_text(
-            root_rule + NEWLINE, encoding="utf-8", newline=NEWLINE)
+        (scratch / ".gitignore").write_text("*" + NEWLINE, encoding="utf-8", newline=NEWLINE)
+        (root / ".gitignore").write_text(root_rule + NEWLINE, encoding="utf-8", newline=NEWLINE)
         return root, scratch
 
     def test_a_nested_rule_alone_does_not_satisfy_the_check(self):

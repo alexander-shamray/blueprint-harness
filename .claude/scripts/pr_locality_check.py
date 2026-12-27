@@ -59,7 +59,8 @@ def judge(body_file):
         payload = json.dumps({"body": body, "files": files, "changedFiles": len(files)})
         run = subprocess.run(
             [sys.executable, "-I", "-X", "utf8", str(Path(holder, GATE)), "--map", str(Path(holder, MAP))],
-            input=payload.encode("ascii"), stderr=subprocess.PIPE)
+            input=payload.encode("ascii"),
+            stderr=subprocess.PIPE)
     sys.stderr.buffer.write(run.stderr)
     sys.stderr.flush()
     if run.returncode == 0:

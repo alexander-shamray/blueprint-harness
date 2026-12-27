@@ -74,8 +74,10 @@ class TheSyncRow(unittest.TestCase):
             self.assertNotIn(word, flat(section()), word)
         # Step 6's own route for a non-empty workspace commits, pushes and re-enters step 5; a sync takes none of it.
         step = bullet("Step 6")
-        self.assertIn("its non-empty-workspace route reports what the tree holds and ends unmerged, or hands it back, "
-                      "and commits nothing", step)
+        self.assertIn(
+            "its non-empty-workspace route reports what the tree holds and ends unmerged, or hands it back, "
+            "and commits nothing",
+            step)
 
     def test_the_tree_must_be_the_proved_one_and_clean_before_anything_in_it_runs(self):
         # A pre-existing worktree with HEAD equal can hold a modified sync_pr.py or suite: the commit is not the files.
@@ -96,8 +98,9 @@ class TheSyncRow(unittest.TestCase):
     def test_step_5_does_not_pull(self):
         # `--track` makes the opening `git pull --ff-only` work, and a push after the proof would move HEAD off <oid>.
         step = bullet("Step 5")
-        self.assertIn("skips its opening synchronise (git fetch, git pull --ff-only), which would move HEAD off <oid>",
-                      step)
+        self.assertIn(
+            "skips its opening synchronise (git fetch, git pull --ff-only), which would move HEAD off <oid>",
+            step)
 
     def test_severity_is_mapped_and_a_low_goes_where_its_code_is(self):
         step = bullet("Step 5")
@@ -107,14 +110,18 @@ class TheSyncRow(unittest.TestCase):
         # The helper refuses an item the batch holds, so a re-take's low stays in the run's report.
         self.assertIn("its exit 4, an item already there, stays in the run's report", step)
         argument = flat(ARGUMENT.read_text(encoding="utf-8"))
-        self.assertIn("that low stays in the run's report, naming the batch, and under --dispatched in the result's "
-                      "decisions", argument)
+        self.assertIn(
+            "that low stays in the run's report, naming the batch, and under --dispatched in the result's "
+            "decisions",
+            argument)
         # A dispatched merge has no slot for the report, so the refused low rides in the result's decisions.
         self.assertIn("stays in the run's report, and under --dispatched in decisions", step)
         self.assertNotIn("joins", step)
         self.assertIn("gh-issue-harness.sh bug <severity> <area>", step)
-        self.assertIn("the area by tree: .claude/ is harness, other prose documentation, the rest code, with test "
-                      "beside harness or code for a suite", step)
+        self.assertIn(
+            "the area by tree: .claude/ is harness, other prose documentation, the rest code, with test "
+            "beside harness or code for a suite",
+            step)
         # Only the owner's batch takes an item, so a stranger's issue under the predictable title suppresses nothing.
         self.assertIn("only the owner's issue under that exact title is the batch", argument)
 
@@ -122,15 +129,20 @@ class TheSyncRow(unittest.TestCase):
         for text in (flat(section()), flat(ARGUMENT.read_text(encoding="utf-8"))):
             self.assertIsNone(re.search(r"\b(Task|Focus|section|plan) [0-9]|Builder's call|design's section", text))
         for path in sorted(Path(__file__).parent.glob("*.py")):
-            if path.name.startswith(("test_ship_sync", "test_sync_pr", "test_gh_issue_harness", "test_git_worktree_sync")):
+            if path.name.startswith((
+                "test_ship_sync",
+                "test_sync_pr",
+                "test_gh_issue_harness",
+                "test_git_worktree_sync")):
                 self.assertIsNone(re.search(r"\bTask [0-9]", path.read_text(encoding="utf-8")), path.name)
 
     def test_the_counts_the_section_makes_false_are_qualified(self):
         self.assertIn("two more things, beyond the sync section's own,", flat(ship()))
         # The six are a list of what stops the chain, and the sync section ends a run on a failed verify, a failing
         # suite or a filed finding, none of them among the six.
-        self.assertIn("**Six things still stop the chain**, and nothing else does, bar the sync section's own endings",
-                      flat(ship()))
+        self.assertIn(
+            "**Six things still stop the chain**, and nothing else does, bar the sync section's own endings",
+            flat(ship()))
         self.assertIn("beyond the six stops and the sync section's own", flat(ARGUMENT.read_text(encoding="utf-8")))
 
     def test_the_sync_row_ranks_against_the_rows_it_overlaps(self):
@@ -138,8 +150,10 @@ class TheSyncRow(unittest.TestCase):
         row = flat(next(ln for ln in table.splitlines() if ln.startswith("| On a branch named `chore/harness-sync-")))
         self.assertIn("the closed and merged rows win over it, and it over the dirty and open-PR rows", row)
         failed = bullet("A failed verify reviews nothing")
-        self.assertIn("then pr-state.sh <n> is read: CLOSED is the closed-unmerged stop (stopped, closed unmerged), "
-                      "MERGED takes step 6's route for a merge another route made", failed)
+        self.assertIn(
+            "then pr-state.sh <n> is read: CLOSED is the closed-unmerged stop (stopped, closed unmerged), "
+            "MERGED takes step 6's route for a merge another route made",
+            failed)
         self.assertNotIn("pr-for-branch.sh <head>", failed)
 
     def test_the_rows_that_say_a_run_stays_in_its_worktree_except_the_sync_row(self):
@@ -149,16 +163,19 @@ class TheSyncRow(unittest.TestCase):
     def test_a_dispatched_run_takes_the_head_the_dispatcher_bound(self):
         # sync-launch and run are what make this true, so the run neither proves again nor hands back for want of one.
         lead = flat(section().split("\n- **", 1)[0])
-        self.assertIn("Under --dispatched the dispatcher proved the head and bound the worktree to it before launching, "
-                      "so the run takes <oid> as git rev-parse HEAD", lead)
+        self.assertIn(
+            "Under --dispatched the dispatcher proved the head and bound the worktree to it before launching, "
+            "so the run takes <oid> as git rev-parse HEAD",
+            lead)
         self.assertNotIn("holding no proof", lead)
 
     def test_the_bind_is_argued_and_scoped_in_the_boundaries(self):
         boundaries = flat((ROOT / "docs" / "harness-boundaries.md").read_text(encoding="utf-8"))
         self.assertNotIn("A dispatched sync's step 2 runs", boundaries)
         self.assertIn("a sync's step 2 runs sync_pr.py run-local-suites <n> --head <oid>", boundaries)
-        self.assertIn("which dispatch_board.py sync-launch and run compare before a --dispatched run starts in it",
-                      boundaries)
+        self.assertIn(
+            "which dispatch_board.py sync-launch and run compare before a --dispatched run starts in it",
+            boundaries)
         self.assertNotIn("holding no proof", boundaries)
         argued = flat(ARGUMENT.read_text(encoding="utf-8"))
         self.assertIn("a proof made here would be the tree vouching for itself", argued)
@@ -167,8 +184,10 @@ class TheSyncRow(unittest.TestCase):
     def test_the_first_proof_is_made_on_main(self):
         lead = flat(section().split("\n- **", 1)[0])
         self.assertIn("From the main checkout, on main,", lead)
-        self.assertIn("a main checkout on another branch verifies with that branch's copy, so the run reports and "
-                      "ends unmerged", lead)
+        self.assertIn(
+            "a main checkout on another branch verifies with that branch's copy, so the run reports and "
+            "ends unmerged",
+            lead)
         argued = flat(ARGUMENT.read_text(encoding="utf-8"))
         self.assertNotIn("the verifier is never the tree it verifies", argued)
 
@@ -197,10 +216,11 @@ class TheSyncRow(unittest.TestCase):
     def test_a_run_inside_a_sync_worktree_holds_no_proof(self):
         lead = flat(section().split("\n- **", 1)[0])
         # ExitWorktree answers an error to a session that did not enter the worktree itself.
-        self.assertIn("Any other run that starts inside a sync worktree holds no proof: if it entered the worktree this "
-                      'session, it leaves with ExitWorktree({action: "keep"}), proves as above, and enters with '
-                      "EnterWorktree; if not, it reports and ends unmerged, to be started again from the main checkout",
-                      lead)
+        self.assertIn(
+            "Any other run that starts inside a sync worktree holds no proof: if it entered the worktree this "
+            'session, it leaves with ExitWorktree({action: "keep"}), proves as above, and enters with '
+            "EnterWorktree; if not, it reports and ends unmerged, to be started again from the main checkout",
+            lead)
         table = ship().split("## Resume, don't restart", 1)[1].split("\n## ", 1)[0]
         row = flat(next(ln for ln in table.splitlines() if ln.startswith("| On a branch named `chore/harness-sync-")))
         self.assertIn("its proof first, which a run already in the worktree holds none of unless --dispatched", row)
@@ -216,11 +236,14 @@ class TheSyncRow(unittest.TestCase):
         self.assertIn("each path local-suites prints that CI has not judged at <oid>", step)
         self.assertIn("nothing else in *Ship checks*", step)
         # Step 2 otherwise says to fix what the checks find, and a sync branch is never committed to.
-        self.assertIn("a failing suite or CI job is a target-local finding: filed in the target with gh-issue-hand.sh, "
-                      "the sync ends unmerged or is handed back, and no round runs", step)
+        self.assertIn(
+            "a failing suite or CI job is a target-local finding: filed in the target with gh-issue-hand.sh, "
+            "the sync ends unmerged or is handed back, and no round runs",
+            step)
         # A re-take keeps HEAD at <oid>, so it reruns the head's old suite: only a later sync from the fixed main clears it.
-        self.assertIn("A re-take reruns this head's old copy, so only a later sync cut from the fixed main clears it",
-                      step)
+        self.assertIn(
+            "A re-take reruns this head's old copy, so only a later sync cut from the fixed main clears it",
+            step)
         self.assertIn("a target-local finding in a local file merges first", bullet("Step 5"))
 
     def test_the_sync_round_reads_review_diff(self):
@@ -233,22 +256,29 @@ class TheSyncRow(unittest.TestCase):
             self.assertIn(severity, step)
         # A low goes on the repository's one batch, the harness's for a payload finding, never an issue per sync.
         self.assertNotIn("Low findings left by", step)
-        self.assertIn("A payload low is a checklist item on the harness's open Low findings batch, by "
-                      "bash .claude/scripts/gh-issue-batch.sh harness <area>", step)
-        self.assertIn("a target-local low on the target's own, by bash .claude/scripts/gh-issue-batch.sh here <area>",
-                      step)
+        self.assertIn(
+            "A payload low is a checklist item on the harness's open Low findings batch, by "
+            "bash .claude/scripts/gh-issue-batch.sh harness <area>",
+            step)
+        self.assertIn(
+            "a target-local low on the target's own, by bash .claude/scripts/gh-issue-batch.sh here <area>",
+            step)
         # A bare #<n> in a harness issue links the harness's own pull request, so the sync is named with its repository.
         self.assertIn("<repo>#<n> the sync", step)
 
     def test_step_6_verifies_again_after_a_rebase(self):
         step = bullet("Step 6")
-        self.assertIn("After its rebase helper, which publishes, the new HEAD is the head, and sync_pr.py verify <n> --head <oid> "
-                      "runs on it before gh-pr-merge.sh", step)
+        self.assertIn(
+            "After its rebase helper, which publishes, the new HEAD is the head, and sync_pr.py verify <n> --head <oid> "
+            "runs on it before gh-pr-merge.sh",
+            step)
         self.assertIn("replacing the step 5 recheck", step)
         self.assertIn("a failed verify is handed back, and so is a rebase that took continue, before any verify", step)
         # Step 6 merges the head that was proved: a differing headRefOid is a moved sync and merges nothing.
-        self.assertIn("its <oid> must be that head: a headRefOid that differs is a moved sync, a failed verify, "
-                      "and nothing merges", step)
+        self.assertIn(
+            "its <oid> must be that head: a headRefOid that differs is a moved sync, a failed verify, "
+            "and nothing merges",
+            step)
         # And no round follows: the recheck the step otherwise re-enters is named only to be replaced.
         self.assertNotIn("re-enter", step)
 
@@ -267,10 +297,13 @@ class TheSyncRow(unittest.TestCase):
     def test_a_syncs_failed_check_asks_required_checks_and_takes_the_one_rebase_before_it_stops(self):
         # A check red on a fault `main` has since fixed stopped the sync, though a rebase would have brought the fix in.
         step = bullet("Step 6")
-        self.assertIn("A failed check runs it too, before its stop: behind_main true, on 0 or 1, takes that rebase, "
-                      "one a run for both reads; false stops, naming the failed checks", step)
-        self.assertIn("So a failed check asks required-checks before it is the stop",
-                      flat(ARGUMENT.read_text(encoding="utf-8")))
+        self.assertIn(
+            "A failed check runs it too, before its stop: behind_main true, on 0 or 1, takes that rebase, "
+            "one a run for both reads; false stops, naming the failed checks",
+            step)
+        self.assertIn(
+            "So a failed check asks required-checks before it is the stop",
+            flat(ARGUMENT.read_text(encoding="utf-8")))
 
     def test_a_dispatched_sync_names_its_group(self):
         step = bullet("Under --dispatched")
@@ -283,8 +316,9 @@ class TheSyncRow(unittest.TestCase):
         written = step[step.index(dispatch_run.RETAKEN):].split(".")[0].replace("<n>", "7")
         self.assertEqual({"until": "closed", "issues": ["#7"]}, dispatch_run.sync_hold([written]))
         payload = f"{dispatch_run.REPLACED} " + re.search(r"spelled (\S+#<n>)", step)[1].replace("<n>", "8")
-        self.assertEqual({"until": "superseded", "issues": ["alexander-shamray/blueprint-harness#8"]},
-                         dispatch_run.sync_hold([payload]))
+        self.assertEqual(
+            {"until": "superseded", "issues": ["alexander-shamray/blueprint-harness#8"]},
+            dispatch_run.sync_hold([payload]))
         report = flat(ship()[ship().index("\n## Report"):])
         self.assertIn("or sync-<n> for sync #<n>", report)
 
@@ -295,18 +329,25 @@ class TheSyncRow(unittest.TestCase):
 
     def test_the_grants_name_every_read_a_dispatched_sync_makes(self):
         grants = [g.strip() for g in frontmatter("allowed-tools").split(",")]
-        for grant in (f"Bash({SYNC_PR}:*)", f"Bash({HELPER}:*)",
-                      "Bash(bash .claude/scripts/gh-issue-list.sh)",
-                      "Bash(bash .claude/scripts/gh-issue-suppresses.sh:*)"):
+        for grant in (
+            f"Bash({SYNC_PR}:*)",
+            f"Bash({HELPER}:*)",
+            "Bash(bash .claude/scripts/gh-issue-list.sh)",
+            "Bash(bash .claude/scripts/gh-issue-suppresses.sh:*)"
+        ):
             self.assertIn(grant, grants)
         # A prefix grant on the module cannot pin `-s`, so it ran a file written anywhere; `discover` takes the last
         # `-s`, so a grant that spells one pins nothing either. The interpreter reaches scripts by their path alone.
         self.assertEqual([], [g for g in grants if g.startswith("Bash(py -3.12 -")])
-        self.assertIn("Bash(py -3.12 .claude/scripts/shard-harness-suite.py)", grants,
-                      "with `:*` this grant would admit --ids <file> and --queue <file>")
+        self.assertIn(
+            "Bash(py -3.12 .claude/scripts/shard-harness-suite.py)",
+            grants,
+            "with `:*` this grant would admit --ids <file> and --queue <file>")
         self.assertIn("Bash(py -3.12 .claude/scripts/shard-harness-suite.py --selective)", grants)
-        self.assertEqual([], [g for g in grants if g.startswith("Bash(py -3.12 .claude/scripts/shard-harness-suite.py")
-                              and g.endswith(":*)")])
+        self.assertEqual(
+            [],
+            [g for g in grants if g.startswith("Bash(py -3.12 .claude/scripts/shard-harness-suite.py")
+             and g.endswith(":*)")])
         # The same two reach a session that is not /ship through the settings the sync renders.
         allow = json.loads(BASE.read_text(encoding="utf-8"))["permissions"]["allow"]
         self.assertIn(f"Bash({HELPER}:*)", allow)
@@ -358,8 +399,15 @@ class TheMergedBranchIsDropped(unittest.TestCase):
         self.assertIn(f"Bash({DROP}:*)", [g.strip() for g in frontmatter("allowed-tools").split(",")])
 
     def test_no_passage_leaves_the_merged_branch(self):
-        gone = ("Never delete the merged", "is denied; name it", "branch -d is denied", "merged branch still sitting",
-                "merged branch stays", "keeps the branch", "costs nothing but a line", "Name it in the report and leave it")
+        gone = (
+            "Never delete the merged",
+            "is denied; name it",
+            "branch -d is denied",
+            "merged branch still sitting",
+            "merged branch stays",
+            "keeps the branch",
+            "costs nothing but a line",
+            "Name it in the report and leave it")
         for path in (SHIP, ARGUMENT):
             text = flat(path.read_text(encoding="utf-8"))
             for phrase in gone:
@@ -367,8 +415,11 @@ class TheMergedBranchIsDropped(unittest.TestCase):
                     self.assertNotIn(phrase, text)
             # Paraphrases: the merged branch left standing, or the deny given as the reason to leave it.
             tokens = r"(?:leave|leaves|leaving|left|keep|keeps)"
-            for pattern in (rf"\b{tokens}\b[^.]{{0,20}}\bthe merged branch", r"\bmerged branch (?:still )?(?:stays|stay|is left|remains|sits|sitting in)",
-                            r"branch -[dD]\W{0,3}\s*is denied"):
+            for pattern in (
+                rf"\b{tokens}\b[^.]{{0,20}}\bthe merged branch",
+                r"\bmerged branch (?:still )?(?:stays|stay|is left|remains|sits|sitting in)",
+                r"branch -[dD]\W{0,3}\s*is denied"
+            ):
                 with self.subTest(file=path.name, pattern=pattern):
                     self.assertIsNone(re.search(pattern, text, re.IGNORECASE))
         report = flat(ship().split("\n## Report\n", 1)[1])
@@ -393,8 +444,10 @@ class TheMergedBranchIsDropped(unittest.TestCase):
         resume = flat(DISPATCH.read_text(encoding="utf-8")).split("done <g>: … |", 1)[1].split(" |", 1)[0]
         self.assertIn("removal, then the drop", resume)
         self.assertIn("each refused drop", flat(DISPATCH.read_text(encoding="utf-8")))
-        grants = [g.strip() for g in re.search(r"^allowed-tools: (.*)$", DISPATCH.read_text(encoding="utf-8"),
-                                               re.MULTILINE).group(1).split(",")]
+        grants = [g.strip() for g in re.search(
+            r"^allowed-tools: (.*)$",
+            DISPATCH.read_text(encoding="utf-8"),
+            re.MULTILINE).group(1).split(",")]
         self.assertIn(f"Bash({DROP}:*)", grants)
 
 

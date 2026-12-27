@@ -27,11 +27,13 @@ def run_bash(script, subject="", **env_extra):
     `rebase.backend`, `rebase.updateRefs` and `core.autocrlf` would each decide
     what the fixtures reach. `/dev/null` is spelled the same on every runner.
     """
-    return _run_bash(script, subject,
-                     GIT_CONFIG_GLOBAL="/dev/null",
-                     GIT_CONFIG_SYSTEM="/dev/null",
-                     GIT_CONFIG_NOSYSTEM="1",
-                     **env_extra)
+    return _run_bash(
+        script,
+        subject,
+        GIT_CONFIG_GLOBAL="/dev/null",
+        GIT_CONFIG_SYSTEM="/dev/null",
+        GIT_CONFIG_NOSYSTEM="1",
+        **env_extra)
 
 
 # A remote, a checkout of it, a branch with one commit, and a `main` that has
@@ -59,8 +61,12 @@ git checkout -q feat/x
 # per class: about twenty git processes a test become none, which is most of this suite's time on Windows. A build
 # that fails raises, so no test runs against a `self.work` that is not there.
 def template():
-    return fixture_template(BUILD, "root", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
-                            GIT_CONFIG_NOSYSTEM="1")
+    return fixture_template(
+        BUILD,
+        "root",
+        GIT_CONFIG_GLOBAL="/dev/null",
+        GIT_CONFIG_SYSTEM="/dev/null",
+        GIT_CONFIG_NOSYSTEM="1")
 
 
 # Both sides edit the same line, so the replay cannot proceed without a person.
@@ -101,8 +107,9 @@ class TheFlagsAreTheScriptsOwn(unittest.TestCase):
     def test_there_is_exactly_one_push_and_it_carries_an_expected_value(self):
         pushes = [c for c in git_commands(self.source) if c.startswith("git push")]
         self.assertEqual(
-            pushes, ['git push --force-with-lease="refs/heads/$branch:$lease" '
-                     'origin "refs/heads/$branch:refs/heads/$branch"'],
+            pushes,
+            ['git push --force-with-lease="refs/heads/$branch:$lease" '
+             'origin "refs/heads/$branch:refs/heads/$branch"'],
             "one push, leased against the commit this run read, naming its remote and its refspec")
 
     def test_no_spelling_of_the_unleased_force_appears(self):
@@ -110,16 +117,14 @@ class TheFlagsAreTheScriptsOwn(unittest.TestCase):
         # prose mention of the deny. The trailing newline lets a flag ending
         # the last command match, so each spelling is listed in both forms.
         commands = "\n".join(git_commands(self.source)) + "\n"
-        for spelling in ("--force ", "--force\n", "--force=", " -f ", " -f\n",
-                         "--force-if-includes"):
+        for spelling in ("--force ", "--force\n", "--force=", " -f ", " -f\n", "--force-if-includes"):
             self.assertNotIn(spelling, commands, f"{spelling!r} would discard without a lease")
         # `+<refspec>` forces with no flag at all. Not anchored on a colon:
         # `+$branch` forces branch:branch without one, and a quote can sit
         # where the space was.
         for command in commands.splitlines():
             if command.startswith("git push") or " push " in command:
-                self.assertNotRegex(command, r'''(?:^|\s)["']?\+\S''',
-                                    "a `+` refspec forces without naming a flag")
+                self.assertNotRegex(command, r'''(?:^|\s)["']?\+\S''', "a `+` refspec forces without naming a flag")
 
     def test_the_scan_sees_what_a_line_scan_misses(self):
         """The scan's subject is the scan, not what it happened to find.
@@ -160,8 +165,7 @@ class TheFlagsAreTheScriptsOwn(unittest.TestCase):
         for line in hidden:
             with self.subTest(line=line):
                 seen = git_commands(self.source + chr(10) + line)
-                self.assertGreater(len(seen), len(baseline),
-                                   "the scan does not see this command at all")
+                self.assertGreater(len(seen), len(baseline), "the scan does not see this command at all")
                 added = seen[len(baseline):]
                 self.assertTrue(
                     any("--force" in c or " -f" in c or "+" in c for c in added),
@@ -175,8 +179,15 @@ class TheFlagsAreTheScriptsOwn(unittest.TestCase):
         replays = [c for c in git_commands(self.source)
                    if c.startswith("git rebase") and "--continue" not in c and "--abort" not in c]
         self.assertEqual(1, len(replays), replays)
-        for flag in ("--merge", "--no-rebase-merges", "--no-update-refs", "--no-autosquash",
-                     "--no-fork-point", "--no-autostash", "--reapply-cherry-picks"):
+        for flag in (
+            "--merge",
+            "--no-rebase-merges",
+            "--no-update-refs",
+            "--no-autosquash",
+            "--no-fork-point",
+            "--no-autostash",
+            "--reapply-cherry-picks"
+        ):
             with self.subTest(flag=flag):
                 self.assertIn(flag, replays[0])
 
@@ -187,14 +198,15 @@ class TheFlagsAreTheScriptsOwn(unittest.TestCase):
         # second read spelled another way is still counted.
         self.assertIn('lease="$approved_lease"', self.source)
         reads = re.findall(r"\w*lease=\$\(\s*git rev-parse", self.source)
-        self.assertEqual(1, len(reads),
-                         "one place reads the remote tip into a lease, and it is the guard")
+        self.assertEqual(1, len(reads), "one place reads the remote tip into a lease, and it is the guard")
         # Narrowed to remote refs: `head=$(git rev-parse HEAD)` is in that
         # function too, and is not a lease.
         body = self.source.split("publish() {", 1)[1].split(chr(10) + "}", 1)[0]
-        self.assertNotRegex(body, r'rev-parse\s+"?refs/remotes',
-                            "publish re-reading a remote ref would lease against "
-                            "whatever a fetch has since made of it")
+        self.assertNotRegex(
+            body,
+            r'rev-parse\s+"?refs/remotes',
+            "publish re-reading a remote ref would lease against "
+            "whatever a fetch has since made of it")
 
 
 class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
@@ -204,8 +216,7 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
         self.work = self.root + "/work"
 
     def helper(self, branch, mode="start"):
-        return run_bash('cd "$W" && bash "$H" "$B" "$M"',
-                        W=self.work, H=str(HELPER), B=branch, M=mode)
+        return run_bash('cd "$W" && bash "$H" "$B" "$M"', W=self.work, H=str(HELPER), B=branch, M=mode)
 
     def at(self, script):
         return run_bash('cd "$W" && ' + script, W=self.work)
@@ -220,8 +231,15 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
     def test_main_is_refused_however_it_is_spelled(self):
         # One string compare is one spelling, and this host's filesystem is
         # case-insensitive: `git branch Main` answers that it already exists.
-        for spelling in ("main", "Main", "MAIN", "heads/main", "refs/heads/main",
-                         "origin/main", "refs/remotes/origin/main"):
+        for spelling in (
+            "main",
+            "Main",
+            "MAIN",
+            "heads/main",
+            "refs/heads/main",
+            "origin/main",
+            "refs/remotes/origin/main"
+        ):
             result = self.helper(spelling)
             self.assertEqual(3, result.returncode, f"{spelling!r}: {result.stderr}")
 
@@ -233,15 +251,19 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
         result = self.helper("feat/x")
         self.assertEqual(4, result.returncode)
         self.assertIn("only ever touches the current branch", result.stderr)
-        self.assertEqual(other_before, self.at("git rev-parse feat/other").stdout.strip(),
-                         "the branch in hand was replayed on the way to the refusal")
+        self.assertEqual(
+            other_before,
+            self.at("git rev-parse feat/other").stdout.strip(),
+            "the branch in hand was replayed on the way to the refusal")
 
     def test_a_detached_head_is_refused(self):
         self.at("git checkout -q --detach HEAD")
         result = self.helper("feat/x")
         self.assertEqual(4, result.returncode)
-        self.assertIn("detached HEAD", result.stderr,
-                      "the equality check below exits 4 too, so the code alone proves nothing")
+        self.assertIn(
+            "detached HEAD",
+            result.stderr,
+            "the equality check below exits 4 too, so the code alone proves nothing")
 
     def test_a_dirty_tree_is_refused(self):
         self.at("echo uncommitted >> b.txt")
@@ -290,8 +312,10 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
         self.assertIn("b.txt", result.stderr)
         self.assertNotIn("the tree is dirty", result.stderr)
         self.assertEqual(before, self.head())
-        self.assertEqual("", self.at('cat "$(git rev-parse --git-path claude-rebase-pending)" 2>/dev/null').stdout,
-                         "a record was left for a replay that never started")
+        self.assertEqual(
+            "",
+            self.at('cat "$(git rev-parse --git-path claude-rebase-pending)" 2>/dev/null').stdout,
+            "a record was left for a replay that never started")
 
     def test_a_sparse_checkout_is_not_read_as_a_lift(self):
         self.at("git config core.sparseCheckout true && git update-index --skip-worktree b.txt")
@@ -309,8 +333,10 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
         # Exit 6's other site. `start` fetches before it looks, so a branch
         # that was never pushed cannot reach it: the remote has to lose `main`
         # and the fetch has to prune it.
-        run_bash('cd "$R/remote.git" && git symbolic-ref HEAD refs/heads/feat/x '
-                 '&& git update-ref -d refs/heads/main', R=self.root)
+        run_bash(
+            'cd "$R/remote.git" && git symbolic-ref HEAD refs/heads/feat/x '
+            '&& git update-ref -d refs/heads/main',
+            R=self.root)
         self.at("git config remote.origin.prune true")
         result = self.helper("feat/x")
         self.assertEqual(6, result.returncode, result.stderr)
@@ -320,10 +346,14 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
         # Only the other ref is fetched by default: a bare `git fetch origin` succeeds and leaves `ref`'s stale.
         other = "feat/x" if ref == "main" else "main"
         self.at(f"git config remote.origin.fetch +refs/heads/{other}:refs/remotes/origin/{other}")
-        pushed = run_bash('cd "$R" && git clone -q remote.git third && cd third '
-                          '&& git config user.email t@e.invalid && git config user.name T '
-                          '&& git checkout -q "$F" && echo "$C" > "$C.txt" && git add -A '
-                          '&& git commit -qm "$C" && git push -q origin "$F"', R=self.root, F=ref, C=change)
+        pushed = run_bash(
+            'cd "$R" && git clone -q remote.git third && cd third '
+            '&& git config user.email t@e.invalid && git config user.name T '
+            '&& git checkout -q "$F" && echo "$C" > "$C.txt" && git add -A '
+            '&& git commit -qm "$C" && git push -q origin "$F"',
+            R=self.root,
+            F=ref,
+            C=change)
         self.assertEqual(0, pushed.returncode, pushed.stderr)
         return run_bash('cd "$R/remote.git" && git rev-parse "refs/heads/$F"', R=self.root, F=ref).stdout.strip()
 
@@ -331,8 +361,10 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
         main = self.narrow_and_push("main", "again")
         result = self.helper("feat/x")
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(0, self.at(f"git merge-base --is-ancestor {main} HEAD").returncode,
-                         "the replay's base is a main origin no longer holds")
+        self.assertEqual(
+            0,
+            self.at(f"git merge-base --is-ancestor {main} HEAD").returncode,
+            "the replay's base is a main origin no longer holds")
 
     def test_a_narrowed_fetch_refspec_still_sees_the_remote_branchs_new_commits(self):
         before = self.head()
@@ -349,9 +381,11 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
         # still exit 7 with the branch rewritten; the message and the untouched
         # tip are what pin it.
         self.at('git clone -q ../remote.git ../second')
-        run_bash('cd "$R/second" && git config user.email t@e.invalid && git config user.name T '
-                 '&& git checkout -q feat/x && echo theirs > theirs.txt && git add -A '
-                 '&& git commit -qm "another session" && git push -q origin feat/x', R=self.root)
+        run_bash(
+            'cd "$R/second" && git config user.email t@e.invalid && git config user.name T '
+            '&& git checkout -q feat/x && echo theirs > theirs.txt && git add -A '
+            '&& git commit -qm "another session" && git push -q origin feat/x',
+            R=self.root)
         before = self.head()
         result = self.helper("feat/x")
         self.assertEqual(7, result.returncode, result.stderr)
@@ -380,8 +414,10 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
         self.at("GIT_SEQUENCE_EDITOR='f() { { echo break; sed \"s/^pick/drop/\" \"$1\"; } "
                 "> \"$1.new\" && mv \"$1.new\" \"$1\"; }; f' "
                 "git rebase -i refs/remotes/origin/main")
-        self.assertEqual("yes", self.at(REBASE_RUNNING).stdout.strip(),
-                         "the hand-run rebase did not stop, so nothing below is reached")
+        self.assertEqual(
+            "yes",
+            self.at(REBASE_RUNNING).stdout.strip(),
+            "the hand-run rebase did not stop, so nothing below is reached")
         self.addCleanup(lambda: self.at("git rebase --abort"))
 
     def test_a_rebase_this_helper_did_not_start_is_not_published(self):
@@ -394,8 +430,10 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
         result = self.helper("feat/x", "continue")
         self.assertEqual(9, result.returncode, result.stderr)
         self.assertIn("not started by this helper", result.stderr)
-        self.assertEqual(published, self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip(),
-                         "the remote still carries the branch's published work")
+        self.assertEqual(
+            published,
+            self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip(),
+            "the remote still carries the branch's published work")
 
     def test_a_rebase_this_helper_did_not_start_is_not_aborted(self):
         # The more destructive twin of the case above: `abort` would run
@@ -404,8 +442,7 @@ class TheHelperRefusesBeforeItRewrites(unittest.TestCase):
         result = self.helper("feat/x", "abort")
         self.assertEqual(9, result.returncode, result.stderr)
         self.assertIn("not this helper's to undo", result.stderr)
-        self.assertEqual("yes", self.at(REBASE_RUNNING).stdout.strip(),
-                         "the foreign rebase was thrown away")
+        self.assertEqual("yes", self.at(REBASE_RUNNING).stdout.strip(), "the foreign rebase was thrown away")
 
     def test_a_git_am_session_is_refused_as_itself(self):
         # It shares rebase-apply with a rebase, so without its own check each
@@ -450,8 +487,7 @@ class TheArgumentGuardsEachHaveTheirOwnCase(unittest.TestCase):
         # the trailing-flag case a helper exists to answer.
         for args in ("", '"$B"', '"$B" "$M" --onto'):
             with self.subTest(args=args or "(none)"):
-                result = run_bash('bash "$H" ' + args,
-                                  H=str(HELPER), B="feat/x", M="start")
+                result = run_bash('bash "$H" ' + args, H=str(HELPER), B="feat/x", M="start")
                 self.assertEqual(2, result.returncode, result.stderr)
                 self.assertIn("usage: git-rebase-onto-main.sh", result.stderr)
 
@@ -493,8 +529,15 @@ class TheArgumentGuardsEachHaveTheirOwnCase(unittest.TestCase):
                 general = [pattern for pattern in found if pattern != sync_head] or found
                 self.assertEqual(1, len(general), f"{path.name}: one branch-name pattern")
                 patterns[path.name] = general[0]
-        for named in ("git-branch-create.sh", "git-worktree-fork.sh", HELPER.name, "git-switch-existing.sh",
-                      "git-worktree-remove.sh", "git-branch-drop.sh", "pr-for-branch.sh"):
+        for named in (
+            "git-branch-create.sh",
+            "git-worktree-fork.sh",
+            HELPER.name,
+            "git-switch-existing.sh",
+            "git-worktree-remove.sh",
+            "git-branch-drop.sh",
+            "pr-for-branch.sh"
+        ):
             self.assertIn(named, patterns)
         for narrow in ("git-worktree-sync.sh", "git-sync-head-drop.sh"):
             self.assertEqual(sync_head, patterns.pop(narrow))
@@ -521,17 +564,18 @@ class TheHostsHooksNeverRunInAReplay(unittest.TestCase):
         return run_bash('cd "$W" && ' + script, W=self.work, **env)
 
     def helper(self, mode, **env):
-        return run_bash('cd "$W" && bash "$H" feat/x "$M"',
-                        W=self.work, H=str(HELPER), M=mode, **env)
+        return run_bash('cd "$W" && bash "$H" feat/x "$M"', W=self.work, H=str(HELPER), M=mode, **env)
 
     def plant_every_hook(self):
         # Each hook records that it ran and then FAILS, so a hook that fires
         # either leaves its marker or stops the replay it fires in.
         for name in self.HOOKS:
-            planted = self.at('hooks="$(git rev-parse --git-path hooks)" && mkdir -p "$hooks" '
-                              "&& printf '#!/bin/sh\\necho ran >> \"%s\"\\nexit 1\\n' \"$R/ran-$N\" "
-                              '> "$hooks/$N" && chmod +x "$hooks/$N"',
-                              R=self.root, N=name)
+            planted = self.at(
+                'hooks="$(git rev-parse --git-path hooks)" && mkdir -p "$hooks" '
+                "&& printf '#!/bin/sh\\necho ran >> \"%s\"\\nexit 1\\n' \"$R/ran-$N\" "
+                '> "$hooks/$N" && chmod +x "$hooks/$N"',
+                R=self.root,
+                N=name)
             self.assertEqual(0, planted.returncode, planted.stderr)
 
     def markers(self):
@@ -549,9 +593,10 @@ class TheHostsHooksNeverRunInAReplay(unittest.TestCase):
         result = self.helper("start")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual([], self.markers(), "a hook of the host's ran inside the replay")
-        self.assertEqual(self.at("git rev-parse HEAD").stdout.strip(),
-                         self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip(),
-                         "the replay was published")
+        self.assertEqual(
+            self.at("git rev-parse HEAD").stdout.strip(),
+            self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip(),
+            "the replay was published")
 
     def test_a_replay_finished_by_continue_ignores_them_too(self):
         # `post-rewrite` fires when the sequencer finishes, which on a conflict
@@ -571,12 +616,13 @@ class TheHostsHooksNeverRunInAReplay(unittest.TestCase):
         # the replayed commit: the committer name. A helper that overwrote entry
         # 0 would lose it and the replay would be committed as `Test`.
         self.plant_every_hook()
-        result = self.helper("start", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="user.name",
-                             GIT_CONFIG_VALUE_0="Injected")
+        result = self.helper("start", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="user.name", GIT_CONFIG_VALUE_0="Injected")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual([], self.markers())
-        self.assertEqual("Injected", self.at("git log -1 --format=%cn").stdout.strip(),
-                         "the caller's entry was dropped rather than kept beside the helper's")
+        self.assertEqual(
+            "Injected",
+            self.at("git log -1 --format=%cn").stdout.strip(),
+            "the caller's entry was dropped rather than kept beside the helper's")
 
     def test_the_path_is_set_before_the_first_command_that_can_run_a_hook(self):
         # The behaviour above is the proof; this keeps it covering the newest
@@ -617,8 +663,9 @@ class TwoBranchesThatAddARowToOneIndexBothLand(unittest.TestCase):
         resolved = at("""sed -i.bak -e '/^[<=>]/d' -e 's/ADR-2 | ours/ADR-3 | ours/' adrs.md && rm adrs.md.bak &&
             git add adrs.md && bash "$H" feat/x continue""")
         self.assertEqual(0, resolved.returncode, resolved.stderr)
-        self.assertEqual(["| ADR-1 | base |", "| ADR-2 | theirs |", "| ADR-3 | ours |"],
-                         at("git show refs/remotes/origin/feat/x:adrs.md").stdout.splitlines())
+        self.assertEqual(
+            ["| ADR-1 | base |", "| ADR-2 | theirs |", "| ADR-3 | ours |"],
+            at("git show refs/remotes/origin/feat/x:adrs.md").stdout.splitlines())
         self.assertEqual("0", at("git rev-list --count feat/x..origin/main").stdout.strip(), "it is not on main's tip")
 
 
@@ -632,8 +679,7 @@ class AReplayStoppedOnAConflict(unittest.TestCase):
         return run_bash('cd "$W" && ' + script, W=self.work)
 
     def helper(self, mode, branch="feat/x"):
-        return run_bash('cd "$W" && bash "$H" "$B" "$M"',
-                        W=self.work, H=str(HELPER), B=branch, M=mode)
+        return run_bash('cd "$W" && bash "$H" "$B" "$M"', W=self.work, H=str(HELPER), B=branch, M=mode)
 
     def rebase_running(self):
         return self.at(REBASE_RUNNING).stdout.strip()
@@ -651,8 +697,7 @@ class AConflictIsTheCaseRebaseIsHereFor(AReplayStoppedOnAConflict):
         self.assertEqual(8, result.returncode, result.stderr)
         # Joined to the helper's banner: git prints the conflicting commit's
         # title, which names a.txt, before the helper prints anything.
-        self.assertIn("which is the point:\na.txt", result.stderr,
-                      "the caller is told which files to resolve")
+        self.assertIn("which is the point:\na.txt", result.stderr, "the caller is told which files to resolve")
         self.assertEqual("yes", self.rebase_running(), "aborting here would mean a merge instead")
 
     def test_continue_refuses_while_anything_is_still_unmerged(self):
@@ -682,8 +727,10 @@ class AConflictIsTheCaseRebaseIsHereFor(AReplayStoppedOnAConflict):
         self.assertIn("is not where the replay of feat/x stopped", result.stderr)
         self.assertIn("'abort' the replay", result.stderr)
         self.assertEqual(other, self.at("git rev-parse feat/other").stdout.strip(), "feat/other was moved")
-        self.assertEqual(published, self.at("git ls-remote origin refs/heads/feat/x").stdout.split()[0],
-                         "origin was published over")
+        self.assertEqual(
+            published,
+            self.at("git ls-remote origin refs/heads/feat/x").stdout.split()[0],
+            "origin was published over")
 
     def test_a_resolution_the_caller_committed_is_kept(self):
         # git allows committing mid-replay, and `--continue` keeps the commit;
@@ -692,8 +739,10 @@ class AConflictIsTheCaseRebaseIsHereFor(AReplayStoppedOnAConflict):
         self.at('echo resolved > a.txt && git add a.txt && git commit -qm "resolved by hand"')
         result = self.helper("continue")
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("resolved\n", self.at("git show refs/remotes/origin/feat/x:a.txt").stdout,
-                         "the committed resolution did not reach origin")
+        self.assertEqual(
+            "resolved\n",
+            self.at("git show refs/remotes/origin/feat/x:a.txt").stdout,
+            "the committed resolution did not reach origin")
 
     def test_more_than_the_callers_resolution_on_the_stop_is_refused(self):
         # A second commit on the stop is not a resolution of this replay, and
@@ -779,13 +828,15 @@ class AStoppedReplayGoesOnOnlyAsItStopped(AReplayStoppedOnAConflict):
         self.assertEqual(0, result.returncode, result.stderr)
 
         self.assertEqual("no", self.rebase_running())
-        self.assertEqual("resolved\n", self.at("cat a.txt").stdout,
-                         "the resolution is in the replayed commit")
-        self.assertEqual("", self.at("git log --merges --format=%H origin/main..HEAD").stdout,
-                         "and no merge commit was made — the whole point")
-        self.assertEqual(self.at("git rev-parse HEAD").stdout.strip(),
-                         self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip(),
-                         "the remote carries what was replayed")
+        self.assertEqual("resolved\n", self.at("cat a.txt").stdout, "the resolution is in the replayed commit")
+        self.assertEqual(
+            "",
+            self.at("git log --merges --format=%H origin/main..HEAD").stdout,
+            "and no merge commit was made — the whole point")
+        self.assertEqual(
+            self.at("git rev-parse HEAD").stdout.strip(),
+            self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip(),
+            "the remote carries what was replayed")
 
     def test_continue_fails_closed_when_the_starting_commit_is_unreadable(self):
         # The lease alone would not stop this: another session's commits that
@@ -836,8 +887,7 @@ class ALegacyMergeForwardIsNotSilentlyDropped(unittest.TestCase):
         return run_bash('cd "$W" && ' + script, W=self.work)
 
     def helper(self, mode="start", branch="feat/x"):
-        return run_bash('cd "$W" && bash "$H" "$B" "$M"',
-                        W=self.work, H=str(HELPER), B=branch, M=mode)
+        return run_bash('cd "$W" && bash "$H" "$B" "$M"', W=self.work, H=str(HELPER), B=branch, M=mode)
 
     def merge_forward(self):
         self.at('git checkout -q main && echo later > d.txt && git add -A '
@@ -865,14 +915,18 @@ class ALegacyMergeForwardIsNotSilentlyDropped(unittest.TestCase):
                 '&& git commit -qm "main moved again" && git push -q origin main '
                 '&& git checkout -q feat/x && git merge --no-commit -q main; git rm -qf d.txt '
                 '&& git commit -qm "merge main, keeping the branch side" && git push -q -f origin feat/x')
-        self.assertEqual("", self.at("git log --merges --cc --format= origin/main..HEAD").stdout,
-                         "the fixture is one `--cc` can see, so it tests nothing new")
+        self.assertEqual(
+            "",
+            self.at("git log --merges --cc --format= origin/main..HEAD").stdout,
+            "the fixture is one `--cc` can see, so it tests nothing new")
         before = self.at("git rev-parse HEAD").stdout.strip()
 
         result = self.helper()
         self.assertEqual(10, result.returncode, result.stderr)
-        self.assertIn(f"where it differs from a clean merge:\n{before} d.txt\n", result.stderr,
-                      "the file the merge kept apart is not named")
+        self.assertIn(
+            f"where it differs from a clean merge:\n{before} d.txt\n",
+            result.stderr,
+            "the file the merge kept apart is not named")
         self.assertEqual(before, self.at("git rev-parse HEAD").stdout.strip(), "nothing was replayed")
 
     def test_a_side_taken_whole_over_a_clean_hunk_in_a_conflicted_file_stops_the_run(self):
@@ -889,14 +943,18 @@ class ALegacyMergeForwardIsNotSilentlyDropped(unittest.TestCase):
                 '&& git commit -qam "the branch edits m.txt" '
                 '&& { git merge -q main || true; } && git checkout -q --ours m.txt && git add m.txt '
                 '&& git commit -q --no-edit && git push -q -f origin feat/x')
-        self.assertEqual("", self.at("git log --merges --cc --format= origin/main..HEAD").stdout,
-                         "the fixture is one `--cc` can see, so it tests nothing new")
+        self.assertEqual(
+            "",
+            self.at("git log --merges --cc --format= origin/main..HEAD").stdout,
+            "the fixture is one `--cc` can see, so it tests nothing new")
         before = self.at("git rev-parse HEAD").stdout.strip()
 
         result = self.helper()
         self.assertEqual(10, result.returncode, result.stderr)
-        self.assertIn(f"where it differs from a clean merge:\n{before} m.txt\n", result.stderr,
-                      "the conflicted file that dropped a clean hunk is not named")
+        self.assertIn(
+            f"where it differs from a clean merge:\n{before} m.txt\n",
+            result.stderr,
+            "the conflicted file that dropped a clean hunk is not named")
         self.assertEqual(before, self.at("git rev-parse HEAD").stdout.strip(), "nothing was replayed")
 
     def test_a_non_ascii_name_is_read_rather_than_passed_as_clean(self):
@@ -959,8 +1017,10 @@ class ALegacyMergeForwardIsNotSilentlyDropped(unittest.TestCase):
         self.at('git push -q -f origin feat/x')
         result = self.helper()
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("", self.at("git log --merges --format=%H origin/main..HEAD").stdout,
-                         "the merge is gone and the branch is a line")
+        self.assertEqual(
+            "",
+            self.at("git log --merges --format=%H origin/main..HEAD").stdout,
+            "the merge is gone and the branch is a line")
 
 
 class AReplayToPublish(unittest.TestCase):
@@ -972,8 +1032,7 @@ class AReplayToPublish(unittest.TestCase):
         return run_bash('cd "$W" && ' + script, W=self.work)
 
     def helper(self, mode="start", branch="feat/x"):
-        return run_bash('cd "$W" && bash "$H" "$B" "$M"',
-                        W=self.work, H=str(HELPER), B=branch, M=mode)
+        return run_bash('cd "$W" && bash "$H" "$B" "$M"', W=self.work, H=str(HELPER), B=branch, M=mode)
 
     def remote_tip(self):
         return self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip()
@@ -986,11 +1045,12 @@ class AReplayToPublish(unittest.TestCase):
         # Another session's push, which this checkout has not fetched: its
         # remote-tracking ref still reads the leased tip.
         stale = self.remote_tip()
-        moved = run_bash('git clone -q "$R/remote.git" "$R/second" && cd "$R/second" '
-                         '&& git config user.email t@e.invalid && git config user.name T '
-                         '&& git checkout -q feat/x && echo theirs > theirs.txt && git add -A '
-                         '&& git commit -qm "another session" && git push -q origin feat/x',
-                         R=self.root)
+        moved = run_bash(
+            'git clone -q "$R/remote.git" "$R/second" && cd "$R/second" '
+            '&& git config user.email t@e.invalid && git config user.name T '
+            '&& git checkout -q feat/x && echo theirs > theirs.txt && git add -A '
+            '&& git commit -qm "another session" && git push -q origin feat/x',
+            R=self.root)
         self.assertEqual(0, moved.returncode, moved.stderr)
         self.assertEqual(stale, self.remote_tip(), "the tracking ref must still be stale")
 
@@ -1003,21 +1063,26 @@ class TheHelperPublishesWhatItRebased(AReplayToPublish):
 
         after = self.at("git rev-parse HEAD").stdout.strip()
         self.assertNotEqual(before, after, "a replay onto a moved base makes new SHAs")
-        self.assertEqual("", self.at("git log --merges --format=%H origin/main..HEAD").stdout,
-                         "a rebased branch carries no merge commit")
+        self.assertEqual(
+            "",
+            self.at("git log --merges --format=%H origin/main..HEAD").stdout,
+            "a rebased branch carries no merge commit")
         self.assertEqual(after, self.remote_tip())
-        self.assertEqual("", self.at("git log --oneline HEAD..origin/main").stdout,
-                         "and the branch now holds everything main does")
+        self.assertEqual(
+            "",
+            self.at("git log --oneline HEAD..origin/main").stdout,
+            "and the branch now holds everything main does")
 
     def test_a_configured_push_redirect_is_refused_before_anything_is_forced(self):
         # Spelling the refspec pins the ref and not the URL, so a `pushurl` or a `pushInsteadOf` that sends the force
         # to another repository refuses the run.
         same_path_other_host = (
             '"https://evil.example/$(basename "$(dirname "$(git config --get remote.origin.url)")")/remote.git"')
-        for key, value in (("remote.origin.pushurl", '"https://example.invalid/x.git"'),
-                           ("remote.origin.pushurl", same_path_other_host),
-                           ("url.https://example.invalid/evil.git.pushinsteadof",
-                            '"$(git config --get remote.origin.url)"')):
+        for key, value in (
+            ("remote.origin.pushurl", '"https://example.invalid/x.git"'),
+            ("remote.origin.pushurl", same_path_other_host),
+            ("url.https://example.invalid/evil.git.pushinsteadof", '"$(git config --get remote.origin.url)"')
+        ):
             with self.subTest(key=key, value=value):
                 self.at(f'git config --local "{key}" {value}')
                 before = self.remote_tip()
@@ -1037,8 +1102,9 @@ class TheHelperPublishesWhatItRebased(AReplayToPublish):
         self.at('git config --local remote.origin.pushurl "$(git config --get remote.origin.url)/"')
         result = self.helper()
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(self.at("git rev-parse HEAD").stdout.split(),
-                         self.at("git ls-remote origin refs/heads/feat/x").stdout.split()[:1])
+        self.assertEqual(
+            self.at("git rev-parse HEAD").stdout.split(),
+            self.at("git ls-remote origin refs/heads/feat/x").stdout.split()[:1])
 
     def test_repo_key_agrees_across_protocols_on_one_host_and_nowhere_else(self):
         # `repo_key` is lifted out of the file the force helpers source and run alone, so the spellings are exact. One
@@ -1046,14 +1112,33 @@ class TheHelperPublishesWhatItRebased(AReplayToPublish):
         # part of the URL.
         script = 'eval "$(sed -n \'/^repo_key() {/,/^}/p\' "$H")"; repo_key "$U" || echo "(none)"'
         urls = [
-            "https://github.com/o/r.git", "git@github.com:o/r.git", "ssh://git@github.com:22/o/r",
-            "https://GitHub.com/o/r/", "https://evil.example/o/r", "https://github.com/r",
-            "ext::sh -c evil", "C:/x/o/r.git", "/tmp/x/o/r.git",
-            "https://github.com/x/y#/o/r", "https://github.com/x/y?/o/r", "ssh://github.com:o/r",
-            "git@github.com:/o/r", "https://[::1]/o/r", "file:///o/r", "ext::sh -c evil/o/r",
-            "https://github.com/evil/o/r", "https://github.com/x/../o/r", "https://github.com/o//r",
-            "/evil/o/r", "https://github.com:443/o/r", "https://github.com:8443/o/r", "ssh://git@github.com:2222/o/r",
-            "https://github.com:22/o/r", "git://github.com/o/r", "http://github.com/o/r", "/tmp/x/o/r",
+            "https://github.com/o/r.git",
+            "git@github.com:o/r.git",
+            "ssh://git@github.com:22/o/r",
+            "https://GitHub.com/o/r/",
+            "https://evil.example/o/r",
+            "https://github.com/r",
+            "ext::sh -c evil",
+            "C:/x/o/r.git",
+            "/tmp/x/o/r.git",
+            "https://github.com/x/y#/o/r",
+            "https://github.com/x/y?/o/r",
+            "ssh://github.com:o/r",
+            "git@github.com:/o/r",
+            "https://[::1]/o/r",
+            "file:///o/r",
+            "ext::sh -c evil/o/r",
+            "https://github.com/evil/o/r",
+            "https://github.com/x/../o/r",
+            "https://github.com/o//r",
+            "/evil/o/r",
+            "https://github.com:443/o/r",
+            "https://github.com:8443/o/r",
+            "ssh://git@github.com:2222/o/r",
+            "https://github.com:22/o/r",
+            "git://github.com/o/r",
+            "http://github.com/o/r",
+            "/tmp/x/o/r",
         ]
         got = {u: run_bash(script, H=str(SCRIPTS / "git-push-url.sh"), U=u).stdout.strip() for u in urls}
         for same in (*urls[:4], "https://github.com:443/o/r"):
@@ -1063,11 +1148,21 @@ class TheHelperPublishesWhatItRebased(AReplayToPublish):
         self.assertEqual("github.com:2222|o/r", got["ssh://git@github.com:2222/o/r"])
         self.assertEqual("github.com:22|o/r", got["https://github.com:22/o/r"])
         self.assertEqual("evil.example|o/r", got["https://evil.example/o/r"])
-        for refused in ("https://github.com/r", "ext::sh -c evil", "https://github.com/x/y#/o/r",
-                        "https://github.com/x/y?/o/r", "ssh://github.com:o/r", "git@github.com:/o/r",
-                        "https://[::1]/o/r", "file:///o/r", "ext::sh -c evil/o/r",
-                        "https://github.com/x/../o/r", "https://github.com/o//r",
-                        "git://github.com/o/r", "http://github.com/o/r"):
+        for refused in (
+            "https://github.com/r",
+            "ext::sh -c evil",
+            "https://github.com/x/y#/o/r",
+            "https://github.com/x/y?/o/r",
+            "ssh://github.com:o/r",
+            "git@github.com:/o/r",
+            "https://[::1]/o/r",
+            "file:///o/r",
+            "ext::sh -c evil/o/r",
+            "https://github.com/x/../o/r",
+            "https://github.com/o//r",
+            "git://github.com/o/r",
+            "http://github.com/o/r"
+        ):
             self.assertEqual("(none)", got[refused], refused)
         # The whole path counts: a deeper path with the same last two components is another key.
         self.assertEqual("github.com|evil/o/r", got["https://github.com/evil/o/r"])
@@ -1133,8 +1228,10 @@ class TheHelperPublishesWhatItRebased(AReplayToPublish):
         self.assertIn("origin fetches from", result.stderr)
         self.assertEqual(head, self.at("git rev-parse HEAD").stdout.strip(), "the branch was replayed")
         self.assertEqual(head, self.at(f'git -C "{origin}" rev-parse refs/heads/feat/x').stdout.strip())
-        self.assertNotEqual(0, self.at('test -e "$(git rev-parse --git-path claude-rebase-pending)"').returncode,
-                            "a record waits for a publish")
+        self.assertNotEqual(
+            0,
+            self.at('test -e "$(git rev-parse --git-path claude-rebase-pending)"').returncode,
+            "a record waits for a publish")
 
     def test_configuration_cannot_change_what_the_replay_does(self):
         # `rebase.rebaseMerges` would keep the merge commits this helper
@@ -1146,8 +1243,10 @@ class TheHelperPublishesWhatItRebased(AReplayToPublish):
                 '&& git push -q -f origin feat/x')
         result = self.helper()
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("", self.at("git log --merges --format=%H origin/main..HEAD").stdout,
-                         "rebase.rebaseMerges would have kept the merge")
+        self.assertEqual(
+            "",
+            self.at("git log --merges --format=%H origin/main..HEAD").stdout,
+            "rebase.rebaseMerges would have kept the merge")
 
     def test_a_branch_pointing_inside_the_replayed_range_is_not_moved(self):
         # `rebase.updateRefs` only moves a ref inside the replayed range, so
@@ -1161,8 +1260,10 @@ class TheHelperPublishesWhatItRebased(AReplayToPublish):
 
         result = self.helper()
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(before, self.at("git rev-parse marker").stdout.strip(),
-                         "rebase.updateRefs force-moved a branch this helper does not own")
+        self.assertEqual(
+            before,
+            self.at("git rev-parse marker").stdout.strip(),
+            "rebase.updateRefs force-moved a branch this helper does not own")
 
     def land_the_branch_commit(self, then=":"):
         # As a merge by rebase lands it: the same patch on `main` under a new
@@ -1171,16 +1272,19 @@ class TheHelperPublishesWhatItRebased(AReplayToPublish):
                         '; git push -q origin main; git checkout -q feat/x; echo fix > f.txt '
                         '&& git add -A && git commit -qm "a fix on top" && git push -q origin feat/x')
         self.assertEqual(0, built.returncode, built.stderr)
-        self.assertIn("- ", self.at("git cherry origin/main feat/x").stdout,
-                      "main must hold a patch-identical twin for this to mean anything")
+        self.assertIn(
+            "- ",
+            self.at("git cherry origin/main feat/x").stdout,
+            "main must hold a patch-identical twin for this to mean anything")
 
     def test_a_commit_whose_twin_main_has_reverted_is_kept(self):
         self.land_the_branch_commit("git revert --no-edit HEAD >/dev/null")
         result = self.helper()
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("the branch work\na fix on top\n",
-                         self.at("git log --reverse --format=%s origin/main..HEAD").stdout,
-                         "the commit main reverted was dropped from the branch")
+        self.assertEqual(
+            "the branch work\na fix on top\n",
+            self.at("git log --reverse --format=%s origin/main..HEAD").stdout,
+            "the commit main reverted was dropped from the branch")
         self.assertEqual("work\n", self.at("cat b.txt").stdout)
         self.assertEqual(self.at("git rev-parse HEAD").stdout.strip(), self.remote_tip())
 
@@ -1188,8 +1292,10 @@ class TheHelperPublishesWhatItRebased(AReplayToPublish):
         self.land_the_branch_commit()
         result = self.helper()
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("a fix on top\n", self.at("git log --format=%s origin/main..HEAD").stdout,
-                         "a commit main already holds was replayed as an empty one, or lost its fix")
+        self.assertEqual(
+            "a fix on top\n",
+            self.at("git log --format=%s origin/main..HEAD").stdout,
+            "a commit main already holds was replayed as an empty one, or lost its fix")
         self.assertEqual("work\n", self.at("cat b.txt").stdout)
 
 
@@ -1201,8 +1307,10 @@ class AReplayWhosePushFailedIsPublishedLater(AReplayToPublish):
         # with it: without the record nothing can reach the branch again.
         self.fail_the_push()
         rewritten = self.at("git rev-parse HEAD").stdout.strip()
-        self.assertEqual("", self.at("git log --oneline HEAD..origin/main").stdout,
-                         "the replay did finish; only the push did not")
+        self.assertEqual(
+            "",
+            self.at("git log --oneline HEAD..origin/main").stdout,
+            "the replay did finish; only the push did not")
 
         waiting = self.helper("start")
         self.assertEqual(9, waiting.returncode, waiting.stderr)
@@ -1216,17 +1324,17 @@ class AReplayWhosePushFailedIsPublishedLater(AReplayToPublish):
         # `/branch` names a branch `type(scope)/kebab`, and the helpers that
         # fork one, switch to one and look one up all admit the parentheses.
         scoped = "feat(scope)/x"
-        renamed = run_bash('cd "$W" && git branch -m "$B" && git push -q -u origin "$B"',
-                           W=self.work, B=scoped)
+        renamed = run_bash('cd "$W" && git branch -m "$B" && git push -q -u origin "$B"', W=self.work, B=scoped)
         self.assertEqual(0, renamed.returncode, renamed.stderr)
 
         result = self.helper(branch=scoped)
         self.assertEqual(0, result.returncode, result.stderr)
-        published = run_bash('cd "$W" && git rev-parse "refs/remotes/origin/$B"',
-                             W=self.work, B=scoped).stdout.strip()
+        published = run_bash('cd "$W" && git rev-parse "refs/remotes/origin/$B"', W=self.work, B=scoped).stdout.strip()
         self.assertEqual(self.at("git rev-parse HEAD").stdout.strip(), published)
-        self.assertEqual("", self.at("git log --oneline HEAD..origin/main").stdout,
-                         "and the branch now holds everything main does")
+        self.assertEqual(
+            "",
+            self.at("git log --oneline HEAD..origin/main").stdout,
+            "and the branch now holds everything main does")
 
     def test_publish_refuses_a_record_whose_replay_never_ran(self):
         # A conflicted rebase undone by hand leaves the two-field record, and
@@ -1254,8 +1362,10 @@ class AReplayWhosePushFailedIsPublishedLater(AReplayToPublish):
         self.at(ALLOW_PUSH)
         result = self.helper("publish")
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(self.at("git rev-parse HEAD").stdout.strip(), self.remote_tip(),
-                         "the replay and the commit on it are what origin carries")
+        self.assertEqual(
+            self.at("git rev-parse HEAD").stdout.strip(),
+            self.remote_tip(),
+            "the replay and the commit on it are what origin carries")
 
     def test_a_retry_keeps_the_replayed_head_it_was_given(self):
         # A retry that failed with a commit on top must not record that commit
@@ -1292,8 +1402,7 @@ class AReplayWhosePushFailedIsPublishedLater(AReplayToPublish):
         self.assertEqual(9, result.returncode, result.stderr)
         self.assertIn("does not descend from", result.stderr)
         self.assertIn("'abort' only clears the", result.stderr, "abort is offered as a way out it is not")
-        self.assertEqual(published, self.remote_tip(),
-                         "the amended commit was forced over the published one")
+        self.assertEqual(published, self.remote_tip(), "the amended commit was forced over the published one")
 
     def test_publish_refuses_a_record_naming_another_branch(self):
         self.fail_the_push()
@@ -1321,7 +1430,8 @@ class AReplayWhosePushFailedIsPublishedLater(AReplayToPublish):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("origin already has feat/x", result.stdout)
         self.assertEqual(
-            "", self.at('cat "$(git rev-parse --git-path claude-rebase-pending)" 2>/dev/null').stdout,
+            "",
+            self.at('cat "$(git rev-parse --git-path claude-rebase-pending)" 2>/dev/null').stdout,
             "the record outlived the push it was kept for")
 
     def test_publish_refuses_when_origin_cannot_be_asked(self):
@@ -1367,7 +1477,8 @@ class ARecordOfAReplayIsReadOrGivenUp(AReplayToPublish):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("cleared an unreadable waiting record", result.stdout)
         self.assertEqual(
-            "", self.at('cat "$(git rev-parse --git-path claude-rebase-pending)" 2>/dev/null').stdout,
+            "",
+            self.at('cat "$(git rev-parse --git-path claude-rebase-pending)" 2>/dev/null').stdout,
             "the unreadable record is still there")
 
     def test_a_rebase_that_never_started_leaves_no_record(self):
@@ -1376,7 +1487,8 @@ class ARecordOfAReplayIsReadOrGivenUp(AReplayToPublish):
         self.at(LOCK_INDEX)
         self.assertEqual(11, self.helper().returncode, "the rebase must not start")
         self.assertEqual(
-            "", self.at('cat "$(git rev-parse --git-path claude-rebase-pending)" 2>/dev/null').stdout,
+            "",
+            self.at('cat "$(git rev-parse --git-path claude-rebase-pending)" 2>/dev/null').stdout,
             "a record was left for a replay that never happened")
         self.at(UNLOCK_INDEX)
         self.assertEqual(0, self.helper().returncode, "a stale record refused the next start")
@@ -1410,8 +1522,10 @@ class ARecordOfAReplayIsReadOrGivenUp(AReplayToPublish):
         self.at(ALLOW_PUSH)
         again = self.helper()
         self.assertEqual(0, again.returncode, again.stderr)
-        self.assertEqual(self.at("git rev-parse HEAD").stdout.strip(), self.remote_tip(),
-                         "the branch put back could not be replayed and published afresh")
+        self.assertEqual(
+            self.at("git rev-parse HEAD").stdout.strip(),
+            self.remote_tip(),
+            "the branch put back could not be replayed and published afresh")
 
     def test_abort_clears_a_record_publish_can_no_longer_finish(self):
         # `publish` sends a moved remote to `abort`, so `abort` has to take it
@@ -1450,8 +1564,7 @@ class ARecordOfAReplayIsReadOrGivenUp(AReplayToPublish):
 
         self.at("git checkout -q feat/x")
         self.at(ALLOW_PUSH)
-        self.assertEqual(0, self.helper("publish").returncode,
-                         "the record did not survive both refusals")
+        self.assertEqual(0, self.helper("publish").returncode, "the record did not survive both refusals")
 
     def test_a_second_run_changes_nothing_and_does_not_force(self):
         first = self.helper()
@@ -1480,8 +1593,7 @@ class TheApplyBackendIsNeverTheOneThatRuns(unittest.TestCase):
         return run_bash('cd "$W" && ' + script, W=self.work)
 
     def helper(self, mode="start", branch="feat/x"):
-        return run_bash('cd "$W" && bash "$H" "$B" "$M"',
-                        W=self.work, H=str(HELPER), B=branch, M=mode)
+        return run_bash('cd "$W" && bash "$H" "$B" "$M"', W=self.work, H=str(HELPER), B=branch, M=mode)
 
     def state(self):
         return self.at('for d in rebase-merge rebase-apply; do '
@@ -1503,11 +1615,14 @@ class TheApplyBackendIsNeverTheOneThatRuns(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("", self.state(), "the replay is still wedged in progress")
         self.assertEqual("mine\n", self.at("cat a.txt").stdout)
-        self.assertEqual("work\n", self.at("cat b.txt").stdout,
-                         "the branch's own commit was dropped along with the empty one")
-        self.assertEqual(self.at("git rev-parse HEAD").stdout.strip(),
-                         self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip(),
-                         "the remote carries what was replayed")
+        self.assertEqual(
+            "work\n",
+            self.at("cat b.txt").stdout,
+            "the branch's own commit was dropped along with the empty one")
+        self.assertEqual(
+            self.at("git rev-parse HEAD").stdout.strip(),
+            self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip(),
+            "the remote carries what was replayed")
 
     def test_a_conflict_after_an_emptied_commit_is_reported(self):
         self.at('echo theirs-again > a.txt && git add -A '
@@ -1518,10 +1633,11 @@ class TheApplyBackendIsNeverTheOneThatRuns(unittest.TestCase):
 
         result = self.helper("continue")
         self.assertEqual(8, result.returncode, result.stderr)
-        self.assertIn("which is the point:\na.txt", result.stderr,
-                      "the conflict after the dropped commit was not reported")
-        self.assertEqual("rebase-merge", self.state(),
-                         "the replay was not left in progress for the caller")
+        self.assertIn(
+            "which is the point:\na.txt",
+            result.stderr,
+            "the conflict after the dropped commit was not reported")
+        self.assertEqual("rebase-merge", self.state(), "the replay was not left in progress for the caller")
 
     def test_a_commit_an_untracked_file_blocks_is_applied_once_it_is_moved(self):
         # The case the apply backend lost a whole commit in: a file standing
@@ -1540,10 +1656,13 @@ class TheApplyBackendIsNeverTheOneThatRuns(unittest.TestCase):
         self.at("rm new.txt")
         result = self.helper("continue")
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("added\n", self.at("cat new.txt").stdout,
-                         "the commit the file blocked was dropped rather than applied")
-        self.assertEqual(self.at("git rev-parse HEAD").stdout.strip(),
-                         self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip())
+        self.assertEqual(
+            "added\n",
+            self.at("cat new.txt").stdout,
+            "the commit the file blocked was dropped rather than applied")
+        self.assertEqual(
+            self.at("git rev-parse HEAD").stdout.strip(),
+            self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip())
 
     def test_unstaged_work_survives_the_continue(self):
         # Nothing here resets the tree, so an edit made while resolving is
@@ -1552,8 +1671,7 @@ class TheApplyBackendIsNeverTheOneThatRuns(unittest.TestCase):
         self.at("echo mine > a.txt && git add a.txt")
         self.at("echo precious >> b.txt")
         self.helper("continue")
-        self.assertEqual("work\nprecious\n", self.at("cat b.txt").stdout,
-                         "the unstaged edit was reset away")
+        self.assertEqual("work\nprecious\n", self.at("cat b.txt").stdout, "the unstaged edit was reset away")
 
 
 class AStoppedReplayIsNotAlwaysAConflict(unittest.TestCase):
@@ -1570,8 +1688,7 @@ class AStoppedReplayIsNotAlwaysAConflict(unittest.TestCase):
         return run_bash('cd "$W" && ' + script, W=self.work)
 
     def helper(self, mode="start", branch="feat/x"):
-        return run_bash('cd "$W" && bash "$H" "$B" "$M"',
-                        W=self.work, H=str(HELPER), B=branch, M=mode)
+        return run_bash('cd "$W" && bash "$H" "$B" "$M"', W=self.work, H=str(HELPER), B=branch, M=mode)
 
     def test_a_replay_that_stopped_for_another_reason_is_reported_as_itself(self):
         self.assertEqual(8, self.helper("start").returncode)
@@ -1582,12 +1699,12 @@ class AStoppedReplayIsNotAlwaysAConflict(unittest.TestCase):
         result = self.helper("continue")
         self.assertEqual(14, result.returncode, result.stderr)
         self.assertIn("stopped with nothing unmerged", result.stderr)
-        self.assertNotIn("resolve these", result.stderr,
-                         "the caller is sent to resolve files that are named nowhere")
-        self.assertEqual("yes", self.at(REBASE_RUNNING).stdout.strip(),
-                         "the replay was thrown away rather than left to be answered")
-        self.assertEqual("different\n", self.at("git show :a.txt").stdout,
-                         "the staged change was dropped")
+        self.assertNotIn("resolve these", result.stderr, "the caller is sent to resolve files that are named nowhere")
+        self.assertEqual(
+            "yes",
+            self.at(REBASE_RUNNING).stdout.strip(),
+            "the replay was thrown away rather than left to be answered")
+        self.assertEqual("different\n", self.at("git show :a.txt").stdout, "the staged change was dropped")
 
     def test_the_merge_backend_drops_an_empty_replay_on_its_own(self):
         # The reason no skip is needed: this backend drops an emptied commit
@@ -1597,8 +1714,9 @@ class AStoppedReplayIsNotAlwaysAConflict(unittest.TestCase):
         result = self.helper("continue")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("mine\n", self.at("cat a.txt").stdout)
-        self.assertEqual(self.at("git rev-parse HEAD").stdout.strip(),
-                         self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip())
+        self.assertEqual(
+            self.at("git rev-parse HEAD").stdout.strip(),
+            self.at("git rev-parse refs/remotes/origin/feat/x").stdout.strip())
 
 
 class TheTemplateOutlivesAModuleCleanup(unittest.TestCase):

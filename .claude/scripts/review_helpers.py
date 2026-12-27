@@ -141,9 +141,12 @@ def setUpModule():
 
 def limited(stub):
     """The stub `gh` at `stub`, its listing of pull requests refused by GitHub's hourly limit."""
-    text = stub.read_text(encoding="utf-8").replace("\n", """
+    text = stub.read_text(encoding="utf-8").replace(
+        "\n",
+        """
 [ "$1 $2" != "pr list" ] || { echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1; }
-""", 1)
+""",
+        1)
     stub.write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -159,7 +162,8 @@ def run_bash(script, subject="", **env_extra):
         [BASH, "-c", script],
         input=subject,
         capture_output=True,
-        text=True, encoding="utf-8",
+        text=True,
+        encoding="utf-8",
         env=env,
     )
 
@@ -175,8 +179,16 @@ def temp_root(case):
     return Path(holder.name).as_posix()
 
 
-ISSUE_HELPERS = ("gh-issue-harness.sh", "gh-issue-create.sh", "gh-issue-batch.sh", "gh-issue-hand.sh",
-                 "gh-label-ensure.sh", "gh-read-bound.sh", "pick-python.sh", "private-names.sh", "private_names.py")
+ISSUE_HELPERS = (
+    "gh-issue-harness.sh",
+    "gh-issue-create.sh",
+    "gh-issue-batch.sh",
+    "gh-issue-hand.sh",
+    "gh-label-ensure.sh",
+    "gh-read-bound.sh",
+    "pick-python.sh",
+    "private-names.sh",
+    "private_names.py")
 
 
 def issue_helpers(case):
@@ -208,8 +220,10 @@ def no_maintenance(base):
     A count `base` holds is extended; a push into a local bare remote is not covered, and `copy_template` skips it.
     """
     count = int(base.get("GIT_CONFIG_COUNT") or 0)
-    return {"GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{count}": "maintenance.auto",
-            f"GIT_CONFIG_VALUE_{count}": "false"}
+    return {
+        "GIT_CONFIG_COUNT": str(count + 1),
+        f"GIT_CONFIG_KEY_{count}": "maintenance.auto",
+        f"GIT_CONFIG_VALUE_{count}": "false"}
 
 
 
@@ -220,9 +234,12 @@ def unsigned(base):
     `base` holds is extended, as `no_maintenance` extends it.
     """
     count = int(base.get("GIT_CONFIG_COUNT") or 0)
-    return {"GIT_CONFIG_COUNT": str(count + 2),
-            f"GIT_CONFIG_KEY_{count}": "commit.gpgsign", f"GIT_CONFIG_VALUE_{count}": "false",
-            f"GIT_CONFIG_KEY_{count + 1}": "tag.gpgsign", f"GIT_CONFIG_VALUE_{count + 1}": "false"}
+    return {
+        "GIT_CONFIG_COUNT": str(count + 2),
+        f"GIT_CONFIG_KEY_{count}": "commit.gpgsign",
+        f"GIT_CONFIG_VALUE_{count}": "false",
+        f"GIT_CONFIG_KEY_{count + 1}": "tag.gpgsign",
+        f"GIT_CONFIG_VALUE_{count + 1}": "false"}
 
 
 def sign_nothing(case):
@@ -379,13 +396,17 @@ def interpreter_stand_ins(directory, py=None, python3=None, python=None, modules
     A name left None gets a stand-in that fails every call, so a real interpreter later on PATH is never reached."""
     directory = Path(directory)
     log = directory / "interpreters.log"
-    for name, versions in (("py", py), ("python3", {"": python3} if python3 else None),
-                           ("python", {"": python} if python else None)):
+    for name, versions in (
+        ("py", py),
+        ("python3", {"": python3} if python3 else None),
+        ("python", {"": python} if python else None)
+    ):
         body = directory / f"{name}-stand-in.py"
         body.write_text(interpreter_stand_in(name, versions or {}, log, modules), encoding="utf-8")
         program = directory / name
         program.write_text(
-            f"#!/bin/sh\nexec '{Path(sys.executable).as_posix()}' '{body.as_posix()}' \"$@\"\n", encoding="utf-8")
+            f"#!/bin/sh\nexec '{Path(sys.executable).as_posix()}' '{body.as_posix()}' \"$@\"\n",
+            encoding="utf-8")
         program.chmod(0o755)
     return log
 

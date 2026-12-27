@@ -54,8 +54,9 @@ class TheConflictAndTheWorktreeTheRunbookNames(unittest.TestCase):
         self.assertLess(at, self.text.index("bash .claude/scripts/git-rebase-onto-main.sh <branch> start"))
 
     def test_the_conflict_stop_is_left_only_for_the_update_having_answered(self):
-        self.assertIn("| CONFLICTING, or the guard's 5, again on a head rebased onto the current origin/main |",
-                      self.text)
+        self.assertIn(
+            "| CONFLICTING, or the guard's 5, again on a head rebased onto the current origin/main |",
+            self.text)
 
     def test_the_guards_stale_merge_takes_the_rebase_and_its_red_stops(self):
         guard = self.text[self.text.index("**The guard runs last, on a reviewed head**"):]
@@ -65,10 +66,12 @@ class TheConflictAndTheWorktreeTheRunbookNames(unittest.TestCase):
         self.assertIn("main-red-guard.sh's 4 and 5,", self.text)
 
     def test_a_session_launched_in_its_worktree_is_told_what_is_left(self):
-        for words in ("**Launched inside the worktree**, line 2 answers that no session is active",
-                      "Run lines 4 to 8 by cd to the main checkout",
-                      "On Windows line 7 exits 4 on the directory this session holds, so no line 9",
-                      "the report gives the owner rmdir and the drop"):
+        for words in (
+            "**Launched inside the worktree**, line 2 answers that no session is active",
+            "Run lines 4 to 8 by cd to the main checkout",
+            "On Windows line 7 exits 4 on the directory this session holds, so no line 9",
+            "the report gives the owner rmdir and the drop"
+        ):
             with self.subTest(words=words):
                 self.assertIn(words, self.text)
 
@@ -85,8 +88,13 @@ def git(cwd, *args):
     `encoding` is named because the default decodes as cp1252 here and drops
     what it cannot map, so a comparison could pass on truncated output.
     """
-    done = subprocess.run(("git",) + args, cwd=str(cwd), check=True, capture_output=True,
-                          encoding="utf-8", errors="replace")
+    done = subprocess.run(
+        ("git",) + args,
+        cwd=str(cwd),
+        check=True,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace")
     return done.stdout
 
 
@@ -175,8 +183,7 @@ class TheGrantAndTheInvocationAgree(unittest.TestCase):
         # The short source took the tag, which no branch reviewed.
         text = SHIP.read_text(encoding="utf-8")
         start = text.index("# 1. MERGED")
-        refspec = re.search(r"git fetch origin (\S+)",
-                            text[start:text.index("git worktree prune", start)]).group(1)
+        refspec = re.search(r"git fetch origin (\S+)", text[start:text.index("git worktree prune", start)]).group(1)
         with tempfile.TemporaryDirectory() as tmp:
             origin, clone = Path(tmp) / "origin", Path(tmp) / "clone"
             subprocess.run(("git", "init", "-q", "--initial-branch=main", str(origin)), check=True)
@@ -237,8 +244,10 @@ class TheCiWaitIsCheap(unittest.TestCase):
     """Off a terminal `gh pr checks --watch` reprints the table on every read, all of it read at the wake."""
 
     def test_the_runbooks_one_wait_is_the_helper_that_prints_its_list_once(self):
-        waits = re.findall(r"^\s*\S.*pr[- ]checks.*--(?:watch|rerun).*$", SHIP.read_text(encoding="utf-8").split("```bash", 1)[1],
-                           re.M)
+        waits = re.findall(
+            r"^\s*\S.*pr[- ]checks.*--(?:watch|rerun).*$",
+            SHIP.read_text(encoding="utf-8").split("```bash", 1)[1],
+            re.M)
         spelled = [wait.strip() for wait in waits if wait.strip().startswith(("bash ", "gh "))]
         self.assertEqual(["bash .claude/scripts/pr-checks.sh <n> --rerun   # exit 5 is a conflict"], spelled)
 
@@ -272,14 +281,17 @@ class TheMergeHelperRefusesWhatTheGrantAdmitted(unittest.TestCase):
         self.bin = base / "bin"
         self.bin.mkdir()
         stub = self.bin / "gh"
-        stub.write_text(NEWLINE.join((
-            "#!/usr/bin/env bash",
-            'if [ "$1 $2" = "repo view" ]; then printf "%s" "$STUB_OWNER"; exit "${STUB_OWNER_EXIT:-0}"; fi',
-            'if [ "$1 $2" = "pr view" ]; then printf "%s" "$*" > "$STUB_LOG.view"; '
-            'printf "%s" "$STUB_VIEW"; exit 0; fi',
-            'if [ "$1 $2" = "pr merge" ]; then printf "%s" "$*" > "$STUB_LOG"; exit 0; fi',
-            'echo "unexpected gh call: $*" >&2; exit 9',
-            "")), encoding="utf-8", newline=NEWLINE)
+        stub.write_text(
+            NEWLINE.join((
+                "#!/usr/bin/env bash",
+                'if [ "$1 $2" = "repo view" ]; then printf "%s" "$STUB_OWNER"; exit "${STUB_OWNER_EXIT:-0}"; fi',
+                'if [ "$1 $2" = "pr view" ]; then printf "%s" "$*" > "$STUB_LOG.view"; '
+                'printf "%s" "$STUB_VIEW"; exit 0; fi',
+                'if [ "$1 $2" = "pr merge" ]; then printf "%s" "$*" > "$STUB_LOG"; exit 0; fi',
+                'echo "unexpected gh call: $*" >&2; exit 9',
+                "")),
+            encoding="utf-8",
+            newline=NEWLINE)
         stub.chmod(0o755)
 
     def tearDown(self):
@@ -297,8 +309,13 @@ class TheMergeHelperRefusesWhatTheGrantAdmitted(unittest.TestCase):
             "STUB_VIEW": self.view() if view is None else view,
             "STUB_LOG": str(self.log),
         }
-        return subprocess.run([BASH, str(MERGE_HELPER), *args], cwd=str(self.repo), env=env,
-                              capture_output=True, encoding="utf-8", errors="replace")
+        return subprocess.run(
+            [BASH, str(MERGE_HELPER), *args],
+            cwd=str(self.repo),
+            env=env,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace")
 
     def assert_refused(self, result, message):
         self.assertNotEqual(0, result.returncode)
@@ -310,8 +327,9 @@ class TheMergeHelperRefusesWhatTheGrantAdmitted(unittest.TestCase):
         # helper that can no longer merge at all.
         result = self.run_helper("7", self.OID)
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(f"pr merge --rebase --repo acme/widgets --match-head-commit {self.OID} 7",
-                         self.log.read_text(encoding="utf-8"))
+        self.assertEqual(
+            f"pr merge --rebase --repo acme/widgets --match-head-commit {self.OID} 7",
+            self.log.read_text(encoding="utf-8"))
 
     def test_the_binding_read_is_aimed_at_this_repository_and_asks_in_order(self):
         # The stub prints one fixed row, so the column order is read from what
@@ -337,20 +355,20 @@ class TheMergeHelperRefusesWhatTheGrantAdmitted(unittest.TestCase):
         self.assert_refused(self.run_helper("7", self.OID[:12]), "head oid must be a full")
 
     def test_another_branchs_pull_request_is_refused(self):
-        self.assert_refused(self.run_helper("7", self.OID, view=self.view(branch="feat/other")),
-                            "not the checked-out feat/x")
+        self.assert_refused(
+            self.run_helper("7", self.OID, view=self.view(branch="feat/other")),
+            "not the checked-out feat/x")
 
     def test_a_fork_is_refused(self):
-        self.assert_refused(self.run_helper("7", self.OID, view=self.view(cross="true")),
-                            "comes from another repository")
+        self.assert_refused(
+            self.run_helper("7", self.OID, view=self.view(cross="true")),
+            "comes from another repository")
 
     def test_a_base_other_than_main_is_refused(self):
-        self.assert_refused(self.run_helper("7", self.OID, view=self.view(base="release")),
-                            "targets release, not main")
+        self.assert_refused(self.run_helper("7", self.OID, view=self.view(base="release")), "targets release, not main")
 
     def test_a_head_that_moved_is_refused_before_github_is_asked_to(self):
-        self.assert_refused(self.run_helper("7", self.OID, view=self.view(oid=self.OTHER)),
-                            f"head is {self.OTHER}")
+        self.assert_refused(self.run_helper("7", self.OID, view=self.view(oid=self.OTHER)), f"head is {self.OTHER}")
 
     def test_main_is_not_a_pull_request_branch(self):
         git(self.repo, "checkout", "main")
@@ -359,12 +377,21 @@ class TheMergeHelperRefusesWhatTheGrantAdmitted(unittest.TestCase):
     def test_main_is_not_a_pull_request_branch_however_it_is_spelled(self):
         # On a case-insensitive filesystem `Main` is `main`'s ref; `symbolic-ref` takes every spelling on every one.
         tip = git(self.repo, "rev-parse", "HEAD").strip()
-        for spelling in ("main", "Main", "MAIN", "heads/main", "refs/heads/main", "origin/main", "refs/remotes/origin/main"):
+        for spelling in (
+            "main",
+            "Main",
+            "MAIN",
+            "heads/main",
+            "refs/heads/main",
+            "origin/main",
+            "refs/remotes/origin/main"
+        ):
             with self.subTest(spelling=spelling):
                 git(self.repo, "update-ref", f"refs/heads/{spelling}", tip)
                 git(self.repo, "symbolic-ref", "HEAD", f"refs/heads/{spelling}")
-                self.assert_refused(self.run_helper("7", self.OID, view=self.view(branch=spelling)),
-                                    "not on a PR branch")
+                self.assert_refused(
+                    self.run_helper("7", self.OID, view=self.view(branch=spelling)),
+                    "not on a PR branch")
 
     def test_an_unresolvable_repository_stops_the_helper(self):
         self.assert_refused(self.run_helper("7", self.OID, owner=""), "resolved to nothing")
@@ -393,14 +420,17 @@ class TheStepZeroReadsAreTheOnesTheProseArgues(unittest.TestCase):
         rows = [i for i, ln in enumerate(fenced) if ln.startswith(ROW_READ)]
         self.assertTrue(rows, "step 0 no longer asks for the branch's pull requests")
         windows = [" ".join(fenced[i:i + 8]) for i in rows]
-        self.assertTrue(any("headRefOid" in w for w in windows),
-                        "the row is read, and the head it is read for is not named")
+        self.assertTrue(
+            any("headRefOid" in w for w in windows),
+            "the row is read, and the head it is read for is not named")
         # An OPEN row's head equals the tip on every pushed branch, so a read
         # that names the head and not the state removes live work.
-        self.assertTrue(any("MERGED" in w and "headRefOid" in w for w in windows),
-                        "the head is compared, and the state it must carry is not named")
-        self.assertTrue(any("baseRefName main" in w for w in windows),
-                        "a stacked pull request merged elsewhere would read as landed")
+        self.assertTrue(
+            any("MERGED" in w and "headRefOid" in w for w in windows),
+            "the head is compared, and the state it must carry is not named")
+        self.assertTrue(
+            any("baseRefName main" in w for w in windows),
+            "a stacked pull request merged elsewhere would read as landed")
 
     def test_the_teardown_reads_mains_ahead_state_before_the_pull(self):
         # After ExitWorktree nothing else has read main, and the pull's guard is a read of that state.
@@ -434,8 +464,10 @@ class TheFinishedPredicateSurvivesTheLandingMethod(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
         self.remote = base / "remote.git"
-        subprocess.run(("git", "init", "--bare", "--initial-branch=main", str(self.remote)),
-                       check=True, capture_output=True)
+        subprocess.run(
+            ("git", "init", "--bare", "--initial-branch=main", str(self.remote)),
+            check=True,
+            capture_output=True)
         self.work = base / "work"
         self.work.mkdir()
         git(self.work, "init", "--initial-branch=main")
@@ -458,8 +490,7 @@ class TheFinishedPredicateSurvivesTheLandingMethod(unittest.TestCase):
 
     def row(self, state, number=1, base="main"):
         """The row a pull request carries for the head it has right now."""
-        return {"number": number, "state": state, "url": f"u{number}", "headRefOid": self.tip(),
-                "baseRefName": base}
+        return {"number": number, "state": state, "url": f"u{number}", "headRefOid": self.tip(), "baseRefName": base}
 
     def finished(self, rows):
         """Step 0's commit reads: the tip is the head a row MERGED into main records."""
@@ -482,10 +513,8 @@ class TheFinishedPredicateSurvivesTheLandingMethod(unittest.TestCase):
         had reproduces its SHA, so nothing would be rebased.
         """
         git(self.work, "checkout", "main")
-        self.commit(f"meanwhile-{branch.replace('/', '-')}.txt", "another branch landed first",
-                    "a commit main gained")
-        replayed = git(self.work, "log", "--no-merges", "--reverse", "--format=%H",
-                       f"main..{branch}").split()
+        self.commit(f"meanwhile-{branch.replace('/', '-')}.txt", "another branch landed first", "a commit main gained")
+        replayed = git(self.work, "log", "--no-merges", "--reverse", "--format=%H", f"main..{branch}").split()
         git(self.work, "cherry-pick", *replayed)
         git(self.work, "push", "origin", "main")
         git(self.work, "checkout", branch)
@@ -496,8 +525,7 @@ class TheFinishedPredicateSurvivesTheLandingMethod(unittest.TestCase):
         # under a SHA of its own. Comparing the two tips instead would pass on
         # any fixture where `main` moved again after the replay.
         upstream = git(self.work, "log", "--format=%H %s", "origin/main")
-        for line in git(self.work, "log", "--no-merges", "--format=%H %s",
-                        f"origin/main..{branch}").splitlines():
+        for line in git(self.work, "log", "--no-merges", "--format=%H %s", f"origin/main..{branch}").splitlines():
             sha, subject = line.split(" ", 1)
             self.assertNotIn(sha, upstream)
             self.assertIn(subject, upstream, "the replay did not reach main, so this is not a landing")

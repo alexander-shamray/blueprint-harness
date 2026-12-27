@@ -53,7 +53,7 @@ titled `main is red` or `main is red: <workflow>` as `main-red-open.sh`
 reads it, carries a `| Cause |` row naming what turned it red — the test, gate,
 dependency, runner or flake — and, after `at`, the commit on `main` that
 brought it, or the red run's head where none did, seven to forty hex digits:
-`| Cause | test_x reused a pid on Windows, at 5681a028 |`. A row naming no
+`| Cause | test_x reused a pid on Windows, at 1f98246eb |`. A row naming no
 commit is refused, since the commit is what ties a record to the change that
 brought it. It is never the fix's own: a pull request's commits are rewritten
 by its trailer and again by the rebase landing, so no SHA its body names

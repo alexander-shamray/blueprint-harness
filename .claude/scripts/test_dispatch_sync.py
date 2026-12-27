@@ -19,8 +19,19 @@ from unittest import mock
 import dispatch_board as db
 import dispatch_run as dr
 from test_dispatch_board import FIXTURE, NO_BRANCH, line, stub, tasks_of
-from test_dispatch_run import (FAKE_CLAUDE, NOW, OID, RUN, SUCCESS, InRoot, finished_pid, group_state,
-                               kept_children, record, run_cli, state_dir)
+from test_dispatch_run import (
+    FAKE_CLAUDE,
+    NOW,
+    OID,
+    RUN,
+    SUCCESS,
+    InRoot,
+    finished_pid,
+    group_state,
+    kept_children,
+    record,
+    run_cli,
+    state_dir)
 
 ROOT = Path(__file__).resolve().parents[2]
 DISPATCH = ROOT / ".claude" / "commands" / "dispatch.md"
@@ -31,16 +42,37 @@ PR = 5
 GID = f"sync-{PR}"
 BRANCH = "chore/harness-sync-abcdef0"
 WORKTREE = ".claude/worktrees/sync-abcdef0"
-SYNC_MERGED = {"group": GID, "issues": [], "outcome": "merged", "pr": PR, "title": None, "merge_oid": OID,
-               "rounds": [{"kind": "full", "raised": 1, "fixed": 0, "refused": 1}], "review_end": "clean",
-               "filed": [], "reason": None, "workspace": {"worktree": WORKTREE, "removed": False},
-               "decisions": ["kept the target's own note"]}
+SYNC_MERGED = {
+    "group": GID,
+    "issues": [],
+    "outcome": "merged",
+    "pr": PR,
+    "title": None,
+    "merge_oid": OID,
+    "rounds": [{"kind": "full", "raised": 1, "fixed": 0, "refused": 1}],
+    "review_end": "clean",
+    "filed": [],
+    "reason": None,
+    "workspace": {"worktree": WORKTREE, "removed": False},
+    "decisions": ["kept the target's own note"]}
 GONE = "its worktree is gone, so how its executor ended is unknown"
 HARNESS_ISSUE = "alexander-shamray/blueprint-harness#958"
-SYNC_HANDED = {**SYNC_MERGED, "outcome": "handed-back", "merge_oid": None, "filed": [847], "reason": "Fix #847",
-               "decisions": ["taken again once closed: #847"]}
-SYNC_CLOSED = {**SYNC_MERGED, "outcome": "stopped", "pr": None, "merge_oid": None, "rounds": [], "review_end": None,
-               "reason": "closed unmerged", "decisions": []}
+SYNC_HANDED = {
+    **SYNC_MERGED,
+    "outcome": "handed-back",
+    "merge_oid": None,
+    "filed": [847],
+    "reason": "Fix #847",
+    "decisions": ["taken again once closed: #847"]}
+SYNC_CLOSED = {
+    **SYNC_MERGED,
+    "outcome": "stopped",
+    "pr": None,
+    "merge_oid": None,
+    "rounds": [],
+    "review_end": None,
+    "reason": "closed unmerged",
+    "decisions": []}
 
 
 def flat(text):
@@ -54,8 +86,13 @@ QUIET = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_
 
 
 def git_in(cwd, *args):
-    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, capture_output=True,
-                          encoding="utf-8", check=True, timeout=60)
+    done = subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=cwd,
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+        timeout=60)
     return done.stdout.strip()
 
 
@@ -67,8 +104,18 @@ def sync_state(run=RUN, pairs=2):
 def record_sync(pr=PR, **fields):
     """A sync group as `sync-launch` leaves it, with `fields` over it."""
     sync_state()
-    entry = {"kind": "sync", "keys": [], "issues": [], "pr": pr, "model": "Sonnet", "branch": BRANCH,
-             "worktree": WORKTREE, "oid": OID, "launched": NOW.isoformat(), "crashes": 0, "status": "running"}
+    entry = {
+        "kind": "sync",
+        "keys": [],
+        "issues": [],
+        "pr": pr,
+        "model": "Sonnet",
+        "branch": BRANCH,
+        "worktree": WORKTREE,
+        "oid": OID,
+        "launched": NOW.isoformat(),
+        "crashes": 0,
+        "status": "running"}
     entry.update(fields)
     os.makedirs(entry["worktree"], exist_ok=True)
     state = dr.load_state(state_dir())
@@ -116,8 +163,9 @@ class GroupIds(InRoot):
             with self.subTest(action=action[0]):
                 argv = ["tasks", action[0], "--tasks", "todo.md", "--run", RUN, GID, *action[1:]]
                 self.assertIn(f"refused: {GID!r} is not a group id", run_cli(argv))
-        self.assertIn(f"refused: {GID!r} is not a group id",
-                      run_cli(["tasks", "place", "--tasks", "todo.md", "--run", RUN, "1", GID, "1702"]))
+        self.assertIn(
+            f"refused: {GID!r} is not a group id",
+            run_cli(["tasks", "place", "--tasks", "todo.md", "--run", RUN, "1", GID, "1702"]))
         with self.assertRaisesRegex(db.Refusal, "has Group 'sync-5', not a group id or a dash"):
             db.parse_tasks(FIXTURE.replace("| — | owed (not filed) |", f"| {GID} | owed (not filed) |"))
 
@@ -151,8 +199,16 @@ class Bound(InRoot):
         sync_state()
 
     def sync_launch(self, pr=PR, branch=BRANCH, worktree=WORKTREE, oid=None):
-        return run_cli(["sync-launch", RUN, str(pr), "--branch", branch, "--worktree", worktree,
-                        "--oid", oid or self.oid])
+        return run_cli([
+            "sync-launch",
+            RUN,
+            str(pr),
+            "--branch",
+            branch,
+            "--worktree",
+            worktree,
+            "--oid",
+            oid or self.oid])
 
     def fake(self, stdout=None, code=0):
         fake = Path("fake")
@@ -179,16 +235,36 @@ class SyncLaunch(Bound):
         self.assertEqual("", self.sync_launch())
         self.assertFalse(Path("todo.md").exists())
         entry = group_state(RUN, GID)
-        self.assertEqual(("sync", [], [], PR, "Sonnet", BRANCH, WORKTREE, self.oid, "running", 0),
-                         (entry["kind"], entry["issues"], entry["keys"], entry["pr"], entry["model"], entry["branch"],
-                          entry["worktree"], entry["oid"], entry["status"], entry["crashes"]))
+        self.assertEqual(
+            ("sync", [], [], PR, "Sonnet", BRANCH, WORKTREE, self.oid, "running", 0),
+            (
+                entry["kind"],
+                entry["issues"],
+                entry["keys"],
+                entry["pr"],
+                entry["model"],
+                entry["branch"],
+                entry["worktree"],
+                entry["oid"],
+                entry["status"],
+                entry["crashes"]))
         # `tasks done` and `back`, and wake's running groups, read `rows`: a sync holding none reaches none of them.
         self.assertNotIn("rows", entry)
         self.assertEqual("sonnet", dr.model_flag(entry["model"]))
         out = io.StringIO()
         with contextlib.redirect_stderr(out), self.assertRaises(SystemExit):
-            db.main(["sync-launch", RUN, str(PR), "--tasks", "todo.md", "--branch", BRANCH, "--worktree", WORKTREE,
-                     "--oid", self.oid])
+            db.main([
+                "sync-launch",
+                RUN,
+                str(PR),
+                "--tasks",
+                "todo.md",
+                "--branch",
+                BRANCH,
+                "--worktree",
+                WORKTREE,
+                "--oid",
+                self.oid])
         self.assertIn("unrecognized arguments: --tasks", out.getvalue())
 
     def refused(self, why, **given):
@@ -216,8 +292,7 @@ class SyncLaunch(Bound):
         self.refused(f"{WORKTREE} is not clean: ?? deep/planted.py")
 
     def test_a_tree_that_is_not_a_worktree_on_the_head_launches_nothing(self):
-        self.refused(f"{WORKTREE} is not a worktree on chore/harness-sync-1234567",
-                     branch="chore/harness-sync-1234567")
+        self.refused(f"{WORKTREE} is not a worktree on chore/harness-sync-1234567", branch="chore/harness-sync-1234567")
         os.makedirs(".claude/worktrees/other")
         self.refused(f".claude/worktrees/other is not a worktree on {BRANCH}", worktree=".claude/worktrees/other")
 
@@ -323,8 +398,9 @@ class Retake(Bound):
         self.assertEqual("", run_cli(["sync-ready", RUN, str(PR)]))
         self.assertEqual("", self.sync_launch())
         entry = group_state(RUN, GID)
-        self.assertEqual(("running", 1, self.oid, WORKTREE), tuple(entry[k] for k in ("status", "retakes", "oid",
-                                                                                      "worktree")))
+        self.assertEqual(
+            ("running", 1, self.oid, WORKTREE),
+            tuple(entry[k] for k in ("status", "retakes", "oid", "worktree")))
         self.assertNotIn("held", entry)
         self.assertEqual([847], dr.load_state(state_dir())["placed"])
         # The first launch's result, record and pid are gone, so the second reads as its own and adds to the cost.
@@ -339,9 +415,14 @@ class Retake(Bound):
         self.assertEqual("", self.sync_launch())
         self.hand_back(["taken again once closed: #847, #848"])
         soon = (dr.now() + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        for other, why in (("OPEN", f"{GID} waits on #848"), (f"CLOSED {soon}", f"{GID} is not taken again in this run"),
-                           ("LANDED 2020-01-01T00:00:00Z", f"{GID} is not taken again in this run: no merge since its "
-                                                           "hand-back closed #848")):
+        for other, why in (
+            ("OPEN", f"{GID} waits on #848"),
+            (f"CLOSED {soon}", f"{GID} is not taken again in this run"),
+            (
+                "LANDED 2020-01-01T00:00:00Z",
+                f"{GID} is not taken again in this run: no merge since its "
+                "hand-back closed #848")
+        ):
             with self.subTest(other=other):
                 self.issues(n847=f"LANDED {soon}", n848=other)
                 self.both(why)
@@ -378,8 +459,12 @@ class Retake(Bound):
 
     def earlier(self, until, issues, status="closed"):
         directory = state_dir(self.EARLIER)
-        entry = {"kind": "sync", "keys": [], "status": status, "closed_from": "handed-back",
-                 "held": {"until": until, "issues": issues, "at": NOW.isoformat()}}
+        entry = {
+            "kind": "sync",
+            "keys": [],
+            "status": status,
+            "closed_from": "handed-back",
+            "held": {"until": until, "issues": issues, "at": NOW.isoformat()}}
         dr.save_state(directory, {"run": self.EARLIER, "pairs": 2, "groups": {GID: entry}})
         (directory / f"{GID}.pid").write_text(f"{finished_pid()}\n", encoding="utf-8")
 
@@ -417,14 +502,19 @@ class Retake(Bound):
         self.write_result({**SYNC_HANDED, "filed": [], "decisions": [], "reason": "network: pr-state.sh got no answer"})
         self.assertIn(f"{GID}: handed-back", run_cli(["result", RUN, GID]))
         self.assertEqual("", run_cli(["sync-close", RUN, GID]))
-        self.assertEqual("waits on the network or the runner, and a night takes it again", dr._waits(group_state(RUN, GID), set()))
+        self.assertEqual(
+            "waits on the network or the runner, and a night takes it again",
+            dr._waits(group_state(RUN, GID), set()))
         self.assertEqual("", self.sync_launch())
 
     def test_a_sync_a_red_main_held_is_taken_again_once_it_closes(self):
         self.assertEqual("", self.sync_launch())
         self.assertEqual("", self.run_group())
-        self.write_result({**SYNC_HANDED, "filed": [], "decisions": [],
-                           "reason": "main is red: #847 https://github.com/o/r/issues/847"})
+        self.write_result({
+            **SYNC_HANDED,
+            "filed": [],
+            "decisions": [],
+            "reason": "main is red: #847 https://github.com/o/r/issues/847"})
         self.assertIn(f"{GID}: handed-back", run_cli(["result", RUN, GID]))
         held = group_state(RUN, GID)["held"]
         self.assertEqual(("closed", ["#847"]), (held["until"], held["issues"]))
@@ -435,14 +525,21 @@ class Retake(Bound):
                 (["taken again once closed: #847", "taken again once closed: #847"], "closed", ["#847"]),
                 (["held until superseded: #850"], "superseded", ["#850"]),
                 (["held until superseded: the payload"], "superseded", []),
-                (["taken again once closed: #847", f"held until superseded: {HARNESS_ISSUE}"], "superseded",
-                 ["#847", HARNESS_ISSUE]),
+                (
+                    ["taken again once closed: #847", f"held until superseded: {HARNESS_ISSUE}"],
+                    "superseded",
+                    ["#847", HARNESS_ISSUE]),
                 # The harness's issue closes before its fix reaches this target, whatever line names it.
                 ([f"taken again once closed: {HARNESS_ISSUE}"], "superseded", [HARNESS_ISSUE])):
             with self.subTest(decisions=decisions):
                 self.assertEqual({"until": until, "issues": issues}, dr.sync_hold(decisions))
-        for decisions in ([], ["kept #847"], ["taken again once closed: the fix"],
-                          ["taken again once closed: #847 or the owner's word"], ["taken again once closed: "]):
+        for decisions in (
+            [],
+            ["kept #847"],
+            ["taken again once closed: the fix"],
+            ["taken again once closed: #847 or the owner's word"],
+            ["taken again once closed: "]
+        ):
             with self.subTest(decisions=decisions):
                 self.assertIsNone(dr.sync_hold(decisions))
 
@@ -502,12 +599,16 @@ class SyncDrop(Bound):
         super().setUp()
         for name in ("chore/harness-sync-1234567", "chore/harness-sync-workflow", "feat/other"):
             git_in(".", "branch", name)
-        stub(".", "git-branch-drop.sh",
-             'if [ "$1" = chore/harness-sync-1234567 ]; then echo "dropped $1, superseded"; exit 0; fi\n'
-             'echo "$1 is in use, and kept" >&2; exit 4\n')
-        stub(".", "git-sync-head-drop.sh",
-             'if [ "$1" = chore/harness-sync-7654321 ]; then echo "deleted $1 from origin"; exit 0; fi\n'
-             'echo "$1 is still open, and kept" >&2; exit 7\n')
+        stub(
+            ".",
+            "git-branch-drop.sh",
+            'if [ "$1" = chore/harness-sync-1234567 ]; then echo "dropped $1, superseded"; exit 0; fi\n'
+            'echo "$1 is in use, and kept" >&2; exit 4\n')
+        stub(
+            ".",
+            "git-sync-head-drop.sh",
+            'if [ "$1" = chore/harness-sync-7654321 ]; then echo "deleted $1 from origin"; exit 0; fi\n'
+            'echo "$1 is still open, and kept" >&2; exit 7\n')
         # Not `origin.git`: with the remote gone, git would still find `origin` by that name.
         git_in(".", "init", "-q", "--bare", "elsewhere.git")
         git_in(".", "remote", "add", "origin", "elsewhere.git")
@@ -519,14 +620,19 @@ class SyncDrop(Bound):
     def test_each_local_sync_head_is_offered_and_each_answer_is_a_line(self):
         # A removal the stub does not make leaves the branch in use at the second ask.
         stub(".", "git-worktree-remove.sh", "exit 0\n")
-        self.assertEqual([f"kept {BRANCH}: git-branch-drop.sh {BRANCH} exited 4: {BRANCH} is in use, and kept",
-                          "dropped chore/harness-sync-1234567, superseded"],
-                         sorted(run_cli(["sync-drop"]).splitlines(), reverse=True))
+        self.assertEqual(
+            [
+                f"kept {BRANCH}: git-branch-drop.sh {BRANCH} exited 4: {BRANCH} is in use, and kept",
+                "dropped chore/harness-sync-1234567, superseded"],
+            sorted(run_cli(["sync-drop"]).splitlines(), reverse=True))
 
     def ended(self):
         """The drop helper as it answers of an ended sync: 4 while a worktree holds the branch, then dropped."""
-        stub(".", "git-branch-drop.sh", 'if git worktree list --porcelain | tr -d "\\r" | grep -qx '
-             '"branch refs/heads/$1"; then\necho "$1 is checked out" >&2; exit 4; fi\necho "dropped $1"\n')
+        stub(
+            ".",
+            "git-branch-drop.sh",
+            'if git worktree list --porcelain | tr -d "\\r" | grep -qx '
+            '"branch refs/heads/$1"; then\necho "$1 is checked out" >&2; exit 4; fi\necho "dropped $1"\n')
         stub(".", "git-worktree-remove.sh", 'git worktree remove "$1"\n')
 
     def test_an_ended_syncs_worktree_goes_with_its_branch(self):
@@ -583,12 +689,19 @@ class SyncDrop(Bound):
         self.assertTrue(self.tree.is_dir())
 
     def test_each_of_origins_sync_heads_is_offered_before_the_local_ones(self):
-        self.publish("chore/harness-sync-7654321", "chore/harness-sync-1111111", "chore/harness-sync-workflow",
-                     "feat/on-origin", "main")
+        self.publish(
+            "chore/harness-sync-7654321",
+            "chore/harness-sync-1111111",
+            "chore/harness-sync-workflow",
+            "feat/on-origin",
+            "main")
         lines = run_cli(["sync-drop"]).splitlines()
-        self.assertEqual(["kept chore/harness-sync-1111111: git-sync-head-drop.sh chore/harness-sync-1111111 exited 7: "
-                          "chore/harness-sync-1111111 is still open, and kept",
-                          "deleted chore/harness-sync-7654321 from origin"], lines[:2])
+        self.assertEqual(
+            [
+                "kept chore/harness-sync-1111111: git-sync-head-drop.sh chore/harness-sync-1111111 exited 7: "
+                "chore/harness-sync-1111111 is still open, and kept",
+                "deleted chore/harness-sync-7654321 from origin"],
+            lines[:2])
         self.assertEqual(4, len(lines), lines)
         self.assertNotIn("workflow", " ".join(lines))
         self.assertNotIn("on-origin", " ".join(lines))
@@ -640,7 +753,8 @@ class ATemporaryWorktree(Bound):
             "sys.stdin.buffer.read()\n"
             'subprocess.run(["git", "worktree", "add", "-q", "--detach", os.path.join(os.environ["TMP"], "rendered")],'
             " check=True)\n"
-            "print('{}')\n", encoding="utf-8")
+            "print('{}')\n",
+            encoding="utf-8")
         with mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, str((fake / "claude.py").resolve())]):
             run_cli(["run", RUN, GID])
         self.assertEqual([], list((self.root / "system-temp").iterdir()))
@@ -664,10 +778,18 @@ class AMergeWithNoResult(Bound):
     """An executor that merged and wrote nothing, or nothing valid: `result` asks /ship step 0's own predicate."""
 
     def github(self, state="MERGED", head=None, base="main", merge_oid=OID, number=1690):
-        row = {"number": number, "state": state, "url": "https://example.invalid/pr", "headRefOid": head or self.oid,
-               "baseRefName": base}
-        view = {"state": state, "mergeable": "UNKNOWN", "mergeStateStatus": "UNKNOWN", "headRefOid": head or self.oid,
-                "mergeCommit": {"oid": merge_oid} if merge_oid else None}
+        row = {
+            "number": number,
+            "state": state,
+            "url": "https://example.invalid/pr",
+            "headRefOid": head or self.oid,
+            "baseRefName": base}
+        view = {
+            "state": state,
+            "mergeable": "UNKNOWN",
+            "mergeStateStatus": "UNKNOWN",
+            "headRefOid": head or self.oid,
+            "mergeCommit": {"oid": merge_oid} if merge_oid else None}
         stub(".", "pr-for-branch.sh", f"echo '{json.dumps([row])}'\n")
         stub(".", "pr-state.sh", f"echo '{json.dumps(view)}'\n")
 
@@ -684,8 +806,9 @@ class AMergeWithNoResult(Bound):
         self.github()
         self.assertEqual("S1: merged-claimed pr #1690 - merged with no review round", self.ended())
         entry = group_state(RUN, "S1")
-        self.assertEqual(("merged-claimed", 1690, OID, 0), (entry["status"], entry["pr"], entry["merge_oid"],
-                                                            entry["crashes"]))
+        self.assertEqual(
+            ("merged-claimed", 1690, OID, 0),
+            (entry["status"], entry["pr"], entry["merge_oid"], entry["crashes"]))
         self.assertEqual([dr.NO_RESULT_MERGED], entry["decisions"])
         self.assertEqual(f"verified {OID}\n", run_cli(["verify", RUN, "S1"]))
 
@@ -699,13 +822,16 @@ class AMergeWithNoResult(Bound):
         self.github()
         part = "#1683 part landed: the reader; left:\n the writer, which waits on nothing"
         kept = [part, "#1682 left open: needs the owner's key"]
-        self.ended({"group": "S1", "rounds": [{"round": 1, "scope": "full"}],
-                    "decisions": ["a ProductUnits table, rejected: columns", *kept, "#99 left open: not ours", 7]})
+        self.ended({
+            "group": "S1",
+            "rounds": [{"round": 1, "scope": "full"}],
+            "decisions": ["a ProductUnits table, rejected: columns", *kept, "#99 left open: not ours", 7]})
         entry = group_state(RUN, "S1")
         self.assertEqual([dr.NO_RESULT_MERGED, *kept], entry["decisions"])
         entry["keys"] = ["#1682", "#1683"]
-        self.assertEqual(["part landed #1683: the reader; left: the writer, which waits on nothing"],
-                         dr.part_lines(entry))
+        self.assertEqual(
+            ["part landed #1683: the reader; left: the writer, which waits on nothing"],
+            dr.part_lines(entry))
 
     def test_a_sync_keeps_its_own_pull_request(self):
         self.github(number=PR)
@@ -718,14 +844,25 @@ class AMergeWithNoResult(Bound):
         self.github(number=PR)
         record_sync(oid=OID)
         directory = state_dir()
-        (directory / f"{GID}.session.json").write_text(json.dumps(
-            {"exit": 0, "started": NOW.isoformat(), "ended": NOW.isoformat(), "seconds": 1,
-             "stdout": json.dumps(SUCCESS), "stderr": ""}), encoding="utf-8")
+        (directory / f"{GID}.session.json").write_text(
+            json.dumps(
+                {
+                    "exit": 0,
+                    "started": NOW.isoformat(),
+                    "ended": NOW.isoformat(),
+                    "seconds": 1,
+                    "stdout": json.dumps(SUCCESS),
+                    "stderr": ""}),
+            encoding="utf-8")
         self.assertEqual(f"{GID}: relaunch - no result; exit 0", run_cli(["result", RUN, GID]).splitlines()[0])
 
     def test_anything_short_of_the_predicate_is_still_the_crash(self):
-        cases = {"open": {"state": "OPEN"}, "closed": {"state": "CLOSED"}, "another base": {"base": "release"},
-                 "later work": {"head": OID}, "no merge oid": {"merge_oid": None}}
+        cases = {
+            "open": {"state": "OPEN"},
+            "closed": {"state": "CLOSED"},
+            "another base": {"base": "release"},
+            "later work": {"head": OID},
+            "no merge oid": {"merge_oid": None}}
         for name, fields in cases.items():
             with self.subTest(case=name):
                 self.github(**fields)
@@ -745,8 +882,11 @@ class AMergeWithNoResult(Bound):
 
     def test_a_read_that_fails_or_answers_out_of_shape_is_still_the_crash(self):
         self.github()
-        for script, body in (("pr-for-branch.sh", "exit 1\n"), ("pr-for-branch.sh", "echo not-json\n"),
-                             ("pr-for-branch.sh", "echo '{}'\n")):
+        for script, body in (
+            ("pr-for-branch.sh", "exit 1\n"),
+            ("pr-for-branch.sh", "echo not-json\n"),
+            ("pr-for-branch.sh", "echo '{}'\n")
+        ):
             with self.subTest(script=script, body=body):
                 stub(".", script, body)
                 self.assertEqual("S1: relaunch - no result; exit 0", self.ended())
@@ -789,8 +929,12 @@ class RunningASync(Bound):
         git_in(self.tree, "commit", "-q", "-m", "moved")
         moved = git_in(self.tree, "rev-parse", "HEAD")
         for state, said in (("MERGED", True), ("OPEN", False)):
-            with self.subTest(state=state), mock.patch.object(dr, "helper", lambda *a, state=state: json.dumps(
-                    {"state": state})):
+            with self.subTest(state=state), mock.patch.object(
+                dr,
+                "helper",
+                lambda *a, state=state: json.dumps(
+                        {"state": state})
+            ):
                 out = self.run_group()
                 self.assertIn(f"{WORKTREE} is at {moved}, not the proved {self.oid}", out)
                 self.assertEqual(said, f"#{PR} is MERGED, so the head moved because the merge landed" in out)
@@ -837,8 +981,13 @@ class RunningASync(Bound):
         # A new `take` is a new group, whose own head is proved and bound.
         git_in(".", "worktree", "add", "-q", "-b", "chore/harness-sync-1234567", ".claude/worktrees/sync-1234567")
         head = git_in(".claude/worktrees/sync-1234567", "rev-parse", "HEAD")
-        self.assertEqual("", self.sync_launch(pr=6, branch="chore/harness-sync-1234567",
-                                              worktree=".claude/worktrees/sync-1234567", oid=head))
+        self.assertEqual(
+            "",
+            self.sync_launch(
+                pr=6,
+                branch="chore/harness-sync-1234567",
+                worktree=".claude/worktrees/sync-1234567",
+                oid=head))
         self.assertEqual("running", group_state(RUN, "sync-6")["status"])
 
 
@@ -849,8 +998,9 @@ class SyncClose(InRoot):
             with self.subTest(status=status):
                 record_sync(status=status, merge_oid=OID)
                 self.assertEqual("", run_cli(["sync-close", RUN, GID]))
-                self.assertEqual(("closed", status),
-                                 (group_state(RUN, GID)["status"], group_state(RUN, GID)["closed_from"]))
+                self.assertEqual(
+                    ("closed", status),
+                    (group_state(RUN, GID)["status"], group_state(RUN, GID)["closed_from"]))
 
     def test_a_sync_not_yet_ended_is_not_closed(self):
         for status in ("running", "relaunch", "week", "merged-claimed", "closed"):
@@ -867,8 +1017,9 @@ class SyncClose(InRoot):
                 os.rmdir("gone/z")
                 self.assertEqual("", run_cli(["sync-close", RUN, GID]))
                 entry = group_state(RUN, GID)
-                self.assertEqual(("closed", "crash-hand-back", GONE),
-                                 (entry["status"], entry["closed_from"], entry["reason"]))
+                self.assertEqual(
+                    ("closed", "crash-hand-back", GONE),
+                    (entry["status"], entry["closed_from"], entry["reason"]))
 
     def gone(self, **fields):
         record_sync(worktree="gone/z", **fields)
@@ -880,8 +1031,11 @@ class SyncClose(InRoot):
         run_cli(["sync-close", RUN, GID])
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
             handle.write(FIXTURE)
-        out = run_cli(["report", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
-                      open_source=lambda: {1440}, branch_source=NO_BRANCH)
+        out = run_cli(
+            ["report", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+            body_source=lambda n: "",
+            open_source=lambda: {1440},
+            branch_source=NO_BRANCH)
         needs = out.split("## Needs a human\n", 1)[1].split("\n## ", 1)[0]
         self.assertIn(f"{GID} #{PR} crash-hand-back: {GONE}", needs)
 
@@ -941,8 +1095,11 @@ class Wake(InRoot):
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
-            return run_cli(["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
-                           open_source=lambda: {1440}, branch_source=NO_BRANCH).splitlines()
+            return run_cli(
+                ["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                body_source=lambda n: "",
+                open_source=lambda: {1440},
+                branch_source=NO_BRANCH).splitlines()
 
     def test_no_group_launches_while_a_sync_runs(self):
         self.assertEqual("launch: S1 S3", self.wake()[-1])
@@ -989,8 +1146,9 @@ class Resume(InRoot):
         record_sync(status="verified")
         self.assertEqual([f"sync-done {GID}: verified, not yet closed"], resume_lines())
         record_sync(status="window", resets_at="2026-11-02T01:30:00+00:00")
-        self.assertEqual([f"sync-wait {GID}: the window resets 2026-11-02T01:30:00+00:00, then relaunch"],
-                         resume_lines())
+        self.assertEqual(
+            [f"sync-wait {GID}: the window resets 2026-11-02T01:30:00+00:00, then relaunch"],
+            resume_lines())
 
     def test_tasks_done_and_back_cannot_reach_a_sync(self):
         record_sync(status="verified")
@@ -998,8 +1156,9 @@ class Resume(InRoot):
             handle.write(FIXTURE)
         for action in ("done", "back"):
             with self.subTest(action=action):
-                self.assertIn(f"refused: {GID!r} is not a group id",
-                              run_cli(["tasks", action, "--tasks", "todo.md", "--run", RUN, GID]))
+                self.assertIn(
+                    f"refused: {GID!r} is not a group id",
+                    run_cli(["tasks", action, "--tasks", "todo.md", "--run", RUN, GID]))
         self.assertEqual(FIXTURE, Path("todo.md").read_text(encoding="utf-8"))
 
     def test_the_gone_worktree_row_closes_a_sync(self):
@@ -1062,8 +1221,11 @@ class Report(InRoot):
     def report(self, tasks=FIXTURE):
         with open("todo.md", "w", encoding="utf-8", newline="") as handle:
             handle.write(tasks)
-        return run_cli(["report", RUN, "--tasks", "todo.md", "--today", "2026-11-01"], body_source=lambda n: "",
-                       open_source=lambda: {1440}, branch_source=NO_BRANCH).splitlines()
+        return run_cli(
+            ["report", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+            body_source=lambda n: "",
+            open_source=lambda: {1440},
+            branch_source=NO_BRANCH).splitlines()
 
     def section(self, lines, heading):
         start = lines.index(f"## {heading}") + 1
@@ -1071,11 +1233,22 @@ class Report(InRoot):
         return lines[start:rest[0] if rest else len(lines)]
 
     def test_the_report_lists_syncs(self):
-        record_sync(status="closed", closed_from="verified", merge_oid=OID, rounds=SYNC_MERGED["rounds"],
-                    review_end="clean", filed=[1701], decisions=["kept the target's own note"])
+        record_sync(
+            status="closed",
+            closed_from="verified",
+            merge_oid=OID,
+            rounds=SYNC_MERGED["rounds"],
+            review_end="clean",
+            filed=[1701],
+            decisions=["kept the target's own note"])
         record_sync(pr=6, status="closed", closed_from="stopped", reason="closed unmerged")
-        record_sync(pr=7, status="closed", closed_from="handed-back", reason="a local test\nfails", worktree="gone/x",
-                    title="chore(harness): sync")
+        record_sync(
+            pr=7,
+            status="closed",
+            closed_from="handed-back",
+            reason="a local test\nfails",
+            worktree="gone/x",
+            title="chore(harness): sync")
         os.rmdir("gone/x")
         lines = self.report()
         self.assertEqual("Syncs", dr.REPORT_SECTIONS[-1])
@@ -1083,8 +1256,15 @@ class Report(InRoot):
         self.assertEqual([f"## {name}" for name in dr.REPORT_SECTIONS], [t for t in lines if t.startswith("## ")])
         syncs = self.section(lines, "Syncs")
         self.assertEqual(3, len(syncs), syncs)
-        for fact in (GID, f"#{PR}", f"merged as {OID}", "full raised 1 fixed 0 refused 1", "review clean",
-                     "filed #1701", "kept the target's own note"):
+        for fact in (
+            GID,
+            f"#{PR}",
+            f"merged as {OID}",
+            "full raised 1 fixed 0 refused 1",
+            "review clean",
+            "filed #1701",
+            "kept the target's own note"
+        ):
             self.assertIn(fact, syncs[0])
         self.assertIn("sync-6 #6 stopped: closed unmerged", syncs[1])
         self.assertIn(f"{WORKTREE} left in place", syncs[1])
@@ -1111,23 +1291,31 @@ class Report(InRoot):
                 ("superseded", [HARNESS_ISSUE], f"waits for a newer sync, which the fix of {HARNESS_ISSUE} brings"),
                 ("superseded", [], "waits for a newer sync")):
             with self.subTest(until=until, issues=issues):
-                record_sync(status="closed", closed_from="handed-back", reason="a sentence is untrue", retakes=1,
-                            held={"until": until, "issues": issues, "at": NOW.isoformat()})
+                record_sync(
+                    status="closed",
+                    closed_from="handed-back",
+                    reason="a sentence is untrue",
+                    retakes=1,
+                    held={"until": until, "issues": issues, "at": NOW.isoformat()})
                 lines = self.report()
                 self.assertEqual(["none"], self.section(lines, "Needs a human"))
                 self.assertIn(f"{GID} #{PR} {words}: a sentence is untrue", self.section(lines, "Syncs")[0])
                 self.assertIn("taken again in this run, 1 of at most 2", self.section(lines, "Syncs")[0])
                 # The conductor brings in the repository whose issue the sync waits for by what this names.
-                self.assertEqual([(GID, f"{words}: a sentence is untrue")],
-                                 [(item["group"], item["why"]) for item in self.night()["handbacks"]])
+                self.assertEqual(
+                    [(GID, f"{words}: a sentence is untrue")],
+                    [(item["group"], item["why"]) for item in self.night()["handbacks"]])
 
     def test_a_sync_held_by_an_issue_no_session_can_fix_is_the_owners(self):
         os.makedirs(".harness")
         Path(".harness/config.json").write_text('{"repo": "own/harness"}', encoding="utf-8")
         for key in ("#1700", "#1677", "#1406", "own/harness#1700"):
             with self.subTest(key=key):
-                record_sync(status="closed", closed_from="handed-back", reason="r",
-                            held={"until": "closed", "issues": [key], "at": NOW.isoformat()})
+                record_sync(
+                    status="closed",
+                    closed_from="handed-back",
+                    reason="r",
+                    held={"until": "closed", "issues": [key], "at": NOW.isoformat()})
                 needs = self.section(self.report(tasks_of(line(depends="OWNER"))), "Needs a human")
                 self.assertIn(f"{GID} #{PR} handed-back: r", needs[0])
                 self.assertEqual([(GID, "r")], [(i["group"], i["why"]) for i in self.night()["handbacks"]])
@@ -1170,8 +1358,12 @@ class Report(InRoot):
         self.assertEqual(["none"], self.section(self.report(), "Syncs"))
 
     def test_a_closed_sync_is_not_reported_unconfirmed(self):
-        record_sync(status="closed", closed_from="verified", merge_oid=OID, review_end="clean",
-                    rounds=SYNC_MERGED["rounds"])
+        record_sync(
+            status="closed",
+            closed_from="verified",
+            merge_oid=OID,
+            review_end="clean",
+            rounds=SYNC_MERGED["rounds"])
         text = "\n".join(self.report())
         self.assertNotIn("not confirmed in main", text)
         self.assertNotIn(f"{GID} closed", text)
@@ -1231,16 +1423,21 @@ class Runbook(unittest.TestCase):
     def test_step_2_launches_the_sync_before_wake(self):
         text = self.text()
         loop = text[text.index("2. **The night loop.**"):text.index("**Launch a group**")]
-        self.assertIn("**On a night that starts with no group active, a sync found at step 0 goes first and alone.**",
-                      loop)
-        self.assertIn("a sync opening mid-night, or found by a resumed run with a group active, waits for the running "
-                      "groups, new launches can overtake it, and the morning's list shows it", loop)
-        self.assertLess(loop.index("dispatch_board.py sync-ready <run> <n>"),
-                        loop.index("git-worktree-sync.sh .claude/worktrees/sync-<sha7> <head>"),
-                        "a sync that only waits would leave a worktree nothing removes")
-        self.assertLess(loop.index("git-worktree-sync.sh .claude/worktrees/sync-<sha7> <head>"),
-                        loop.index("sync-launch <run> <n> --branch <head> --worktree .claude/worktrees/sync-<sha7> "
-                                   "--oid <oid>"))
+        self.assertIn(
+            "**On a night that starts with no group active, a sync found at step 0 goes first and alone.**",
+            loop)
+        self.assertIn(
+            "a sync opening mid-night, or found by a resumed run with a group active, waits for the running "
+            "groups, new launches can overtake it, and the morning's list shows it",
+            loop)
+        self.assertLess(
+            loop.index("dispatch_board.py sync-ready <run> <n>"),
+            loop.index("git-worktree-sync.sh .claude/worktrees/sync-<sha7> <head>"),
+            "a sync that only waits would leave a worktree nothing removes")
+        self.assertLess(
+            loop.index("git-worktree-sync.sh .claude/worktrees/sync-<sha7> <head>"),
+            loop.index("sync-launch <run> <n> --branch <head> --worktree .claude/worktrees/sync-<sha7> "
+                       "--oid <oid>"))
         self.assertLess(loop.index("sync-launch"), loop.index("dispatch_board.py wake <run>"))
         self.assertIn("run <run> sync-<n>, the same on a relaunch", loop)
         self.assertIn("one naming a running group, an open issue or a red main only waits for a later exit", loop)
@@ -1253,10 +1450,13 @@ class Runbook(unittest.TestCase):
     def test_an_exit_closes_a_sync_and_touches_no_row(self):
         text = self.text()
         part = text[text.index("**On an executor's exit**"):text.index("- relaunch: start run again")]
-        self.assertIn("a sync group runs neither tasks done nor tasks back and ends on sync-close <run> <g>, after "
-                      "the removal and the drop on a merge", part)
-        self.assertIn("A failed pull or containment read runs none of tasks done, the removal, the drop and sync-close",
-                      part)
+        self.assertIn(
+            "a sync group runs neither tasks done nor tasks back and ends on sync-close <run> <g>, after "
+            "the removal and the drop on a merge",
+            part)
+        self.assertIn(
+            "A failed pull or containment read runs none of tasks done, the removal, the drop and sync-close",
+            part)
 
     def test_the_morning_drops_what_each_sync_left_and_says_so(self):
         text = self.text()
@@ -1278,8 +1478,9 @@ class Runbook(unittest.TestCase):
         section = argued[argued.index("## Sync pull requests"):]
         self.assertIn("about 15 minutes, once a night", section)
         self.assertIn("on a night that starts with no group active one found at step 0 goes first and alone", section)
-        self.assertIn("A sync opening mid-night, or found by a resumed run with a group active, gets neither promise",
-                      section)
+        self.assertIn(
+            "A sync opening mid-night, or found by a resumed run with a group active, gets neither promise",
+            section)
         self.assertIn("it waits for the running groups and new launches can overtake it", section)
         self.assertNotIn("is met before wake can fill the slots", section)
         self.assertIn("(why: docs/commands/dispatch.md, *Sync pull requests*)", self.text())

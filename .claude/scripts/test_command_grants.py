@@ -25,8 +25,7 @@ def frontmatter_list(text, key):
     # prose, and reading it would pass a command whose real list had gone.
     block = re.match(r"---\n(.*?)\n---[ \t]*(?:\n|\Z)", text, re.DOTALL)
     return [item.strip() for line in
-            re.findall(rf"^{key}:\s*(.+)$", block.group(1) if block else "",
-                       re.MULTILINE)
+            re.findall(rf"^{key}:\s*(.+)$", block.group(1) if block else "", re.MULTILINE)
             for item in line.split(",") if item.strip()]
 
 
@@ -40,8 +39,7 @@ def bash_deny_matches(rule, command):
     if prefix:
         spelled = spelled[:-2]
     body = ".*".join(re.escape(part) for part in spelled.split("*"))
-    return re.fullmatch(body + (r"(?:\s.*)?" if prefix else ""), command,
-                        re.DOTALL) is not None
+    return re.fullmatch(body + (r"(?:\s.*)?" if prefix else ""), command, re.DOTALL) is not None
 
 
 # Built in to Claude Code, so no profile under .claude/agents lists them and only a deny refuses a spawn of one.
@@ -87,8 +85,7 @@ class AnAgentIsGrantedByExactType(unittest.TestCase):
         # The diff it reads is untrusted, and this list is what keeps it read-only.
         profile = (AGENTS / "branch-reviewer.md").read_text(encoding="utf-8")
         self.assertRegex(profile, r"(?m)^name:\s*branch-reviewer\s*$")
-        self.assertEqual({"Read", "Grep", "Glob"},
-                         set(frontmatter_list(profile, "tools")))
+        self.assertEqual({"Read", "Grep", "Glob"}, set(frontmatter_list(profile, "tools")))
         self.assertNotRegex(profile, r"(?m)^skills:")
 
     def test_the_reviewer_and_the_auditors_run_on_opus(self):
@@ -196,7 +193,9 @@ class TheReviewersContractIsOneVocabularyAndABarItCannotChoose(unittest.TestCase
         self.assertIn("locality", written)
         for entry in written - set(admitted):
             with self.subTest(entry=entry):
-                self.assertRegex(profile, rf"put `{entry}` in `skipped`, and the caller treats the round as not having run")
+                self.assertRegex(
+                    profile,
+                    rf"put `{entry}` in `skipped`, and the caller treats the round as not having run")
         example = re.search(r'"skipped": \[([^\]]*)\]', self.PROFILE.read_text(encoding="utf-8"))
         self.assertEqual(set(admitted), set(re.findall(r'"([a-z-]+)"', example.group(1))))
         for sentence in re.split(r"(?<=[.;])\s+", profile):
@@ -282,10 +281,12 @@ class TheDispatcherSpawnsSessionsNotAgents(unittest.TestCase):
         self.assertIn("Bash(claude:*)", denied)
         self.assertTrue(any(bash_deny_matches(rule, "claude -p --model opus") for rule in denied))
         # The control: a deny that refused these would take the night's only launcher and writer with it.
-        for command in ("py -3.12 .claude/scripts/dispatch_board.py run 20261101-220000 S1",
-                        "py -3.12 .claude/scripts/issue_decisions.py record 1 --question-file q --answer-file a "
-                        "--run 20261101-220000",
-                        "bash .claude/scripts/gh-issue-hand.sh bug low code"):
+        for command in (
+            "py -3.12 .claude/scripts/dispatch_board.py run 20261101-220000 S1",
+            "py -3.12 .claude/scripts/issue_decisions.py record 1 --question-file q --answer-file a "
+            "--run 20261101-220000",
+            "bash .claude/scripts/gh-issue-hand.sh bug low code"
+        ):
             with self.subTest(reachable=command):
                 self.assertFalse(any(bash_deny_matches(rule, command) for rule in denied))
 
@@ -307,8 +308,11 @@ class TheSweepsDenyEveryGhCommand(unittest.TestCase):
 
     SWEEPS = ("bug-sweep.md", "security-sweep.md")
 
-    FILINGS = ("gh issue create --repo a/b --title t", "gh issue new --repo a/b --title t",
-               "gh api repos/a/b/issues -f title=t", "gh issue view 1 --json author,body")
+    FILINGS = (
+        "gh issue create --repo a/b --title t",
+        "gh issue new --repo a/b --title t",
+        "gh api repos/a/b/issues -f title=t",
+        "gh issue view 1 --json author,body")
     HELPERS = ("bash .claude/scripts/gh-issue-sweep.sh bug low code", "bash .claude/scripts/gh-issue-list.sh")
 
     def denies(self, name):
@@ -332,8 +336,11 @@ class TheSweepsDenyEveryGhCommand(unittest.TestCase):
         # A sweep's read-only promise is its product, so it keeps the push denies every other command dropped on
         # 2026-12-06 (*Sweep push denies and chained commands*).
         for name in self.SWEEPS:
-            for command in ("git push origin fix/a-branch", "git push -u origin fix/a-branch",
-                            "bash .claude/scripts/git-push-force.sh"):
+            for command in (
+                "git push origin fix/a-branch",
+                "git push -u origin fix/a-branch",
+                "bash .claude/scripts/git-push-force.sh"
+            ):
                 with self.subTest(command=name, push=command):
                     self.assertTrue(any(bash_deny_matches(rule, command) for rule in self.denies(name)))
 
@@ -468,22 +475,43 @@ class NoCommandGrantsGhWithoutASubcommand(unittest.TestCase):
             for entry in frontmatter_list(path.read_text(encoding="utf-8"), "allowed-tools"):
                 grants += entry.startswith("Bash(")
                 with self.subTest(command=path.name, entry=entry):
-                    self.assertFalse(self.refused(entry), f"{path.name} grants `{entry}`, which runs any gh alias "
-                                     "or extension: name the subcommand it runs")
+                    self.assertFalse(
+                        self.refused(entry),
+                        f"{path.name} grants `{entry}`, which runs any gh alias "
+                        "or extension: name the subcommand it runs")
         # A parser that found no grant would satisfy every case above.
         self.assertGreater(grants, 20, "found almost no Bash grants, so nothing was checked")
 
     def test_the_reader_refuses_each_spelling_of_a_free_gh(self):
-        for entry in ("Bash(gh:*)", "Bash(gh)", "Bash(gh *)", "Bash(gh*)", "Bash(GH:*)", "Bash(gh.exe:*)",
-                      "Bash(GH_TOKEN=x gh:*)", "Bash(gh -R o/r issue list:*)", "Bash(gh --repo o/r:*)",
-                      "Bash(gh pr*)", "Bash(gh alias set:*)", "Bash(gh alias:*)", "Bash(gh extension install:*)",
-                      "Bash(gh ext:*)", "Bash(gh extensions:*)"):
+        for entry in (
+            "Bash(gh:*)",
+            "Bash(gh)",
+            "Bash(gh *)",
+            "Bash(gh*)",
+            "Bash(GH:*)",
+            "Bash(gh.exe:*)",
+            "Bash(GH_TOKEN=x gh:*)",
+            "Bash(gh -R o/r issue list:*)",
+            "Bash(gh --repo o/r:*)",
+            "Bash(gh pr*)",
+            "Bash(gh alias set:*)",
+            "Bash(gh alias:*)",
+            "Bash(gh extension install:*)",
+            "Bash(gh ext:*)",
+            "Bash(gh extensions:*)"
+        ):
             with self.subTest(entry=entry):
                 self.assertTrue(self.refused(entry))
         # Grants that name a subcommand, ship.md's among them, and the helpers whose names open with `gh` are spared.
-        for entry in ("Bash(gh pr checks:*)", "Bash(gh issue list:*)", "Bash(gh api repos:*)",
-                      "Bash(bash .claude/scripts/gh-issue-list.sh)", "Bash(bash .claude/scripts/gh-pr-merge.sh:*)",
-                      "Bash(git diff:*)", "Read"):
+        for entry in (
+            "Bash(gh pr checks:*)",
+            "Bash(gh issue list:*)",
+            "Bash(gh api repos:*)",
+            "Bash(bash .claude/scripts/gh-issue-list.sh)",
+            "Bash(bash .claude/scripts/gh-pr-merge.sh:*)",
+            "Bash(git diff:*)",
+            "Read"
+        ):
             with self.subTest(entry=entry):
                 self.assertFalse(self.refused(entry))
 
@@ -498,8 +526,7 @@ class NothingShipChainsDeniesPush(unittest.TestCase):
     # `local_commands.py` declares; the case below holds each to being one the chain names.
     CHAINED_BEFORE_A_PUSH = ("ship.md", "branch.md", "commit.md", "pr.md") + LOCAL.chained
 
-    PUSHES = ("git push origin fix/a-branch",
-              "git push -u origin fix/a-branch")
+    PUSHES = ("git push origin fix/a-branch", "git push -u origin fix/a-branch")
 
     def test_none_of_them_denies_push_or_the_shell(self):
         ship = (COMMANDS / "ship.md").read_text(encoding="utf-8")
@@ -519,13 +546,11 @@ class NothingShipChainsDeniesPush(unittest.TestCase):
                     re.search(r"(^|,\s*)Bash(\s*,|\s*$)", denied))
                 for rule in frontmatter_list(text, "disallowed-tools"):
                     for push in self.PUSHES:
-                        self.assertFalse(bash_deny_matches(rule, push),
-                                         f"{rule} refuses {push}")
+                        self.assertFalse(bash_deny_matches(rule, push), f"{rule} refuses {push}")
 
     def test_a_push_deny_is_seen_however_it_is_spelled(self):
         # The positive control for the matcher: a wildcard takes any position in a deny.
-        for rule in ("Bash", "Bash(git push:*)", "Bash(git *push*)",
-                     "Bash(git push origin:*)", "Bash(*)"):
+        for rule in ("Bash", "Bash(git push:*)", "Bash(git *push*)", "Bash(git push origin:*)", "Bash(*)"):
             with self.subTest(rule=rule):
                 self.assertTrue(bash_deny_matches(rule, self.PUSHES[0]))
         for rule in ("Edit(.git/**)", "Bash(git commit:*)", "Bash(gh *)"):
@@ -582,12 +607,14 @@ class ATargetDeclaresItsOwnCommandsInOneModule(unittest.TestCase):
 
     def test_a_misshapen_declaration_is_refused_rather_than_read(self):
         # A bare string would iterate as its characters and exempt nothing a reader could see.
-        for source in ('CHAINED_BEFORE_A_PUSH = "check-links.md"\n',
-                       'CHAINED_BEFORE_A_PUSH = ("check-links",)\n',
-                       'CEILINGS = {"own.md": "8400"}\n',
-                       'CEILINGS = {"own.md": True}\n',
-                       'CEILINGS = {"own.md": 0}\n',
-                       'CEILINGS = [("own.md", 1)]\n'):
+        for source in (
+            'CHAINED_BEFORE_A_PUSH = "check-links.md"\n',
+            'CHAINED_BEFORE_A_PUSH = ("check-links",)\n',
+            'CEILINGS = {"own.md": "8400"}\n',
+            'CEILINGS = {"own.md": True}\n',
+            'CEILINGS = {"own.md": 0}\n',
+            'CEILINGS = [("own.md", 1)]\n'
+        ):
             with self.subTest(source=source):
                 with self.assertRaises(TypeError):
                     declared(local_commands(self.module(source)))
@@ -596,7 +623,9 @@ class ATargetDeclaresItsOwnCommandsInOneModule(unittest.TestCase):
         # Read from the class bodies: LOCAL.chained is empty here, so comparing values would pass with the term gone.
         for case in (NothingShipChainsDeniesPush,):
             with self.subTest(case=case.__name__):
-                self.assertRegex(inspect.getsource(case), r"(?m)^    CHAINED_BEFORE_A_PUSH = \([^)]*\) \+ LOCAL\.chained$")
+                self.assertRegex(
+                    inspect.getsource(case),
+                    r"(?m)^    CHAINED_BEFORE_A_PUSH = \([^)]*\) \+ LOCAL\.chained$")
                 self.assertLessEqual(set(LOCAL.chained), set(case.CHAINED_BEFORE_A_PUSH))
 
 

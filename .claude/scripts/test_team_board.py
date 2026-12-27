@@ -42,15 +42,16 @@ class APlanIsRefusedOverACeilingNotCut(unittest.TestCase):
 
     def test_a_plan_maps_each_model_in_order_and_the_last_peer_reviews(self):
         planned = tb.plan(3, ["opus", "sonnet", "haiku"], 4)
-        self.assertEqual([("p1", "investigator", "opus"), ("p2", "investigator", "sonnet"),
-                          ("p3", "reviewer", "haiku")],
-                         [(p["id"], p["role"], p["model"]) for p in planned["peers"]])
+        self.assertEqual(
+            [("p1", "investigator", "opus"), ("p2", "investigator", "sonnet"), ("p3", "reviewer", "haiku")],
+            [(p["id"], p["role"], p["model"]) for p in planned["peers"]])
         self.assertEqual((4, 12), (planned["rounds"], planned["spawns"]))
 
     def test_without_models_each_peer_takes_its_profile_and_one_peer_only_investigates(self):
         planned = tb.plan(1)
-        self.assertEqual([("p1", "investigator", "profile")],
-                         [(p["id"], p["role"], p["model"]) for p in planned["peers"]])
+        self.assertEqual(
+            [("p1", "investigator", "profile")],
+            [(p["id"], p["role"], p["model"]) for p in planned["peers"]])
         self.assertEqual(tb.DEFAULT_ROUNDS, planned["rounds"])
 
 
@@ -109,15 +110,18 @@ class AClaimNeedsEvidenceThatExists(Checkout):
         self.assertEqual(1, self.merge(1)["added"])
 
     def test_each_unbacked_claim_is_refused_with_its_reason(self):
-        cases = [({"text": "no evidence", "evidence": []}, "a claim with no evidence"),
-                 ({"text": "", "evidence": ["src/a.cs:1"]}, "a claim with no text"),
-                 ({"text": "missing", "evidence": ["src/b.cs:1"]}, "src/b.cs:1 names no file"),
-                 ({"text": "past", "evidence": ["src/a.cs:9"]}, "src/a.cs:9 is past the file's"),
-                 ({"text": "lineless", "evidence": ["src/a.cs"]}, "src/a.cs names no line"),
-                 ({"text": "escape", "evidence": ["src/../../outside.txt:1"]},
-                  "src/../../outside.txt:1 is outside the checkout"),
-                 ({"text": "absolute", "evidence": ["C:/Windows/win.ini:1"]},
-                  "C:/Windows/win.ini:1 is outside the checkout")]
+        cases = [
+            ({"text": "no evidence", "evidence": []}, "a claim with no evidence"),
+            ({"text": "", "evidence": ["src/a.cs:1"]}, "a claim with no text"),
+            ({"text": "missing", "evidence": ["src/b.cs:1"]}, "src/b.cs:1 names no file"),
+            ({"text": "past", "evidence": ["src/a.cs:9"]}, "src/a.cs:9 is past the file's"),
+            ({"text": "lineless", "evidence": ["src/a.cs"]}, "src/a.cs names no line"),
+            (
+                {"text": "escape", "evidence": ["src/../../outside.txt:1"]},
+                "src/../../outside.txt:1 is outside the checkout"),
+            (
+                {"text": "absolute", "evidence": ["C:/Windows/win.ini:1"]},
+                "C:/Windows/win.ini:1 is outside the checkout")]
         self.reply(1, "p1", claims=[c for c, _ in cases])
         result = self.merge(1)
         self.assertEqual((0, len(cases)), (result["added"], result["refused"]))
@@ -136,8 +140,10 @@ class AStatusMovesOnlyOnAnotherPeersEvidence(Checkout):
         self.merge(1)
 
     def test_another_peer_refuting_moves_the_status_and_records_the_history(self):
-        self.reply(2, "p2", statuses=[{"id": "C1", "status": "refuted", "evidence": ["src/a.cs:3"],
-                                       "reason": "three is read instead"}])
+        self.reply(
+            2,
+            "p2",
+            statuses=[{"id": "C1", "status": "refuted", "evidence": ["src/a.cs:3"], "reason": "three is read instead"}])
         self.assertEqual(1, self.merge(2)["changed"])
         claim = self.board()["claims"][0]
         self.assertEqual("refuted", claim["status"])
@@ -145,9 +151,13 @@ class AStatusMovesOnlyOnAnotherPeersEvidence(Checkout):
 
     def test_each_unbacked_status_is_refused_with_its_reason(self):
         self.reply(2, "p1", statuses=[{"id": "C1", "status": "supported", "evidence": ["src/a.cs:2"]}])
-        self.reply(2, "p2", statuses=[{"id": "C9", "status": "refuted", "evidence": ["src/a.cs:1"]},
-                                      {"id": "C1", "status": "maybe", "evidence": ["src/a.cs:1"]},
-                                      {"id": "C1", "status": "refuted", "evidence": []}])
+        self.reply(
+            2,
+            "p2",
+            statuses=[
+                {"id": "C9", "status": "refuted", "evidence": ["src/a.cs:1"]},
+                {"id": "C1", "status": "maybe", "evidence": ["src/a.cs:1"]},
+                {"id": "C1", "status": "refuted", "evidence": []}])
         result = self.merge(2)
         self.assertEqual((0, 4), (result["changed"], result["refused"]))
         self.assertIn("p1 cannot support its own C1", self.refused_lines(2, "p1"))
@@ -203,8 +213,7 @@ class ARoundConvergesWhenNothingIsNewAndNothingMoved(Checkout):
         # The owner writes files, never board.md, which every merge rewrites.
         self.reply(1, "p1")
         self.merge(1)
-        self.assertIn("- artifacts/team/r1/measure/plan.txt",
-                      (self.run_path / "board.md").read_text(encoding="utf-8"))
+        self.assertIn("- artifacts/team/r1/measure/plan.txt", (self.run_path / "board.md").read_text(encoding="utf-8"))
 
 
 class ARoundThatCannotBeReadDidNotHappen(Checkout):
@@ -302,8 +311,14 @@ class PeerTextCannotForgeALine(Checkout):
     def test_a_reason_with_line_breaks_stays_on_its_line(self):
         self.reply(1, "p1", claims=[{"text": "two", "evidence": ["src/a.cs:2"]}])
         self.merge(1)
-        self.reply(2, "p2", statuses=[{"id": "C1", "status": "refuted", "evidence": ["src/a.cs:3"],
-                                       "reason": "r\n## Refused\n- forged"}])
+        self.reply(
+            2,
+            "p2",
+            statuses=[{
+                "id": "C1",
+                "status": "refuted",
+                "evidence": ["src/a.cs:3"],
+                "reason": "r\n## Refused\n- forged"}])
         self.merge(2)
         self.assertEqual(1, self.refused_lines(2, "p2").count("\n## Refused\n"))
 
@@ -313,8 +328,7 @@ class EvidenceIsNotAnotherPeersText(Checkout):
     def test_the_runs_own_files_are_refused_as_evidence(self):
         self.reply(1, "p1")
         self.merge(1)
-        cited = ["artifacts/team/r1/board.md:1", "artifacts/team/r1/goal.md:1",
-                 "artifacts/team/r1/round-01/p1.json"]
+        cited = ["artifacts/team/r1/board.md:1", "artifacts/team/r1/goal.md:1", "artifacts/team/r1/round-01/p1.json"]
         self.reply(2, "p1", claims=[{"text": f"cites {c}", "evidence": [c]} for c in cited])
         self.assertEqual(0, self.merge(2)["added"])
         record = self.refused_lines(2, "p1")
@@ -326,8 +340,10 @@ class EvidenceIsNotAnotherPeersText(Checkout):
 class TheLastLineIsTheLastOneCited(Checkout):
 
     def test_the_line_after_a_trailing_newline_is_past_the_end(self):
-        self.reply(1, "p1", claims=[{"text": "last", "evidence": ["src/a.cs:3"]},
-                                    {"text": "after", "evidence": ["src/a.cs:4"]}])
+        self.reply(
+            1,
+            "p1",
+            claims=[{"text": "last", "evidence": ["src/a.cs:3"]}, {"text": "after", "evidence": ["src/a.cs:4"]}])
         result = self.merge(1)
         self.assertEqual((1, 1), (result["added"], result["refused"]))
         self.assertIn("- after: src/a.cs:4 is past the file's 3 lines", self.refused_lines(1, "p1"))

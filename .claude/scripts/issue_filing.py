@@ -10,8 +10,17 @@ import os
 import re
 import subprocess
 
-from dispatch_board import (CHILD_TIMEOUT, DISPATCHED, Refusal, _read, git_bash, helper, issues_from, one_line,
-                            owned_issues, run_bounded)
+from dispatch_board import (
+    CHILD_TIMEOUT,
+    DISPATCHED,
+    Refusal,
+    _read,
+    git_bash,
+    helper,
+    issues_from,
+    one_line,
+    owned_issues,
+    run_bounded)
 
 CREATE = "gh-issue-create.sh"
 # The exits CREATE gives before it calls GitHub's create: its arguments or the text refused, a failed read, and a
@@ -63,8 +72,12 @@ def create(root, slug, text, kind, severity, area, route):
     argv = [git_bash(), f".claude/scripts/{CREATE}", kind, severity, area, route]
     try:
         # Marked as an executor's, so CREATE writes no task-list row: that is the caller's.
-        code, out, err = run_bounded(argv, root, 5 * CHILD_TIMEOUT, {**os.environ, DISPATCHED: "1"},
-                                     text.encode("utf-8"))
+        code, out, err = run_bounded(
+            argv,
+            root,
+            5 * CHILD_TIMEOUT,
+            {**os.environ, DISPATCHED: "1"},
+            text.encode("utf-8"))
     except OSError as error:
         raise NotFiled(f"{CREATE} did not start: {error}", 3) from None
     except subprocess.TimeoutExpired:

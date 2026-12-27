@@ -29,9 +29,13 @@ FLOOR = "sys.exit(sys.version_info < (3, 12))"
 def pick(directory, *module):
     """What `pick_python` answers with the stand-ins in `directory` first on PATH: (status, `$python`)."""
     script = '. "$HELPER"; pick_python "$@"; status=$?; printf "%s|%s" "$status" "$python"'
-    done = subprocess.run([BASH, "-c", 'PATH="$SHIM:$PATH"; ' + script, "pick", *module], capture_output=True,
-                          text=True, encoding="utf-8", timeout=60,
-                          env={**os.environ, "HELPER": HELPER.as_posix(), "SHIM": bash_path(directory)})
+    done = subprocess.run(
+        [BASH, "-c", 'PATH="$SHIM:$PATH"; ' + script, "pick", *module],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        env={**os.environ, "HELPER": HELPER.as_posix(), "SHIM": bash_path(directory)})
     status, python = done.stdout.split("|", 1)
     return int(status), python
 
@@ -82,10 +86,18 @@ def run(directory, hook, root=None):
     """What `run_hook` answers for `hook` under the candidates in `directory`, first on PATH, and `root` as the
     project: (status, `$python`, stdout, stderr)."""
     script = '. "$HELPER"; run_hook "$1"; status=$?; printf "|%s|%s" "$status" "$python"'
-    done = subprocess.run([BASH, "-c", 'PATH="$SHIM:$PATH"; ' + script, "run", hook], capture_output=True,
-                          text=True, encoding="utf-8", timeout=60, stdin=subprocess.DEVNULL,
-                          env={**os.environ, "HELPER": HELPER.as_posix(), "SHIM": bash_path(directory),
-                               "CLAUDE_PROJECT_DIR": str(root or directory)})
+    done = subprocess.run(
+        [BASH, "-c", 'PATH="$SHIM:$PATH"; ' + script, "run", hook],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        stdin=subprocess.DEVNULL,
+        env={
+            **os.environ,
+            "HELPER": HELPER.as_posix(),
+            "SHIM": bash_path(directory),
+            "CLAUDE_PROJECT_DIR": str(root or directory)})
     out, status, python = done.stdout.rsplit("|", 2)
     return int(status), python, out, done.stderr
 
@@ -114,8 +126,11 @@ class TheRun(unittest.TestCase):
 
     def real_python3(self, hook_source):
         """This host's own interpreter as the only `python3`, beside a `py` and a `python` that fail, and a hook."""
-        for name, body in (("py", "exit 103\n"), ("python", "exit 103\n"),
-                           ("python3", f"exec '{Path(sys.executable).as_posix()}' \"$@\"\n")):
+        for name, body in (
+            ("py", "exit 103\n"),
+            ("python", "exit 103\n"),
+            ("python3", f"exec '{Path(sys.executable).as_posix()}' \"$@\"\n")
+        ):
             (self.dir / name).write_text("#!/bin/sh\n" + body, encoding="utf-8")
             (self.dir / name).chmod(0o755)
         hooks = self.dir / "project" / ".claude" / "hooks"
@@ -198,7 +213,9 @@ def launchers(root=ROOT):
         if path.is_file() and (path.suffix in (".sh", ".ps1") or path.name == "cbx"):
             parts = path.relative_to(claude).parts
             if "cache" not in parts and "worktrees" not in parts and not _drift_gate.is_local(
-                    globs, path.relative_to(root).as_posix()):
+                globs,
+                path.relative_to(root).as_posix()
+            ):
                 yield path
 
 
@@ -206,20 +223,36 @@ class NoOtherCopy(unittest.TestCase):
     def test_the_scan_reaches_every_launcher_issue_723_named(self):
         # The subject is the surface, not what the scan found: a scan that stopped reading a directory passes empty.
         names = {path.name for path in launchers()}
-        for name in ("run-guard.sh", "hint-bound.sh", "index-hook.sh", "gate.sh", "cbx", "cbx.ps1",
-                     "git-worktree-remove.sh", "git-worktree-fork.sh", "gh-issue-create.sh"):
+        for name in (
+            "run-guard.sh",
+            "hint-bound.sh",
+            "index-hook.sh",
+            "gate.sh",
+            "cbx",
+            "cbx.ps1",
+            "git-worktree-remove.sh",
+            "git-worktree-fork.sh",
+            "gh-issue-create.sh"
+        ):
             self.assertIn(name, names)
 
     def test_a_local_launcher_is_the_target_s_and_is_not_scanned(self):
         with tempfile.TemporaryDirectory(prefix="pick-python-") as held:
             root = Path(held)
-            for rel in (".claude/scripts/harness-checks.sh", ".claude/scripts/Nested/npm-checks.sh",
-                        ".claude/scripts/kept.sh"):
+            for rel in (
+                ".claude/scripts/harness-checks.sh",
+                ".claude/scripts/Nested/npm-checks.sh",
+                ".claude/scripts/kept.sh"
+            ):
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 (root / rel).write_text("python3 -c 'pass'", encoding="utf-8")
             every = {path.relative_to(root).as_posix() for path in launchers(root)}
-            self.assertEqual({".claude/scripts/Nested/npm-checks.sh", ".claude/scripts/harness-checks.sh",
-                              ".claude/scripts/kept.sh"}, every)
+            self.assertEqual(
+                {
+                    ".claude/scripts/Nested/npm-checks.sh",
+                    ".claude/scripts/harness-checks.sh",
+                    ".claude/scripts/kept.sh"},
+                every)
             (root / ".harness").mkdir()
             (root / ".harness" / "config.json").write_text(
                 json.dumps({"local": [".claude/scripts/harness-checks.sh", ".claude/scripts/nested/**"]}),
@@ -240,15 +273,26 @@ class NoOtherCopy(unittest.TestCase):
         self.assertEqual([], found)
 
     def test_the_scan_sees_each_way_a_copy_is_spelled(self):
-        for spelled in ('python=(py -3.12)', 'command -v py >/dev/null 2>&1 && python="py -3.12"',
-                        "exec python3 -P -m codebase_index", "  $gate_python -I x || python -c 'pass'",
-                        "if py -3 -c x; then", """printf '%s' "$body" | python3 -c 'import sys'"""):
+        for spelled in (
+            'python=(py -3.12)',
+            'command -v py >/dev/null 2>&1 && python="py -3.12"',
+            "exec python3 -P -m codebase_index",
+            "  $gate_python -I x || python -c 'pass'",
+            "if py -3 -c x; then",
+            """printf '%s' "$body" | python3 -c 'import sys'"""
+        ):
             with self.subTest(spelled):
                 self.assertRegex(MESSAGE.sub("", spelled), NAMED)
-        for spared in ("$python -I -c x", "python=", "pick_python codebase_index", "PYTHONSAFEPATH=1",
-                       "dispatch_board.py tasks place", "${python%% *}",
-                       """echo "filed, but run py -3.12 x.py to place it" >&2""",
-                       """[Console]::Error.WriteLine("cbx: no Python 3.12 or newer can import it")"""):
+        for spared in (
+            "$python -I -c x",
+            "python=",
+            "pick_python codebase_index",
+            "PYTHONSAFEPATH=1",
+            "dispatch_board.py tasks place",
+            "${python%% *}",
+            """echo "filed, but run py -3.12 x.py to place it" >&2""",
+            """[Console]::Error.WriteLine("cbx: no Python 3.12 or newer can import it")"""
+        ):
             with self.subTest(spared):
                 self.assertNotRegex(MESSAGE.sub("", spared), NAMED)
 

@@ -65,8 +65,9 @@ def is_gh(argv):
 
 def _head(fields):
     try:
-        found = Head(fields["x-ratelimit-resource"],
-                     *(int(fields[f"x-ratelimit-{key}"]) for key in ("used", "limit", "reset", "remaining")))
+        found = Head(
+            fields["x-ratelimit-resource"],
+            *(int(fields[f"x-ratelimit-{key}"]) for key in ("used", "limit", "reset", "remaining")))
     except (LookupError, ValueError):
         return None
     return found if found.limit > 0 and re.fullmatch(r"[a-z_]+", found.resource) else None
@@ -174,8 +175,7 @@ def reading(now=None):
     now, found = _now(now), {}
     for at, _, _, resource, used, limit, reset in _rows(now):
         if now < reset <= now + WINDOW:
-            found[resource] = max(found.get(resource, Window(0, 1, 0)), Window(used, limit, reset, at),
-                                  key=_fullness)
+            found[resource] = max(found.get(resource, Window(0, 1, 0)), Window(used, limit, reset, at), key=_fullness)
     return found
 
 

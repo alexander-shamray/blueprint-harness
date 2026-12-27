@@ -41,12 +41,26 @@ VOCABULARY = """\
 - **A reply is not a resolution.** Kind is `nothing` here, area is `none`.
 """
 
-LABELS = {"security", "bug", "test-gap", "documentation", "critical", "high", "medium", "low",
-          "harness", "code", "test"}
+LABELS = {
+    "security",
+    "bug",
+    "test-gap",
+    "documentation",
+    "critical",
+    "high",
+    "medium",
+    "low",
+    "harness",
+    "code",
+    "test"}
 
 
-def form(kind: str = "bug security test-gap documentation", severity: str = "critical high medium low",
-         area: str = "harness code documentation test", extra: str = "") -> str:
+def form(
+    kind: str = "bug security test-gap documentation",
+    severity: str = "critical high medium low",
+    area: str = "harness code documentation test",
+    extra: str = ""
+) -> str:
     def dropdown(name: str, words: str) -> str:
         options = "".join(f"        - {word}\n" for word in words.split())
         return (f"  - type: dropdown\n    id: {name}\n    attributes:\n      label: {name}\n"
@@ -137,8 +151,7 @@ class IssueFormGateTests(unittest.TestCase):
         self.assert_one("repeats an option")
 
     def test_a_helper_kind_outside_the_vocabulary_fails(self) -> None:
-        self.helper.write_text(HELPER.replace("security|bug|test-gap", "security|bug|test-gap|chore"),
-                               encoding="utf-8")
+        self.helper.write_text(HELPER.replace("security|bug|test-gap", "security|bug|test-gap|chore"), encoding="utf-8")
         self.assert_one("['chore']")
 
     def test_an_option_that_is_not_a_label_fails(self) -> None:
@@ -204,9 +217,12 @@ class IssueFormGateTests(unittest.TestCase):
         self.assertIn("extra ['trivial']", problems[0])
 
     def test_a_flow_style_options_list_is_refused(self) -> None:
-        self.write("finding.yml", form().replace("      options:\n        - critical\n        - high\n"
-                                                 "        - medium\n        - low\n",
-                                                 "      options: [critical, high, medium, low]\n"))
+        self.write(
+            "finding.yml",
+            form().replace(
+                "      options:\n        - critical\n        - high\n"
+                "        - medium\n        - low\n",
+                "      options: [critical, high, medium, low]\n"))
         with self.assertRaisesRegex(gate.InputRefused, "line 21: options is not in the one shape"):
             self.check()
 
@@ -215,8 +231,12 @@ class IssueFormGateTests(unittest.TestCase):
         extra = ('  - type: "dropdown"\n    id: priority\n    attributes:\n      label: priority\n'
                  "      options:\n        - Not A Label\n")
         flow = extra.replace("      options:\n        - Not A Label\n", "      options: [Not A Label]\n")
-        for spelled in (extra, flow, flow.replace('"dropdown"', "'dropdown'"),
-                        flow.replace('  - type: "dropdown"', '  - "type": dropdown')):
+        for spelled in (
+            extra,
+            flow,
+            flow.replace('"dropdown"', "'dropdown'"),
+            flow.replace('  - type: "dropdown"', '  - "type": dropdown')
+        ):
             with self.subTest(spelled=spelled):
                 self.write("finding.yml", form(extra=spelled))
                 with self.assertRaises(gate.InputRefused):
@@ -241,8 +261,10 @@ class IssueFormGateTests(unittest.TestCase):
         self.assertEqual(["security", "bug", "test-gap", "documentation"], gate.vocabulary_kinds(self.rules))
 
     def test_a_kind_list_in_a_later_bullet_is_not_read(self) -> None:
-        self.rules.write_text("- **The issue vocabulary**: see below.\n"
-                              "- **Another rule**: kind is `chore`.\n", encoding="utf-8")
+        self.rules.write_text(
+            "- **The issue vocabulary**: see below.\n"
+            "- **Another rule**: kind is `chore`.\n",
+            encoding="utf-8")
         with self.assertRaisesRegex(gate.InputRefused, "has no `kind is ...` list"):
             gate.vocabulary_kinds(self.rules)
 
@@ -268,21 +290,30 @@ class IssueFormGateTests(unittest.TestCase):
         self.assertEqual(1, self.main(labels))
 
     def main(self, stdin: str) -> int:
-        return gate.main(["--templates", str(self.templates), "--helper", str(self.helper),
-                          "--rules", str(self.rules)], stdin=stdin)
+        return gate.main(
+            ["--templates", str(self.templates), "--helper", str(self.helper), "--rules", str(self.rules)],
+            stdin=stdin)
 
     def run_gate(self, data: bytes) -> subprocess.CompletedProcess:
         # cp1252 is what a Windows console hands Python, and it has no
         # character for 0x9D, the last byte of a right double quote.
         env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
         return subprocess.run(
-            [sys.executable, str(Path(gate.__file__)), "--templates", str(self.templates),
-             "--helper", str(self.helper), "--rules", str(self.rules)],
-            input=data, capture_output=True, env=env)
+            [
+                sys.executable,
+                str(Path(gate.__file__)),
+                "--templates",
+                str(self.templates),
+                "--helper",
+                str(self.helper),
+                "--rules",
+                str(self.rules)],
+            input=data,
+            capture_output=True,
+            env=env)
 
     def test_utf8_on_stdin_is_read_as_utf8_whatever_the_locale(self) -> None:
-        labels = json.dumps([{"name": name} for name in [*LABELS, "“quoted”"]],
-                            ensure_ascii=False)
+        labels = json.dumps([{"name": name} for name in [*LABELS, "“quoted”"]], ensure_ascii=False)
         result = self.run_gate(labels.encode("utf-8"))
         self.assertEqual(0, result.returncode, result.stderr.decode("utf-8", "replace"))
 
@@ -305,8 +336,9 @@ class ThisRepositoryTests(unittest.TestCase):
         self.assertIn("bug", gate.case_arm(gate.DEFAULT_HELPER, "kind"))
         self.assertIn("low", gate.case_arm(gate.DEFAULT_HELPER, "severity"))
         self.assertIn("code,test", gate.case_arm(gate.DEFAULT_HELPER, "area"))
-        self.assertEqual({"harness", "code", "documentation", "test"},
-                         set(gate.vocabulary_areas(gate.DEFAULT_VOCABULARY)))
+        self.assertEqual(
+            {"harness", "code", "documentation", "test"},
+            set(gate.vocabulary_areas(gate.DEFAULT_VOCABULARY)))
 
     def test_this_repository_s_forms_pass_against_their_own_options_as_labels(self) -> None:
         labels = {option for options in gate.dropdowns(gate.DEFAULT_TEMPLATES / "finding.yml").values()

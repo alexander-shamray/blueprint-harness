@@ -36,15 +36,19 @@ def python_312():
     probe = "import sys; sys.exit(sys.version_info < (3, 12))"
     for candidate in (["py", "-3.12"], ["py", "-3"], ["python3"], ["python"]):
         if shutil.which(candidate[0]) and subprocess.run(
-                [*candidate, "-c", probe], capture_output=True).returncode == 0:
+            [*candidate, "-c", probe],
+            capture_output=True
+        ).returncode == 0:
             return True
     return False
 
 
 def setUpModule():
     # Not a skip: each is a stated prerequisite, and a skip on a missing tool reports a pass.
-    missing = [name for name, found in (("bash", _bash()), ("git", shutil.which("git")),
-                                        ("Python 3.12 or newer", python_312())) if not found]
+    missing = [name for name, found in (
+        ("bash", _bash()),
+        ("git", shutil.which("git")),
+        ("Python 3.12 or newer", python_312())) if not found]
     if missing:
         raise RuntimeError(f"the gate is run, not described, and this host lacks {', '.join(missing)}")
 
@@ -58,8 +62,7 @@ def link_directory(link, destination):
     except (OSError, NotImplementedError) as refused:
         if sys.platform != "win32":
             skip_only_without_links(refused, "directory link")
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(destination)],
-                       check=True, capture_output=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(destination)], check=True, capture_output=True)
 
 
 def git_environment():
@@ -74,8 +77,12 @@ class OnlyAHostThatGrantsNoLinkSkips(unittest.TestCase):
             link_directory("link", "destination")
 
     def test_a_host_that_grants_no_link_skips(self):
-        for refused in (OSError(errno.EPERM, "no"), OSError(errno.ENOTSUP, "no"),
-                        OSError(errno.ENOSYS, "no"), NotImplementedError()):
+        for refused in (
+            OSError(errno.EPERM, "no"),
+            OSError(errno.ENOTSUP, "no"),
+            OSError(errno.ENOSYS, "no"),
+            NotImplementedError()
+        ):
             with self.subTest(refused=refused), self.assertRaises(unittest.SkipTest):
                 self.attempt(refused)
 
@@ -91,8 +98,7 @@ class TheCliIsNotStartedOverAnIndexTheHookRefuses(unittest.TestCase):
         self.scratch = Path(scratch.name)
         self.repo = self.scratch / "repo"
         self.repo.mkdir()
-        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True, capture_output=True,
-                       env=git_environment())
+        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True, capture_output=True, env=git_environment())
         self.cache = self.repo / CACHE
         # A stand-in for the CLI that says it ran; the gate is what is under test.
         self.bin = self.scratch / "bin"
@@ -112,14 +118,24 @@ class TheCliIsNotStartedOverAnIndexTheHookRefuses(unittest.TestCase):
 
     def cbx(self, *arguments):
         env = {**git_environment(), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
-        return subprocess.run([_bash(), str(SKILL_SCRIPTS / "cbx"), *arguments], cwd=self.repo,
-                              env=env, capture_output=True, text=True, encoding="utf-8",
-                              timeout=60)
+        return subprocess.run(
+            [_bash(), str(SKILL_SCRIPTS / "cbx"), *arguments],
+            cwd=self.repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60)
 
     def gate(self, cwd=None):
-        return subprocess.run([sys.executable, "-I", str(GATE)], cwd=cwd or self.repo,
-                              env=git_environment(), capture_output=True, text=True, encoding="utf-8",
-                              timeout=60)
+        return subprocess.run(
+            [sys.executable, "-I", str(GATE)],
+            cwd=cwd or self.repo,
+            env=git_environment(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60)
 
     def test_a_root_with_no_index_is_admitted(self):
         self.assertEqual(0, self.gate().returncode)
@@ -215,9 +231,14 @@ class TheCliIsNotStartedOverAnIndexTheHookRefuses(unittest.TestCase):
         alone.mkdir()
         shutil.copyfile(SKILL_SCRIPTS / "cbx", alone / "cbx")
         env = {**git_environment(), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
-        done = subprocess.run([_bash(), str(alone / "cbx"), "stats"], cwd=self.repo, env=env,
-                              capture_output=True, text=True, encoding="utf-8",
-                              timeout=60)
+        done = subprocess.run(
+            [_bash(), str(alone / "cbx"), "stats"],
+            cwd=self.repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60)
         self.assertEqual(4, done.returncode, done.stderr)
         self.assertIn("no gate.sh", done.stderr)
         self.assertNotIn("cli-ran", done.stdout)
@@ -225,9 +246,14 @@ class TheCliIsNotStartedOverAnIndexTheHookRefuses(unittest.TestCase):
     def test_no_python_312_is_a_refusal_and_not_a_pass(self):
         """The CLI on PATH could run, but nobody judged the index it opens."""
         env = {**git_environment(), "PATH": str(self.bin)}
-        done = subprocess.run([_bash(), str(SKILL_SCRIPTS / "cbx"), "stats"], cwd=self.repo,
-                              env=env, capture_output=True, text=True, encoding="utf-8",
-                              timeout=60)
+        done = subprocess.run(
+            [_bash(), str(SKILL_SCRIPTS / "cbx"), "stats"],
+            cwd=self.repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60)
         self.assertEqual(4, done.returncode, done.stderr)
         self.assertIn("no Python 3.12", done.stderr)
         self.assertNotIn("cli-ran", done.stdout)

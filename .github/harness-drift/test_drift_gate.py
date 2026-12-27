@@ -151,8 +151,15 @@ class DriftGate(unittest.TestCase):
 
     def test_unlisted_file_in_every_managed_dir_fails(self) -> None:
         tree = Tree(self.tmp)
-        dirs = (".claude/agents", ".claude/commands", ".claude/hooks", ".claude/scripts", ".claude/skills",
-                "docs/commands", "docs/harness", ".github/harness-drift")
+        dirs = (
+            ".claude/agents",
+            ".claude/commands",
+            ".claude/hooks",
+            ".claude/scripts",
+            ".claude/skills",
+            "docs/commands",
+            "docs/harness",
+            ".github/harness-drift")
         for d in dirs:
             tree.put(f"{d}/new/stray.txt", b"x\n")
         self.assertEqual(len(check(tree.root)), len(dirs))
@@ -193,8 +200,11 @@ class DriftGate(unittest.TestCase):
     def _track(self, tree: Tree, rel: str) -> None:
         """Put `rel` in the tree and track it under exactly that spelling, which `git add` may fold on Windows."""
         tree.put(rel, b"x\n")
-        blob = subprocess.run(["git", "-C", str(tree.root), "hash-object", "-w", "--stdin"], input=b"x\n", check=True,
-                              capture_output=True).stdout.decode().strip()
+        blob = subprocess.run(
+            ["git", "-C", str(tree.root), "hash-object", "-w", "--stdin"],
+            input=b"x\n",
+            check=True,
+            capture_output=True).stdout.decode().strip()
         self._git(tree.root, "update-index", "--add", "--cacheinfo", f"100644,{blob},{rel}")
 
     def test_force_added_bytecode_in_a_managed_directory_fails(self) -> None:
@@ -202,8 +212,11 @@ class DriftGate(unittest.TestCase):
         self._git(tree.root, "init", "-q")
         tree.put(".gitignore", b"__pycache__/\n*.pyc\n")
         # The last under a `local` glob, which would else be one config line that lets a guard's own bytecode in.
-        planted = [".claude/hooks/__pycache__/git_argv_guard.cpython-312.pyc", ".claude/hooks/json.pyc",
-                   ".claude/scripts/__pycache__/notes.txt", ".claude/skills/mine/__pycache__/x.pyc"]
+        planted = [
+            ".claude/hooks/__pycache__/git_argv_guard.cpython-312.pyc",
+            ".claude/hooks/json.pyc",
+            ".claude/scripts/__pycache__/notes.txt",
+            ".claude/skills/mine/__pycache__/x.pyc"]
         for rel in (*planted, "src/__pycache__/y.pyc"):
             tree.put(rel, b"\0")
         self.assertEqual(check(tree.root), [], "bytecode a test run left, ignored and untracked")
@@ -222,19 +235,24 @@ class DriftGate(unittest.TestCase):
                 self._git(tree.root, "init", "-q")
                 self._track(tree, rel)
                 problems = check(tree.root)
-                self.assertEqual([f"{rel} is tracked bytecode under a managed directory, which Python may load"],
-                                 problems)
+                self.assertEqual(
+                    [f"{rel} is tracked bytecode under a managed directory, which Python may load"],
+                    problems)
 
     def test_a_tracked_path_spelling_a_managed_one_in_another_case_fails(self) -> None:
         # The first three lie beside the managed files on a disk that folds case, and the last is a file or link
         # there in the place of their directory. A long s folds to `s` on macOS alone.
-        for rel, managed in ((".Claude/hooks/x.py", ".claude/hooks"), (".claude/Skills/a/SKILL.md", ".claude/skills"),
-                             (".github/Harness-Drift/x.py", ".github/harness-drift"),
-                             (".harness/Config.json", ".harness/config.json"),
-                             (".Harness/manifest.json/x", ".harness/manifest.json"),
-                             (".CLAUDE/settings.json", ".claude/settings.json"),
-                             (".claude/hook\u017f/x.py", ".claude/hooks"), ("docs/Rules.md", "docs/rules.md"),
-                             (".GitHub", ".github")):
+        for rel, managed in (
+            (".Claude/hooks/x.py", ".claude/hooks"),
+            (".claude/Skills/a/SKILL.md", ".claude/skills"),
+            (".github/Harness-Drift/x.py", ".github/harness-drift"),
+            (".harness/Config.json", ".harness/config.json"),
+            (".Harness/manifest.json/x", ".harness/manifest.json"),
+            (".CLAUDE/settings.json", ".claude/settings.json"),
+            (".claude/hook\u017f/x.py", ".claude/hooks"),
+            ("docs/Rules.md", "docs/rules.md"),
+            (".GitHub", ".github")
+        ):
             with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
                 # A local glob folds case, and is no way round the spelling.
                 tree = Tree(tmp, local=(".claude/hooks/x.py",))
@@ -247,8 +265,10 @@ class DriftGate(unittest.TestCase):
                 self._git(tree.root, "update-index", "--add", "--cacheinfo", f"160000,{'a' * 40},{rel}")
                 with mock.patch.object(drift_gate.os.path, "lexists", return_value=True):
                     problems = check(tree.root)
-                self.assertTrue(any(p.startswith(f"{rel} is tracked as another spelling of {managed}")
-                                    for p in problems), problems)
+                self.assertTrue(
+                    any(p.startswith(f"{rel} is tracked as another spelling of {managed}")
+                        for p in problems),
+                    problems)
 
     def test_a_tracked_path_in_a_case_of_its_own_outside_the_managed_ones_passes(self) -> None:
         tree = Tree(self.tmp)
@@ -265,8 +285,9 @@ class DriftGate(unittest.TestCase):
                 self._git(tree.root, "init", "-q")
                 self._track(tree, rel)
                 problems = check(tree.root)
-                self.assertTrue(any(p.startswith(f"{rel} is tracked under a Windows short name") for p in problems),
-                                problems)
+                self.assertTrue(
+                    any(p.startswith(f"{rel} is tracked under a Windows short name") for p in problems),
+                    problems)
 
     def test_a_tracked_settings_local_in_any_case_fails(self) -> None:
         for rel in (".claude/settings.local.json", ".claude/Settings.Local.json", ".Claude/settings.local.JSON"):
@@ -288,8 +309,11 @@ class DriftGate(unittest.TestCase):
         tree.put(".claude/hooks/json.pyc", b"\0")
         self._git(tree.root, "add", "-f", ".claude/hooks/json.pyc")
         entry = b"160000 " + b"a" * 40 + b"\tsrc/\xff.txt\0"
-        subprocess.run(["git", "-C", str(tree.root), "-c", "core.protectNTFS=false", "update-index", "-z",
-                        "--index-info"], input=entry, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-C", str(tree.root), "-c", "core.protectNTFS=false", "update-index", "-z", "--index-info"],
+            input=entry,
+            check=True,
+            capture_output=True)
         problems = check(tree.root)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn(".claude/hooks/json.pyc", problems[0])
@@ -448,8 +472,12 @@ class DriftGate(unittest.TestCase):
         self.assertTrue(any("already set" in p for p in problems), problems)
 
     def test_unreadable_inputs_are_problems(self) -> None:
-        for rel in (".harness/config.json", ".harness/settings.base.json", ".harness/manifest.json",
-                    ".harness/render.py"):
+        for rel in (
+            ".harness/config.json",
+            ".harness/settings.base.json",
+            ".harness/manifest.json",
+            ".harness/render.py"
+        ):
             with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
                 tree = Tree(tmp)
                 (tree.root / rel).unlink()
@@ -504,8 +532,13 @@ class DriftGate(unittest.TestCase):
     def test_the_gate_files_cannot_be_local_or_excluded(self) -> None:
         # Without its gate or the workflow that runs it, a target stays green and is never checked again.
         for key in ("local", "exclude"):
-            for glob in (".github/harness-drift/**", ".github/harness-drift/drift_gate.py",
-                         ".github/workflows/gates.yml", ".github/workflows/*.yml", ".github/**"):
+            for glob in (
+                ".github/harness-drift/**",
+                ".github/harness-drift/drift_gate.py",
+                ".github/workflows/gates.yml",
+                ".github/workflows/*.yml",
+                ".github/**"
+            ):
                 with self.subTest(key=key, glob=glob), tempfile.TemporaryDirectory() as tmp:
                     tree = Tree(tmp)
                     tree.write_json(".harness/config.json", {**CFG, key: [glob]})
@@ -554,11 +587,16 @@ class DriftGate(unittest.TestCase):
                 self.assertTrue(any(p.startswith(".harness/config.json ") for p in check(tree.root)), name)
         with self.subTest("a valid hold list"), tempfile.TemporaryDirectory() as tmp:
             tree = Tree(tmp)
-            tree.write_json(".harness/config.json", {**CFG, "deps_hold": ["left-pad", "@types/node"],
-                                                     "own_words": ["0" * 64], "shared_documents": ["docs/adr.md"],
-                                                     "runner_steps": ["Run actions/checkout@*"],
-                                                     "local_suites": {"ci": {"test": ["a/**"]}, "alone": ["b"]},
-                                                     "battery_floor": 40})
+            tree.write_json(
+                ".harness/config.json",
+                {
+                    **CFG,
+                    "deps_hold": ["left-pad", "@types/node"],
+                    "own_words": ["0" * 64],
+                    "shared_documents": ["docs/adr.md"],
+                    "runner_steps": ["Run actions/checkout@*"],
+                    "local_suites": {"ci": {"test": ["a/**"]}, "alone": ["b"]},
+                    "battery_floor": 40})
             self.assertEqual([p for p in check(tree.root) if p.startswith(".harness/config.json ")], [])
 
     def test_a_tampered_renderer_is_not_executed_without_a_payload(self) -> None:
@@ -810,20 +848,25 @@ class OnlyAHostThatGrantsNoLinkSkips(unittest.TestCase):
             skip_only_without_links(refused, "link")
 
     def test_a_posix_host_that_grants_no_link_skips(self) -> None:
-        for refused in (OSError(errno.EPERM, "no"), OSError(errno.ENOTSUP, "no"),
-                        OSError(errno.ENOSYS, "no"), NotImplementedError()):
+        for refused in (
+            OSError(errno.EPERM, "no"),
+            OSError(errno.ENOTSUP, "no"),
+            OSError(errno.ENOSYS, "no"),
+            NotImplementedError()
+        ):
             with self.subTest(refused=refused), self.assertRaises(unittest.SkipTest):
                 self.attempt("linux", refused)
 
     def test_a_windows_host_that_grants_no_link_skips(self) -> None:
-        for refused in (windows_refusal(1314), windows_refusal(1), windows_refusal(50),
-                        NotImplementedError()):
+        for refused in (windows_refusal(1314), windows_refusal(1), windows_refusal(50), NotImplementedError()):
             with self.subTest(refused=refused), self.assertRaises(unittest.SkipTest):
                 self.attempt("win32", refused)
 
     def test_a_missing_parent_raises_rather_than_skips(self) -> None:
-        for platform, missing in (("linux", FileNotFoundError(errno.ENOENT, "no parent")),
-                                  ("win32", windows_refusal(3, errno.ENOENT))):
+        for platform, missing in (
+            ("linux", FileNotFoundError(errno.ENOENT, "no parent")),
+            ("win32", windows_refusal(3, errno.ENOENT))
+        ):
             with self.subTest(platform=platform), self.assertRaises(OSError) as caught:
                 self.attempt(platform, missing)
             self.assertIs(missing, caught.exception)

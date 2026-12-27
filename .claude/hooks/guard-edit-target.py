@@ -48,8 +48,7 @@ def _loaded_grammar():
 GRAMMAR, GRAMMAR_FAILURE = _loaded_grammar()
 
 
-GIT_GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         "git_argv_guard.py")
+GIT_GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "git_argv_guard.py")
 
 # The shape of the names a build loads from above a checkout, which `GIT_GUARD`
 # lists; read only when that list cannot be, so the guard fails closed.
@@ -98,8 +97,7 @@ def form_insensitive(path):
     parts = normalised.split(os.sep)
     for index in range(len(parts) - 1, -1, -1):
         part = parts[index]
-        other = unicodedata.normalize(
-            "NFD" if unicodedata.is_normalized("NFC", part) else "NFC", part)
+        other = unicodedata.normalize("NFD" if unicodedata.is_normalized("NFC", part) else "NFC", part)
         if other == part:
             continue
         candidate = os.sep.join(parts[:index] + [other] + parts[index + 1:])
@@ -339,8 +337,7 @@ def home_offence(spelled, lexical, resolved, cwd=None):
                     "owner's to run (docs/harness-boundaries.md)."
                 )
     try:
-        moved = next((label for path in (lexical, resolved)
-                      if (label := git_guard().moved_config(path, cwd))), None)
+        moved = next((label for path in (lexical, resolved) if (label := git_guard().moved_config(path, cwd))), None)
     except (OSError, ValueError, TypeError, AttributeError):
         npm = [value for name, value in os.environ.items() if name.lower() == "npm_config_userconfig"]
         if not (os.environ.get("XDG_CONFIG_HOME") and any(
@@ -363,8 +360,7 @@ def home_offence(spelled, lexical, resolved, cwd=None):
             "(docs/harness-boundaries.md)."
         )
     try:
-        named = next((label for path in (lexical, resolved)
-                      if (label := git_guard().registry_target(path))), None)
+        named = next((label for path in (lexical, resolved) if (label := git_guard().registry_target(path))), None)
     except (OSError, ValueError, TypeError, AttributeError):
         return (
             f"guard-edit-target: {spelled} may be a place Windows' registry "
@@ -498,7 +494,8 @@ def target_offence(event, spelled):
     # `git_argv_guard.py` owns the names; unreadable, a target named in their shape is refused anywhere.
     try:
         above = git_guard().build_ancestor(
-            (lexical, resolved), [form for root, real, _ in checkouts for form in (root, real)])
+            (lexical, resolved),
+            [form for root, real, _ in checkouts for form in (root, real)])
     except (OSError, ValueError, TypeError, AttributeError):
         if any(BUILD_SHAPE.match(os.path.basename(place).split(":")[0].rstrip(". "))
                for place in (lexical, resolved)):
@@ -523,9 +520,12 @@ def target_offence(event, spelled):
         selector = git_guard().version_selector((lexical, resolved))
     except (OSError, ValueError, TypeError, AttributeError):
         selector = any(os.path.basename(place).split(":")[0].rstrip(". ").lower() in (
-            ".python-version", ".python-versions", ".tool-versions")
-            or re.fullmatch(r"\.?(mise|rtx)(rc)?(\..+)?\.(toml|lock)",
-                            os.path.basename(place).split(":")[0].rstrip(". ").lower())
+            ".python-version",
+            ".python-versions",
+            ".tool-versions")
+            or re.fullmatch(
+                r"\.?(mise|rtx)(rc)?(\..+)?\.(toml|lock)",
+                os.path.basename(place).split(":")[0].rstrip(". ").lower())
             or re.search(r"[\\/](\.mise|\.rtx|\.config[\\/]+(mise|rtx))[. ]*(:[^\\/]*)?([\\/]|$)", place.lower())
             for place in (lexical, resolved))
     if selector:
@@ -665,15 +665,13 @@ def main():
         # cannot read its own input has established nothing, and refusing every
         # write on a malformed event would turn a defect here into a dead
         # session.
-        print("guard-edit-target: unreadable hook event; not judging",
-              file=sys.stderr)
+        print("guard-edit-target: unreadable hook event; not judging", file=sys.stderr)
         return 0
 
     # The same exception: JSON that is not an object names no tool and no
     # path, so it is as unreadable as text that is not JSON at all.
     if not isinstance(event, dict):
-        print("guard-edit-target: hook event is not an object; not judging",
-              file=sys.stderr)
+        print("guard-edit-target: hook event is not an object; not judging", file=sys.stderr)
         return 0
 
     # The launcher maps a crash to a non-blocking error and the write runs unjudged, so a crash refuses it instead,
