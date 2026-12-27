@@ -757,6 +757,27 @@ class TheRecorder(unittest.TestCase):
                     log)
                 self.assertIn(f"- `{key}`: 2 records in all, 2 within seven days, this one and #1090", log)
 
+    def test_a_test_whose_line_is_past_the_cut_is_counted_and_its_id_shown_whole(self) -> None:
+        name = "test_" + "x" * 120
+        key = f"FAIL: {name} (test_dispatch_sync.Retake.{name})"
+        self.assertGreater(len(key), 200)
+        jobs = json.dumps({"jobs": [{"id": 1, "name": "payload-suites", "conclusion": "failure"}]})
+        code, log, out = self.record(
+            self.TRACKER,
+            "1104",
+            comments=[self.earlier(1090, 3, line=key)],
+            logs={"1": f"2026-12-10T21:00:01.0000000Z {key} has more to say\n"},
+            env={"STUB_JOBS": jobs})
+        self.assertEqual(0, code, out)
+        self.assertIn(f"- `payload-suites` (failure): `{key}`\n", log)
+        self.assertIn(f"- `{key}`: 2 records in all, 2 within seven days, this one and #1090", log)
+
+    def test_every_page_of_a_runs_jobs_is_read(self) -> None:
+        _, log, _ = self.record(self.TRACKER, "1104")
+        reads = [line for line in log.splitlines() if "/jobs?per_page=100" in line and line.startswith("gh api")]
+        self.assertGreater(len(reads), 1)
+        self.assertEqual([], [line for line in reads if "--paginate" not in line])
+
     def test_a_dotnet_summary_or_a_bare_method_name_is_no_tests_id(self) -> None:
         for line in (
             "Failed!  - Failed:     1, Passed:    10, Skipped:     0",
