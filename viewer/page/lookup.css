@@ -1,0 +1,3 @@
+#lookup { grid-column: 1 / -1; min-height: 0; display: flex; flex-direction: column; } #hits { flex: 1; overflow: auto; padding: 0 var(--s4) var(--s4); }
+#where { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: center; padding: var(--s2) var(--s4); } #where select { max-width: 100%; }
+#hits .hit > span:last-child { overflow-wrap: anywhere; }
