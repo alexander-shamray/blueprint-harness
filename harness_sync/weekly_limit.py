@@ -99,8 +99,9 @@ def _history(root):
         kept = json.loads(_text(Path(root) / HISTORY))
         sound = [each for each in kept if all(_number(each[key]) for key in ("at", "left", "resets_at"))
                  and _whole(each)]
-        return ({each["window"]: each for each in sound if "window" in each},
-                [each for each in sound if "window" not in each])
+        return (
+            {each["window"]: each for each in sound if "window" in each},
+            [each for each in sound if "window" not in each])
     except (OSError, ValueError, RecursionError, LookupError, TypeError, AttributeError):
         return {}, []
 
@@ -155,7 +156,10 @@ def _newest(root, now):
             # The hourly readings name no session, so they serve only where the newest is not kept.
             for each in before if newest is None else ():
                 newest = _newer(newest, each) if each else newest
-            found[key] = _newer(newest, {"since": at, "at": at, "left": left, "resets_at": reset, "window": key}, session)
+            found[key] = _newer(
+                newest,
+                {"since": at, "at": at, "left": left, "resets_at": reset, "window": key},
+                session)
         if {**seen, **found} != seen:
             _save(root, {**seen, **found}, points)
         return found, points
@@ -170,8 +174,7 @@ def record(root, now=None):
         if week is None or points and week["at"] - points[-1]["at"] < EVERY:
             return
         points = [each for each in points if each["at"] > week["at"] - KEPT]
-        _save(root, {**_history(root)[0], **found},
-              [*points, {key: week[key] for key in ("at", "left", "resets_at")}])
+        _save(root, {**_history(root)[0], **found}, [*points, {key: week[key] for key in ("at", "left", "resets_at")}])
 
 
 def _ends(kept, at, left, reset, first=None):
@@ -184,7 +187,8 @@ def _ends(kept, at, left, reset, first=None):
     day = [each for each in week if at - PACE <= each["at"]]
     mean = not day or at - day[0]["at"] < ENOUGH
     since, had = ((first["at"], first["left"]) if first else (reset - WINDOWS[WEEK][1], 100)) if mean else (
-        day[0]["at"], min(each["left"] for each in week if each["at"] <= day[0]["at"]))
+        day[0]["at"],
+        min(each["left"] for each in week if each["at"] <= day[0]["at"]))
     spent = had - left
     return (at + left * (at - since) / spent if spent > 0 and at > since else None), mean
 
@@ -202,9 +206,13 @@ def _age(seconds):
 def _shown(level, name, said, left=None, at=None):
     """`name`, `at` and `detail` are for a card that shows what is used and the reading's age by itself, so the detail
     leaves both out, and says first until when the rest lasts."""
-    return {"level": level, "left": left, "text": f"{SIGNS[level]} {name}: {', '.join(said)}", "name": name,
-            "detail": ", ".join(said if left is None else [*said[2:3], said[1]]),
-            "at": at and datetime.fromtimestamp(at).astimezone().isoformat()}
+    return {
+        "level": level,
+        "left": left,
+        "text": f"{SIGNS[level]} {name}: {', '.join(said)}",
+        "name": name,
+        "detail": ", ".join(said if left is None else [*said[2:3], said[1]]),
+        "at": at and datetime.fromtimestamp(at).astimezone().isoformat()}
 
 
 def _window(key, newest, kept, now):
@@ -212,8 +220,9 @@ def _window(key, newest, kept, now):
     if reset <= now:
         return _shown("dim", name, [f"нет данных: сброс {_clock(reset)} прошёл, а замера после него нет"])
     level = "bad" if left < LOW else "ok"
-    said = [f"осталось {'всего ' if level == 'bad' else ''}{f'{left:.4g}'.replace('.', ',')} %",
-            f"сброс {_clock(reset)}"]
+    said = [
+        f"осталось {'всего ' if level == 'bad' else ''}{f'{left:.4g}'.replace('.', ',')} %",
+        f"сброс {_clock(reset)}"]
     # Within the hour after an early reset there is no pace to go by.
     if key == WEEK and left > 0 and not (first and at - first["at"] < HOUR):
         ends, mean = _ends(kept, at, left, reset, first)

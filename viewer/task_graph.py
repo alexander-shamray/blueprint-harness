@@ -37,16 +37,27 @@ depends_reason = getattr(dispatch_board, "depends_reason", lambda _cell: "")
 SEVERITIES = ("critical", "high", "medium", "low")
 # The last is an area too, so another kind goes before it.
 KINDS = ("security", "bug", "test-gap", "enhancement", "documentation")
-STATES = {"ready": "ready", "owner": "owner", "paused": "paused", "tracking": "tracking", "blocked": "waits",
-          "dated": "waits", "answered": "waits"}
+STATES = {
+    "ready": "ready",
+    "owner": "owner",
+    "paused": "paused",
+    "tracking": "tracking",
+    "blocked": "waits",
+    "dated": "waits",
+    "answered": "waits"}
 # The classes the survey gives an issue with no row: any other was read from a row the list has lost since, so its
 # issue is closed.
 ROWLESS = ("ready", "owner", "paused", "tracking")
 # The parts of what stands, and `ready`: by the state of a task, and of one that waits by its class, any other class being
 # "tasks".
 PARTS = {"ready": "ready", "owner": "owner", "error": "stopped", "paused": "paused"}
-WAITING = {"dated": "date", "answered": "answered", "files": "files", "main": "main", "unplaced": "unplaced",
-           "conductor": "conductor"}
+WAITING = {
+    "dated": "date",
+    "answered": "answered",
+    "files": "files",
+    "main": "main",
+    "unplaced": "unplaced",
+    "conductor": "conductor"}
 # What keeps a row that is ready by its list from a night with a seat free, and is in no cell of the row.
 RED_HOLD, UNKNOWN_HOLD = "main is red, and only its fix launches", "its paths are unknown, so it runs beside nothing"
 HELD_FOR = {RED_HOLD: "main", UNKNOWN_HOLD: "files"}
@@ -60,14 +71,18 @@ OWN_WAIT = re.compile(r"(?:waits|depends) .*|labelled agent-skip")
 ON_OWNER, YOURS = "waits on a human", "ждёт вас"
 # A hand-back that asks the owner nothing: over the runner, the network or a check, a stop the conductor made itself, or a
 # rest held at a night's part limit. A sync's is one too.
-CONDUCTORS = re.compile(r"(?:(?:it yielded its seat \d+ times in a row and is held again|stopped mid-run): )?"
-                        r"(?:runner:|network:|checks:|CI is (?:not green|red)\b|main-red-guard\b).*|stopped mid-run: .*|\S+ merged without saying that a part .*"
-                        r"|\d+ (?:merges|parts) of this run .*", re.DOTALL)
+CONDUCTORS = re.compile(
+    r"(?:(?:it yielded its seat \d+ times in a row and is held again|stopped mid-run): )?"
+    r"(?:runner:|network:|checks:|CI is (?:not green|red)\b|main-red-guard\b).*|stopped mid-run: .*|\S+ merged without saying that a part .*"
+    r"|\d+ (?:merges|parts) of this run .*",
+    re.DOTALL)
 AT_CONDUCTOR, UNSAID = "ответ нужен оркестратору", "помечена OWNER, но не сказано, что вам решать"
 # After how long such a one with no answer is late.
 LATE = timedelta(minutes=30)
 # The labels that make an issue the owner's by themselves, and what each asks of them.
-OWNERS_LABELS = {"question": "Ответить на вопрос, который ставит сама задача", OWNERS_LABEL: "Сделать самому: агенты эту задачу не берут"}
+OWNERS_LABELS = {
+    "question": "Ответить на вопрос, который ставит сама задача",
+    OWNERS_LABEL: "Сделать самому: агенты эту задачу не берут"}
 TAKE_IT = "Решить, брать ли в работу: задачу завели не вы"
 # The one question the conductor words by itself, `conduct_board.ask_stood`'s.
 STOOD = re.compile(r"Dependabot's pull request (\S+) was left to a person two /deps nights running(?:: (.+)|, .+)\. "
@@ -76,16 +91,20 @@ ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 # A *Resume when* cell: a day it names, which counts while it is ahead; its label's removal and nothing more; and
 # something outside the repository that is not there yet, by the first of these the cell names.
 RESUME_DAY = re.compile(rf"(?:^|\b(?:before|until|till|after|from|on)\s+){ISO_DATE.pattern}", re.IGNORECASE)
-UNLABELLED = re.compile(r"(?:the owner (?:removes|lifts|takes off) )?(?:the )?`?paused`? label(?: is (?:removed|lifted|taken off))?\.?"
-                        r"|[-—]?|none", re.IGNORECASE)
+UNLABELLED = re.compile(
+    r"(?:the owner (?:removes|lifts|takes off) )?(?:the )?`?paused`? label(?: is (?:removed|lifted|taken off))?\.?"
+    r"|[-—]?|none",
+    re.IGNORECASE)
 OUTSIDE = [(re.compile(pattern, re.IGNORECASE), text) for pattern, text in (
     (r"\b(?:devices?|phones?|simulator|hardware)\b", "ждёт устройства, которого ещё нет"),
     (r"\b(?:domains?|DNS)\b", "ждёт домена, которого ещё нет"),
     (r"\b(?:deployed|deployment|deploys|environment|staging|production)\b", "ждёт развёрнутой среды, которой ещё нет"),
     (r"\bexists?\b", "ждёт того, чего ещё нет"))]
 # A *Depends on* cell that waits for its own repository's sync in words, as `after the next harness sync`.
-SYNC_WORD = re.compile(r"\b(?:after|until|for|on)\s+(?:(?:the|a|next|new|newest|harness)\s+)*sync\b"
-                       r"(?!-|\.\w|\s+(?:of|in|to)\b)", re.IGNORECASE)
+SYNC_WORD = re.compile(
+    r"\b(?:after|until|for|on)\s+(?:(?:the|a|next|new|newest|harness)\s+)*sync\b"
+    r"(?!-|\.\w|\s+(?:of|in|to)\b)",
+    re.IGNORECASE)
 # An issue as a sync's hold names it: with its repository, with that one's name alone, or bare.
 ISSUE = re.compile(r"([\w./-]*)#(\d+)")
 # The rule's reasons in the page's language; one not here is shown as it is.
@@ -109,14 +128,16 @@ REASONS = [(re.compile(pattern), text) for pattern, text in (
     (UNKNOWN_HOLD, "неизвестно, какие файлы она тронет, поэтому идёт только одна"),
     (r"(\S+) goes next, it yielded its seat", "раньше неё пойдёт {}, уступившая своё место"),
     (r"(\S+) goes next, a rest passed over \d+ times", "раньше неё пойдёт {}, которую уже обходили"),
-    (r"a low findings batch of (\d+) open items?, held while other work is ready",
-     "пунктов мелких замечаний: {}; ждёт, пока есть другая работа"),
+    (
+        r"a low findings batch of (\d+) open items?, held while other work is ready",
+        "пунктов мелких замечаний: {}; ждёт, пока есть другая работа"),
     (r"loops: answered (?:once|(\d+) times), still (.+)", "у оркестратора: ответ был, а причина та же: {1}"),
     (r"a low findings batch whose items could not be read: (.+)", "не прочитать пункты мелких замечаний: {}"))]
 # How the dispatcher words a night's end. What an executor wrote itself is in none of these.
 ENDS = [(re.compile(pattern), text) for pattern, text in (
-    (r"merge not verified: none of the merges it names is from (.+)",
-     "слияние не подтверждено: ни одно из названных не из ветки {}"),
+    (
+        r"merge not verified: none of the merges it names is from (.+)",
+        "слияние не подтверждено: ни одно из названных не из ветки {}"),
     (r"merge not verified: (#\d+) is not a pull request from (.+)", "слияние не подтверждено: {} не из ветки {}"),
     (r"merge not verified: (#\d+) is (\S+), not MERGED", "слияние не подтверждено: {} не влит, а {}"),
     (r"merge not verified: (.+)", "слияние не подтверждено: {}"),
@@ -126,26 +147,33 @@ ENDS = [(re.compile(pattern), text) for pattern, text in (
     (r"a second crash: run ended it: (.+)", "сессия второй раз зависла, и её остановили: {}"),
     (r"it wrote no result, and its last message ends: (.+)", "итога нет, а последнее сообщение кончается так: {}"),
     (r"it wrote (?:no|an invalid) result.* and ended asking the owner to run (.+), which .+", "просит вас запустить {}"),
-    (r"a second session: it wrote .+ and ended its turn on a verdict line naming (.+)",
-     "вторая сессия тоже кончилась просьбой запустить {}"),
+    (
+        r"a second session: it wrote .+ and ended its turn on a verdict line naming (.+)",
+        "вторая сессия тоже кончилась просьбой запустить {}"),
     (r"stopped mid-run: (.+)", "остановлена на ходу: {}"),
-    (r"it yielded its seat (\d+) times in a row and is held again: (.+)",
-     "уступала место подряд, раз: {}, и её снова держат: {}"),
+    (
+        r"it yielded its seat (\d+) times in a row and is held again: (.+)",
+        "уступала место подряд, раз: {}, и её снова держат: {}"),
     (r"closed unmerged", "PR закрыт без слияния"),
     (r"closed unmerged: (.+)", "PR закрыт без слияния: {}"),
     (r"checks: (.+)", "не прошли проверки: {}"),
     (r"network: (.+)", "GitHub не отвечал: {}"),
     (r"merged with no review round", "влита без ревью"),
     (r"(\S+) merged without saying that a part of it landed", "{} влита, но не сказала, какая часть сделана"),
-    (r"(\d+) merges of this run left it open, and a night takes at most \d+",
-     "слияний за ночь: {}, больше ночь на неё не тратит, а она всё открыта"),
-    (r"(\d+) parts of this run landed and the last left no less to do than the one before it",
-     "частей за ночь: {}, и после последней осталось не меньше, чем до неё"),
+    (
+        r"(\d+) merges of this run left it open, and a night takes at most \d+",
+        "слияний за ночь: {}, больше ночь на неё не тратит, а она всё открыта"),
+    (
+        r"(\d+) parts of this run landed and the last left no less to do than the one before it",
+        "частей за ночь: {}, и после последней осталось не меньше, чем до неё"),
     (r"its worktree is gone, so how its executor ended is unknown", "её каталога нет, и чем она кончилась, не видно"),
     (r"its executor ran and left no session record: (.+)", "исполнитель работал, но записи о сессии не оставил: {}"),
     (r"run refused before launch(?:, its marker unwritten)?: (.+)", "запуск отклонён: {}"))]
-HANDED_AS = {"handed-back": "вернула её вам", "stopped": "остановилась", "crash-hand-back": "упала",
-             PRE_LAUNCH: "не запустила её"}
+HANDED_AS = {
+    "handed-back": "вернула её вам",
+    "stopped": "остановилась",
+    "crash-hand-back": "упала",
+    PRE_LAUNCH: "не запустила её"}
 # How `held_back` names the holder whose *In progress* row carries no group.
 UNGROUPED = "an In progress row"
 
@@ -315,7 +343,9 @@ def graded(labels):
     if labels is None:
         return {"severity": None, "kind": None}
     words = {label.strip().casefold() for label in labels}
-    return {name: next((each for each in known if each in words), "") for name, known in (("severity", SEVERITIES), ("kind", KINDS))}
+    return {name: next((each for each in known if each in words), "") for name, known in (
+        ("severity", SEVERITIES),
+        ("kind", KINDS))}
 
 
 def titled(cell):
@@ -386,7 +416,10 @@ def strings(value):
 
 def held_for(why):
     """The Hold of a group nothing named holds, by the dispatcher's own reason."""
-    return Hold(russian(why), waits=why != "no slot left", kind="conductor" if why.startswith(LOOPS) else HELD_FOR.get(why, ""))
+    return Hold(
+        russian(why),
+        waits=why != "no slot left",
+        kind="conductor" if why.startswith(LOOPS) else HELD_FOR.get(why, ""))
 
 
 def on_runner(waits):
@@ -433,8 +466,10 @@ def holds(tasks, state, text, runner):
             shared |= paths if set(holders) <= set(by) else set()
             names = ", ".join("задача без группы" if each == UNGROUPED else each for each in by)
             count = f": {plural(len(shared), 'общий файл', 'общих файла', 'общих файлов')} или больше" if shared else ""
-            hold = Hold(f"{'держит' if len(by) == 1 else 'держат'} {names}{count}", [k for each in by for k in active[each]],
-                        kind="files")
+            hold = Hold(
+                f"{'держит' if len(by) == 1 else 'держат'} {names}{count}",
+                [k for each in by for k in active[each]],
+                kind="files")
         elif why and not over:
             hold = held_for(why)
         # `wake` gives a group whose wait is over a reason of its own. With none the wait stands, or the last `wake` ended
@@ -562,8 +597,10 @@ def _need(repo, row_number, end, state, why, words, depends, today, group=None):
     an open question asks, which stands for the decision the task would wait for without it."""
     need = _said_need(repo, row_number, end, state, why, words, depends, today, group)
     if asked := repo.asked.get(row_number, Asked()).open:
-        return Need("owner", question=asked[0],
-                    shared=need and need.shared or (end.group if end and end.failed else None))
+        return Need(
+            "owner",
+            question=asked[0],
+            shared=need and need.shared or (end.group if end and end.failed else None))
     return need
 
 
@@ -594,13 +631,23 @@ def _said_need(repo, row_number, end, state, why, words, depends, today, group):
     if days and days[-1] > today:
         return Need("dated", said, day=days[-1].isoformat())
     if said:
-        return Need("owner", said, days[-1].isoformat() if days else repo.turned.get(row_number) or since,
-                    shared=(group, said) if group else None, by_hand=by_hand)
+        return Need(
+            "owner",
+            said,
+            days[-1].isoformat() if days else repo.turned.get(row_number) or since,
+            shared=(group, said) if group else None,
+            by_hand=by_hand)
     reason = (left.left or left.reason) if left else ""
     if reason and not CONDUCTORS.fullmatch(reason):
         how = "оставила её вам" if left.left else HANDED_AS.get(left.how, left.how)
-        return Need("owner", f"Ночь {how}: {russian(reason, ENDS)}", since, pr=left.pr,
-                    command=left.command, shared=None if left.left else left.group, by_hand=by_hand)
+        return Need(
+            "owner",
+            f"Ночь {how}: {russian(reason, ENDS)}",
+            since,
+            pr=left.pr,
+            command=left.command,
+            shared=None if left.left else left.group,
+            by_hand=by_hand)
     if label:
         return Need("owner", OWNERS_LABELS[label], repo.turned.get(row_number), by_hand=by_hand)
     if NOT_OWNERS in (why, survey):
@@ -631,13 +678,25 @@ def _id(repo, key):
 def _node(repo, key, number, title, state, why, **more):
     end = repo.ends.get(key)
     why, told = _yours(repo, number, end, state, russian(why))
-    return {"id": _id(repo, key), "repo": repo.name, "number": number, "title": title,
-            "state": state, "part": part(state), "why": why, "reason": ended(end.reason) if end and state == "error" else "",
-            "last": last(end, state != "error" and not told) if end and state != "work" else "",
-            "new": end is None and state not in ("work", "paused", "tracking"),
-            "url": f"https://github.com/{repo.slug}/issues/{number}" if repo.slug and number else None,
-            "log": end.log if end and state == "work" else None, **graded(repo.labels.get(number)), "group": None, "waits": [],
-            "held": [], "need": None, **more}
+    return {
+        "id": _id(repo, key),
+        "repo": repo.name,
+        "number": number,
+        "title": title,
+        "state": state,
+        "part": part(state),
+        "why": why,
+        "reason": ended(end.reason) if end and state == "error" else "",
+        "last": last(end, state != "error" and not told) if end and state != "work" else "",
+        "new": end is None and state not in ("work", "paused", "tracking"),
+        "url": f"https://github.com/{repo.slug}/issues/{number}" if repo.slug and number else None,
+        "log": end.log if end and state == "work" else None,
+        **graded(repo.labels.get(number)),
+        "group": None,
+        "waits": [],
+        "held": [],
+        "need": None,
+        **more}
 
 
 def _of_owner(need, found):
@@ -700,11 +759,21 @@ def _sync_node(repo, repos):
     if end and why.startswith(AT_CONDUCTOR):
         need = Need("conductor", since=end.at, back=end.reason or sync.status)
     behind = f"; репозиторий отстаёт на {late} в payload, считая от последнего git fetch" if late else ""
-    return _node(repo, key, sync.number, f"синхронизация harness {sync.commit}", state, why, waits=waits, sync=True, need=need,
-                 part=need and need.who, **({"last": ""} if need else {}),
-                 note=f"Приносит коммит harness {sync.commit}{behind}",
-                 url=f"https://github.com/{repo.slug}/pull/{sync.number}",
-                 log=repo.ends[key].log if key in repo.ends else None)
+    return _node(
+        repo,
+        key,
+        sync.number,
+        f"синхронизация harness {sync.commit}",
+        state,
+        why,
+        waits=waits,
+        sync=True,
+        need=need,
+        part=need and need.who,
+        **({"last": ""} if need else {}),
+        note=f"Приносит коммит harness {sync.commit}{behind}",
+        url=f"https://github.com/{repo.slug}/pull/{sync.number}",
+        log=repo.ends[key].log if key in repo.ends else None)
 
 
 def _kept_back(repo, key, title, hold, waiting, red):
@@ -769,10 +838,20 @@ def _nodes(repo, repos, today):
         if need and need.who != "owner":
             # Its own line says it all.
             more["last"] = last(end, False) if end else ""
-        yield _node(repo, row.key, row.number, title, state, why, waits=waits, held=held, need=need,
-                    part=_of_owner(need, part(state, kind)),
-                    **graded(repo.labels.get(row.number, labels.split(",") if labels else None)),
-                    group=group, **more)
+        yield _node(
+            repo,
+            row.key,
+            row.number,
+            title,
+            state,
+            why,
+            waits=waits,
+            held=held,
+            need=need,
+            part=_of_owner(need, part(state, kind)),
+            **graded(repo.labels.get(row.number, labels.split(",") if labels else None)),
+            group=group,
+            **more)
     for issue in repo.outside:
         title, key = str(issue.get("title") or ""), f"#{issue['number']}"
         state, kind, why = _state("", title, repo.ends.get(key), issue["class"]), "", str(issue.get("why") or "")
@@ -782,13 +861,24 @@ def _nodes(repo, repos, today):
         if state == "paused":
             why = paused_for("", today)
         state, kind, why = _placed_by(need, state, kind, why, today)
-        yield _node(repo, key, issue["number"], title, state, why, need=need, part=_of_owner(need, part(state, kind)), outside=True)
+        yield _node(
+            repo,
+            key,
+            issue["number"],
+            title,
+            state,
+            why,
+            need=need,
+            part=_of_owner(need, part(state, kind)),
+            outside=True)
     if repo.sync:
         yield _sync_node(repo, repos)
 
 
 def _ids(name, keys):
-    return [f"{name}{key if key.startswith('#') else f' {key}'}" for key in sorted(keys, key=lambda key: (len(key), key))]
+    return [f"{name}{key if key.startswith('#') else f' {key}'}" for key in sorted(
+        keys,
+        key=lambda key: (len(key), key))]
 
 
 def summary(name, tasks, work, read=True, gone=None):
@@ -797,12 +887,23 @@ def summary(name, tasks, work, read=True, gone=None):
     `parts`, the most first; `done`, with those of it `done_today` and how many `others` closed of the issues `gone` today.
     `tracking` is in none of them. `able`, `busy`, `parts` and `past` hold the ids of the tasks that are ready, in work,
     standing and done. What is not known, by a list not `read` or no `gone`, is None."""
-    beside = {"others": None if gone is None else len({f"#{number}" for number in gone} - work.own), "agents": len(work.crews),
-              "crews": [{"repo": name, "group": group, "tasks": _ids(name, keys)} for group, keys in work.crews if len(keys) > 1]}
+    beside = {
+        "others": None if gone is None else len({f"#{number}" for number in gone} - work.own),
+        "agents": len(work.crews),
+        "crews": [{"repo": name, "group": group, "tasks": _ids(name, keys)} for group, keys in work.crews if len(keys) > 1]}
     if not read:
-        return {**beside, "ready": None, "running": len(work.running), "standing": None, "done": len(work.done - work.running),
-                "done_today": len(work.today - work.running), "tracking": None, "able": [], "parts": {},
-                "busy": _ids(name, work.running), "past": _ids(name, work.done - work.running)}
+        return {
+            **beside,
+            "ready": None,
+            "running": len(work.running),
+            "standing": None,
+            "done": len(work.done - work.running),
+            "done_today": len(work.today - work.running),
+            "tracking": None,
+            "able": [],
+            "parts": {},
+            "busy": _ids(name, work.running),
+            "past": _ids(name, work.done - work.running)}
     # A merged group's rows stay in *In progress* until the dispatcher closes it, and it is done by then.
     still = [node for node in tasks if node["state"] != "work" or f"#{node['number']}" not in work.closing]
     listed, parts = {f"#{node['number']}" for node in still}, {}
@@ -812,11 +913,18 @@ def summary(name, tasks, work, read=True, gone=None):
     able = parts.pop("ready", [])
     # An issue that is listed again was left open by its group's merge.
     done, by_state = work.done - work.running - listed, Counter(node["state"] for node in still)
-    return {**beside, "ready": len(able), "running": by_state["work"] + len(work.running - listed),
-            "standing": sum(map(len, parts.values())), "done": len(done), "done_today": len(done & work.today),
-            "tracking": by_state["tracking"], "able": able, "parts": _most_first(parts),
-            "busy": [node["id"] for node in still if node["state"] == "work"] + _ids(name, work.running - listed),
-            "past": _ids(name, done)}
+    return {
+        **beside,
+        "ready": len(able),
+        "running": by_state["work"] + len(work.running - listed),
+        "standing": sum(map(len, parts.values())),
+        "done": len(done),
+        "done_today": len(done & work.today),
+        "tracking": by_state["tracking"],
+        "able": able,
+        "parts": _most_first(parts),
+        "busy": [node["id"] for node in still if node["state"] == "work"] + _ids(name, work.running - listed),
+        "past": _ids(name, done)}
 
 
 def _most_first(parts):
@@ -830,8 +938,10 @@ def total(summaries):
         parts[name] = parts.get(name, []) + ids
     numbers = {key: [one[key] for one in summaries if one[key] is not None]
                for key in ("ready", "running", "standing", "done", "done_today", "others", "agents", "tracking")}
-    return {**{key: sum(found) if found else None for key, found in numbers.items()},
-            **{key: [each for one in summaries for each in one[key]] for key in ("able", "busy", "past", "crews")}, "parts": _most_first(parts)}
+    return {
+        **{key: sum(found) if found else None for key, found in numbers.items()},
+        **{key: [each for one in summaries for each in one[key]] for key in ("able", "busy", "past", "crews")},
+        "parts": _most_first(parts)}
 
 
 def levels(start, following):
@@ -855,8 +965,9 @@ def waited(ids, nodes):
                 steps[task] = min(step, steps.get(task, step))
                 direct[each] += step == 1
     # A row not filed yet has no number.
-    near = sorted((nodes[task] for task, step in steps.items() if step == 1),
-                  key=lambda node: (node["repo"], node["number"] or float("inf"), node["id"]))
+    near = sorted(
+        (nodes[task] for task, step in steps.items() if step == 1),
+        key=lambda node: (node["repo"], node["number"] or float("inf"), node["id"]))
     return {
         "near": [{key: node[key] for key in ("id", "title", "url")} for node in near],
         "all": len(steps),
@@ -874,11 +985,15 @@ def _told(repo):
     now = {f"#{number}": graded(labels) for number, labels in repo.labels.items()}
     rows = {key: about | now.get(key, {}) for key, about in repo.work.told.items()}
     link = lambda key: f"https://github.com/{repo.slug}/issues/{key[1:]}" if repo.slug else None
-    filed = {f"#{each['number']}": {"title": each["title"], **graded(each["labels"]), "why": "закрыта" if each["closed"] else
-                                    "на паузе" if on_hold(each) else ""} for each in (repo.today or {}).get("filed", ())}
+    filed = {f"#{each['number']}": {
+        "title": each["title"],
+        **graded(each["labels"]),
+        "why": "закрыта" if each["closed"] else
+        "на паузе" if on_hold(each) else ""} for each in (repo.today or {}).get("filed", ())}
     return {f"{repo.name}{key}": {**about, "url": link(key)} for key, about in (
-        *filed.items(), *((key, {**rows[key], "why": ""}) for key in repo.work.done | repo.work.running
-                          if key.startswith("#") and key in rows))}
+        *filed.items(),
+        *((key, {**rows[key], "why": ""}) for key in repo.work.done | repo.work.running
+          if key.startswith("#") and key in rows))}
 
 
 def reds(repo, tasks):
@@ -899,8 +1014,14 @@ def _decided_once(own):
         lead = min(mates, key=lambda node: (not node["need"].question, node["number"]))
         for node in mates:
             if node is not lead and not node["need"].question:
-                node.update(state="waits", part="tasks", need=None, reason="", last="", mate=lead["id"],
-                            why=f"ждёт того же решения, что и #{lead['number']}")
+                node.update(
+                    state="waits",
+                    part="tasks",
+                    need=None,
+                    reason="",
+                    last="",
+                    mate=lead["id"],
+                    why=f"ждёт того же решения, что и #{lead['number']}")
 
 
 def _question(asked):
@@ -909,7 +1030,8 @@ def _question(asked):
     if stood := STOOD.fullmatch(text):
         text = f"Решить, что делать с PR {stood[1]} от Dependabot" + (f": {stood[2]}" if stood[2] else "")
     return {"merge": f"Одобрить слияние PR #{asked['pr']}: {text}", "script": f"Разрешить запуск скрипта: {text}"}.get(
-        asked["kind"], text)
+        asked["kind"],
+        text)
 
 
 def yours(repos, nodes, questions, now):
@@ -931,12 +1053,22 @@ def yours(repos, nodes, questions, now):
         pr, slug = asked.get("pr") or need.pr, slugs.get(repo)
         about = [one for one in group if not one.get("sync")] if group else [
             {"id": f"{repo}#{asked['issue']}", **graded(labels.get(repo, {}).get(asked["issue"]))}] if asked.get("issue") else []
-        return {"id": key, "repo": repo or "", "title": node["title"] if node else "", "what": _question(asked) if asked else need.what,
-                "question": need.question, "since": asked.get("since") or need.since, "day": need.day,
-                "tasks": [{key: one[key] for key in ("id", "severity", "kind")} for one in about],
-                "by_hand": need.by_hand, "holds": len(held), "held": sorted(held), "steps": asked.get("steps", 0), "command": asked.get("command") or need.command,
-                "url": node["url"] if node else slug and asked.get("issue") and f"https://github.com/{slug}/issues/{asked['issue']}",
-                "pr": {"number": pr, "url": f"https://github.com/{slug}/pull/{pr}"} if pr and slug else None}
+        return {
+            "id": key,
+            "repo": repo or "",
+            "title": node["title"] if node else "",
+            "what": _question(asked) if asked else need.what,
+            "question": need.question,
+            "since": asked.get("since") or need.since,
+            "day": need.day,
+            "tasks": [{key: one[key] for key in ("id", "severity", "kind")} for one in about],
+            "by_hand": need.by_hand,
+            "holds": len(held),
+            "held": sorted(held),
+            "steps": asked.get("steps", 0),
+            "command": asked.get("command") or need.command,
+            "url": node["url"] if node else slug and asked.get("issue") and f"https://github.com/{slug}/issues/{asked['issue']}",
+            "pr": {"number": pr, "url": f"https://github.com/{slug}/pull/{pr}"} if pr and slug else None}
     for node in nodes:
         need = node.pop("need", None)
         if need is None:
@@ -947,15 +1079,21 @@ def yours(repos, nodes, questions, now):
             minutes = _late(need.since, now)
             node.update(since=need.since, late=minutes is not None and minutes >= LATE.total_seconds() / 60)
             if need.back:
-                found["conductor"].append({"repo": node["repo"], "number": node["number"], "why": need.back,
-                                           "minutes": minutes, "late": node["late"]})
+                found["conductor"].append({
+                    "repo": node["repo"],
+                    "number": node["number"],
+                    "why": need.back,
+                    "minutes": minutes,
+                    "late": node["late"]})
             elif need.unsaid:
                 found["unsaid"].append(node["id"])
     # A question about no issue, about one no list holds, or a second one about the same issue is a thing of its own.
     told = {each["question"] for each in found["now"]}
     for qid in questions.keys() - told:
         about = f"{questions[qid]['repo']}#{questions[qid]['issue']}"
-        found["now"].append({**item(about if about in places else qid, places.get(about), Need("owner", question=qid)), "id": qid})
+        found["now"].append({
+            **item(about if about in places else qid, places.get(about), Need("owner", question=qid)),
+            "id": qid})
     last_of_all = datetime.max.replace(tzinfo=timezone.utc)
     found["now"].sort(key=lambda each: (-each["holds"], -each["steps"], _time(each["since"]) or last_of_all, each["id"]))
     found["dated"].sort(key=lambda each: (each["day"], -each["holds"], each["id"]))
@@ -980,7 +1118,8 @@ def build(repos, today, questions=None):
     # What a task waits on has fewer tasks ahead than it, or as many where that one is on a ring and it is not.
     for node in sorted(nodes, key=lambda each: (len(each["ahead"]), not each["cycle"])):
         level[node["id"]] = node["level"] = max(
-            (level[other] + 1 for other in node["waits"] if other not in node["behind"]), default=0)
+            (level[other] + 1 for other in node["waits"] if other not in node["behind"]),
+            default=0)
     for node in nodes:
         node["ahead"].pop(node["id"], None)
         node["behind"].pop(node["id"], None)
@@ -993,12 +1132,19 @@ def build(repos, today, questions=None):
     for repo in repos:
         own = [node for node in nodes if node["repo"] == repo.name]
         tasks = [node for node in own if not node.get("sync")]
-        shown.append({"name": repo.name, "error": None if repo.tasks else "список задач не читается",
-                      "read": repo.survey.get("read"), "new": sum(node["new"] for node in own),
-                      "counts": Counter(node["state"] for node in tasks), "syncs": len(own) - len(tasks),
-                      "summary": summary(repo.name, tasks, repo.work, repo.tasks is not None, repo.today and repo.today["gone"]),
-                      "told": _told(repo),
-                      "labelled": {f"{repo.name}#{number}": graded(labels) for number, labels in repo.labels.items()},
-                      "red": reds(repo, tasks), "today": repo.today, "syncing": repo.work.syncing, "bumps": repo.bumps,
-                      "unread": repo.unread})
+        shown.append({
+            "name": repo.name,
+            "error": None if repo.tasks else "список задач не читается",
+            "read": repo.survey.get("read"),
+            "new": sum(node["new"] for node in own),
+            "counts": Counter(node["state"] for node in tasks),
+            "syncs": len(own) - len(tasks),
+            "summary": summary(repo.name, tasks, repo.work, repo.tasks is not None, repo.today and repo.today["gone"]),
+            "told": _told(repo),
+            "labelled": {f"{repo.name}#{number}": graded(labels) for number, labels in repo.labels.items()},
+            "red": reds(repo, tasks),
+            "today": repo.today,
+            "syncing": repo.work.syncing,
+            "bumps": repo.bumps,
+            "unread": repo.unread})
     return {"repos": shown, "nodes": nodes, "yours": waiting}

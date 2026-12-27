@@ -9,15 +9,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from review_helpers import (SCRIPTS, copy_template, fixture_template, limited, setUpModule,  # noqa: F401
-                            run_bash as _run_bash)
+from review_helpers import (
+    SCRIPTS,
+    copy_template,
+    fixture_template,
+    limited,
+    setUpModule,  # noqa: F401
+    run_bash as _run_bash)
 
 HELPER = SCRIPTS / "git-branch-drop.sh"
 OWNER = "acme/widgets"
 OTHER_OID = "d84f1368f0000000000000000000000000000000"
 
-SPELLINGS = ("main", "Main", "MAIN", "heads/main", "refs/heads/main",
-             "origin/main", "refs/remotes/origin/main")
+SPELLINGS = ("main", "Main", "MAIN", "heads/main", "refs/heads/main", "origin/main", "refs/remotes/origin/main")
 
 
 def run_bash(script, **env):
@@ -65,7 +69,8 @@ class Fixture(unittest.TestCase):
             '  printf "%s" "$STUB_ROWS"; exit "${STUB_EXIT:-0}"\n'
             'fi\n'
             'echo "unexpected gh call: $*" >&2; exit 9\n',
-            encoding="utf-8", newline="\n")
+            encoding="utf-8",
+            newline="\n")
         stub.chmod(0o755)
 
     def at(self, script):
@@ -77,13 +82,17 @@ class Fixture(unittest.TestCase):
         return self.at(f"git rev-parse refs/heads/{branch}")
 
     def exists(self, branch="feat/x"):
-        return run_bash(f'cd "$W"\ngit show-ref --verify --quiet "refs/heads/{branch}"',
-                        W=self.work).returncode == 0
+        return run_bash(f'cd "$W"\ngit show-ref --verify --quiet "refs/heads/{branch}"', W=self.work).returncode == 0
 
     @staticmethod
     def row(state="MERGED", oid="", base="main", number=7, owner=OWNER):
-        return {"number": number, "state": state, "url": f"u{number}", "headRefOid": oid,
-                "baseRefName": base, "headRepository": {"nameWithOwner": owner}}
+        return {
+            "number": number,
+            "state": state,
+            "url": f"u{number}",
+            "headRefOid": oid,
+            "baseRefName": base,
+            "headRepository": {"nameWithOwner": owner}}
 
     def helper(self, branch="feat/x", rows=None, exit_code="0", move="", take=""):
         if rows is None:
@@ -93,9 +102,17 @@ class Fixture(unittest.TestCase):
         # and a stub behind them never runs. `pwd` gives the directory in the shell's own spelling.
         return run_bash(
             'cd "$W"\nPATH="$(cd "$STUB_BIN" && pwd):$PATH"\nbash "$H" "$B"',
-            W=self.work, R=self.root, H=str(HELPER), B=branch, STUB_BIN=self.bin,
-            STUB_OWNER=OWNER, STUB_ROWS=json.dumps(rows), STUB_EXIT=exit_code,
-            STUB_MOVE=move, STUB_TAKE=take, GH_LIMIT_DIR=self.root + "/gh-limit")
+            W=self.work,
+            R=self.root,
+            H=str(HELPER),
+            B=branch,
+            STUB_BIN=self.bin,
+            STUB_OWNER=OWNER,
+            STUB_ROWS=json.dumps(rows),
+            STUB_EXIT=exit_code,
+            STUB_MOVE=move,
+            STUB_TAKE=take,
+            GH_LIMIT_DIR=self.root + "/gh-limit")
 
     def stub_git(self):
         """A `git` first on PATH that runs STUB_TAKE as the delete starts, after every read of the state.
@@ -110,7 +127,8 @@ class Fixture(unittest.TestCase):
             'if [ "$1 ${2:-}" = "worktree list" ] && [ -e "$R/blind" ]; then exit 1; fi\n'
             'if [ "$1 ${3:-}" = "update-ref refs/heads/feat/x" ] && [ -e "$R/stuck" ]; then exit 1; fi\n'
             'exec git "$@"\n',
-            encoding="utf-8", newline="\n")
+            encoding="utf-8",
+            newline="\n")
         stub.chmod(0o755)
 
 
@@ -273,7 +291,8 @@ class TheHelperKeepsWhatHasNotLanded(Fixture):
             'input=$(cat)\n'
             'case "$input" in worktree\\ *) exit 1 ;; esac\n'
             'printf "%s" "$input" | tr "$@"\n',
-            encoding="utf-8", newline="\n")
+            encoding="utf-8",
+            newline="\n")
         stub.chmod(0o755)
         result = self.helper()
         self.assertEqual(12, result.returncode, result.stderr)
@@ -322,7 +341,8 @@ class TheHelperKeepsWhatHasNotLanded(Fixture):
             "input=$(cat)\n"
             'if [ "$input" = unreadable ]; then exit 1; fi\n'
             "printf '%s\\n' \"$input\" | tr \"$@\"\n",
-            encoding="utf-8", newline="\n")
+            encoding="utf-8",
+            newline="\n")
         stub.chmod(0o755)
         for name in ("BISECT_START", "rebase-merge/head-name", "rebase-merge/update-refs"):
             with self.subTest(name=name):
@@ -342,8 +362,10 @@ class TheHelperKeepsWhatHasNotLanded(Fixture):
                 '&& git worktree add -q "$R/elsewhere" feat/x && cd "$R/elsewhere" '
                 '&& echo theirs > a.txt && git commit -qam "the branch edits a.txt" '
                 '&& { git rebase -q main > /dev/null 2>&1 || true; }')
-        self.assertEqual("detached", self.at(
-            'cd "$R/elsewhere" && { git symbolic-ref -q HEAD || echo detached; }'),
+        self.assertEqual(
+            "detached",
+            self.at(
+                'cd "$R/elsewhere" && { git symbolic-ref -q HEAD || echo detached; }'),
             "the rebase did not stop, so this test proves nothing")
         result = self.helper()
         self.assertEqual(4, result.returncode, result.stderr)
@@ -363,11 +385,15 @@ class TheHelperKeepsWhatHasNotLanded(Fixture):
                 '&& git worktree add -q -b feat/top "$R/elsewhere" feat/x && cd "$R/elsewhere" '
                 '&& echo theirs > a.txt && git commit -qam "the top edits a.txt" '
                 '&& { git rebase -q --update-refs main > /dev/null 2>&1 || true; }')
-        self.assertEqual("detached", self.at(
-            'cd "$R/elsewhere" && { git symbolic-ref -q HEAD || echo detached; }'),
+        self.assertEqual(
+            "detached",
+            self.at(
+                'cd "$R/elsewhere" && { git symbolic-ref -q HEAD || echo detached; }'),
             "the rebase did not stop, so this test proves nothing")
-        self.assertIn("refs/heads/feat/x", self.at(
-            'cat "$(git rev-parse --git-common-dir)"/worktrees/elsewhere/rebase-merge/update-refs'),
+        self.assertIn(
+            "refs/heads/feat/x",
+            self.at(
+                'cat "$(git rev-parse --git-common-dir)"/worktrees/elsewhere/rebase-merge/update-refs'),
             "feat/x is not among the refs the replay will update")
         result = self.helper()
         self.assertEqual(4, result.returncode, result.stderr)
@@ -378,8 +404,10 @@ class TheHelperKeepsWhatHasNotLanded(Fixture):
         self.at('git worktree add -q "$R/elsewhere" feat/x && cd "$R/elsewhere" '
                 '&& for n in 1 2 3; do echo "$n" > "n$n.txt" && git add -A && git commit -qm "step $n"; done '
                 '&& git bisect start feat/x main > /dev/null 2>&1')
-        self.assertEqual("detached", self.at(
-            'cd "$R/elsewhere" && { git symbolic-ref -q HEAD || echo detached; }'),
+        self.assertEqual(
+            "detached",
+            self.at(
+                'cd "$R/elsewhere" && { git symbolic-ref -q HEAD || echo detached; }'),
             "the bisect checked nothing out, so this test proves nothing")
         result = self.helper()
         self.assertEqual(4, result.returncode, result.stderr)

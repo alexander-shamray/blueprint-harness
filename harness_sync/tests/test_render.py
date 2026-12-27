@@ -55,7 +55,9 @@ class RenderTests(unittest.TestCase):
         # blueprint-frontend's config kept the raw merge and worktree-remove denies after the base dropped them, so
         # its rendered settings denied what the boundaries document admits and the synced suite refused it.
         b = {"permissions": {"deny": ["Edit(.git/**)"]}}
-        out = render_settings(b, cfg(deny=["Edit(package.json)", "Bash(gh pr merge:*)", " Bash(git worktree remove:*)"]))
+        out = render_settings(
+            b,
+            cfg(deny=["Edit(package.json)", "Bash(gh pr merge:*)", " Bash(git worktree remove:*)"]))
         self.assertEqual(["Edit(.git/**)", "Edit(package.json)"], out["permissions"]["deny"])
 
     def test_no_retired_deny_is_in_the_base(self) -> None:
@@ -98,16 +100,24 @@ class RenderTests(unittest.TestCase):
         self.assertEqual("config env 'a' is already set by the base as 'A'", str(ctx.exception))
 
     def test_render_validates_settings_shape(self) -> None:
-        for bad, key in (({"allow": "Bash(x)"}, "allow"), ({"ask": []}, "ask"), ({"env": {"A": 1}}, "env"),
-                         ({"hooks": {"Stop": [1]}}, "hooks"), ({"hooks": {"Stop": [{"hooks": [{}]}]}}, "hooks")):
+        for bad, key in (
+            ({"allow": "Bash(x)"}, "allow"),
+            ({"ask": []}, "ask"),
+            ({"env": {"A": 1}}, "env"),
+            ({"hooks": {"Stop": [1]}}, "hooks"),
+            ({"hooks": {"Stop": [{"hooks": [{}]}]}}, "hooks")
+        ):
             with self.subTest(bad=bad):
                 with self.assertRaises(RenderError) as ctx:
                     render_settings(base(), cfg(**bad))
                 self.assertIn(key, str(ctx.exception))
 
     def test_output_shape_follows_base(self) -> None:
-        for b in ({"permissions": {"allow": ["x"]}}, {"extra": 1, "env": {}, "permissions": {}, "hooks": {}},
-                  {"$schema": "s", "hooks": {}, "zzz": [1], "env": {"A": "1"}}):
+        for b in (
+            {"permissions": {"allow": ["x"]}},
+            {"extra": 1, "env": {}, "permissions": {}, "hooks": {}},
+            {"$schema": "s", "hooks": {}, "zzz": [1], "env": {"A": "1"}}
+        ):
             with self.subTest(base=b):
                 out = render_settings(b, cfg())
                 self.assertEqual(out, b)
@@ -126,14 +136,24 @@ class RenderTests(unittest.TestCase):
         # A deny wins over every allow it matches, not only the one spelled as it is.
         denying = base()
         denying["permissions"]["deny"] += ["Edit(.claude/scripts/**)", "WebFetch"]
-        for allow in ("Bash(git push --force origin:*)", "Bash(git push --force origin main)",
-                      "Edit(.claude/scripts/x.sh)", "Edit(./.claude/scripts/sub/**)", "WebFetch(domain:example.com)"):
+        for allow in (
+            "Bash(git push --force origin:*)",
+            "Bash(git push --force origin main)",
+            "Edit(.claude/scripts/x.sh)",
+            "Edit(./.claude/scripts/sub/**)",
+            "WebFetch(domain:example.com)"
+        ):
             with self.subTest(allow=allow), self.assertRaises(RenderError) as ctx:
                 render_settings(denying, cfg(allow=[allow]))
             self.assertIn("denied by the base", str(ctx.exception))
         # The controls: near spellings no deny here matches.
-        for allow in ("Bash(git push origin:*)", "Bash(git push --forcefully)", "Edit(.claude/scriptsx/a.sh)",
-                      "Edit(docs/**)", "Read(.claude/scripts/x.sh)"):
+        for allow in (
+            "Bash(git push origin:*)",
+            "Bash(git push --forcefully)",
+            "Edit(.claude/scriptsx/a.sh)",
+            "Edit(docs/**)",
+            "Read(.claude/scripts/x.sh)"
+        ):
             with self.subTest(allow=allow):
                 self.assertIn(allow, render_settings(denying, cfg(allow=[allow]))["permissions"]["allow"])
 
@@ -142,9 +162,15 @@ class RenderTests(unittest.TestCase):
         # anchored anyway, and one of one component reaches any depth, with or without `./`.
         denying = base()
         denying["permissions"]["deny"] += ["Edit(/.harness/**)", "Edit(.claude/scripts/**)", "Edit(NuGet.Config)"]
-        for allow in ("Edit(.harness/config.json)", "Edit(./.harness/config.json)", "Edit(/.harness/x/**)",
-                      "Edit(/.claude/scripts/x.sh)", "Edit(src/NuGet.Config)", "Edit(NuGet.Config)",
-                      "Edit(/NuGet.Config)"):
+        for allow in (
+            "Edit(.harness/config.json)",
+            "Edit(./.harness/config.json)",
+            "Edit(/.harness/x/**)",
+            "Edit(/.claude/scripts/x.sh)",
+            "Edit(src/NuGet.Config)",
+            "Edit(NuGet.Config)",
+            "Edit(/NuGet.Config)"
+        ):
             with self.subTest(allow=allow), self.assertRaises(RenderError) as ctx:
                 render_settings(denying, cfg(allow=[allow]))
             self.assertIn("denied by the base", str(ctx.exception))
@@ -180,14 +206,22 @@ class RenderTests(unittest.TestCase):
 
         def asked(command: str) -> bool:
             return any(_covers(rule, f"Bash({command})") for rule in ask)
-        for command in ("bash artifacts/handoff/fix-settings.sh", "py -3.12 artifacts/handoff/file-issue.py",
-                        "bash .claude/worktrees/conductshare/artifacts/handoff/verdict-g1.sh",
-                        "py -3.12 .claude/worktrees/x/artifacts/handoff/apply-again.py"):
+        for command in (
+            "bash artifacts/handoff/fix-settings.sh",
+            "py -3.12 artifacts/handoff/file-issue.py",
+            "bash .claude/worktrees/conductshare/artifacts/handoff/verdict-g1.sh",
+            "py -3.12 .claude/worktrees/x/artifacts/handoff/apply-again.py"
+        ):
             with self.subTest(command=command):
                 self.assertTrue(asked(command))
-        for command in ("bash artifacts/other.sh", "bash .claude/scripts/pr-state.sh 1", "py -3.12 artifacts/x.py",
-                        "python artifacts/handoff/x.py", "cat artifacts/handoff/x.sh",
-                        "py -3.12 .claude/scripts/dispatch_board.py handoff G1 artifacts/handoff/x.sh"):
+        for command in (
+            "bash artifacts/other.sh",
+            "bash .claude/scripts/pr-state.sh 1",
+            "py -3.12 artifacts/x.py",
+            "python artifacts/handoff/x.py",
+            "cat artifacts/handoff/x.sh",
+            "py -3.12 .claude/scripts/dispatch_board.py handoff G1 artifacts/handoff/x.sh"
+        ):
             with self.subTest(command=command):
                 self.assertFalse(asked(command))
 

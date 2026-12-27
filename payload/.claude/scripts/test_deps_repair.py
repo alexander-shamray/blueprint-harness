@@ -128,8 +128,14 @@ class Repairing(InRoot):
         state["deps"]["rerun"] = [OID, OTHER]
         dr.save_state(self.directory, state)
         self.repair = self.repairs(tools, **more)
-        return deps.night_loop(self.root, self.run_name, tools, self.repair, cutoff or NOW + timedelta(hours=5),
-                               lambda: self.now, self.sleep)
+        return deps.night_loop(
+            self.root,
+            self.run_name,
+            tools,
+            self.repair,
+            cutoff or NOW + timedelta(hours=5),
+            lambda: self.now,
+            self.sleep)
 
 
 class OneIssueACause(Repairing):
@@ -145,8 +151,9 @@ class OneIssueACause(Repairing):
     def test_two_update_sets_of_one_group_are_two_causes(self):
         rows = [red(1, title="Bump the npm group with 2 updates"), red(2, title="Bump the npm group with 2 updates")]
         rows[0]["headRefName"], rows[1]["headRefName"] = "dependabot/npm/npm-0a1b2c", "dependabot/npm/npm-3d4e5f"
-        self.assertEqual(["bump the npm group set 0a1b2c with 2 updates",
-                          "bump the npm group set 3d4e5f with 2 updates"], list(deps.causes(rows)))
+        self.assertEqual(
+            ["bump the npm group set 0a1b2c with 2 updates", "bump the npm group set 3d4e5f with 2 updates"],
+            list(deps.causes(rows)))
 
     def test_a_long_group_keeps_its_digest_through_the_cut_to_one_line(self):
         name = "development-dependencies-of-the-admin-web-and-its-end-to-end-suites-x"
@@ -168,8 +175,9 @@ class OneIssueACause(Repairing):
 
     def test_a_cause_whose_issue_closed_is_asked_once_to_rebase_whoever_repaired_it(self):
         tools = RepairTools([red()], [red(oid=OTHER)], issues=[issue(31, state="CLOSED")])
-        self.assertEqual((7, "rebase", "repaired: asked Dependabot to rebase onto the fix of #31"),
-                         facts(self.go(tools))[-1])
+        self.assertEqual(
+            (7, "rebase", "repaired: asked Dependabot to rebase onto the fix of #31"),
+            facts(self.go(tools))[-1])
         self.assertEqual((7, "report", "repaired once by #31 and still red"), facts(self.go(tools))[-1])
         self.assertEqual([("rebase", 7, OID)], tools.writes)
         self.assertEqual([], tools.calls)
@@ -179,8 +187,9 @@ class OneIssueACause(Repairing):
             with self.subTest(reason=reason):
                 self.setUp()
                 tools = RepairTools([red()], issues=[{**issue(31, state="CLOSED"), "stateReason": reason}])
-                self.assertEqual((7, "report", "not repaired: #31 was closed with nothing landed"),
-                                 facts(self.go(tools))[-1])
+                self.assertEqual(
+                    (7, "report", "not repaired: #31 was closed with nothing landed"),
+                    facts(self.go(tools))[-1])
                 self.assertEqual([], tools.writes + tools.calls)
                 self.assertEqual({}, self.records())
 
@@ -190,11 +199,14 @@ class OneIssueACause(Repairing):
         state = dr.load_state(directory)
         state["deps"]["repairs"] = {CAUSE: {"issue": 31, "state": "repaired", "rebased": [7]}}
         dr.save_state(directory, state)
-        tools = RepairTools([red(), red(8, oid=OTHER, title="Bump x from 1 to 2 in /b")],
-                            issues=[issue(31, state="CLOSED")])
-        self.assertEqual([(7, "report", "repaired once by #31 and still red"),
-                          (8, "rebase", "repaired: asked Dependabot to rebase onto the fix of #31")],
-                         facts(self.go(tools)))
+        tools = RepairTools(
+            [red(), red(8, oid=OTHER, title="Bump x from 1 to 2 in /b")],
+            issues=[issue(31, state="CLOSED")])
+        self.assertEqual(
+            [
+                (7, "report", "repaired once by #31 and still red"),
+                (8, "rebase", "repaired: asked Dependabot to rebase onto the fix of #31")],
+            facts(self.go(tools)))
         self.setUp()
         earlier = deps.start_night(self.root, 2, NOW - timedelta(days=1))
         dr.save_state(dr.run_dir(self.root, earlier), state)
@@ -221,8 +233,9 @@ class OneIssueACause(Repairing):
                 self.setUp()
                 tools = RepairTools([red()], issues=[issue(31, state=state)])
                 tools.owned_issues = frozenset()
-                self.assertEqual((7, "report", "not repaired: #31 carries the cause's title and is not the owner's"),
-                                 facts(self.go(tools))[-1])
+                self.assertEqual(
+                    (7, "report", "not repaired: #31 carries the cause's title and is not the owner's"),
+                    facts(self.go(tools))[-1])
                 self.assertEqual([], tools.calls)
 
     def test_an_authorship_that_cannot_be_read_repairs_nothing(self):
@@ -272,16 +285,20 @@ class OneIssueACause(Repairing):
         tools = RepairTools(rows)
         events = self.go(tools)
         self.assertEqual(1, len(tools.filed))
-        self.assertEqual("Dependabot red: bump redis from 1 to 2; bump postgres from 1 to 2; "
-                         "bump grafana/loki from 1 to 2", tools.filed[0][0].splitlines()[0])
+        self.assertEqual(
+            "Dependabot red: bump redis from 1 to 2; bump postgres from 1 to 2; "
+            "bump grafana/loki from 1 to 2",
+            tools.filed[0][0].splitlines()[0])
         for row in rows:
             self.assertIn(f"- #{row['number']} at {row['headRefOid']}: mirror", tools.filed[0][0])
         self.assertEqual(1, len(tools.children))
         self.assertEqual([(n, "wait", "repair started: #40") for n in (1, 2, 3)], facts(events))
         self.assertEqual([(n, "wait", "repair running: #40") for n in (1, 2, 3)], facts(self.go(tools))[-3:])
         cells = json.loads((self.directory / "place-40.json").read_text(encoding="utf-8"))
-        self.assertEqual("Repair the red Dependabot bump: bump redis from 1 to 2 and bump postgres from 1 to 2 and "
-                         "bump grafana/loki from 1 to 2", cells["task"])
+        self.assertEqual(
+            "Repair the red Dependabot bump: bump redis from 1 to 2 and bump postgres from 1 to 2 and "
+            "bump grafana/loki from 1 to 2",
+            cells["task"])
 
     def test_another_check_directory_or_ecosystem_is_another_issue(self):
         first, one = self.pin(1, "redis"), [["bump redis from 1 to 2"], ["bump y from 1 to 2"]]
@@ -292,8 +309,9 @@ class OneIssueACause(Repairing):
         bare = [red(1), red(2, title="Bump y from 1 to 2")]
         bare[0]["headRefName"] = bare[1]["headRefName"] = "y"
         self.assertEqual(2, len(self.bundled(*bare)), "a branch that names no ecosystem says nothing is shared")
-        groups = [red(1, title="Bump the web group across 2 directories with 3 updates"),
-                  red(2, title="Bump the api group across 1 directory with 3 updates")]
+        groups = [
+            red(1, title="Bump the web group across 2 directories with 3 updates"),
+            red(2, title="Bump the api group across 1 directory with 3 updates")]
         for row in groups:
             row["headRefName"] = f"dependabot/npm_and_yarn/g{row['number']}-0a1b2c"
         self.assertEqual(2, len(self.bundled(*groups)), "a count of directories says nothing is shared")
@@ -351,8 +369,9 @@ class OneIssueACause(Repairing):
         tools.call = lambda *argv, **more: tools.calls.append(argv) or (3, "", "cannot resolve this checkout")
         events = self.go(tools)
         self.assertEqual(1, len(tools.calls))
-        self.assertEqual((7, "report", "not repaired: gh-issue-hand.sh exited 3: cannot resolve this checkout"),
-                         facts(events)[-1])
+        self.assertEqual(
+            (7, "report", "not repaired: gh-issue-hand.sh exited 3: cannot resolve this checkout"),
+            facts(events)[-1])
         self.assertEqual({}, self.records())
 
     def test_a_pull_request_not_wholly_dependabot_s_is_not_repaired(self):
@@ -368,24 +387,44 @@ class TheLaunchSequence(Repairing):
     def test_the_sequence_is_place_fork_move_launch_run(self):
         tools = RepairTools([red()])
         self.go(tools)
-        self.assertEqual(["gh-issue-hand.sh", "tasks place", "git-worktree-fork.sh", "tasks move", "launch"],
-                         tools.names())
+        self.assertEqual(
+            ["gh-issue-hand.sh", "tasks place", "git-worktree-fork.sh", "tasks move", "launch"],
+            tools.names())
         tasks, run = str(self.tasks), self.run_name
         branch, worktree = "fix/deps-bump-x-from-1-to-2-40", ".claude/worktrees/deps-40"
-        self.assertEqual([(BOARD, "tasks", "place", "--tasks", tasks, "--run", run, "1", "D1", "40"),
-                          ("git-worktree-fork.sh", worktree, branch),
-                          (BOARD, "tasks", "move", "--tasks", tasks, "--run", run, "D1", "--branch", branch,
-                           "--worktree", worktree),
-                          (BOARD, "launch", run, "D1", "--tasks", tasks, "--branch", branch, "--worktree", worktree)],
-                         tools.calls[1:])
+        self.assertEqual(
+            [
+                (BOARD, "tasks", "place", "--tasks", tasks, "--run", run, "1", "D1", "40"),
+                ("git-worktree-fork.sh", worktree, branch),
+                (
+                    BOARD,
+                    "tasks",
+                    "move",
+                    "--tasks",
+                    tasks,
+                    "--run",
+                    run,
+                    "D1",
+                    "--branch",
+                    branch,
+                    "--worktree",
+                    worktree),
+                (BOARD, "launch", run, "D1", "--tasks", tasks, "--branch", branch, "--worktree", worktree)],
+            tools.calls[1:])
         self.assertEqual([(BOARD, "run", run, "D1")], [child.argv for child in tools.children])
         self.assertEqual("running", self.records()[CAUSE]["state"])
 
     def test_the_placement_file_holds_opus_and_the_cells(self):
         self.go(RepairTools([red()]))
         cells = json.loads((self.directory / "place-40.json").read_text(encoding="utf-8"))
-        self.assertEqual({"task": f"Repair the red Dependabot bump: {CAUSE}", "labels": "bug, medium, code",
-                          "depends": "none", "model": "Opus", "conflicts": "none"}, cells)
+        self.assertEqual(
+            {
+                "task": f"Repair the red Dependabot bump: {CAUSE}",
+                "labels": "bug, medium, code",
+                "depends": "none",
+                "model": "Opus",
+                "conflicts": "none"},
+            cells)
         self.assertEqual(set(db.PLACED), set(cells))
         task = (self.directory / "D1.task.txt").read_text(encoding="utf-8")
         self.assertIn(f"Repair the red Dependabot bump: {CAUSE}", task)
@@ -422,11 +461,17 @@ class TheLaunchSequence(Repairing):
         tools.answers[(BOARD, "launch")] = [(2, "", "refused: D1 is not launched: main is red: #9 u\n")]
         events = self.go(tools)
         self.assertEqual("tasks back", tools.names()[-1])
-        self.assertEqual((BOARD, "tasks", "back", "--tasks", str(self.tasks), "--run", self.run_name, "D1"),
-                         tools.calls[-1])
+        self.assertEqual(
+            (BOARD, "tasks", "back", "--tasks", str(self.tasks), "--run", self.run_name, "D1"),
+            tools.calls[-1])
         self.assertEqual([], tools.children)
-        self.assertEqual((7, "report", "repair not started (#40): launch refused: refused: D1 is not launched: "
-                          "main is red: #9 u"), facts(events)[-1])
+        self.assertEqual(
+            (
+                7,
+                "report",
+                "repair not started (#40): launch refused: refused: D1 is not launched: "
+                "main is red: #9 u"),
+            facts(events)[-1])
 
     def test_a_refused_fork_moves_and_sends_back_nothing(self):
         tools = RepairTools([red()])
@@ -450,12 +495,21 @@ class TheLaunchSequence(Repairing):
         tools = self.started("D1: merged-claimed pr #50")
         tools.answers[(BOARD, "verify")] = [(0, f"verified {MERGED}\n", "")]
         self.assertTrue(self.end(tools))
-        self.assertEqual(["result", "verify", "git pull", "git merge-base", "tasks done", "git-worktree-remove.sh",
-                          "git-branch-drop.sh"], tools.names())
+        self.assertEqual(
+            [
+                "result",
+                "verify",
+                "git pull",
+                "git merge-base",
+                "tasks done",
+                "git-worktree-remove.sh",
+                "git-branch-drop.sh"],
+            tools.names())
         self.assertIn(("git", "pull", "--ff-only"), tools.calls)
         self.assertIn(("git", "merge-base", "--is-ancestor", MERGED, "main"), tools.calls)
-        self.assertEqual(("git-worktree-remove.sh", ".claude/worktrees/deps-40", "fix/deps-bump-x-from-1-to-2-40"),
-                         tools.calls[-2])
+        self.assertEqual(
+            ("git-worktree-remove.sh", ".claude/worktrees/deps-40", "fix/deps-bump-x-from-1-to-2-40"),
+            tools.calls[-2])
         self.assertEqual("repaired", self.records()[CAUSE]["state"])
         self.assertFalse(self.repair.busy())
 
@@ -489,8 +543,9 @@ class TheLaunchSequence(Repairing):
 
     def test_a_verify_that_could_not_read_github_is_tried_again(self):
         tools = self.started("D1: merged-claimed pr #50")
-        tools.answers[(BOARD, "verify")] = [(2, "", "refused: GitHub could not be read"),
-                                            (0, f"verified {MERGED}\n", "")]
+        tools.answers[(BOARD, "verify")] = [
+            (2, "", "refused: GitHub could not be read"),
+            (0, f"verified {MERGED}\n", "")]
         self.end(tools)
         self.assertEqual(["result", "verify"], tools.names())
         self.assertEqual("verify", self.records()[CAUSE]["state"])
@@ -518,8 +573,12 @@ class TheLaunchSequence(Repairing):
         self.assertEqual(["result", "tasks back"], tools.names())
         record = self.records()[CAUSE]
         self.assertEqual("yielded", record["state"])
-        self.assertEqual(("Still waiting", "the repair of #40 gave its seat up, and the next /dispatch run goes on "
-                          "with it: waits for X3: 1 path; X3 holds it"), deps._repair_line(record))
+        self.assertEqual(
+            (
+                "Still waiting",
+                "the repair of #40 gave its seat up, and the next /dispatch run goes on "
+                "with it: waits for X3: 1 path; X3 holds it"),
+            deps._repair_line(record))
 
     def test_a_night_whose_only_red_cause_yielded_ends(self):
         tools = RepairTools([red(7)])
@@ -528,8 +587,13 @@ class TheLaunchSequence(Repairing):
         self.assertEqual("nothing left to move", self.loop(tools))
         self.assertEqual(NOW + timedelta(seconds=deps.CHILD_SECONDS), self.now)
         events = dr.load_state(self.directory)["deps"]["events"]
-        self.assertEqual((7, deps.LEAVE, "the repair of #40 gave its seat up, and the next /dispatch run goes on "
-                          "with it: waits for X3: 1 path; X3 holds it"), facts(events)[-1])
+        self.assertEqual(
+            (
+                7,
+                deps.LEAVE,
+                "the repair of #40 gave its seat up, and the next /dispatch run goes on "
+                "with it: waits for X3: 1 path; X3 holds it"),
+            facts(events)[-1])
         self.assertEqual("Still waiting", deps.section_of(events))
 
     def test_a_result_that_cannot_be_read_is_a_failure(self):
@@ -584,8 +648,9 @@ class TheLaunchSequence(Repairing):
     def test_run_exit_2_passes_its_refused_line_to_result(self):
         tools = self.started("D1: crashed-before-launch - run refused before launch: no claude on PATH")
         self.end(tools, 2, "refused: no claude on PATH\n")
-        self.assertEqual((BOARD, "result", self.run_name, "D1", "--refused", "refused: no claude on PATH"),
-                         tools.calls[0])
+        self.assertEqual(
+            (BOARD, "result", self.run_name, "D1", "--refused", "refused: no claude on PATH"),
+            tools.calls[0])
 
     def test_no_more_than_pairs_run_at_once(self):
         rows = [red(7), red(8, oid=OTHER, title="Bump y from 1 to 2")]
@@ -640,18 +705,29 @@ class TheLaunchSequence(Repairing):
         self.assertLessEqual(self.now, cutoff + timedelta(seconds=deps.LINGER_SECONDS + deps.PASS_SECONDS))
         self.assertFalse(tools.children[0].killed)
         record = dr.load_state(self.directory)["deps"]["repairs"][CAUSE]
-        self.assertEqual(("limit", "its executor outlasted the night: the next one reads it"),
-                         (record["state"], record["why"]))
+        self.assertEqual(
+            ("limit", "its executor outlasted the night: the next one reads it"),
+            (record["state"], record["why"]))
         self.assertFalse(self.repair.busy())
 
     def test_a_record_an_earlier_attempt_left_mid_launch_is_not_launched_again(self):
         tools = RepairTools([red(7)])
-        self.state_["deps"]["repairs"] = {CAUSE: {"issue": 40, "run": self.run_name, "prs": [7], "state": "filed",
-                                                  "why": "", "notes": []}}
+        self.state_["deps"]["repairs"] = {CAUSE: {
+            "issue": 40,
+            "run": self.run_name,
+            "prs": [7],
+            "state": "filed",
+            "why": "",
+            "notes": []}}
         events = self.go(tools)
         self.assertEqual([], tools.calls)
-        self.assertEqual((7, "report", "repair failed (#40): an earlier attempt at the night ended before its "
-                          "repair did"), facts(events)[-1])
+        self.assertEqual(
+            (
+                7,
+                "report",
+                "repair failed (#40): an earlier attempt at the night ended before its "
+                "repair did"),
+            facts(events)[-1])
 
     def test_after_a_limit_ended_the_night_nothing_is_run_again(self):
         rows = [red(7), red(8, oid=OTHER, title="Bump y from 1 to 2")]
@@ -768,11 +844,19 @@ class TheCommandLinesBehindTools(InRoot):
         return deps.Tools(self.root)
 
     def test_a_bash_helper_gets_its_arguments_its_stdin_and_the_marker(self):
-        tools = self.script("gh-issue-hand.sh", '#!/usr/bin/env bash\nread -r title\n'
-                            'echo "$1 $2 $3 [$title] ${HARNESS_DISPATCHED-unset}"\n')
-        self.assertEqual((0, "bug medium code [Dependabot red: é] 1\n", ""),
-                         tools.call("gh-issue-hand.sh", "bug", "medium", "code", stdin="Dependabot red: é\n\nbody\n",
-                                    env={"HARNESS_DISPATCHED": "1"}))
+        tools = self.script(
+            "gh-issue-hand.sh",
+            '#!/usr/bin/env bash\nread -r title\n'
+            'echo "$1 $2 $3 [$title] ${HARNESS_DISPATCHED-unset}"\n')
+        self.assertEqual(
+            (0, "bug medium code [Dependabot red: é] 1\n", ""),
+            tools.call(
+                "gh-issue-hand.sh",
+                "bug",
+                "medium",
+                "code",
+                stdin="Dependabot red: é\n\nbody\n",
+                env={"HARNESS_DISPATCHED": "1"}))
 
     def test_a_command_given_input_is_bounded_as_every_other_is(self):
         # `subprocess.run`'s own timeout does not end a hung Git Bash, so no command may reach it.
@@ -785,16 +869,19 @@ class TheCommandLinesBehindTools(InRoot):
     def test_a_command_that_outlasts_its_limit_is_an_exit(self):
         tools = self.script("gh-issue-hand.sh", "#!/usr/bin/env bash\ncat\n")
         with mock.patch.object(db, "run_bounded", side_effect=deps.subprocess.TimeoutExpired("x", 1)):
-            self.assertEqual((-1, "", f"gh-issue-hand.sh took over {deps.REPAIR_TIMEOUT} s"),
-                             tools.call("gh-issue-hand.sh", "bug", "medium", "code", stdin="t\n"))
+            self.assertEqual(
+                (-1, "", f"gh-issue-hand.sh took over {deps.REPAIR_TIMEOUT} s"),
+                tools.call("gh-issue-hand.sh", "bug", "medium", "code", stdin="t\n"))
 
     def test_a_helper_s_exit_and_stderr_come_back(self):
         tools = self.script("git-worktree-fork.sh", "#!/usr/bin/env bash\necho no >&2\nexit 4\n")
         self.assertEqual((4, "", "no\n"), tools.call("git-worktree-fork.sh", "w", "b"))
 
     def test_a_python_command_runs_from_the_checkout_s_scripts(self):
-        tools = self.script("dispatch_board.py", "import os, sys\nprint(sys.argv[1:], 'HARNESS_DISPATCHED' in "
-                            "os.environ)\n")
+        tools = self.script(
+            "dispatch_board.py",
+            "import os, sys\nprint(sys.argv[1:], 'HARNESS_DISPATCHED' in "
+            "os.environ)\n")
         with mock.patch.dict("os.environ"):
             os.environ.pop("HARNESS_DISPATCHED", None)
             code, out, err = tools.call("dispatch_board.py", "tasks", "back")
@@ -810,8 +897,10 @@ class TheCommandLinesBehindTools(InRoot):
             self.assertEqual((-1, "", "no Git bash found"), deps.Tools(self.root).call("git-branch-drop.sh", "b"))
 
     def test_a_spawned_command_is_polled_and_read_once_it_ends(self):
-        tools = self.script("dispatch_board.py", "import sys\nprint('waited 0 s')\n"
-                            "print('refused: x', file=sys.stderr)\nsys.exit(2)\n")
+        tools = self.script(
+            "dispatch_board.py",
+            "import sys\nprint('waited 0 s')\n"
+            "print('refused: x', file=sys.stderr)\nsys.exit(2)\n")
         child = tools.spawn("dispatch_board.py", "run", "r", "D1")
         child.process.wait(timeout=60)
         self.assertEqual(2, child.poll())
@@ -843,10 +932,18 @@ class TheReportNamesEachRepair(Repairing):
 
     def report(self, **record):
         state = dr.load_state(self.directory)
-        state["deps"]["repairs"] = {CAUSE: {"issue": 40, "run": self.run_name, "group": "D1", "prs": [7],
-                                            "why": "", "notes": [], **record}}
-        state["groups"]["D1"] = {"status": "done", "usage": {"input_tokens": 5, "output_tokens": 7},
-                                 "usage_sources": ["modelUsage"]}
+        state["deps"]["repairs"] = {CAUSE: {
+            "issue": 40,
+            "run": self.run_name,
+            "group": "D1",
+            "prs": [7],
+            "why": "",
+            "notes": [],
+            **record}}
+        state["groups"]["D1"] = {
+            "status": "done",
+            "usage": {"input_tokens": 5, "output_tokens": 7},
+            "usage_sources": ["modelUsage"]}
         dr.save_state(self.directory, state)
         tools = RepairTools([])
         tools.answers[(BOARD, "usage")] = [(0, "weekly: not read, no source is set\n", "")]
@@ -899,8 +996,10 @@ class ACauseBesideAnOpenDispatchRun(Repairing):
 
     def listed(self, gid="B1", **cells):
         text = self.tasks.read_text(encoding="utf-8")
-        self.tasks.write_text(db.place(text, 1, gid, 40, **{**deps.place_cells(CAUSE), **cells}), encoding="utf-8",
-                              newline="\n")
+        self.tasks.write_text(
+            db.place(text, 1, gid, 40, **{**deps.place_cells(CAUSE), **cells}),
+            encoding="utf-8",
+            newline="\n")
 
     def test_the_cause_is_filed_for_the_run_and_nothing_is_launched(self):
         tools, events = self.given()
@@ -988,8 +1087,13 @@ class ACauseBesideAnOpenDispatchRun(Repairing):
         for state, action in (("verify", "wait"), ("unconfirmed", "report")):
             with self.subTest(state=state):
                 self.setUp()
-                self.state_["deps"]["repairs"] = {f"{CAUSE} (night x)": {"issue": 40, "run": self.run_name, "prs": [],
-                                                                         "state": state, "why": "w", "notes": []}}
+                self.state_["deps"]["repairs"] = {f"{CAUSE} (night x)": {
+                    "issue": 40,
+                    "run": self.run_name,
+                    "prs": [],
+                    "state": state,
+                    "why": "w",
+                    "notes": []}}
                 tools = RepairTools([red()], issues=[issue(40, state="CLOSED")])
                 self.repair = self.repairs(tools)
                 self.repair.notes, self.repair.saved = self.state_["deps"], lambda: None
@@ -1042,8 +1146,10 @@ class ACauseBesideAnOpenDispatchRun(Repairing):
         self.listed("B1")
         text = self.tasks.read_text(encoding="utf-8")
         group = db.groups(db.parse_tasks(text))[0]
-        self.tasks.write_text(db.move_to_in_progress(text, group, "fix/x", ".claude/worktrees/x", NOW.date()),
-                              encoding="utf-8", newline="\n")
+        self.tasks.write_text(
+            db.move_to_in_progress(text, group, "fix/x", ".claude/worktrees/x", NOW.date()),
+            encoding="utf-8",
+            newline="\n")
         tools, events = self.next_night()
         self.assertEqual([], tools.calls)
         self.assertEqual((7, "leave", "#40 is in progress on the task list"), facts(events)[-1])
@@ -1061,9 +1167,12 @@ class ACauseBesideAnOpenDispatchRun(Repairing):
         self.assertEqual((7, "report", "repair already attempted: #40"), facts(events)[-1])
 
     def test_an_untaken_issue_the_owner_must_answer_is_not_launched(self):
-        for name, cells, labels in (("an OWNER row", {"depends": "OWNER"}, []), ("a label", {}, [{"name": "Paused"}]),
-                                    ("a label and no row", None, [{"name": "question"}]),
-                                    ("an agent's no and no row", None, [{"name": "agent-skip"}])):
+        for name, cells, labels in (
+            ("an OWNER row", {"depends": "OWNER"}, []),
+            ("a label", {}, [{"name": "Paused"}]),
+            ("a label and no row", None, [{"name": "question"}]),
+            ("an agent's no and no row", None, [{"name": "agent-skip"}])
+        ):
             with self.subTest(name=name):
                 self.setUp()
                 self.given()
@@ -1074,16 +1183,20 @@ class ACauseBesideAnOpenDispatchRun(Repairing):
                 self.assertEqual((7, "report", "not repaired: #40 waits on the owner"), facts(events)[-1])
 
     def test_a_row_that_waits_or_shares_its_group_is_the_next_run_s_alone(self):
-        for name, depends, mate, why in (("waits", "#41", False, "depends on open #41"),
-                                         ("shares", "none", True, "group B1 holds it with other work")):
+        for name, depends, mate, why in (
+            ("waits", "#41", False, "depends on open #41"),
+            ("shares", "none", True, "group B1 holds it with other work")
+        ):
             with self.subTest(name=name):
                 self.setUp()
                 self.given()
                 self.listed("B1", depends=depends)
                 if mate:
                     text = self.tasks.read_text(encoding="utf-8")
-                    self.tasks.write_text(db.place(text, 1, "B1", 41, **deps.place_cells("y")), encoding="utf-8",
-                                          newline="\n")
+                    self.tasks.write_text(
+                        db.place(text, 1, "B1", 41, **deps.place_cells("y")),
+                        encoding="utf-8",
+                        newline="\n")
                 tools, events = self.next_night(issues=[issue(40), issue(41, title="another")])
                 self.assertEqual([], tools.calls)
                 self.assertEqual((7, "leave", f"#40 is left to the next /dispatch run: {why}"), facts(events)[-1])
@@ -1106,7 +1219,9 @@ class AHeldDependencyIsPreparedOnce(Repairing):
     TITLE = "Dependabot held: MassTransit: bump masstransit from 8 to 9; bump masstransit.rabbitmq from 8 to 9"
 
     def held(self, *listings, **more):
-        rows = [pr(7, title="Bump MassTransit from 8 to 9 in /a"), red(8, title="Bump MassTransit.RabbitMQ from 8 to 9")]
+        rows = [
+            pr(7, title="Bump MassTransit from 8 to 9 in /a"),
+            red(8, title="Bump MassTransit.RabbitMQ from 8 to 9")]
         return RepairTools(*(listings or (rows,)), hold=("MassTransit*",), **more)
 
     def asking(self, **more):
@@ -1116,16 +1231,25 @@ class AHeldDependencyIsPreparedOnce(Repairing):
         tools = self.held()
         events = self.go(tools)
         self.assertEqual([], tools.writes)
-        self.assertEqual([(7, "wait", "held by deps_hold: preparation started: #40"),
-                          (8, "wait", "held by deps_hold: preparation started: #40")], facts(events))
+        self.assertEqual(
+            [
+                (7, "wait", "held by deps_hold: preparation started: #40"),
+                (8, "wait", "held by deps_hold: preparation started: #40")],
+            facts(events))
         (text, env), = tools.filed
         self.assertEqual({db.DISPATCHED: "1"}, env)
         self.assertEqual(self.TITLE, text.splitlines()[0])
-        for part in (f"- #7 at {OID}: Bump MassTransit", f"- #8 at {OID}: Bump MassTransit.RabbitMQ",
-                     "the owner's decision", "a resource only the owner has", "`## Owner decisions`"):
+        for part in (
+            f"- #7 at {OID}: Bump MassTransit",
+            f"- #8 at {OID}: Bump MassTransit.RabbitMQ",
+            "the owner's decision",
+            "a resource only the owner has",
+            "`## Owner decisions`"
+        ):
             self.assertIn(part, text)
-        self.assertEqual(["gh-issue-hand.sh", "tasks place", "git-worktree-fork.sh", "tasks move", "launch"],
-                         tools.names())
+        self.assertEqual(
+            ["gh-issue-hand.sh", "tasks place", "git-worktree-fork.sh", "tasks move", "launch"],
+            tools.names())
         self.assertEqual(1, len(tools.children))
         self.go(tools)
         self.assertEqual(1, len(tools.filed))
@@ -1157,8 +1281,9 @@ class AHeldDependencyIsPreparedOnce(Repairing):
         record, = self.records().values()
         self.assertEqual("asked", record["state"])
         self.assertEqual("Needs a human", deps._repair_line(record)[0])
-        self.assertEqual((8, deps.LEAVE, "held by deps_hold: prepared, and #40 asks the owner"),
-                         facts(self.go(tools))[-1])
+        self.assertEqual(
+            (8, deps.LEAVE, "held by deps_hold: prepared, and #40 asks the owner"),
+            facts(self.go(tools))[-1])
 
     def earlier(self, state):
         """An earlier night whose record of the entry's issue ended in `state`."""
@@ -1170,8 +1295,13 @@ class AHeldDependencyIsPreparedOnce(Repairing):
     def test_a_preparation_that_failed_is_reported_the_next_night_not_called_a_question(self):
         self.earlier("failed")
         tools = self.held(issues=[self.asking()])
-        self.assertEqual((8, "report", "held by deps_hold: its preparation was tried and did not end in a question: "
-                                       "#40"), facts(self.go(tools))[-1])
+        self.assertEqual(
+            (
+                8,
+                "report",
+                "held by deps_hold: its preparation was tried and did not end in a question: "
+                "#40"),
+            facts(self.go(tools))[-1])
         self.assertEqual([], tools.calls)
 
     def test_a_dispatch_run_s_hand_back_is_the_question_whatever_the_night_s_record_says(self):
@@ -1185,8 +1315,13 @@ class AHeldDependencyIsPreparedOnce(Repairing):
                     run["groups"]["B1"] = {"issues": [40], **ended}
                     dr.save_state(directory, run)
                     tools = self.held(issues=[self.asking()])
-                    self.assertEqual((8, deps.LEAVE, "held by deps_hold: #40 holds its preparation and its question "
-                                                     "to the owner"), facts(self.go(tools))[-1])
+                    self.assertEqual(
+                        (
+                            8,
+                            deps.LEAVE,
+                            "held by deps_hold: #40 holds its preparation and its question "
+                            "to the owner"),
+                        facts(self.go(tools))[-1])
 
     def test_a_later_night_asks_nothing_again_while_the_issue_is_open(self):
         # A newer version of a bump the open issue does not name is the same question.
@@ -1195,14 +1330,24 @@ class AHeldDependencyIsPreparedOnce(Repairing):
                 self.setUp()
                 self.earlier("asked")
                 tools = self.held(issues=[self.asking(title=title)])
-                self.assertEqual((8, deps.LEAVE, "held by deps_hold: #40 holds its preparation and its question to "
-                                                 "the owner"), facts(self.go(tools))[-1])
+                self.assertEqual(
+                    (
+                        8,
+                        deps.LEAVE,
+                        "held by deps_hold: #40 holds its preparation and its question to "
+                        "the owner"),
+                    facts(self.go(tools))[-1])
                 self.assertEqual([], tools.calls + tools.writes)
 
     def test_a_closed_issue_answers_for_the_versions_it_named_alone(self):
         tools = self.held(issues=[self.asking(state="CLOSED")])
-        self.assertEqual((8, "report", "held by deps_hold: #40 is closed and this pull request still open: a person "
-                                       "lands or closes it"), facts(self.go(tools))[-1])
+        self.assertEqual(
+            (
+                8,
+                "report",
+                "held by deps_hold: #40 is closed and this pull request still open: a person "
+                "lands or closes it"),
+            facts(self.go(tools))[-1])
         self.assertEqual([], tools.calls)
         self.setUp()
         tools = self.held([pr(7, title="Bump MassTransit from 8 to 10")], issues=[self.asking(state="CLOSED")])
@@ -1214,17 +1359,23 @@ class AHeldDependencyIsPreparedOnce(Repairing):
         for others in ([], [issue(41, title="Dependabot held: every dependency: bump left-pad from 1 to 2")]):
             with self.subTest(open=len(others)):
                 self.setUp()
-                closed = issue(39, title="Dependabot held: every dependency: bump masstransit from 8 to 9",
-                               state="CLOSED")
+                closed = issue(
+                    39,
+                    title="Dependabot held: every dependency: bump masstransit from 8 to 9",
+                    state="CLOSED")
                 tools = RepairTools(rows, hold=("*",), issues=[closed, *others])
-                named = (7, "report", "held by deps_hold: #39 is closed and this pull request still open: a person "
-                                      "lands or closes it")
+                named = (
+                    7,
+                    "report",
+                    "held by deps_hold: #39 is closed and this pull request still open: a person "
+                    "lands or closes it")
                 told = facts(self.go(tools))
                 self.assertEqual({named[:2], (8, "report" if others else "wait")}, {fact[:2] for fact in told})
                 self.assertIn(named, told)
-                self.assertEqual([] if others else ["- #8 at"],
-                                 [line[:7] for text, _ in tools.filed for line in text.splitlines()
-                                  if line.startswith("- #")])
+                self.assertEqual(
+                    [] if others else ["- #8 at"],
+                    [line[:7] for text, _ in tools.filed for line in text.splitlines()
+                     if line.startswith("- #")])
                 # Nor does a later pass call the named one part of what is being prepared.
                 self.assertEqual(named, [fact for fact in facts(self.go(tools)) if fact[0] == 7][-1])
 
@@ -1245,16 +1396,20 @@ class AHeldDependencyIsPreparedOnce(Repairing):
 
     def test_a_record_that_replaced_a_closed_issue_s_keeps_what_that_one_answered_for(self):
         night = dr.load_state(self.directory)
-        night["deps"]["repairs"] = {"held MassTransit": {"issue": 41, "state": "asked", "causes": ["bump b"],
-                                                         "closed": {"bump a": 40}}}
+        night["deps"]["repairs"] = {"held MassTransit": {
+            "issue": 41,
+            "state": "asked",
+            "causes": ["bump b"],
+            "closed": {"bump a": 40}}}
         dr.save_state(self.directory, night)
         self.assertEqual({40: {"bump a"}, 41: {"bump b"}}, deps.Ledger(self.root).covered)
 
     def test_a_hold_of_everything_is_a_held_entry_and_its_hand_back_a_question(self):
         tools = RepairTools([pr(7, title="Bump MassTransit from 8 to 9")], hold=("*",))
         self.assertEqual([(7, "wait", "held by deps_hold: preparation started: #40")], facts(self.go(tools)))
-        self.assertEqual("Dependabot held: every dependency: bump masstransit from 8 to 9",
-                         tools.filed[0][0].splitlines()[0])
+        self.assertEqual(
+            "Dependabot held: every dependency: bump masstransit from 8 to 9",
+            tools.filed[0][0].splitlines()[0])
         self.assertIn("hand it back unmerged", (self.directory / "D1.task.txt").read_text(encoding="utf-8"))
         tools.result("D1: handed-back - PR #50 is green")
         tools.children[0].code = 0
@@ -1278,17 +1433,20 @@ class AHeldDependencyIsPreparedOnce(Repairing):
     def test_one_not_wholly_dependabot_s_is_left_out(self):
         tools = self.held()
         tools.owns[7] = (3, "foreign: commit abc")
-        self.assertEqual([(7, "report", "foreign: commit abc"),
-                          (8, "wait", "held by deps_hold: preparation started: #40")], facts(self.go(tools)))
+        self.assertEqual(
+            [(7, "report", "foreign: commit abc"), (8, "wait", "held by deps_hold: preparation started: #40")],
+            facts(self.go(tools)))
         self.assertNotIn("- #7 ", tools.filed[0][0])
         # Nor does a later pass say its preparation is under way.
-        self.assertEqual([(7, "report", "foreign: commit abc")],
-                         [fact for fact in facts(self.go(tools)) if fact[0] == 7])
+        self.assertEqual(
+            [(7, "report", "foreign: commit abc")],
+            [fact for fact in facts(self.go(tools)) if fact[0] == 7])
 
     def test_on_a_red_main_nothing_is_prepared(self):
         tools = self.held(red=["main is red: #90 build"])
-        self.assertEqual((8, deps.LEAVE, "held by deps_hold: prepared once main is green: main is red: #90 build"),
-                         facts(self.go(tools))[-1])
+        self.assertEqual(
+            (8, deps.LEAVE, "held by deps_hold: prepared once main is green: main is red: #90 build"),
+            facts(self.go(tools))[-1])
         self.assertEqual([], tools.calls)
 
     def test_issues_that_cannot_be_read_prepare_nothing(self):
@@ -1316,8 +1474,9 @@ class BesideDispatchAndResuming(Repairing):
         events = self.go(tools)
         self.assertEqual(["gh-issue-hand.sh"], tools.names()[before:])
         self.assertEqual(1, len(tools.children))
-        self.assertEqual([(7, "wait", "repair running: #40"), (8, "leave", f"given to /dispatch run {LATER}: #41")],
-                         facts(events)[-2:])
+        self.assertEqual(
+            [(7, "wait", "repair running: #40"), (8, "leave", f"given to /dispatch run {LATER}: #41")],
+            facts(events)[-2:])
 
     def test_a_dispatch_run_opened_while_the_issue_was_filed_is_given_it(self):
         tools = RepairTools([red(7)])
@@ -1335,8 +1494,9 @@ class BesideDispatchAndResuming(Repairing):
         self.assertEqual(0, code, printed)
         self.assertEqual([("merge", 7, OID)], tools.writes)
         self.assertEqual(["gh-issue-hand.sh"], tools.names())
-        self.assertIn(f"- #8 Bump x from 1 to 2: given to /dispatch run {DISPATCH}: #40",
-                      (self.directory / "report.md").read_text(encoding="utf-8"))
+        self.assertIn(
+            f"- #8 Bump x from 1 to 2: given to /dispatch run {DISPATCH}: #40",
+            (self.directory / "report.md").read_text(encoding="utf-8"))
 
     def test_a_read_that_cannot_tell_whether_a_run_is_open_files_and_launches_nothing(self):
         def unread():
@@ -1344,8 +1504,9 @@ class BesideDispatchAndResuming(Repairing):
         tools = RepairTools([red(7)])
         events = self.go(tools, beside=unread)
         self.assertEqual([], tools.calls)
-        self.assertEqual((7, "report", "not repaired: whether /dispatch is open here could not be read"),
-                         facts(events)[-1])
+        self.assertEqual(
+            (7, "report", "not repaired: whether /dispatch is open here could not be read"),
+            facts(events)[-1])
 
     def night(self, tools, *flags, beside=None):
         self.now = NOW + timedelta(hours=1)
@@ -1354,16 +1515,33 @@ class BesideDispatchAndResuming(Repairing):
             self.now += timedelta(seconds=seconds)
         with mock.patch.object(deps, "dispatch_open", lambda root, tasks: beside), \
                 mock.patch.object(deps, "task_list", lambda root: self.tasks):
-            return cli(["night", *flags], root=self.root, run_command=lambda argv: 0, clock=lambda: self.now,
-                       tools=tools, sleep=sleep, kernel32=FakeKernel32())
+            return cli(
+                ["night", *flags],
+                root=self.root,
+                run_command=lambda argv: 0,
+                clock=lambda: self.now,
+                tools=tools,
+                sleep=sleep,
+                kernel32=FakeKernel32())
 
     def unfinished(self, status="running", reported=False, held=None, reason=None):
         state = dr.load_state(self.directory)
-        state["groups"]["D1"] = {"status": status, "issues": [40], "branch": "fix/deps-x-40",
-                                 "worktree": ".claude/worktrees/deps-40", "merge_oid": MERGED}
-        state["deps"]["repairs"] = {CAUSE: {"issue": 40, "run": self.run_name, "group": "D1", "prs": [7],
-                                            "branch": "fix/deps-x-40", "worktree": ".claude/worktrees/deps-40",
-                                            "state": "running", "why": "", "notes": []}}
+        state["groups"]["D1"] = {
+            "status": status,
+            "issues": [40],
+            "branch": "fix/deps-x-40",
+            "worktree": ".claude/worktrees/deps-40",
+            "merge_oid": MERGED}
+        state["deps"]["repairs"] = {CAUSE: {
+            "issue": 40,
+            "run": self.run_name,
+            "group": "D1",
+            "prs": [7],
+            "branch": "fix/deps-x-40",
+            "worktree": ".claude/worktrees/deps-40",
+            "state": "running",
+            "why": "",
+            "notes": []}}
         if held:
             state["groups"]["D1"]["reason"] = reason
             state["deps"]["repairs"][CAUSE]["held"] = held
@@ -1396,8 +1574,9 @@ class BesideDispatchAndResuming(Repairing):
                 self.assertEqual(state, dr.load_state(self.directory)["deps"]["repairs"][CAUSE]["state"])
                 if state == "asked":
                     comment = next(argv[4] for argv in tools.calls if argv[0] == "issue_decisions.py")
-                    self.assertIn("the owner's: does the new licence suit us?",
-                                  Path(comment).read_text(encoding="utf-8"))
+                    self.assertIn(
+                        "the owner's: does the new licence suit us?",
+                        Path(comment).read_text(encoding="utf-8"))
 
     def test_a_night_ended_between_a_yield_and_its_back_sends_it_back_ready(self):
         self.unfinished("yielded")
@@ -1426,8 +1605,7 @@ class BesideDispatchAndResuming(Repairing):
         self.assertNotEqual(self.run_name, new)
         self.assertEqual((BOARD, "resume", self.run_name), tools.calls[0])
         self.assertEqual([(BOARD, "run", self.run_name, "D1")], [child.argv for child in tools.children])
-        self.assertIn((BOARD, "tasks", "back", "--tasks", str(self.tasks), "--run", self.run_name, "D1"),
-                      tools.calls)
+        self.assertIn((BOARD, "tasks", "back", "--tasks", str(self.tasks), "--run", self.run_name, "D1"), tools.calls)
         self.assertEqual("failed", dr.load_state(dr.run_dir(self.root, new))["deps"]["repairs"][CAUSE]["state"])
 
     def test_a_night_whose_groups_all_closed_is_not_resumed(self):
@@ -1509,14 +1687,16 @@ class BesideDispatchAndResuming(Repairing):
         self.state_["deps"]["repairs"] = dr.load_state(self.directory)["deps"]["repairs"]
         tools = RepairTools([])
         self.go(tools, opened="20261203-220000")
-        self.assertEqual(("limit", "not resumed: /dispatch run 20261203-220000 is open"),
-                         (self.records()[CAUSE]["state"], self.records()[CAUSE]["why"]))
+        self.assertEqual(
+            ("limit", "not resumed: /dispatch run 20261203-220000 is open"),
+            (self.records()[CAUSE]["state"], self.records()[CAUSE]["why"]))
 
     def test_a_repair_that_cannot_be_resumed_does_not_hold_the_night(self):
         gone = (2, "", "refused: state.json is not JSON")
-        cases = (("running", {"opened": DISPATCH}, None, f"not resumed: /dispatch run {DISPATCH} is open"),
-                 ("account", {}, None, "held on the account the API refused"),
-                 ("running", {}, gone, f"night {{run}} was not resumed: {gone[2]}"))
+        cases = (
+            ("running", {"opened": DISPATCH}, None, f"not resumed: /dispatch run {DISPATCH} is open"),
+            ("account", {}, None, "held on the account the API refused"),
+            ("running", {}, gone, f"night {{run}} was not resumed: {gone[2]}"))
         for held in (None, "x"):
             for status, more, answer, why in cases:
                 with self.subTest(held=held, status=status, more=more):
@@ -1552,8 +1732,10 @@ class BesideDispatchAndResuming(Repairing):
         self.assertEqual("repaired", dr.load_state(self.directory)["deps"]["repairs"][CAUSE]["state"])
 
     def test_a_night_that_resumes_a_stopped_one_takes_its_stop_file_away(self):
-        for line, ran in (("relaunch D1", "run"),
-                          ("wait D1: the window resets 2026-12-04T03:00:00+00:00, then relaunch", "wait")):
+        for line, ran in (
+            ("relaunch D1", "run"),
+            ("wait D1: the window resets 2026-12-04T03:00:00+00:00, then relaunch", "wait")
+        ):
             with self.subTest(line=line):
                 self.setUp()
                 self.unfinished("relaunch", reported=True)
@@ -1574,8 +1756,11 @@ class BesideDispatchAndResuming(Repairing):
                 self.assertEqual((ran, False), seen[0])
 
     def test_a_stop_file_stays_where_nothing_is_resumed(self):
-        for name, more, halted in (("the night's own", {}, False), ("the night has ended", {}, True),
-                                   ("an earlier night's, unread", {"resume": (2, "", "refused: x")}, False)):
+        for name, more, halted in (
+            ("the night's own", {}, False),
+            ("the night has ended", {}, True),
+            ("an earlier night's, unread", {"resume": (2, "", "refused: x")}, False)
+        ):
             with self.subTest(name):
                 self.setUp()
                 self.unfinished("relaunch")
@@ -1628,8 +1813,11 @@ class TheSoleWriterClaimNamesTheRepair(unittest.TestCase):
     sole write as the rule names that write where it states it. A runbook line telling an executor to skip its own
     write restates the claim for that executor only, and is not read here."""
 
-    DOCS = ("docs/commands/deps.md", "docs/commands/dispatch.md", "docs/harness/working-rules.md",
-            ".claude/commands/dispatch.md")
+    DOCS = (
+        "docs/commands/deps.md",
+        "docs/commands/dispatch.md",
+        "docs/harness/working-rules.md",
+        ".claude/commands/dispatch.md")
 
     def test_each_claim_names_the_repair_s_done_or_back(self):
         root = Path(__file__).resolve().parents[2]

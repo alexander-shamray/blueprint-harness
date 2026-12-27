@@ -8,10 +8,33 @@ from unittest import mock
 from viewer import run_viewer as rv, test_page_memory as pages
 from viewer.test_run_viewer import RUN
 
-ITEM = {"title": "", "question": "Q1", "since": None, "day": "", "holds": 0, "steps": 0, "command": "", "url": None, "pr": None, "held": [],
-        "by_hand": False, "tasks": [], "id": "Q1", "repo": "", "what": "Which of the two"}
-REPLY = {"to": "Q1", "issue": "None#None", "closed": "", "state": "", "text": "", "until": "", "refused": "",
-         "card": {"why": "a night asks", "choices": [{"answer": "The first", "then": "a night takes it"}, {"answer": "The second", "then": ""}]}}
+ITEM = {
+    "title": "",
+    "question": "Q1",
+    "since": None,
+    "day": "",
+    "holds": 0,
+    "steps": 0,
+    "command": "",
+    "url": None,
+    "pr": None,
+    "held": [],
+    "by_hand": False,
+    "tasks": [],
+    "id": "Q1",
+    "repo": "",
+    "what": "Which of the two"}
+REPLY = {
+    "to": "Q1",
+    "issue": "None#None",
+    "closed": "",
+    "state": "",
+    "text": "",
+    "until": "",
+    "refused": "",
+    "card": {
+        "why": "a night asks",
+        "choices": [{"answer": "The first", "then": "a night takes it"}, {"answer": "The second", "then": ""}]}}
 DESK = {"run": RUN, "limit": 500, "conductor": True, "given": {}}
 
 
@@ -101,7 +124,10 @@ cases["the card keeps to the list's width"] = async () => {
 @unittest.skipUnless(pages.BROWSER or os.environ.get("CI"), "needs Chrome")
 class AnswerPageTests(unittest.TestCase):
     def test_the_cards_that_take_an_answer(self):
-        told = "".join(f"const {name} = {json.dumps(value)};" for name, value in (("ITEM", ITEM), ("REPLY", REPLY), ("DESK", DESK)))
+        told = "".join(f"const {name} = {json.dumps(value)};" for name, value in (
+            ("ITEM", ITEM),
+            ("REPLY", REPLY),
+            ("DESK", DESK)))
         with mock.patch.multiple(pages, Runs=Runs, handler=handler, CONTROLS=told, CASES=CASES):
             found = pages.browse("name => true")
         for name, wrong in found.items():

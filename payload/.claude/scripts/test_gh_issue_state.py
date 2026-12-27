@@ -24,17 +24,24 @@ class GhIssueState(unittest.TestCase):
     def run_helper(self, *args, issue=None, fail=""):
         path = os.pathsep.join((str(self.bin), os.environ["PATH"]))
         return subprocess.run(
-            [BASH, str(HELPER), *args], capture_output=True, text=True, encoding="utf-8",
-            env=os.environ | {"PATH": path, "STUB_LOG": str(self.log), "STUB_ISSUE": json.dumps(issue or {}),
-                              "STUB_FAIL": fail})
+            [BASH, str(HELPER), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=os.environ | {
+                "PATH": path,
+                "STUB_LOG": str(self.log),
+                "STUB_ISSUE": json.dumps(issue or {}),
+                "STUB_FAIL": fail})
 
     def test_an_open_and_a_closed_issue_print_their_state_alone(self):
         for state in ("open", "closed"):
             with self.subTest(state=state):
                 result = self.run_helper("own/api.v2", "12", issue={"state": state, "title": "x", "body": "y"})
                 self.assertEqual((0, f"{state.upper()}\n"), (result.returncode, result.stdout), result.stderr)
-        self.assertEqual({"api repos/own/api.v2/issues/12 --jq"},
-                         set(self.log.read_text(encoding="utf-8").splitlines()))
+        self.assertEqual(
+            {"api repos/own/api.v2/issues/12 --jq"},
+            set(self.log.read_text(encoding="utf-8").splitlines()))
 
     def test_a_closed_pull_request_is_no_closed_issue(self):
         result = self.run_helper("own/api", "12", issue={"state": "closed", "pull_request": {"url": "u"}})
@@ -49,11 +56,15 @@ class GhIssueState(unittest.TestCase):
                 self.assertIn(why, result.stderr)
 
     def test_another_shape_of_argument_reads_nothing(self):
-        for args, why in ((("own/api",), "usage"), (("own", "12"), "not an <owner>/<repo>"),
-                          (("own/..", "12"), "not an <owner>/<repo>"),
-                          (("own/api/pulls", "12"), "not an <owner>/<repo>"),
-                          (("-X/api", "12"), "not an <owner>/<repo>"), (("own/api", "012"), "positive number"),
-                          (("own/api", "12/comments"), "positive number")):
+        for args, why in (
+            (("own/api",), "usage"),
+            (("own", "12"), "not an <owner>/<repo>"),
+            (("own/..", "12"), "not an <owner>/<repo>"),
+            (("own/api/pulls", "12"), "not an <owner>/<repo>"),
+            (("-X/api", "12"), "not an <owner>/<repo>"),
+            (("own/api", "012"), "positive number"),
+            (("own/api", "12/comments"), "positive number")
+        ):
             with self.subTest(args=args):
                 result = self.run_helper(*args)
                 self.assertEqual(2, result.returncode)

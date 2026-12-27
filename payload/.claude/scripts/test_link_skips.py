@@ -79,14 +79,17 @@ class OnlyAHostThatGrantsNoLinkSkips(unittest.TestCase):
             skip_only_without_links(refused, "link")
 
     def test_a_posix_host_that_grants_no_link_skips(self):
-        for refused in (OSError(errno.EPERM, "no"), OSError(errno.ENOTSUP, "no"),
-                        OSError(errno.ENOSYS, "no"), NotImplementedError()):
+        for refused in (
+            OSError(errno.EPERM, "no"),
+            OSError(errno.ENOTSUP, "no"),
+            OSError(errno.ENOSYS, "no"),
+            NotImplementedError()
+        ):
             with self.subTest(refused=refused), self.assertRaises(unittest.SkipTest):
                 self.attempt("linux", refused)
 
     def test_a_windows_host_that_grants_no_link_skips(self):
-        for refused in (windows_refusal(1314), windows_refusal(1), windows_refusal(50),
-                        NotImplementedError()):
+        for refused in (windows_refusal(1314), windows_refusal(1), windows_refusal(50), NotImplementedError()):
             with self.subTest(refused=refused), self.assertRaises(unittest.SkipTest):
                 self.attempt("win32", refused)
 

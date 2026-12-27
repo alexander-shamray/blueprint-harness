@@ -56,8 +56,7 @@ def link_directory(link: Path, outside: Path) -> None:
     except (OSError, NotImplementedError) as refused:
         if not host_grants_no_link(refused) or os.name != "nt":
             skip_only_without_links(refused, "directory link")
-        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)],
-                              capture_output=True)
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True)
         if made.returncode:
             raise AssertionError(f"mklink /J failed ({made.returncode}): {made.stdout!r} {made.stderr!r}")
 
@@ -68,20 +67,25 @@ class OnlyAHostThatGrantsNoLinkSkips(unittest.TestCase):
             skip_only_without_links(refused, "link")
 
     def test_a_posix_host_that_grants_no_link_skips(self) -> None:
-        for refused in (OSError(errno.EPERM, "no"), OSError(errno.ENOTSUP, "no"),
-                        OSError(errno.ENOSYS, "no"), NotImplementedError()):
+        for refused in (
+            OSError(errno.EPERM, "no"),
+            OSError(errno.ENOTSUP, "no"),
+            OSError(errno.ENOSYS, "no"),
+            NotImplementedError()
+        ):
             with self.subTest(refused=refused), self.assertRaises(unittest.SkipTest):
                 self.attempt("linux", refused)
 
     def test_a_windows_host_that_grants_no_link_skips(self) -> None:
-        for refused in (windows_refusal(1314), windows_refusal(1), windows_refusal(50),
-                        NotImplementedError()):
+        for refused in (windows_refusal(1314), windows_refusal(1), windows_refusal(50), NotImplementedError()):
             with self.subTest(refused=refused), self.assertRaises(unittest.SkipTest):
                 self.attempt("win32", refused)
 
     def test_a_missing_parent_raises_rather_than_skips(self) -> None:
-        for platform, missing in (("linux", FileNotFoundError(errno.ENOENT, "no parent")),
-                                  ("win32", windows_refusal(3, errno.ENOENT))):
+        for platform, missing in (
+            ("linux", FileNotFoundError(errno.ENOENT, "no parent")),
+            ("win32", windows_refusal(3, errno.ENOENT))
+        ):
             with self.subTest(platform=platform), self.assertRaises(OSError) as caught:
                 self.attempt(platform, missing)
             self.assertIs(missing, caught.exception)
@@ -335,8 +339,19 @@ class ApplyTests(unittest.TestCase):
         outside = self.target.parent / "outside.txt"
         outside.write_bytes(b"keep")
         h = "0" * 64
-        entries = ["../outside.txt", str(outside), "..\\outside.txt", "a\\b", "C:/x", "a/./b", "a//b", "",
-                   ".harness/config.json", ".HARNESS/Config.json", ".git/config", ".Git/config"]
+        entries = [
+            "../outside.txt",
+            str(outside),
+            "..\\outside.txt",
+            "a\\b",
+            "C:/x",
+            "a/./b",
+            "a//b",
+            "",
+            ".harness/config.json",
+            ".HARNESS/Config.json",
+            ".git/config",
+            ".Git/config"]
         for entry in entries:
             with self.subTest(entry=entry):
                 self.old_manifest({entry: h})
@@ -355,12 +370,15 @@ class ApplyTests(unittest.TestCase):
 
     def test_malformed_manifest_refused(self) -> None:
         good = "0" * 64
-        bad = [b"not json", b"[]", b'{"harness_commit": "' + COMMIT.encode() + b'"}',
-               json.dumps({"harness_commit": COMMIT, "files": []}).encode(),
-               json.dumps({"harness_commit": COMMIT, "files": {"a": 1}}).encode(),
-               json.dumps({"harness_commit": COMMIT, "files": {"a": "ABC"}}).encode(),
-               json.dumps({"harness_commit": "zz", "files": {"a": good}}).encode(),
-               json.dumps({"harness_commit": COMMIT, "files": {}, "extra": 1}).encode()]
+        bad = [
+            b"not json",
+            b"[]",
+            b'{"harness_commit": "' + COMMIT.encode() + b'"}',
+            json.dumps({"harness_commit": COMMIT, "files": []}).encode(),
+            json.dumps({"harness_commit": COMMIT, "files": {"a": 1}}).encode(),
+            json.dumps({"harness_commit": COMMIT, "files": {"a": "ABC"}}).encode(),
+            json.dumps({"harness_commit": "zz", "files": {"a": good}}).encode(),
+            json.dumps({"harness_commit": COMMIT, "files": {}, "extra": 1}).encode()]
         for data in bad:
             with self.subTest(data=data):
                 self.put(self.target, ".harness/manifest.json", data)
@@ -438,10 +456,16 @@ class ApplyTests(unittest.TestCase):
     def test_the_drift_gate_files_must_stay_managed(self) -> None:
         # Without its gate or the workflow that runs it, a target stays green and is never checked again.
         for key in ("exclude", "local"):
-            for glob in (".github/harness-drift/**", ".github/harness-drift/drift_gate.py",
-                         ".github/workflows/gates.yml", ".github/workflows/*.yml", ".github/**",
-                         # A local glob is matched folded, so a case variant would keep the gate undelivered too.
-                         ".GITHUB/harness-drift/**", ".github/Workflows/gates.yml"):
+            for glob in (
+                ".github/harness-drift/**",
+                ".github/harness-drift/drift_gate.py",
+                ".github/workflows/gates.yml",
+                ".github/workflows/*.yml",
+                ".github/**",
+                # A local glob is matched folded, so a case variant would keep the gate undelivered too.
+                ".GITHUB/harness-drift/**",
+                ".github/Workflows/gates.yml"
+            ):
                 with self.subTest(key=key, glob=glob):
                     self.config({**CONFIG, key: [glob]})
                     with self.assertRaises(ApplyError) as ctx:
@@ -585,13 +609,24 @@ class ApplyTests(unittest.TestCase):
 GENERATOR = Path(__file__).resolve().parents[2] / "payload" / ".github" / "setup-gate" / "setup_docs.py"
 # The least manifest the generator documents, its Python pinned in a file the payload manages.
 SETUP = {
-    "repo": "o/r", "about": "A target.", "clone": {"url": "https://example.invalid/r.git", "where": "Anywhere."},
-    "tools": {"python": {"name": "Python", "for": "Everything.", "os": ["linux"],
-                         "version": {"pin": {"file": ".github/pin.yml", "pattern": "python-version: '([0-9.]+)'"}},
-                         "check": {"all": ["python3.12", "--version"]}, "output": "Python <version>",
-                         "install": {"linux": "sudo apt install python3.12"}}},
-    "roles": {"developer": {"title": "Developer", "who": "A developer.", "tools": ["python"], "secrets": [],
-                            "steps": [], "failures": []}},
+    "repo": "o/r",
+    "about": "A target.",
+    "clone": {"url": "https://example.invalid/r.git", "where": "Anywhere."},
+    "tools": {"python": {
+        "name": "Python",
+        "for": "Everything.",
+        "os": ["linux"],
+        "version": {"pin": {"file": ".github/pin.yml", "pattern": "python-version: '([0-9.]+)'"}},
+        "check": {"all": ["python3.12", "--version"]},
+        "output": "Python <version>",
+        "install": {"linux": "sudo apt install python3.12"}}},
+    "roles": {"developer": {
+        "title": "Developer",
+        "who": "A developer.",
+        "tools": ["python"],
+        "secrets": [],
+        "steps": [],
+        "failures": []}},
 }
 
 
@@ -618,8 +653,11 @@ class SetupDocumentsTests(unittest.TestCase):
 
     def check(self) -> int:
         """The setup gate's step, run with the generator the target now holds."""
-        done = subprocess.run([sys.executable, ".github/setup-gate/setup_docs.py", "check"], cwd=self.target,
-                              capture_output=True, text=True)
+        done = subprocess.run(
+            [sys.executable, ".github/setup-gate/setup_docs.py", "check"],
+            cwd=self.target,
+            capture_output=True,
+            text=True)
         self.assertNotEqual(done.returncode, 2, done.stderr)
         return done.returncode
 
@@ -658,8 +696,10 @@ class SetupDocumentsTests(unittest.TestCase):
         self.assertFalse((self.target / "docs").exists())
 
     def test_an_excluded_generator_writes_no_documents(self) -> None:
-        self.put(self.target, ".harness/config.json",
-                 json.dumps({**CONFIG, "exclude": [".github/setup-gate/**"]}).encode())
+        self.put(
+            self.target,
+            ".harness/config.json",
+            json.dumps({**CONFIG, "exclude": [".github/setup-gate/**"]}).encode())
         apply(self.payload, self.target, COMMIT)
         self.assertFalse((self.target / "docs").exists())
 
@@ -690,7 +730,9 @@ class SetupDocumentsTests(unittest.TestCase):
             with self.subTest(rel=rel):
                 pinned = json.loads(json.dumps(SETUP))
                 # A minimum, which no install line need repeat, so the generator itself would take what it reads.
-                pinned["tools"]["python"]["version"] = {"minimum": {"file": rel, "pattern": "python-version: '([0-9.]+)'"}}
+                pinned["tools"]["python"]["version"] = {"minimum": {
+                    "file": rel,
+                    "pattern": "python-version: '([0-9.]+)'"}}
                 self.setup_manifest(pinned)
                 with self.assertRaises(ApplyError):
                     apply(self.payload, self.target, COMMIT)

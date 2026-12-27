@@ -158,8 +158,12 @@ def find_bash() -> str | None:
     return shutil.which("bash")
 
 
-def run_step(script: str, env: dict[str, str], cwd: Path | None = None,
-             stubs: str | None = None) -> tuple[int, str, str]:
+def run_step(
+    script: str,
+    env: dict[str, str],
+    cwd: Path | None = None,
+    stubs: str | None = None
+) -> tuple[int, str, str]:
     """A step's script under bash: its exit, its output and what it wrote to $GITHUB_OUTPUT. The programs in `stubs`
     stand in for the machine's."""
     if stubs is not None:
@@ -174,8 +178,7 @@ def run_step(script: str, env: dict[str, str], cwd: Path | None = None,
         output = Path(directory) / "output"
         output.write_text("", encoding="utf-8")
         env = {**os.environ, "GITHUB_OUTPUT": output.as_posix(), **env}
-        done = subprocess.run([bash, "-c", script], capture_output=True, text=True, encoding="utf-8", env=env,
-                              cwd=cwd)
+        done = subprocess.run([bash, "-c", script], capture_output=True, text=True, encoding="utf-8", env=env, cwd=cwd)
         return done.returncode, done.stdout + done.stderr, output.read_text(encoding="utf-8")
 
 
@@ -199,8 +202,9 @@ class TheJobs(unittest.TestCase):
             for event in pull_request_types(text):
                 started.setdefault(event, []).extend(f"{path.name}:{job}" for job in jobs_of(text))
         # A closed pull request starts the cache cleanup alone, whose push job its `if` skips (test_cache_cleanup.py).
-        self.assertEqual(["cache-cleanup.yml:closed-pull-request", "cache-cleanup.yml:superseded"],
-                         started.pop("closed", None))
+        self.assertEqual(
+            ["cache-cleanup.yml:closed-pull-request", "cache-cleanup.yml:superseded"],
+            started.pop("closed", None))
         self.assertEqual({"opened", "synchronize", "reopened", "edited", "labeled", "unlabeled"}, set(started))
         for event, jobs in started.items():
             with self.subTest(event=event):
@@ -211,13 +215,21 @@ class TheJobs(unittest.TestCase):
     def test_the_reader_takes_every_spelling_of_the_trigger(self) -> None:
         listed = "on:\n  pull_request:\n    types: [opened, edited]\njobs:\n"
         self.assertEqual(("opened", "edited"), pull_request_types(listed))
-        for bare in ("on: [push, pull_request]\njobs:\n", "on: pull_request\njobs:\n",
-                     "on:\n  pull_request:\n    branches: [main]\njobs:\n", "on:\n  pull_request:\njobs:\n",
-                     '"on":\n  pull_request:\njobs:\n', "on:\n# a note\n  pull_request:\njobs:\n"):
+        for bare in (
+            "on: [push, pull_request]\njobs:\n",
+            "on: pull_request\njobs:\n",
+            "on:\n  pull_request:\n    branches: [main]\njobs:\n",
+            "on:\n  pull_request:\njobs:\n",
+            '"on":\n  pull_request:\njobs:\n',
+            "on:\n# a note\n  pull_request:\njobs:\n"
+        ):
             with self.subTest(bare=bare):
                 self.assertEqual(DEFAULT_TYPES, pull_request_types(bare))
-        for unread in ("on:\n  pull_request:\n    types:\n      - opened\njobs:\n",
-                       "on:\n  pull_request_target:\njobs:\n", "true:\n  pull_request:\njobs:\n"):
+        for unread in (
+            "on:\n  pull_request:\n    types:\n      - opened\njobs:\n",
+            "on:\n  pull_request_target:\njobs:\n",
+            "true:\n  pull_request:\njobs:\n"
+        ):
             with self.subTest(unread=unread), self.assertRaises(ValueError):
                 pull_request_types(unread)
         self.assertEqual((), pull_request_types("on:\n  push:\njobs:\n"))
@@ -259,8 +271,9 @@ class TheJobs(unittest.TestCase):
                 lines = re.findall(r"(?m)^    runs-on: (.+)$", job_of(text, job))
                 self.assertEqual(1, len(lines))
                 self.assertEqual("ubuntu-latest", runs_on(lines[0], {}))
-                self.assertEqual(["self-hosted", "ci-runner"],
-                                 runs_on(lines[0], {"CI_RUNS_ON": '["self-hosted","ci-runner"]'}))
+                self.assertEqual(
+                    ["self-hosted", "ci-runner"],
+                    runs_on(lines[0], {"CI_RUNS_ON": '["self-hosted","ci-runner"]'}))
 
     def test_only_the_named_jobs_overflow(self) -> None:
         # The suites' and the duplication gate's jobs install packages the owner's runner keeps in its caches.
@@ -281,8 +294,11 @@ class TheJobs(unittest.TestCase):
 
     def test_the_runner_reader_refuses_what_it_cannot_evaluate(self) -> None:
         # The last is a default GitHub's `fromJSON` fails on too: a bare label is not JSON.
-        for expression in ("ubuntu-latest", "${{ vars.CI_RUNS_ON }}",
-                           "${{ fromJSON(vars.CI_RUNS_ON || 'ubuntu-latest') }}"):
+        for expression in (
+            "ubuntu-latest",
+            "${{ vars.CI_RUNS_ON }}",
+            "${{ fromJSON(vars.CI_RUNS_ON || 'ubuntu-latest') }}"
+        ):
             with self.subTest(expression=expression), self.assertRaises(ValueError):
                 runs_on(expression, {})
 
@@ -327,8 +343,9 @@ class TheChecks(unittest.TestCase):
         self.assertEqual(CHECKS, set(posted(text)))
 
     def test_each_line_the_publish_step_posts_is_one_the_verdicts_step_fixes(self) -> None:
-        read = dict(re.findall(r"(?m)^          ([A-Z_]+): \$\{\{ steps\.verdicts\.outputs\.(\w+) \}\}$",
-                               step_of("publish")))
+        read = dict(re.findall(
+            r"(?m)^          ([A-Z_]+): \$\{\{ steps\.verdicts\.outputs\.(\w+) \}\}$",
+            step_of("publish")))
         self.assertEqual({LINE_OF[check]: KEY_OF[check] for check in CHECKS}, read)
         written = set(re.findall(r'(?m)^ +echo "(\w+)=\$', step_of("verdicts")))
         self.assertEqual(set(KEY_OF.values()), written)
@@ -370,11 +387,17 @@ class TheGrants(unittest.TestCase):
         # action, on the artifact its build job made from what was merged. The link check files a dead link, on a
         # schedule from `main` alone, which no pull request starts (test_setup_docs.py, payload side). The red main's
         # retry runs `main`'s own script whatever run it heard, and hands it none of the event (test_main_red_retry.py).
-        self.assertEqual(["cache-cleanup.yml:closed-pull-request:actions", "cache-cleanup.yml:superseded:actions",
-                          "gates.yml:gates:statuses", "main-red-retry.yml:retry:actions",
-                          "main-red-retry.yml:retry:issues", "setup-links.yml:links:issues",
-                          "setup-site.yml:deploy:pages", "setup-site.yml:deploy:id-token"],
-                         writes)
+        self.assertEqual(
+            [
+                "cache-cleanup.yml:closed-pull-request:actions",
+                "cache-cleanup.yml:superseded:actions",
+                "gates.yml:gates:statuses",
+                "main-red-retry.yml:retry:actions",
+                "main-red-retry.yml:retry:issues",
+                "setup-links.yml:links:issues",
+                "setup-site.yml:deploy:pages",
+                "setup-site.yml:deploy:id-token"],
+            writes)
         # A reader that found no job would pass the case above vacuously.
         self.assertEqual(10, jobs)
 
@@ -383,8 +406,9 @@ class TheGrants(unittest.TestCase):
 
     def test_the_judging_job_reads_and_posts_statuses(self) -> None:
         text = GATES_YML.read_text(encoding="utf-8")
-        self.assertEqual([("contents", "read"), ("statuses", "write"), ("pull-requests", "read"), ("issues", "read")],
-                         re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(text, "gates"), 4) or ""))
+        self.assertEqual(
+            [("contents", "read"), ("statuses", "write"), ("pull-requests", "read"), ("issues", "read")],
+            re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(text, "gates"), 4) or ""))
 
     def test_the_token_reaches_no_step_after_the_verdicts_are_posted(self) -> None:
         # The publish step is the judging job's last, and the head suites run in a job of their own, holding no write
@@ -400,8 +424,9 @@ class TheGrants(unittest.TestCase):
         self.assertEqual("publish", ids[-1])
         suites = steps_of(text, "gate-suites")
         self.assertTrue(any("python -m unittest" in step for step in suites))
-        self.assertEqual([("contents", "read")],
-                         re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(text, "gate-suites"), 4) or ""))
+        self.assertEqual(
+            [("contents", "read")],
+            re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(text, "gate-suites"), 4) or ""))
         for step in suites:
             with self.subTest(step=name_of(step)):
                 self.assertNotIn("github.token", step)
@@ -529,12 +554,22 @@ class TheDecision(unittest.TestCase):
                 (repo / name).parent.mkdir(parents=True, exist_ok=True)
                 (repo / name).write_text(content, encoding="utf-8")
             git(repo, "add", "-A")
-            git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m",
+            git(
+                repo,
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
                 "base")
             sha = base or git(repo, "rev-parse", "HEAD")
-            rc, out, output = run_step(step_script("decide"), {"BASE_SHA": sha,
-                                                               "GATE": ".github/locality-gate/locality_gate.py"},
-                                       cwd=repo)
+            rc, out, output = run_step(
+                step_script("decide"),
+                {"BASE_SHA": sha, "GATE": ".github/locality-gate/locality_gate.py"},
+                cwd=repo)
         self.assertEqual(0, rc, out)
         return dict(line.split("=", 1) for line in output.splitlines()), out
 
@@ -545,8 +580,11 @@ class TheDecision(unittest.TestCase):
     def test_a_base_with_no_locality_gate_judges_nothing(self) -> None:
         # A target with no change contract, this repository among them, has no class map to judge by; one that keeps
         # only the class map, as blueprint-frontend does for its local `pr-locality.sh`, has no gate script either.
-        for files in (None, {".github/locality-gate/classes.yml": "classes: {}\n"},
-                      {".github/locality-gate/locality_gate.py/inner.py": "print()\n"}):
+        for files in (
+            None,
+            {".github/locality-gate/classes.yml": "classes: {}\n"},
+            {".github/locality-gate/locality_gate.py/inner.py": "print()\n"}
+        ):
             with self.subTest(files=files):
                 decided, out = self.decide(files)
                 self.assertEqual({"locality": "false"}, decided)
@@ -571,8 +609,10 @@ class TheDecision(unittest.TestCase):
                 git(repo, "init", "-q", "-b", "main")
                 (repo / gate).parent.mkdir(parents=True)
                 (repo / gate).write_text("print()\n", encoding="utf-8")
-                rc, out, _ = run_step(step_script(step), {"BASE_SHA": "b" * 40, "HEAD_SHA": "c" * 40, "GATE": gate,
-                                                          "RUNNER_TEMP": directory}, cwd=repo)
+                rc, out, _ = run_step(
+                    step_script(step),
+                    {"BASE_SHA": "b" * 40, "HEAD_SHA": "c" * 40, "GATE": gate, "RUNNER_TEMP": directory},
+                    cwd=repo)
                 self.assertNotEqual(0, rc, out)
                 self.assertIn("is not in the checkout", out)
                 self.assertNotIn("introduces it", out)
@@ -632,15 +672,21 @@ class TheLocalityTake(unittest.TestCase):
                 (repo / self.GATE / name).write_text(content, encoding="utf-8")
             git(repo, "add", "-A")
             git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
-            rc, out, _ = run_step(step_script("locality_take"),
-                                  {"BASE_SHA": git(repo, "rev-parse", "HEAD"), "GATE_DIR": self.GATE.rstrip("/"),
-                                   "RUNNER_TEMP": temp.as_posix()}, cwd=repo)
+            rc, out, _ = run_step(
+                step_script("locality_take"),
+                {
+                    "BASE_SHA": git(repo, "rev-parse", "HEAD"),
+                    "GATE_DIR": self.GATE.rstrip("/"),
+                    "RUNNER_TEMP": temp.as_posix()},
+                cwd=repo)
             taken = {p.name: p.read_text(encoding="utf-8") for p in (temp / "locality-gate").glob("*")}
         return rc, out, taken
 
     def test_a_base_carrying_a_policy_hands_it_to_the_gate(self) -> None:
-        rc, out, taken = self.take({"locality_gate.py": "# reads policy.yml\n", "classes.yml": "A:\n",
-                                    "policy.yml": "admit_ade: false\n"})
+        rc, out, taken = self.take({
+            "locality_gate.py": "# reads policy.yml\n",
+            "classes.yml": "A:\n",
+            "policy.yml": "admit_ade: false\n"})
         self.assertEqual(0, rc, out)
         self.assertEqual("admit_ade: false\n", taken.get("policy.yml"))
 
@@ -672,13 +718,26 @@ class TheDuplicationTake(unittest.TestCase):
             for name, content in base.items():
                 (repo / self.GATE / name).write_text(content, encoding="utf-8")
             git(repo, "add", "-A")
-            git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m",
+            git(
+                repo,
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
                 "base")
             for name, content in head.items():
                 (repo / self.GATE / name).write_text(content, encoding="utf-8")
-            rc, out, _ = run_step(step_script("duplication_take", "duplication-gate"),
-                                  {"BASE_SHA": git(repo, "rev-parse", "HEAD"), "GATE_DIR": self.GATE.rstrip("/"),
-                                   "RUNNER_TEMP": temp.as_posix()}, cwd=repo)
+            rc, out, _ = run_step(
+                step_script("duplication_take", "duplication-gate"),
+                {
+                    "BASE_SHA": git(repo, "rev-parse", "HEAD"),
+                    "GATE_DIR": self.GATE.rstrip("/"),
+                    "RUNNER_TEMP": temp.as_posix()},
+                cwd=repo)
             taken = {p.name: p.read_text(encoding="utf-8") for p in (temp / "duplication-gate").glob("*")}
         return rc, out, taken
 
@@ -713,8 +772,9 @@ class TheDuplicationJob(unittest.TestCase):
     def test_the_job_holds_one_read_grant_and_hands_out_no_token(self) -> None:
         # Any step of a job can read that job's token out of the runner, so jscpd, an npm package, shares no job with
         # the grant that posts the verdicts.
-        self.assertEqual([("contents", "read")],
-                         re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(self.job, 4) or ""))
+        self.assertEqual(
+            [("contents", "read")],
+            re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(self.job, 4) or ""))
         self.assertIn("persist-credentials: false", self.job)
         self.assertNotIn("github.token", self.job)
 
@@ -776,9 +836,16 @@ def post_statuses(step_id: str, env: dict[str, str]) -> tuple[int, str, dict[str
             (Path(directory) / name).chmod(0o755)
         calls = Path(directory) / "calls"
         calls.write_text("", encoding="utf-8")
-        rc, out, _ = run_step(step_script(step_id), {
-            "STUB_CALLS": calls.as_posix(), "REPO": "o/r", "HEAD_REPO": "o/r", "HEAD_SHA": "c" * 40,
-            "RUN_URL": "https://example.invalid/run", **env}, stubs=directory)
+        rc, out, _ = run_step(
+            step_script(step_id),
+            {
+                "STUB_CALLS": calls.as_posix(),
+                "REPO": "o/r",
+                "HEAD_REPO": "o/r",
+                "HEAD_SHA": "c" * 40,
+                "RUN_URL": "https://example.invalid/run",
+                **env},
+            stubs=directory)
         lines = calls.read_text(encoding="utf-8").splitlines()
     statuses = {}
     for line in lines:
@@ -808,26 +875,41 @@ class TheClosureInput(unittest.TestCase):
     its title, which `closingIssuesReferences` lacks and a `main is red` issue's cause hangs on (the gate's README, *A
     red main's cause*); a gate handed no title asks for no cause, so the step is what keeps the rule alive."""
 
-    LOCAL, SHOUTED, FOREIGN = ("https://github.com/O/R/issues/7", "https://github.com/o/r/issues/9",
-                               "https://github.com/o/other/issues/8")
+    LOCAL, SHOUTED, FOREIGN = (
+        "https://github.com/O/R/issues/7",
+        "https://github.com/o/r/issues/9",
+        "https://github.com/o/other/issues/8")
 
-    def judge(self, entries: list[dict], nodes: list[dict], more: bool = False,
-              fail: bool = False) -> tuple[int, str, list[str], dict | None]:
+    def judge(
+        self,
+        entries: list[dict],
+        nodes: list[dict],
+        more: bool = False,
+        fail: bool = False
+    ) -> tuple[int, str, list[str], dict | None]:
         read = {"data": {"resource": {"closingIssuesReferences": {"pageInfo": {"hasNextPage": more}, "nodes": nodes}}}}
         with tempfile.TemporaryDirectory() as directory:
             here = Path(directory)
             for name, text in (("gh", CLOSURE_GH_STUB), ("python", PYTHON_STUB), ("sleep", SLEEP_STUB)):
                 (here / name).write_text(text, encoding="utf-8", newline="\n")
                 (here / name).chmod(0o755)
-            (here / "pr.json").write_text(json.dumps({"number": 5, "closingIssuesReferences": entries}),
-                                          encoding="utf-8")
+            (here / "pr.json").write_text(
+                json.dumps({"number": 5, "closingIssuesReferences": entries}),
+                encoding="utf-8")
             (here / "read.json").write_text(json.dumps(read), encoding="utf-8")
             (here / "calls").write_text("", encoding="utf-8")
-            rc, out, _ = run_step(step_script("closure"), {
-                "STUB_CALLS": (here / "calls").as_posix(),
-                "STUB_PR": (here / "pr.json").as_posix(), "STUB_READ": (here / "read.json").as_posix(),
-                "STUB_JUDGED": (here / "judged").as_posix(), "STUB_FAIL": "1" if fail else "",
-                "RUNNER_TEMP": directory, "PR": "5", "REPO": "O/R"}, stubs=directory)
+            rc, out, _ = run_step(
+                step_script("closure"),
+                {
+                    "STUB_CALLS": (here / "calls").as_posix(),
+                    "STUB_PR": (here / "pr.json").as_posix(),
+                    "STUB_READ": (here / "read.json").as_posix(),
+                    "STUB_JUDGED": (here / "judged").as_posix(),
+                    "STUB_FAIL": "1" if fail else "",
+                    "RUNNER_TEMP": directory,
+                    "PR": "5",
+                    "REPO": "O/R"},
+                stubs=directory)
             calls = (here / "calls").read_text(encoding="utf-8").splitlines()
             judged = here / "judged"
             handed = json.loads(judged.read_text(encoding="utf-8")) if judged.is_file() and judged.stat().st_size \
@@ -835,14 +917,21 @@ class TheClosureInput(unittest.TestCase):
         return rc, out, calls, handed
 
     def test_each_local_closing_issue_is_handed_its_title_and_a_foreign_one_is_not(self) -> None:
-        entries = [{"number": 7, "url": self.LOCAL}, {"number": 8, "url": self.FOREIGN},
-                   {"number": 9, "url": self.SHOUTED}, {"number": 10}]
+        entries = [
+            {"number": 7, "url": self.LOCAL},
+            {"number": 8, "url": self.FOREIGN},
+            {"number": 9, "url": self.SHOUTED},
+            {"number": 10}]
         nodes = [{"url": url, "title": f"title of {url}"} for url in (self.LOCAL, self.FOREIGN, self.SHOUTED)]
         rc, out, calls, handed = self.judge(entries, nodes)
         self.assertEqual(0, rc, out)
-        self.assertEqual([{**entries[0], "title": f"title of {self.LOCAL}"}, entries[1],
-                          {**entries[2], "title": f"title of {self.SHOUTED}"}, entries[3]],
-                         handed["closingIssuesReferences"])
+        self.assertEqual(
+            [
+                {**entries[0], "title": f"title of {self.LOCAL}"},
+                entries[1],
+                {**entries[2], "title": f"title of {self.SHOUTED}"},
+                entries[3]],
+            handed["closingIssuesReferences"])
         self.assertIn("url=https://github.com/O/R/pull/5", calls[1])
 
     def test_a_read_with_a_second_page_fails_the_step(self) -> None:
@@ -933,16 +1022,18 @@ class ThePublish(unittest.TestCase):
 CALL = re.compile(r"""(?<![\w./$"-])(?:gh\b|git (?:-C \S+ )?(?:fetch|clone|pull|ls-remote)\b)""")
 TRIED_AGAIN = re.compile(
     r'^( *)got=no\n\1for pause in 0 5 10 20; do\n\1  if \[ "\$got" = no \]; then\n\1    sleep "\$pause"\n'
-    r'\1    if (.*?); then got=yes; fi\n\1  fi\n\1done\n\1if \[ "\$got" = no \]; then\n', re.M | re.S)
+    r'\1    if (.*?); then got=yes; fi\n\1  fi\n\1done\n\1if \[ "\$got" = no \]; then\n',
+    re.M | re.S)
 # Every call the workflow makes: its step, how it opens there, and what tells it apart among the calls the step makes.
-CALLS = [("pending", "timeout -v 30 gh api --method POST ", "context=commit-gate"),
-         ("closure", "pr=$(timeout -v 30 gh pr view ", "gh pr view"),
-         ("closure", "read=$(timeout -v 30 gh api graphql ", "gh api graphql"),
-         ("drift_fetch", 'timeout -v 60 git -C "$hist" fetch ', "--filter=blob:none"),
-         ("drift_fetch", 'timeout -v 60 git -C "$dest" fetch ', "--depth 1"),
-         ("locality", "pr_json=$(timeout -v 30 gh pr view ", "gh pr view"),
-         ("locality", 'files=$(timeout -v 30 gh api "repos/$REPO/pulls/$PR/files" ', "pulls/5/files"),
-         ("publish", "timeout -v 30 gh api --method POST ", "context=commit-gate")]
+CALLS = [
+    ("pending", "timeout -v 30 gh api --method POST ", "context=commit-gate"),
+    ("closure", "pr=$(timeout -v 30 gh pr view ", "gh pr view"),
+    ("closure", "read=$(timeout -v 30 gh api graphql ", "gh api graphql"),
+    ("drift_fetch", 'timeout -v 60 git -C "$hist" fetch ', "--filter=blob:none"),
+    ("drift_fetch", 'timeout -v 60 git -C "$dest" fetch ', "--depth 1"),
+    ("locality", "pr_json=$(timeout -v 30 gh pr view ", "gh pr view"),
+    ("locality", 'files=$(timeout -v 30 gh api "repos/$REPO/pulls/$PR/files" ', "pulls/5/files"),
+    ("publish", "timeout -v 30 gh api --method POST ", "context=commit-gate")]
 
 
 def calls_of(script: str) -> tuple[list[str], int]:
@@ -989,18 +1080,35 @@ class EveryCallIsTriedAgain(unittest.TestCase):
         """A step run as written with one call failing: its exit, its output, and the lines each stub recorded."""
         with tempfile.TemporaryDirectory() as directory:
             here = Path(directory)
-            for name, text in (("gh", LOSSY_STUB), ("git", LOSSY_STUB), ("sleep", RECORDING_SLEEP_STUB),
-                               ("python", JUDGE_STUB)):
+            for name, text in (
+                ("gh", LOSSY_STUB),
+                ("git", LOSSY_STUB),
+                ("sleep", RECORDING_SLEEP_STUB),
+                ("python", JUDGE_STUB)
+            ):
                 (here / name).write_text(text, encoding="utf-8", newline="\n")
                 (here / name).chmod(0o755)
             (here / ".harness").mkdir()
             (here / ".harness" / "manifest.json").write_text("{}", encoding="utf-8")
-            rc, out, _ = run_step(step_script(step), {
-                "STUB_DIR": here.as_posix(), "STUB_MATCH": match, "STUB_FAILS": str(fails),
-                "STUB_VERDICT": str(verdict), "RUNNER_TEMP": here.as_posix(), "PR": "5", "REPO": "o/r", "HEAD_REPO": "o/r", "HEAD_SHA": "c" * 40, "BASE_SHA": "b" * 40,
-                "RUN_URL": "https://example.invalid/run", "HARNESS_REPO": "https://example.invalid/harness",
-                "GATES": " ".join(sorted(CHECKS)), **{line: "true success" for line in LINE_OF.values()}},
-                cwd=here, stubs=directory)
+            rc, out, _ = run_step(
+                step_script(step),
+                {
+                    "STUB_DIR": here.as_posix(),
+                    "STUB_MATCH": match,
+                    "STUB_FAILS": str(fails),
+                    "STUB_VERDICT": str(verdict),
+                    "RUNNER_TEMP": here.as_posix(),
+                    "PR": "5",
+                    "REPO": "o/r",
+                    "HEAD_REPO": "o/r",
+                    "HEAD_SHA": "c" * 40,
+                    "BASE_SHA": "b" * 40,
+                    "RUN_URL": "https://example.invalid/run",
+                    "HARNESS_REPO": "https://example.invalid/harness",
+                    "GATES": " ".join(sorted(CHECKS)),
+                    **{line: "true success" for line in LINE_OF.values()}},
+                cwd=here,
+                stubs=directory)
             recorded = {name: (here / name).read_text(encoding="utf-8").splitlines() if (here / name).is_file() else []
                         for name in ("calls", "tries", "pauses", "judged", "judgements")}
         return rc, out, recorded
@@ -1028,10 +1136,15 @@ class EveryCallIsTriedAgain(unittest.TestCase):
         loop = ('got=no\nfor pause in 0 5 10 20; do\n  if [ "$got" = no ]; then\n    sleep "$pause"\n'
                 '    if %s; then got=yes; fi\n  fi\ndone\nif [ "$got" = no ]; then\n  exit 1\nfi\n')
         self.assertEqual((["x=$(gh api a)"], 0), calls_of(loop % "x=$(gh api a)"))
-        for bare in ("x=$(gh api a)\n", "gh pr view 5 | jq .\n", "if ! gh api a; then exit 1; fi\n",
-                     'git -C "$dest" fetch -q -- origin main\n', "git fetch -q origin main\n",
-                     # A loop whose last failure nothing reads would pass a read that never succeeded.
-                     (loop % "x=$(gh api a)").split("if [ \"$got\" = no ]; then\n  exit")[0]):
+        for bare in (
+            "x=$(gh api a)\n",
+            "gh pr view 5 | jq .\n",
+            "if ! gh api a; then exit 1; fi\n",
+            'git -C "$dest" fetch -q -- origin main\n',
+            "git fetch -q origin main\n",
+            # A loop whose last failure nothing reads would pass a read that never succeeded.
+            (loop % "x=$(gh api a)").split("if [ \"$got\" = no ]; then\n  exit")[0]
+        ):
             with self.subTest(bare=bare):
                 self.assertEqual(([], 1), calls_of(bare))
         # A judge in the loop would be asked again after its red, and two calls in one share their tries.
@@ -1093,8 +1206,13 @@ class TheDriftFetch(unittest.TestCase):
 
     @staticmethod
     def git(cwd: Path, *argv: str) -> str:
-        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=", *argv],
-                              cwd=cwd, check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=", *argv],
+            cwd=cwd,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8").stdout.strip()
 
     @classmethod
     def commit(cls, repo: Path, name: str, text: str) -> str:
@@ -1111,15 +1229,19 @@ class TheDriftFetch(unittest.TestCase):
             target, temp = here / "target", here / "temp"
             for made in (target, temp, here / "stubs"):
                 made.mkdir()
-            for name, text in (("sleep", SLEEP_STUB),
-                               ("python", f'#!/usr/bin/env bash\nexec "{Path(sys.executable).as_posix()}" "$@"\n')):
+            for name, text in (
+                ("sleep", SLEEP_STUB),
+                ("python", f'#!/usr/bin/env bash\nexec "{Path(sys.executable).as_posix()}" "$@"\n')
+            ):
                 (here / "stubs" / name).write_text(text, encoding="utf-8", newline="\n")
                 (here / "stubs" / name).chmod(0o755)
             self.git(target, "init", "-q")
             base_sha = self.commit(target, ".harness/manifest.json", base)
             (target / ".harness" / "manifest.json").write_text(head, encoding="utf-8")
-            env = {"RUNNER_TEMP": temp.as_posix(), "BASE_SHA": base_sha,
-                   "HARNESS_REPO": (self.harness if reached else here / "none").as_uri()}
+            env = {
+                "RUNNER_TEMP": temp.as_posix(),
+                "BASE_SHA": base_sha,
+                "HARNESS_REPO": (self.harness if reached else here / "none").as_uri()}
             codes, said = [], ""
             for step in ("drift_fetch", "drift_commit"):
                 rc, out, _ = run_step(step_script(step), env, cwd=target, stubs=str(here / "stubs"))
@@ -1175,10 +1297,13 @@ class TheDriftFetch(unittest.TestCase):
         steps = ("drift_take", "drift_fetch", "drift_commit", "drift")
         for before, step in zip(steps, steps[1:]):
             with self.subTest(step=step):
-                self.assertIn(f"        if: ${{{{ !cancelled() && steps.{before}.outcome == 'success' }}}}\n", step_of(step))
+                self.assertIn(
+                    f"        if: ${{{{ !cancelled() && steps.{before}.outcome == 'success' }}}}\n",
+                    step_of(step))
         line = re.search(r"(?m)^          HARNESS_DRIFT: >-\n((?:            .+\n)+)", step_of("verdicts")).group(1)
-        self.assertEqual("true " + " ".join(f"${{{{ steps.{step}.outcome }}}}" for step in steps),
-                         " ".join(line.split()))
+        self.assertEqual(
+            "true " + " ".join(f"${{{{ steps.{step}.outcome }}}}" for step in steps),
+            " ".join(line.split()))
 
 
 # A `gh … list` bounded by `--limit N`, and the check that a page of N rows, which may be a cut prefix, is seen.
@@ -1213,13 +1338,18 @@ class EveryBoundedListingRefusesAFullPage(unittest.TestCase):
 
     def test_the_scan_sees_an_unchecked_listing(self):
         # The positive control: a scan that matched nothing would pass every workflow.
-        self.assertEqual(["x=$(gh issue list --label flaky --limit 100 --json number)"],
-                         uncut("x=$(gh issue list --label flaky --limit 100 --json number)\nnext\n"))
-        self.assertEqual([], uncut('l=$(gh label list --limit 1000 --json name)\n[ "$(jq length <<<"$l")" -lt 1000 ]\n'))
-        self.assertEqual(["gh label list --limit 1000 --json name |"],
-                         uncut('gh label list --limit 1000 --json name |\n  [ "$n" -lt 100 ]\n'))
-        self.assertEqual(["c=$(gh cache list --ref refs/heads/main --limit 1000 --json id)"],
-                         uncut("c=$(gh cache list --ref refs/heads/main --limit 1000 --json id)\nnext\n"))
+        self.assertEqual(
+            ["x=$(gh issue list --label flaky --limit 100 --json number)"],
+            uncut("x=$(gh issue list --label flaky --limit 100 --json number)\nnext\n"))
+        self.assertEqual(
+            [],
+            uncut('l=$(gh label list --limit 1000 --json name)\n[ "$(jq length <<<"$l")" -lt 1000 ]\n'))
+        self.assertEqual(
+            ["gh label list --limit 1000 --json name |"],
+            uncut('gh label list --limit 1000 --json name |\n  [ "$n" -lt 100 ]\n'))
+        self.assertEqual(
+            ["c=$(gh cache list --ref refs/heads/main --limit 1000 --json id)"],
+            uncut("c=$(gh cache list --ref refs/heads/main --limit 1000 --json id)\nnext\n"))
 
 
 if __name__ == "__main__":

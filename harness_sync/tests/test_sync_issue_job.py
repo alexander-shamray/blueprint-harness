@@ -41,16 +41,24 @@ printf 'sleep %s\\n' "$*" >> "$STUB_LOG"
 # a newer one superseded ran none, and both conclude `cancelled`.
 RAN = [{"conclusion": "success"}, {"conclusion": "cancelled"}, {"conclusion": "success"}]
 PAST_ITS_LIMIT = {"name": "sync (a/b)", "conclusion": "cancelled", "steps": RAN}
-SUPERSEDED = {"name": "sync (a/c)", "conclusion": "cancelled", "steps": [],
-              "check_run_url": "https://api.github.com/repos/a/h/check-runs/31"}
+SUPERSEDED = {
+    "name": "sync (a/c)",
+    "conclusion": "cancelled",
+    "steps": [],
+    "check_run_url": "https://api.github.com/repos/a/h/check-runs/31"}
 # A leg GitHub cancelled from the runner queue ran no steps either. No such check run has been read: this stands for any
 # whose text does not name a waiting request.
-QUEUED = {"name": "sync (a/f)", "conclusion": "cancelled", "steps": [],
-          "check_run_url": "https://api.github.com/repos/a/h/check-runs/32"}
+QUEUED = {
+    "name": "sync (a/f)",
+    "conclusion": "cancelled",
+    "steps": [],
+    "check_run_url": "https://api.github.com/repos/a/h/check-runs/32"}
 # The annotation run 42575459566's superseded job carried, check run 129023631731, word for word but the group.
-NOTES = {"31": [{"annotation_level": "failure",
-                 "message": "Canceling since a higher priority waiting request for harness-sync-a/c exists"}],
-         "32": [{"annotation_level": "failure", "message": "The operation was canceled."}]}
+NOTES = {
+    "31": [{
+        "annotation_level": "failure",
+        "message": "Canceling since a higher priority waiting request for harness-sync-a/c exists"}],
+    "32": [{"annotation_level": "failure", "message": "The operation was canceled."}]}
 # What `toJSON(needs)` gives a run whose only legs not passed were cancelled, which is when the jobs are read.
 CANCELLED = {"targets": {"result": "success"}, "sync": {"result": "cancelled"}}
 FAILED = {"name": "sync (a/d)", "conclusion": "failure", "steps": RAN}
@@ -85,8 +93,9 @@ class TheJobHearsARedRun(unittest.TestCase):
         jobs = _jobs(SYNC)
         needs = re.search(r"^    needs: \[(.+)\]$", jobs["sync-red"], re.MULTILINE)
         self.assertIsNotNone(needs, "sync-red spells no one-line needs")
-        self.assertEqual(sorted(set(jobs) - {"sync-red", "sync-issue"}),
-                         sorted(n.strip() for n in needs.group(1).split(",")))
+        self.assertEqual(
+            sorted(set(jobs) - {"sync-red", "sync-issue"}),
+            sorted(n.strip() for n in needs.group(1).split(",")))
         self.assertRegex(jobs["sync-issue"], r"(?m)^    needs: \[sync-red\]$")
 
     def test_the_condition_reaches_the_step_for_a_cancelled_job_but_not_a_cancelled_run(self) -> None:
@@ -130,9 +139,16 @@ class TheJobHearsARedRun(unittest.TestCase):
 
 
 class _StepCase(unittest.TestCase):
-    def run_step(self, job: str, rows: list[dict[str, object]] | None = None, jobs: str = "",
-                 api_fails: int = 0, needs: dict[str, object] | None = None, notes: dict[str, object] | None = None,
-                 notes_fail: str = "") -> tuple[subprocess.CompletedProcess[str], str, str]:
+    def run_step(
+        self,
+        job: str,
+        rows: list[dict[str, object]] | None = None,
+        jobs: str = "",
+        api_fails: int = 0,
+        needs: dict[str, object] | None = None,
+        notes: dict[str, object] | None = None,
+        notes_fail: str = ""
+    ) -> tuple[subprocess.CompletedProcess[str], str, str]:
         """The job's step's result, each `gh` and `sleep` line it ran and what it wrote for its outputs, its stub given
         `rows` for the listing, `jobs` for the run after `api_fails` failed reads, and `notes` for each check run."""
         bash = shutil.which("bash")
@@ -147,12 +163,21 @@ class _StepCase(unittest.TestCase):
             output.touch()
             path = root / "step.sh"
             path.write_text(script, encoding="utf-8", newline="\n")
-            env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
-                   "STUB_LOG": log.as_posix(), "STUB_ROWS": json.dumps(rows or []), "STUB_JOBS": jobs,
-                   "STUB_API_FAILS": str(api_fails), "STUB_NOTES": json.dumps(NOTES if notes is None else notes),
-                   "STUB_NOTES_FAIL": notes_fail, "NEEDS": json.dumps(CANCELLED if needs is None else needs),
-                   "GH_REPO": "a/h", "GITHUB_RUN_ID": "9",
-                   "GITHUB_OUTPUT": output.as_posix(), "GITHUB_SHA": "abc123", "RUN_URL": "https://run"}
+            env = {
+                **os.environ,
+                "PATH": directory + os.pathsep + os.environ["PATH"],
+                "STUB_LOG": log.as_posix(),
+                "STUB_ROWS": json.dumps(rows or []),
+                "STUB_JOBS": jobs,
+                "STUB_API_FAILS": str(api_fails),
+                "STUB_NOTES": json.dumps(NOTES if notes is None else notes),
+                "STUB_NOTES_FAIL": notes_fail,
+                "NEEDS": json.dumps(CANCELLED if needs is None else needs),
+                "GH_REPO": "a/h",
+                "GITHUB_RUN_ID": "9",
+                "GITHUB_OUTPUT": output.as_posix(),
+                "GITHUB_SHA": "abc123",
+                "RUN_URL": "https://run"}
             result = subprocess.run([bash, path.as_posix()], capture_output=True, text=True, encoding="utf-8", env=env)
             return result, log.read_text(encoding="utf-8"), output.read_text(encoding="utf-8")
 
@@ -187,8 +212,9 @@ class TheRedJobTellsThemApart(_StepCase):
 
     def test_a_failed_job_is_red_with_no_read(self) -> None:
         # A failure is never a superseded job, so no read stands between it and its issue.
-        result, log, output = self.read(api_fails=99, needs={"targets": {"result": "success"},
-                                                              "sync": {"result": "failure"}})
+        result, log, output = self.read(
+            api_fails=99,
+            needs={"targets": {"result": "success"}, "sync": {"result": "failure"}})
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("red=true\n", output)
         self.assertNotIn("api", log)
@@ -206,8 +232,10 @@ class TheRedJobTellsThemApart(_StepCase):
 
     def test_a_queue_cancelled_job_found_first_is_not_lost_to_a_later_unread_one(self) -> None:
         # Once one leg reads red the run is red, so a later read that fails must not turn that answer into no answer.
-        result, log, output = self.read({"jobs": [QUEUED, SUPERSEDED, PASSED]}, notes={"32": NOTES["32"]},
-                                        notes_fail="31")
+        result, log, output = self.read(
+            {"jobs": [QUEUED, SUPERSEDED, PASSED]},
+            notes={"32": NOTES["32"]},
+            notes_fail="31")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("red=true\n", output)
         self.assertNotIn("check-runs/31", log)
@@ -256,8 +284,9 @@ class TheScriptFilesOneIssue(_StepCase):
         self.assertNotIn("issue comment", log)
 
     def test_an_open_issue_takes_a_comment_and_no_second_one(self) -> None:
-        result, log = self.run_script([{"number": 3, "title": "another", "author": BOT},
-                                       {"number": 7, "title": _title(), "author": BOT}])
+        result, log = self.run_script([
+            {"number": 3, "title": "another", "author": BOT},
+            {"number": 7, "title": _title(), "author": BOT}])
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("issue comment 7 --body Red again at abc123: https://run", log)
         self.assertNotIn("issue create", log)
@@ -294,11 +323,16 @@ class TheTitleIsNotMainIsRed(unittest.TestCase):
         self.assertIsNotNone(bash, "bash is what the helper runs under")
         with tempfile.TemporaryDirectory() as directory:
             _stub_dir(directory)
-            env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
-                   "STUB_LOG": (Path(directory) / "log").as_posix(),
-                   # Filed as the workflow files it, so the title rule is what decides, not the author rule.
-                   "STUB_ROWS": json.dumps([{"number": 7, "title": _title(), "url": "u",
-                                             "author": {"login": "app/github-actions", "is_bot": True}}])}
+            env = {
+                **os.environ,
+                "PATH": directory + os.pathsep + os.environ["PATH"],
+                "STUB_LOG": (Path(directory) / "log").as_posix(),
+                # Filed as the workflow files it, so the title rule is what decides, not the author rule.
+                "STUB_ROWS": json.dumps([{
+                    "number": 7,
+                    "title": _title(),
+                    "url": "u",
+                    "author": {"login": "app/github-actions", "is_bot": True}}])}
             result = subprocess.run([bash, str(HELPER)], capture_output=True, text=True, encoding="utf-8", env=env)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("", result.stdout)

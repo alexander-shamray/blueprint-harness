@@ -200,11 +200,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--project", required=True, help="project directory name or glob under --root")
     parser.add_argument("--since", required=True, type=datetime.date.fromisoformat)
-    parser.add_argument("--guard", required=True, type=pathlib.Path, action="append",
-                        help="a hook to run; repeated, each runs in order and the first refusal decides")
+    parser.add_argument(
+        "--guard",
+        required=True,
+        type=pathlib.Path,
+        action="append",
+        help="a hook to run; repeated, each runs in order and the first refusal decides")
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path.home() / ".claude" / "projects")
-    parser.add_argument("--temp-root", help="the recorded session's temp root, set as TMPDIR, TEMP and TMP for each "
-                        "guard; without it the caller's own is inherited")
+    parser.add_argument(
+        "--temp-root",
+        help="the recorded session's temp root, set as TMPDIR, TEMP and TMP for each "
+        "guard; without it the caller's own is inherited")
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args(argv)
     require_project(parser, args.project, args.root)

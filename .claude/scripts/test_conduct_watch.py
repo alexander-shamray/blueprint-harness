@@ -41,8 +41,10 @@ class InRoot(unittest.TestCase):
         (self.run_dir.parent / "open").write_text(f"{RUN}\n", encoding="utf-8")
         if lock:
             self.put("lock.json", {"pid": lock[0], "started": lock[1]})
-        self.put("children.json", {step: {"pid": pid, "started": started, "repo": "blueprint-admin"}
-                                   for step, (pid, started) in children.items()})
+        self.put(
+            "children.json",
+            {step: {"pid": pid, "started": started, "repo": "blueprint-admin"}
+             for step, (pid, started) in children.items()})
 
     def put(self, name, value):
         (self.run_dir / name).write_text(json.dumps(value), encoding="utf-8")
@@ -72,8 +74,9 @@ class TheWatch(InRoot):
     def test_watch_alerts_once_per_stop(self):
         self.open_run(s1=(20, 2000.0))
         self.assertEqual(f"{RUN} stopped, message sent", self.check())
-        self.assertEqual({"alerted_for": "1000.0"},
-                         json.loads((self.run_dir / "watch.json").read_text(encoding="utf-8")))
+        self.assertEqual(
+            {"alerted_for": "1000.0"},
+            json.loads((self.run_dir / "watch.json").read_text(encoding="utf-8")))
         self.assertEqual(f"{RUN} stopped, message sent before", self.check())
         self.assertEqual([MESSAGE], self.sent)
         self.open_run(lock=(30, 3000.0))
@@ -160,11 +163,13 @@ class TheMessage(InRoot):
     def test_watch_exits_zero_when_token_missing(self):
         urlopen = mock.Mock()
         self.assertIn("message not sent", self.main(urlopen))
-        for env, access in (("OTHER=1\n", '{"allowFrom": ["42"]}'),
-                            ("TELEGRAM_BOT_TOKEN=\n", '{"allowFrom": ["42"]}'),
-                            ("TELEGRAM_BOT_TOKEN=12 3:a\n", '{"allowFrom": ["42"]}'),
-                            (f"TELEGRAM_BOT_TOKEN={self.TOKEN}\n", '{"allowFrom": []}'),
-                            (f"TELEGRAM_BOT_TOKEN={self.TOKEN}\n", "{")):
+        for env, access in (
+            ("OTHER=1\n", '{"allowFrom": ["42"]}'),
+            ("TELEGRAM_BOT_TOKEN=\n", '{"allowFrom": ["42"]}'),
+            ("TELEGRAM_BOT_TOKEN=12 3:a\n", '{"allowFrom": ["42"]}'),
+            (f"TELEGRAM_BOT_TOKEN={self.TOKEN}\n", '{"allowFrom": []}'),
+            (f"TELEGRAM_BOT_TOKEN={self.TOKEN}\n", "{")
+        ):
             with self.subTest(env=env, access=access):
                 self.configure(env, access)
                 self.assertIn("message not sent", self.main(urlopen))
@@ -182,9 +187,12 @@ class TheMessage(InRoot):
 
     def test_a_refused_request_is_one_line_and_the_next_pass_sends(self):
         self.configure()
-        for error in (cw.urllib.error.HTTPError(f"https://x/bot{self.TOKEN}/", 401, "Unauthorized", {}, None),
-                      cw.urllib.error.URLError("no route"), TimeoutError("timed out"),
-                      cw.http.client.BadStatusLine("x")):
+        for error in (
+            cw.urllib.error.HTTPError(f"https://x/bot{self.TOKEN}/", 401, "Unauthorized", {}, None),
+            cw.urllib.error.URLError("no route"),
+            TimeoutError("timed out"),
+            cw.http.client.BadStatusLine("x")
+        ):
             with self.subTest(error=type(error).__name__):
                 self.assertIn("message not sent", self.main(mock.Mock(side_effect=error)))
         self.assertIn("message sent", self.main(mock.MagicMock()))
@@ -215,17 +223,23 @@ class TheInstaller(unittest.TestCase):
         self.script = shutil.copy(INSTALLER, self.root / ".claude" / "scripts")
 
     def run_installer(self):
-        return subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.script),
-                               "-DryRun"], capture_output=True, text=True, encoding="utf-8", timeout=120)
+        return subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.script), "-DryRun"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120)
 
     def test_the_task_runs_the_watchdog_on_the_main_checkout_every_ten_minutes(self):
         (self.root / ".git").mkdir()
         done = self.run_installer()
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertEqual(
-            ["task: BlueprintConductWatch",
-             f'run: pyw.exe -3.12 "{self.root}\\.claude\\scripts\\conduct_watch.py" --root "{self.root}"',
-             "every: PT10M"], done.stdout.splitlines())
+            [
+                "task: BlueprintConductWatch",
+                f'run: pyw.exe -3.12 "{self.root}\\.claude\\scripts\\conduct_watch.py" --root "{self.root}"',
+                "every: PT10M"],
+            done.stdout.splitlines())
 
     def test_a_worktree_is_refused_since_it_will_be_removed(self):
         (self.root / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")

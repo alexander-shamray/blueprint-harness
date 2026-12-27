@@ -27,8 +27,15 @@ class LabelStub:
     until a create is attempted, then from `labels_after`.
     """
 
-    def __init__(self, before=(), after=None, repo="acme/widgets",
-                 repo_fails=False, list_fails=False, create_fails=False):
+    def __init__(
+        self,
+        before=(),
+        after=None,
+        repo="acme/widgets",
+        repo_fails=False,
+        list_fails=False,
+        create_fails=False
+    ):
         self.dir = tempfile.mkdtemp(prefix="label-stub-")
         d = Path(self.dir)
         (d / "before").write_text("".join(f"{x}\n" for x in before), encoding="utf-8")
@@ -73,7 +80,10 @@ class LabelStub:
         env["PATH"] = self.dir + os.pathsep + env["PATH"]
         return subprocess.run(
             [BASH, str(SCRIPTS / "gh-label-ensure.sh"), *args],
-            capture_output=True, text=True, encoding="utf-8", env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
         )
 
     def calls(self):
@@ -206,8 +216,19 @@ class LabelHelperBehaviour(unittest.TestCase):
         # The class below asserts the names appear in the case; this asserts
         # each one reaches `gh` with its own colour, so a mistyped branch cannot
         # hide behind a source match.
-        for label in ("security", "bug", "test-gap", "critical", "high", "medium", "low",
-                      "harness", "code", "documentation", "test"):
+        for label in (
+            "security",
+            "bug",
+            "test-gap",
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "harness",
+            "code",
+            "documentation",
+            "test"
+        ):
             with self.subTest(label=label):
                 s = self.stub(before=[])
                 r = s.run(label)
@@ -231,8 +252,10 @@ class LabelHelperJudgesNoLineWithATool(unittest.TestCase):
         # `grep -qx` read that as "absent" and went on to create the label.
         s = LabelStub(before=["security", "bug"])
         self.addCleanup(s.cleanup)
-        self.shim(s, 'case "$1" in -c) exec /usr/bin/grep "$@" ;; esac\n'
-                     'echo "Child exited" >&2; exit 148\n')
+        self.shim(
+            s,
+            'case "$1" in -c) exec /usr/bin/grep "$@" ;; esac\n'
+            'echo "Child exited" >&2; exit 148\n')
         r = s.run("security")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("already exists", r.stdout)
@@ -267,9 +290,7 @@ class LabelHelperHasNoFreeParameter(unittest.TestCase):
     HELPER = SCRIPTS / "gh-label-ensure.sh"
 
     def run_helper(self, *args):
-        return subprocess.run(
-            [BASH, str(self.HELPER), *args], capture_output=True, text=True, encoding="utf-8"
-        )
+        return subprocess.run([BASH, str(self.HELPER), *args], capture_output=True, text=True, encoding="utf-8")
 
     def test_a_name_outside_the_vocabulary_never_reaches_gh(self):
         # Refused by the case, before `gh repo view` is called: a recording
@@ -301,8 +322,19 @@ class LabelHelperHasNoFreeParameter(unittest.TestCase):
 
     def test_the_vocabulary_is_the_labels_the_sweeps_apply(self):
         text = self.HELPER.read_text(encoding="utf-8")
-        for label in ("security", "bug", "test-gap", "critical", "high", "medium", "low",
-                      "harness", "code", "documentation", "test"):
+        for label in (
+            "security",
+            "bug",
+            "test-gap",
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "harness",
+            "code",
+            "documentation",
+            "test"
+        ):
             with self.subTest(label=label):
                 self.assertRegex(text, rf"(?m)^\s*{label}\)\s+colour=")
 

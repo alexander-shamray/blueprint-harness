@@ -18,27 +18,46 @@ import setup_docs
 
 def manifest(**extra) -> dict:
     tools = {
-        "git": {"name": "Git", "for": "Commits.", "os": ["windows", "linux"],
-                "version": {"minimum": "2.31", "why": "rev-parse --path-format."},
-                "check": {"all": ["git", "--version"]}, "output": "git version <version>",
-                "install": {"windows": "winget install --id Git.Git -e", "linux": "sudo apt install git"}},
-        "python": {"name": "Python", "for": "Everything.", "os": ["windows", "linux"],
-                   "version": {"pin": {"file": "ci.yml", "pattern": "python-version: '([0-9.]+)'"}},
-                   "check": {"windows": ["py", "-3.12", "--version"], "all": ["python3.12", "--version"]},
-                   "output": "Python <version>",
-                   "install": {"windows": "winget install --id Python.Python.3.12 -e",
-                               "linux": "sudo apt install python3.12"}},
-        "brew": {"name": "Homebrew", "for": "macOS packages.", "os": ["macos"],
-                 "check": {"all": ["brew", "--version"]}, "output": "Homebrew <version>",
-                 "download": "https://brew.sh/", "steps": "Run the page's install line."},
+        "git": {
+            "name": "Git",
+            "for": "Commits.",
+            "os": ["windows", "linux"],
+            "version": {"minimum": "2.31", "why": "rev-parse --path-format."},
+            "check": {"all": ["git", "--version"]},
+            "output": "git version <version>",
+            "install": {"windows": "winget install --id Git.Git -e", "linux": "sudo apt install git"}},
+        "python": {
+            "name": "Python",
+            "for": "Everything.",
+            "os": ["windows", "linux"],
+            "version": {"pin": {"file": "ci.yml", "pattern": "python-version: '([0-9.]+)'"}},
+            "check": {"windows": ["py", "-3.12", "--version"], "all": ["python3.12", "--version"]},
+            "output": "Python <version>",
+            "install": {
+                "windows": "winget install --id Python.Python.3.12 -e",
+                "linux": "sudo apt install python3.12"}},
+        "brew": {
+            "name": "Homebrew",
+            "for": "macOS packages.",
+            "os": ["macos"],
+            "check": {"all": ["brew", "--version"]},
+            "output": "Homebrew <version>",
+            "download": "https://brew.sh/",
+            "steps": "Run the page's install line."},
     }
-    role = {"title": "Developer", "who": "A developer.", "tools": ["git", "python", "brew"],
-            "secrets": [{"name": "GH_TOKEN", "what": "A token.", "how": "gh auth login"}],
-            "steps": [{"title": "First test", "text": "The suite.", "commands": ["py -3.12 -m unittest"]}],
-            "failures": [{"symptom": "It breaks.", "fix": "Mend it."}]}
-    body = {"repo": "owner/blueprint-harness", "about": "A harness.",
-            "clone": {"url": "https://github.com/owner/blueprint-harness.git", "where": "Beside the others."},
-            "tools": tools, "roles": {"developer": role}}
+    role = {
+        "title": "Developer",
+        "who": "A developer.",
+        "tools": ["git", "python", "brew"],
+        "secrets": [{"name": "GH_TOKEN", "what": "A token.", "how": "gh auth login"}],
+        "steps": [{"title": "First test", "text": "The suite.", "commands": ["py -3.12 -m unittest"]}],
+        "failures": [{"symptom": "It breaks.", "fix": "Mend it."}]}
+    body = {
+        "repo": "owner/blueprint-harness",
+        "about": "A harness.",
+        "clone": {"url": "https://github.com/owner/blueprint-harness.git", "where": "Beside the others."},
+        "tools": tools,
+        "roles": {"developer": role}}
     body.update(extra)
     return body
 
@@ -49,8 +68,12 @@ class Tree(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.write("ci.yml", "      - with:\n          python-version: '3.12'\n")
-        self.write("targets.json", json.dumps([{"repo": "owner/example-backend"}, {"repo": "owner/blueprint-backend"},
-                                               {"repo": "owner/blueprint-harness"}]))
+        self.write(
+            "targets.json",
+            json.dumps([
+                {"repo": "owner/example-backend"},
+                {"repo": "owner/blueprint-backend"},
+                {"repo": "owner/blueprint-harness"}]))
         self.write_manifest(manifest())
 
     def write(self, rel: str, text: str) -> None:
@@ -90,8 +113,10 @@ class GenerateTests(Tree):
         body = json.loads((self.root / setup_docs.MANIFEST).read_text(encoding="utf-8"))
         body["tools"]["python"]["install"]["linux"] = "sudo apt install python3.12"
         self.write_manifest(body)
-        with self.assertRaisesRegex(setup_docs.SetupError,
-                                    "pins 3.13, and these lines name another version: sudo apt install python3.12$"):
+        with self.assertRaisesRegex(
+            setup_docs.SetupError,
+            "pins 3.13, and these lines name another version: sudo apt install python3.12$"
+        ):
             setup_docs.documents(self.root)
 
     def test_a_minimum_read_from_a_file_is_the_highest_it_finds(self) -> None:
@@ -193,8 +218,9 @@ class GenerateTests(Tree):
     def test_each_page_the_site_names_is_a_document_generate_writes(self) -> None:
         docs = setup_docs.documents(self.root)
         named = re.findall(r"^  - '[^']+': (\S+)$", docs["mkdocs.yml"], flags=re.MULTILINE)
-        self.assertEqual(sorted(f"docs/setup/{page}" for page in named),
-                         sorted(rel for rel in docs if rel.startswith("docs/setup/")))
+        self.assertEqual(
+            sorted(f"docs/setup/{page}" for page in named),
+            sorted(rel for rel in docs if rel.startswith("docs/setup/")))
 
     def test_a_tool_lists_the_programs_it_brings(self) -> None:
         body = manifest()
@@ -218,8 +244,10 @@ class GenerateTests(Tree):
         self.assertIn(f"run `py -3.12 {setup_docs.GENERATOR}", " ".join(doc.split()))
 
     def test_each_role_document_leads_with_the_doctor_beside_the_generator_it_names(self) -> None:
-        for generator, directory in ((None, ".github/setup-gate"),
-                                     ("payload/.github/setup-gate/setup_docs.py", "payload/.github/setup-gate")):
+        for generator, directory in (
+            (None, ".github/setup-gate"),
+            ("payload/.github/setup-gate/setup_docs.py", "payload/.github/setup-gate")
+        ):
             self.write_manifest(manifest(**({"generator": generator} if generator else {})))
             docs = setup_docs.documents(self.root)
             doc = docs["docs/setup/developer.md"]
@@ -227,8 +255,10 @@ class GenerateTests(Tree):
             for verb in ("check", "install", "secrets", "smoke"):
                 with self.subTest(directory=directory, verb=verb):
                     self.assertIn(f"\nbash {directory}/doctor.sh {verb} --role developer\n", doc)
-                    self.assertIn(f"\npowershell -ExecutionPolicy Bypass -File {directory}/doctor.ps1 {verb} "
-                                  f"--role developer\n", doc)
+                    self.assertIn(
+                        f"\npowershell -ExecutionPolicy Bypass -File {directory}/doctor.ps1 {verb} "
+                        f"--role developer\n",
+                        doc)
             self.assertIn(f"{directory}/doctor.ps1 clone\n", docs["docs/setup/README.md"])
         for name in ("doctor.py", "doctor.sh", "doctor.ps1"):
             self.assertTrue(Path(setup_docs.__file__).with_name(name).is_file(), name)
@@ -240,15 +270,18 @@ class GenerateTests(Tree):
         self.write_manifest(body)
         doc = setup_docs.documents(self.root)["docs/setup/developer.md"]
         self.assertIn("Restore:\n\n```bash\nnpm ci\n```\n", doc.split("## Clone")[1])
-        self.assertIn("| GH_TOKEN | Optional. A token. | gh auth login. Create it at <https://example.com/tokens> |", doc)
+        self.assertIn(
+            "| GH_TOKEN | Optional. A token. | gh auth login. Create it at <https://example.com/tokens> |",
+            doc)
 
     def test_a_manifest_may_name_the_copy_its_documents_are_held_to(self) -> None:
         self.write_manifest(manifest(generator="payload/.github/setup-gate/setup_docs.py"))
         docs = setup_docs.documents(self.root)
         for rel in ("docs/setup/developer.md", "docs/setup/README.md"):
             with self.subTest(rel=rel):
-                self.assertIn("run `py -3.12 payload/.github/setup-gate/setup_docs.py generate`",
-                              " ".join(docs[rel].split()))
+                self.assertIn(
+                    "run `py -3.12 payload/.github/setup-gate/setup_docs.py generate`",
+                    " ".join(docs[rel].split()))
         self.assertIn("py -3.12 payload/.github/setup-gate/setup_docs.py check-tools", docs["docs/setup/developer.md"])
         self.assertIn("payload/.github/setup-gate/setup_docs.py generate", self.main("check")[1])
 
@@ -273,8 +306,11 @@ class CheckToolsTests(Tree):
         answers = {"git": (0, "git version 2.20.1\n"), "py": None}
         rows, ok = setup_docs.check_tools(self.root, "developer", "windows", runner=lambda argv: answers[argv[0]])
         self.assertFalse(ok)
-        self.assertEqual(rows, [("Git", "2.20.1", "2.31 or newer", "old", "winget install --id Git.Git -e"),
-                                ("Python", "-", "3.12.x", "missing", "winget install --id Python.Python.3.12 -e")])
+        self.assertEqual(
+            rows,
+            [
+                ("Git", "2.20.1", "2.31 or newer", "old", "winget install --id Git.Git -e"),
+                ("Python", "-", "3.12.x", "missing", "winget install --id Python.Python.3.12 -e")])
 
     def test_a_tool_at_its_pin_passes_and_one_for_another_system_is_skipped(self) -> None:
         seen = []
@@ -290,7 +326,9 @@ class CheckToolsTests(Tree):
 
     def test_a_version_off_the_pin_or_a_failed_command_is_not_ok(self) -> None:
         rows, ok = setup_docs.check_tools(
-            self.root, "developer", "linux",
+            self.root,
+            "developer",
+            "linux",
             runner=lambda argv: (0, "Python 3.13.1") if argv[0] == "python3.12" else (1, "git version 2.45.1"))
         self.assertFalse(ok)
         self.assertEqual([row[3] for row in rows], ["missing", "old"])
@@ -304,8 +342,11 @@ class CheckToolsTests(Tree):
         self.assertFalse(ok)
         self.assertEqual([row[3:] for row in rows], [("wrong", "Put Git for Windows first."), ("ok", "")])
         answers["git"] = (0, "git version 2.45.1.windows.1")
-        self.assertTrue(setup_docs.check_tools(self.root, "developer", "windows",
-                                               runner=lambda argv: answers[argv[0]])[1])
+        self.assertTrue(setup_docs.check_tools(
+            self.root,
+            "developer",
+            "windows",
+            runner=lambda argv: answers[argv[0]])[1])
 
     def test_a_program_that_runs_and_fails_where_another_is_required_is_the_wrong_program(self) -> None:
         body = manifest()
@@ -323,16 +364,22 @@ class CheckToolsTests(Tree):
         body["tools"]["git"]["install"].pop("linux")
         body["tools"]["git"]["steps"] = "Use the distribution's package manager."
         self.write_manifest(body)
-        rows, _ = setup_docs.check_tools(self.root, "developer", "linux",
-                                         runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.12.10"))
+        rows, _ = setup_docs.check_tools(
+            self.root,
+            "developer",
+            "linux",
+            runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.12.10"))
         self.assertEqual(rows[0][3:], ("missing", "Use the distribution's package manager."))
 
     def test_a_missing_optional_tool_is_reported_and_leaves_the_check_passing(self) -> None:
         body = manifest()
         body["tools"]["git"]["optional"] = True
         self.write_manifest(body)
-        rows, ok = setup_docs.check_tools(self.root, "developer", "linux",
-                                          runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.12.10"))
+        rows, ok = setup_docs.check_tools(
+            self.root,
+            "developer",
+            "linux",
+            runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.12.10"))
         self.assertEqual(rows[0][3:], ("missing, optional", "sudo apt install git"))
         self.assertTrue(ok)
         self.assertIn("| Git | Optional. Commits. |", setup_docs.documents(self.root)["docs/setup/developer.md"])
@@ -356,11 +403,17 @@ class CheckToolsTests(Tree):
         answers = {"git": (0, "git version 2.45.1"), "python3.12": None}
         report = setup_docs.tools_report(self.root, None, "linux", runner=lambda argv: answers[argv[0]])
         self.assertEqual((report["system"], report["ok"]), ("linux", False))
-        self.assertEqual({name: checked["ok"] for name, checked in report["roles"].items()},
-                         {"developer": False, "devops": True})
-        self.assertEqual(report["roles"]["developer"]["tools"][1],
-                         {"tool": "Python", "found": "-", "wanted": "3.12.x", "status": "missing",
-                          "fix": "sudo apt install python3.12"})
+        self.assertEqual(
+            {name: checked["ok"] for name, checked in report["roles"].items()},
+            {"developer": False, "devops": True})
+        self.assertEqual(
+            report["roles"]["developer"]["tools"][1],
+            {
+                "tool": "Python",
+                "found": "-",
+                "wanted": "3.12.x",
+                "status": "missing",
+                "fix": "sudo apt install python3.12"})
         one = setup_docs.tools_report(self.root, "devops", "linux", runner=lambda argv: answers[argv[0]])
         self.assertEqual((list(one["roles"]), one["ok"]), (["devops"], True))
 
@@ -417,17 +470,21 @@ class LinkTests(Tree):
         self.main("generate")
         self.write("docs/setup/extra.md", "See <https://example.com/page>, and https://brew.sh/.\n")
         found = setup_docs.links(self.root)
-        self.assertEqual(found["https://brew.sh/"],
-                         ["setup/manifest.json", "docs/setup/developer.md", "docs/setup/extra.md"])
+        self.assertEqual(
+            found["https://brew.sh/"],
+            ["setup/manifest.json", "docs/setup/developer.md", "docs/setup/extra.md"])
         self.assertEqual(found["https://example.com/page"], ["docs/setup/extra.md"])
         self.assertIn("https://github.com/owner/blueprint-harness.git", found)
         self.assertNotIn("https://brew.sh/.", found)
 
     def test_a_2xx_answers_and_anything_else_is_dead_after_a_second_try(self) -> None:
         waits = []
-        urls = {"https://a/": [200], "https://b/": [http_error("https://b/", 404)],
-                "https://c/": [urllib.error.URLError("timed out"), 204], "https://d/": [301],
-                "https://e/": [http.client.BadStatusLine("junk")]}
+        urls = {
+            "https://a/": [200],
+            "https://b/": [http_error("https://b/", 404)],
+            "https://c/": [urllib.error.URLError("timed out"), 204],
+            "https://d/": [301],
+            "https://e/": [http.client.BadStatusLine("junk")]}
         urlopen = opener(urls)
         self.assertEqual(setup_docs.probe("https://a/", urlopen, wait=waits.append), "")
         self.assertEqual(waits, [])
@@ -443,12 +500,14 @@ class LinkTests(Tree):
         def runner(args, body=""):
             calls.append((args, body))
             if args[:2] == ["issue", "list"]:
-                return 0, json.dumps([{"title": setup_docs.DEAD.format(url="https://old/"),
-                                       "author": {"login": "app/github-actions", "is_bot": True}}])
+                return 0, json.dumps([{
+                    "title": setup_docs.DEAD.format(url="https://old/"),
+                    "author": {"login": "app/github-actions", "is_bot": True}}])
             return 0, "https://github.com/owner/repo/issues/9\n"
 
-        dead = {"https://old/": ("HTTP 404", ["setup/manifest.json"]),
-                "https://new/": ("HTTP 410", ["setup/manifest.json", "docs/setup/developer.md"])}
+        dead = {
+            "https://old/": ("HTTP 404", ["setup/manifest.json"]),
+            "https://new/": ("HTTP 410", ["setup/manifest.json", "docs/setup/developer.md"])}
         filed, error = setup_docs.file_dead(dead, "https://run/1", runner)
         self.assertEqual((filed, error), ([setup_docs.DEAD.format(url="https://new/")], ""))
         created = [call for call in calls if call[0][:2] == ["issue", "create"]]
@@ -464,8 +523,12 @@ class LinkTests(Tree):
 
     def test_only_the_owners_or_the_workflows_issue_keeps_a_dead_url_from_being_filed(self) -> None:
         title = setup_docs.DEAD.format(url="https://old/")
-        cases = (("owner", False, []), ("app/github-actions", True, []), ("app/github-actions", False, [title]),
-                 ("app/other", True, [title]), ("mallory", False, [title]))
+        cases = (
+            ("owner", False, []),
+            ("app/github-actions", True, []),
+            ("app/github-actions", False, [title]),
+            ("app/other", True, [title]),
+            ("mallory", False, [title]))
         # A run by hand has no `GH_REPO`, so the owner is asked of `gh`.
         for repo in ("owner/repo", ""):
             for login, is_bot, expected in cases:
@@ -476,13 +539,17 @@ class LinkTests(Tree):
 
                 with self.subTest(repo=repo, login=login, is_bot=is_bot), \
                         mock.patch.dict("os.environ", {"GH_REPO": repo}):
-                    self.assertEqual((expected, ""),
-                                     setup_docs.file_dead({"https://old/": ("HTTP 404", ["x"])}, "", runner))
+                    self.assertEqual(
+                        (expected, ""),
+                        setup_docs.file_dead({"https://old/": ("HTTP 404", ["x"])}, "", runner))
 
     def test_a_listing_that_fails_or_may_be_cut_files_nothing(self) -> None:
         dead = {"https://new/": ("HTTP 404", ["setup/manifest.json"])}
-        for answer, said in (((1, "HTTP 401"), "cannot list"), ((0, "not json"), "cannot read"),
-                             ((0, json.dumps([{"title": "x"}] * setup_docs.LIMIT)), "may be cut")):
+        for answer, said in (
+            ((1, "HTTP 401"), "cannot list"),
+            ((0, "not json"), "cannot read"),
+            ((0, json.dumps([{"title": "x"}] * setup_docs.LIMIT)), "may be cut")
+        ):
             created = []
 
             def runner(args, body=""):
@@ -533,8 +600,10 @@ class GateTests(unittest.TestCase):
         self.assertIn(f"hashFiles('{setup_docs.MANIFEST}') != ''", runs[0])
         # The harness's rendered copy is a sync behind the payload's, which its own suite runs instead.
         self.assertIn(f"hashFiles('payload/{setup_docs.GENERATOR}') == ''", runs[0])
-        self.assertTrue(any("working-directory: .github/setup-gate\n" in step and "python -m unittest" in step
-                            for step in steps), "gates.yml runs this suite")
+        self.assertTrue(
+            any("working-directory: .github/setup-gate\n" in step and "python -m unittest" in step
+                for step in steps),
+            "gates.yml runs this suite")
         scans = [step for step in steps if "run: python .github/setup-gate/setup_coverage.py\n" in step + "\n"]
         self.assertEqual(len(scans), 1, "gates.yml runs the coverage scan once")
         self.assertIn(f"hashFiles('{setup_docs.MANIFEST}') != ''", scans[0])
@@ -589,8 +658,11 @@ class GateTests(unittest.TestCase):
         self.assertIn('set -- bash "$gate/doctor.sh"', text)
         self.assertIn('"$@" check --json > setup-doctor.json || [ $? -eq 1 ]', text)
         self.assertIn("python -m json.tool setup-doctor.json", text)
-        for path in (f"{Path(setup_docs.MANIFEST).parent.as_posix()}/**", ".github/setup-gate/**",
-                     "payload/.github/setup-gate/**"):
+        for path in (
+            f"{Path(setup_docs.MANIFEST).parent.as_posix()}/**",
+            ".github/setup-gate/**",
+            "payload/.github/setup-gate/**"
+        ):
             with self.subTest(path=path):
                 self.assertIn(f"      - {path}\n", text)
 

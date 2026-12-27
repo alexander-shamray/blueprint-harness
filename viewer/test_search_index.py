@@ -74,8 +74,10 @@ class OwnTests(IndexCase):
         self.put(folder / "usage-history.json", "{}")
         self.put(self.path, "an index of before")
         if os.name == "nt":
-            subprocess.run([r"C:\Windows\System32\icacls.exe", str(self.root), "/grant", "*S-1-5-11:(OI)(CI)M"],
-                           capture_output=True, check=True)
+            subprocess.run(
+                [r"C:\Windows\System32\icacls.exe", str(self.root), "/grant", "*S-1-5-11:(OI)(CI)M"],
+                capture_output=True,
+                check=True)
         else:
             folder.chmod(0o755)
             self.path.chmod(0o644)
@@ -87,7 +89,9 @@ class OwnTests(IndexCase):
                 seen.extend(folder.iterdir())
                 self.alone(folder, *seen)
         self.index.refresh(self.journal("a", said("the red panel")), look)
-        self.assertLessEqual({"search.db", "search.db-wal", "search.db-shm", "usage-history.json"}, {path.name for path in seen})
+        self.assertLessEqual(
+            {"search.db", "search.db-wal", "search.db-shm", "usage-history.json"},
+            {path.name for path in seen})
         self.assertEqual(1, len(self.found("panel")))
         rv.key_of(self.root)
         self.alone(folder, *folder.iterdir())
@@ -109,12 +113,18 @@ class OwnTests(IndexCase):
         self.put(self.path, "")
 
         def let_in(path):
-            subprocess.run([r"C:\Windows\System32\icacls.exe", str(path), "/grant", "*S-1-5-11:R"], capture_output=True,
-                           check=True)
+            subprocess.run(
+                [r"C:\Windows\System32\icacls.exe", str(path), "/grant", "*S-1-5-11:R"],
+                capture_output=True,
+                check=True)
         let_in(self.path)
         ran = subprocess.run
-        with mock.patch.object(si.subprocess, "run", lambda line, **how: subprocess.CompletedProcess(line, 5, b"")
-                               if "/reset" in line else ran(line, **how)):
+        with mock.patch.object(
+            si.subprocess,
+            "run",
+            lambda line, **how: subprocess.CompletedProcess(line, 5, b"")
+            if "/reset" in line else ran(line, **how)
+        ):
             for _ in range(2):
                 with self.assertRaisesRegex(OSError, "ended with 5"):
                     si.own(folder)
@@ -261,8 +271,14 @@ class PassTests(IndexCase):
         self.assertLess(abs(state["until"] / 1000 - time.time()), 60)
 
     def test_odd_records_do_not_stop_it(self):
-        journals = self.journal("a", said("half \ud800 a pair"), {"type": "assistant", "timestamp": 7, "message": {
-            "content": [{"type": "text", "text": "no time"}]}}, 7, [], said("a \0 zero", "never"), said("later", "2999-01-01T00:00:00Z"))
+        journals = self.journal(
+            "a",
+            said("half \ud800 a pair"),
+            {"type": "assistant", "timestamp": 7, "message": {"content": [{"type": "text", "text": "no time"}]}},
+            7,
+            [],
+            said("a \0 zero", "never"),
+            said("later", "2999-01-01T00:00:00Z"))
         self.index.refresh(journals)
         self.assertEqual([1, 1, 1, 1], [len(self.found(word)) for word in ("half", "time", "zero", "later")])
         self.assertLessEqual(max(row[0] for row in self.rows("SELECT at FROM entries")), time.time() * 1000 + 6e4)
@@ -285,8 +301,11 @@ class WhatIsIndexedTests(IndexCase):
         self.index.refresh(self.runs.journals())
         groups = {(g["repo"], g["run"], g["group"], g["title"]): sorted((h["agent"], h["about"], h["session"]) for h in g["hits"])
                   for g in self.look("panel")["groups"]}
-        self.assertEqual({("shop", RUN, "A1", "A title"): [("", "", SESSION), ("agent-a1", "Review round 1", SESSION)],
-                          ("conduct", RUN, "", "Оркестратор"): [("", "", OTHER)]}, groups)
+        self.assertEqual(
+            {
+                ("shop", RUN, "A1", "A title"): [("", "", SESSION), ("agent-a1", "Review round 1", SESSION)],
+                ("conduct", RUN, "", "Оркестратор"): [("", "", OTHER)]},
+            groups)
         self.assertEqual([], self.found("owner's"))
         self.assertEqual(3, len(self.rows("SELECT * FROM files")))
 
@@ -315,14 +334,20 @@ class WhatIsIndexedTests(IndexCase):
 
     def test_an_entry_is_told_by_its_number_in_the_log_the_page_reads(self):
         pull = {"type": "pr-link", "prNumber": 5, "timestamp": ago(hours=1)}
-        path = self.transcript(said("one"), pull, called("Bash", command="ls lantern"), pull, returned("a lantern", error=True))
+        path = self.transcript(
+            said("one"),
+            pull,
+            called("Bash", command="ls lantern"),
+            pull,
+            returned("a lantern", error=True))
         with open(path, "a", encoding="utf-8") as handle:
             handle.write("not json\n" + json.dumps(said("the last lantern")) + "\n")
         self.index.refresh(self.runs.journals())
         shown = self.runs.log(self.ask)["entries"]
         hits = [hit for group in self.look("lantern")["groups"] for hit in group["hits"]]
-        self.assertEqual([("say", "the last lantern"), ("error", "a lantern"), ("tool", "ls lantern")],
-                         [(shown[hit["nth"]]["kind"], shown[hit["nth"]]["text"] or shown[hit["nth"]]["title"]) for hit in hits])
+        self.assertEqual(
+            [("say", "the last lantern"), ("error", "a lantern"), ("tool", "ls lantern")],
+            [(shown[hit["nth"]]["kind"], shown[hit["nth"]]["text"] or shown[hit["nth"]]["title"]) for hit in hits])
         # The page shows a pull request named twice in a row once.
         self.assertEqual([1], [hit["nth"] for group in self.look('"PR #5"')["groups"] for hit in group["hits"]])
 
@@ -332,11 +357,37 @@ class SearchTests(IndexCase):
         self.index.refresh(self.journal("a", *[said(text, ago(minutes=n)) for n, text in enumerate(texts)]))
 
     def test_a_query_is_text_whatever_signs_it_holds(self):
-        texts = ['say "red" OR blue', "NEAR(red blue)", "text: red*", "x'); DROP TABLE entries; --", "a AND NOT b", "^red - {blue}", "100% a_b"]
+        texts = [
+            'say "red" OR blue',
+            "NEAR(red blue)",
+            "text: red*",
+            "x'); DROP TABLE entries; --",
+            "a AND NOT b",
+            "^red - {blue}",
+            "100% a_b"]
         self.given(*texts)
-        for query, wanted in (('"NEAR("', 1), ("text:", 1), ("red*", 1), ("DROP TABLE entries;", 1), ("');", 1), ("AND NOT", 1), ("^red", 1),
-                              ("{blue}", 1), ("OR", 1), ('" OR "', 1), ("a_b", 1), ("%", 1), ("*", 1), ("entries; --", 1),
-                              ("red\" OR \"zebra", 0), ("\0", 0), ("'", 1), ("((((", 0), ("\\", 0), ("red\ud800", 0)):
+        for query, wanted in (
+            ('"NEAR("', 1),
+            ("text:", 1),
+            ("red*", 1),
+            ("DROP TABLE entries;", 1),
+            ("');", 1),
+            ("AND NOT", 1),
+            ("^red", 1),
+            ("{blue}", 1),
+            ("OR", 1),
+            ('" OR "', 1),
+            ("a_b", 1),
+            ("%", 1),
+            ("*", 1),
+            ("entries; --", 1),
+            ("red\" OR \"zebra", 0),
+            ("\0", 0),
+            ("'", 1),
+            ("((((", 0),
+            ("\\", 0),
+            ("red\ud800", 0)
+        ):
             with self.subTest(query):
                 self.assertEqual(wanted, len(self.found(query)))
         self.assertEqual(len(texts), self.rows("SELECT count(*) FROM entries")[0][0])
@@ -353,23 +404,29 @@ class SearchTests(IndexCase):
 
     def test_the_newest_come_first_by_their_task_and_what_is_left_out_is_said(self):
         many = [said(f"panel {n}", ago(minutes=60 - n)) for n in range(9)]
-        self.index.refresh({**self.journal("a", *many), **self.journal("b", said("panel b", ago(minutes=1)), said("panel c", ago(days=3)))})
+        self.index.refresh({
+            **self.journal("a", *many),
+            **self.journal("b", said("panel b", ago(minutes=1)), said("panel c", ago(days=3)))})
         got = self.look("panel")
-        self.assertEqual([("b", ["  panel b", "  panel c"], False), ("a", [f"  panel {n}" for n in (8, 7, 6, 5, 4)], True)],
-                         [(g["group"], [h["text"] for h in g["hits"]], g["more"]) for g in got["groups"]])
+        self.assertEqual(
+            [("b", ["  panel b", "  panel c"], False), ("a", [f"  panel {n}" for n in (8, 7, 6, 5, 4)], True)],
+            [(g["group"], [h["text"] for h in g["hits"]], g["more"]) for g in got["groups"]])
         self.assertFalse(got["full"])
         with mock.patch.object(si, "SHOWN", 3):
             self.assertTrue(self.look("panel")["full"])
 
     def test_the_filters_narrow_what_is_searched_the_similar_with_it(self):
-        self.index.refresh({**self.journal("a", said("red panel", ago(days=3)), returned("panel", error=True)),
-                            **self.journal("b", said("red pnael", ago(hours=1)), repo="shed", run="20260102-010101")})
+        self.index.refresh({
+            **self.journal("a", said("red panel", ago(days=3)), returned("panel", error=True)),
+            **self.journal("b", said("red pnael", ago(hours=1)), repo="shed", run="20260102-010101")})
         self.assertEqual(2, len(self.found("panel")))
         self.assertEqual(["  red pnael"], self.found("panel", repo="shed"))
         self.assertEqual(["  red pnael"], self.found("panel", run="20260102-010101"))
         self.assertEqual(["  red panel"], self.found("panel", kinds=("say",)))
         self.assertEqual(["  red pnael"], self.found("panel", kinds=("say",), since=int((time.time() - 86400) * 1000)))
-        self.assertEqual([{"repo": "shed", "run": "20260102-010101"}, {"repo": "shop", "run": RUN}], self.look("")["runs"])
+        self.assertEqual(
+            [{"repo": "shed", "run": "20260102-010101"}, {"repo": "shop", "run": RUN}],
+            self.look("")["runs"])
 
     def test_a_search_out_of_time_says_so_and_calls_nothing_similar(self):
         self.given("the red panel")
@@ -386,7 +443,11 @@ class SearchTests(IndexCase):
                 self.assertEqual((True, []), tuple(self.look("pnael")[k] for k in ("cut", "groups")))
             endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"
             for spend in (lambda db, *_: late.append(1) or db.execute(endless).fetchone(), lambda *_: late.append(1)):
-                with mock.patch.object(si, "asked_of", spend), mock.patch.object(si, "terms_of", lambda _: [[si.Form("panel")]]):
+                with mock.patch.object(si, "asked_of", spend), mock.patch.object(
+                    si,
+                    "terms_of",
+                    lambda _: [[si.Form("panel")]]
+                ):
                     self.index.refresh(self.journal("b", said("another day", ago(days=2))))
                     self.assertTrue(self.look("panel")["cut"])
 
@@ -411,26 +472,51 @@ class RulesTests(ScriptCase, IndexCase):
 
     def test_it_finds_what_the_page_finds(self):
         draw = random.Random(7)
-        words = ["panel", "search", "viewer", "sandwich", "conductor", "wrong-layout", "main", "сборка", "ёлка", "задача", "журнал",
-                 "run_viewer.py", "#1410", "abcde1f", "shop#14", "pre-commit", "up", "consideration", "main.py"]
+        words = [
+            "panel",
+            "search",
+            "viewer",
+            "sandwich",
+            "conductor",
+            "wrong-layout",
+            "main",
+            "сборка",
+            "ёлка",
+            "задача",
+            "журнал",
+            "run_viewer.py",
+            "#1410",
+            "abcde1f",
+            "shop#14",
+            "pre-commit",
+            "up",
+            "consideration",
+            "main.py"]
 
         def spoilt(word):
             for _ in range(draw.choice((0, 1, 1, 2, 3))):
                 at, letter = draw.randrange(len(word)), draw.choice("aeisnроа")
-                word = draw.choice((word[:at] + word[at + 1:], word[:at] + letter + word[at:], word[:at] + letter + word[at + 1:],
-                                    word[:at] + word[at:at + 2][::-1] + word[at + 2:])) or "a"
+                word = draw.choice((
+                    word[:at] + word[at + 1:],
+                    word[:at] + letter + word[at:],
+                    word[:at] + letter + word[at + 1:],
+                    word[:at] + word[at:at + 2][::-1] + word[at + 2:])) or "a"
             return word
 
         def typed(word):
             how = draw.random()
             return f'"{word}"' if how < 0.1 else word.translate(si.TO_LATIN if word[0] > "z" else si.TO_RUSSIAN) if how < 0.3 else word
-        cases = [[" ".join(typed(spoilt(draw.choice(words))) for _ in range(draw.choice((1, 1, 2)))),
-                  [" ".join(spoilt(draw.choice(words)) + draw.choice(("", "s", ",")) for _ in range(draw.choice((1, 2, 4)))) for _ in range(6)]]
+        cases = [[
+            " ".join(typed(spoilt(draw.choice(words))) for _ in range(draw.choice((1, 1, 2)))),
+            [" ".join(spoilt(draw.choice(words)) + draw.choice(("", "s", ",")) for _ in range(draw.choice((1, 2, 4)))) for _ in range(6)]]
                  for _ in range(400)]
         # The entry's text is its tool, its title and what it says, so two spaces come before it.
         journals = {}
         for n, (_, texts) in enumerate(cases):
-            journals.update(self.journal(f"c{n}", *[said(text, ago(minutes=m)) for m, text in enumerate(texts)], run=f"r{n}"))
+            journals.update(self.journal(
+                f"c{n}",
+                *[said(text, ago(minutes=m)) for m, text in enumerate(texts)],
+                run=f"r{n}"))
         self.index.refresh(journals)
         each = mock.patch.object(si, "EACH", 10)
         each.start()
@@ -439,7 +525,9 @@ class RulesTests(ScriptCase, IndexCase):
         for n, ((query, texts), [want]) in enumerate(zip(cases, page, strict=True)):
             got = self.look(query, run=f"r{n}")
             with self.subTest(query, texts=texts):
-                self.assertEqual(sorted(want["all"]), sorted(hit["text"].strip() for g in got["groups"] for hit in g["hits"]))
+                self.assertEqual(
+                    sorted(want["all"]),
+                    sorted(hit["text"].strip() for g in got["groups"] for hit in g["hits"]))
                 self.assertEqual("похожие" in want["said"], got["similar"])
             alike += got["similar"]
         self.assertGreater(alike, 20)
@@ -456,9 +544,19 @@ class FillTests(IndexCase):
                 order.append("step")
             raise KeyboardInterrupt
         over = iter(["overloaded", None])
-        with mock.patch.object(rv.search_index.Index, "refresh", side_effect=lambda journals, wait: refresh(journals, wait)), \
-                mock.patch.object(rv, "machine", dict), mock.patch.object(rv, "overload", lambda _: order.append("read") or next(over)), \
-                mock.patch.object(rv.time, "sleep", lambda _: order.append("sleep")), mock.patch.object(rv.time, "monotonic", self.clock(order)):
+        with mock.patch.object(
+            rv.search_index.Index,
+            "refresh",
+            side_effect=lambda journals, wait: refresh(journals, wait)
+        ), \
+                mock.patch.object(rv, "machine", dict), mock.patch.object(
+                    rv,
+                    "overload",
+                    lambda _: order.append("read") or next(over)), \
+                mock.patch.object(rv.time, "sleep", lambda _: order.append("sleep")), mock.patch.object(
+                    rv.time,
+                    "monotonic",
+                    self.clock(order)):
             with self.assertRaises(KeyboardInterrupt):
                 self.runs.fill()
         self.assertEqual(["read", "sleep", "read", "step", "step", "step"], order)
@@ -470,7 +568,10 @@ class FillTests(IndexCase):
     def test_the_process_that_fills_it_ends_with_the_viewer_and_is_begun_again_where_it_ended(self):
         # At the lowest priority a busy machine gives the process no turn for a minute and more, whatever the code does.
         if os.name == "nt":
-            self.enterContext(mock.patch.object(rv.subprocess, "IDLE_PRIORITY_CLASS", rv.subprocess.NORMAL_PRIORITY_CLASS))
+            self.enterContext(mock.patch.object(
+                rv.subprocess,
+                "IDLE_PRIORITY_CLASS",
+                rv.subprocess.NORMAL_PRIORITY_CLASS))
         filler = rv.Filler(self.root)
         filler()
         first = filler.child

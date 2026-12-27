@@ -40,8 +40,10 @@ class TheListIsReadTests(unittest.TestCase):
         self.file.write_text(json.dumps(entries, indent=2), encoding="utf-8")
 
     def git(self, *args: str) -> None:
-        subprocess.run(["git", "-C", str(self.main), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True,
-                       capture_output=True)
+        subprocess.run(
+            ["git", "-C", str(self.main), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            check=True,
+            capture_output=True)
 
     def test_the_file_sits_beside_the_main_checkout_from_a_worktree_too(self) -> None:
         self.git("init", "-q")
@@ -75,12 +77,22 @@ class TheListIsReadTests(unittest.TestCase):
         self.assertEqual(1, len(private.targets(self.main, {private.ENV: json.dumps([SHOP]) + "\n"})))
 
     def test_a_list_out_of_shape_is_refused_and_not_quoted(self) -> None:
-        bad = ("secret-shop", json.dumps({"repo": "acme/secret-shop"}), json.dumps(["secret-shop"]),
-               *(json.dumps([{**SHOP, **change}]) for change in (
-                   {"repo": "secret-shop"}, {"repo": 1}, {"checks": []}, {"checks": "till"}, {"checks": [1]},
-                   {"config": {"repo": "acme/secret-till"}}, {"config": None}, {"runner": "yes"}, {"more": 1})),
-               json.dumps([{"repo": "acme/secret-shop"}]), json.dumps([SHOP, {**SHOP, "repo": "acme/Secret-Shop",
-                                                                             "config": {"repo": "acme/Secret-Shop"}}]))
+        bad = (
+            "secret-shop",
+            json.dumps({"repo": "acme/secret-shop"}),
+            json.dumps(["secret-shop"]),
+            *(json.dumps([{**SHOP, **change}]) for change in (
+                {"repo": "secret-shop"},
+                {"repo": 1},
+                {"checks": []},
+                {"checks": "till"},
+                {"checks": [1]},
+                {"config": {"repo": "acme/secret-till"}},
+                {"config": None},
+                {"runner": "yes"},
+                {"more": 1})),
+            json.dumps([{"repo": "acme/secret-shop"}]),
+            json.dumps([SHOP, {**SHOP, "repo": "acme/Secret-Shop", "config": {"repo": "acme/Secret-Shop"}}]))
         for text in bad:
             with self.subTest(text=text), self.assertRaises(private.PrivateError) as raised:
                 private.parse(text, "the list")
@@ -107,9 +119,14 @@ class APublicRunNamesNoneTests(unittest.TestCase):
             (Path(scratch) / "targets.json").write_text('[{"repo": "o/a"}, {"repo": "o/b"}]', encoding="utf-8")
             output = Path(scratch) / "output"
             output.touch()
-            done = subprocess.run([shutil.which("bash"), "-e", "-c", _step("sync.yml", job, name)], cwd=scratch,
-                                  env={**os.environ, "GITHUB_OUTPUT": output.as_posix(), **env}, capture_output=True,
-                                  text=True, encoding="utf-8", check=False)
+            done = subprocess.run(
+                [shutil.which("bash"), "-e", "-c", _step("sync.yml", job, name)],
+                cwd=scratch,
+                env={**os.environ, "GITHUB_OUTPUT": output.as_posix(), **env},
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False)
             return done, output.read_text(encoding="utf-8")
 
     def matrix(self, value: str) -> list[dict]:
@@ -120,8 +137,9 @@ class APublicRunNamesNoneTests(unittest.TestCase):
 
     def test_the_matrix_holds_a_private_target_by_its_place(self) -> None:
         public = [{"label": "o/a"}, {"label": "o/b"}]
-        self.assertEqual([*public, {"label": private.label(1), "index": 0}, {"label": private.label(2), "index": 1}],
-                         self.matrix(json.dumps([SHOP, TILL])))
+        self.assertEqual(
+            [*public, {"label": private.label(1), "index": 0}, {"label": private.label(2), "index": 1}],
+            self.matrix(json.dumps([SHOP, TILL])))
         self.assertEqual(public, self.matrix("[]"))
 
     def test_an_unreadable_secret_still_gets_a_leg_and_the_leg_is_red(self) -> None:
@@ -154,8 +172,10 @@ class APublicRunNamesNoneTests(unittest.TestCase):
         self.assertLess(job.index("name: Name the target"), job.index("name: Fetch the target's main"))
 
     def test_each_job_whose_suite_or_check_reads_the_list_masks_it_first(self) -> None:
-        for workflow, job, reader in (("ci.yml", "sync-tool", "unittest discover -s harness_sync/tests"),
-                                      ("rulesets.yml", "rulesets", "harness_sync ruleset-check")):
+        for workflow, job, reader in (
+            ("ci.yml", "sync-tool", "unittest discover -s harness_sync/tests"),
+            ("rulesets.yml", "rulesets", "harness_sync ruleset-check")
+        ):
             with self.subTest(workflow=workflow):
                 text = _jobs(WORKFLOWS / workflow)[job]
                 self.assertLess(text.index("harness_sync private-mask"), text.index(reader))
@@ -168,31 +188,45 @@ class APublicRunNamesNoneTests(unittest.TestCase):
         script = textwrap.dedent(job.split(name, 1)[1].split("        run: |\n", 1)[1].split("\n\n", 1)[0])
         with tempfile.TemporaryDirectory() as stub:
             gh = Path(stub) / "gh"
-            gh.write_text('#!/usr/bin/env bash\n[ "$2" = repos/o/harness/pulls/7 ] && printf "%s\\n" "$HEAD_REPO"\n',
-                          encoding="utf-8", newline="\n")
+            gh.write_text(
+                '#!/usr/bin/env bash\n[ "$2" = repos/o/harness/pulls/7 ] && printf "%s\\n" "$HEAD_REPO"\n',
+                encoding="utf-8",
+                newline="\n")
             gh.chmod(0o755)
             for head, code in (("o/harness", 0), ("fork/harness", 1), ("", 1)):
                 with self.subTest(head=head):
-                    env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}", "HEAD_REPO": head,
-                           "GITHUB_REPOSITORY": "o/harness", "PR": "7"}
-                    done = subprocess.run([shutil.which("bash"), "-e", "-c", script], env=env, capture_output=True,
-                                          text=True, encoding="utf-8", check=False)
+                    env = {
+                        **os.environ,
+                        "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}",
+                        "HEAD_REPO": head,
+                        "GITHUB_REPOSITORY": "o/harness",
+                        "PR": "7"}
+                    done = subprocess.run(
+                        [shutil.which("bash"), "-e", "-c", script],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        check=False)
                     self.assertEqual(code, done.returncode, done.stdout + done.stderr)
 
     def test_the_guard_hands_ci_the_secret_a_called_run_does_not_inherit(self) -> None:
-        self.assertIn("      PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}\n",
-                      _jobs(WORKFLOWS / "main-red-guard.yml")["ci"] + "\n")
-        self.assertRegex((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"),
-                         r"(?m)^    secrets:\n      PRIVATE_TARGETS:\n(?:        .+\n)*        required: true$")
+        self.assertIn(
+            "      PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}\n",
+            _jobs(WORKFLOWS / "main-red-guard.yml")["ci"] + "\n")
+        self.assertRegex(
+            (WORKFLOWS / "ci.yml").read_text(encoding="utf-8"),
+            r"(?m)^    secrets:\n      PRIVATE_TARGETS:\n(?:        .+\n)*        required: true$")
 
 
 class EveryReaderOfAPrivateTargetTests(unittest.TestCase):
     def test_the_workflows_that_can_read_one_are_the_ones_looked_at(self) -> None:
         # A workflow that joins them prints to a public log: look at every step of it before it is added here.
         secret = re.compile(r"secrets\.(PRIVATE_TARGETS|HARNESS_SYNC_TOKEN|RULESETS_READ_TOKEN)\b|secrets: inherit")
-        self.assertEqual({"ci.yml", "main-red-guard.yml", "rulesets.yml", "runner-watch.yml", "sync.yml"},
-                         {path.name for path in WORKFLOWS.glob("*.y*ml")
-                          if secret.search(path.read_text(encoding="utf-8"))})
+        self.assertEqual(
+            {"ci.yml", "main-red-guard.yml", "rulesets.yml", "runner-watch.yml", "sync.yml"},
+            {path.name for path in WORKFLOWS.glob("*.y*ml")
+             if secret.search(path.read_text(encoding="utf-8"))})
 
     def test_no_checkout_action_takes_another_repository(self) -> None:
         # The action prints each ref it fetches and has no input that quiets git.
@@ -212,8 +246,10 @@ class TheFetchOfATargetTests(unittest.TestCase):
         self.addCleanup(held.cleanup)
         self.root = Path(held.name).resolve()
         self.config = self.root / "gitconfig"
-        self.config.write_text(f'[url "{self.root.as_uri()}/"]\n\tinsteadOf = https://github.com/\n'
-                               "[user]\n\tname = t\n\temail = t@t\n", encoding="utf-8")
+        self.config.write_text(
+            f'[url "{self.root.as_uri()}/"]\n\tinsteadOf = https://github.com/\n'
+            "[user]\n\tname = t\n\temail = t@t\n",
+            encoding="utf-8")
         self.origin = self.root / "acme" / "secret-shop"
         self.origin.mkdir(parents=True)
         self.git(self.origin, "init", "-q", "-b", "main")
@@ -228,16 +264,33 @@ class TheFetchOfATargetTests(unittest.TestCase):
         return {**os.environ, "GIT_CONFIG_GLOBAL": str(self.config), "GIT_CONFIG_NOSYSTEM": "1"}
 
     def git(self, cwd: Path, *args: str) -> str:
-        return subprocess.run(["git", *args], cwd=cwd, env=self.env(), check=True, capture_output=True, text=True,
-                              encoding="utf-8").stdout
+        return subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            env=self.env(),
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8").stdout
 
     def fetch(self, target: str, label: str, index: str) -> subprocess.CompletedProcess[str]:
         # The waits between tries are cut, nothing else.
         script = "sleep() { :; }\n" + _step("sync.yml", "sync", "Fetch the target's main")
-        return subprocess.run([shutil.which("bash"), "-e", "-c", script], cwd=self.root, capture_output=True, text=True,
-                              encoding="utf-8", check=False,
-                              env={**self.env(), "GH_TOKEN": self.TOKEN, "TARGET": target, "LABEL": label,
-                                   "INDEX": index, "RUNNER_TEMP": self.root.as_posix(), "GIT_TERMINAL_PROMPT": "0"})
+        return subprocess.run(
+            [shutil.which("bash"), "-e", "-c", script],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            env={
+                **self.env(),
+                "GH_TOKEN": self.TOKEN,
+                "TARGET": target,
+                "LABEL": label,
+                "INDEX": index,
+                "RUNNER_TEMP": self.root.as_posix(),
+                "GIT_TERMINAL_PROMPT": "0"})
 
     def test_it_prints_the_mask_alone_and_brings_main_alone(self) -> None:
         done = self.fetch("acme/secret-shop", "private target 1", "0")
@@ -248,8 +301,9 @@ class TheFetchOfATargetTests(unittest.TestCase):
         self.assertEqual("2\n", (target / "a.txt").read_text(encoding="utf-8"))
         self.assertEqual("main", self.git(target, "branch", "--show-current").strip())
         self.assertEqual("", self.git(target, "status", "--porcelain"))
-        self.assertEqual({"refs/heads/main", "refs/remotes/origin/main"},
-                         set(self.git(target, "for-each-ref", "--format=%(refname)").split()))
+        self.assertEqual(
+            {"refs/heads/main", "refs/remotes/origin/main"},
+            set(self.git(target, "for-each-ref", "--format=%(refname)").split()))
         self.assertEqual("1", self.git(target, "rev-list", "--count", "--all").strip())
 
     def test_no_token_stays_in_the_checkout(self) -> None:
@@ -293,8 +347,18 @@ class ThePrivateLabelTests(unittest.TestCase):
         said = io.StringIO()
         with mock.patch("harness_sync.__main__.open_sync_pr", side_effect=sync), redirect_stdout(said), \
                 redirect_stderr(said):
-            code = main(["open-pr", "--payload", "p", "--target", "t", "--commit", "c" * 40, "--repo",
-                         "acme/secret-shop", "--private-label", "private target 2"])
+            code = main([
+                "open-pr",
+                "--payload",
+                "p",
+                "--target",
+                "t",
+                "--commit",
+                "c" * 40,
+                "--repo",
+                "acme/secret-shop",
+                "--private-label",
+                "private target 2"])
         return code, said.getvalue()
 
     def test_a_refused_config_prints_its_kind_and_the_targets_number(self) -> None:
@@ -311,8 +375,11 @@ class ThePrivateLabelTests(unittest.TestCase):
             print("secret-path")
             raise KeyError("secret-key")
 
-        for sync, code, wanted in ((noisy, 1, "KeyError"), (SyncError("push of secret-branch failed"), 1, "SyncError"),
-                                   ([SyncOutcome("held", 7, [5], "secret-reason")], 0, "held")):
+        for sync, code, wanted in (
+            (noisy, 1, "KeyError"),
+            (SyncError("push of secret-branch failed"), 1, "SyncError"),
+            ([SyncOutcome("held", 7, [5], "secret-reason")], 0, "held")
+        ):
             with self.subTest(wanted=wanted):
                 done, said = self.run_main(sync)
                 self.assertEqual(code, done)
@@ -327,10 +394,21 @@ class ThePrivateLabelTests(unittest.TestCase):
                     stub = Path(stubs) / name
                     stub.write_text(f"#!/usr/bin/env bash\n{text}\n", encoding="utf-8", newline="\n")
                     stub.chmod(0o755)
-                env = {**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}", "GH_TOKEN": "x",
-                       "TARGET": "o/r", "LABEL": "private target 1", "INDEX": index, "RUN_URL": "u"}
-                done = subprocess.run([shutil.which("bash"), "-e", "-c", script], env=env, capture_output=True,
-                                      text=True, encoding="utf-8", check=False)
+                env = {
+                    **os.environ,
+                    "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
+                    "GH_TOKEN": "x",
+                    "TARGET": "o/r",
+                    "LABEL": "private target 1",
+                    "INDEX": index,
+                    "RUN_URL": "u"}
+                done = subprocess.run(
+                    [shutil.which("bash"), "-e", "-c", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    check=False)
                 self.assertEqual(0, done.returncode, done.stderr)
                 self.assertEqual(shown, "--private-label\nprivate target 1\n" in done.stdout)
 
@@ -358,12 +436,21 @@ class TheSuitesOverPrivateConfigsTests(unittest.TestCase):
             for package in (tests.parent, tests):
                 (package / "__init__.py").touch()
             (tests / "private_configs.py").write_text("held = None\n", encoding="utf-8")
-            (tests / "test_x.py").write_text(textwrap.dedent(self.SUITE).format(wanted=wanted, imports=imports),
-                                             encoding="utf-8")
-            script = f'python() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n' + _step("ci.yml", "sync-tool", self.NAME)
-            return subprocess.run([shutil.which("bash"), "-e", "-c", script], cwd=scratch, capture_output=True, text=True,
-                                  encoding="utf-8", check=False,
-                                  env={**os.environ, "RUNNER_TEMP": Path(scratch).as_posix()})
+            (tests / "test_x.py").write_text(
+                textwrap.dedent(self.SUITE).format(wanted=wanted, imports=imports),
+                encoding="utf-8")
+            script = f'python() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n' + _step(
+                "ci.yml",
+                "sync-tool",
+                self.NAME)
+            return subprocess.run(
+                [shutil.which("bash"), "-e", "-c", script],
+                cwd=scratch,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+                env={**os.environ, "RUNNER_TEMP": Path(scratch).as_posix()})
 
     def test_a_failure_prints_the_tests_name_and_nothing_it_said(self) -> None:
         done = self.run_step("None")
@@ -385,7 +472,9 @@ class TheSuitesOverPrivateConfigsTests(unittest.TestCase):
         taken = re.search(r"grep -l '(.+?)' harness_sync/tests/test_\*\.py", _step("ci.yml", "sync-tool", self.NAME))
         texts = {path.name: path.read_text(encoding="utf-8") for path in Path(__file__).parent.glob("test_*.py")
                  if path.name != Path(__file__).name}
-        readers = {name for name, text in texts.items() if re.search(r"\bprivate_configs\b|\bprivate\.targets\(\)", text)}
+        readers = {name for name, text in texts.items() if re.search(
+            r"\bprivate_configs\b|\bprivate\.targets\(\)",
+            text)}
         self.assertLessEqual({"test_target_configs.py", "test_private_target_names.py"}, readers)
         self.assertEqual(readers, {name for name, text in texts.items() if re.search(taken[1], text, re.MULTILINE)})
 

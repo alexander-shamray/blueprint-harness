@@ -29,8 +29,13 @@ def stamp(ago: float) -> str:
 
 
 def job(number: int, status: str, ago: float, steps: tuple = (), label: str = watch.LABEL) -> dict:
-    return {"id": number, "status": status, "created_at": stamp(ago), "started_at": stamp(ago), "steps": list(steps),
-            "labels": ["self-hosted", label]}
+    return {
+        "id": number,
+        "status": status,
+        "created_at": stamp(ago),
+        "started_at": stamp(ago),
+        "steps": list(steps),
+        "labels": ["self-hosted", label]}
 
 
 def entry(name: str, runner: bool = True) -> dict:
@@ -38,9 +43,16 @@ def entry(name: str, runner: bool = True) -> dict:
 
 
 class WatchTest(unittest.TestCase):
-    def run_watch(self, looks: list[list[dict]], recent: list[dict] = (), issues: list[dict] = (),
-                  targets: list[dict] | None = None, fail: str = "", environ: dict | None = None,
-                  public: bool = False):
+    def run_watch(
+        self,
+        looks: list[list[dict]],
+        recent: list[dict] = (),
+        issues: list[dict] = (),
+        targets: list[dict] | None = None,
+        fail: str = "",
+        environ: dict | None = None,
+        public: bool = False
+    ):
         """`looks` is what each pass over the unfinished runs finds; the last is found by every later pass."""
         calls: list[tuple] = []
         looks = list(looks)
@@ -67,9 +79,13 @@ class WatchTest(unittest.TestCase):
                 {"id": 9, "updated_at": stamp(60)}]
             return json.dumps({"workflow_runs": page})
 
-        full = {"GITHUB_ACTIONS": "true", "TARGETS_TOKEN": "reader", "GH_TOKEN": "writer", "RUN_URL": "https://run/1",
-                "PRIVATE_TARGETS": json.dumps([entry("secret-shop")] if targets is None else targets),
-                **(environ or {})}
+        full = {
+            "GITHUB_ACTIONS": "true",
+            "TARGETS_TOKEN": "reader",
+            "GH_TOKEN": "writer",
+            "RUN_URL": "https://run/1",
+            "PRIVATE_TARGETS": json.dumps([entry("secret-shop")] if targets is None else targets),
+            **(environ or {})}
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = watch.main(environ=full, gh=gh, sleep=lambda s: None, clock=lambda: NOW)
@@ -94,12 +110,14 @@ class WatchTest(unittest.TestCase):
         self.assertNotIn("secret-shop", " ".join(args) + text + masked)
 
     def test_a_short_wait_a_busy_runner_another_label_or_one_look_alone_files_nothing(self) -> None:
-        for looks in ([[job(1, "queued", 3000)]],
-                      [[*self.STRANDED, job(3, "in_progress", 9000, ("s",))]],
-                      [[job(1, "queued", 5400, label="other")]],
-                      # The runner was between two jobs of a backlog at the first look.
-                      [self.STRANDED, [*self.STRANDED, job(3, "in_progress", 5, ("s",))]],
-                      [self.STRANDED, []]):
+        for looks in (
+            [[job(1, "queued", 3000)]],
+            [[*self.STRANDED, job(3, "in_progress", 9000, ("s",))]],
+            [[job(1, "queued", 5400, label="other")]],
+            # The runner was between two jobs of a backlog at the first look.
+            [self.STRANDED, [*self.STRANDED, job(3, "in_progress", 5, ("s",))]],
+            [self.STRANDED, []]
+        ):
             with self.subTest(looks=looks):
                 code, writes, _, out = self.run_watch(looks)
                 self.assertEqual((0, []), (code, writes), out)
@@ -109,7 +127,10 @@ class WatchTest(unittest.TestCase):
         self.assertEqual("create", self.run_watch([self.STRANDED], issues=[self.issue(login="stranger")])[1][0][0][1])
 
     def test_the_issue_closes_only_on_a_job_begun_since_it_was_filed(self) -> None:
-        code, writes, calls, out = self.run_watch([[]], recent=[job(4, "completed", 600, ("s",))], issues=[self.issue()])
+        code, writes, calls, out = self.run_watch(
+            [[]],
+            recent=[job(4, "completed", 600, ("s",))],
+            issues=[self.issue()])
         self.assertEqual((0, ["issue", "close", "7"]), (code, writes[0][0][:3]), out)
         self.assertIn("created=%3E%3D", " ".join(" ".join(call[0]) for call in calls))
         self.assertFalse([call for call in calls if "/runs/8/" in " ".join(call[0])], "an unmoved run is not read")
@@ -141,14 +162,17 @@ class WatchTest(unittest.TestCase):
         self.assertEqual([["issue", "close", "8"], ["issue", "create", "--title"]], [call[0][:3] for call in writes])
 
     def test_only_a_target_with_a_runner_is_read_and_each_keeps_its_place_in_the_list(self) -> None:
-        _, writes, calls, _ = self.run_watch([self.STRANDED], targets=[entry("secret-till", False),
-                                                                      entry("secret-shop")])
+        _, writes, calls, _ = self.run_watch(
+            [self.STRANDED],
+            targets=[entry("secret-till", False), entry("secret-shop")])
         self.assertIn(watch.title(2), writes[0][0])
         self.assertFalse([call for call in calls if "secret-till" in " ".join(call[0])])
 
     def test_a_target_that_cannot_be_read_is_red_unnamed_and_leaves_the_next_judged(self) -> None:
-        code, writes, _, out = self.run_watch([self.STRANDED], targets=[entry("secret-till"), entry("secret-shop")],
-                                              fail="secret-till")
+        code, writes, _, out = self.run_watch(
+            [self.STRANDED],
+            targets=[entry("secret-till"), entry("secret-shop")],
+            fail="secret-till")
         self.assertEqual((1, 1), (code, len(writes)))
         self.assertIn("::error::private target 1: gh api exited 1, so its runner was not judged", out)
 

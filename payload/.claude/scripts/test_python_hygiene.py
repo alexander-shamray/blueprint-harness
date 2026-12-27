@@ -223,21 +223,29 @@ def rebound(source: str) -> list[str]:
 
 class PythonHygiene(unittest.TestCase):
     def test_no_text_true_without_encoding(self) -> None:
-        self.assertEqual(offences(ROOT, text_without_encoding), [],
-                         "pass encoding=\"utf-8\" beside text=True: the locale codec is cp1252 on Windows")
+        self.assertEqual(
+            offences(ROOT, text_without_encoding),
+            [],
+            "pass encoding=\"utf-8\" beside text=True: the locale codec is cp1252 on Windows")
 
     def test_no_bare_bash_argv(self) -> None:
-        self.assertEqual(offences(ROOT, bare_bash_argv), [],
-                         "run bash by the path shutil.which(\"bash\") returns: CreateProcess finds WSL's first")
+        self.assertEqual(
+            offences(ROOT, bare_bash_argv),
+            [],
+            "run bash by the path shutil.which(\"bash\") returns: CreateProcess finds WSL's first")
 
     def test_no_cleanup_swallows_its_errors_beside_a_repository(self) -> None:
-        self.assertEqual(offences(ROOT, swallowed_cleanup), [],
-                         "build on tempfile.TemporaryDirectory: its cleanup clears the bit git sets on an object")
+        self.assertEqual(
+            offences(ROOT, swallowed_cleanup),
+            [],
+            "build on tempfile.TemporaryDirectory: its cleanup clears the bit git sets on an object")
 
     def test_no_dash_c_child_puts_the_root_first_on_its_path(self) -> None:
-        self.assertEqual(offences(ROOT, unsafe_dash_c), [],
-                         "start a `sys.executable -c` child with `-P`: `-c` puts the working directory first"
-                         " (only a literal argv headed by `sys.executable` is checked)")
+        self.assertEqual(
+            offences(ROOT, unsafe_dash_c),
+            [],
+            "start a `sys.executable -c` child with `-P`: `-c` puts the working directory first"
+            " (only a literal argv headed by `sys.executable` is checked)")
 
     def test_an_unsafe_dash_c_child_is_refused(self) -> None:
         source = ("import subprocess, sys\n"
@@ -317,10 +325,17 @@ class PythonHygiene(unittest.TestCase):
                     "unrelated(root, ignore_errors=True)\n")
         self.assertEqual(swallowed_cleanup(cleanups), [])
         self.assertEqual(swallowed_cleanup(cleanups + 'patch(db, "git", g)\nmain(["tasks", "init"])\n'), [])
-        for build in ('sh("git init -q")', "sh('git -C \"$R\" clone x')", 'sh("git worktree add x")',
-                      'run(["git", "-C", root, "init", "-q"])', 'run([GIT, "clone", url])',
-                      'run((git_exe, "init"))', 'git(root, "init", "-q")', 'self._git(tree.root, "init")',
-                      'git_in(".", "clone", url)'):
+        for build in (
+            'sh("git init -q")',
+            "sh('git -C \"$R\" clone x')",
+            'sh("git worktree add x")',
+            'run(["git", "-C", root, "init", "-q"])',
+            'run([GIT, "clone", url])',
+            'run((git_exe, "init"))',
+            'git(root, "init", "-q")',
+            'self._git(tree.root, "init")',
+            'git_in(".", "clone", url)'
+        ):
             with self.subTest(build=build):
                 self.assertEqual(swallowed_cleanup(cleanups + build + "\n"), [1, 2, 3, 4])
 
@@ -335,13 +350,17 @@ class PythonHygiene(unittest.TestCase):
         # `.claude/worktrees/` holds forked checkouts; a `worktrees` directory anywhere else is the harness's own.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for rel in (".claude/worktrees/x/.claude/scripts/forked.py", ".claude/scripts/worktrees/own.py",
-                        ".github/worktrees/gate.py"):
+            for rel in (
+                ".claude/worktrees/x/.claude/scripts/forked.py",
+                ".claude/scripts/worktrees/own.py",
+                ".github/worktrees/gate.py"
+            ):
                 planted = root / rel
                 planted.parent.mkdir(parents=True, exist_ok=True)
                 planted.write_text("import subprocess\nsubprocess.run(['git'], text=True)\n", encoding="utf-8")
-            self.assertEqual(offences(root, text_without_encoding),
-                             [".claude/scripts/worktrees/own.py:2", ".github/worktrees/gate.py:2"])
+            self.assertEqual(
+                offences(root, text_without_encoding),
+                [".claude/scripts/worktrees/own.py:2", ".github/worktrees/gate.py:2"])
 
     def test_local_path_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -351,8 +370,7 @@ class PythonHygiene(unittest.TestCase):
             planted.write_text("import subprocess\nsubprocess.run(['bash'], text=True)\n", encoding="utf-8")
             self.assertEqual(len(offences(root, text_without_encoding)), 1)
             (root / ".harness").mkdir()
-            (root / ".harness" / "config.json").write_text(json.dumps({"local": [".github/mine/**"]}),
-                                                           encoding="utf-8")
+            (root / ".harness" / "config.json").write_text(json.dumps({"local": [".github/mine/**"]}), encoding="utf-8")
             self.assertEqual(offences(root, text_without_encoding), [])
             self.assertEqual(offences(root, bare_bash_argv), [])
 
@@ -365,7 +383,8 @@ class PythonHygiene(unittest.TestCase):
                 planted.write_text("import subprocess\nsubprocess.run(['git'], text=True)\n", encoding="utf-8")
             (root / ".harness").mkdir()
             (root / ".harness" / "config.json").write_text(
-                json.dumps({"local": [".github/mine/*", ".github/other/*"]}), encoding="utf-8")
+                json.dumps({"local": [".github/mine/*", ".github/other/*"]}),
+                encoding="utf-8")
             # `*` stays inside one segment, so the nested file is still judged; case folds, so `Other` is local.
             self.assertEqual(offences(root, text_without_encoding), [".github/mine/deeper/planted.py:2"])
 

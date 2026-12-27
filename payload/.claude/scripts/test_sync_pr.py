@@ -37,8 +37,11 @@ RUN_URL = "https://github.com/alexander-shamray/blueprint-harness/actions/runs/1
 BODY = f"A sync.\n\n{sync_pr.FOOTER}, in run {RUN_URL}.\n"
 SEED = ("-c", "user.name=Seed", "-c", "user.email=seed@example.invalid", "-c", "commit.gpgsign=false")
 # A deny only the target's config adds, so a render that leaves the config out differs from the expected one.
-CONFIG = {"repo": "o/r", "task_list": ".todo/r.md", "local": ["docs/local.md"],
-          "settings": {"deny": ["Bash(target-only:*)"]}}
+CONFIG = {
+    "repo": "o/r",
+    "task_list": ".todo/r.md",
+    "local": ["docs/local.md"],
+    "settings": {"deny": ["Bash(target-only:*)"]}}
 SETTINGS_OLD = '{"old": true}\n'
 # The renderer a target holds, so the proof runs the code a real sync carries, never a stand-in.
 RENDER_TEXT = (Path(__file__).resolve().parents[2] / ".harness" / "render.py").read_text(encoding="utf-8")
@@ -91,8 +94,9 @@ class FakeGh:
         self.root = root
         self.prs = []
         self.compare = {"status": "behind", "commits": []}  # main...<commit>
-        self.compare_old = {"status": "ahead",  # <the base's commit>...<commit>
-                            "commits": [{"sha": "b" * 40, "commit": {"message": "feat: the new rule\n\nbody"}}]}
+        self.compare_old = {
+            "status": "ahead",  # <the base's commit>...<commit>
+            "commits": [{"sha": "b" * 40, "commit": {"message": "feat: the new rule\n\nbody"}}]}
         self.tree = []
         self.compare_by = {}  # a substring of the compare path -> its answer, before the defaults
         self.truncated = False
@@ -110,8 +114,13 @@ class FakeGh:
                 raise AssertionError(f"unexpected checks read {argv}")
             return self.checks
         if argv[0] != "gh":
-            done = subprocess.run(argv, cwd=self.root, capture_output=True, encoding="utf-8",
-                                  errors="replace", check=False)
+            done = subprocess.run(
+                argv,
+                cwd=self.root,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False)
             return done.returncode, done.stdout, done.stderr
         self.calls.append(list(argv))
         if self.fail and self.fail in " ".join(argv):
@@ -142,9 +151,11 @@ def seed(base, config):
     git(base, "init", "-q", "-b", "main", str(root))
     git(root, "config", "core.autocrlf", "false")
     git(root, "remote", "add", "origin", origin.as_posix())
-    for rel, text in {**MAIN_FILES, ".harness/config.json": json.dumps(config),
-                      ".harness/manifest.json": manifest(OLD_H, ["docs/a.md", "docs/c.md", ".claude/settings.json"])
-                      }.items():
+    for rel, text in {
+        **MAIN_FILES,
+        ".harness/config.json": json.dumps(config),
+        ".harness/manifest.json": manifest(OLD_H, ["docs/a.md", "docs/c.md", ".claude/settings.json"])
+    }.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text.encode("utf-8"))
@@ -163,12 +174,17 @@ class SyncCase(unittest.TestCase):
         self.root = base / "target"
         self.main = git(self.root, "rev-parse", "HEAD").strip()
         self.head_files = {
-            **PAYLOAD, ".claude/settings.json": SETTINGS_NEW, ".harness/manifest.json": manifest(NEW_H, HEAD_PATHS),
+            **PAYLOAD,
+            ".claude/settings.json": SETTINGS_NEW,
+            ".harness/manifest.json": manifest(NEW_H, HEAD_PATHS),
         }
         self.deleted = ["docs/c.md"]
         self.gh = FakeGh(self.root)
-        for patch in (mock.patch.object(sync_pr, "run", self.gh), mock.patch.object(sync_pr, "ROOT", self.root),
-                      mock.patch.object(sync_pr, "RETRY_WAITS", (0, 0))):  # a refused read waits for nothing here
+        for patch in (
+            mock.patch.object(sync_pr, "run", self.gh),
+            mock.patch.object(sync_pr, "ROOT", self.root),
+            mock.patch.object(sync_pr, "RETRY_WAITS", (0, 0))
+        ):  # a refused read waits for nothing here
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -201,8 +217,14 @@ class SyncCase(unittest.TestCase):
         payload = PAYLOAD if payload is None else payload
         self.gh.tree = [{"path": f"payload/{p}", "mode": tree_mode, "type": "blob", "sha": self.blob(t)}
                         for p, t in payload.items()]
-        self.gh.prs = [{"number": 7, "headRefName": HEAD_NAME, "headRefOid": oid, "baseRefName": "main",
-                        "isCrossRepository": False, "body": BODY, **(row or {})}]
+        self.gh.prs = [{
+            "number": 7,
+            "headRefName": HEAD_NAME,
+            "headRefOid": oid,
+            "baseRefName": "main",
+            "isCrossRepository": False,
+            "body": BODY,
+            **(row or {})}]
         return oid
 
     def cli(self, *argv):
@@ -228,8 +250,13 @@ class HeadBlobsTests(SyncCase):
         oid = self.start()
 
         def from_subdirectory(argv, cwd=None, timeout=60):
-            done = subprocess.run(argv, cwd=self.root / "docs", capture_output=True, encoding="utf-8",
-                                  errors="replace", check=False)
+            done = subprocess.run(
+                argv,
+                cwd=self.root / "docs",
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False)
             return done.returncode, done.stdout, done.stderr
 
         with mock.patch.object(sync_pr, "run", from_subdirectory):
@@ -245,8 +272,11 @@ class VerifyTests(SyncCase):
         code, out, err = self.cli("verify", "7")
         self.assertEqual((0, f"verified 7 {NEW_H}\n", ""), (code, out, err))
         compare = [c[2] for c in self.gh.calls if "/compare/" in c[2]]
-        self.assertEqual([f"repos/{sync_pr.HARNESS_REPO}/compare/main...{NEW_H}",
-                          f"repos/{sync_pr.HARNESS_REPO}/compare/{OLD_H}...{NEW_H}"], compare)
+        self.assertEqual(
+            [
+                f"repos/{sync_pr.HARNESS_REPO}/compare/main...{NEW_H}",
+                f"repos/{sync_pr.HARNESS_REPO}/compare/{OLD_H}...{NEW_H}"],
+            compare)
 
     def test_a_branch_name_alone_is_not_a_sync(self):
         self.start(row={"body": "A sync, but no footer.\n"})
@@ -371,8 +401,13 @@ class VerifyAgainstAMovedOrUnreadableSideTests(SyncCase):
     def test_a_local_ref_named_origin_main_does_not_shadow_the_remote_one(self):
         # git resolves a short origin/main to refs/heads/origin/main before refs/remotes/origin/main.
         oid = self.start()
-        orphan = git(self.root, *SEED, "commit-tree", "-m", "orphan",
-                     git(self.root, "hash-object", "-t", "tree", "-w", "--stdin", data=b"").strip()).strip()
+        orphan = git(
+            self.root,
+            *SEED,
+            "commit-tree",
+            "-m",
+            "orphan",
+            git(self.root, "hash-object", "-t", "tree", "-w", "--stdin", data=b"").strip()).strip()
         for ref in ("refs/heads/origin/main", "refs/tags/origin/main"):
             with self.subTest(ref=ref):
                 git(self.root, "update-ref", ref, orphan)
@@ -397,8 +432,9 @@ class VerifyAgainstAMovedOrUnreadableSideTests(SyncCase):
     def test_a_payload_tree_entry_is_data_when_it_is_printed(self):
         self.start()
         self.gh.tree = [e for e in self.gh.tree if e["path"] != "payload/docs/b.md"]
-        self.gh.tree += [{"path": "payload/docs/b.md", "mode": "100644", "type": "blob", "sha": "x\nforged line"},
-                         {"path": "payload/docs/ev\nil.md", "mode": "100644", "type": "blob", "sha": "a" * 40}]
+        self.gh.tree += [
+            {"path": "payload/docs/b.md", "mode": "100644", "type": "blob", "sha": "x\nforged line"},
+            {"path": "payload/docs/ev\nil.md", "mode": "100644", "type": "blob", "sha": "a" * 40}]
         out = self.refused("docs/b.md: not in the payload")
         self.assertNotIn("forged", out)
         self.assertNotIn("ev\nil", out)
@@ -513,8 +549,10 @@ class SetupDocumentsTests(SyncCase):
         git(self.root, "push", "-q", "origin", "main")
         self.main = git(self.root, "rev-parse", "HEAD").strip()
         self.payload = {**PAYLOAD, self.GENERATOR: "# the generator\n"}
-        self.head_files.update({self.GENERATOR: "# the generator\n", self.DOCUMENT: "# Developer setup\n",
-                                ".harness/manifest.json": manifest(NEW_H, [*HEAD_PATHS, self.GENERATOR])})
+        self.head_files.update({
+            self.GENERATOR: "# the generator\n",
+            self.DOCUMENT: "# Developer setup\n",
+            ".harness/manifest.json": manifest(NEW_H, [*HEAD_PATHS, self.GENERATOR])})
 
     def test_a_document_the_managed_generator_writes_verifies(self):
         self.start(payload=self.payload)
@@ -526,8 +564,10 @@ class SetupDocumentsTests(SyncCase):
         code, out, err = self.cli("review-diff", "7", out_path)
         self.assertEqual(0, code, out + err)
         text = Path(out_path).read_text(encoding="utf-8")
-        self.assertIn(f"## Setup documents regenerated (1), by name only; the setup gate judges them\n\n"
-                      f"- {self.DOCUMENT}\n", text)
+        self.assertIn(
+            f"## Setup documents regenerated (1), by name only; the setup gate judges them\n\n"
+            f"- {self.DOCUMENT}\n",
+            text)
         self.assertNotIn("# Developer setup", text)
 
     def test_a_document_beside_an_edited_setup_manifest_is_refused(self):
@@ -839,14 +879,24 @@ class UnreadableConfigTests(SyncCase):
 
 class ListTests(SyncCase):
     def row(self, number, **over):
-        return {"number": number, "headRefName": f"chore/harness-sync-{number:07x}", "headRefOid": f"{number:040x}",
-                "baseRefName": "main", "isCrossRepository": False, "body": BODY, **over}
+        return {
+            "number": number,
+            "headRefName": f"chore/harness-sync-{number:07x}",
+            "headRefOid": f"{number:040x}",
+            "baseRefName": "main",
+            "isCrossRepository": False,
+            "body": BODY,
+            **over}
 
     def test_list_takes_the_newest_and_names_the_rest(self):
         self.gh.prs = [
-            self.row(5), self.row(9), self.row(7),
-            self.row(11, isCrossRepository=True), self.row(12, baseRefName="dev"),
-            self.row(13, headRefName="chore/harness-sync-notes"), self.row(14, body="no footer\n"),
+            self.row(5),
+            self.row(9),
+            self.row(7),
+            self.row(11, isCrossRepository=True),
+            self.row(12, baseRefName="dev"),
+            self.row(13, headRefName="chore/harness-sync-notes"),
+            self.row(14, body="no footer\n"),
             self.row(15, body=f"{sync_pr.FOOTER}.\n"),
         ]
         code, out, err = self.cli("list")
@@ -860,9 +910,13 @@ class ListTests(SyncCase):
         self.assertEqual({"take": None, "rest": []}, json.loads(self.cli("list")[1]))
 
     def test_list_accepts_both_footer_shapes_only(self):
-        cases = ((f"x\n\n{sync_pr.FOOTER}.\n", True), (f"x\r\n\r\n{sync_pr.FOOTER}, in run {RUN_URL}.\r\n", True),
-                 (f"x\n\n{sync_pr.FOOTER}, in run .\n", False), (f"x\n\n{sync_pr.FOOTER} in run {RUN_URL}.\n", False),
-                 (f"x\n\n{sync_pr.FOOTER}\n", False), (f"{sync_pr.FOOTER}.\nmore\n", False))
+        cases = (
+            (f"x\n\n{sync_pr.FOOTER}.\n", True),
+            (f"x\r\n\r\n{sync_pr.FOOTER}, in run {RUN_URL}.\r\n", True),
+            (f"x\n\n{sync_pr.FOOTER}, in run .\n", False),
+            (f"x\n\n{sync_pr.FOOTER} in run {RUN_URL}.\n", False),
+            (f"x\n\n{sync_pr.FOOTER}\n", False),
+            (f"{sync_pr.FOOTER}.\nmore\n", False))
         for body, ok in cases:
             with self.subTest(body):
                 self.gh.prs = [self.row(5, body=body)]
@@ -887,9 +941,13 @@ class ListTests(SyncCase):
 
 
 def required(*contexts):
-    return {"type": "required_status_checks", "ruleset_source_type": "Repository", "ruleset_id": 1,
-            "parameters": {"strict_required_status_checks_policy": False,
-                           "required_status_checks": [{"context": c, "integration_id": 15368} for c in contexts]}}
+    return {
+        "type": "required_status_checks",
+        "ruleset_source_type": "Repository",
+        "ruleset_id": 1,
+        "parameters": {
+            "strict_required_status_checks_policy": False,
+            "required_status_checks": [{"context": c, "integration_id": 15368} for c in contexts]}}
 
 
 class RequiredChecksTests(SyncCase):
@@ -919,8 +977,9 @@ class RequiredChecksTests(SyncCase):
         self.reports(oid, "sync-tool")
         code, report, err = self.read(oid)
         self.assertEqual(1, code, err)
-        self.assertEqual({"head": oid, "required": ["build", "sync-tool"], "missing": ["build"],
-                          "behind_main": True}, report)
+        self.assertEqual(
+            {"head": oid, "required": ["build", "sync-tool"], "missing": ["build"], "behind_main": True},
+            report)
         # The rebase onto main is what brings the job in: the replayed head runs main's workflow and reports it.
         git(self.root, "checkout", "-q", "-b", "work", oid)
         git(self.root, *SEED, "rebase", "-q", "main")
@@ -989,10 +1048,12 @@ class RequiredChecksTests(SyncCase):
     def test_an_unreadable_or_cut_rule_listing_is_refused(self):
         oid = self.start()
         self.reports(oid, "sync-tool")
-        for rules, text in (({"message": "Not Found"}, "did not arrive as a list"),
-                            ([{"type": "deletion"}] * sync_pr.RULES_LIMIT, "the listing may be cut"),
-                            ([{"type": "required_status_checks", "parameters": {}}], "names no checks"),
-                            ([required("")], "has no context")):
+        for rules, text in (
+            ({"message": "Not Found"}, "did not arrive as a list"),
+            ([{"type": "deletion"}] * sync_pr.RULES_LIMIT, "the listing may be cut"),
+            ([{"type": "required_status_checks", "parameters": {}}], "names no checks"),
+            ([required("")], "has no context")
+        ):
             with self.subTest(text=text):
                 self.gh.rules = rules
                 code, _, err = self.read(oid)
@@ -1021,9 +1082,11 @@ class ReviewDiffTests(SyncCase):
 
     def test_a_managed_file_the_sync_also_deletes_is_not_a_local_citation(self):
         # docs/d.md goes with docs/c.md and names it: a local file would be the target's to fix, this one is not.
-        self.write({"docs/d.md": "see docs/c.md\n",
-                    ".harness/manifest.json": manifest(OLD_H, ["docs/a.md", "docs/c.md", "docs/d.md",
-                                                               ".claude/settings.json"])})
+        self.write({
+            "docs/d.md": "see docs/c.md\n",
+            ".harness/manifest.json": manifest(
+                OLD_H,
+                ["docs/a.md", "docs/c.md", "docs/d.md", ".claude/settings.json"])})
         git(self.root, "add", "-A")
         git(self.root, *SEED, "commit", "-q", "-m", "a second managed file")
         git(self.root, "push", "-q", "origin", "main")
@@ -1069,9 +1132,13 @@ class ReviewDiffTests(SyncCase):
         self.assertIn('+  "permissions": {', text)
 
     def test_review_diff_survives_an_odd_compare_and_counts_what_it_leaves_out(self):
-        self.gh.compare_old = {"status": "ahead", "total_commits": 253, "commits": [
-            "junk", {"sha": "zz\nforged", "commit": {"message": "fix: x"}},
-            {"sha": "c" * 40, "commit": {"message": "fix: y"}}]}
+        self.gh.compare_old = {
+            "status": "ahead",
+            "total_commits": 253,
+            "commits": [
+                "junk",
+                {"sha": "zz\nforged", "commit": {"message": "fix: x"}},
+                {"sha": "c" * 40, "commit": {"message": "fix: y"}}]}
         text = self.run_diff()
         self.assertIn("- ccccccc fix: y", text)
         self.assertNotIn("forged", text)
@@ -1117,8 +1184,11 @@ class ReviewDiffTests(SyncCase):
 
     def test_review_diff_refuses_an_out_path_outside_artifacts_review(self):
         self.start()
-        for bad in (str(self.root / "README.md"), str(self.root / "artifacts/review/../x.diff"),
-                    str(self.root / "artifacts/review/x.txt")):
+        for bad in (
+            str(self.root / "README.md"),
+            str(self.root / "artifacts/review/../x.diff"),
+            str(self.root / "artifacts/review/x.txt")
+        ):
             self.assertEqual(2, self.cli("review-diff", "7", bad)[0], bad)
         self.assertEqual("target\n", (self.root / "README.md").read_text(encoding="utf-8"))
 
@@ -1166,16 +1236,24 @@ class LocalSuitesTests(SyncCase):
         # In the harness `local` is payload/**: those suites run in CI's rendered root, not in this checkout.
         self.write({".harness/config.json": json.dumps({"local": ["payload/**", "harness_sync/**", "measure/**"]})})
         self.tracked("payload/.claude/scripts/test_p.py", "harness_sync/tests/test_h.py", "measure/test_m.py")
-        self.assertEqual(["harness_sync/tests/test_h.py", "measure/test_m.py"], self.cli("local-suites")[1].splitlines())
+        self.assertEqual(
+            ["harness_sync/tests/test_h.py", "measure/test_m.py"],
+            self.cli("local-suites")[1].splitlines())
 
     def test_local_suites_also_prints_the_payload_suites_that_walk_local_commands(self):
         # They are managed, so no `local` glob names them, yet they read the target's own commands and settings.
         self.write({".harness/config.json": json.dumps({"local": ["tools/**"]})})
-        self.tracked(".claude/scripts/test_command_grants.py", ".claude/scripts/test_grants_name_existing_helpers.py",
-                     ".claude/scripts/test_other_payload.py", "tools/test_a.py")
-        self.assertEqual([".claude/scripts/test_command_grants.py",
-                          ".claude/scripts/test_grants_name_existing_helpers.py", "tools/test_a.py"],
-                         self.cli("local-suites")[1].splitlines())
+        self.tracked(
+            ".claude/scripts/test_command_grants.py",
+            ".claude/scripts/test_grants_name_existing_helpers.py",
+            ".claude/scripts/test_other_payload.py",
+            "tools/test_a.py")
+        self.assertEqual(
+            [
+                ".claude/scripts/test_command_grants.py",
+                ".claude/scripts/test_grants_name_existing_helpers.py",
+                "tools/test_a.py"],
+            self.cli("local-suites")[1].splitlines())
 
     def test_every_command_walker_is_a_suite_the_payload_ships(self):
         here = Path(__file__).resolve().parent
@@ -1284,9 +1362,13 @@ class RunLocalSuitesTests(TakenSyncCase):
         self.assertNotIn("boom", out)
 
     def test_it_takes_no_path_so_a_file_outside_the_tree_cannot_be_named(self):
-        for argv in (["run-local-suites"], ["run-local-suites", "7"], ["run-local-suites", "7", "--head", "x"],
-                     ["run-local-suites", "--head", "0" * 40],
-                     ["run-local-suites", "7", "--head", "0" * 40, "-s", "elsewhere"]):
+        for argv in (
+            ["run-local-suites"],
+            ["run-local-suites", "7"],
+            ["run-local-suites", "7", "--head", "x"],
+            ["run-local-suites", "--head", "0" * 40],
+            ["run-local-suites", "7", "--head", "0" * 40, "-s", "elsewhere"]
+        ):
             with self.subTest(argv=argv):
                 self.assertEqual(2, self.cli(*argv)[0])
 
@@ -1294,8 +1376,10 @@ class RunLocalSuitesTests(TakenSyncCase):
 class WhatCiHasPassedTests(TakenSyncCase):
     """`tools/` is the CI job's by the config and `own/` no job's."""
 
-    config = {**CONFIG, "local": ["docs/local.md", "tools/**", "own/**"],
-              "local_suites": {"ci": {"suites": ["tools/**"]}}}
+    config = {
+        **CONFIG,
+        "local": ["docs/local.md", "tools/**", "own/**"],
+        "local_suites": {"ci": {"suites": ["tools/**"]}}}
     URL = "https://github.com/o/r/actions/runs/"
 
     def setUp(self):
@@ -1307,18 +1391,30 @@ class WhatCiHasPassedTests(TakenSyncCase):
         rows = []
         for number, conclusion, differs in runs:
             status = "completed" if conclusion else "in_progress"
-            rows.append({"id": number, "run_number": number, "workflow_id": 1, "head_sha": head, "status": status,
-                         "event": "pull_request", "html_url": f"{self.URL}{number}",
-                         "repository": {"full_name": "acme/widgets"}, "head_repository": {"full_name": "acme/widgets"},
-                         **differs})
-            self.gh.jobs[number] = [{"name": "suites", "head_sha": rows[-1]["head_sha"], "status": status,
-                                     "conclusion": conclusion}]
+            rows.append({
+                "id": number,
+                "run_number": number,
+                "workflow_id": 1,
+                "head_sha": head,
+                "status": status,
+                "event": "pull_request",
+                "html_url": f"{self.URL}{number}",
+                "repository": {"full_name": "acme/widgets"},
+                "head_repository": {"full_name": "acme/widgets"},
+                **differs})
+            self.gh.jobs[number] = [{
+                "name": "suites",
+                "head_sha": rows[-1]["head_sha"],
+                "status": status,
+                "conclusion": conclusion}]
         return rows
 
     def take_two(self):
         # The first of two runs leaves its bytecode, which every target ignores.
-        return self.take({"tools/test_ci.py": self.FAILS, "own/test_own.py": self.PASSES,
-                          ".gitignore": "__pycache__/\n"})
+        return self.take({
+            "tools/test_ci.py": self.FAILS,
+            "own/test_own.py": self.PASSES,
+            ".gitignore": "__pycache__/\n"})
 
     def local(self, head):
         code, out, err = self.cli("run-local-suites", "7", "--head", head)
@@ -1390,8 +1486,10 @@ class WhatCiHasPassedTests(TakenSyncCase):
             "a dispatched run, whose ref is not its head": lambda: passed(event="workflow_dispatch"),
             "a cancelled job": lambda: self.ci(head, (41, "cancelled", {})),
             "a newer run cancelled over a green one": lambda: self.ci(head, (41, "success", {}), (42, "cancelled", {})),
-            "one job name in two workflows": lambda: self.ci(head, (41, "success", {}),
-                                                             (42, "success", {"workflow_id": 2})),
+            "one job name in two workflows": lambda: self.ci(
+                head,
+                (41, "success", {}),
+                (42, "success", {"workflow_id": 2})),
         }
         for name, runs in cases.items():
             with self.subTest(name):
@@ -1429,8 +1527,12 @@ class WhatCiHasPassedTests(TakenSyncCase):
     def test_a_list_cut_short_is_not_read_as_whole(self):
         head = self.take_two()
         rows = self.ci(head, (41, "success", {}))
-        with mock.patch.object(sync_pr, "read_json", side_effect=lambda argv: {"total_count": 2, "workflow_runs": rows}
-                               if "actions/runs?" in argv[-1] else json.loads(sync_pr.read(argv))):
+        with mock.patch.object(
+            sync_pr,
+            "read_json",
+            side_effect=lambda argv: {"total_count": 2, "workflow_runs": rows}
+            if "actions/runs?" in argv[-1] else json.loads(sync_pr.read(argv))
+        ):
             code, out = self.local(head)
         self.assertEqual(1, code, out)
         self.assertIn("did not arrive whole", out)
@@ -1503,8 +1605,12 @@ class TheScriptPrintsWhatAnAnsiStreamCannot(unittest.TestCase):
             (root / name).write_text("", encoding="utf-8")
             git(root, "init", "-q")
             git(root, "add", "tools", ".harness/config.json")
-            done = subprocess.run([sys.executable, str(scripts / "sync_pr.py"), "local-suites"], cwd=root,
-                                  capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp1252"}, check=False)
+            done = subprocess.run(
+                [sys.executable, str(scripts / "sync_pr.py"), "local-suites"],
+                cwd=root,
+                capture_output=True,
+                env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+                check=False)
         self.assertEqual(0, done.returncode, done.stderr.decode("utf-8", "replace"))
         self.assertEqual(name, done.stdout.decode("utf-8").strip())
 

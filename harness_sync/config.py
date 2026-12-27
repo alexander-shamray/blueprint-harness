@@ -8,8 +8,19 @@ from harness_sync.render import RenderError, validate_settings
 
 # `manifests` is read past and never validated: the edit guard's dependency-manifest rule is gone with the denies it
 # narrowed, and a target's own config may still carry the key until that target drops it.
-_TOP_KEYS = ("repo", "task_list", "settings", "local", "exclude", "manifests", "deps_hold", "own_words",
-             "shared_documents", "runner_steps", "local_suites", "battery_floor")
+_TOP_KEYS = (
+    "repo",
+    "task_list",
+    "settings",
+    "local",
+    "exclude",
+    "manifests",
+    "deps_hold",
+    "own_words",
+    "shared_documents",
+    "runner_steps",
+    "local_suites",
+    "battery_floor")
 
 
 class ConfigError(Exception):

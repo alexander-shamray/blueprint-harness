@@ -73,8 +73,12 @@ class DriftGateParity(unittest.TestCase):
             (root / "Docs/Sub").mkdir(parents=True)
             (root / "Docs/Sub/A.md").write_bytes(b"x")
             (root / "Docs/file").write_bytes(b"x")
-            cases = {"docs/sub/a.md": ["Docs/Sub/A.md"], "Docs/Sub/A.md": ["Docs/Sub/A.md"], "docs/sub/b.md": [],
-                     "none/a.md": [], "docs/file/x": ["Docs/file/x"]}
+            cases = {
+                "docs/sub/a.md": ["Docs/Sub/A.md"],
+                "Docs/Sub/A.md": ["Docs/Sub/A.md"],
+                "docs/sub/b.md": [],
+                "none/a.md": [],
+                "docs/file/x": ["Docs/file/x"]}
             for rel, expected in cases.items():
                 with self.subTest(rel=rel):
                     self.assertEqual(expected, self.gate.spellings(root, rel))
@@ -130,14 +134,22 @@ class DriftGateParity(unittest.TestCase):
     def test_the_protected_paths_agree(self) -> None:
         self.assertEqual(self.gate.GATE_FILES, apply_mod.GATE_FILES)
         hook = {"type": "command", "command": """bash "$D/.claude/hooks/a.sh" x.py && py -c '/.claude/scripts/b.py'"""}
-        bases = [REAL_BASE, {}, [], "x", {"hooks": []}, {"hooks": {"E": "x"}}, {"hooks": {"E": [{"hooks": 3}]}},
-                 {"hooks": {"E": [{"hooks": [{"command": 3}, "x", hook]}]}}]
+        bases = [
+            REAL_BASE,
+            {},
+            [],
+            "x",
+            {"hooks": []},
+            {"hooks": {"E": "x"}},
+            {"hooks": {"E": [{"hooks": 3}]}},
+            {"hooks": {"E": [{"hooks": [{"command": 3}, "x", hook]}]}}]
         for base in bases:
             with self.subTest(base=base):
                 self.assertEqual(self.gate.hook_paths(base), apply_mod.hook_paths(base))
         # `x.py` is passed to `a.sh` by bare name, which `a.sh` loads from its own directory.
         self.assertEqual(
-            apply_mod.hook_paths(bases[-1]), [".claude/hooks/a.sh", ".claude/hooks/x.py", ".claude/scripts/b.py"]
+            apply_mod.hook_paths(bases[-1]),
+            [".claude/hooks/a.sh", ".claude/hooks/x.py", ".claude/scripts/b.py"]
         )
 
     def test_hook_paths_resolve_bare_names_and_strip_dot_slash(self) -> None:
@@ -153,7 +165,9 @@ class DriftGateParity(unittest.TestCase):
             "python ./scripts/run.py": ["scripts/run.py"],
             "python lone.py": [],  # no script path received it, so there is no directory to resolve against
             'bash "$D/.claude/hooks/a.sh" .claude/scripts/b.py c.sh': [
-                ".claude/hooks/a.sh", ".claude/hooks/c.sh", ".claude/scripts/b.py"],
+                ".claude/hooks/a.sh",
+                ".claude/hooks/c.sh",
+                ".claude/scripts/b.py"],
             "bash a/b.sh && python lone.py; python x/y.txt | cat z.py": ["a/b.sh", "x/y.txt"],
             "bash a/b.sh\npython lone.py & python q.py": ["a/b.sh"],
             "bash a/b.sh 2>&1 c.py &> d.log d.py": ["a/b.sh", "a/c.py", "a/d.py"],
@@ -212,27 +226,75 @@ class DriftGateParity(unittest.TestCase):
         from harness_sync.config import ConfigError, load_config
 
         good = {"repo": "o/r", "task_list": "t"}
-        cases = [good, {**good, "local": ["a/**"], "exclude": ["b.md"], "settings": {}}, [], "x", None, {},
-                 {"task_list": "t"}, {"repo": "o/r"}, {**good, "repo": 1}, {**good, "task_list": None},
-                 {**good, "extra": 1}, {**good, "local": "a"}, {**good, "exclude": [1]}, {**good, "local": ["a\\b"]},
-                 {**good, "exclude": ["/a"]}, {**good, "local": ["ok", "/a"]},
-                 {**good, "manifests": ["package.json", "Directory.Packages.props"]}, {**good, "manifests": []},
-                 {**good, "manifests": ["pom.xml"]}, {**good, "manifests": "package.json"},
-                 {**good, "manifests": [1]}, {**good, "manifests": ["src/package.json"]},
-                 {**good, "deps_hold": ["MassTransit*", "left-pad"]}, {**good, "deps_hold": []},
-                 {**good, "deps_hold": "left-pad"}, {**good, "deps_hold": [1]}, {**good, "deps_hold": [""]},
-                 {**good, "deps_hold": ["left pad"]}, {**good, "deps_hold": ["x", "\t"]},
-                 *({**good, "shared_documents": value} for value in (
-                     [], ["docs/adr.md", "README.md"], "docs/adr.md", [1], [""], ["docs/*.md"], ["/docs/adr.md"],
-                     ["docs\\adr.md"], ["docs/"], ["./docs/adr.md"], ["docs/../adr.md"])),
-                 *({**good, "local_suites": value} for value in (
-                     {}, {"ci": {}}, {"ci": {"test": ["a/**"]}, "alone": ["b/test_x.py"]}, [], None, {"jobs": {}},
-                     {"ci": []}, {"ci": {"test": []}}, {"ci": {" ": ["a"]}}, {"ci": {"test": "a"}},
-                     {"ci": {"test": [1]}}, {"ci": {"test": ["/a"]}}, {"alone": "a"}, {"alone": ["a\\b"]})),
-                 *({**good, "battery_floor": value} for value in (0, 40, 100, 101, -1, 30.0, "30", True, None)),
-                 *({**good, "runner_steps": value} for value in (
-                     [], ["Install the tools", "Run actions/checkout@*"], "Install", [1], [""], [" "], ["*"], ["**"],
-                     ["Install *", "* tools"], ["Install **"]))]
+        cases = [
+            good,
+            {**good, "local": ["a/**"], "exclude": ["b.md"], "settings": {}},
+            [],
+            "x",
+            None,
+            {},
+            {"task_list": "t"},
+            {"repo": "o/r"},
+            {**good, "repo": 1},
+            {**good, "task_list": None},
+            {**good, "extra": 1},
+            {**good, "local": "a"},
+            {**good, "exclude": [1]},
+            {**good, "local": ["a\\b"]},
+            {**good, "exclude": ["/a"]},
+            {**good, "local": ["ok", "/a"]},
+            {**good, "manifests": ["package.json", "Directory.Packages.props"]},
+            {**good, "manifests": []},
+            {**good, "manifests": ["pom.xml"]},
+            {**good, "manifests": "package.json"},
+            {**good, "manifests": [1]},
+            {**good, "manifests": ["src/package.json"]},
+            {**good, "deps_hold": ["MassTransit*", "left-pad"]},
+            {**good, "deps_hold": []},
+            {**good, "deps_hold": "left-pad"},
+            {**good, "deps_hold": [1]},
+            {**good, "deps_hold": [""]},
+            {**good, "deps_hold": ["left pad"]},
+            {**good, "deps_hold": ["x", "\t"]},
+            *({**good, "shared_documents": value} for value in (
+                [],
+                ["docs/adr.md", "README.md"],
+                "docs/adr.md",
+                [1],
+                [""],
+                ["docs/*.md"],
+                ["/docs/adr.md"],
+                ["docs\\adr.md"],
+                ["docs/"],
+                ["./docs/adr.md"],
+                ["docs/../adr.md"])),
+            *({**good, "local_suites": value} for value in (
+                {},
+                {"ci": {}},
+                {"ci": {"test": ["a/**"]}, "alone": ["b/test_x.py"]},
+                [],
+                None,
+                {"jobs": {}},
+                {"ci": []},
+                {"ci": {"test": []}},
+                {"ci": {" ": ["a"]}},
+                {"ci": {"test": "a"}},
+                {"ci": {"test": [1]}},
+                {"ci": {"test": ["/a"]}},
+                {"alone": "a"},
+                {"alone": ["a\\b"]})),
+            *({**good, "battery_floor": value} for value in (0, 40, 100, 101, -1, 30.0, "30", True, None)),
+            *({**good, "runner_steps": value} for value in (
+                [],
+                ["Install the tools", "Run actions/checkout@*"],
+                "Install",
+                [1],
+                [""],
+                [" "],
+                ["*"],
+                ["**"],
+                ["Install *", "* tools"],
+                ["Install **"]))]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
             for raw in cases:
@@ -249,8 +311,13 @@ class DriftGateParity(unittest.TestCase):
         from harness_sync.apply import apply
         from harness_sync.config import ConfigError
 
-        bad = [{"extra": 1}, {"repo": None}, {"local": ["/a"]}, {"exclude": ["a\\b"]}, {"settings": {"x": 1}},
-               {"settings": {"hooks": {"E": "x"}}}]
+        bad = [
+            {"extra": 1},
+            {"repo": None},
+            {"local": ["/a"]},
+            {"exclude": ["a\\b"]},
+            {"settings": {"x": 1}},
+            {"settings": {"hooks": {"E": "x"}}}]
         config = json.loads((REPO / "targets/blueprint-backend.config.json").read_text(encoding="utf-8"))
         for change in bad:
             with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:

@@ -148,9 +148,11 @@ class TheRange(Later):
     @unittest.skipUnless(hasattr(heavy_work, "queue_limit"), "the rendered heavy_work.py is a sync behind")
     def test_a_queue_past_its_limit_with_no_second_sign_holds_nothing_and_is_marked_by_the_higher_one(self):
         calm = {"use": 71, "queue": 120, "start": 0.17}
-        for read, limit, mark in ((calm, heavy_work.QUEUE_ALONE, "wait"),
-                                  ({**calm, "start": 0.25}, heavy_work.QUEUE_LIMIT, "bad"),
-                                  ({**calm, "queue": 301}, heavy_work.QUEUE_ALONE, "bad")):
+        for read, limit, mark in (
+            (calm, heavy_work.QUEUE_ALONE, "wait"),
+            ({**calm, "start": 0.25}, heavy_work.QUEUE_LIMIT, "bad"),
+            ({**calm, "queue": 301}, heavy_work.QUEUE_ALONE, "bad")
+        ):
             with self.subTest(read=read):
                 facts = cb.machine_facts({"machine": read})
                 self.assertEqual((limit, mark), (facts["limits"]["queue"], facts["marks"]["queue"]))
@@ -192,8 +194,9 @@ class TheRange(Later):
                 facts, said = self.facts(), self.main("status", "--run", self.run_name)[1].splitlines()
                 self.assertEqual(f"pairs {spelled}, free {facts['free']}", said[1])
                 self.assertEqual((3, cb.pairs_range(pairs)), (facts["limit"], tuple(facts["range"])))
-                self.assertEqual("idle: none" if not facts["idle"] else f"idle {sum(p['seats'] for p in facts['idle'])}",
-                                 said[2].partition(": ")[0] if facts["idle"] else said[2])
+                self.assertEqual(
+                    "idle: none" if not facts["idle"] else f"idle {sum(p['seats'] for p in facts['idle'])}",
+                    said[2].partition(": ")[0] if facts["idle"] else said[2])
                 for part in facts["idle"]:
                     for why in part["why"]:
                         self.assertIn(why["text"], said[2])
@@ -203,8 +206,9 @@ class TheRange(Later):
         self.passes(*[self.ROOMY] * 5)
         self.main("pairs", "2-3", "--by", "telegram", "--run", self.run_name)
         self.passes(*[self.OVER] * 4)
-        self.assertEqual([("terminal", 4, "2-4"), ("room", 2, 3), ("telegram", "2-4", "2-3"), ("overload", 3, 2)],
-                         [(each["kind"], each["from"], each["to"]) for each in self.facts()["moves"]])
+        self.assertEqual(
+            [("terminal", 4, "2-4"), ("room", 2, 3), ("telegram", "2-4", "2-3"), ("overload", 3, 2)],
+            [(each["kind"], each["from"], each["to"]) for each in self.facts()["moves"]])
         # A day on, the last is told still, and those before it are not.
         self.skew += 25 * 60
         self.assertEqual(["overload"], [each["kind"] for each in self.facts()["moves"]])
@@ -260,8 +264,11 @@ class TheRange(Later):
 
         def counted(*idle, every=10, until=24 * 60, **left_out):
             """The counts of a day, three of three at work but in each (from, to, why) of `idle`, in minutes."""
-            return [{"at": (start + timedelta(minutes=at)).isoformat(), "limit": 3, "working": 2 if why else 3,
-                     **({} if left_out and why else {"why": why})}
+            return [{
+                "at": (start + timedelta(minutes=at)).isoformat(),
+                "limit": 3,
+                "working": 2 if why else 3,
+                **({} if left_out and why else {"why": why})}
                     for at in range(0, until + 1, every)
                     for why in [next((why for low, high, why in idle if low <= at < high), None)]]
         spells = (0, 60, "overload"), (100, 160, "nothing"), (200, 230, "overload")
@@ -322,8 +329,10 @@ class TheRange(Later):
         self.passes(*[self.ROOMY] * 11)
         moved = [f"{a['from']} to {a['to']} at {a['at']} by {a['by']}"
                  for a in cb.load(self.run_dir, "state.json")["pairs_moved"]]
-        self.assertIn("by the run: every executor at work and room for 5 min, now processor 40 %, 3 threads waiting, a "
-                      "process start 0.06 s", moved[0])
+        self.assertIn(
+            "by the run: every executor at work and room for 5 min, now processor 40 %, 3 threads waiting, a "
+            "process start 0.06 s",
+            moved[0])
         said = self.main("status", "--run", self.run_name)[1].splitlines()
         self.assertIn(f"pairs moved: 2 times, last {moved[1]}", said)
         report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8").splitlines()
@@ -338,11 +347,16 @@ class TheRange(Later):
         self.assertEqual((0, "pairs 6 of 1-7, free 6"), ranged("1-7"))
         self.assertEqual((0, "pairs 3 of 2-3, free 3"), ranged("2-3"))
         self.assertEqual((0, "pairs 5, free 5"), ranged("5"))
-        self.assertEqual([(6, "4-8"), ("4-8", "1-7"), ("1-7", "2-3"), ("2-3", 5)],
-                         [(a["from"], a["to"]) for a in cb.load(self.run_dir, "state.json")["pairs_changed"]])
-        for text, said in (("8-4", "has its lower end above its upper one"), ("4-13", "is outside 1 to 12"),
-                           ("0-4", "is outside 1 to 12"), ("many", "is neither a number nor <min>-<max>"),
-                           ("4-", "is neither a number nor <min>-<max>")):
+        self.assertEqual(
+            [(6, "4-8"), ("4-8", "1-7"), ("1-7", "2-3"), ("2-3", 5)],
+            [(a["from"], a["to"]) for a in cb.load(self.run_dir, "state.json")["pairs_changed"]])
+        for text, said in (
+            ("8-4", "has its lower end above its upper one"),
+            ("4-13", "is outside 1 to 12"),
+            ("0-4", "is outside 1 to 12"),
+            ("many", "is neither a number nor <min>-<max>"),
+            ("4-", "is neither a number nor <min>-<max>")
+        ):
             with self.subTest(text=text):
                 self.assertEqual((2, f"refused: pairs {text} {said}"), ranged(text))
 
@@ -352,8 +366,9 @@ class TheRange(Later):
         del state["range"]
         cb.save(self.run_dir, "state.json", state)
         cb.rebalance(self.run_dir)
-        self.assertEqual((0, "pairs 6 of 4-8, free 6"),
-                         self.main("pairs", "4-8", "--by", "telegram", "--run", self.run_name))
+        self.assertEqual(
+            (0, "pairs 6 of 4-8, free 6"),
+            self.main("pairs", "4-8", "--by", "telegram", "--run", self.run_name))
 
 
 class WhatStands(Later):
@@ -388,8 +403,10 @@ class WhatStands(Later):
             self.skew += 2
             if writes:
                 self.wrote(writes)
-            cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"),
-                                                 "machine": {"at": cb.stamp(), **self.load}})
+            cb.save(
+                self.run_dir,
+                "state.json",
+                {**cb.load(self.run_dir, "state.json"), "machine": {"at": cb.stamp(), **self.load}})
             said.append(cb.stands(self.run_dir))
         return [each for each in said if each]
 
@@ -465,8 +482,11 @@ class ASleepingNight(Later):
     """A night acts only when an executor or its watch ends: what it is given or could place wakes it, and an executor
     it leaves unused goes to a night that waits."""
 
-    dispatched, surveyed, ceiling, idle_line = (board.ThePool.dispatched, board.ThePool.surveyed, board.ThePool.ceiling,
-                                                board.WhatANightCanStart.idle_line)
+    dispatched, surveyed, ceiling, idle_line = (
+        board.ThePool.dispatched,
+        board.ThePool.surveyed,
+        board.ThePool.ceiling,
+        board.WhatANightCanStart.idle_line)
 
     def night(self, repo=HARNESS, pairs=2, ready=(3,)):
         """The run, of `pairs` executors, with one night of one long group, G0, given them all."""
@@ -481,8 +501,9 @@ class ASleepingNight(Later):
     def group(self, repo, said="{}", ago=60):
         """G0 as its run records it, launched `ago` minutes ago, with a session that printed `said`, None for none."""
         state = json.loads(self.path.read_text(encoding="utf-8"))
-        state["groups"]["G0"].update(worktree=".claude/worktrees/a",
-                                     launched=(cb.now() - timedelta(minutes=ago)).isoformat())
+        state["groups"]["G0"].update(
+            worktree=".claude/worktrees/a",
+            launched=(cb.now() - timedelta(minutes=ago)).isoformat())
         self.put(self.path, json.dumps(state))
         if said is not None:
             folder = cb.PROJECTS / cb.project_slug(os.path.abspath(self.parent / repo / ".claude/worktrees/a"))
@@ -525,8 +546,9 @@ class ASleepingNight(Later):
             self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
             cb.place_new(self.run_dir)
         self.assertEqual("to place: #5", self.watched(BACKEND, filed))
-        self.assertIn(f"unplaced {BACKEND}#5: a row for s1 to place",
-                      (self.run_dir / "journal.md").read_text(encoding="utf-8"))
+        self.assertIn(
+            f"unplaced {BACKEND}#5: a row for s1 to place",
+            (self.run_dir / "journal.md").read_text(encoding="utf-8"))
         cb.place_new(self.run_dir)
         self.assertEqual([(BACKEND, 5)], self.synced)
 
@@ -535,8 +557,11 @@ class ASleepingNight(Later):
         self.night(BACKEND, pairs=3, ready=())
         self.issue(BACKEND, 5, updated=cb.stamp())
         self.main("survey", "--run", self.run_name)
-        for name, said, later in (("its session printed the address", "https://github.com/o/r/issues/5", 3),
-                                  ("its session names it", "filed as #5", 0), ("it has no session yet", None, 0)):
+        for name, said, later in (
+            ("its session printed the address", "https://github.com/o/r/issues/5", 3),
+            ("its session names it", "filed as #5", 0),
+            ("it has no session yet", None, 0)
+        ):
             with self.subTest(name):
                 shutil.rmtree(cb.PROJECTS, ignore_errors=True)
                 self.skew += later
@@ -565,8 +590,12 @@ class ASleepingNight(Later):
         cb.place_new(self.run_dir)
         self.assertEqual([], self.synced)
         self.main("pairs", 2, "--by", "terminal", "--run", self.run_name)
-        cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"),
-                                             "machine": {"at": cb.stamp(), "use": 99, "queue": 900, "start": 0.1}})
+        cb.save(
+            self.run_dir,
+            "state.json",
+            {
+                **cb.load(self.run_dir, "state.json"),
+                "machine": {"at": cb.stamp(), "use": 99, "queue": 900, "start": 0.1}})
         cb.place_new(self.run_dir)
         self.assertEqual([], self.synced)
         cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"), "machine": None})
@@ -588,8 +617,9 @@ class ASleepingNight(Later):
             cb.place_new(self.run_dir)
         self.assertEqual([(BACKEND, 6)], self.synced)
         # What makes the listener's next pass survey the repository again, which finds the issue gone.
-        self.assertEqual({"5": "#5 is not an issue in this repository"},
-                         cb.load(self.run_dir, "survey.json")[BACKEND]["unmoved"])
+        self.assertEqual(
+            {"5": "#5 is not an issue in this repository"},
+            cb.load(self.run_dir, "survey.json")[BACKEND]["unmoved"])
         del self.issues[BACKEND][5]
         self.main("survey", "--run", self.run_name)
         cb.place_new(self.run_dir)
@@ -674,8 +704,10 @@ class ASleepingNight(Later):
         self.path = self.dispatched("s1", HARNESS, 3, running=1)
         self.wake()
         self.skew += 4
-        self.assertIn(f"2 held by s1 {HARNESS} for 2 ready there, launched at its next wake, an executor's exit or its "
-                      "watch's, unused for 16 and 4 min", self.idle_line())
+        self.assertIn(
+            f"2 held by s1 {HARNESS} for 2 ready there, launched at its next wake, an executor's exit or its "
+            "watch's, unused for 16 and 4 min",
+            self.idle_line())
         # What it takes is the one that stood the longest.
         self.path = self.dispatched("s1", HARNESS, 3, running=2)
         self.assertIn("unused for 4 min", self.idle_line())

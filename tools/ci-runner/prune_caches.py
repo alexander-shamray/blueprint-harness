@@ -25,8 +25,15 @@ NPM_INDEX, NPM_CONTENT = "_cacache/index-v5/*/*/*", "_cacache/content-v2"
 CACHES = {
     "/root/.nuget/packages": ("*/*",),
     "/root/.npm": (f"{NPM_CONTENT}/*/*/*/*", NPM_INDEX, "_cacache/tmp/*", "_logs/*", "_npx/*"),
-    "/root/.gradle": ("wrapper/dists/*/*", "caches/modules-2/files-2.1/*/*/*", "caches/[0-9]*", "caches/jars-*/*",
-                      "caches/build-cache-*/*", "caches/transforms-*/*", "jdks/*", "daemon/*"),
+    "/root/.gradle": (
+        "wrapper/dists/*/*",
+        "caches/modules-2/files-2.1/*/*/*",
+        "caches/[0-9]*",
+        "caches/jars-*/*",
+        "caches/build-cache-*/*",
+        "caches/transforms-*/*",
+        "jdks/*",
+        "daemon/*"),
     "/root/.cache/docker-compose": ("git/*", "oci/*", ".part.*"),
     DOTNET: ("sdk/*",),
 }
@@ -52,8 +59,11 @@ def measure(path: Path) -> tuple[int, float]:
 
 def unseen(path: Path) -> str:
     """A file's text, read without touching the access time this prune goes by."""
-    with open(path, encoding="utf-8",
-              opener=lambda name, flags: os.open(name, flags | getattr(os, "O_NOATIME", 0))) as file:
+    with open(
+        path,
+        encoding="utf-8",
+        opener=lambda name, flags: os.open(name, flags | getattr(os, "O_NOATIME", 0))
+    ) as file:
         return file.read()
 
 

@@ -52,12 +52,17 @@ class LimitCase(unittest.TestCase):
         windows = {} if left is None else {"seven_day": {"percent_left": left, "resets_at": reset}}
         for name, (percent, ends) in others.items():
             windows[name] = {"percent_left": percent, "resets_at": ends}
-        self.put(self.file, json.dumps({"at": datetime.fromtimestamp(at).astimezone().isoformat(), "windows": windows,
-                                        **({"session": session} if session else {})}))
+        self.put(
+            self.file,
+            json.dumps({
+                "at": datetime.fromtimestamp(at).astimezone().isoformat(),
+                "windows": windows,
+                **({"session": session} if session else {})}))
 
     def kept(self, *records, reset=RESET):
-        self.put(self.root / wl.HISTORY,
-                 json.dumps([{"at": at, "left": left, "resets_at": reset} for at, left in records]))
+        self.put(
+            self.root / wl.HISTORY,
+            json.dumps([{"at": at, "left": left, "resets_at": reset} for at, left in records]))
 
     def history(self):
         return [(each["at"], each["left"]) for each in json.loads((self.root / wl.HISTORY).read_text(encoding="utf-8"))
@@ -72,9 +77,15 @@ class ReadingTests(LimitCase):
         self.kept((NOW - DAY, 45))
         self.reads()
         week = f"✓ неделя: осталось 40 %, сброс {clock(RESET)}, хватит до сброса"
-        self.assertEqual([{"level": "ok", "left": 40, "text": week, "name": "неделя",
-                           "detail": f"хватит до сброса, сброс {clock(RESET)}",
-                           "at": datetime.fromtimestamp(NOW).astimezone().isoformat()}], wl.limits(self.root, NOW))
+        self.assertEqual(
+            [{
+                "level": "ok",
+                "left": 40,
+                "text": week,
+                "name": "неделя",
+                "detail": f"хватит до сброса, сброс {clock(RESET)}",
+                "at": datetime.fromtimestamp(NOW).astimezone().isoformat()}],
+            wl.limits(self.root, NOW))
         self.reads(five_hour=(62.5, NOW + HOUR))
         self.assertEqual(f"{week} · ✓ 5 часов: осталось 62,5 %, сброс {clock(NOW + HOUR)}", self.line())
         self.reads(left=None, five_hour=(62.5, NOW + HOUR))
@@ -96,12 +107,23 @@ class ReadingTests(LimitCase):
 
         def shaped(**fields):
             return json.dumps({**whole, "windows": {"seven_day": {**week, **fields}}})
-        cases = {"нет": [None], "записан не целиком или повреждён": ["", json.dumps(whole)[:-9], "\0" * 40],
-                 "не того вида": ["[]", "{}", json.dumps({**whole, "at": 5}), json.dumps({**whole, "windows": []}),
-                                  json.dumps({**whole, "at": "2026-01-16T12:00:00"}), shaped(percent_left=None),
-                                  shaped(percent_left=True), shaped(percent_left=-1), shaped(percent_left=101),
-                                  shaped(percent_left=float("nan")), shaped(resets_at=0), shaped(resets_at="soon"),
-                                  shaped(resets_at=RESET * 1000)]}
+        cases = {
+            "нет": [None],
+            "записан не целиком или повреждён": ["", json.dumps(whole)[:-9], "\0" * 40],
+            "не того вида": [
+                "[]",
+                "{}",
+                json.dumps({**whole, "at": 5}),
+                json.dumps({**whole, "windows": []}),
+                json.dumps({**whole, "at": "2026-01-16T12:00:00"}),
+                shaped(percent_left=None),
+                shaped(percent_left=True),
+                shaped(percent_left=-1),
+                shaped(percent_left=101),
+                shaped(percent_left=float("nan")),
+                shaped(resets_at=0),
+                shaped(resets_at="soon"),
+                shaped(resets_at=RESET * 1000)]}
         for why, texts in cases.items():
             for text in texts:
                 with self.subTest(why=why, text=text):
@@ -118,10 +140,12 @@ class ReadingTests(LimitCase):
     def test_a_reading_past_its_reset_is_not_this_weeks(self):
         self.reads(at=NOW - DAY, reset=NOW, five_hour=(80, NOW + 60))
         week, five = wl.limits(self.root, NOW)
-        self.assertEqual(("dim", None, f"? неделя: нет данных: сброс {clock(NOW)} прошёл, а замера после него нет"),
-                         (week["level"], week["left"], week["text"]))
-        self.assertEqual(("неделя", f"нет данных: сброс {clock(NOW)} прошёл, а замера после него нет"),
-                         (week["name"], week["detail"]))
+        self.assertEqual(
+            ("dim", None, f"? неделя: нет данных: сброс {clock(NOW)} прошёл, а замера после него нет"),
+            (week["level"], week["left"], week["text"]))
+        self.assertEqual(
+            ("неделя", f"нет данных: сброс {clock(NOW)} прошёл, а замера после него нет"),
+            (week["name"], week["detail"]))
         self.assertEqual(80, five["left"])
 
     def test_the_files_path_is_a_key_of_the_settings_and_no_other_file_is_opened(self):
@@ -177,8 +201,9 @@ class IdleSessionTests(LimitCase):
             self.writes(left, NOW + minute * 60)
             self.seen(NOW + minute * 60)
         [kept] = json.loads((self.root / wl.HISTORY).read_text(encoding="utf-8"))
-        self.assertEqual({"at": NOW + 180, "since": NOW + 60, "left": 38, "resets_at": RESET, "window": "seven_day"},
-                         kept)
+        self.assertEqual(
+            {"at": NOW + 180, "since": NOW + 60, "left": 38, "resets_at": RESET, "window": "seven_day"},
+            kept)
 
     def test_a_file_fed_by_idle_sessions_alone_is_told_as_old(self):
         self.writes(38)
@@ -245,7 +270,9 @@ class EarlyResetTests(LimitCase):
         self.assertEqual([41, 38, 60], self.told(("a", 41), ("b", 38), ("a", 60)))
 
     def test_a_session_opened_after_the_reset_shows_it_once_its_percent_changes(self):
-        self.assertEqual([3, 3, 3, 99, 99, 98], self.told(("a", 3), ("d", 100), ("a", 3), ("d", 99), ("a", 3), ("d", 98)))
+        self.assertEqual(
+            [3, 3, 3, 99, 99, 98],
+            self.told(("a", 3), ("d", 100), ("a", 3), ("d", 99), ("a", 3), ("d", 98)))
 
     def test_a_small_rise_well_above_the_kept_percent_is_a_reset(self):
         self.assertEqual([70, 3, 3, 72], self.told(("b", 70), ("a", 3), ("b", 70), ("b", 72)))
@@ -264,12 +291,14 @@ class EarlyResetTests(LimitCase):
 
     def test_an_idle_sessions_percent_of_before_the_reset_does_not_come_back(self):
         # `b` was seen before the reset, `c` and a reading that names no session were not.
-        self.assertEqual([3, 3, 72, 72, 72, 72, 72, 71],
-                         self.told(("b", 3), ("a", 3), ("a", 72), ("b", 3), ("c", 5), (None, 4), ("b", 3), ("a", 71)))
+        self.assertEqual(
+            [3, 3, 72, 72, 72, 72, 72, 71],
+            self.told(("b", 3), ("a", 3), ("a", 72), ("b", 3), ("c", 5), (None, 4), ("b", 3), ("a", 71)))
 
     def test_a_session_first_seen_after_the_reset_counts_once_its_percent_changes(self):
-        self.assertEqual([3, 72, 72, 69, 69, 68, 68],
-                         self.told(("a", 3), ("a", 72), ("c", 70), ("c", 69), ("b", 3), ("b", 68), ("a", 72)))
+        self.assertEqual(
+            [3, 72, 72, 69, 69, 68, 68],
+            self.told(("a", 3), ("a", 72), ("c", 70), ("c", 69), ("b", 3), ("b", 68), ("a", 72)))
 
     def test_a_second_reset_is_told_as_the_first(self):
         self.assertEqual([3, 72, 50, 100], self.told(("a", 3), ("a", 72), ("a", 50), ("a", 100)))
@@ -288,12 +317,15 @@ class EarlyResetTests(LimitCase):
         self.assertEqual(f"✓ неделя: осталось 72 %, сброс {clock(RESET)}", self.line(reset))
         # Six went in three hours, so sixty-six last a day and nine hours more.
         self.writes(66, reset + 3 * HOUR, session="a")
-        self.assertTrue(self.line(reset + 3 * HOUR).endswith(
-            f", хватит до {clock(reset + 36 * HOUR)} (по среднему с досрочного сброса)"), self.line(reset + 3 * HOUR))
+        self.assertTrue(
+            self.line(reset + 3 * HOUR).endswith(
+                f", хватит до {clock(reset + 36 * HOUR)} (по среднему с досрочного сброса)"),
+            self.line(reset + 3 * HOUR))
         # Twelve in twelve hours, so sixty last sixty hours more, to the day's own pace.
         self.writes(60, reset + 12 * HOUR, session="a")
-        self.assertTrue(self.line(reset + 12 * HOUR).endswith(f", хватит до {clock(reset + 72 * HOUR)}"),
-                        self.line(reset + 12 * HOUR))
+        self.assertTrue(
+            self.line(reset + 12 * HOUR).endswith(f", хватит до {clock(reset + 72 * HOUR)}"),
+            self.line(reset + 12 * HOUR))
 
     def test_a_history_of_no_sessions_is_read(self):
         newest = {"since": NOW - HOUR, "at": NOW - 60, "left": 38, "resets_at": RESET, "window": "seven_day"}
@@ -304,9 +336,14 @@ class EarlyResetTests(LimitCase):
 
     def test_a_history_whose_sessions_are_damaged_starts_again(self):
         newest = {"since": NOW, "at": NOW, "left": 3, "resets_at": RESET, "window": "seven_day"}
-        for damaged in ({"sessions": 5}, {"sessions": {"a": 3}}, {"sessions": {"a": ["x", NOW, True]}},
-                        {"sessions": {"a": [3, None, True]}}, {"from": NOW},
-                        {"from": {"at": NOW}}):
+        for damaged in (
+            {"sessions": 5},
+            {"sessions": {"a": 3}},
+            {"sessions": {"a": ["x", NOW, True]}},
+            {"sessions": {"a": [3, None, True]}},
+            {"from": NOW},
+            {"from": {"at": NOW}}
+        ):
             with self.subTest(damaged=damaged):
                 self.put(self.root / wl.HISTORY, json.dumps([{**newest, **damaged}]))
                 self.assertEqual([40], self.told(("a", 40)))
@@ -315,8 +352,11 @@ class EarlyResetTests(LimitCase):
 class PaceTests(LimitCase):
     def test_the_last_days_pace_says_whether_the_week_lasts(self):
         # Ten percent a day leaves four days of forty; twenty leave two.
-        for before, level, said in ((50, "ok", "хватит до сброса"), (60, "wait", f"хватит до {clock(NOW + 2 * DAY)}"),
-                                    (40, "ok", "хватит до сброса")):
+        for before, level, said in (
+            (50, "ok", "хватит до сброса"),
+            (60, "wait", f"хватит до {clock(NOW + 2 * DAY)}"),
+            (40, "ok", "хватит до сброса")
+        ):
             with self.subTest(before=before):
                 self.kept((NOW - 3 * DAY, 99), (NOW - DAY, before), (NOW - HOUR, 41))
                 self.reads()
@@ -342,8 +382,9 @@ class PaceTests(LimitCase):
         self.kept((NOW - DAY, 9))
         self.reads(left=9)
         [part] = wl.limits(self.root, NOW)
-        self.assertEqual(("bad", f"✗ неделя: осталось всего 9 %, сброс {clock(RESET)}, хватит до сброса"),
-                         (part["level"], part["text"]))
+        self.assertEqual(
+            ("bad", f"✗ неделя: осталось всего 9 %, сброс {clock(RESET)}, хватит до сброса"),
+            (part["level"], part["text"]))
         self.kept((NOW - DAY, 60))
         self.assertEqual("bad", wl.limits(self.root, NOW)[0]["level"])
         self.reads(left=0)

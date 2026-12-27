@@ -52,10 +52,17 @@ def job(name="ci", status="completed", conclusion="success", job_id=100):
 
 
 def row(number, oid, login="app/dependabot"):
-    return {"number": number, "title": f"bump x to {number}", "author": {"is_bot": True, "login": login},
-            "baseRefName": "main", "headRefName": f"dependabot/nuget/x-{number}", "headRefOid": oid,
-            "headRepository": {"nameWithOwner": "acme/widgets"}, "isCrossRepository": False,
-            "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"}
+    return {
+        "number": number,
+        "title": f"bump x to {number}",
+        "author": {"is_bot": True, "login": login},
+        "baseRefName": "main",
+        "headRefName": f"dependabot/nuget/x-{number}",
+        "headRefOid": oid,
+        "headRepository": {"nameWithOwner": "acme/widgets"},
+        "isCrossRepository": False,
+        "mergeable": "MERGEABLE",
+        "mergeStateStatus": "CLEAN"}
 
 
 class APrivateRepository(unittest.TestCase):
@@ -78,17 +85,36 @@ class APrivateRepository(unittest.TestCase):
         runs = []
         if jobs:
             self.run_id += 1
-            runs = [{"id": self.run_id, "workflow_id": 10, "event": "pull_request", "run_number": 1, "status": status,
-                     "conclusion": conclusion, "name": "CI", "head_repository": {"full_name": "acme/widgets"}}]
+            runs = [{
+                "id": self.run_id,
+                "workflow_id": 10,
+                "event": "pull_request",
+                "run_number": 1,
+                "status": status,
+                "conclusion": conclusion,
+                "name": "CI",
+                "head_repository": {"full_name": "acme/widgets"}}]
             self.put(f"JOBS.{self.run_id}", {"total_count": len(jobs), "jobs": list(jobs)})
         self.put(f"RUNS.{oid}", {"total_count": len(runs), "workflow_runs": runs})
 
     def helper(self, name, *args, **more):
-        env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "STUB_DIR": self.bin.as_posix(),
-               "STUB_CALLS": self.calls.as_posix(), "STUB_LOG": self.log.as_posix(), "STUB_SHA": SHA,
-               "STUB_REFUSAL": REFUSAL, "PR_CHECKS_REREAD_SECONDS": "0", "GH_READ_PAUSES": "", **more}
-        return subprocess.run([BASH, str(SCRIPTS / name), *args], capture_output=True, text=True, encoding="utf-8",
-                              env=env)
+        env = {
+            **os.environ,
+            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+            "STUB_DIR": self.bin.as_posix(),
+            "STUB_CALLS": self.calls.as_posix(),
+            "STUB_LOG": self.log.as_posix(),
+            "STUB_SHA": SHA,
+            "STUB_REFUSAL": REFUSAL,
+            "PR_CHECKS_REREAD_SECONDS": "0",
+            "GH_READ_PAUSES": "",
+            **more}
+        return subprocess.run(
+            [BASH, str(SCRIPTS / name), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env)
 
     def called(self):
         return self.calls.read_text(encoding="utf-8")
@@ -101,8 +127,12 @@ class TheChecksOnMain(APrivateRepository):
         self.put("STATUS", {"statuses": [{"context": "licence/cla", "state": "pending"}]})
         r = self.helper("pr-main-checks.sh")
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertEqual([{"name": "build", "state": "success"}, {"name": "e2e", "state": "failure"},
-                          {"name": "licence/cla", "state": "pending"}], json.loads(r.stdout))
+        self.assertEqual(
+            [
+                {"name": "build", "state": "success"},
+                {"name": "e2e", "state": "failure"},
+                {"name": "licence/cla", "state": "pending"}],
+            json.loads(r.stdout))
         self.assertIn(f"actions/runs?head_sha={SHA}", self.called())
 
     def test_a_failure_of_another_kind_is_not_read_elsewhere(self):
@@ -151,35 +181,56 @@ class TheOpenDependabotPullRequests(APrivateRepository):
         r = self.helper("pr-dependabot-list.sh")
         self.assertEqual(0, r.returncode, r.stderr)
         printed = {entry["number"]: entry["checks"] for entry in json.loads(r.stdout)}
-        self.assertEqual({1: [{"name": "build", "state": "success"}],
-                          2: [{"name": "build", "state": "failure"}, {"name": "e2e", "state": "pending"}]}, printed)
+        self.assertEqual(
+            {
+                1: [{"name": "build", "state": "success"}],
+                2: [{"name": "build", "state": "failure"}, {"name": "e2e", "state": "pending"}]},
+            printed)
 
     def test_the_rows_keep_the_fields_the_other_listing_gives(self):
         self.put("ROWS", [row(1, OID)])
         self.head(OID, job("build"))
         r = self.helper("pr-dependabot-list.sh")
-        self.assertEqual([{"number": 1, "title": "bump x to 1", "headRefName": "dependabot/nuget/x-1",
-                           "headRefOid": OID, "isCrossRepository": False, "mergeable": "MERGEABLE",
-                           "mergeStateStatus": "CLEAN", "checks": [{"name": "build", "state": "success"}]}],
-                         json.loads(r.stdout))
+        self.assertEqual(
+            [{
+                "number": 1,
+                "title": "bump x to 1",
+                "headRefName": "dependabot/nuget/x-1",
+                "headRefOid": OID,
+                "isCrossRepository": False,
+                "mergeable": "MERGEABLE",
+                "mergeStateStatus": "CLEAN",
+                "checks": [{"name": "build", "state": "success"}]}],
+            json.loads(r.stdout))
 
     def test_a_cancelled_duplicate_is_left_out_though_it_started_last(self):
         self.put("ROWS", [row(1, OID)])
-        run = {"workflow_id": 10, "event": "pull_request", "status": "completed", "name": "CI",
-               "head_repository": {"full_name": "acme/widgets"}}
+        run = {
+            "workflow_id": 10,
+            "event": "pull_request",
+            "status": "completed",
+            "name": "CI",
+            "head_repository": {"full_name": "acme/widgets"}}
         self.put("JOBS.1", {"total_count": 1, "jobs": [job("build")]})
         self.put("JOBS.2", {"total_count": 1, "jobs": [job("build", conclusion="cancelled")]})
-        self.put(f"RUNS.{OID}", {"total_count": 2, "workflow_runs": [
-            {**run, "id": 1, "run_number": 1, "conclusion": "success"},
-            {**run, "id": 2, "run_number": 2, "conclusion": "cancelled"}]})
+        self.put(
+            f"RUNS.{OID}",
+            {
+                "total_count": 2,
+                "workflow_runs": [
+                   {**run, "id": 1, "run_number": 1, "conclusion": "success"},
+                   {**run, "id": 2, "run_number": 2, "conclusion": "cancelled"}]})
         r = self.helper("pr-dependabot-list.sh")
         self.assertEqual([{"name": "build", "state": "success"}], json.loads(r.stdout)[0]["checks"], r.stderr)
         # A job that failed before its run was cancelled is no part of the duplicate.
-        self.put("JOBS.2", {"total_count": 2, "jobs": [job("build", conclusion="cancelled"),
-                                                       job("lint", conclusion="failure")]})
+        self.put(
+            "JOBS.2",
+            {"total_count": 2, "jobs": [job("build", conclusion="cancelled"), job("lint", conclusion="failure")]})
         r = self.helper("pr-dependabot-list.sh")
-        self.assertEqual([{"name": "build", "state": "success"}, {"name": "lint", "state": "failure"}],
-                         json.loads(r.stdout)[0]["checks"], r.stderr)
+        self.assertEqual(
+            [{"name": "build", "state": "success"}, {"name": "lint", "state": "failure"}],
+            json.loads(r.stdout)[0]["checks"],
+            r.stderr)
 
     def test_a_head_with_no_run_has_no_checks(self):
         self.put("ROWS", [row(1, OID)])
@@ -245,8 +296,9 @@ class TheDependabotMerge(APrivateRepository):
         self.head(OID, job("build"), job("docs", conclusion="skipped"))
         r = self.merge()
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertEqual(["pr", "merge", "--rebase", "--repo", "acme/widgets", "--match-head-commit", OID, "7"],
-                         self.log.read_text(encoding="utf-8").split("--\n")[1].splitlines())
+        self.assertEqual(
+            ["pr", "merge", "--rebase", "--repo", "acme/widgets", "--match-head-commit", OID, "7"],
+            self.log.read_text(encoding="utf-8").split("--\n")[1].splitlines())
         self.assertIn(f"actions/runs?head_sha={OID}", self.called())
 
     def test_a_failed_job_refuses(self):
@@ -296,9 +348,15 @@ def left(name="e2e", conclusion="success", job_id=7):
 
 def rolled(one, **more):
     """That job's check run in a rollup, its id in the URL alone."""
-    return {"__typename": "CheckRun", "name": one["name"], "workflowName": "CI", "status": one["status"].upper(),
-            "conclusion": (one["conclusion"] or "").upper(), "startedAt": "2026-12-14T09:00:00Z",
-            "detailsUrl": f"https://github.com/acme/widgets/actions/runs/1/job/{one['id']}", **more}
+    return {
+        "__typename": "CheckRun",
+        "name": one["name"],
+        "workflowName": "CI",
+        "status": one["status"].upper(),
+        "conclusion": (one["conclusion"] or "").upper(),
+        "startedAt": "2026-12-14T09:00:00Z",
+        "detailsUrl": f"https://github.com/acme/widgets/actions/runs/1/job/{one['id']}",
+        **more}
 
 
 class AnUnfinishedJob(APrivateRepository):
@@ -315,8 +373,9 @@ class AnUnfinishedJob(APrivateRepository):
             self.head(oid, *jobs, **run)
         self.put("ROWS", [{**row(1, OID), "statusCheckRollup": checks}])
         self.put("STATE", {"headRefOid": OID, "mergeStateStatus": "CLEAN", "statusCheckRollup": checks})
-        self.put("CHECKS", {"total_count": len(jobs),
-                            "check_runs": [{**one, "app": {"slug": "github-actions"}} for one in jobs]})
+        self.put(
+            "CHECKS",
+            {"total_count": len(jobs), "check_runs": [{**one, "app": {"slug": "github-actions"}} for one in jobs]})
 
     def states(self, helper, **more):
         r = self.helper(helper, **more)
@@ -389,8 +448,9 @@ class AnUnfinishedJobNothingSettlesYet(AnUnfinishedJob):
         for route, reads in zip(self.ROUTES, (0, 1)):
             with self.subTest(route=route):
                 self.calls.unlink(missing_ok=True)
-                self.assertEqual({"e2e": "pending"}, self.states("pr-dependabot-list.sh", **route,
-                                                                 PR_DEPENDABOT_SETTLE_SECONDS="0"))
+                self.assertEqual(
+                    {"e2e": "pending"},
+                    self.states("pr-dependabot-list.sh", **route, PR_DEPENDABOT_SETTLE_SECONDS="0"))
                 self.assertEqual(reads, self.called().count("actions/runs?head_sha"))
 
     def test_a_check_still_going_costs_no_read_of_the_jobs(self):
@@ -418,8 +478,9 @@ class AnUnfinishedJobNothingSettlesYet(AnUnfinishedJob):
 
     def test_another_apps_check_left_unfinished_is_not_settled(self):
         # No run says such a check is over, so nothing here does.
-        self.answered(job("build"), rollup=[rolled(job("build")), rolled(
-            left("CodeQL"), detailsUrl="https://github.com/acme/widgets/runs/7")])
+        self.answered(
+            job("build"),
+            rollup=[rolled(job("build")), rolled(left("CodeQL"), detailsUrl="https://github.com/acme/widgets/runs/7")])
         self.assertEqual("pending", self.states("pr-dependabot-list.sh", STUB_OPEN="1")["CodeQL"])
         self.assertIn("check CodeQL is not settled", self.merge(STUB_OPEN="1").stderr)
 

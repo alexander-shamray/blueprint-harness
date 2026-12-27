@@ -20,15 +20,68 @@ import conduct_board
 import awake
 import conduct_watch
 import gh_limit
-from conduct_board import (CONDITIONS, ISSUE, add_question, additions, due_again, free_change, green_since, hang_lines,
-                           held_here, later, left_ready_line, limit_due, listed_at, load, moment, new_step, night_run,
-                           night_text, open_night, opened, owe, place_new, plan, reached, read_repo, rebalance,
-                           red_due, red_unsettled, repository, run_dir, save, scope, stamp, stands, stopped, survey,
-                           unsettled, waking)
-from dispatch_board import (DISPATCHED, Refusal, _child, _number, _read, foreign_state, git_bash, helper, one_line,
-                            path_which)
-from dispatch_run import (NIGHT_RESULT, NO_CWD_SEARCH, TOKEN_KEYS, _hold_of, _remove_temp, executor_temp,
-                          headless_settings, load_state, now, session_end, state_lock)
+from conduct_board import (
+    CONDITIONS,
+    ISSUE,
+    add_question,
+    additions,
+    due_again,
+    free_change,
+    green_since,
+    hang_lines,
+    held_here,
+    later,
+    left_ready_line,
+    limit_due,
+    listed_at,
+    load,
+    moment,
+    new_step,
+    night_run,
+    night_text,
+    open_night,
+    opened,
+    owe,
+    place_new,
+    plan,
+    reached,
+    read_repo,
+    rebalance,
+    red_due,
+    red_unsettled,
+    repository,
+    run_dir,
+    save,
+    scope,
+    stamp,
+    stands,
+    stopped,
+    survey,
+    unsettled,
+    waking)
+from dispatch_board import (
+    DISPATCHED,
+    Refusal,
+    _child,
+    _number,
+    _read,
+    foreign_state,
+    git_bash,
+    helper,
+    one_line,
+    path_which)
+from dispatch_run import (
+    NIGHT_RESULT,
+    NO_CWD_SEARCH,
+    TOKEN_KEYS,
+    _hold_of,
+    _remove_temp,
+    executor_temp,
+    headless_settings,
+    load_state,
+    now,
+    session_end,
+    state_lock)
 
 # The `timeout` /dispatch names on its background tasks, each of which may hold an executor for hours. A `claude -p`
 # gives one two hours at the most unless its environment raises that.
@@ -129,8 +182,10 @@ def _tell_slept(directory, start, end):
             counted = each["since"] if later(each["since"], each["looked"]) else each["looked"]
             each.update(looked=moved(counted), seen=moved(each["seen"]))
         save(directory, "stands.json", standing)
-        save(directory, "slept.json", [*kept, {"from": start.isoformat(timespec="milliseconds"),
-                                               "to": end.isoformat(timespec="milliseconds")}])
+        save(
+            directory,
+            "slept.json",
+            [*kept, {"from": start.isoformat(timespec="milliseconds"), "to": end.isoformat(timespec="milliseconds")}])
         conduct_board._journal(directory, [f"the machine slept {start:%H:%M} to {end:%H:%M}"])
 
 
@@ -153,8 +208,14 @@ def environment(directory, scratch, path):
     which the night's executors share the processors."""
     dropped = ("ANTHROPIC_API_KEY", DISPATCHED, NO_CWD_SEARCH.upper())
     env = {name: value for name, value in os.environ.items() if name.upper() not in dropped}
-    return {**env, "TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch), NO_CWD_SEARCH: "1",
-            SEATS_ENV: str((Path(directory) / "state.json").resolve()), **_limits(path)}
+    return {
+        **env,
+        "TMP": str(scratch),
+        "TEMP": str(scratch),
+        "TMPDIR": str(scratch),
+        NO_CWD_SEARCH: "1",
+        SEATS_ENV: str((Path(directory) / "state.json").resolve()),
+        **_limits(path)}
 
 
 def _night(directory, step, entry, held):
@@ -193,9 +254,14 @@ def _launch(directory, step, entry):
         scratch = executor_temp(repo.path, Path(directory).name, sid)
         # Files and not pipes: the child outlives this waiter, and what it prints must too.
         with open(directory / f"{sid}.out", "wb") as out, open(directory / f"{sid}.err", "wb") as err:
-            child = SPAWN([claude, "-p", "--output-format", "json", *headless_settings()], cwd=repo.path,
-                          env=environment(directory, scratch, repo.path), stdin=subprocess.PIPE, stdout=out, stderr=err,
-                          creationflags=APART)
+            child = SPAWN(
+                [claude, "-p", "--output-format", "json", *headless_settings()],
+                cwd=repo.path,
+                env=environment(directory, scratch, repo.path),
+                stdin=subprocess.PIPE,
+                stdout=out,
+                stderr=err,
+                creationflags=APART)
         # A night gone on with has one a launch, and its executors may still work in an earlier one.
         kept, scratch = [*_scratches(entry), str(scratch)], None
         _note(directory, sid, **_process(child.pid), launched=stamp(), scratches=kept)
@@ -359,8 +425,18 @@ def _harness():
 
 def _sync_runs(harness):
     """sync.yml's newest runs, newest first, each with its status, start and the commit of main it ran for."""
-    out = _gh(harness, "run", "list", "--repo", harness.slug, "--workflow", SYNC_WORKFLOW, "--limit", str(SYNC_RUNS),
-              "--json", "status,createdAt,headSha")
+    out = _gh(
+        harness,
+        "run",
+        "list",
+        "--repo",
+        harness.slug,
+        "--workflow",
+        SYNC_WORKFLOW,
+        "--limit",
+        str(SYNC_RUNS),
+        "--json",
+        "status,createdAt,headSha")
     try:
         runs = json.loads(out)
         if isinstance(runs, list) and all(isinstance(run, dict) and moment(run["createdAt"])
@@ -393,8 +469,12 @@ def record_holds(directory, repo, night):
         issues = [ref if not ref.startswith("#") else f"{repo.slug}{ref}" for ref in (hold or {}).get("issues", ())
                   if isinstance(ref, str) and "#" in ref]
         if hold and hold.get("until") == "superseded" and issues and _number(entry.get("pr")):
-            held[f"{repo.name}#{entry['pr']}"] = {"repo": repo.name, "pr": entry["pr"], "issues": issues,
-                                                  "night": night, "dispatched": None}
+            held[f"{repo.name}#{entry['pr']}"] = {
+                "repo": repo.name,
+                "pr": entry["pr"],
+                "issues": issues,
+                "night": night,
+                "dispatched": None}
     if held:
         with state_lock(directory):
             save(directory, "syncs.json", {**load(directory, "syncs.json"), **held})
@@ -424,8 +504,11 @@ def _fixed(directory):
             continue
     if gone:
         with state_lock(directory):
-            save(directory, "syncs.json", {key: record for key, record in load(directory, "syncs.json").items()
-                                           if key not in gone})
+            save(
+                directory,
+                "syncs.json",
+                {key: record for key, record in load(directory, "syncs.json").items()
+                 if key not in gone})
     return [held[key] for key in fixed]
 
 
@@ -467,8 +550,22 @@ def _probe(repo):
     gh = path_which("gh")
     if not gh:
         raise Refusal("no gh on PATH")
-    code, out, err = _child([gh, "issue", "list", "--repo", repo.slug, "--state", "all", "--limit", str(PROBE),
-                             "--search", "sort:updated-desc", "--json", "number,updatedAt"], repo.path)
+    code, out, err = _child(
+        [
+            gh,
+            "issue",
+            "list",
+            "--repo",
+            repo.slug,
+            "--state",
+            "all",
+            "--limit",
+            str(PROBE),
+            "--search",
+            "sort:updated-desc",
+            "--json",
+            "number,updatedAt"],
+        repo.path)
     if code:
         raise Refusal(f"gh issue list in {repo.slug} exited {code}: {one_line(err or out, 200)}")
     try:
@@ -562,8 +659,12 @@ def _survey(directory, names):
     listener meanwhile, or None. A process and no thread, since the run's lock is reentrant within one. The survey then
     goes on by itself, and the next listener finds its news."""
     _log(directory, f"survey: {', '.join(names)}")
-    child = SPAWN([sys.executable, str(Path(__file__).resolve()), "survey", *names, "--run", directory.name],
-                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=APART)
+    child = SPAWN(
+        [sys.executable, str(Path(__file__).resolve()), "survey", *names, "--run", directory.name],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        creationflags=APART)
     waited = 0
     while True:
         try:
@@ -758,8 +859,11 @@ def _session(directory, sid, entry):
         clean, said = envelope["is_error"] is False, envelope.get("result")
     except (ValueError, LookupError, TypeError, AttributeError, RecursionError):
         clean, said = False, None
-    end = session_end({"exit": 0 if clean else 1, "stdout": text["out"], "stderr": text["err"],
-                       "ended": entry.get("ended")})
+    end = session_end({
+        "exit": 0 if clean else 1,
+        "stdout": text["out"],
+        "stderr": text["err"],
+        "ended": entry.get("ended")})
     return end, one_line(said if isinstance(said, str) and said.strip() else text["err"] or "it printed nothing", 200)
 
 
@@ -792,11 +896,19 @@ def _limited(directory, step, reset):
     sid = step["id"]
     if reset is None:
         _move(directory, sid, "pending")
-        qid = _ask(directory, sid, f"{step['repo']}'s night ended on a usage limit or a refused account whose reset is "
-                                   "not known. May it go on now?")
+        qid = _ask(
+            directory,
+            sid,
+            f"{step['repo']}'s night ended on a usage limit or a refused account whose reset is "
+            "not known. May it go on now?")
         return f"{sid} pending: a limit with no known reset, {qid}"
-    wait = _move(directory, sid, "pending", repo=step["repo"], why=f"{sid} met a usage limit",
-                 cond={"type": "limit-reset", "number": None, "until": reset})
+    wait = _move(
+        directory,
+        sid,
+        "pending",
+        repo=step["repo"],
+        why=f"{sid} met a usage limit",
+        cond={"type": "limit-reset", "number": None, "until": reset})
     return f"{sid} pending: a limit, {wait} waits until {reset}"
 
 
@@ -808,16 +920,24 @@ def _died(directory, step, entry, why):
         return [f"{sid} relaunch: no result, {why}"]
     _note(directory, sid, ended=stamp())
     _move(directory, sid, "failed")
-    qid = _ask(directory, sid, f"{step['repo']}'s night ended twice with no result. What should be done? The last "
-                               f"said: {one_line(why, 200)}")
+    qid = _ask(
+        directory,
+        sid,
+        f"{step['repo']}'s night ended twice with no result. What should be done? The last "
+        f"said: {one_line(why, 200)}")
     return [f"{sid} failed: no result twice, {qid}", why]
 
 
 def _absorb_night(directory, step, entry):
     sid, repo = step["id"], reached(directory, step["repo"])
     if entry.get("open_run"):
-        wait = _move(directory, sid, "pending", repo=repo.name, why=f"night {entry['open_run']} is open there",
-                     cond={"type": "dispatch-run-closed", "number": None, "until": None})
+        wait = _move(
+            directory,
+            sid,
+            "pending",
+            repo=repo.name,
+            why=f"night {entry['open_run']} is open there",
+            cond={"type": "dispatch-run-closed", "number": None, "until": None})
         return [f"{sid} pending: {repo.name} has night {entry['open_run']} open, which no conductor started; {wait} "
                 "waits on it"]
     if entry.get("refused"):
@@ -855,9 +975,11 @@ def _absorb_night(directory, step, entry):
         lines = [f"{sid} done"]
     lines[0] += f": {repo.name}, {night_text(night)}"
     if night["handbacks"]:
-        lines.append("handed back: " + one_line("; ".join(
-            f"{_numbers(item['issues'])}{' with a script' if item['script'] else ''} {one_line(item['why'], 80)}"
-            for item in night["handbacks"]), 400))
+        lines.append("handed back: " + one_line(
+            "; ".join(
+                f"{_numbers(item['issues'])}{' with a script' if item['script'] else ''} {one_line(item['why'], 80)}"
+                for item in night["handbacks"]),
+            400))
     # The owner hears of a hang in Telegram only where it handed its group back; the report lists every one.
     handed = {item["group"]: item["issues"] for item in night["handbacks"]
               if isinstance(item.get("group"), str) and ENDED_HUNG in item["why"]}
@@ -874,8 +996,11 @@ def _absorb_night(directory, step, entry):
     if unproved:
         lines.append(f"not merged on GitHub: PR {_numbers(unproved)}")
     if night["ended"] == "night-end":
-        ready = left_ready_line(directory, repo.name, [item["issue"] for item in night["left"]
-                                                       if item.get("why") == LEFT_READY])
+        ready = left_ready_line(
+            directory,
+            repo.name,
+            [item["issue"] for item in night["left"]
+             if item.get("why") == LEFT_READY])
         lines += [ready] if ready else []
     return lines
 
@@ -942,8 +1067,11 @@ def resume(directory):
         save(directory, "questions.json", questions)
         # So may what was named to them outside the scope, but for a repository they took out of it.
         gone = {record["repo"] for record in additions(directory) if record["dropped"]}
-        save(directory, "outside.json", {name: told for name, told in load(directory, "outside.json").items()
-                                         if name in gone})
+        save(
+            directory,
+            "outside.json",
+            {name: told for name, told in load(directory, "outside.json").items()
+             if name in gone})
     return lines or ["nothing was running"]
 
 

@@ -31,9 +31,12 @@ OID, MOVED, NEWER = "a" * 40, "b" * 40, "c" * 40
 
 
 def git(cwd, *args):
-    return subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c",
-                           "commit.gpgsign=false", *args], cwd=cwd, capture_output=True, encoding="utf-8",
-                          check=True).stdout.strip()
+    return subprocess.run(
+        ["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args],
+        cwd=cwd,
+        capture_output=True,
+        encoding="utf-8",
+        check=True).stdout.strip()
 
 
 class GitHub:
@@ -43,9 +46,12 @@ class GitHub:
         self.comments, self.main, self.started, self.refused, self.next = [], NEWER, 0, (), 1
 
     def comment(self, body, mine=True):
-        self.comments.append({"body": body, "authorAssociation": "OWNER", "viewerDidAuthor": mine,
-                              "createdAt": datetime.now(timezone.utc).isoformat(),
-                              "url": f"https://github.com/o/r/pull/7#issuecomment-{self.next}"})
+        self.comments.append({
+            "body": body,
+            "authorAssociation": "OWNER",
+            "viewerDidAuthor": mine,
+            "createdAt": datetime.now(timezone.utc).isoformat(),
+            "url": f"https://github.com/o/r/pull/7#issuecomment-{self.next}"})
         self.next += 1
 
     def _one(self, path):
@@ -94,9 +100,12 @@ class LandingMark(unittest.TestCase):
             return self.github.child(argv, cwd) if argv[0] == "gh" else real(argv, cwd)
 
         # `_read_github` looks `_child` up in its own module, the writes in dispatch_run's.
-        for patch in (mock.patch.object(db, "_child", child), mock.patch.object(dr, "_child", child),
-                      mock.patch.object(db, "RETRY_SLEEP", lambda _: None),
-                      mock.patch.object(dr, "path_which", lambda name: name)):
+        for patch in (
+            mock.patch.object(db, "_child", child),
+            mock.patch.object(dr, "_child", child),
+            mock.patch.object(db, "RETRY_SLEEP", lambda _: None),
+            mock.patch.object(dr, "path_which", lambda name: name)
+        ):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -230,8 +239,10 @@ class LandingMark(unittest.TestCase):
         git(self.root, "commit", "-q", "--allow-empty", "-m", "proved")
         proved = git(self.root, "rev-parse", "HEAD")
         git(self.root, "update-ref", f"refs/remotes/origin/{BRANCH}", proved)
-        self.state(status="window", oid=proved,
-                   resets_at=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat())
+        self.state(
+            status="window",
+            oid=proved,
+            resets_at=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat())
         with mock.patch.object(dr, "SLEEP", lambda _: None):
             self.assertIn("waited", dr.wait(self.root, RUN, "sync-7"))
         self.assertTrue(self.marked(proved))
@@ -239,8 +250,9 @@ class LandingMark(unittest.TestCase):
     def state(self, **fields):
         directory = self.root / "artifacts/dispatch" / RUN
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "state.json").write_text(json.dumps({"groups": {"sync-7": self.entry(**fields)}}),
-                                              encoding="utf-8")
+        (directory / "state.json").write_text(
+            json.dumps({"groups": {"sync-7": self.entry(**fields)}}),
+            encoding="utf-8")
 
     def cli(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -255,8 +267,9 @@ class LandingMark(unittest.TestCase):
             with self.subTest(status=status):
                 self.state(status=status)
                 with mock.patch.object(dr, "sync_launch") as launch:
-                    self.assertEqual(0, self.cli("sync-launch", RUN, "7", "--branch", BRANCH, "--worktree", ".",
-                                                 "--oid", OID)[0])
+                    self.assertEqual(
+                        0,
+                        self.cli("sync-launch", RUN, "7", "--branch", BRANCH, "--worktree", ".", "--oid", OID)[0])
                 launch.assert_called_once()
                 self.assertTrue(self.marked())
                 started = self.github.started
@@ -268,8 +281,9 @@ class LandingMark(unittest.TestCase):
     def test_a_refused_launch_marks_nothing(self):
         self.state(status="verified")
         with mock.patch.object(dr, "sync_launch", side_effect=db.Refusal("no")):
-            self.assertNotEqual(0, self.cli("sync-launch", RUN, "7", "--branch", BRANCH, "--worktree", ".",
-                                            "--oid", OID)[0])
+            self.assertNotEqual(
+                0,
+                self.cli("sync-launch", RUN, "7", "--branch", BRANCH, "--worktree", ".", "--oid", OID)[0])
         self.assertFalse(self.marked())
 
 

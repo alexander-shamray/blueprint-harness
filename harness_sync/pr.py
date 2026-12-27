@@ -23,8 +23,10 @@ MAIN_REFS = ("refs/remotes/origin/main", "refs/heads/main")
 # The sync is written by CI, not by a person or a session (spec 5.3); the commit gate demands no identity, so the
 # Actions bot's own is used, and only for the sync's commits (`git -c`), never as the checkout's config.
 IDENTITY = (
-    "-c", "user.name=github-actions[bot]",
-    "-c", "user.email=41898+github-actions[bot]@users.noreply.github.com",
+    "-c",
+    "user.name=github-actions[bot]",
+    "-c",
+    "user.email=41898+github-actions[bot]@users.noreply.github.com",
 )
 # No session writes a sync, so it carries no session link: it names the workflow, and the run when one is given.
 FOOTER = "Opened by the blueprint-harness sync workflow"
@@ -130,7 +132,9 @@ def commit_message(harness_commit: str, written: list[str], deleted: list[str], 
         f"{len(deleted)} deleted, {unchanged} unchanged, and `.harness/manifest.json` records the commit and "
         "every managed file's hash. Written by the harness repository's sync workflow (spec 5.3); the managed "
         "files were reviewed there.",
-        width=80, break_long_words=False, break_on_hyphens=False,
+        width=80,
+        break_long_words=False,
+        break_on_hyphens=False,
     )
     return f"{subject}\n\n{body}\n"
 
@@ -147,7 +151,9 @@ def pr_body(harness_commit: str, written: list[str], deleted: list[str], run_url
         "repository, so the review here is of what is specific to this target: "
         "`sync_pr.py review-diff` writes what a round should be given, leaving out managed content but for the "
         "settings diff. A sync is taken by `/dispatch`, or by `/ship sync #<n>`.",
-        width=80, break_long_words=False, break_on_hyphens=False,
+        width=80,
+        break_long_words=False,
+        break_on_hyphens=False,
     )
     touch = ", ".join(f"`{rel}`" for rel in sorted({*written, *deleted, MANIFEST}))
 
@@ -167,8 +173,15 @@ def pr_body(harness_commit: str, written: list[str], deleted: list[str], run_url
 
 
 def _open_sync_prs(gh: GhRunner) -> list[tuple[int, str]]:
-    raw = json.loads(gh.run(["pr", "list", "--state", "open", "--limit", LIST_LIMIT,
-                             "--json", "number,headRefName,isCrossRepository"]))
+    raw = json.loads(gh.run([
+        "pr",
+        "list",
+        "--state",
+        "open",
+        "--limit",
+        LIST_LIMIT,
+        "--json",
+        "number,headRefName,isCrossRepository"]))
     if len(raw) >= int(LIST_LIMIT):
         # A list cut at its limit drops the oldest, so a stale sync there would be neither superseded nor seen.
         raise SyncError(
@@ -215,14 +228,22 @@ def _supersede(gh: GhRunner, others: list[int], number: int, harness_commit: str
 
 def _resolve(harness: Path, rev: str) -> str | None:
     # `--end-of-options`: a revision is never read as an option, whatever it starts with.
-    done = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}"],
-                          cwd=harness, capture_output=True, encoding="utf-8", check=False)
+    done = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}"],
+        cwd=harness,
+        capture_output=True,
+        encoding="utf-8",
+        check=False)
     return done.stdout.strip() if done.returncode == 0 else None
 
 
 def _is_ancestor(harness: Path, older: str, newer: str) -> bool:
-    done = subprocess.run(["git", "merge-base", "--is-ancestor", older, newer],
-                          cwd=harness, capture_output=True, encoding="utf-8", check=False)
+    done = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", older, newer],
+        cwd=harness,
+        capture_output=True,
+        encoding="utf-8",
+        check=False)
     if done.returncode not in (0, 1):
         raise SyncError(f"cannot compare {older} with {newer} in the harness checkout: {done.stderr.strip()}")
     return done.returncode == 0
@@ -230,8 +251,12 @@ def _is_ancestor(harness: Path, older: str, newer: str) -> bool:
 
 def _base_commit(target: Path) -> str | None:
     """The commit the base branch's manifest names, read from HEAD so a link in the tree is never followed."""
-    done = subprocess.run(["git", "show", f"HEAD:{MANIFEST}"], cwd=target, capture_output=True,
-                          encoding="utf-8", check=False)
+    done = subprocess.run(
+        ["git", "show", f"HEAD:{MANIFEST}"],
+        cwd=target,
+        capture_output=True,
+        encoding="utf-8",
+        check=False)
     if done.returncode != 0:
         return None
     try:
@@ -283,8 +308,13 @@ def _manifest_files(text: str) -> dict | None:
     return files if isinstance(files, dict) else None
 
 
-def _holding(harness: Path, target: Path, harness_commit: str, open_prs: list[tuple[int, str]],
-             branch: str) -> tuple[int, str, str] | None:
+def _holding(
+    harness: Path,
+    target: Path,
+    harness_commit: str,
+    open_prs: list[tuple[int, str]],
+    branch: str
+) -> tuple[int, str, str] | None:
     """The newest open sync for a released commit behind this one whose manifest maps every file as this apply did.
 
     The rendered tree is the test, not the payload's commit, so a change to the target's own config still opens one.
@@ -299,8 +329,12 @@ def _holding(harness: Path, target: Path, harness_commit: str, open_prs: list[tu
         if _remote_tip(target, head) is None:
             continue
         _git(target, "fetch", "-q", "origin", f"+refs/heads/{head}:refs/remotes/origin/{head}")
-        shown = subprocess.run(["git", "show", f"refs/remotes/origin/{head}:{MANIFEST}"], cwd=target,
-                               capture_output=True, encoding="utf-8", check=False)
+        shown = subprocess.run(
+            ["git", "show", f"refs/remotes/origin/{head}:{MANIFEST}"],
+            cwd=target,
+            capture_output=True,
+            encoding="utf-8",
+            check=False)
         if shown.returncode != 0 or _manifest_files(shown.stdout) != wanted:
             continue
         if held is None or _is_ancestor(harness, held[1], theirs):
@@ -314,8 +348,17 @@ def _unsettled(gh: GhRunner, number: int, tip: str) -> str:
     if head != tip:
         return f"its head is still {head}"
     try:
-        runs = json.loads(gh.run(["run", "list", "--commit", tip, "--event", "pull_request", "--limit", "1",
-                                  "--json", "databaseId"]))
+        runs = json.loads(gh.run([
+            "run",
+            "list",
+            "--commit",
+            tip,
+            "--event",
+            "pull_request",
+            "--limit",
+            "1",
+            "--json",
+            "databaseId"]))
     except SyncError as exc:
         raise SyncError(f"#{number} is open at {tip}, but whether its checks run there cannot be read; a private "
                         f"target's token needs Actions read (README, The sync workflow): {exc}") from exc
@@ -440,8 +483,11 @@ def open_sync_pr(
         _git(target, "checkout", "-q", base)
         stale = _supersede(gh, [n for n in others if n != number], number, theirs)
         _settle(target, gh, head, number, tip, base)
-        return SyncOutcome("held", number, stale,
-                           f"#{number} already carries this payload at {_short(theirs)}; nothing to open")
+        return SyncOutcome(
+            "held",
+            number,
+            stale,
+            f"#{number} already carries this payload at {_short(theirs)}; nothing to open")
 
     # 3-5. Branch from the checkout's HEAD, commit exactly what apply changed, publish.
     _git(target, "checkout", "-q", "-B", branch)
@@ -454,8 +500,17 @@ def open_sync_pr(
 
     # 6-7. Open the pull request, then name it in the commit: the number exists only once the pull request does.
     subject = message.split("\n", 1)[0]
-    url = gh.run(["pr", "create", "--base", base, "--head", branch, "--title", subject,
-                  "--body", pr_body(harness_commit, result.written, result.deleted, run_url)])
+    url = gh.run([
+        "pr",
+        "create",
+        "--base",
+        base,
+        "--head",
+        branch,
+        "--title",
+        subject,
+        "--body",
+        pr_body(harness_commit, result.written, result.deleted, run_url)])
     found = re.search(r"/pull/(\d+)\s*$", url.strip())
     if found is None:
         raise SyncError(f"gh pr create printed no pull request URL: {url.strip()!r}")

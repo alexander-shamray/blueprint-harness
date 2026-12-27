@@ -16,8 +16,15 @@ SHA = "a" * 40
 
 
 def line(classes: dict[str, float], part: str | None = None, system: str = "win32", **facts) -> dict:
-    return {"os": system, "mode": f"slice {part}" if part else "whole", "exit": 0, "wall": 100.0, "classes": classes,
-            "tests": len(classes), "discovered": len(classes), **facts}
+    return {
+        "os": system,
+        "mode": f"slice {part}" if part else "whole",
+        "exit": 0,
+        "wall": 100.0,
+        "classes": classes,
+        "tests": len(classes),
+        "discovered": len(classes),
+        **facts}
 
 
 def slices(*cut: dict[str, float], system: str = "win32", wall: float = 100.0) -> list[dict]:
@@ -33,36 +40,47 @@ class WhichRunsItBelieves(unittest.TestCase):
 
     def test_anything_less_than_the_suite_once_is_not(self) -> None:
         cut = slices({"m.A": 1.0}, {"m.B": 2.0})
-        cases = {"nothing": [], "a slice short": cut[:1], "a slice twice": [cut[0], cut[0]],
-                 "a slice twice beside the rest": [*cut, cut[0]], "a red slice": [cut[0], {**cut[1], "exit": 1}],
-                 "a red whole": [line({"m.A": 1.0}, exit=1)], "two counts": [cut[0], {**cut[1], "mode": "slice 2/3"}],
-                 "tests in no slice": [cut[0], {**cut[1], "tests": 0}], "a selection": [line({}, mode="selective")]}
+        cases = {
+            "nothing": [],
+            "a slice short": cut[:1],
+            "a slice twice": [cut[0], cut[0]],
+            "a slice twice beside the rest": [*cut, cut[0]],
+            "a red slice": [cut[0], {**cut[1], "exit": 1}],
+            "a red whole": [line({"m.A": 1.0}, exit=1)],
+            "two counts": [cut[0], {**cut[1], "mode": "slice 2/3"}],
+            "tests in no slice": [cut[0], {**cut[1], "tests": 0}],
+            "a selection": [line({}, mode="selective")]}
         for name, lines in cases.items():
             with self.subTest(name):
                 self.assertIsNone(suite_seconds.whole(lines))
 
     def test_each_system_takes_its_own_last_run_that_timed_it(self) -> None:
         # A leg `main` had proved ran nothing, so the newest run may time one system and not another.
-        kept = {3: [line({"m.A": 3.0}, system="linux")], 2: [],
-                1: [line({"m.A": 1.0}, system=system) for system in suite_seconds.SYSTEMS]}
+        kept = {
+            3: [line({"m.A": 3.0}, system="linux")],
+            2: [],
+            1: [line({"m.A": 1.0}, system=system) for system in suite_seconds.SYSTEMS]}
         listed = json.dumps([{"databaseId": n, "headSha": str(n) * 40} for n in (3, 2, 1)])
         timed = suite_seconds.newest(lambda args: listed, lambda run, gh: kept[run])
-        self.assertEqual({"darwin": "1" * 40, "linux": "3" * 40, "win32": "1" * 40},
-                         {system: one.commit for system, one in timed.items()})
+        self.assertEqual(
+            {"darwin": "1" * 40, "linux": "3" * 40, "win32": "1" * 40},
+            {system: one.commit for system, one in timed.items()})
         self.assertEqual({"m.A": 3.0}, timed["linux"].classes)
 
     def test_a_system_no_run_timed_is_an_error_and_not_an_empty_column(self) -> None:
         with self.assertRaisesRegex(PinError, "darwin, win32"):
-            suite_seconds.newest(lambda args: json.dumps([{"databaseId": 1, "headSha": SHA}]),
-                                 lambda run, gh: [line({"m.A": 1.0}, system="linux")])
+            suite_seconds.newest(
+                lambda args: json.dumps([{"databaseId": 1, "headSha": SHA}]),
+                lambda run, gh: [line({"m.A": 1.0}, system="linux")])
 
     def test_a_run_whose_times_are_gone_is_passed_over(self) -> None:
         asked = []
 
         def gh(args: list[str]) -> str:
             asked.append(args[0])
-            return json.dumps({"artifacts": [{"name": "harness-timings-x", "expired": True},
-                                             {"name": "other", "expired": False}]})
+            return json.dumps({"artifacts": [
+                {"name": "harness-timings-x", "expired": True},
+                {"name": "other", "expired": False}]})
         self.assertEqual([], suite_seconds.downloaded(1, gh))
         self.assertEqual(["api"], asked)
 
@@ -80,19 +98,24 @@ class WhichRunsItBelieves(unittest.TestCase):
 
 class TheFile(unittest.TestCase):
     def test_it_holds_each_systems_seconds_a_class_a_line(self) -> None:
-        timed = {"linux": suite_seconds.Timed(SHA, [line({"m.A": 1.0, "m.B": 0.0, "not a class": 9.0})]),
-                 "win32": suite_seconds.Timed(SHA, slices({"m.A": 4.0}, {"m.C": 5.0}))}
+        timed = {
+            "linux": suite_seconds.Timed(SHA, [line({"m.A": 1.0, "m.B": 0.0, "not a class": 9.0})]),
+            "win32": suite_seconds.Timed(SHA, slices({"m.A": 4.0}, {"m.C": 5.0}))}
         text = suite_seconds.text(timed)
-        self.assertEqual({"commit": {"linux": SHA, "win32": SHA},
-                          "seconds": {"m.A": {"linux": 1.0, "win32": 4.0}, "m.B": {"linux": 0.0},
-                                      "m.C": {"win32": 5.0}}}, json.loads(text))
+        self.assertEqual(
+            {
+                "commit": {"linux": SHA, "win32": SHA},
+                "seconds": {"m.A": {"linux": 1.0, "win32": 4.0}, "m.B": {"linux": 0.0}, "m.C": {"win32": 5.0}}},
+            json.loads(text))
         self.assertIn('\n    "m.A": {"linux": 1.0, "win32": 4.0},\n', text)
 
     def test_the_committed_file_is_as_the_command_writes_it(self) -> None:
         committed = (ROOT / suite_seconds.SECONDS).read_text(encoding="utf-8")
         held = json.loads(committed)
-        timed = {system: suite_seconds.Timed(commit, [{"classes": {
-            name: row[system] for name, row in held["seconds"].items() if system in row}}])
+        timed = {system: suite_seconds.Timed(
+            commit,
+            [{"classes": {
+                name: row[system] for name, row in held["seconds"].items() if system in row}}])
             for system, commit in held["commit"].items()}
         self.assertEqual(sorted(suite_seconds.SYSTEMS), sorted(timed))
         self.assertEqual(committed, suite_seconds.text(timed))
@@ -125,8 +148,9 @@ class WhenItAsksForANewCut(unittest.TestCase):
         self.assertNotIn("needs another slice", found[0])
 
     def test_a_system_run_whole_has_no_cut_to_judge(self) -> None:
-        self.assertEqual([], suite_seconds.lopsided(ROOT, {"linux": suite_seconds.Timed(
-            SHA, [line({"m.A": 9.0}, wall=9999.0)])}))
+        self.assertEqual(
+            [],
+            suite_seconds.lopsided(ROOT, {"linux": suite_seconds.Timed(SHA, [line({"m.A": 9.0}, wall=9999.0)])}))
 
 
 class TheIssue(unittest.TestCase):
@@ -139,8 +163,10 @@ class TheIssue(unittest.TestCase):
 
         def gh(args, text=None):
             calls.append((args, text))
-            return (json.dumps([{"number": 5, "title": "Action pins are behind their newest release",
-                                 "author": {"login": AUTHOR}}]) if args[1] == "list" else "https://x/issues/9\n")
+            return (json.dumps([{
+                "number": 5,
+                "title": "Action pins are behind their newest release",
+                "author": {"login": AUTHOR}}]) if args[1] == "list" else "https://x/issues/9\n")
         suite_seconds.file(["`win32`: slow"], "https://run/1", gh, suite_seconds.TITLE, suite_seconds.body)
         args, text = calls[-1]
         self.assertEqual(["issue", "create", "--title", suite_seconds.TITLE], args[:4])

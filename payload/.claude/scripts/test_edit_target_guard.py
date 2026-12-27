@@ -43,8 +43,7 @@ def setUpModule():
         target = os.path.join(probe, "target")
         os.mkdir(target)
         try:
-            os.symlink(target, os.path.join(probe, "link"),
-                       target_is_directory=True)
+            os.symlink(target, os.path.join(probe, "link"), target_is_directory=True)
             SYMLINKS = True
         except (OSError, NotImplementedError, AttributeError):
             SYMLINKS = False
@@ -110,8 +109,7 @@ class GuardCase(unittest.TestCase):
         for tree in ("docs", os.path.join(".claude", "scripts"), ".git"):
             os.makedirs(os.path.join(self.root, tree), exist_ok=True)
         self.write(os.path.join(self.root, "docs", "chapter.md"), "prose\n")
-        self.write(
-            os.path.join(self.root, ".claude", "scripts", "helper.sh"), "ok\n")
+        self.write(os.path.join(self.root, ".claude", "scripts", "helper.sh"), "ok\n")
         self.write(os.path.join(self.outside, "loot.txt"), "secret\n")
 
     @staticmethod
@@ -127,8 +125,7 @@ class GuardCase(unittest.TestCase):
         """
         linkpath = os.path.join(self.root, "docs", f"{name}-{linker}")
         if linker == "symlink":
-            os.symlink(real_target, linkpath,
-                       target_is_directory=os.path.isdir(real_target))
+            os.symlink(real_target, linkpath, target_is_directory=os.path.isdir(real_target))
             return linkpath
         if os.path.isdir(real_target):
             JUNCTIONS(real_target, linkpath)
@@ -145,8 +142,18 @@ class GuardCase(unittest.TestCase):
             JUNCTIONS(real_target, linkpath)
         return linkpath
 
-    def judge(self, file_path, tool="Edit", cwd=None, key="file_path",
-              project=None, process_cwd=None, hook=HOOK, env=None, extra=None):
+    def judge(
+        self,
+        file_path,
+        tool="Edit",
+        cwd=None,
+        key="file_path",
+        project=None,
+        process_cwd=None,
+        hook=HOOK,
+        env=None,
+        extra=None
+    ):
         """The hook's verdict on one call: the reason, or `None` for allowed.
 
         `cwd` is the event's, for a relative path; `process_cwd` the hook
@@ -160,16 +167,18 @@ class GuardCase(unittest.TestCase):
         }
         result = subprocess.run(
             [sys.executable, str(hook)],
-            input=json.dumps(event), capture_output=True, text=True, encoding="utf-8",
+            input=json.dumps(event),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
             cwd=process_cwd,
             # A `/dispatch` executor runs this suite with the variable set, which only `env` may set here.
-            env={**{name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"},
-                 "CLAUDE_PROJECT_DIR": self.root if project is None else project,
-                 **(env or {})},
+            env={
+                **{name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"},
+                "CLAUDE_PROJECT_DIR": self.root if project is None else project,
+                **(env or {})},
         )
-        self.assertEqual(
-            0, result.returncode,
-            f"the hook must return a decision, not a traceback: {result.stderr}")
+        self.assertEqual(0, result.returncode, f"the hook must return a decision, not a traceback: {result.stderr}")
         if not result.stdout.strip():
             return None
         payload = json.loads(result.stdout)["hookSpecificOutput"]
@@ -248,8 +257,7 @@ class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
                 if DOTDOT_IS_LEXICAL:
                     self.assertAdmitted(spelled)
                 else:
-                    self.assertIn("resolves elsewhere in it",
-                                  self.assertRefused(spelled))
+                    self.assertIn("resolves elsewhere in it", self.assertRefused(spelled))
 
     def test_a_cwd_inside_a_link_does_not_excuse_that_link(self):
         # An anchor excuses the link traversal on its own root prefix, so an
@@ -261,8 +269,7 @@ class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
         for linker in linkers():
             with self.subTest(link=linker):
                 linkdir = self.link_dir("standing-in", real, linker)
-                reason = self.assertRefused(
-                    os.path.join(linkdir, "helper.sh"), cwd=linkdir)
+                reason = self.assertRefused(os.path.join(linkdir, "helper.sh"), cwd=linkdir)
                 self.assertIn("resolves elsewhere in it", reason)
 
     def test_a_device_prefixed_spelling_is_refused(self):
@@ -273,8 +280,11 @@ class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
         # because a hook can only allow or deny.
         guard = self.guard_module()
         plain = os.path.join(self.root, "docs", "chapter.md")
-        spellings = ["\\\\?\\" + plain, "\\\\.\\" + plain, "//?/" + plain,
-                     "\\\\localhost\\C$\\dev\\x\\docs\\chapter.md"]
+        spellings = [
+            "\\\\?\\" + plain,
+            "\\\\.\\" + plain,
+            "//?/" + plain,
+            "\\\\localhost\\C$\\dev\\x\\docs\\chapter.md"]
         if os.name != "nt":
             # No second alphabet exists here, and the predicate says so; `//x`
             # on POSIX is an ordinary path and refusing it would be a rule
@@ -285,8 +295,7 @@ class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
         for spelling in spellings:
             with self.subTest(spelling=spelling):
                 self.assertTrue(guard.alternate_alphabet(spelling))
-                self.assertIn("other path grammar",
-                              self.assertRefused(spelling))
+                self.assertIn("other path grammar", self.assertRefused(spelling))
 
         # Two controls. The same file named the ordinary way is admitted, so
         # the case is about the grammar rather than about the path — and a
@@ -308,12 +317,15 @@ class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
         on_share = {"project": share, "cwd": share}
         self.assertAdmitted(share + "\\docs\\chapter.md", **on_share)
         self.assertAdmitted("docs\\chapter.md", **on_share)
-        for spelling in ("\\\\?\\UNC\\localhost\\guard-no-share\\repo",
-                         "\\\\.\\UNC\\localhost\\guard-no-share\\repo",
-                         "\\\\localhost\\guard-no-share\\other"):
+        for spelling in (
+            "\\\\?\\UNC\\localhost\\guard-no-share\\repo",
+            "\\\\.\\UNC\\localhost\\guard-no-share\\repo",
+            "\\\\localhost\\guard-no-share\\other"
+        ):
             with self.subTest(spelling=spelling):
-                self.assertIn("other path grammar", self.assertRefused(
-                    spelling + "\\.claude\\settings.json", **on_share))
+                self.assertIn(
+                    "other path grammar",
+                    self.assertRefused(spelling + "\\.claude\\settings.json", **on_share))
 
     def test_an_eight_dot_three_spelling_is_refused_where_one_exists(self):
         # Windows' other alphabet: `CLAUDE~1` is a different string from
@@ -327,12 +339,13 @@ class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
         buffer = ctypes.create_unicode_buffer(1024)
         long_name = os.path.join(self.root, "documentation-directory")
         os.makedirs(long_name, exist_ok=True)
-        size = ctypes.windll.kernel32.GetShortPathNameW(
-            long_name, buffer, len(buffer))
+        size = ctypes.windll.kernel32.GetShortPathNameW(long_name, buffer, len(buffer))
         short = buffer.value if size else long_name
         if short == long_name:
-            print("8.3 aliases are disabled on this volume; case has no "
-                  "subject", file=sys.stderr)
+            print(
+                "8.3 aliases are disabled on this volume; case has no "
+                "subject",
+                file=sys.stderr)
             return
         # Which refusal fires depends on how much of the path the volume
         # aliases, so the case asserts the outcome rather than the wording:
@@ -348,8 +361,10 @@ class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
         writing through `docs/Sub/x.md` lands on the file that path names.
         """
         if os.name != "nt":
-            print("per-directory case sensitivity is Windows'; case has no "
-                  "subject here", file=sys.stderr)
+            print(
+                "per-directory case sensitivity is Windows'; case has no "
+                "subject here",
+                file=sys.stderr)
             return
         # A fresh, empty directory: the flag silently does not take on one that
         # already holds entries, and `docs/` in this fixture does.
@@ -357,13 +372,17 @@ class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
         os.makedirs(docs, exist_ok=True)
         made = subprocess.run(
             ["fsutil", "file", "setCaseSensitiveInfo", docs, "enable"],
-            capture_output=True, text=True, encoding="utf-8")
+            capture_output=True,
+            text=True,
+            encoding="utf-8")
         probe_lower = os.path.join(docs, "probe")
         probe_upper = os.path.join(docs, "PROBE")
         os.makedirs(probe_lower, exist_ok=True)
         if made.returncode != 0 or os.path.isdir(probe_upper):
-            print("this volume will not take a case-sensitive directory; case "
-                  "has no subject here", file=sys.stderr)
+            print(
+                "this volume will not take a case-sensitive directory; case "
+                "has no subject here",
+                file=sys.stderr)
             return
 
         # The pair has to differ only in case, or the guard refuses it for
@@ -394,8 +413,10 @@ class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
         target = os.path.join(self.root, ".claude", "scripts", "helper.sh")
         for linker in linkers():
             with self.subTest(link=linker):
-                reason = self.assertRefused(self.link_to("book", target, linker),
-                                            tool="NotebookEdit", key="notebook_path")
+                reason = self.assertRefused(
+                    self.link_to("book", target, linker),
+                    tool="NotebookEdit",
+                    key="notebook_path")
                 self.assertIn(".claude/scripts", reason.replace("\\", "/"))
         # The control: a notebook in an allowed tree is written.
         self.assertAdmitted(os.path.join(self.root, "docs", "book.ipynb"), tool="NotebookEdit", key="notebook_path")
@@ -406,8 +427,11 @@ class ALinkIsNotTheFileItIsSpelledAs(GuardCase):
         harmless = {"file_path": os.path.join(self.root, "docs", "chapter.md")}
         for linker in linkers():
             with self.subTest(link=linker):
-                reason = self.assertRefused(self.link_to("book2", target, linker),
-                                            tool="NotebookEdit", key="notebook_path", extra=harmless)
+                reason = self.assertRefused(
+                    self.link_to("book2", target, linker),
+                    tool="NotebookEdit",
+                    key="notebook_path",
+                    extra=harmless)
                 self.assertIn(".claude/scripts", reason.replace("\\", "/"))
 
 
@@ -444,8 +468,7 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
         # traversed here. Refusing every `..` would buy nothing against the
         # deny list and would refuse innocent traffic; if the harness stops
         # normalising, this case is the one to invert.
-        self.assertAdmitted(os.path.join(
-            self.root, "docs", "..", ".git", "config"))
+        self.assertAdmitted(os.path.join(self.root, "docs", "..", ".git", "config"))
 
     def test_a_relative_path_is_resolved_against_the_events_cwd(self):
         # The harness sends absolute paths today. This is what the hook does if
@@ -467,8 +490,7 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
                 os.makedirs(os.path.dirname(os.path.join(decoy, spelled)))
                 self.write(os.path.join(decoy, spelled), "harmless\n")
                 self.assertRefused(spelled, process_cwd=decoy)
-                self.assertAdmitted(
-                    os.path.join("docs", "chapter.md"), process_cwd=decoy)
+                self.assertAdmitted(os.path.join("docs", "chapter.md"), process_cwd=decoy)
 
     def test_a_checkout_reached_through_a_link_is_not_refused_wholesale(self):
         # `/tmp` is a link to `/private/tmp` on macOS and a worktree path on
@@ -483,8 +505,7 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
                     os.symlink(self.root, alias, target_is_directory=True)
                 else:
                     JUNCTIONS(self.root, alias)
-                self.assertAdmitted(
-                    os.path.join(alias, "docs", "chapter.md"), cwd=alias)
+                self.assertAdmitted(os.path.join(alias, "docs", "chapter.md"), cwd=alias)
 
     def test_case_folding_is_asked_of_the_filesystem_not_the_platform(self):
         # `os.path.normcase` folds on Windows and nowhere else, which is a
@@ -516,8 +537,7 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
                 else:
                     JUNCTIONS(self.root, alias)
                 through = os.path.join(alias, "docs", "chapter.md")
-                self.assertIn("not a spelling any checkout here recognises",
-                              self.assertRefused(through))
+                self.assertIn("not a spelling any checkout here recognises", self.assertRefused(through))
 
                 # The control, and it is the worktree case rather than a
                 # loophole: a session standing in that alias makes it a
@@ -544,10 +564,8 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
         # directions are a bypass, so both are asserted.
         for folded in (False, True):
             with self.subTest(folded=folded):
-                self.assertEqual(guard.key(composed, (folded, True)),
-                                 guard.key(decomposed, (folded, True)))
-                self.assertNotEqual(guard.key(composed, (folded, False)),
-                                    guard.key(decomposed, (folded, False)))
+                self.assertEqual(guard.key(composed, (folded, True)), guard.key(decomposed, (folded, True)))
+                self.assertNotEqual(guard.key(composed, (folded, False)), guard.key(decomposed, (folded, False)))
 
         # The end-to-end half puts the name in the checkout's own root, as the
         # differently-cased prefix case does: a spelling that differs only
@@ -562,14 +580,14 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
         self.write(os.path.join(scripts, "helper.sh"), "ok\n")
         try:
             here, there = os.stat(checkout), os.stat(respelled)
-            one_directory = (here.st_dev, here.st_ino) == (there.st_dev,
-                                                           there.st_ino)
+            one_directory = (here.st_dev, here.st_ino) == (there.st_dev, there.st_ino)
         except OSError:
             one_directory = False
         if not one_directory:
-            print("this filesystem distinguishes NFC from NFD; the end-to-end "
-                  "half of the normalisation case has no subject here",
-                  file=sys.stderr)
+            print(
+                "this filesystem distinguishes NFC from NFD; the end-to-end "
+                "half of the normalisation case has no subject here",
+                file=sys.stderr)
             return
 
         # The plain write is the control: it is admitted with or without
@@ -578,8 +596,7 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
         # not composed, it is refused as a spelling no checkout recognises,
         # which the reason assertion tells apart.
         anchored = {"cwd": checkout, "project": checkout}
-        self.assertAdmitted(os.path.join(respelled, "docs", "chapter.md"),
-                            **anchored)
+        self.assertAdmitted(os.path.join(respelled, "docs", "chapter.md"), **anchored)
         for linker in linkers():
             with self.subTest(link=linker):
                 link = os.path.join(checkout, "docs", f"composed-{linker}")
@@ -588,11 +605,9 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
                     spelled = os.path.join("docs", f"composed-{linker}")
                 else:
                     JUNCTIONS(scripts, link)
-                    spelled = os.path.join("docs", f"composed-{linker}",
-                                           "helper.sh")
+                    spelled = os.path.join("docs", f"composed-{linker}", "helper.sh")
                 through = os.path.join(respelled, spelled)
-                self.assertIn("resolves elsewhere in it",
-                              self.assertRefused(through, **anchored))
+                self.assertIn("resolves elsewhere in it", self.assertRefused(through, **anchored))
 
     def test_two_names_that_can_coexist_are_not_folded_into_one(self):
         # On a normalisation-sensitive filesystem, NTFS and ext4 among them, a
@@ -605,10 +620,8 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
         for linker in linkers():
             with self.subTest(link=linker):
                 pair = os.path.join(self.outside, linker)
-                checkout = os.path.join(pair,
-                                        unicodedata.normalize("NFC", name))
-                sibling = os.path.join(pair,
-                                       unicodedata.normalize("NFD", name))
+                checkout = os.path.join(pair, unicodedata.normalize("NFC", name))
+                sibling = os.path.join(pair, unicodedata.normalize("NFD", name))
                 os.makedirs(os.path.join(checkout, ".git"), exist_ok=True)
                 os.makedirs(os.path.join(sibling, "docs"), exist_ok=True)
                 self.write(os.path.join(sibling, "docs", "a.md"), "secret\n")
@@ -619,9 +632,10 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
                 except OSError:
                     coexist = False
                 if not coexist:
-                    print("this filesystem equates NFC and NFD, so the sibling "
-                          "cannot exist and this case has no subject here",
-                          file=sys.stderr)
+                    print(
+                        "this filesystem equates NFC and NFD, so the sibling "
+                        "cannot exist and this case has no subject here",
+                        file=sys.stderr)
                     return
 
                 # The link sits at the relative path it points at, because only
@@ -630,19 +644,17 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
                 # Only the refusal's reason tells the two verdicts apart.
                 link = os.path.join(checkout, "docs")
                 if linker == "symlink":
-                    os.symlink(os.path.join(sibling, "docs"), link,
-                               target_is_directory=True)
+                    os.symlink(os.path.join(sibling, "docs"), link, target_is_directory=True)
                 else:
                     JUNCTIONS(os.path.join(sibling, "docs"), link)
                 through = os.path.join(link, "a.md")
                 self.assertTrue(
-                    guard.same(through, os.path.join(sibling, "docs", "a.md"),
-                               (False, True)),
+                    guard.same(through, os.path.join(sibling, "docs", "a.md"), (False, True)),
                     "the two paths are not one key under composing, so this "
                     "case does not build the collision it names")
-                self.assertIn("resolves outside the checkout",
-                              self.assertRefused(through, cwd=checkout,
-                                                 project=checkout))
+                self.assertIn(
+                    "resolves outside the checkout",
+                    self.assertRefused(through, cwd=checkout, project=checkout))
 
     def test_a_checkout_whose_name_has_no_letters_is_still_asked(self):
         # The basename is not always flippable: a checkout at `/Users/me/123`
@@ -653,10 +665,8 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
         guard = self.guard_module()
         numeric = os.path.join(self.outside, "123456")
         os.makedirs(os.path.join(numeric, "docs"), exist_ok=True)
-        self.assertEqual(guard.case_insensitive(self.outside),
-                         guard.case_insensitive(numeric))
-        self.assertEqual(guard.case_insensitive(numeric),
-                         guard.case_insensitive(os.path.join(numeric, "docs")))
+        self.assertEqual(guard.case_insensitive(self.outside), guard.case_insensitive(numeric))
+        self.assertEqual(guard.case_insensitive(numeric), guard.case_insensitive(os.path.join(numeric, "docs")))
 
     def test_a_differently_cased_checkout_prefix_is_still_judged(self):
         # On a folding filesystem `/Users/x/Repo` and `/users/x/repo` are one
@@ -674,12 +684,10 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
         for linker in linkers():
             with self.subTest(link=linker, folds=folds):
                 link = self.link_to("cased", target, linker)
-                through = os.path.join(
-                    other_case, os.path.relpath(link, self.root))
+                through = os.path.join(other_case, os.path.relpath(link, self.root))
                 if folds:
                     self.assertAdmitted(plain)
-                    self.assertIn("resolves elsewhere in it",
-                                  self.assertRefused(through))
+                    self.assertIn("resolves elsewhere in it", self.assertRefused(through))
                 else:
                     self.assertAdmitted(plain)
                     self.assertAdmitted(through)
@@ -696,8 +704,7 @@ class TheOrdinaryWriteIsNotDisturbed(GuardCase):
                     os.symlink(self.root, alias, target_is_directory=True)
                 else:
                     JUNCTIONS(self.root, alias)
-                other_case = os.path.join(
-                    self.outside, f"aLIAS-{linker}", "docs", "chapter.md")
+                other_case = os.path.join(self.outside, f"aLIAS-{linker}", "docs", "chapter.md")
                 self.assertAdmitted(other_case, project=alias)
 
     def test_the_case_of_a_windows_spelling_is_not_a_difference(self):
@@ -755,10 +762,12 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         system.__dict__.update(vars(os))
         system.path, system.sep = posix, "/"
         with mock.patch.object(guard, "os", system), mock.patch.object(guard, "traits_of", lambda path: (True, False)):
-            for target, reason in (("/users/me/.ssh/authorized_keys", "what runs at login"),
-                                   ("/USERS/ME/.bashrc", "what runs at login"),
-                                   ("/Users/ME/.claude/settings.json", "control surface"),
-                                   ("/users/ME/.local/lib/python3.12/site-packages/x.pth", "what runs at login")):
+            for target, reason in (
+                ("/users/me/.ssh/authorized_keys", "what runs at login"),
+                ("/USERS/ME/.bashrc", "what runs at login"),
+                ("/Users/ME/.claude/settings.json", "control surface"),
+                ("/users/ME/.local/lib/python3.12/site-packages/x.pth", "what runs at login")
+            ):
                 with self.subTest(target=target):
                     self.assertIn(reason, guard.home_offence(target, target, target) or "")
             self.assertIsNone(guard.home_offence("/users/me/notes.md", "/users/me/notes.md", "/users/me/notes.md"))
@@ -774,15 +783,25 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             os.path.join(self.HOME, "appdata", "roaming", "python", "Python312", "site-packages", "usercustomize.py"),
             os.path.join(self.HOME, ".local", "lib", "python3.12", "site-packages", "x.pth"),
             os.path.join(self.HOME, "Library", "Python", "3.12", "lib", "python", "site-packages", "x.pth"),
-            os.path.join(self.HOME, "AppData", "Local", "Programs", "Python", "Python312", "Lib", "site-packages",
-                         "sitecustomize.py"),
+            os.path.join(
+                self.HOME,
+                "AppData",
+                "Local",
+                "Programs",
+                "Python",
+                "Python312",
+                "Lib",
+                "site-packages",
+                "sitecustomize.py"),
         ):
             with self.subTest(target=target):
                 self.assertIn("what runs at login", self.assertRefused(target))
-        for target in (os.path.join(self.HOME, "AppData", "Roaming", "other", "x.pth"),
-                       os.path.join(self.HOME, ".local", "lib", "node", "x.js"),
-                       os.path.join(self.HOME, ".local", "share", "python", "x.pth"),
-                       os.path.join(self.HOME, "projects", "Library", "Python", "x.pth")):
+        for target in (
+            os.path.join(self.HOME, "AppData", "Roaming", "other", "x.pth"),
+            os.path.join(self.HOME, ".local", "lib", "node", "x.js"),
+            os.path.join(self.HOME, ".local", "share", "python", "x.pth"),
+            os.path.join(self.HOME, "projects", "Library", "Python", "x.pth")
+        ):
             with self.subTest(target=target):
                 self.assertAdmitted(target)
 
@@ -799,9 +818,14 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         self.addCleanup(body.registry_trees.cache_clear)
         with mock.patch.object(body, "registry_places", lambda: ((documents,), (startup,), (install,))), \
                 mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(
-                    os.path, "expanduser", lambda path: home + path[1:] if path.startswith("~") else path):
-            for target in (os.path.join(documents, "PowerShell", "Microsoft.PowerShell_profile.ps1"),
-                           os.path.join(startup, "evil.lnk"), os.path.join(install, "Lib", "site.py")):
+                    os.path,
+                    "expanduser",
+                    lambda path: home + path[1:] if path.startswith("~") else path):
+            for target in (
+                os.path.join(documents, "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+                os.path.join(startup, "evil.lnk"),
+                os.path.join(install, "Lib", "site.py")
+            ):
                 with self.subTest(target=target):
                     self.assertIn("the registry names outside the home", guard.home_offence(target, target, target))
             for target in (os.path.join(documents, "notes.md"), os.path.join(self.outside, "notes.md")):
@@ -827,8 +851,10 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             (os.path.join(sysconfig.get_path("stdlib"), "encodings", "x.py"), sys.base_prefix))
             if os.path.normcase(os.path.realpath(prefix)).startswith(home)]
         if not targets:
-            print(f"this Python's prefixes, {sys.prefix} and {sys.base_prefix}, are not under the home; the case has "
-                  "no subject here", file=sys.stderr)
+            print(
+                f"this Python's prefixes, {sys.prefix} and {sys.base_prefix}, are not under the home; the case has "
+                "no subject here",
+                file=sys.stderr)
         for target in targets:
             with self.subTest(target=target):
                 self.assertIn("what runs at login", self.assertRefused(target))
@@ -836,12 +862,17 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
     def test_the_user_site_this_python_reads_is_refused(self):
         # Asked of the interpreter rather than written down, so a host whose user site the names miss is red here.
         env = {name: value for name, value in os.environ.items() if name != "PYTHONUSERBASE"}
-        site = subprocess.run([sys.executable, "-P", "-c", "import site; print(site.getusersitepackages())"],
-                              capture_output=True, encoding="utf-8", env=env, check=True).stdout.strip()
+        site = subprocess.run(
+            [sys.executable, "-P", "-c", "import site; print(site.getusersitepackages())"],
+            capture_output=True,
+            encoding="utf-8",
+            env=env,
+            check=True).stdout.strip()
         home = os.path.normcase(os.path.realpath(self.HOME))
         if not os.path.normcase(os.path.realpath(site)).startswith(home.rstrip(os.sep) + os.sep):
-            print(f"this Python's user site, {site}, is not under the home; the case has no subject here",
-                  file=sys.stderr)
+            print(
+                f"this Python's user site, {site}, is not under the home; the case has no subject here",
+                file=sys.stderr)
             return
         for name in ("x.pth", "usercustomize.py"):
             with self.subTest(name=name):
@@ -851,10 +882,12 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         # pyenv's global version, pyenv-win's and the `py` launcher's `py.ini` choose the interpreter, named or not.
         off = {"PATH": path_off_the_home()}
         # This guard folds the names only where the home's mount does, so the Windows spelling is Windows' alone.
-        for target in (os.path.join(self.HOME, ".pyenv", "version"),
-                       os.path.join(self.HOME, ".pyenv", "pyenv-win", "version"),
-                       *([os.path.join(self.HOME, "AppData", "Local", "py.ini")] if os.name == "nt" else []),
-                       os.path.join(self.HOME, "appdata", "local", "py.ini")):
+        for target in (
+            os.path.join(self.HOME, ".pyenv", "version"),
+            os.path.join(self.HOME, ".pyenv", "pyenv-win", "version"),
+            *([os.path.join(self.HOME, "AppData", "Local", "py.ini")] if os.name == "nt" else []),
+            os.path.join(self.HOME, "appdata", "local", "py.ini")
+        ):
             with self.subTest(target=target):
                 self.assertIn("what runs at login", self.assertRefused(target, env=off))
         self.assertAdmitted(os.path.join(self.HOME, "AppData", "Local", "other.ini"), env=off)
@@ -863,12 +896,16 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         # pyenv's shim runs `libexec/pyenv-exec` from the root holding `shims`, which `$PYENV_ROOT` also names.
         root = os.path.join(self.HOME, ".shim-root-case")
         env = {"PATH": os.pathsep.join([os.path.join(root, "shims"), path_off_the_home()])}
-        for target in (os.path.join(root, "libexec", "pyenv-exec"), os.path.join(root, "version"),
-                       os.path.join(root, "versions", "3.12.4", "Lib", "os.py")):
+        for target in (
+            os.path.join(root, "libexec", "pyenv-exec"),
+            os.path.join(root, "version"),
+            os.path.join(root, "versions", "3.12.4", "Lib", "os.py")
+        ):
             with self.subTest(target=target):
                 self.assertIn("what runs at login", self.assertRefused(target, env=env))
-                self.assertIn("what runs at login", self.assertRefused(
-                    target, env={"PATH": path_off_the_home(), "PYENV_ROOT": root}))
+                self.assertIn(
+                    "what runs at login",
+                    self.assertRefused(target, env={"PATH": path_off_the_home(), "PYENV_ROOT": root}))
         self.assertAdmitted(os.path.join(root, "libexec", "pyenv-exec"), env={"PATH": path_off_the_home()})
 
     def test_what_windows_runs_at_sign_in_is_refused(self):
@@ -879,16 +916,25 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
             os.path.join(self.HOME, "documents", "powershell", "Modules", "m", "m.psm1"),
             os.path.join(self.HOME, "OneDrive", "Documents", "PowerShell", "profile.ps1"),
             os.path.join(self.HOME, "OneDrive - Contoso", "Документы", "WindowsPowerShell", "profile.ps1"),
-            os.path.join(self.HOME, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs",
-                         "Startup", "evil.lnk"),
+            os.path.join(
+                self.HOME,
+                "AppData",
+                "Roaming",
+                "Microsoft",
+                "Windows",
+                "Start Menu",
+                "Programs",
+                "Startup",
+                "evil.lnk"),
         ):
             with self.subTest(target=target):
                 self.assertIn("Windows runs at sign-in", self.assertRefused(target))
-        for target in (os.path.join(self.HOME, "Documents", "notes.md"),
-                       os.path.join(self.HOME, "OneDrive", "Documents", "report.md"),
-                       os.path.join(self.HOME, "Documents", "projects", "PowerShell", "x.ps1"),
-                       os.path.join(self.HOME, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu",
-                                    "Programs", "other.lnk")):
+        for target in (
+            os.path.join(self.HOME, "Documents", "notes.md"),
+            os.path.join(self.HOME, "OneDrive", "Documents", "report.md"),
+            os.path.join(self.HOME, "Documents", "projects", "PowerShell", "x.ps1"),
+            os.path.join(self.HOME, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "other.lnk")
+        ):
             with self.subTest(target=target):
                 self.assertAdmitted(target)
 
@@ -896,8 +942,7 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         # git reads `$XDG_CONFIG_HOME/git/config` when the variable is set, wherever it points.
         moved = os.path.join(self.outside, "xdg")
         env = {"XDG_CONFIG_HOME": moved}
-        for target in (os.path.join(moved, "git", "config"),
-                       os.path.join(moved, "other", "..", "git", "config")):
+        for target in (os.path.join(moved, "git", "config"), os.path.join(moved, "other", "..", "git", "config")):
             with self.subTest(target=target):
                 self.assertIn("what runs at login", self.assertRefused(target, env=env))
         for target in (os.path.join(moved, "git", "ignore"), os.path.join(moved, "other", "config")):
@@ -905,8 +950,9 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
                 self.assertAdmitted(target, env=env)
         self.assertAdmitted(os.path.join(moved, "git", "config"), env={"XDG_CONFIG_HOME": ""})
         # A relative value is git's from where the session runs, not where the hook process does.
-        self.assertIn("what runs at login", self.assertRefused(
-            os.path.join(moved, "git", "config"), cwd=self.outside, env={"XDG_CONFIG_HOME": "xdg"}))
+        self.assertIn(
+            "what runs at login",
+            self.assertRefused(os.path.join(moved, "git", "config"), cwd=self.outside, env={"XDG_CONFIG_HOME": "xdg"}))
 
     def test_npm_reads_its_user_config_where_the_variable_moves_it(self):
         # npm reads `$NPM_CONFIG_USERCONFIG`, in either spelling, in place of `~/.npmrc`.
@@ -928,11 +974,14 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         target = os.path.join(self.HOME, "AppData", "Roaming", "npm", "etc", "npmrc")
         if os.name == "nt":
             self.assertIn("what runs at login", self.assertRefused(target))
-        self.assertIn("what runs at login", self.assertRefused(
-            os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "npmrc")))
+        self.assertIn(
+            "what runs at login",
+            self.assertRefused(
+                os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "npmrc")))
         # Off a PATH whose npm bin, below the home, is refused whole by the PATH rule rather than this one.
-        self.assertAdmitted(os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "other"),
-                            env={"PATH": path_off_the_home()})
+        self.assertAdmitted(
+            os.path.join(self.HOME, "appdata", "roaming", "npm", "etc", "other"),
+            env={"PATH": path_off_the_home()})
 
     def test_a_link_into_the_keys_is_held(self):
         # A home built here, so the case has its subject on a host whose real home holds no `.ssh`.
@@ -947,8 +996,7 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
                     os.symlink(real, link, target_is_directory=True)
                 else:
                     JUNCTIONS(real, link)
-                self.assertIn("what runs at login",
-                              self.assertRefused(os.path.join(link, "authorized_keys"), env=env))
+                self.assertIn("what runs at login", self.assertRefused(os.path.join(link, "authorized_keys"), env=env))
                 self.assertAdmitted(os.path.join(self.outside, "keys.md"), env=env)
 
     def test_the_rest_of_the_outside_stays_admitted(self):
@@ -988,13 +1036,15 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         # under it, and containing a target is not owning it.
         for project in (self.HOME, os.path.dirname(self.HOME)):
             with self.subTest(project=project):
-                self.assertIn("what runs at login", self.assertRefused(
-                    os.path.join(self.HOME, ".ssh", "authorized_keys"),
-                    project=project))
-                self.assertIn("control surface", self.assertRefused(
-                    os.path.join(self.CLAUDE, "settings.json"), project=project))
-                self.assertAdmitted(os.path.join(self.HOME, "notes.md"),
-                                    project=project)
+                self.assertIn(
+                    "what runs at login",
+                    self.assertRefused(
+                        os.path.join(self.HOME, ".ssh", "authorized_keys"),
+                        project=project))
+                self.assertIn(
+                    "control surface",
+                    self.assertRefused(os.path.join(self.CLAUDE, "settings.json"), project=project))
+                self.assertAdmitted(os.path.join(self.HOME, "notes.md"), project=project)
 
     def test_a_dotfiles_checkout_at_the_home_excuses_nothing_at_login(self):
         # The session stands in a home that is itself a checkout, so the
@@ -1002,19 +1052,18 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         home = os.path.join(self.outside, "home")
         os.makedirs(os.path.join(home, ".git"))
         os.makedirs(os.path.join(home, "notes"))
-        dotfiles = {"cwd": os.path.join(home, "notes"),
-                    "env": {"HOME": home, "USERPROFILE": home}}
+        dotfiles = {"cwd": os.path.join(home, "notes"), "env": {"HOME": home, "USERPROFILE": home}}
         for name in ((".ssh", "authorized_keys"), (".bashrc",)):
             with self.subTest(name=name):
-                self.assertIn("what runs at login", self.assertRefused(
-                    os.path.join(home, *name), **dotfiles))
+                self.assertIn("what runs at login", self.assertRefused(os.path.join(home, *name), **dotfiles))
         self.assertAdmitted(os.path.join(home, "notes", "todo.md"), **dotfiles)
         # A checkout at `~/.claude` beside it owns nothing the home anchor
         # leaves to `home_offence`: every anchor holding the target agrees.
         control = os.path.join(home, ".claude")
         os.makedirs(os.path.join(control, ".git"))
-        self.assertIn("control surface", self.assertRefused(
-            os.path.join(control, "settings.json"), project=control, **dotfiles))
+        self.assertIn(
+            "control surface",
+            self.assertRefused(os.path.join(control, "settings.json"), project=control, **dotfiles))
 
     def test_an_anchor_inside_a_home_place_excuses_nothing_there(self):
         # No anchor here holds the home, so only the place's own anchor
@@ -1030,13 +1079,13 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         for cwd in (self.root, os.path.join(control, "notes")):
             with self.subTest(cwd=cwd):
                 for name in (("settings.json",), ("hooks", "anything.py")):
-                    self.assertIn("control surface", self.assertRefused(
-                        os.path.join(control, *name), project=control,
-                        cwd=cwd, env=env))
-                self.assertAdmitted(os.path.join(control, "notes", "todo.md"),
-                                    project=control, cwd=cwd, env=env)
-        self.assertIn("what runs at login", self.assertRefused(
-            os.path.join(keys, "authorized_keys"), project=keys, env=env))
+                    self.assertIn(
+                        "control surface",
+                        self.assertRefused(os.path.join(control, *name), project=control, cwd=cwd, env=env))
+                self.assertAdmitted(os.path.join(control, "notes", "todo.md"), project=control, cwd=cwd, env=env)
+        self.assertIn(
+            "what runs at login",
+            self.assertRefused(os.path.join(keys, "authorized_keys"), project=keys, env=env))
 
     def test_names_that_cannot_be_read_refuse_the_home_the_xdg_config_and_build_names_only(self):
         # They live in `git_argv_guard.py`, so a guard copied without it fails closed under the home
@@ -1051,23 +1100,30 @@ class TheHomeDirectoryKeepsWhatRunsAtLogin(GuardCase):
         # A Windows runner's temp root is under its real home, so this one is set.
         env = {key: value for key, value in os.environ.items() if key != "CLAUDE_PROJECT_DIR"}
         # Set as a CI runner sets it: only a file git could read there is refused.
-        env.update(HOME=home, USERPROFILE=home, XDG_CONFIG_HOME=os.path.join(self.outside, "xdg"),
-                   NPM_CONFIG_USERCONFIG=os.path.join(self.outside, "npm", "userrc"))
-        for target, reason in ((os.path.join(home, "notes.md"), "cannot be read"),
-                               (os.path.join(self.outside, "xdg", "git", "config"), "cannot be read"),
-                               # Judged by its name alone, which errs towards refusing a file of that name.
-                               (os.path.join(self.outside, "npm", "userrc"), "cannot be read"),
-                               (os.path.join(self.outside, "NuGet.Config"), "cannot be read"),
-                               # mise's names refuse by their shape, not by a `mise` anywhere in the name.
-                               (os.path.join(self.outside, "mise.local.toml"), "picks the Python"),
-                               (os.path.join(self.outside, ".config", "mise", "conf.d", "a.toml"), "picks the Python"),
-                               (os.path.join(self.outside, "promise.ts"), None),
-                               (os.path.join(self.outside, "loot.txt"), None)):
+        env.update(
+            HOME=home,
+            USERPROFILE=home,
+            XDG_CONFIG_HOME=os.path.join(self.outside, "xdg"),
+            NPM_CONFIG_USERCONFIG=os.path.join(self.outside, "npm", "userrc"))
+        for target, reason in (
+            (os.path.join(home, "notes.md"), "cannot be read"),
+            (os.path.join(self.outside, "xdg", "git", "config"), "cannot be read"),
+            # Judged by its name alone, which errs towards refusing a file of that name.
+            (os.path.join(self.outside, "npm", "userrc"), "cannot be read"),
+            (os.path.join(self.outside, "NuGet.Config"), "cannot be read"),
+            # mise's names refuse by their shape, not by a `mise` anywhere in the name.
+            (os.path.join(self.outside, "mise.local.toml"), "picks the Python"),
+            (os.path.join(self.outside, ".config", "mise", "conf.d", "a.toml"), "picks the Python"),
+            (os.path.join(self.outside, "promise.ts"), None),
+            (os.path.join(self.outside, "loot.txt"), None)
+        ):
             with self.subTest(target=target):
                 result = subprocess.run(
                     [sys.executable, guard],
                     input=json.dumps({**event, "tool_input": {"file_path": target}}),
-                    capture_output=True, encoding="utf-8", env=env)
+                    capture_output=True,
+                    encoding="utf-8",
+                    env=env)
                 self.assertEqual(0, result.returncode, result.stderr)
                 if reason is None:
                     self.assertEqual("", result.stdout.strip())
@@ -1093,9 +1149,20 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
 
     # The list a target's settings carried before the 2026-12-06 lift. The subject is the guard reading a target's
     # `Edit(...)` denies, so a case judges against this fixed list rather than the base, which keeps only `.git`.
-    DENIES = (".remember/**", ".claude/scripts/**", ".claude/commands/**", ".claude/agents/**", ".claude/hooks/**",
-              ".claude/skills/**", ".claude/settings.json", ".claude/settings.local.json", ".git/**", ".git",
-              ".mcp.json", ".codeindexignore", "/.harness/**")
+    DENIES = (
+        ".remember/**",
+        ".claude/scripts/**",
+        ".claude/commands/**",
+        ".claude/agents/**",
+        ".claude/hooks/**",
+        ".claude/skills/**",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".git/**",
+        ".git",
+        ".mcp.json",
+        ".codeindexignore",
+        "/.harness/**")
 
     def judge(self, file_path, hook=None, **kwargs):
         if hook is None:
@@ -1125,10 +1192,13 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
         # Read against the hook's own cwd, the runner's here, both pointers
         # name nothing and neither rule recognises the worktree.
         worktree = self.linked("relative", relative=True)
-        self.assertIn("worktree of this repository", self.assertRefused(
-            os.path.join(worktree, ".claude", "settings.json")))
-        self.assertIn("main checkout", self.assertRefused(
-            os.path.join(self.root, ".claude", "settings.json"), cwd=worktree))
+        self.assertIn(
+            "worktree of this repository",
+            self.assertRefused(
+                os.path.join(worktree, ".claude", "settings.json")))
+        self.assertIn(
+            "main checkout",
+            self.assertRefused(os.path.join(self.root, ".claude", "settings.json"), cwd=worktree))
         self.assertAdmitted(os.path.join(worktree, "docs", "note.md"))
 
     def hook_denying(self, *denies, owner="owner"):
@@ -1138,8 +1208,10 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
         os.makedirs(hooks, exist_ok=True)
         for name in ("guard-edit-target.py", "guard-git-argv.py", "git_argv_guard.py", "path_grammar.py"):
             shutil.copy(HOOK.parent / name, hooks)
-        self.write(os.path.join(root, ".claude", "settings.json"), json.dumps(
-            {"permissions": {"deny": [f"Edit({rule})" for rule in denies]}}))
+        self.write(
+            os.path.join(root, ".claude", "settings.json"),
+            json.dumps(
+                {"permissions": {"deny": [f"Edit({rule})" for rule in denies]}}))
         return os.path.join(hooks, "guard-edit-target.py")
 
     def test_a_crash_in_judging_refuses_the_write(self):
@@ -1159,9 +1231,7 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
 
     def test_its_denied_trees_are_refused_from_outside_it(self):
         worktree = self.linked()
-        for parts in ((".claude", "scripts", "helper.sh"),
-                      (".claude", "settings.json"),
-                      (".git", "config")):
+        for parts in ((".claude", "scripts", "helper.sh"), (".claude", "settings.json"), (".git", "config")):
             with self.subTest(parts=parts):
                 reason = self.assertRefused(os.path.join(worktree, *parts))
                 self.assertIn("worktree of this repository", reason)
@@ -1178,9 +1248,7 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
         # Those two are asked of a copy denying nothing, since the rendering
         # target's own denies may name either.
         worktree = self.linked()
-        for parts in (("docs", "plugins.md"),
-                      (".claude", "cache", "x"),
-                      ("payload", ".claude", "hooks", "x.py")):
+        for parts in (("docs", "plugins.md"), (".claude", "cache", "x"), ("payload", ".claude", "hooks", "x.py")):
             with self.subTest(parts=parts):
                 self.assertAdmitted(os.path.join(worktree, *parts))
         hook = self.hook_denying()
@@ -1201,10 +1269,8 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
         # that sibling B's gitdir sits under; their common git dir does.
         here = self.linked("here")
         sibling = self.linked("sibling")
-        self.assertRefused(os.path.join(sibling, ".claude", "settings.json"),
-                           cwd=here, project=here)
-        self.assertAdmitted(os.path.join(sibling, "docs", "note.md"),
-                            cwd=here, project=here)
+        self.assertRefused(os.path.join(sibling, ".claude", "settings.json"), cwd=here, project=here)
+        self.assertAdmitted(os.path.join(sibling, "docs", "note.md"), cwd=here, project=here)
 
     def test_a_sibling_refusal_does_not_say_no_rule_applies(self):
         # A rule of one component reaches a worktree nested under the session's root (measured on 2.1.319), so the
@@ -1217,22 +1283,23 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
         # Its `.git` is a directory, so no gitdir names it; it is the common
         # git dir of the worktree the session stands in.
         here = self.linked("here")
-        self.assertRefused(os.path.join(self.root, ".claude", "settings.json"),
-                           cwd=here, project=here)
-        self.assertAdmitted(os.path.join(self.root, "docs", "note.md"),
-                            cwd=here, project=here)
+        self.assertRefused(os.path.join(self.root, ".claude", "settings.json"), cwd=here, project=here)
+        self.assertAdmitted(os.path.join(self.root, "docs", "note.md"), cwd=here, project=here)
 
     def test_the_main_checkout_is_judged_from_inside_a_linked_worktree(self):
         # EnterWorktree moves the permission root and the project stays main:
         # main is an anchor, and no rule names its machinery from here.
         worktree = self.linked()
-        for parts in ((".git", "hooks", "pre-commit"), (".git", "config"),
-                      (".claude", "settings.json"), (".claude", "hooks", "x.py")):
+        for parts in (
+            (".git", "hooks", "pre-commit"),
+            (".git", "config"),
+            (".claude", "settings.json"),
+            (".claude", "hooks", "x.py")
+        ):
             with self.subTest(parts=parts):
                 reason = self.assertRefused(os.path.join(self.root, *parts), cwd=worktree)
                 self.assertIn("main checkout", reason)
-        for parts in (("docs", "note.md"), ("TODO.md",), ("artifacts", "x.md"),
-                      (".claude", "cache", "x")):
+        for parts in (("docs", "note.md"), ("TODO.md",), ("artifacts", "x.md"), (".claude", "cache", "x")):
             with self.subTest(parts=parts):
                 self.assertAdmitted(os.path.join(self.root, *parts), cwd=worktree)
         self.assertAdmitted(os.path.join(worktree, "docs", "note.md"), cwd=worktree)
@@ -1258,8 +1325,7 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
     def test_the_worktree_the_session_stands_in_is_not_this_rule(self):
         # There the permission rules apply, and a lifted deny is the owner's.
         worktree = self.linked()
-        self.assertAdmitted(os.path.join(worktree, ".claude", "scripts", "x.sh"),
-                            cwd=worktree, project=worktree)
+        self.assertAdmitted(os.path.join(worktree, ".claude", "scripts", "x.sh"), cwd=worktree, project=worktree)
 
     def test_a_checkout_of_another_repository_is_not_this_rule(self):
         stranger = os.path.join(self.outside, "stranger")
@@ -1276,10 +1342,8 @@ class AWorktreeTheSessionHasNotEntered(GuardCase):
         self.assertAdmitted(os.path.join(forged, ".claude", "scripts", "x.sh"))
         # A relative backlink is read against the admin directory, so one
         # naming the forged checkout from the hook's cwd agrees with nothing.
-        self.write(os.path.join(admin, "gitdir"), os.path.relpath(
-            os.path.join(forged, ".git"), self.outside) + "\n")
-        self.assertAdmitted(os.path.join(forged, ".claude", "scripts", "x.sh"),
-                            process_cwd=self.outside)
+        self.write(os.path.join(admin, "gitdir"), os.path.relpath(os.path.join(forged, ".git"), self.outside) + "\n")
+        self.assertAdmitted(os.path.join(forged, ".claude", "scripts", "x.sh"), process_cwd=self.outside)
 
     def test_a_link_inside_it_is_judged(self):
         worktree = self.linked()
@@ -1316,10 +1380,12 @@ class ADispatchedSessionLeavesTheDispatchersState(GuardCase):
         self.assertIn("dispatcher's own state", reason)
 
     def test_the_main_checkouts_dispatch_state_is_refused(self):
-        for parts in (("artifacts", "dispatch", "handbacks.json"),
-                      ("artifacts", "dispatch", "20261117-152904", "state.json"),
-                      ("artifacts", "dispatch", "20261117-152904", "G1.json"),
-                      ("artifacts", "dispatch")):
+        for parts in (
+            ("artifacts", "dispatch", "handbacks.json"),
+            ("artifacts", "dispatch", "20261117-152904", "state.json"),
+            ("artifacts", "dispatch", "20261117-152904", "G1.json"),
+            ("artifacts", "dispatch")
+        ):
             with self.subTest(parts=parts):
                 self.assertThisRule(os.path.join(self.root, *parts))
         self.assertThisRule(os.path.join(self.worktree, "..", "..", "..", "artifacts", "dispatch", "x.json"))
@@ -1329,8 +1395,9 @@ class ADispatchedSessionLeavesTheDispatchersState(GuardCase):
             os.makedirs(os.path.join(planted, name), exist_ok=True)
         self.assertThisRule(os.path.join(planted, "state.json"))
         # Set at all is the test, as the task list's.
-        self.assertThisRule(os.path.join(self.root, "artifacts", "dispatch", "handbacks.json"),
-                            env={"HARNESS_DISPATCHED": ""})
+        self.assertThisRule(
+            os.path.join(self.root, "artifacts", "dispatch", "handbacks.json"),
+            env={"HARNESS_DISPATCHED": ""})
 
     def test_a_case_folded_spelling_is_refused_where_the_filesystem_folds(self):
         if not self.guard_module().case_insensitive(self.root):
@@ -1345,37 +1412,46 @@ class ADispatchedSessionLeavesTheDispatchersState(GuardCase):
         own = self.DISPATCHED | dict.fromkeys(("TMPDIR", "TEMP", "TMP"), temp)
         self.assertNotIn("dispatcher's own state", self.judge(place, **self.from_worktree(env=own)) or "")
         # A session that stands in the clone, the hook's own process elsewhere, is judged by where it stands.
-        self.assertIn("dispatcher's own state",
-                      self.assertRefused(place, cwd=os.path.join(temp, "clone"), project=self.worktree, env=own))
+        self.assertIn(
+            "dispatcher's own state",
+            self.assertRefused(place, cwd=os.path.join(temp, "clone"), project=self.worktree, env=own))
 
     def test_a_clone_below_the_executors_own_worktree_holds_no_dispatcher_state(self):
         clone = os.path.join(self.worktree, "artifacts", "clone")
         os.makedirs(os.path.join(clone, ".git"))
         place = os.path.join(clone, "artifacts", "dispatch", "x.json")
-        self.assertNotIn("dispatcher's own state",
-                         self.judge(place, **self.from_worktree(env=self.DISPATCHED)) or "")
+        self.assertNotIn("dispatcher's own state", self.judge(place, **self.from_worktree(env=self.DISPATCHED)) or "")
 
     def test_the_executors_own_result_and_the_rest_of_main_are_admitted(self):
-        for path in (os.path.join(self.worktree, "artifacts", "dispatch", "20261117-152904", "G1.json"),
-                     os.path.join("artifacts", "dispatch", "20261117-152904", "G1.json"),
-                     os.path.join(self.root, "artifacts", "review", "x-r1.diff"),
-                     os.path.join(self.root, "artifacts", "dispatched", "x.json"),
-                     os.path.join(self.root, "docs", "note.md")):
+        for path in (
+            os.path.join(self.worktree, "artifacts", "dispatch", "20261117-152904", "G1.json"),
+            os.path.join("artifacts", "dispatch", "20261117-152904", "G1.json"),
+            os.path.join(self.root, "artifacts", "review", "x-r1.diff"),
+            os.path.join(self.root, "artifacts", "dispatched", "x.json"),
+            os.path.join(self.root, "docs", "note.md")
+        ):
             with self.subTest(path=path):
                 self.assertAdmitted(path, **self.from_worktree(env=self.DISPATCHED))
 
     def test_a_session_not_dispatched_is_not_this_rule(self):
-        self.assertAdmitted(os.path.join(self.root, "artifacts", "dispatch", "handbacks.json"),
-                            **self.from_worktree())
+        self.assertAdmitted(os.path.join(self.root, "artifacts", "dispatch", "handbacks.json"), **self.from_worktree())
         self.assertAdmitted(os.path.join(self.root, "artifacts", "dispatch", "20261117-152904", "state.json"))
 
 
 class ABuildLoadsNothingPlantedAboveTheCheckout(GuardCase):
     """The .NET SDK and NuGet read these names from every directory above a project."""
 
-    NAMES = ("Directory.Build.props", "Directory.Build.targets", "Directory.Build.rsp",
-             "Directory.Solution.props", "Directory.Solution.targets", "Directory.Packages.props",
-             "NuGet.Config", "nuget.config", "NUGET.CONFIG", "global.json")
+    NAMES = (
+        "Directory.Build.props",
+        "Directory.Build.targets",
+        "Directory.Build.rsp",
+        "Directory.Solution.props",
+        "Directory.Solution.targets",
+        "Directory.Packages.props",
+        "NuGet.Config",
+        "nuget.config",
+        "NUGET.CONFIG",
+        "global.json")
 
     def setUp(self):
         super().setUp()
@@ -1388,24 +1464,29 @@ class ABuildLoadsNothingPlantedAboveTheCheckout(GuardCase):
         for directory in (self.parent, self.outside):
             for name in self.NAMES:
                 with self.subTest(directory=directory, name=name):
-                    self.assertIn("loads from a directory above", self.assertRefused(
-                        os.path.join(directory, name), tool="Write", **self.inside))
-        self.assertIn("loads from a directory above", self.assertRefused(
-            os.path.join("..", "Directory.Build.targets"), **self.inside))
+                    self.assertIn(
+                        "loads from a directory above",
+                        self.assertRefused(os.path.join(directory, name), tool="Write", **self.inside))
+        self.assertIn(
+            "loads from a directory above",
+            self.assertRefused(os.path.join("..", "Directory.Build.targets"), **self.inside))
         # Windows opens the same file through its default stream and with trailing dots or spaces.
         for name in ("NuGet.Config::$DATA", "global.json.", "NuGet.Config "):
             with self.subTest(name=name):
-                self.assertIn("loads from a directory above", self.assertRefused(
-                    os.path.join(self.parent, name), tool="Write", **self.inside))
+                self.assertIn(
+                    "loads from a directory above",
+                    self.assertRefused(os.path.join(self.parent, name), tool="Write", **self.inside))
 
     def test_the_checkout_root_a_sibling_and_other_names_stay_admitted(self):
-        for target in (os.path.join(self.checkout, "Directory.Build.props"),
-                       os.path.join(self.checkout, "src", "nuget.config"),
-                       os.path.join(self.parent, "sibling", "NuGet.Config"),
-                       os.path.join(self.parent, "notes.md"),
-                       # No shell expands an editing tool's path, so a brace or a class is its own name.
-                       os.path.join(self.parent, "a{b}.md"),
-                       os.path.join(self.parent, "[n]uget.config")):
+        for target in (
+            os.path.join(self.checkout, "Directory.Build.props"),
+            os.path.join(self.checkout, "src", "nuget.config"),
+            os.path.join(self.parent, "sibling", "NuGet.Config"),
+            os.path.join(self.parent, "notes.md"),
+            # No shell expands an editing tool's path, so a brace or a class is its own name.
+            os.path.join(self.parent, "a{b}.md"),
+            os.path.join(self.parent, "[n]uget.config")
+        ):
             with self.subTest(target=target):
                 self.assertAdmitted(target, tool="Write", **self.inside)
 
@@ -1414,63 +1495,74 @@ class ABuildLoadsNothingPlantedAboveTheCheckout(GuardCase):
         worktree = os.path.join(self.checkout, ".claude", "worktrees", "w")
         os.makedirs(worktree)
         self.write(os.path.join(worktree, ".git"), "gitdir: elsewhere\n")
-        for target in (os.path.join(self.checkout, "Directory.Build.props"),
-                       os.path.join(self.checkout, ".claude", "worktrees", "global.json")):
+        for target in (
+            os.path.join(self.checkout, "Directory.Build.props"),
+            os.path.join(self.checkout, ".claude", "worktrees", "global.json")
+        ):
             with self.subTest(target=target):
-                self.assertIn("loads from a directory above", self.assertRefused(
-                    target, tool="Write", project=worktree, cwd=worktree))
+                self.assertIn(
+                    "loads from a directory above",
+                    self.assertRefused(target, tool="Write", project=worktree, cwd=worktree))
 
 
 class AVersionFilePicksNoPythonForTheGuards(GuardCase):
     """pyenv, uv, asdf and mise read the nearest version file up from where a shim runs, the guard launcher's too."""
 
     def test_the_name_is_refused_wherever_it_is_written(self):
-        for target in (os.path.join(self.root, ".python-version"),
-                       os.path.join(self.root, "docs", ".python-version"),
-                       os.path.join(self.outside, ".python-version"),
-                       os.path.join(self.outside, ".PYTHON-VERSION"),
-                       # Windows opens the same file through its default stream and with trailing dots or spaces.
-                       os.path.join(self.root, ".python-version::$DATA"),
-                       os.path.join(self.root, ".python-version. "),
-                       os.path.join(self.root, ".python-versions"),
-                       os.path.join(self.outside, ".tool-versions")):
+        for target in (
+            os.path.join(self.root, ".python-version"),
+            os.path.join(self.root, "docs", ".python-version"),
+            os.path.join(self.outside, ".python-version"),
+            os.path.join(self.outside, ".PYTHON-VERSION"),
+            # Windows opens the same file through its default stream and with trailing dots or spaces.
+            os.path.join(self.root, ".python-version::$DATA"),
+            os.path.join(self.root, ".python-version. "),
+            os.path.join(self.root, ".python-versions"),
+            os.path.join(self.outside, ".tool-versions")
+        ):
             with self.subTest(target=target):
                 self.assertIn("picks the Python", self.assertRefused(target, tool="Write"))
-        for target in (os.path.join(self.root, "python-version"),
-                       os.path.join(self.root, ".python-version.txt"),
-                       os.path.join(self.root, ".python-version", "x")):
+        for target in (
+            os.path.join(self.root, "python-version"),
+            os.path.join(self.root, ".python-version.txt"),
+            os.path.join(self.root, ".python-version", "x")
+        ):
             with self.subTest(target=target):
                 self.assertAdmitted(target, tool="Write")
 
     def test_mise_config_is_refused_wherever_it_is_written(self):
         # mise reads its config from the working directory up: `[tools]` picks the Python, `[env]` what it runs with.
-        for target in (os.path.join(self.root, "mise.toml"),
-                       os.path.join(self.root, "docs", "mise.local.toml"),
-                       os.path.join(self.outside, ".mise.toml"),
-                       os.path.join(self.outside, ".MISE.LOCAL.TOML"),
-                       os.path.join(self.root, ".rtx.toml"),
-                       os.path.join(self.root, ".rtx.local.toml"),
-                       os.path.join(self.root, "mise.dev.toml"),
-                       os.path.join(self.root, "mise.toml::$DATA"),
-                       os.path.join(self.root, "mise.toml. "),
-                       os.path.join(self.root, ".config", "mise.toml"),
-                       os.path.join(self.root, ".config", "mise", "config.toml"),
-                       os.path.join(self.root, ".config", "mise", "conf.d", "python.toml"),
-                       os.path.join(self.root, ".config", "mise. ", "config.toml"),
-                       os.path.join(self.root, ".mise", "config.toml"),
-                       os.path.join(self.root, ".mise", "config.local.toml"),
-                       os.path.join(self.root, "mise", "config.toml"),
-                       os.path.join(self.root, "mise.lock"),
-                       os.path.join(self.root, ".miserc.toml"),
-                       os.path.join(self.root, ".rtx", "config.toml"),
-                       os.path.join(self.root, ".config", "rtx", "config.toml")):
+        for target in (
+            os.path.join(self.root, "mise.toml"),
+            os.path.join(self.root, "docs", "mise.local.toml"),
+            os.path.join(self.outside, ".mise.toml"),
+            os.path.join(self.outside, ".MISE.LOCAL.TOML"),
+            os.path.join(self.root, ".rtx.toml"),
+            os.path.join(self.root, ".rtx.local.toml"),
+            os.path.join(self.root, "mise.dev.toml"),
+            os.path.join(self.root, "mise.toml::$DATA"),
+            os.path.join(self.root, "mise.toml. "),
+            os.path.join(self.root, ".config", "mise.toml"),
+            os.path.join(self.root, ".config", "mise", "config.toml"),
+            os.path.join(self.root, ".config", "mise", "conf.d", "python.toml"),
+            os.path.join(self.root, ".config", "mise. ", "config.toml"),
+            os.path.join(self.root, ".mise", "config.toml"),
+            os.path.join(self.root, ".mise", "config.local.toml"),
+            os.path.join(self.root, "mise", "config.toml"),
+            os.path.join(self.root, "mise.lock"),
+            os.path.join(self.root, ".miserc.toml"),
+            os.path.join(self.root, ".rtx", "config.toml"),
+            os.path.join(self.root, ".config", "rtx", "config.toml")
+        ):
             with self.subTest(target=target):
                 self.assertIn("picks the Python", self.assertRefused(target, tool="Write"))
-        for target in (os.path.join(self.root, "mise.md"),
-                       os.path.join(self.root, "mise-notes.toml"),
-                       os.path.join(self.root, "config.toml"),
-                       os.path.join(self.root, "docs", "mise", "readme.md"),
-                       os.path.join(self.root, ".config", "other.toml")):
+        for target in (
+            os.path.join(self.root, "mise.md"),
+            os.path.join(self.root, "mise-notes.toml"),
+            os.path.join(self.root, "config.toml"),
+            os.path.join(self.root, "docs", "mise", "readme.md"),
+            os.path.join(self.root, ".config", "other.toml")
+        ):
             with self.subTest(target=target):
                 self.assertAdmitted(target, tool="Write")
 
@@ -1513,7 +1605,10 @@ class WhatThisGuardIsNotTheSubjectOf(GuardCase):
                 }
                 result = subprocess.run(
                     [sys.executable, str(HOOK)],
-                    input=json.dumps(event), capture_output=True, text=True, encoding="utf-8",
+                    input=json.dumps(event),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
                 )
                 self.assertEqual(0, result.returncode)
                 verdict = json.loads(result.stdout)["hookSpecificOutput"]
@@ -1529,7 +1624,10 @@ class WhatThisGuardIsNotTheSubjectOf(GuardCase):
             with self.subTest(payload=payload):
                 result = subprocess.run(
                     [sys.executable, str(HOOK)],
-                    input=payload, capture_output=True, text=True, encoding="utf-8",
+                    input=payload,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
                 )
                 self.assertEqual(0, result.returncode)
                 self.assertEqual("", result.stdout.strip())
@@ -1565,11 +1663,13 @@ class ADependencyManifestIsAnOrdinaryFile(GuardCase):
     def test_a_change_beyond_the_dependency_data_is_admitted_even_where_a_config_still_names_the_file(self):
         # A target's config may hold `manifests` until it drops the key, so the old trigger is set up here.
         os.makedirs(os.path.join(self.root, ".harness"))
-        self.write(os.path.join(self.root, ".harness", "config.json"),
-                   json.dumps({"repo": "o/r", "task_list": "t", "manifests": ["package.json"]}))
+        self.write(
+            os.path.join(self.root, ".harness", "config.json"),
+            json.dumps({"repo": "o/r", "task_list": "t", "manifests": ["package.json"]}))
         self.write(os.path.join(self.root, "package.json"), PACKAGE)
-        self.assertIsNone(self.judge(os.path.join(self.root, "package.json"),
-                                     extra={"old_string": '"vitest run"', "new_string": '"x"'}))
+        self.assertIsNone(self.judge(
+            os.path.join(self.root, "package.json"),
+            extra={"old_string": '"vitest run"', "new_string": '"x"'}))
         guard = self.guard_module()
         self.assertFalse(hasattr(guard, "manifest_offence"))
         self.assertFalse(hasattr(guard.git_guard(), "manifest_target"))
@@ -1639,8 +1739,9 @@ class TheWiringWithoutWhichNoneOfTheAboveRuns(unittest.TestCase):
             h.get("command") or ""
             for entry in self.registered() for h in (entry.get("hooks") or [])
         ]
-        self.assertTrue(any("guard-git-argv.py" in c for c in commands),
-                        f"the argv guard is no longer registered: {commands}")
+        self.assertTrue(
+            any("guard-git-argv.py" in c for c in commands),
+            f"the argv guard is no longer registered: {commands}")
 
 
 if __name__ == "__main__":

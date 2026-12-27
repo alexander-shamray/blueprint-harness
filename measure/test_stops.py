@@ -73,8 +73,11 @@ class StopsTest(unittest.TestCase):
         # A subagent's lines are its own; were one in this file, its questions and refusals are not this session's.
         path = self.transcript(
             user("go", origin={"kind": "human"}),
-            {**assistant({"type": "tool_use", "name": "AskUserQuestion", "input": {"questions": []}},
-                         text("done\n⚠️ ACTION REQUIRED — run: x")), "isSidechain": True},
+            {
+                **assistant(
+                    {"type": "tool_use", "name": "AskUserQuestion", "input": {"questions": []}},
+                    text("done\n⚠️ ACTION REQUIRED — run: x")),
+                "isSidechain": True},
             tool_result("Permission for this action was denied.", isSidechain=True),
         )
         counts = stops.count_stops(path)
@@ -92,11 +95,13 @@ class StopsTest(unittest.TestCase):
 
     def test_a_verdict_that_hands_over_nothing_is_no_handover_however_it_goes_on(self):
         # Spellings /ship sessions have written for a mid-chain status: each hands over nothing.
-        for line in ("⚠️ ACTION REQUIRED — none yet; the run is mid-review",
-                     "⚠️ ACTION REQUIRED — none: the session continues when the reviewer reports.",
-                     "⚠️ ACTION REQUIRED — run: nothing yet; wait for the background suites",
-                     "⚠️ ACTION REQUIRED — run: nothing",
-                     "⚠️ ACTION REQUIRED — none "):
+        for line in (
+            "⚠️ ACTION REQUIRED — none yet; the run is mid-review",
+            "⚠️ ACTION REQUIRED — none: the session continues when the reviewer reports.",
+            "⚠️ ACTION REQUIRED — run: nothing yet; wait for the background suites",
+            "⚠️ ACTION REQUIRED — run: nothing",
+            "⚠️ ACTION REQUIRED — none "
+        ):
             with self.subTest(line):
                 path = self.transcript(user("go"), assistant(text("Status.\n" + line)))
                 self.assertEqual(stops.count_stops(path)["action_required"], 0)
@@ -206,12 +211,15 @@ class StopsTest(unittest.TestCase):
         self.assertEqual(stops.count_stops(self.transcript(ship, skill, more))["user_turns"], 2)
 
     def test_a_compact_summary_is_not_a_user_turn(self):
-        summary = user("This session is being continued from a previous conversation.", isCompactSummary=True,
-                       isVisibleInTranscriptOnly=True)
+        summary = user(
+            "This session is being continued from a previous conversation.",
+            isCompactSummary=True,
+            isVisibleInTranscriptOnly=True)
         path = self.transcript(user("<command-name>/ship</command-name>"), summary, user("more"))
         self.assertEqual(stops.count_stops(path)["user_turns"], 1)
-        self.assertTrue(stops.is_command_session(self.transcript(summary, user("<command-name>/ship</command-name>")),
-                                                 "ship"))
+        self.assertTrue(stops.is_command_session(
+            self.transcript(summary, user("<command-name>/ship</command-name>")),
+            "ship"))
 
     def window(self, sessions, *args):
         directory = tempfile.TemporaryDirectory()
@@ -219,7 +227,9 @@ class StopsTest(unittest.TestCase):
         project = pathlib.Path(directory.name) / "project"
         project.mkdir()
         for name, lines in sessions.items():
-            (project / f"{name}.jsonl").write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+            (project / f"{name}.jsonl").write_text(
+                "\n".join(json.dumps(line) for line in lines) + "\n",
+                encoding="utf-8")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = stops.main(["--project", "project", "--root", directory.name, *args])
@@ -239,10 +249,12 @@ class StopsTest(unittest.TestCase):
 
     def test_the_window_reads_a_sessions_start_and_not_its_later_use(self):
         sessions = {
-            "resumed_inside": [user("go", timestamp="2026-10-18T02:25:20.788Z"),
-                               user("more", timestamp="2026-10-19T04:01:06.901Z")],
-            "resumed_after": [user("go", timestamp="2026-11-02T10:00:00.000Z"),
-                              user("more", timestamp="2026-11-03T10:00:00.000Z")],
+            "resumed_inside": [
+                user("go", timestamp="2026-10-18T02:25:20.788Z"),
+                user("more", timestamp="2026-10-19T04:01:06.901Z")],
+            "resumed_after": [
+                user("go", timestamp="2026-11-02T10:00:00.000Z"),
+                user("more", timestamp="2026-11-03T10:00:00.000Z")],
         }
         self.assertEqual(self.window(sessions, "--since", "2026-10-19", "--until", "2026-11-02"), ["resumed_after"])
 
@@ -264,8 +276,10 @@ class StopsTest(unittest.TestCase):
         sessions = {
             "bookkeeping": [*ahead, {"type": "queue-operation", "timestamp": "2026-10-19T01:00:00.000Z"}, user("go")],
             "offset": [user("go", timestamp="2026-10-19T06:00:00+07:00")],
-            "unreadable": [user("go", timestamp="not a date"), user("go", timestamp=1),
-                           user("more", timestamp="2026-10-19T02:00:00.000Z")],
+            "unreadable": [
+                user("go", timestamp="not a date"),
+                user("go", timestamp=1),
+                user("more", timestamp="2026-10-19T02:00:00.000Z")],
             "unstamped": [*ahead, user("go")],
         }
         self.assertEqual(self.window(sessions, "--since", "2026-10-19"), ["bookkeeping", "unreadable"])
@@ -276,8 +290,9 @@ class StopsTest(unittest.TestCase):
         project = pathlib.Path(directory.name) / "project"
         project.mkdir()
         kept = project / "kept.jsonl"
-        kept.write_text(json.dumps(user("<command-name>/ship</command-name>", timestamp="2026-10-20T00:00:00Z")) + "\n",
-                        encoding="utf-8")
+        kept.write_text(
+            json.dumps(user("<command-name>/ship</command-name>", timestamp="2026-10-20T00:00:00Z")) + "\n",
+            encoding="utf-8")
         gone = project / "gone.jsonl"
         started = datetime.datetime(2026, 10, 20, tzinfo=datetime.UTC)
         # Gone before its start is read, and gone between that read and the count.
@@ -287,12 +302,20 @@ class StopsTest(unittest.TestCase):
                     out = io.StringIO()
                     with contextlib.ExitStack() as stack:
                         stack.enter_context(unittest.mock.patch.object(
-                            stops, "_transcripts", lambda project, root: iter([gone, kept])))
+                            stops,
+                            "_transcripts",
+                            lambda project, root: iter([gone, kept])))
                         for attribute, value in patches.items():
                             stack.enter_context(unittest.mock.patch.object(stops, attribute, value))
                         stack.enter_context(contextlib.redirect_stdout(out))
-                        code = stops.main(["--project", "project", "--root", directory.name,
-                                           "--since", "2026-10-19", *command])
+                        code = stops.main([
+                            "--project",
+                            "project",
+                            "--root",
+                            directory.name,
+                            "--since",
+                            "2026-10-19",
+                            *command])
                     self.assertEqual(code, 0)
                     rows = [json.loads(line) for line in out.getvalue().splitlines()]
                     self.assertEqual([row["session"] for row in rows[:-1]], ["kept"])
@@ -307,7 +330,8 @@ class StopsTest(unittest.TestCase):
                 root = pathlib.Path(directory.name) / name / "projects"
                 (root / "project").mkdir(parents=True)
                 (root / "project" / "s.jsonl").write_text(
-                    json.dumps(user("go", timestamp="2026-10-20T00:00:00Z")) + "\n", encoding="utf-8")
+                    json.dumps(user("go", timestamp="2026-10-20T00:00:00Z")) + "\n",
+                    encoding="utf-8")
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
                     code = stops.main(["--project", "proj*", "--root", str(root), "--since", "2026-10-19"])
@@ -333,8 +357,9 @@ class StopsTest(unittest.TestCase):
                 self.assertIn("matches no directory", self.refused("--project", project, "--since", "2026-10-19"))
 
     def test_an_until_before_the_since_is_refused(self):
-        self.assertIn("before --since", self.refused("--project", "project", "--since", "2026-10-19",
-                                                     "--until", "2026-10-18"))
+        self.assertIn(
+            "before --since",
+            self.refused("--project", "project", "--since", "2026-10-19", "--until", "2026-10-18"))
 
     def test_the_command_filter_takes_the_slash_form_and_refuses_an_empty_name(self):
         sessions = {
@@ -346,13 +371,15 @@ class StopsTest(unittest.TestCase):
                 self.assertEqual(self.window(sessions, "--since", "2026-10-19", "--command", command), ["shipped"])
         for command in ("", "/"):
             with self.subTest(command):
-                self.assertIn("names no command", self.refused("--project", "project", "--since", "2026-10-19",
-                                                               "--command", command))
+                self.assertIn(
+                    "names no command",
+                    self.refused("--project", "project", "--since", "2026-10-19", "--command", command))
 
     def test_median_line_reports_zero_sessions(self):
         self.assertEqual(stops.summarise([]), {"sessions": 0, "median": None})
-        rows = [{"ask_user": 1, "action_required": 0, "permission_refused": 2, "user_turns": 3},
-                {"ask_user": 2, "action_required": 0, "permission_refused": 4, "user_turns": 5}]
+        rows = [
+            {"ask_user": 1, "action_required": 0, "permission_refused": 2, "user_turns": 3},
+            {"ask_user": 2, "action_required": 0, "permission_refused": 4, "user_turns": 5}]
         self.assertEqual(stops.summarise(rows)["median"]["permission_refused"], 3)
         self.assertEqual(stops.summarise(rows)["total"]["user_turns"], 8)
         self.assertEqual(stops.summarise(rows)["max"]["user_turns"], 5)

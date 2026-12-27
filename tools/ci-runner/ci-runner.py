@@ -45,29 +45,38 @@ DRAIN_WAIT = 1800
 DRAIN_POLL = 15
 IMAGE = "ci-runner:local"
 # Every runner's container, stopped ones too, by the labels Compose gives it.
-PS = ("ps", "--all", "--filter", f"label=com.docker.compose.project={PROJECT}",
-      "--filter", "label=com.docker.compose.oneoff=False")
+PS = (
+    "ps",
+    "--all",
+    "--filter",
+    f"label=com.docker.compose.project={PROJECT}",
+    "--filter",
+    "label=com.docker.compose.oneoff=False")
 # On the engine's host, outside every work directory; compose.yml mounts each repository's own read-only.
 ARCHIVES = "/var/lib/ci-runner/_action-archives"
 # Each runner's directory on the engine's host, and the caches in it: its name there, where a container older than the
 # mount holds it, and where compose.yml mounts it.
 RUNNERS = "/var/lib/ci-runner"
-CACHES = (("_nuget-packages", "/root/.nuget/packages", "/root/.nuget/packages"),
-          ("_npm", "/root/.npm", "/root/.npm"),
-          ("_gradle", "/root/.gradle", "/root/.gradle"),
-          ("_docker-compose", "/root/.cache/docker-compose", "/root/.cache/docker-compose"),
-          ("_dotnet", "/usr/share/dotnet", "/opt/dotnet"))
+CACHES = (
+    ("_nuget-packages", "/root/.nuget/packages", "/root/.nuget/packages"),
+    ("_npm", "/root/.npm", "/root/.npm"),
+    ("_gradle", "/root/.gradle", "/root/.gradle"),
+    ("_docker-compose", "/root/.cache/docker-compose", "/root/.cache/docker-compose"),
+    ("_dotnet", "/usr/share/dotnet", "/opt/dotnet"))
 # The files that name actions: the workflows, and each composite action the repository keeps.
 USES_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml|(?:.*/)?action\.ya?ml")
 # `owner/repo[/path]@<commit>`. A tag or a branch is not matched: its archive would be kept under a commit it leaves.
-PIN = re.compile(r"""^\s*(?:-\s+)?["']?uses["']?\s*:\s*["']?([\w.-]+/[\w.-]+)(/[\w./-]+)?@([0-9a-f]{40})\b""",
-                 re.ASCII | re.MULTILINE)
+PIN = re.compile(
+    r"""^\s*(?:-\s+)?["']?uses["']?\s*:\s*["']?([\w.-]+/[\w.-]+)(/[\w./-]+)?@([0-9a-f]{40})\b""",
+    re.ASCII | re.MULTILINE)
 # A Compose file goes by any name, so each YAML file outside the workflows' directory is read.
 YAML_FILE = re.compile(r"(?!\.github/).*\.ya?ml")
 # An `include` entry, or an included or extended `file`, at a git address with a commit. A build's `context` is left out:
 # BuildKit fetches it into a cache of its own. An address holding a user or a token is never matched, nor printed.
-CHECKOUT = re.compile(r"""^\s*(?:-\s+)?(?:["']?(?:path|file|include)["']?\s*:\s*)?["']?"""
-                      r"""(https://[^\s"'#@]+)#([0-9a-f]{40})(?![0-9a-zA-Z])""", re.ASCII | re.MULTILINE)
+CHECKOUT = re.compile(
+    r"""^\s*(?:-\s+)?(?:["']?(?:path|file|include)["']?\s*:\s*)?["']?"""
+    r"""(https://[^\s"'#@]+)#([0-9a-f]{40})(?![0-9a-zA-Z])""",
+    re.ASCII | re.MULTILINE)
 # Run in a container of the runner's image, over the cache directory and the pins. The runner looks for
 # `<owner>_<repo>/<commit>.tar.gz`, and an archive takes that name only once it is whole. An HTTP error (curl's 22) is
 # one archive's; any other is the host's, so the rest are not tried, each to stall in its turn.
@@ -153,9 +162,14 @@ class GitHub:
 
     def _call(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict | None]:
         request = urllib.request.Request(
-            API + path, method=method, data=None if body is None else json.dumps(body).encode(),
-            headers={"Authorization": f"Bearer {self._token}", "Accept": "application/vnd.github+json",
-                     "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ci-runner-switch"})
+            API + path,
+            method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={
+                "Authorization": f"Bearer {self._token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "ci-runner-switch"})
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 text = response.read()
@@ -278,9 +292,13 @@ def composed(names: tuple[str, ...]) -> str:
 
 def docker(args: list[str], env: dict[str, str] | None = None) -> str:
     """Run a docker command; `env` is added to this process's environment for it alone, never to its arguments."""
-    result = subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8",
-                            input=composed(repositories()) if args[0] == "compose" else None,
-                            env=None if env is None else {**os.environ, **env})
+    result = subprocess.run(
+        ["docker", *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        input=composed(repositories()) if args[0] == "compose" else None,
+        env=None if env is None else {**os.environ, **env})
     if result.returncode != 0:
         # Up to a script handed to it, which would bury the cause.
         command = " ".join(args).split("\n", 1)[0].strip()
@@ -325,15 +343,30 @@ def carry_caches(repo: str, name: str, held: dict | None, run_docker) -> None:
     """Copy to the host what a container made before the caches were mounted holds of them, before it is replaced."""
     if held is None:
         return
-    mounted = run_docker(["inspect", "--format", "{{range .Mounts}}{{println .Destination}}{{end}}",
-                          held["ID"]]).splitlines()
+    mounted = run_docker([
+        "inspect",
+        "--format",
+        "{{range .Mounts}}{{println .Destination}}{{end}}",
+        held["ID"]]).splitlines()
     rows = [f"{path}:{directory}" for directory, path, mount in CACHES if mount not in mounted]
     if not rows:
         return
     try:
-        lines = run_docker(["run", "--rm", "--volume", "/var/run/docker.sock:/var/run/docker.sock",
-                            "--volume", f"{RUNNERS}/{name}:/runner-directory", "--entrypoint", "bash", IMAGE,
-                            "-c", CARRY, "carry", held["ID"], *rows]).splitlines()
+        lines = run_docker([
+            "run",
+            "--rm",
+            "--volume",
+            "/var/run/docker.sock:/var/run/docker.sock",
+            "--volume",
+            f"{RUNNERS}/{name}:/runner-directory",
+            "--entrypoint",
+            "bash",
+            IMAGE,
+            "-c",
+            CARRY,
+            "carry",
+            held["ID"],
+            *rows]).splitlines()
     except Failed as failure:
         raise Failed(f"{repo}: the caches its container holds were not carried to the host: {failure}; the container is "
                      f"as it was, and `on` again tries anew. `docker rm --force {held['ID']}` gives them up") from None
@@ -345,8 +378,19 @@ def fetch(repo: str, what: str, pins: list[str], script: str, cache: str, run_do
     if not pins:
         print(f"{repo}: it pins no {what} by commit")
         return
-    lines = run_docker(["run", "--rm", "--volume", f"{cache}:/cache", "--entrypoint", "bash", IMAGE,
-                        "-c", script, "fetch", "/cache", *pins]).splitlines()
+    lines = run_docker([
+        "run",
+        "--rm",
+        "--volume",
+        f"{cache}:/cache",
+        "--entrypoint",
+        "bash",
+        IMAGE,
+        "-c",
+        script,
+        "fetch",
+        "/cache",
+        *pins]).splitlines()
     done = {word: [line.split(" ", 1)[1] for line in lines if line.startswith(word + " ")]
             for word in ("kept", "fetched", "missing")}
     print(f"{repo}: {what}s: {len(done['fetched'])} fetched, {len(done['kept'])} already there")
@@ -481,13 +525,22 @@ def overflow(github, repo: str, on: bool) -> None:
     print(f"{repo}: overflow {f'on, {OVERFLOW}={OVERFLOW_VALUE}' if on else f'off, {OVERFLOW} unset'}")
 
 
-def main(argv: list[str], environ=os.environ, make_github=GitHub, run_docker=docker, sleep=time.sleep,
-         clock=time.monotonic) -> int:
+def main(
+    argv: list[str],
+    environ=os.environ,
+    make_github=GitHub,
+    run_docker=docker,
+    sleep=time.sleep,
+    clock=time.monotonic
+) -> int:
     parser = argparse.ArgumentParser(prog="ci-runner.py", description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("on", "off", "status", "cache", "overflow"))
-    parser.add_argument("repos", nargs="*", metavar="repo",
-                        help="`status` and `cache` take every runner where none is named; `overflow` takes on or off "
-                             "first")
+    parser.add_argument(
+        "repos",
+        nargs="*",
+        metavar="repo",
+        help="`status` and `cache` take every runner where none is named; `overflow` takes on or off "
+             "first")
     args = parser.parse_args(argv)
     turn = args.repos.pop(0) if args.command == "overflow" and args.repos else None
     if args.command == "overflow" and turn not in ("on", "off"):

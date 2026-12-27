@@ -29,16 +29,28 @@ from review_helpers import SCRIPTS
 ME = {"pid": 10, "started": 1000.0}
 # The real mover, which every Workspace replaces with one that moves the row on the list it holds.
 SYNC_ROW = cb.sync_row
-REPOS = ["blueprint-harness", "blueprint-backend", "blueprint-frontend", "blueprint-admin", "example-backend",
-         "example-frontend"]
+REPOS = [
+    "blueprint-harness",
+    "blueprint-backend",
+    "blueprint-frontend",
+    "blueprint-admin",
+    "example-backend",
+    "example-frontend"]
 HARNESS, BACKEND, FRONTEND, ADMIN = REPOS[:4]
 FIRST = "first run"
 # The machine's real reader, which every Workspace replaces with the reading it holds.
 MACHINE = cb.machine
 EASY = {"use": 60, "queue": 5, "start": 0.06}
-NIGHT = {"run": "20261208-120000", "ended": "night-end", "limit_reset": None,
-         "merged": [{"group": "A1", "issues": [1], "pr": 50}], "handbacks": [], "filed": [60], "questions": [],
-         "left": [], "tokens": {"input": 100, "output": 20, "cost_usd": 1.5}}
+NIGHT = {
+    "run": "20261208-120000",
+    "ended": "night-end",
+    "limit_reset": None,
+    "merged": [{"group": "A1", "issues": [1], "pr": 50}],
+    "handbacks": [],
+    "filed": [60],
+    "questions": [],
+    "left": [],
+    "tokens": {"input": 100, "output": 20, "cost_usd": 1.5}}
 
 
 def task_row(number, depends="none", labels="bug", group=None):
@@ -50,13 +62,26 @@ def task_list(remaining=(), in_progress=(), paused=()):
         columns = db.HEADERS[name]
         body = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns), *rows] if rows else ["none"]
         return "\n".join([f"## {name}", "", *body, ""])
-    return "\n".join([*db.PREAMBLE, table("In progress", in_progress), table("Remaining", remaining),
-                      table("Tracking", ()), table("Paused", paused)])
+    return "\n".join([
+        *db.PREAMBLE,
+        table("In progress", in_progress),
+        table("Remaining", remaining),
+        table("Tracking", ()),
+        table("Paused", paused)])
 
 
 def step(sid, repo=BACKEND, kind="run", **fields):
-    return {"id": sid, "repo": repo, "kind": kind, "after": [], "blocked_by": [], "status": "pending", "why": "order",
-            "trigger": FIRST if kind == "run" else None, "cond": None, **fields}
+    return {
+        "id": sid,
+        "repo": repo,
+        "kind": kind,
+        "after": [],
+        "blocked_by": [],
+        "status": "pending",
+        "why": "order",
+        "trigger": FIRST if kind == "run" else None,
+        "cond": None,
+        **fields}
 
 
 def wait(sid, repo=BACKEND, cond="sync-pr-open", number=None, until=None, **fields):
@@ -111,23 +136,29 @@ class Workspace(unittest.TestCase):
         self.put(self.root / ".harness" / "conduct.json", json.dumps({"repos": REPOS}))
         self.load = EASY
         held_issues = lambda repo: (self.issues.get(repo.name, {}), self.owners(repo.path))  # noqa: E731
-        for patch in (mock.patch.object(cb, "ROOT", self.root),
-                      mock.patch.object(cb, "now", ticking(cb.now)),
-                      mock.patch.object(cb, "machine", lambda: {"at": cb.stamp(), **self.load}),
-                      mock.patch.object(cb, "FRESH", 0),
-                      mock.patch.object(heavy_work, "HOME", self.parent / "heavy-work"),
-                      mock.patch.object(cb.weekly_limit, "FILE", str(self.parent / "usage.json")),
-                      mock.patch.object(conduct_watch, "created", self.table.get),
-                      mock.patch.object(cb, "all_issues", lambda path: self.issues.get(path.name, {})),
-                      mock.patch.object(cb, "owned_issues", self.owners),
-                      mock.patch.object(cb, "open_issues", self.open_issues),
-                      mock.patch.object(cb, "_held_issues", held_issues),
-                      mock.patch.object(cb, "sync_row", self.sync_row),
-                      mock.patch.object(cb, "issue_body", self.issue_body),
-                      mock.patch.object(cb, "_alerts", lambda repo, action: self.alerts(repo, action)),
-                      mock.patch.object(cb, "PROJECTS", self.parent / "projects"),
-                      mock.patch.dict(os.environ, {"CLAUDE_PID": "10", "CLAUDE_CODE_SESSION_ID": "session-1",
-                                                   "GH_LIMIT_DIR": str(self.parent / "gh-limit")})):
+        for patch in (
+            mock.patch.object(cb, "ROOT", self.root),
+            mock.patch.object(cb, "now", ticking(cb.now)),
+            mock.patch.object(cb, "machine", lambda: {"at": cb.stamp(), **self.load}),
+            mock.patch.object(cb, "FRESH", 0),
+            mock.patch.object(heavy_work, "HOME", self.parent / "heavy-work"),
+            mock.patch.object(cb.weekly_limit, "FILE", str(self.parent / "usage.json")),
+            mock.patch.object(conduct_watch, "created", self.table.get),
+            mock.patch.object(cb, "all_issues", lambda path: self.issues.get(path.name, {})),
+            mock.patch.object(cb, "owned_issues", self.owners),
+            mock.patch.object(cb, "open_issues", self.open_issues),
+            mock.patch.object(cb, "_held_issues", held_issues),
+            mock.patch.object(cb, "sync_row", self.sync_row),
+            mock.patch.object(cb, "issue_body", self.issue_body),
+            mock.patch.object(cb, "_alerts", lambda repo, action: self.alerts(repo, action)),
+            mock.patch.object(cb, "PROJECTS", self.parent / "projects"),
+            mock.patch.dict(
+                os.environ,
+                {
+                    "CLAUDE_PID": "10",
+                    "CLAUDE_CODE_SESSION_ID": "session-1",
+                    "GH_LIMIT_DIR": str(self.parent / "gh-limit")})
+        ):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -174,9 +205,12 @@ class Workspace(unittest.TestCase):
 
     def open_issues(self, path):
         listed = self.issues.get(path.name, {})
-        return db.OpenIssues((n for n, i in listed.items() if i.open), known=listed,
-                             labels={n: i.labels for n, i in listed.items()}, updated=self.updated.get(path.name, {}),
-                             foreign=self.foreign)
+        return db.OpenIssues(
+            (n for n, i in listed.items() if i.open),
+            known=listed,
+            labels={n: i.labels for n, i in listed.items()},
+            updated=self.updated.get(path.name, {}),
+            foreign=self.foreign)
 
     def foreign(self, slug, number):
         issue = self.issues.get(slug.split("/")[1], {}).get(number)
@@ -237,7 +271,9 @@ class TheRun(Workspace):
         self.assertEqual(name, (self.root / "artifacts" / "conduct" / "open").read_text(encoding="utf-8").strip())
         self.assertEqual(ME, cb.load(self.run_dir, "lock.json"))
         state = cb.load(self.run_dir, "state.json")
-        self.assertEqual((6, "ru", REPOS, ["session-1"]), tuple(state[k] for k in ("pairs", "lang", "repos", "sessions")))
+        self.assertEqual(
+            (6, "ru", REPOS, ["session-1"]),
+            tuple(state[k] for k in ("pairs", "lang", "repos", "sessions")))
         self.assertEqual(f"{name} is running", conduct_watch.check(self.root, self.fail, 9e9))
 
     def test_start_names_open_run(self):
@@ -265,8 +301,12 @@ class TheRun(Workspace):
         self.assertEqual(["end"], self.wake())
 
     def test_start_refuses_what_it_cannot_hold(self):
-        for argv, said in ((("--pairs", "0"), "outside 1 to 12"), (("--pairs", "13"), "outside 1 to 12"),
-                           (("--lang", "x y"), "not a language code"), (("--repos", "other"), "is not in conduct.json")):
+        for argv, said in (
+            (("--pairs", "0"), "outside 1 to 12"),
+            (("--pairs", "13"), "outside 1 to 12"),
+            (("--lang", "x y"), "not a language code"),
+            (("--repos", "other"), "is not in conduct.json")
+        ):
             with self.subTest(argv=argv):
                 code, line = self.main("start", *argv)
                 self.assertEqual(2, code)
@@ -283,12 +323,17 @@ class TheRun(Workspace):
     def test_status_says_the_limits_the_viewers_header_does(self):
         self.start()
         limits = cb.weekly_limit
-        self.assertIn(f"? неделя: нет данных: файла {limits.FILE} нет",
-                      self.main("status", "--run", self.run_name)[1].splitlines())
+        self.assertIn(
+            f"? неделя: нет данных: файла {limits.FILE} нет",
+            self.main("status", "--run", self.run_name)[1].splitlines())
         at = cb.now().timestamp()
-        self.put(self.parent / "usage.json", json.dumps({"at": cb.stamp(), "windows": {
-            "seven_day": {"percent_left": 41.5, "resets_at": at + 3 * 86400},
-            "five_hour": {"percent_left": 8, "resets_at": at + 3600}}}))
+        self.put(
+            self.parent / "usage.json",
+            json.dumps({
+                "at": cb.stamp(),
+                "windows": {
+                    "seven_day": {"percent_left": 41.5, "resets_at": at + 3 * 86400},
+                    "five_hour": {"percent_left": 8, "resets_at": at + 3600}}}))
         said = " · ".join(part["text"] for part in limits.limits(self.root))
         self.assertIn("осталось 41,5 %", said)
         self.assertIn("осталось всего 8 %", said)
@@ -301,8 +346,9 @@ class TheRun(Workspace):
         self.assertEqual([], slept())
         today = cb.now().replace(hour=3, minute=41)
         self.enterContext(mock.patch.object(cb, "now", lambda: today.replace(hour=12)))
-        kept = [{"from": start.isoformat(timespec="milliseconds"),
-                 "to": (start + timedelta(minutes=51)).isoformat(timespec="milliseconds")}
+        kept = [{
+            "from": start.isoformat(timespec="milliseconds"),
+            "to": (start + timedelta(minutes=51)).isoformat(timespec="milliseconds")}
                 for start in (today - timedelta(days=1), today)]
         cb.save(self.run_dir, "slept.json", kept[1:])
         self.assertEqual(["the machine slept 03:41 to 04:32"], slept())
@@ -312,8 +358,10 @@ class TheRun(Workspace):
     def test_status_counts_the_tasks_as_the_run_viewer_does(self):
         from viewer import run_viewer
         self.start()
-        self.tasks(BACKEND, *(f"| 1 | Z{n} | {n} | T | bug | {cell} | Opus | none |"
-                              for n, cell in ((900, "none"), (901, "#900"), (902, "#900"), (903, "2099-01-01"))))
+        self.tasks(
+            BACKEND,
+            *(f"| 1 | Z{n} | {n} | T | bug | {cell} | Opus | none |"
+              for n, cell in ((900, "none"), (901, "#900"), (902, "#900"), (903, "2099-01-01"))))
         night = self.parent / BACKEND / "artifacts" / "dispatch" / self.run_name
         self.put(night / "state.json", json.dumps({"groups": {"A1": {"status": "done", "keys": ["#950", "#951"]}}}))
         now = cb.now()
@@ -321,13 +369,18 @@ class TheRun(Workspace):
         # One day for the stamp and every reader of it, so a midnight between them changes nothing.
         self.enterContext(mock.patch.object(run_viewer, "date", mock.Mock(wraps=date, today=now.date)))
         found = run_viewer.Runs(self.root, pulls=run_viewer.Unasked).totals(self.run_name)
-        self.assertEqual([1, 0, 3, 2, 2], [found[key] for key in ("ready", "running", "standing", "done", "done_today")])
-        self.assertIn("tasks: 1 ready; 0 in work; 3 standing (2 on tasks, 1 on a date); 2 done, 2 of them today; no list read of example-frontend",
-                      self.main("status", "--run", self.run_name)[1].splitlines())
+        self.assertEqual(
+            [1, 0, 3, 2, 2],
+            [found[key] for key in ("ready", "running", "standing", "done", "done_today")])
+        self.assertIn(
+            "tasks: 1 ready; 0 in work; 3 standing (2 on tasks, 1 on a date); 2 done, 2 of them today; no list read of example-frontend",
+            self.main("status", "--run", self.run_name)[1].splitlines())
 
     def test_status_counts_an_issue_paused_until_a_day_to_come_on_a_date(self):
         self.start()
-        self.tasks(BACKEND, paused=[f"| {n} | Fix it | paused | cold | the paused label is removed |" for n in (1, 2, 3)])
+        self.tasks(
+            BACKEND,
+            paused=[f"| {n} | Fix it | paused | cold | the paused label is removed |" for n in (1, 2, 3)])
         for number, day in ((1, "2099-12-30"), (2, "2026-01-01"), (3, "2099-13-30")):
             self.issue(BACKEND, number, "paused")
             self.bodies[BACKEND, number] = f"**Resume when.** Not before {day}."
@@ -337,7 +390,9 @@ class TheRun(Workspace):
     def test_status_of_a_closed_run_counts_no_other_runs_tasks(self):
         self.start()
         (self.run_dir.parent / "open").unlink()
-        self.assertIn("tasks: not counted, the run is closed", self.main("status", "--run", self.run_name)[1].splitlines())
+        self.assertIn(
+            "tasks: not counted, the run is closed",
+            self.main("status", "--run", self.run_name)[1].splitlines())
         # An `open` that names no run fails the count alone.
         self.put(self.run_dir.parent / "open", "")
         lines = self.main("status", "--run", self.run_name)[1].splitlines()
@@ -347,13 +402,22 @@ class TheRun(Workspace):
     def test_status_gives_the_owners_list_of_the_run_viewer_and_names_a_mark_that_says_nothing(self):
         from viewer import run_viewer
         self.start()
-        self.tasks(BACKEND, *(f"| 1 | Z{n} | {n} | T | bug | {cell} | Opus | none |" for n, cell in (
-            (901, "OWNER; which operator"), (902, "#901"), (903, "OWNER"), (904, "OWNER, 2099-01-01; the rewrite"))))
+        self.tasks(
+            BACKEND,
+            *(f"| 1 | Z{n} | {n} | T | bug | {cell} | Opus | none |" for n, cell in (
+                (901, "OWNER; which operator"),
+                (902, "#901"),
+                (903, "OWNER"),
+                (904, "OWNER, 2099-01-01; the rewrite"))))
         self.ask("Which of the two?")
         found = run_viewer.Runs(self.root, pulls=run_viewer.Unasked).graph()["yours"]
         lines = self.main("status", "--run", self.run_name)[1].splitlines()
-        self.assertIn(f"owner: {len(found['now'])}: {BACKEND}#901 (holds 1), Q1; on a day: {BACKEND}#904 2099-01-01", lines)
-        self.assertEqual([f"unsaid {BACKEND}#903"], [line.split(":")[0] for line in lines if line.startswith("unsaid ")])
+        self.assertIn(
+            f"owner: {len(found['now'])}: {BACKEND}#901 (holds 1), Q1; on a day: {BACKEND}#904 2099-01-01",
+            lines)
+        self.assertEqual(
+            [f"unsaid {BACKEND}#903"],
+            [line.split(":")[0] for line in lines if line.startswith("unsaid ")])
         self.assertIn("1 on the conductor", next(line for line in lines if line.startswith("tasks: ")))
 
     def test_a_question_keeps_its_text_in_the_runs_language_for_the_viewer(self):
@@ -377,8 +441,9 @@ class TheRun(Workspace):
               for ago in minutes_ago]
         records = [{"type": "attachment", "timestamp": each, "attachment": {"type": "hook_cancelled", **fields}}
                    for each in at]
-        self.put(cb.PROJECTS / cb.project_slug(str(self.parent / repo / worktree)) / "s.jsonl",
-                 "".join(f"{json.dumps(record)}\n" for record in ("not a record", *records)))
+        self.put(
+            cb.PROJECTS / cb.project_slug(str(self.parent / repo / worktree)) / "s.jsonl",
+            "".join(f"{json.dumps(record)}\n" for record in ("not a record", *records)))
 
     def waves(self):
         return [line for line in self.main("status", "--run", self.run_name)[1].splitlines() if line.startswith("wave: ")]
@@ -386,8 +451,10 @@ class TheRun(Workspace):
     def running(self, sid, repo, *gids):
         """A night of `repo` whose groups `gids` run, each in a worktree of its own name."""
         path = self.parent / repo / "artifacts" / "dispatch" / self.run_name
-        self.put(path / "state.json", json.dumps({"groups": {
-            gid: {"status": "running", "worktree": f".claude/worktrees/{gid.lower()}"} for gid in gids}}))
+        self.put(
+            path / "state.json",
+            json.dumps({"groups": {
+                gid: {"status": "running", "worktree": f".claude/worktrees/{gid.lower()}"} for gid in gids}}))
         return cb.Night(sid, repo, path, len(gids), len(gids))
 
     def test_status_names_a_wave_of_cancelled_hooks_in_several_executors(self):
@@ -405,8 +472,10 @@ class TheRun(Workspace):
         self.cancelled(ADMIN, ".claude/worktrees/b1", 7, 300, timedOut=True)
         said = self.waves()
         self.assertEqual(1, len(said), said)
-        self.assertRegex(said[0], r"^wave: 3 hooks cancelled at their limits in 2 executors at once, "
-                                  r"\d\d:\d\d to \d\d:\d\d: s1 A1, s2 B1; ")
+        self.assertRegex(
+            said[0],
+            r"^wave: 3 hooks cancelled at their limits in 2 executors at once, "
+            r"\d\d:\d\d to \d\d:\d\d: s1 A1, s2 B1; ")
 
     def test_status_is_fourteen_lines_at_most(self):
         self.start()
@@ -447,13 +516,15 @@ class TheAlerts(Workspace):
     def test_a_repository_whose_alerts_cannot_be_read_is_named(self):
         self.start()
         unread = "unread: the alerts of {}, not known to be clean: "
-        self.assertEqual([f"{ADMIN} {unread.format(ADMIN)}its helper comes with a harness sync"],
-                         self.said("--run", self.run_name, "--repos", ADMIN))
+        self.assertEqual(
+            [f"{ADMIN} {unread.format(ADMIN)}its helper comes with a harness sync"],
+            self.said("--run", self.run_name, "--repos", ADMIN))
         for code, why in (("sys.exit('refused: no list')", "exit 1: refused: no list"), ("sys.exit(0)", "exit 0:")):
             with self.subTest(code=code):
                 self.stand_in(BACKEND, code)
-                self.assertEqual([f"{BACKEND} {unread.format(BACKEND)}{why}"],
-                                 [line.strip() for line in self.said("--run", self.run_name, "--repos", BACKEND)])
+                self.assertEqual(
+                    [f"{BACKEND} {unread.format(BACKEND)}{why}"],
+                    [line.strip() for line in self.said("--run", self.run_name, "--repos", BACKEND)])
         # Its own 3 has named what it could not read.
         self.stand_in(BACKEND, "print('unread: code scanning'); sys.exit(3)")
         self.assertEqual([f"{BACKEND} unread: code scanning"], self.said("--run", self.run_name, "--repos", BACKEND))
@@ -497,27 +568,42 @@ class TheSurvey(Workspace):
         today = date.today()
         self.enterContext(mock.patch.object(cb, "date", mock.Mock(wraps=date, today=lambda: today)))
         tomorrow = (today + timedelta(days=1)).isoformat()
-        self.tasks(BACKEND, task_row(1), task_row(2, "OWNER"), task_row(5, tomorrow), task_row(6, "#1"),
-                   task_row(7, "OWNER"), task_row(8, db.UNPLACED), task_row(12),
-                   in_progress=["| A9 | 9 | Fix it | `fix/it` | started |"])
+        self.tasks(
+            BACKEND,
+            task_row(1),
+            task_row(2, "OWNER"),
+            task_row(5, tomorrow),
+            task_row(6, "#1"),
+            task_row(7, "OWNER"),
+            task_row(8, db.UNPLACED),
+            task_row(12),
+            in_progress=["| A9 | 9 | Fix it | `fix/it` | started |"])
         lines = self.survey()
         kinds = ("ready", "owner", "paused", "tracking", "dated", "blocked", "owner", "ready", "blocked", "ready")
-        self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in enumerate(kinds, 1)],
-                         [line for line in lines if line.endswith(" Title")])
+        self.assertEqual(
+            [f"{BACKEND}#{n} {kind} Title" for n, kind in enumerate(kinds, 1)],
+            [line for line in lines if line.endswith(" Title")])
         self.assertIn(f"{BACKEND}#12 owner {db.NOT_OWNERS}", lines)
         self.assertLessEqual(len(next(line for line in lines if line.startswith(ADMIN)).split(" ", 2)[2]), 60)
-        self.assertEqual({BACKEND, ADMIN}, {name for name, found in cb.load(self.run_dir, "survey.json").items()
-                                            if found["issues"]})
+        self.assertEqual(
+            {BACKEND, ADMIN},
+            {name for name, found in cb.load(self.run_dir, "survey.json").items()
+             if found["issues"]})
 
     def test_the_day_a_pause_names_is_read_from_its_row_and_its_text(self):
-        for text, day in (("**Resume when.** Not before 2099-12-30.", "2099-12-30"),
-                          ("Why.\r\n\r\n## Resume when\r\n\r\nOn 2099-12-30, or so.\r\n\r\n## Where\r\n2100-01-01", "2099-12-30"),
-                          ("Resume when: decided on 2026-11-03,\nnot before 2099-12-30 (the pilot ends 2100-01-01)", "2099-12-30"),
-                          ("**Paused.** Cold. **Resume when.** #12 closes, or from 2099-12-30", "2099-12-30"),
-                          ("**Resume when.** Not before 2026-01-01.", "2026-01-01"),
-                          ("**Resume when.** Not before 2099-02-30, or 2099-12-30.", ""), ("**Resume when.** Next spring.", ""),
-                          ("Not before 2099-12-30.", ""), ("## Resume when\n\n## Where\n\n2099-12-30", ""),
-                          ("**Resume when.** It is warm.\n\nFiled 2099-12-30.", ""), ("", "")):
+        for text, day in (
+            ("**Resume when.** Not before 2099-12-30.", "2099-12-30"),
+            ("Why.\r\n\r\n## Resume when\r\n\r\nOn 2099-12-30, or so.\r\n\r\n## Where\r\n2100-01-01", "2099-12-30"),
+            ("Resume when: decided on 2026-11-03,\nnot before 2099-12-30 (the pilot ends 2100-01-01)", "2099-12-30"),
+            ("**Paused.** Cold. **Resume when.** #12 closes, or from 2099-12-30", "2099-12-30"),
+            ("**Resume when.** Not before 2026-01-01.", "2026-01-01"),
+            ("**Resume when.** Not before 2099-02-30, or 2099-12-30.", ""),
+            ("**Resume when.** Next spring.", ""),
+            ("Not before 2099-12-30.", ""),
+            ("## Resume when\n\n## Where\n\n2099-12-30", ""),
+            ("**Resume when.** It is warm.\n\nFiled 2099-12-30.", ""),
+            ("", "")
+        ):
             self.bodies[BACKEND, 1] = text
             with self.subTest(text):
                 self.assertEqual(day, cb._text_day(cb.repository(BACKEND), 1))
@@ -525,10 +611,16 @@ class TheSurvey(Workspace):
         for number in (1, 2, 3, 4):
             self.issue(BACKEND, number, "paused")
         self.bodies.update({(BACKEND, 1): "**Resume when.** Not before 2099-12-30.", (BACKEND, 2): "", (BACKEND, 3): ""})
-        self.tasks(BACKEND, paused=[f"| {n} | Fix it | paused | cold | {cell} |" for n, cell in (
-            (1, "the paused label is removed"), (2, "Not before 2099-01-02"), (3, "Not before 2026-01-02"), (4, "2099-01-04"))])
-        self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in enumerate(("dated", "dated", "paused", "dated"), 1)],
-                         [line for line in self.survey() if line.endswith(" Title")])
+        self.tasks(
+            BACKEND,
+            paused=[f"| {n} | Fix it | paused | cold | {cell} |" for n, cell in (
+                (1, "the paused label is removed"),
+                (2, "Not before 2099-01-02"),
+                (3, "Not before 2026-01-02"),
+                (4, "2099-01-04"))])
+        self.assertEqual(
+            [f"{BACKEND}#{n} {kind} Title" for n, kind in enumerate(("dated", "dated", "paused", "dated"), 1)],
+            [line for line in self.survey() if line.endswith(" Title")])
 
     def test_the_text_of_an_issue_the_owner_did_not_open_names_no_day(self):
         self.start()
@@ -537,7 +629,9 @@ class TheSurvey(Workspace):
             self.bodies[BACKEND, number] = "**Resume when.** Not before 2099-12-30."
         self.tasks(BACKEND, paused=["| 2 | Fix it | paused | cold | Not before 2099-01-02 |"])
         lines = self.survey()
-        self.assertEqual(["paused", "dated"], [line.split()[1] for line in lines if line.startswith((f"{BACKEND}#1 ", f"{BACKEND}#2 "))])
+        self.assertEqual(
+            ["paused", "dated"],
+            [line.split()[1] for line in lines if line.startswith((f"{BACKEND}#1 ", f"{BACKEND}#2 "))])
         self.assertEqual([], self.text_reads)
 
     def test_a_paused_issues_text_is_read_again_only_where_it_changed_or_did_not_read(self):
@@ -557,10 +651,14 @@ class TheSurvey(Workspace):
         self.start()
         for number in range(1, 5):
             self.issue(BACKEND, number, "agent-skip")
-        self.tasks(BACKEND, task_row(1), task_row(2, "2026-01-01; by hand"),
-                   in_progress=["| A9 | 4 | Fix it | `fix/it` | started |"])
-        self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in enumerate(("owner",) * 3 + ("blocked",), 1)],
-                         [line for line in self.survey() if line.endswith(" Title")])
+        self.tasks(
+            BACKEND,
+            task_row(1),
+            task_row(2, "2026-01-01; by hand"),
+            in_progress=["| A9 | 4 | Fix it | `fix/it` | started |"])
+        self.assertEqual(
+            [f"{BACKEND}#{n} {kind} Title" for n, kind in enumerate(("owner",) * 3 + ("blocked",), 1)],
+            [line for line in self.survey() if line.endswith(" Title")])
 
     def test_an_answer_on_an_agent_skip_issue_is_no_work_for_a_night(self):
         self.start()
@@ -585,13 +683,16 @@ class TheSurvey(Workspace):
         self.issue(BACKEND, 3, "paused")
         # Its labels put it under Tracking, which no night launches either: no lift, so the next reconcile's.
         self.issue(BACKEND, 4, "tracking")
-        self.tasks(BACKEND, paused=["| 1 | Fix it | bug | The owner paused it | Asked |",
-                                    "| 2 | Fix it | bug | The owner paused it | Asked |",
-                                    "| 3 | Fix it | paused | The owner paused it | Asked |",
-                                    "| 4 | Fix it | tracking | The owner paused it | Asked |"])
-        self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in ((1, "ready"), (2, "owner"), (3, "paused"),
-                                                                       (4, "tracking"))],
-                         self.survey("--repos", BACKEND))
+        self.tasks(
+            BACKEND,
+            paused=[
+                "| 1 | Fix it | bug | The owner paused it | Asked |",
+                "| 2 | Fix it | bug | The owner paused it | Asked |",
+                "| 3 | Fix it | paused | The owner paused it | Asked |",
+                "| 4 | Fix it | tracking | The owner paused it | Asked |"])
+        self.assertEqual(
+            [f"{BACKEND}#{n} {kind} Title" for n, kind in ((1, "ready"), (2, "owner"), (3, "paused"), (4, "tracking"))],
+            self.survey("--repos", BACKEND))
         self.assertEqual([(BACKEND, 1), (BACKEND, 2)], self.synced)
         listed = db.parse_tasks((self.parent / ".todo" / f"{BACKEND}.md").read_text(encoding="utf-8"))
         self.assertEqual(([1, 2], [3, 4]), ([r.number for r in listed.remaining], [r.number for r in listed.paused]))
@@ -605,17 +706,23 @@ class TheSurvey(Workspace):
         self.issue(BACKEND, 1)
         self.tasks(BACKEND, paused=["| 1 | Fix it | bug | The owner paused it | Asked |"])
         with mock.patch.object(cb, "sync_row", side_effect=cb.Refusal("tasks sync 1 exited 3: gh failed")):
-            self.assertEqual([f"{BACKEND}#1 ready Title", f"{BACKEND}#1 unmoved: tasks sync 1 exited 3: gh failed"],
-                             self.survey("--repos", BACKEND))
-        self.assertEqual({"1": "tasks sync 1 exited 3: gh failed"},
-                         cb.load(self.run_dir, "survey.json")[BACKEND]["unmoved"])
+            self.assertEqual(
+                [f"{BACKEND}#1 ready Title", f"{BACKEND}#1 unmoved: tasks sync 1 exited 3: gh failed"],
+                self.survey("--repos", BACKEND))
+        self.assertEqual(
+            {"1": "tasks sync 1 exited 3: gh failed"},
+            cb.load(self.run_dir, "survey.json")[BACKEND]["unmoved"])
 
     def test_a_row_blocked_by_an_answered_question_elsewhere_is_hinted_and_stays_blocked(self):
         # A list of the owner's decisions stays open for the rest of them, and held a row whose one was answered.
         decided = "Which?\n\n## Owner decisions\n\n- 2026-11-30: Q: Old? A: No\n- 2026-12-08: Q: Which? A: The first\n"
-        texts = {5: (["question"], decided, "2026-12-01"), 6: (["question"], "Which?", "2026-12-01"),
-                 7: (["bug"], decided, "2026-12-01"), 8: (["Question"], decided, "2026-12-09"),
-                 9: (["question"], decided, "2026-12-01"), 11: (["question"], decided, "2026-12-01")}
+        texts = {
+            5: (["question"], decided, "2026-12-01"),
+            6: (["question"], "Which?", "2026-12-01"),
+            7: (["bug"], decided, "2026-12-01"),
+            8: (["Question"], decided, "2026-12-09"),
+            9: (["question"], decided, "2026-12-01"),
+            11: (["question"], decided, "2026-12-01")}
         read = []
 
         def gh(argv, _cwd):
@@ -623,8 +730,11 @@ class TheSurvey(Workspace):
             labels, body, day = texts[int(argv[3])]
             # The last is a stranger's, who could have written the decision too.
             by = "stranger" if argv[3] == "11" else "O"
-            return 0, json.dumps({"author": {"login": by}, "labels": [{"name": name} for name in labels],
-                                  "body": body, "createdAt": f"{day}T10:00:00Z"}), ""
+            return 0, json.dumps({
+                "author": {"login": by},
+                "labels": [{"name": name} for name in labels],
+                "body": body,
+                "createdAt": f"{day}T10:00:00Z"}), ""
         self.start()
         for number in texts:
             self.issue(BACKEND, number, is_open=number != 9)
@@ -675,8 +785,9 @@ class TheSurvey(Workspace):
         with mock.patch.object(dr, "greens", lambda _path, found, _resumed, stuck: ({}, []), create=True), \
                 mock.patch.object(dr, "loop_holds", lambda _path, found, _on, _read: {found[0].id: why}, create=True):
             self.assertEqual([f"{BACKEND}#1 ready Title"], self.survey("--repos", BACKEND), "that night holds none")
-            self.put(self.parent / BACKEND / ".claude" / "scripts" / "dispatch_run.py",
-                     "def greens(a):\n    pass\ndef loop_holds(a):\n    pass\n")
+            self.put(
+                self.parent / BACKEND / ".claude" / "scripts" / "dispatch_run.py",
+                "def greens(a):\n    pass\ndef loop_holds(a):\n    pass\n")
             self.assertEqual([f"{BACKEND}#1 blocked Title"], self.survey("--repos", BACKEND))
             self.assertEqual(why, cb.load(self.run_dir, "survey.json")[BACKEND]["issues"][0]["why"])
             # With no night to say it, the survey's own read is what the session hears it from.
@@ -686,11 +797,15 @@ class TheSurvey(Workspace):
         self.start()
         for number in (1, 2, 3, 4):
             self.issue(BACKEND, number)
-        self.tasks(BACKEND, task_row(1, group="A1"), task_row(2, "OWNER", group="A1"), task_row(3, group="A3"),
-                   task_row(4, group="A3"))
-        self.assertEqual([f"{BACKEND}#{n} {kind} Title" for n, kind in ((1, "blocked"), (2, "owner"), (3, "ready"),
-                                                                       (4, "ready"))],
-                         self.survey("--repos", BACKEND))
+        self.tasks(
+            BACKEND,
+            task_row(1, group="A1"),
+            task_row(2, "OWNER", group="A1"),
+            task_row(3, group="A3"),
+            task_row(4, group="A3"))
+        self.assertEqual(
+            [f"{BACKEND}#{n} {kind} Title" for n, kind in ((1, "blocked"), (2, "owner"), (3, "ready"), (4, "ready"))],
+            self.survey("--repos", BACKEND))
         # The owner row no question names is said too.
         self.assertEqual([f"unasked {BACKEND}#2", f"plan: no step moves {BACKEND}#3, {BACKEND}#4"], self.wake())
         self.issue(BACKEND, 3, is_open=False)
@@ -722,8 +837,9 @@ class TheSurvey(Workspace):
     def test_dry_run_writes_nothing(self):
         self.issue(BACKEND, 1)
         before = sorted(self.parent.rglob("*"))
-        self.assertEqual((0, f"{BACKEND}#1 ready Title\nexample-frontend no-harness no .harness/config.json"),
-                         self.main("survey", "--dry-run"))
+        self.assertEqual(
+            (0, f"{BACKEND}#1 ready Title\nexample-frontend no-harness no .harness/config.json"),
+            self.main("survey", "--dry-run"))
         self.assertEqual(before, sorted(self.parent.rglob("*")))
 
     def test_the_shipped_list_is_the_public_targets(self):
@@ -752,8 +868,10 @@ class TheSurvey(Workspace):
         with self.assertRaisesRegex(cb.Refusal, "cannot read the private targets"):
             cb.repositories()
         self.conducted("secret-shop")
-        self.put(self.parent / ".private" / "harness-targets.json", json.dumps(
-            [{"repo": "o/secret-shop", "checks": ["build"], "config": {"repo": "o/secret-shop"}}]))
+        self.put(
+            self.parent / ".private" / "harness-targets.json",
+            json.dumps(
+                [{"repo": "o/secret-shop", "checks": ["build"], "config": {"repo": "o/secret-shop"}}]))
         self.assertEqual([*REPOS, "secret-shop"], [repo.name for repo in cb.repositories()])
         self.assertEqual(["secret-shop"], [repo.name for repo in cb.repositories(["secret-shop"])])
 
@@ -786,19 +904,24 @@ class ThePlan(Workspace):
         self.refused("s2 is running", steps["s1"], {**steps["s2"], "status": "pending"})
         self.refused("s3 is new", steps["s1"], steps["s2"], step("s3", FRONTEND, status="done"))
         self.planned(steps["s1"], steps["s2"], step("s3", FRONTEND))
-        self.refused("the helpers alone change a status", steps["s1"], steps["s2"],
-                     step("s3", FRONTEND, status="done"))
+        self.refused("the helpers alone change a status", steps["s1"], steps["s2"], step("s3", FRONTEND, status="done"))
 
     def test_plan_rewrite_refuses_a_step_out_of_shape(self):
-        for said, bad in (("id such as s1", {"id": "x"}), ("unknown keys: pid", step("s1", pid=4)),
-                          ("kind is not", step("s1", kind="sleep")), ("is after s9", step("s1", after=["s9"])),
-                          ("blocked by Q1", step("s1", blocked_by=["Q1"])), ("has no why", step("s1", why=" ")),
-                          ("no question in blocked_by", step("s1", kind="ask")),
-                          ("pr-merged with no number", wait("s1", cond="pr-merged")),
-                          ("no pull request number", wait("s1", number="#71")),
-                          ("date with no until", wait("s1", cond="date")),
-                          ("no ISO date", wait("s1", cond="date", until="soon")),
-                          ("has no type of", wait("s1", cond="later")), ("is a run with a cond", step("s1", cond={}))):
+        for said, bad in (
+            ("id such as s1", {"id": "x"}),
+            ("unknown keys: pid", step("s1", pid=4)),
+            ("kind is not", step("s1", kind="sleep")),
+            ("is after s9", step("s1", after=["s9"])),
+            ("blocked by Q1", step("s1", blocked_by=["Q1"])),
+            ("has no why", step("s1", why=" ")),
+            ("no question in blocked_by", step("s1", kind="ask")),
+            ("pr-merged with no number", wait("s1", cond="pr-merged")),
+            ("no pull request number", wait("s1", number="#71")),
+            ("date with no until", wait("s1", cond="date")),
+            ("no ISO date", wait("s1", cond="date", until="soon")),
+            ("has no type of", wait("s1", cond="later")),
+            ("is a run with a cond", step("s1", cond={}))
+        ):
             with self.subTest(said=said):
                 self.refused(said, bad)
         self.refused("two steps share an id", step("s1"), step("s1", ADMIN))
@@ -820,9 +943,18 @@ class ThePlan(Workspace):
     def test_a_second_night_needs_a_change_the_first_planned_one_will_not_see(self):
         harness, first, sync = step("s1", HARNESS), step("s2"), wait("s3", after=["s1"])
         self.planned(harness, first, sync, step("s4", after=["s3"], trigger="s3: the sync opened"))
-        self.refused("names nothing that changed", harness, sync, {**first, "after": ["s3"]},
-                     step("s4", after=["s2", "s3"], trigger="s3: the sync opened"))
-        self.refused("names nothing that changed", harness, first, sync, step("s4", trigger="s3, which it is not after"))
+        self.refused(
+            "names nothing that changed",
+            harness,
+            sync,
+            {**first, "after": ["s3"]},
+            step("s4", after=["s2", "s3"], trigger="s3: the sync opened"))
+        self.refused(
+            "names nothing that changed",
+            harness,
+            first,
+            sync,
+            step("s4", trigger="s3, which it is not after"))
 
     def test_a_trigger_names_a_change_since_the_last_night(self):
         self.issue(BACKEND, 4, updated="2099-01-01T00:00:00Z")
@@ -851,8 +983,14 @@ class ThePlan(Workspace):
 
 class TheWake(Workspace):
     def test_wake_shares_budget(self):
-        for pairs, ready, expected in ((6, 2, [3, 3]), (6, 6, [1] * 6), (2, 3, [1, 1]), (6, 1, [4]), (12, 2, [4, 4]),
-                                       (0, 2, [])):
+        for pairs, ready, expected in (
+            (6, 2, [3, 3]),
+            (6, 6, [1] * 6),
+            (2, 3, [1, 1]),
+            (6, 1, [4]),
+            (12, 2, [4, 4]),
+            (0, 2, [])
+        ):
             with self.subTest(pairs=pairs, ready=ready):
                 self.assertEqual(expected, cb.shares(pairs, ready))
         self.start(pairs=2)
@@ -892,8 +1030,10 @@ class TheWake(Workspace):
 
     def test_one_checkout_holds_one_night(self):
         self.start()
-        self.planned(wait("s1", cond="date", until="2020-01-01"), step("s2"),
-                     step("s3", after=["s1"], trigger="s1 came"))
+        self.planned(
+            wait("s1", cond="date", until="2020-01-01"),
+            step("s2"),
+            step("s3", after=["s1"], trigger="s1 came"))
         self.assertEqual(["wait s1 date", f"launch s2 {BACKEND} --pairs 4"], self.wake())
         self.ended("s1", unmet=cb.stamp())
         self.assertEqual(["none: s2 running"], self.wake())
@@ -902,8 +1042,11 @@ class TheWake(Workspace):
 
     def test_two_nights_due_at_once_in_one_checkout_start_one(self):
         self.start()
-        self.planned(wait("s1", cond="date", until="2020-01-01"), step("s2", after=["s1"]),
-                     wait("s3", cond="date", until="2020-01-01"), step("s4", after=["s3"], trigger="s3 came"))
+        self.planned(
+            wait("s1", cond="date", until="2020-01-01"),
+            step("s2", after=["s1"]),
+            wait("s3", cond="date", until="2020-01-01"),
+            step("s4", after=["s3"], trigger="s3 came"))
         self.assertEqual(["wait s1 date", "wait s3 date"], self.wake())
         self.ended("s1", unmet=cb.stamp())
         self.ended("s3", unmet=cb.stamp())
@@ -911,16 +1054,20 @@ class TheWake(Workspace):
 
     def test_a_night_whose_trigger_came_to_nothing_is_not_started(self):
         self.start()
-        self.planned(step("s1"), step("s2", ADMIN), wait("s3", cond="date", until="2020-01-01"),
-                     step("s4", after=["s1", "s2"], trigger="s2 changed what it depends on"),
-                     step("s5", after=["s1", "s3"], trigger="s3 came"),
-                     step("s6", ADMIN, after=["s4"], trigger="s4 changed what it depends on"))
+        self.planned(
+            step("s1"),
+            step("s2", ADMIN),
+            wait("s3", cond="date", until="2020-01-01"),
+            step("s4", after=["s1", "s2"], trigger="s2 changed what it depends on"),
+            step("s5", after=["s1", "s3"], trigger="s3 came"),
+            step("s6", ADMIN, after=["s4"], trigger="s4 changed what it depends on"))
         self.wake()
         for sid in ("s1", "s2", "s3"):
             self.ended(sid)
         unmoved = "nothing its trigger names changed"
-        self.assertEqual([f"skip s4 {BACKEND}: {unmoved}", f"skip s5 {BACKEND}: {unmoved}",
-                          f"skip s6 {ADMIN}: {unmoved}", "end"], self.wake())
+        self.assertEqual(
+            [f"skip s4 {BACKEND}: {unmoved}", f"skip s5 {BACKEND}: {unmoved}", f"skip s6 {ADMIN}: {unmoved}", "end"],
+            self.wake())
         # A skipped night holds no later one to what changed since it.
         cb.save(self.run_dir, "s2.result.json", {**NIGHT, "merged": [], "filed": [61]})
         self.planned(*self.steps().values(), step("s7", after=["s2"], trigger="s2 filed #61"))
@@ -929,9 +1076,13 @@ class TheWake(Workspace):
     def test_a_sync_opened_after_the_last_night_launched_is_a_change_though_it_was_never_unmet(self):
         # 2026-12-11: three syncs opened by hand before their waits began, and wake skipped every run behind them.
         self.start()
-        self.planned(step("s1"), step("s2", ADMIN), wait("s3", after=["s1"]), wait("s4", ADMIN, after=["s2"]),
-                     step("s5", after=["s3"], trigger="s3: the sync opened"),
-                     step("s6", ADMIN, after=["s4"], trigger="s4: the sync opened"))
+        self.planned(
+            step("s1"),
+            step("s2", ADMIN),
+            wait("s3", after=["s1"]),
+            wait("s4", ADMIN, after=["s2"]),
+            step("s5", after=["s3"], trigger="s3: the sync opened"),
+            step("s6", ADMIN, after=["s4"], trigger="s4: the sync opened"))
         self.wake()
         before = cb.stamp()
         self.ended("s1", launched=cb.stamp())
@@ -940,8 +1091,9 @@ class TheWake(Workspace):
         # s3's sync was open before its night launched, which saw it; s4's opened after its night launched.
         self.ended("s3", opened=before)
         self.ended("s4", opened=cb.stamp())
-        self.assertEqual([f"skip s5 {BACKEND}: nothing its trigger names changed", f"launch s6 {ADMIN} --pairs 4"],
-                         self.wake())
+        self.assertEqual(
+            [f"skip s5 {BACKEND}: nothing its trigger names changed", f"launch s6 {ADMIN} --pairs 4"],
+            self.wake())
 
     def test_wake_holds_step_blocked_by_open_question_and_launches_the_rest(self):
         self.start()
@@ -956,8 +1108,10 @@ class TheWake(Workspace):
     def test_an_ask_step_is_asked_in_its_turn_and_ends_on_its_answer(self):
         self.start()
         self.ask()
-        self.planned(step("s1"), step("s2", None, "ask", after=["s1"], blocked_by=["Q1"]),
-                     step("s3", ADMIN, after=["s2"]))
+        self.planned(
+            step("s1"),
+            step("s2", None, "ask", after=["s1"], blocked_by=["Q1"]),
+            step("s3", ADMIN, after=["s2"]))
         self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
         self.ended("s1")
         self.assertEqual(["ask Q1"], self.wake())
@@ -1016,8 +1170,9 @@ class TheWake(Workspace):
 
     def test_a_night_left_open_is_given_what_it_opened_with(self):
         self.start(pairs=4)
-        self.put(self.parent / BACKEND / "artifacts" / "dispatch" / "20261201-100000" / "state.json",
-                 json.dumps({"conducted": True, "pairs": 4, "groups": {}}))
+        self.put(
+            self.parent / BACKEND / "artifacts" / "dispatch" / "20261201-100000" / "state.json",
+            json.dumps({"conducted": True, "pairs": 4, "groups": {}}))
         self.planned(step("s1", ADMIN), step("s2"), step("s3", FRONTEND, after=["s1"]))
         self.assertEqual([f"launch s2 {BACKEND} --pairs 4"], self.wake())
         self.ended("s2")
@@ -1046,8 +1201,9 @@ class TheWake(Workspace):
         self.ended("s4")
         self.assertEqual([f"launch s5 {REPOS[4]} --pairs 1"], self.wake())
         changed = cb.load(self.run_dir, "state.json")["pairs_changed"]
-        self.assertEqual([(2, 4, "the owner in Telegram"), (4, 1, "the owner in the terminal")],
-                         [(each["from"], each["to"], each["by"]) for each in changed])
+        self.assertEqual(
+            [(2, 4, "the owner in Telegram"), (4, 1, "the owner in the terminal")],
+            [(each["from"], each["to"], each["by"]) for each in changed])
         lines = [f"{each['from']} to {each['to']} at {each['at']} by {each['by']}" for each in changed]
         self.assertIn(f"pairs changed: {'; '.join(lines)}", self.main("status", "--run", self.run_name)[1].splitlines())
         report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8").splitlines()
@@ -1094,8 +1250,9 @@ class ThePool(Workspace):
         groups.update({f"M{at}": {"rows": []} for at in range(moved)})
         groups.update({f"E{at}": {"status": "merged", "rows": []} for at in range(ended)})
         name = "20261209-100000"
-        path = self.put(self.parent / repo / "artifacts" / "dispatch" / name / "state.json",
-                        json.dumps({"run": name, "conducted": conducted, "pairs": pairs, "groups": groups}))
+        path = self.put(
+            self.parent / repo / "artifacts" / "dispatch" / name / "state.json",
+            json.dumps({"run": name, "conducted": conducted, "pairs": pairs, "groups": groups}))
         entries = cb.load(self.run_dir, "children.json")
         entries[sid]["run"] = name
         cb.save(self.run_dir, "children.json", entries)
@@ -1145,8 +1302,10 @@ class ThePool(Workspace):
         # still it keeps what it was launched with.
         self.assertEqual(["none: s1 running"], self.wake())
         self.assertEqual(4, self.ceiling(night))
-        self.assertEqual(f"idle 4: 4 held by s1 {BACKEND} which has not reached its board and keeps what it was "
-                         "launched with", self.main("status", "--run", self.run_name)[1].splitlines()[2])
+        self.assertEqual(
+            f"idle 4: 4 held by s1 {BACKEND} which has not reached its board and keeps what it was "
+            "launched with",
+            self.main("status", "--run", self.run_name)[1].splitlines()[2])
         # Its board has placed a group, merged since: it is counted as any night is.
         self.dispatched("s1", BACKEND, 4, ended=1)
         self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", "none: s1 running"], self.wake())
@@ -1176,8 +1335,10 @@ class ThePool(Workspace):
     def test_a_night_released_early_keeps_its_place_in_the_plan_within_its_rank(self):
         self.start(pairs=3)
         self.ask()
-        self.planned(step("s1", HARNESS), step("s2", after=["s1"], trigger="s1: the harness goes first"),
-                     step("s3", REPOS[4], blocked_by=["Q1"]))
+        self.planned(
+            step("s1", HARNESS),
+            step("s2", after=["s1"], trigger="s1: the harness goes first"),
+            step("s3", REPOS[4], blocked_by=["Q1"]))
         self.assertEqual(["ask Q1", f"launch s1 {HARNESS} --pairs 3"], self.wake())
         self.surveyed(BACKEND, 5)
         self.dispatched("s1", HARNESS, 3, running=2)
@@ -1208,8 +1369,9 @@ class ThePool(Workspace):
         self.surveyed(BACKEND, 1, 2, 3)
         backend = self.dispatched("s1", BACKEND, 3, running=3)
         admin = self.dispatched("s2", ADMIN, 3, running=1)
-        self.assertEqual([f"pool s1 {BACKEND}: 3 to 4", f"pool s2 {ADMIN}: 3 to 1", "none: s1, s2 running"],
-                         self.wake())
+        self.assertEqual(
+            [f"pool s1 {BACKEND}: 3 to 4", f"pool s2 {ADMIN}: 3 to 1", "none: s1, s2 running"],
+            self.wake())
         self.assertEqual((4, 1, "pairs 6, free 1"), (self.ceiling(backend), self.ceiling(admin), self.pairs_line()))
         # Between wakes the listener moves a ceiling itself, and leaves a night that could start to the session.
         self.assertEqual([], cb.rebalance(self.run_dir))
@@ -1274,8 +1436,9 @@ class ThePool(Workspace):
         # The harness is first in the owner's order and has more ready, and still the frontend's night starts.
         self.planned(step("s1", HARNESS), step("s2", FRONTEND))
         self.assertEqual([f"launch s2 {FRONTEND} --pairs 1"], self.wake())
-        self.assertIn(f"weight {FRONTEND}#5: 2 elsewhere, 0 here, chain 1; frees {ADMIN}#8, {BACKEND}#7",
-                      self.main("status", "--run", self.run_name)[1].splitlines())
+        self.assertIn(
+            f"weight {FRONTEND}#5: 2 elsewhere, 0 here, chain 1; frees {ADMIN}#8, {BACKEND}#7",
+            self.main("status", "--run", self.run_name)[1].splitlines())
 
     def test_a_dispatch_board_with_no_weights_leaves_the_owners_order(self):
         self.start(pairs=1)
@@ -1300,14 +1463,16 @@ class ThePool(Workspace):
         self.assertEqual((1, 2), (self.ceiling(harness), self.ceiling(frontend)))
         # With more free than ready work wants, the night heading the critical path is raised to the ceiling.
         self.assertEqual(0, self.main("pairs", 8, "--by", "terminal", "--run", self.run_name)[0])
-        self.assertEqual([f"pool s1 {HARNESS}: 1 to 3", f"pool s2 {FRONTEND}: 2 to 4", "none: s1, s2 running"],
-                         self.wake())
+        self.assertEqual(
+            [f"pool s1 {HARNESS}: 1 to 3", f"pool s2 {FRONTEND}: 2 to 4", "none: s1, s2 running"],
+            self.wake())
         # Its night runs the head now: it keeps the raise for the rows the head's merge frees, and says so.
         self.tasks(FRONTEND, in_progress=["| A5 | 5 | Fix it | `fix/it` | started |"])
         self.assertEqual(["none: s1, s2 running"], self.wake())
         self.assertEqual(4, self.ceiling(frontend))
-        self.assertIn(f"3 held by s2 {FRONTEND} on the critical path, for the rows its merges free",
-                      self.main("status", "--run", self.run_name)[1].splitlines()[2])
+        self.assertIn(
+            f"3 held by s2 {FRONTEND} on the critical path, for the rows its merges free",
+            self.main("status", "--run", self.run_name)[1].splitlines()[2])
 
 
 class WhatANightCanStart(Workspace):
@@ -1317,11 +1482,13 @@ class WhatANightCanStart(Workspace):
 
     def night(self, sid, repo, pairs, running=(), landed=(), **state):
         """The night `sid`, its board run, with the groups `running` and `landed` and what its last wake recorded."""
-        groups = {**{gid: {"status": "merged", "rows": []} for gid in landed},
-                  **{gid: {"status": "running", "rows": []} for gid in running}}
+        groups = {
+            **{gid: {"status": "merged", "rows": []} for gid in landed},
+            **{gid: {"status": "running", "rows": []} for gid in running}}
         name = "20261209-100000"
-        path = self.put(self.parent / repo / "artifacts" / "dispatch" / name / "state.json",
-                        json.dumps({"run": name, "conducted": True, "pairs": pairs, "groups": groups, **state}))
+        path = self.put(
+            self.parent / repo / "artifacts" / "dispatch" / name / "state.json",
+            json.dumps({"run": name, "conducted": True, "pairs": pairs, "groups": groups, **state}))
         entries = cb.load(self.run_dir, "children.json")
         entries[sid]["run"] = name
         cb.save(self.run_dir, "children.json", entries)
@@ -1339,8 +1506,12 @@ class WhatANightCanStart(Workspace):
         for name, text in texts.items():
             self.put(night.parent / "bodies" / f"{name[1:]}.txt", text)
 
-    HELD = {"C1": "overlaps X3, B7", "F11": "overlaps X3", "P2": "overlaps X3", "T1": "overlaps X3",
-            "L14": "a low findings batch of 1 open item, held while other work is ready"}
+    HELD = {
+        "C1": "overlaps X3, B7",
+        "F11": "overlaps X3",
+        "P2": "overlaps X3",
+        "T1": "overlaps X3",
+        "L14": "a low findings batch of 1 open item, held while other work is ready"}
     READY = {"C1": 1, "F11": 2, "P2": 3, "T1": 4, "L14": 5}
 
     def held_night(self):
@@ -1358,8 +1529,9 @@ class WhatANightCanStart(Workspace):
     def test_status_names_whom_a_group_that_gave_its_seat_up_waits_for_and_over_how_much(self):
         self.start(pairs=1)
         night = self.yielded_night(held_back={"B7": "overlaps X3", "C1": "B7 goes next, it yielded its seat"})
-        self.assertEqual(", its last wake holding B7 (waits for X3: 2 paths), C1 (B7 goes next, it yielded its seat)",
-                         cb._held_back(night(["a", "b"])))
+        self.assertEqual(
+            ", its last wake holding B7 (waits for X3: 2 paths), C1 (B7 goes next, it yielded its seat)",
+            cb._held_back(night(["a", "b"])))
         self.assertIn("B7 (waits for X3: 1 path)", cb._held_back(night(["a"])))
         self.assertIn("B7 (overlaps X3)", cb._held_back(night(None)))
         self.assertIn("B7 (overlaps X3)", cb._held_back(night(["a", "b"], ["X3", "Y1"])), "one path may be Y1's")
@@ -1369,16 +1541,23 @@ class WhatANightCanStart(Workspace):
     def yielded_night(self, **state):
         """A maker of nights whose B7 gave its seat up over its `paths`, for `_held_back` to read."""
         def night(paths, holders=("X3",)):
-            self.put(self.run_dir / "night" / "state.json", json.dumps({**state, "groups": {"B7": {
-                "status": "returned", "closed_from": "yielded", "waits": {"holders": holders, "paths": paths}}}}))
+            self.put(
+                self.run_dir / "night" / "state.json",
+                json.dumps({
+                    **state,
+                    "groups": {"B7": {
+                        "status": "returned",
+                        "closed_from": "yielded",
+                        "waits": {"holders": holders, "paths": paths}}}}))
             return mock.Mock(path=self.run_dir / "night")
         return night
 
     def test_what_a_nights_overlaps_hold_goes_to_the_other_repositories_within_one_pass(self):
         backend, harness = self.held_night()
         self.rows(HARNESS, {"A1": 11, "A2": 12, "A3": 13, "A4": 14})
-        self.assertEqual([f"pool s1 {BACKEND}: 4 to 2", f"pool s2 {HARNESS}: 1 to 3", "none: s1, s2, s3 running"],
-                         self.wake())
+        self.assertEqual(
+            [f"pool s1 {BACKEND}: 4 to 2", f"pool s2 {HARNESS}: 1 to 3", "none: s1, s2, s3 running"],
+            self.wake())
         # A night waiting to start is served too, and the listener's pass moves as a wake does.
         self.night("s1", BACKEND, 4, running=("X3", "B7"), held_back=self.HELD)
         self.night("s2", HARNESS, 1, running=("G1",))
@@ -1388,15 +1567,18 @@ class WhatANightCanStart(Workspace):
         self.night("s2", HARNESS, 1, running=("G1",))
         self.rows(ADMIN, {"A1": 21})
         self.planned(*self.steps().values(), step("s4", ADMIN))
-        self.assertEqual([f"pool s1 {BACKEND}: 4 to 2", f"pool s2 {HARNESS}: 1 to 2", f"launch s4 {ADMIN} --pairs 1"],
-                         self.wake())
+        self.assertEqual(
+            [f"pool s1 {BACKEND}: 4 to 2", f"pool s2 {HARNESS}: 1 to 2", f"launch s4 {ADMIN} --pairs 1"],
+            self.wake())
 
     def test_the_idle_line_says_what_the_running_groups_hold(self):
         self.held_night()
         self.wake()
-        self.assertEqual(f"idle 2: 2 free: s1 {BACKEND} can start 5 of its ready issues only once what it runs lands "
-                         "or it has placed them, its last wake holding C1 (overlaps X3, B7), F11 (overlaps X3), "
-                         f"L14 ({self.HELD['L14']}), P2 (overlaps X3), T1 (overlaps X3)", self.idle_line())
+        self.assertEqual(
+            f"idle 2: 2 free: s1 {BACKEND} can start 5 of its ready issues only once what it runs lands "
+            "or it has placed them, its last wake holding C1 (overlaps X3, B7), F11 (overlaps X3), "
+            f"L14 ({self.HELD['L14']}), P2 (overlaps X3), T1 (overlaps X3)",
+            self.idle_line())
         # Every landing changes that, and the session can do nothing about it, so the listener wakes on none of it.
         self.assertIsNone(cb.free_change(self.run_dir))
         self.rows(BACKEND, {"C1": 1})
@@ -1425,8 +1607,10 @@ class WhatANightCanStart(Workspace):
         self.assertEqual("pending", self.steps()["s4"]["status"])
 
     def starts(self, repo=BACKEND):
-        night = next(each for each in cb.holding(self.run_dir, cb.plan(self.run_dir),
-                                                 cb.load(self.run_dir, "children.json")) if each.repo == repo)
+        night = next(each for each in cb.holding(
+            self.run_dir,
+            cb.plan(self.run_dir),
+            cb.load(self.run_dir, "children.json")) if each.repo == repo)
         found = cb.startable(self.run_dir, night)
         return found.count, set(found.issues)
 
@@ -1482,11 +1666,15 @@ class WhatANightCanStart(Workspace):
         self.planned(step("s1"))
         self.wake()
         self.rows(BACKEND, {"A1": 1})
-        cases = (({"A1": "overlaps X1"}, ("X1",), 0), ({"A1": "overlaps X1"}, ("Y1",), 1),
-                 ({"A1": "overlaps X1, Y1"}, ("Y1",), 0), ({"A1": "no slot left"}, ("X1",), 1), ({}, ("X1",), 1),
-                 ({"A1": "its paths are unknown, so it runs beside nothing"}, ("X1",), 0),
-                 ({"A1": "main is red, and only its fix launches"}, ("X1",), 0),
-                 ({"A1": "overlaps an In progress row"}, ("X1",), 0))
+        cases = (
+            ({"A1": "overlaps X1"}, ("X1",), 0),
+            ({"A1": "overlaps X1"}, ("Y1",), 1),
+            ({"A1": "overlaps X1, Y1"}, ("Y1",), 0),
+            ({"A1": "no slot left"}, ("X1",), 1),
+            ({}, ("X1",), 1),
+            ({"A1": "its paths are unknown, so it runs beside nothing"}, ("X1",), 0),
+            ({"A1": "main is red, and only its fix launches"}, ("X1",), 0),
+            ({"A1": "overlaps an In progress row"}, ("X1",), 0))
         for held, running, count in cases:
             with self.subTest(held=held, running=running):
                 self.night("s1", BACKEND, 1, running=running, landed={"X1", "Y1"} - {*running}, held_back=held)
@@ -1538,11 +1726,13 @@ class WhatANightCanStart(Workspace):
         self.planned(step("s1"), step("s2", HARNESS))
         self.assertEqual((1, 5), (cb.unstarted(self.run_dir, BACKEND).count, cb.unstarted(self.run_dir, HARNESS).count))
         # An equal part would be three each: what the backend cannot use goes to the harness.
-        self.assertEqual([f"launch s2 {HARNESS} --pairs 4", f"launch s1 {BACKEND} --pairs 1"],
-                         sorted(self.wake(), reverse=True))
+        self.assertEqual(
+            [f"launch s2 {HARNESS} --pairs 4", f"launch s1 {BACKEND} --pairs 1"],
+            sorted(self.wake(), reverse=True))
         # Its run opened, its board not run: it is counted the same, so no executor goes to what one group holds.
-        path = self.put(self.parent / BACKEND / "artifacts" / "dispatch" / "20261209-100000" / "state.json",
-                        json.dumps({"run": "20261209-100000", "conducted": True, "pairs": 1, "groups": {}}))
+        path = self.put(
+            self.parent / BACKEND / "artifacts" / "dispatch" / "20261209-100000" / "state.json",
+            json.dumps({"run": "20261209-100000", "conducted": True, "pairs": 1, "groups": {}}))
         entries = cb.load(self.run_dir, "children.json")
         entries["s1"]["run"] = "20261209-100000"
         cb.save(self.run_dir, "children.json", entries)
@@ -1576,8 +1766,12 @@ class WhatANightCanStart(Workspace):
     def test_groups_that_hold_the_fewest_others_are_counted_first(self):
         self.start(pairs=6)
         self.rows(BACKEND, {"A1": 1, "B1": 2, "C1": 3, "D1": 4})
-        self.kept(BACKEND, i1="Fix `src/b.py`, `src/c.py` and `src/d.py`", i2="Fix `src/b.py`", i3="Fix `src/c.py`",
-                  i4="Fix `src/d.py`")
+        self.kept(
+            BACKEND,
+            i1="Fix `src/b.py`, `src/c.py` and `src/d.py`",
+            i2="Fix `src/b.py`",
+            i3="Fix `src/c.py`",
+            i4="Fix `src/d.py`")
         found = cb.unstarted(self.run_dir, BACKEND)
         self.assertEqual((3, {2, 3, 4}), (found.count, set(found.issues)))
 
@@ -1587,15 +1781,21 @@ class WhatANightCanStart(Workspace):
         self.wake()
         self.rows(BACKEND, {"A1": 1, "B1": 2})
         at = cb.moment(cb.stamp())
-        self.night("s1", BACKEND, 1, running=("X1",), held_back={"A1": "overlaps X1", "B1": "overlaps X1"},
-                   waiting={"A1": (at - timedelta(hours=2, minutes=5, seconds=9)).isoformat(), "B1": "no time"})
+        self.night(
+            "s1",
+            BACKEND,
+            1,
+            running=("X1",),
+            held_back={"A1": "overlaps X1", "B1": "overlaps X1"},
+            waiting={"A1": (at - timedelta(hours=2, minutes=5, seconds=9)).isoformat(), "B1": "no time"})
         self.assertIn("holding A1 (overlaps X1, waiting 2 h 05 min), B1 (overlaps X1)", self.idle_line())
 
     def passed(self, sid, minutes, seen=0):
         """The night `sid` as the last pass left it, `minutes` empty and last looked at `seen` minutes ago."""
         entries, at = cb.load(self.run_dir, "children.json"), cb.moment(cb.stamp())
-        entries[sid]["empty"] = {"since": (at - timedelta(minutes=minutes)).isoformat(),
-                                 "seen": (at - timedelta(minutes=seen)).isoformat()}
+        entries[sid]["empty"] = {
+            "since": (at - timedelta(minutes=minutes)).isoformat(),
+            "seen": (at - timedelta(minutes=seen)).isoformat()}
         cb.save(self.run_dir, "children.json", entries)
 
     def test_a_night_that_runs_nothing_and_can_start_nothing_is_ended_and_its_executor_goes_on(self):
@@ -1617,8 +1817,9 @@ class WhatANightCanStart(Workspace):
         self.assertFalse(stop.exists())
         self.passed("s1", cb.EMPTY_FOR + 1)
         lines = self.wake()
-        self.assertEqual([f"stop s1 {BACKEND}: it ran nothing and could start nothing for 21 min",
-                          f"launch s2 {HARNESS} --pairs 1"], lines)
+        self.assertEqual(
+            [f"stop s1 {BACKEND}: it ran nothing and could start nothing for 21 min", f"launch s2 {HARNESS} --pairs 1"],
+            lines)
         self.assertIn("the conductor ended it", stop.read_text(encoding="utf-8"))
         # It is ended once, and nothing is given to it again.
         self.assertEqual(["none: s1, s2 running"], self.wake())
@@ -1631,8 +1832,12 @@ class WhatANightCanStart(Workspace):
         self.rows(BACKEND, {"A1": 1})
         held = {"held_back": {"A1": "overlaps an In progress row"}}
         merged, outage = ({"X1": {"status": status, "rows": []}} for status in ("merged-claimed", "pending"))
-        cases = (dict(running=("X1",), **held), dict(landed=("X1",)), dict(groups=merged, **held),
-                 dict(groups=outage, **held), dict(groups={}))
+        cases = (
+            dict(running=("X1",), **held),
+            dict(landed=("X1",)),
+            dict(groups=merged, **held),
+            dict(groups=outage, **held),
+            dict(groups={}))
         for state in cases:
             with self.subTest(state=state):
                 night = self.night("s1", BACKEND, 1, **state)
@@ -1698,8 +1903,12 @@ class WhatANightCanStart(Workspace):
                 "cb.ROOT = pathlib.Path(sys.argv[2]); cb.heavy_work.HOME = cb.ROOT.parent / 'heavy-work'; "
                 "cb.machine = lambda: {'at': cb.stamp(), 'why': 'no case reads it'}; print('ready', flush=True); sys.stdin.readline(); "
                 "cb.rebalance(sys.argv[3])")
-        passes = [subprocess.Popen([sys.executable, "-c", code, str(SCRIPTS), str(self.root), str(self.run_dir)],
-                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        passes = [subprocess.Popen(
+            [sys.executable, "-c", code, str(SCRIPTS), str(self.root), str(self.run_dir)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True)
                   for _ in range(2)]
         for each in passes:
             self.assertEqual("ready", each.stdout.readline().strip())
@@ -1731,7 +1940,10 @@ class ThePriority(Workspace):
     def facts(self):
         steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
         return [(each["holds"], each["could"], each["why"]["kind"]) for each in cb.priority_facts(
-            self.run_dir, steps, entries, cb.load(self.run_dir, "questions.json"))]
+            self.run_dir,
+            steps,
+            entries,
+            cb.load(self.run_dir, "questions.json"))]
 
     def singles(self, pairs, *others):
         """`pairs` executors, the harness's night with one of them and four ready groups beside it, and a night in each
@@ -1759,10 +1971,12 @@ class ThePriority(Workspace):
         self.assertEqual([BACKEND, HARNESS], cb.priority(self.run_dir))
         self.assertEqual((0, "priority none"), self.prefer("none"))
         changed = cb.load(self.run_dir, "state.json")["priority_changed"]
-        self.assertEqual([("none", HARNESS, "the owner in Telegram"),
-                          (HARNESS, f"{BACKEND}, {HARNESS}", "the owner in the terminal"),
-                          (f"{BACKEND}, {HARNESS}", "none", "the owner in Telegram")],
-                         [(each["from"], each["to"], each["by"]) for each in changed])
+        self.assertEqual(
+            [
+                ("none", HARNESS, "the owner in Telegram"),
+                (HARNESS, f"{BACKEND}, {HARNESS}", "the owner in the terminal"),
+                (f"{BACKEND}, {HARNESS}", "none", "the owner in Telegram")],
+            [(each["from"], each["to"], each["by"]) for each in changed])
         lines = [f"{each['from']} to {each['to']} at {each['at']} by {each['by']}" for each in changed]
         self.assertEqual([f"priority changed: {'; '.join(lines)}"], self.said())
         report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8").splitlines()
@@ -1785,8 +1999,10 @@ class ThePriority(Workspace):
         self.assertEqual(0, code)
         self.run_dir = cb.run_dir(name)
         self.assertEqual([BACKEND], cb.priority(self.run_dir))
-        self.assertEqual([("none", BACKEND, "the owner at the start")], [
-            (each["from"], each["to"], each["by"]) for each in cb.load(self.run_dir, "state.json")["priority_changed"]])
+        self.assertEqual(
+            [("none", BACKEND, "the owner at the start")],
+            [
+                (each["from"], each["to"], each["by"]) for each in cb.load(self.run_dir, "state.json")["priority_changed"]])
 
     def test_a_lighter_waiting_night_starts_before_a_heavier_one_and_the_surplus_goes_on_at_once(self):
         self.start(pairs=5)
@@ -1862,7 +2078,9 @@ class ThePriority(Workspace):
                 for at, repo in enumerate(self.NAMED, 1)]
         self.assertEqual(said, self.said()[:4])
         report = Path(self.main("report", "--run", name)[1]).read_text(encoding="utf-8").splitlines()
-        self.assertEqual([f"- {line}" for line in said], [line for line in report if line.startswith("- priority ")][:4])
+        self.assertEqual(
+            [f"- {line}" for line in said],
+            [line for line in report if line.startswith("- priority ")][:4])
 
     def test_a_waiting_first_is_served_before_a_running_second_is_raised(self):
         harness, _ = self.singles(3, (BACKEND, ("Y1",)))
@@ -1879,8 +2097,10 @@ class ThePriority(Workspace):
         self.night("s3", FRONTEND, 2, running=("Z1",))
         self.prefer(HARNESS, FRONTEND)
         self.assertEqual([(1, 4, "busy"), (2, 3, "behind")], self.facts())
-        self.assertIn(f"priority 2 of 2 {FRONTEND}: holds 2 of 3 it could use, every other executor is at work, and the "
-                      f"next that ends goes to {HARNESS} first", self.said())
+        self.assertIn(
+            f"priority 2 of 2 {FRONTEND}: holds 2 of 3 it could use, every other executor is at work, and the "
+            f"next that ends goes to {HARNESS} first",
+            self.said())
         cb.rebalance(self.run_dir)
         self.assertEqual((2, True, True), (self.ceiling(harness), self.lent(backend), self.lent(frontend)))
         # Named the other way round, the frontend takes it.
@@ -1893,8 +2113,12 @@ class ThePriority(Workspace):
     def test_the_first_is_the_last_to_go_without_what_another_night_began_meanwhile(self):
         harness, _, frontend = self.singles(4, (BACKEND, ("Y1",)), (FRONTEND, ("Z1",)))
         self.prefer(HARNESS, FRONTEND)
-        cb.move_ceilings(self.run_dir, cb.plan(self.run_dir), cb.load(self.run_dir, "children.json"),
-                         {"s1": 2, "s2": 0, "s3": 2}, {"s1": 1, "s2": 0, "s3": 1})
+        cb.move_ceilings(
+            self.run_dir,
+            cb.plan(self.run_dir),
+            cb.load(self.run_dir, "children.json"),
+            {"s1": 2, "s2": 0, "s3": 2},
+            {"s1": 1, "s2": 0, "s3": 1})
         self.assertEqual((2, 1), (self.ceiling(harness), self.ceiling(frontend)))
 
     def test_a_running_night_is_raised_before_any_starts_or_is_raised(self):
@@ -1932,12 +2156,15 @@ class ThePriority(Workspace):
         harness, backend = self.singles(4, (BACKEND, ("Y1", "Y2", "Y3")))
         self.prefer(HARNESS)
         self.assertEqual([(1, 4, "busy")], self.facts())
-        self.assertIn(f"priority 1 of 1 {HARNESS}: holds 1 of 4 it could use, every other executor is at work, and the next "
-                      "that ends goes to it", self.said())
+        self.assertIn(
+            f"priority 1 of 1 {HARNESS}: holds 1 of 4 it could use, every other executor is at work, and the next "
+            "that ends goes to it",
+            self.said())
         cb.rebalance(self.run_dir)
         # All three run on, and none of them is to be replaced while the harness could use three more.
-        self.assertEqual((1, 3, True), (self.ceiling(backend), cb._live(json.loads(backend.read_text(encoding="utf-8"))),
-                                        self.lent(backend)))
+        self.assertEqual(
+            (1, 3, True),
+            (self.ceiling(backend), cb._live(json.loads(backend.read_text(encoding="utf-8"))), self.lent(backend)))
         self.night("s2", BACKEND, 1, running=("Y2", "Y3"), landed=("Y1",), lent=True)
         self.assertEqual([], cb.rebalance(self.run_dir))
         self.assertEqual((2, True), (self.ceiling(harness), self.lent(backend)))
@@ -1951,8 +2178,9 @@ class ThePriority(Workspace):
     def test_a_night_with_one_executor_gives_that_one_too(self):
         harness, backend, frontend = self.singles(3, (BACKEND, ("Y1",)), (FRONTEND, ("Z1",)))
         self.prefer(HARNESS)
-        self.assertEqual([f"pool s2 {BACKEND}: 1 to 0", f"pool s3 {FRONTEND}: 1 to 0", "none: s1, s2, s3 running"],
-                         self.wake())
+        self.assertEqual(
+            [f"pool s2 {BACKEND}: 1 to 0", f"pool s3 {FRONTEND}: 1 to 0", "none: s1, s2, s3 running"],
+            self.wake())
         self.assertEqual(["none: s1, s2, s3 running"], self.wake())
         self.night("s2", BACKEND, 1, landed=("Y1",), lent=True, woke_pairs=0)
         self.assertEqual([], cb.rebalance(self.run_dir))
@@ -2001,8 +2229,9 @@ class ThePriority(Workspace):
         """What a priority night left open at `opened` executors starts on, with the groups `ready` there."""
         harness, _ = self.singles(6, (BACKEND, ("Y1",)))
         self.rows(FRONTEND, ready)
-        path = self.put(self.parent / FRONTEND / "artifacts" / "dispatch" / "20261201-100000" / "state.json",
-                        json.dumps({"conducted": True, "pairs": opened, "groups": {}, "lent": True}))
+        path = self.put(
+            self.parent / FRONTEND / "artifacts" / "dispatch" / "20261201-100000" / "state.json",
+            json.dumps({"conducted": True, "pairs": opened, "groups": {}, "lent": True}))
         self.planned(*self.steps().values(), step("s3", FRONTEND))
         self.prefer(FRONTEND)
         self.assertEqual([(0, len(ready), "starting")], self.facts())
@@ -2035,15 +2264,18 @@ class ThePriority(Workspace):
         self.assertEqual(["raise", "starting"], [kind for *_, kind in self.facts()])
         with mock.patch.object(cb.gh_limit, "held", return_value="GitHub's limit is spent"):
             self.assertEqual([cb.LIMITED] * 2, [kind for *_, kind in self.facts()])
-            self.assertIn(f"priority 2 of 2 {FRONTEND}: holds 0 of 1 it could use, GitHub's limit is spent", self.said())
+            self.assertIn(
+                f"priority 2 of 2 {FRONTEND}: holds 0 of 1 it could use, GitHub's limit is spent",
+                self.said())
             self.assertFalse([line for line in self.wake() if line.startswith(("launch", "pool"))])
         self.assertEqual(1, self.ceiling(harness))
 
     def test_a_night_left_open_starts_on_fewer_than_it_opened_with(self):
         self.singles(3, (BACKEND, ("Y1",)))
         self.night("s1", HARNESS, 1, running=("X1",))
-        path = self.put(self.parent / FRONTEND / "artifacts" / "dispatch" / "20261201-100000" / "state.json",
-                        json.dumps({"conducted": True, "pairs": 4, "groups": {}}))
+        path = self.put(
+            self.parent / FRONTEND / "artifacts" / "dispatch" / "20261201-100000" / "state.json",
+            json.dumps({"conducted": True, "pairs": 4, "groups": {}}))
         self.planned(*self.steps().values(), step("s3", FRONTEND))
         self.prefer(FRONTEND)
         self.assertIn(f"launch s3 {FRONTEND} --pairs 1", self.wake())
@@ -2143,8 +2375,9 @@ class TheMode(Workspace):
         self.main("survey", "--run", self.run_name)
         self.planned(step("s1"), step("s2", ADMIN))
         self.assertEqual([f"launch s1 {BACKEND} --pairs 1"], self.wake())
-        self.assertIn(f"s2 {ADMIN} holds one low group, which in economy waits until no other night runs",
-                      self.main("status", "--run", self.run_name)[1])
+        self.assertIn(
+            f"s2 {ADMIN} holds one low group, which in economy waits until no other night runs",
+            self.main("status", "--run", self.run_name)[1])
         self.mode("speed")
         self.assertEqual([f"launch s2 {ADMIN} --pairs 1"], self.wake())
 
@@ -2165,11 +2398,14 @@ class TheMode(Workspace):
         self.tasks(ADMIN, task_row(2, labels="bug, low"))
         self.main("survey", "--run", self.run_name)
         sync = wait("s1", ADMIN, status="done")
-        for why, night, light in (("first", step("s2", ADMIN), True), ("sync", step("s2", ADMIN, after=["s1"]), False),
-                                  ("named", step("s2", ADMIN, trigger="s1: the sync opened"), False),
-                                  ("approved", step("s2", ADMIN, trigger="agent-merge-ok on PR #5, Q3"), False),
-                                  ("answered", step("s2", ADMIN, blocked_by=["Q3"]), False),
-                                  ("night", step("s3", ADMIN, after=["s2"]), True)):
+        for why, night, light in (
+            ("first", step("s2", ADMIN), True),
+            ("sync", step("s2", ADMIN, after=["s1"]), False),
+            ("named", step("s2", ADMIN, trigger="s1: the sync opened"), False),
+            ("approved", step("s2", ADMIN, trigger="agent-merge-ok on PR #5, Q3"), False),
+            ("answered", step("s2", ADMIN, blocked_by=["Q3"]), False),
+            ("night", step("s3", ADMIN, after=["s2"]), True)
+        ):
             with self.subTest(why=why):
                 self.assertEqual(light, cb.light(self.run_dir, night, [sync, step("s2", ADMIN), night]))
 
@@ -2185,14 +2421,20 @@ class TheMode(Workspace):
         self.mode("economy", "terminal")
         report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8")
         self.assertIn("- mode economy at the end\n", report)
-        self.assertRegex(report, r"- mode changed speed to economy at \S+ by the owner in the terminal\n- speed: 0.0 h, "
-                                 r"3 groups, 2 rebases, 1 ended with nothing merged; executors' tokens 100 in, cache "
-                                 r"included, 20 out, \$1.50\n")
+        self.assertRegex(
+            report,
+            r"- mode changed speed to economy at \S+ by the owner in the terminal\n- speed: 0.0 h, "
+            r"3 groups, 2 rebases, 1 ended with nothing merged; executors' tokens 100 in, cache "
+            r"included, 20 out, \$1.50\n")
 
     def test_the_hours_of_each_mode_add_up_to_the_runs(self):
         at = "2026-12-23T{}:00:00.000+05:00".format
-        state = {"started": at("01"), "mode": "economy", "mode_changed": [
-            {"at": at("03"), "from": "economy", "to": "speed"}, {"at": at("08"), "from": "speed", "to": "economy"}]}
+        state = {
+            "started": at("01"),
+            "mode": "economy",
+            "mode_changed": [
+                {"at": at("03"), "from": "economy", "to": "speed"},
+                {"at": at("08"), "from": "speed", "to": "economy"}]}
         self.assertEqual({"economy": 3.0, "speed": 5.0}, dict(cb.mode_hours(state, at("09"))))
 
 
@@ -2208,9 +2450,15 @@ class TheMachine(Workspace):
 
     def test_a_reading_past_either_limit_is_an_overload_and_one_at_it_is_not(self):
         at = {"use": 100, "queue": heavy_work.QUEUE_LIMIT, "start": heavy_work.START_LIMIT}
-        for read, over in ((at, None), (EASY, None), ({"why": "none"}, None), (None, None), (self.QUEUED, self.WAITS),
-                           (self.SLOW, "the machine is overloaded: a process takes 1.20 s to start, over 0.3"),
-                           ({**self.QUEUED, "start": 1.2}, f"{self.WAITS} and a process takes 1.20 s to start, over 0.3")):
+        for read, over in (
+            (at, None),
+            (EASY, None),
+            ({"why": "none"}, None),
+            (None, None),
+            (self.QUEUED, self.WAITS),
+            (self.SLOW, "the machine is overloaded: a process takes 1.20 s to start, over 0.3"),
+            ({**self.QUEUED, "start": 1.2}, f"{self.WAITS} and a process takes 1.20 s to start, over 0.3")
+        ):
             with self.subTest(read=read):
                 self.assertEqual(over, cb.overload(read))
 
@@ -2218,29 +2466,41 @@ class TheMachine(Workspace):
         roomy = {key: most - 0.01 for key, most in cb.ROOM.items()}
         over = {"use": 100, "queue": heavy_work.QUEUE_LIMIT + 1, "start": heavy_work.START_LIMIT + 0.01}
         # The processor's use alone lowers no number, so it is never red.
-        for read, marks in ((roomy, ["ok"] * 3), (cb.ROOM, ["wait"] * 3), (over, ["wait", "bad", "bad"]),
-                            ({"why": "no counter"}, [])):
+        for read, marks in (
+            (roomy, ["ok"] * 3),
+            (cb.ROOM, ["wait"] * 3),
+            (over, ["wait", "bad", "bad"]),
+            ({"why": "no counter"}, [])
+        ):
             with self.subTest(read=read):
                 self.assertEqual(marks, list(cb.machine_marks(read).values()))
         self.start()
         self.assertIsNone(cb.pool_facts(self.run_dir)["machine"])
         state = cb.load(self.run_dir, "state.json")
         cb.save(self.run_dir, "state.json", {**state, "machine": {"at": cb.stamp(), "why": "no counter"}})
-        self.assertEqual(("no counter", {}), tuple(cb.pool_facts(self.run_dir)["machine"][key] for key in ("why", "marks")))
+        self.assertEqual(
+            ("no counter", {}),
+            tuple(cb.pool_facts(self.run_dir)["machine"][key] for key in ("why", "marks")))
 
     def test_the_machines_facts_need_nothing_but_the_state(self):
         self.assertIsNone(cb.machine_facts({}))
-        self.assertEqual({**self.SLOW, "marks": {"use": "wait", "queue": "ok", "start": "bad"}, "room": cb.ROOM,
-                          "limits": cb.OVERLOADED},
-                         cb.machine_facts({"machine": self.SLOW}))
+        self.assertEqual(
+            {
+                **self.SLOW,
+                "marks": {"use": "wait", "queue": "ok", "start": "bad"},
+                "room": cb.ROOM,
+                "limits": cb.OVERLOADED},
+            cb.machine_facts({"machine": self.SLOW}))
 
     def test_status_says_where_the_processors_use_is_not_the_counters(self):
         read = {**EASY, "at": "12:00"}
-        self.assertEqual("machine: processor 60 %, 5 threads waiting for it, a process start 0.06 s, at 12:00",
-                         cb.machine_line(read))
-        self.assertEqual("machine: processor 60 % by GetSystemTimes, perhaps without a virtual machine's use "
-                         "(PDH error 0x1), 5 threads waiting for it, a process start 0.06 s, at 12:00",
-                         cb.machine_line({**read, "fallback": "PDH error 0x1"}))
+        self.assertEqual(
+            "machine: processor 60 %, 5 threads waiting for it, a process start 0.06 s, at 12:00",
+            cb.machine_line(read))
+        self.assertEqual(
+            "machine: processor 60 % by GetSystemTimes, perhaps without a virtual machine's use "
+            "(PDH error 0x1), 5 threads waiting for it, a process start 0.06 s, at 12:00",
+            cb.machine_line({**read, "fallback": "PDH error 0x1"}))
 
     def test_no_night_starts_past_a_limit_and_the_listener_names_it_once_the_load_has_passed(self):
         self.start()
@@ -2292,8 +2552,9 @@ class TheMachine(Workspace):
         self.surveyed(ADMIN, 1, 2)
         backend = self.dispatched("s1", BACKEND, 1, running=3)
         admin = self.dispatched("s2", ADMIN, 1, running=1)
-        self.assertEqual([f"pool s1 {BACKEND}: 1 to 3", f"pool s2 {ADMIN}: 1 to 3", "none: s1, s2 running"],
-                         self.wake())
+        self.assertEqual(
+            [f"pool s1 {BACKEND}: 1 to 3", f"pool s2 {ADMIN}: 1 to 3", "none: s1, s2 running"],
+            self.wake())
         self.assertEqual((3, 3), (self.ceiling(backend), self.ceiling(admin)))
 
     def test_a_machine_that_gives_no_reading_is_named_and_holds_nothing(self):
@@ -2309,9 +2570,20 @@ class TheMachine(Workspace):
     def heavy(self, **fields):
         """Heavy work held by a session that lives, which is this process."""
         me = heavy_work.hang_watch.processes()[os.getpid()]
-        self.put(heavy_work.HOME / "state.json", json.dumps({"waiting": {}, "holder": {
-            "id": "a", "kind": "stack", "who": "blueprint-admin 20261224-084938 L1", "since": cb.stamp(),
-            "pid": me.pid, "started": me.started, "project": "harness-heavy-0123456789ab", "result": None, **fields}}))
+        self.put(
+            heavy_work.HOME / "state.json",
+            json.dumps({
+                "waiting": {},
+                "holder": {
+                    "id": "a",
+                    "kind": "stack",
+                    "who": "blueprint-admin 20261224-084938 L1",
+                    "since": cb.stamp(),
+                    "pid": me.pid,
+                    "started": me.started,
+                    "project": "harness-heavy-0123456789ab",
+                    "result": None,
+                    **fields}}))
 
     def test_heavy_work_counts_as_seats_until_it_ends_so_what_ends_beside_it_is_not_replaced(self):
         self.start(pairs=6)
@@ -2326,8 +2598,10 @@ class TheMachine(Workspace):
         self.assertEqual(4, self.ceiling(backend) + self.ceiling(admin))
         self.assertEqual(3, cb._live(json.loads(admin.read_text(encoding="utf-8"))))
         said = "\n".join(self.status())
-        self.assertIn("heavy work: a whole stack, harness-heavy-0123456789ab, held by blueprint-admin 20261224-084938 "
-                      "L1 since ", said)
+        self.assertIn(
+            "heavy work: a whole stack, harness-heavy-0123456789ab, held by blueprint-admin 20261224-084938 "
+            "L1 since ",
+            said)
         self.assertIn("counted as 2 more seats", said)
         (heavy_work.HOME / "state.json").unlink()
         cb.rebalance(self.run_dir)
@@ -2439,8 +2713,9 @@ class TheMachine(Workspace):
         self.dispatched("s1", BACKEND, 4, running=3)
         self.heavy()
         steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
-        self.assertEqual(([f"pool s1 {BACKEND}: 4 to 1"], 0),
-                         cb.move_ceilings(self.run_dir, steps, entries, {"s1": 1}, {"s1": 3}))
+        self.assertEqual(
+            ([f"pool s1 {BACKEND}: 4 to 1"], 0),
+            cb.move_ceilings(self.run_dir, steps, entries, {"s1": 1}, {"s1": 3}))
 
     def test_a_number_raised_to_less_than_the_night_runs_is_the_pools(self):
         self.start(pairs=8)
@@ -2449,8 +2724,9 @@ class TheMachine(Workspace):
         self.dispatched("s1", BACKEND, 1, running=3)
         self.heavy()
         steps, entries = cb.plan(self.run_dir), cb.load(self.run_dir, "children.json")
-        self.assertEqual(([f"pool s1 {BACKEND}: 1 to 2"], 0),
-                         cb.move_ceilings(self.run_dir, steps, entries, {"s1": 2}, {"s1": 3}))
+        self.assertEqual(
+            ([f"pool s1 {BACKEND}: 1 to 2"], 0),
+            cb.move_ceilings(self.run_dir, steps, entries, {"s1": 2}, {"s1": 3}))
 
     def test_no_night_starts_on_the_seats_heavy_work_holds(self):
         self.start(pairs=2)
@@ -2499,13 +2775,20 @@ class TheMinutes(Workspace):
 
     def setUp(self):
         super().setUp()
-        self.put(self.root / ".harness" / "conduct.json", json.dumps(
-            {"repos": REPOS, "private": True, "actions": {"included_minutes": 2000}}))
-        self.put(self.parent / ".private" / "harness-targets.json", json.dumps(
-            [{"repo": repo, "checks": ["build"], "config": {"repo": repo}, "runner": repo == self.SHOP}
-             for repo in (self.SHOP, self.TILL)]))
+        self.put(
+            self.root / ".harness" / "conduct.json",
+            json.dumps(
+                {"repos": REPOS, "private": True, "actions": {"included_minutes": 2000}}))
+        self.put(
+            self.parent / ".private" / "harness-targets.json",
+            json.dumps(
+                [{"repo": repo, "checks": ["build"], "config": {"repo": repo}, "runner": repo == self.SHOP}
+                 for repo in (self.SHOP, self.TILL)]))
         self.used, self.waited, self.asked, self.failed, self.queued = 500, 0, [], {}, True
-        for patch in (mock.patch.object(cb, "path_which", lambda name: name), mock.patch.object(cb, "_child", self.child)):
+        for patch in (
+            mock.patch.object(cb, "path_which", lambda name: name),
+            mock.patch.object(cb, "_child", self.child)
+        ):
             patch.start()
             self.addCleanup(patch.stop)
         self.start()
@@ -2519,13 +2802,24 @@ class TheMinutes(Workspace):
             return 1, "", failed
         if "/billing/" in path:
             asked = dict(part.split("=") for part in path.partition("?")[2].split("&"))
-            answer = {"timePeriod": {key: int(asked[key]) for key in ("year", "month", "day") if key in asked},
-                      "usageItems": [{"product": "Actions", "unitType": "Minutes", "grossQuantity": self.used,
-                                      "grossAmount": self.used * 0.006, "netAmount": 0}]}
+            answer = {
+                "timePeriod": {key: int(asked[key]) for key in ("year", "month", "day") if key in asked},
+                "usageItems": [{
+                    "product": "Actions",
+                    "unitType": "Minutes",
+                    "grossQuantity": self.used,
+                    "grossAmount": self.used * 0.006,
+                    "netAmount": 0}]}
         elif "/jobs?" in path:
             created = (cb.now() - timedelta(minutes=self.waited)).isoformat()
-            answer = {"total_count": 1, "jobs": [{"status": "queued", "labels": ["ci-runner"], "steps": [],
-                                                  "created_at": created, "started_at": created}]}
+            answer = {
+                "total_count": 1,
+                "jobs": [{
+                    "status": "queued",
+                    "labels": ["ci-runner"],
+                    "steps": [],
+                    "created_at": created,
+                    "started_at": created}]}
         else:
             runs = [{"id": 1}] if "status=queued" in path and self.queued else []
             answer = {"total_count": len(runs), "workflow_runs": runs}
@@ -2540,8 +2834,10 @@ class TheMinutes(Workspace):
         self.waited = 4
         whole, shop, till, advice = self.said()
         self.assertTrue(whole.startswith("minutes: 1000 used this month, 1000 of 2000 left"), whole)
-        self.assertEqual("secret-shop: 500 min, $3.00 gross, $0.00 net; 1 queued, 0 running, runner busy 0 % of the last "
-                         "hour, longest wait 4 min", shop)
+        self.assertEqual(
+            "secret-shop: 500 min, $3.00 gross, $0.00 net; 1 queued, 0 running, runner busy 0 % of the last "
+            "hour, longest wait 4 min",
+            shop)
         self.assertEqual("secret-till: 500 min, $3.00 gross, $0.00 net", till)
         self.assertEqual("checks local: no job read has waited over 10 min", advice)
 
@@ -2549,8 +2845,10 @@ class TheMinutes(Workspace):
         self.assertIn("minutes: not read yet", self.said("status"))
         self.assertEqual([], self.asked)
         self.waited = 14
-        self.assertEqual(f"checks overflow: a job of secret-shop has waited over 10 min, and 1000 included minutes are "
-                         f"left: {self.LINE} on secret-shop", self.wake()[0])
+        self.assertEqual(
+            f"checks overflow: a job of secret-shop has waited over 10 min, and 1000 included minutes are "
+            f"left: {self.LINE} on secret-shop",
+            self.wake()[0])
         asked = len(self.asked)
         lines = [line for line in self.said("status") if line.startswith("minutes: ")]
         self.assertEqual((1, asked), (len(lines), len(self.asked)))
@@ -2575,7 +2873,12 @@ class TheMinutes(Workspace):
         self.assertIn(f"{self.LINE} off secret-shop", after(65))
         self.assertEqual(plain, after(80))
         # An overflow advised at the very next reading after an `off` is one of its own, and is ended too.
-        for minutes, self.queued, turn in ((100, True, "on"), (120, False, "off"), (140, True, "on"), (160, False, "off")):
+        for minutes, self.queued, turn in (
+            (100, True, "on"),
+            (120, False, "off"),
+            (140, True, "on"),
+            (160, False, "off")
+        ):
             self.waited = 60 + minutes
             self.assertIn(f"{self.LINE} {turn} secret-shop", after(minutes))
 
@@ -2592,8 +2895,10 @@ class TheMinutes(Workspace):
 
     def test_under_the_reserve_it_says_stop_whatever_waits(self):
         self.used, self.waited = 901, 60
-        self.assertEqual(f"checks stop: 198 included minutes are left, under the reserve of 200: {self.LINE} off "
-                         "secret-shop", self.wake()[0])
+        self.assertEqual(
+            f"checks stop: 198 included minutes are left, under the reserve of 200: {self.LINE} off "
+            "secret-shop",
+            self.wake()[0])
 
     def test_an_answer_is_kept_ten_minutes_and_one_that_did_not_read_is_asked_again_by_minutes_alone(self):
         self.failed = {"/billing/": "gh: Forbidden (HTTP 403)"}
@@ -2613,10 +2918,13 @@ class TheMinutes(Workspace):
 
     def test_a_403_and_a_dropped_network_are_each_named_and_read_as_neither_none_nor_plenty(self):
         self.waited = 60
-        for answer, why in (("gh: Resource not accessible by personal access token (HTTP 403)",
-                             "GitHub answered 403: the token lacks the account permission Plan, read-only"),
-                            ("error connecting to api.github.com", "GitHub could not be reached: error connecting"),
-                            ("gh: API rate limit exceeded (HTTP 403)", "its rate limit is used up")):
+        for answer, why in (
+            (
+                "gh: Resource not accessible by personal access token (HTTP 403)",
+                "GitHub answered 403: the token lacks the account permission Plan, read-only"),
+            ("error connecting to api.github.com", "GitHub could not be reached: error connecting"),
+            ("gh: API rate limit exceeded (HTTP 403)", "its rate limit is used up")
+        ):
             with self.subTest(answer=answer):
                 self.failed = {"/billing/": answer}
                 lines = self.said()
@@ -2629,12 +2937,16 @@ class TheMinutes(Workspace):
         self.failed = {"/actions/runs": "gh: Forbidden (HTTP 403)"}
         lines = self.said()
         self.assertIn("jobs unread, GitHub answered 403: the token lacks the repository permission Actions", lines[1])
-        self.assertEqual("checks local: no job read has waited over 10 min, and the jobs of secret-shop are unread", lines[-1])
+        self.assertEqual(
+            "checks local: no job read has waited over 10 min, and the jobs of secret-shop are unread",
+            lines[-1])
 
     def test_an_unset_amount_prints_what_is_used_and_a_setting_out_of_shape_is_unread(self):
         path = self.root / ".harness" / "conduct.json"
-        for actions, said in (({}, "minutes: 1000 used this month, included_minutes not set, so what is left is not known"),
-                              ({"reserve_minutes": 0}, "minutes: unread, conduct.json: each value under actions must be")):
+        for actions, said in (
+            ({}, "minutes: 1000 used this month, included_minutes not set, so what is left is not known"),
+            ({"reserve_minutes": 0}, "minutes: unread, conduct.json: each value under actions must be")
+        ):
             with self.subTest(actions=actions):
                 self.put(path, json.dumps({"repos": REPOS, "private": True, "actions": actions}))
                 (self.run_dir / "minutes.json").unlink(missing_ok=True)
@@ -2646,7 +2958,9 @@ class TheMinutes(Workspace):
         self.put(self.root / ".harness" / "conduct.json", json.dumps({"repos": REPOS}))
         cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"), "repos": REPOS})
         self.assertEqual(["minutes: no private target, and a public one's are free"], self.said())
-        self.assertFalse([line for line in (*self.wake(), *self.said("status")) if line.startswith(("checks ", "minutes"))])
+        self.assertFalse([line for line in (*self.wake(), *self.said("status")) if line.startswith((
+            "checks ",
+            "minutes"))])
         self.assertEqual([], self.asked)
 
 
@@ -2664,13 +2978,17 @@ class TheIdle(Workspace):
         self.wake()
         self.dispatched("s1", BACKEND, 4, ended=1)
         self.assertEqual([f"pool s1 {BACKEND}: 4 to 1", "none: s1 running"], self.wake())
-        self.assertEqual(f"idle 4: 1 held by s1 {BACKEND} which runs none and keeps one until its next wake ends it; "
-                         "3 free: nothing in scope is ready", self.idle_line())
+        self.assertEqual(
+            f"idle 4: 1 held by s1 {BACKEND} which runs none and keeps one until its next wake ends it; "
+            "3 free: nothing in scope is ready",
+            self.idle_line())
         self.surveyed(BACKEND, 2)
         night = self.dispatched("s1", BACKEND, 1, running=1)
         self.assertEqual([f"pool s1 {BACKEND}: 1 to 2", "none: s1 running"], self.wake())
-        self.assertEqual(f"idle 3: 1 held by s1 {BACKEND} for 1 ready there, launched at its next wake, an executor's "
-                         "exit or its watch's; 2 free: what is ready is held by the nights running", self.idle_line())
+        self.assertEqual(
+            f"idle 3: 1 held by s1 {BACKEND} for 1 ready there, launched at its next wake, an executor's "
+            "exit or its watch's; 2 free: what is ready is held by the nights running",
+            self.idle_line())
         # A ready group the night's wake left beside a free pair says why it did not start.
         state = json.loads(night.read_text(encoding="utf-8"))
         night.write_text(json.dumps({**state, "held_back": {"I1": "overlaps A5"}}), encoding="utf-8")
@@ -2692,8 +3010,10 @@ class TheIdle(Workspace):
     def test_each_reason_is_of_a_kind_the_viewer_is_told_of(self):
         source = (SCRIPTS / "conduct_board.py").read_text(encoding="utf-8")
         body = source[source.index("def idle_seats("):source.index("def held_heaviest(")]
-        named = {*re.findall(r'_why\("(\w+)"', body), *re.findall(r'\("(\w+)", (?:f?"(?:for|which|until))', body),
-                 *re.findall(r'part\(\w+, night, [^"\n]*"(\w+)"', body)}
+        named = {
+            *re.findall(r'_why\("(\w+)"', body),
+            *re.findall(r'\("(\w+)", (?:f?"(?:for|which|until))', body),
+            *re.findall(r'part\(\w+, night, [^"\n]*"(\w+)"', body)}
         self.assertEqual(set(cb.IDLE_KINDS), named)
 
     def test_wake_says_rows_a_close_freed_where_the_only_night_waits_on_another_step(self):
@@ -2703,16 +3023,19 @@ class TheIdle(Workspace):
             self.issue(FRONTEND, number)
         # Row 3 is ready from the start, so the sync wait holds it on purpose and no line names it.
         self.tasks(FRONTEND, task_row(1, f"o/{BACKEND}#7"), task_row(2, f"o/{BACKEND}#7"), task_row(3))
-        self.planned(step("s1", HARNESS), wait("s2", FRONTEND, after=["s1"]),
-                     step("s3", FRONTEND, after=["s2"], trigger="the sync s2 waits on"))
+        self.planned(
+            step("s1", HARNESS),
+            wait("s2", FRONTEND, after=["s1"]),
+            step("s3", FRONTEND, after=["s2"], trigger="the sync s2 waits on"))
         self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
         self.assertEqual([f"launch s1 {HARNESS} --pairs 1"], self.wake())
         # The backend's issue closes: both frontend rows are ready, and the frontend's one night is behind the wait.
         self.issue(BACKEND, 7, title="Mend it", is_open=False)
         self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
         self.assertTrue(self.idle_line().endswith(f"s3 {FRONTEND} waits on s2"))
-        self.assertEqual([f"ready {FRONTEND}: 2 rows (#1, #2), its next night s3 waits on s2", "none: s1 running"],
-                         self.wake())
+        self.assertEqual(
+            [f"ready {FRONTEND}: 2 rows (#1, #2), its next night s3 waits on s2", "none: s1 running"],
+            self.wake())
         # A night planned ahead of the wait, on the close that freed them, takes them, and the line is gone.
         s1, s2, s3 = self.steps().values()
         self.planned(s1, s2, step("s4", FRONTEND, trigger=f"{BACKEND}#7 closed"), s3)
@@ -2742,8 +3065,10 @@ class TheIdle(Workspace):
         # Running two of the four it holds, with more ready than two, it is at four and no move raises it.
         self.dispatched("s1", BACKEND, 4, running=2)
         self.assertEqual(["none: s1 running"], self.wake())
-        self.assertEqual(f"idle 4: 2 held by s1 {BACKEND} for 5 ready there, launched at its next wake, an executor's "
-                         f"exit or its watch's; 2 free: s1 {BACKEND} holds 4, /dispatch's ceiling", self.idle_line())
+        self.assertEqual(
+            f"idle 4: 2 held by s1 {BACKEND} for 5 ready there, launched at its next wake, an executor's "
+            f"exit or its watch's; 2 free: s1 {BACKEND} holds 4, /dispatch's ceiling",
+            self.idle_line())
 
     def test_the_report_gives_the_hours_executors_stood_idle_and_those_while_work_was_ready(self):
         self.start(pairs=4)
@@ -2764,9 +3089,10 @@ class TheIdle(Workspace):
         self.main("stop", "--run", self.run_name)
         self.ended("s1")
         code, path = self.main("report", "--run", self.run_name)
-        self.assertIn("- executors idle while ready work could take them: 2.0 executor-hours, of 6.0 idle in all "
-                      "and 2.0 at work",
-                      Path(path).read_text(encoding="utf-8").splitlines())
+        self.assertIn(
+            "- executors idle while ready work could take them: 2.0 executor-hours, of 6.0 idle in all "
+            "and 2.0 at work",
+            Path(path).read_text(encoding="utf-8").splitlines())
 
     def test_with_nothing_ready_the_idle_line_names_the_heaviest_rows_held_on_the_owner(self):
         # "nothing in scope is ready" hid a root 43 issues waited on, held on OWNER.
@@ -2775,15 +3101,19 @@ class TheIdle(Workspace):
         self.tasks(BACKEND, task_row(2485, "OWNER"), task_row(3, "#2485"), task_row(4, "OWNER"))
         self.tasks(FRONTEND, task_row(5, f"o/{BACKEND}#2485"), task_row(6, "OWNER"), task_row(7, "#6"))
         self.tasks(ADMIN, task_row(8, f"after o/{BACKEND}#2485"))
-        self.assertEqual(f"idle 4: 4 free: {BACKEND}#2485 (3 waiting) is held on OWNER; {FRONTEND}#6 (1 waiting) is "
-                         "held on OWNER", self.idle_line())
+        self.assertEqual(
+            f"idle 4: 4 free: {BACKEND}#2485 (3 waiting) is held on OWNER; {FRONTEND}#6 (1 waiting) is "
+            "held on OWNER",
+            self.idle_line())
         with mock.patch.dict(db.__dict__):
             del db.__dict__["Weights"]
             self.assertEqual("idle 4: 4 free: nothing in scope is ready", self.idle_line())
 
     def test_hours_add_up_from_no_count_or_a_broken_one_as_none(self):
         self.assertEqual((0.0, 0.0, 0.0), cb.idle_hours(None, cb.stamp()))
-        self.assertEqual((1.0, 0.5, 0.0), cb.idle_hours({"at": "garbled", "hours": 1.0, "ready_hours": 0.5}, cb.stamp()))
+        self.assertEqual(
+            (1.0, 0.5, 0.0),
+            cb.idle_hours({"at": "garbled", "hours": 1.0, "ready_hours": 0.5}, cb.stamp()))
 
 
 class TheScope(Workspace):
@@ -2855,21 +3185,31 @@ class TheScope(Workspace):
         self.assertIn(f"no reason for {BACKEND}", self.scope("add", BACKEND)[1])
 
     def test_a_sync_a_night_handed_back_for_an_issue_is_a_reason(self):
-        for text in (f"found o/{HARNESS}#5 (a bug)", f"{HARNESS}#5 supersedes it",
-                     f"waits for a newer sync, which the fix of o/{HARNESS}#5 brings: a bug"):
+        for text in (
+            f"found o/{HARNESS}#5 (a bug)",
+            f"{HARNESS}#5 supersedes it",
+            f"waits for a newer sync, which the fix of o/{HARNESS}#5 brings: a bug"
+        ):
             with self.subTest(text=text):
                 self.begin()
                 self.issue(HARNESS, 5)
                 self.issue(HARNESS, 6, title="Another")
                 self.night(handbacks=[{"group": "sync-36", "issues": [], "script": None, "sha256": None, "why": text}])
-                self.assertEqual([f"add {HARNESS}: {HARNESS}#5: {BACKEND}'s sync-36 was handed back for it"], self.look())
+                self.assertEqual(
+                    [f"add {HARNESS}: {HARNESS}#5: {BACKEND}'s sync-36 was handed back for it"],
+                    self.look())
                 self.forget()
 
     def test_an_issue_a_night_filed_is_a_reason_and_a_number_it_may_share_is_not(self):
         new, old = "2099-01-01T00:00:00Z", "2020-01-01T00:00:00Z"
         added, named = f"add {HARNESS}: {HARNESS}#5: s1 in {BACKEND} filed it", f"name {HARNESS}"
-        for said, updated in ((added, {HARNESS: new}), (named, {HARNESS: old}), (named, {HARNESS: new, BACKEND: new}),
-                              (named, {HARNESS: new, ADMIN: new}), (named, {HARNESS: new, FRONTEND: new})):
+        for said, updated in (
+            (added, {HARNESS: new}),
+            (named, {HARNESS: old}),
+            (named, {HARNESS: new, BACKEND: new}),
+            (named, {HARNESS: new, ADMIN: new}),
+            (named, {HARNESS: new, FRONTEND: new})
+        ):
             with self.subTest(updated=updated):
                 self.issues.clear()
                 self.updated.clear()
@@ -2911,7 +3251,9 @@ class TheScope(Workspace):
         self.assertEqual([f"name {HARNESS}, 1 a night could take: #9 One more"], self.look())
         self.assertIn("the owner can add it", self.scope("add", HARNESS)[1])
         self.assertEqual((0, f"added {HARNESS}, s1 runs it"), self.scope("add", HARNESS, "--owner"))
-        self.assertEqual(("the owner", "the owner said so"), tuple(self.state()["added"][0][key] for key in ("by", "why")))
+        self.assertEqual(
+            ("the owner", "the owner said so"),
+            tuple(self.state()["added"][0][key] for key in ("by", "why")))
 
     def test_an_added_repositorys_pause_until_a_day_its_text_names_is_not_asked_about(self):
         self.start(6, "--repos", BACKEND)
@@ -2944,10 +3286,21 @@ class TheScope(Workspace):
         self.night(handbacks=[{"group": "G1\nend", "issues": [], "why": f"{HARNESS}#5"}])
         self.assertEqual([f"add {HARNESS}: {HARNESS}#5: {BACKEND}'s G1 end was handed back for it"], self.look())
         state = self.state()
-        cb.save(self.run_dir, "state.json", {**state, "added": [{"repo": HARNESS, "at": state["started"], "nights": 2,
-                                                                 "by": "the owner", "why": "", "dropped": cb.stamp()}]})
-        self.assertEqual([f"name {HARNESS}, 1 a night could take: #5 Title, {BACKEND}'s G1 end was handed back for it"],
-                         self.look())
+        cb.save(
+            self.run_dir,
+            "state.json",
+            {
+                **state,
+                "added": [{
+                    "repo": HARNESS,
+                    "at": state["started"],
+                    "nights": 2,
+                    "by": "the owner",
+                    "why": "",
+                    "dropped": cb.stamp()}]})
+        self.assertEqual(
+            [f"name {HARNESS}, 1 a night could take: #5 Title, {BACKEND}'s G1 end was handed back for it"],
+            self.look())
 
     def test_every_issue_is_named_however_many_there_are(self):
         self.begin()
@@ -2986,9 +3339,12 @@ class TheScope(Workspace):
         self.assertEqual(f"unasked {FRONTEND}#1", unasked)
         self.assertTrue(first.startswith(f"unread {HARNESS}: "), first)
         # The end's own read found the issue waiting on the owner now, which nothing else would tell the session.
-        self.assertEqual((f"name {ADMIN}, 1 a night could take: #3 Title", f"news: {FRONTEND}#1 waits on the owner"),
-                         (second, third))
-        self.assertEqual((0, f"changed {FRONTEND}#1 owner (was blocked) Title"), self.main("news", "--run", self.run_name))
+        self.assertEqual(
+            (f"name {ADMIN}, 1 a night could take: #3 Title", f"news: {FRONTEND}#1 waits on the owner"),
+            (second, third))
+        self.assertEqual(
+            (0, f"changed {FRONTEND}#1 owner (was blocked) Title"),
+            self.main("news", "--run", self.run_name))
         self.assertEqual("end", self.wake()[-1])
 
     def test_the_added_night_has_its_place_by_the_owners_order_and_holds_nobody_back(self):
@@ -3034,15 +3390,18 @@ class TheScope(Workspace):
         self.assertIn("is in this run's scope", self.scope("add", HARNESS)[1])
         self.assertTrue(any(line.startswith(f"spent {HARNESS}: {spent}")
                             for line in self.main("status", "--run", self.run_name)[1].splitlines()))
-        self.assertIn(f"{HARNESS} has 4 ready, and {spent}", cb.idle_line(
-            self.run_dir, cb.plan(self.run_dir), cb.load(self.run_dir, "children.json"), {}))
+        self.assertIn(
+            f"{HARNESS} has 4 ready, and {spent}",
+            cb.idle_line(self.run_dir, cb.plan(self.run_dir), cb.load(self.run_dir, "children.json"), {}))
         # What is left there holds the run open no longer, nor does what waits on it, and the owner is told.
         named, last = self.wake()
-        self.assertTrue(named.startswith(f"name {HARNESS}, 4 a night could take: #5 Mend it, {FRONTEND}#1 waits on it"),
-                        named)
+        self.assertTrue(
+            named.startswith(f"name {HARNESS}, 4 a night could take: #5 Mend it, {FRONTEND}#1 waits on it"),
+            named)
         self.assertEqual("end", last)
-        self.assertIn(f"- no further night: {spent}",
-                      Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8"))
+        self.assertIn(
+            f"- no further night: {spent}",
+            Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8"))
         self.put(self.run_dir.parent / "open", f"{self.run_name}\n")
         self.assertEqual(0, self.scope("add", HARNESS, "--owner")[0])
         self.assertEqual([f"launch {further['id']} {HARNESS} --pairs {cb.SHARE}"], self.wake())
@@ -3079,8 +3438,10 @@ class TheScope(Workspace):
         self.scope("add", HARNESS)
         self.wake()
         self.ended("s1")
-        self.planned(*self.steps().values(), wait("s2", cond="date", until="2020-01-01"),
-                     step("s3", HARNESS, after=["s2"], trigger="s2 came"))
+        self.planned(
+            *self.steps().values(),
+            wait("s2", cond="date", until="2020-01-01"),
+            step("s3", HARNESS, after=["s2"], trigger="s2 came"))
         self.assertEqual(["none"], self.look(), "its last night is still to take what is there")
         self.wake()
         self.ended("s2", unmet=cb.stamp())
@@ -3091,15 +3452,24 @@ class TheScope(Workspace):
         self.assertEqual(0, code, said)
         self.assertIn("again and none planned", said)
         self.assertEqual(kept, self.steps())
-        self.assertIn("names nothing that changed", self.plan(*kept.values(), step("s4", HARNESS, trigger="s2 came"))[1])
+        self.assertIn(
+            "names nothing that changed",
+            self.plan(*kept.values(), step("s4", HARNESS, trigger="s2 came"))[1])
 
     def test_the_owner_adds_again_a_repository_whose_only_work_is_a_sync_its_last_night_gave_back(self):
         self.depends_outside()
         self.scope("add", HARNESS)
         opened = cb.stamp()
         self.wake()
-        cb.save(self.run_dir, "s1.result.json", {**NIGHT, "merged": [], "filed": [], "handbacks": [
-            {"group": "sync-9", "issues": [], "why": "a red check"}]})
+        cb.save(
+            self.run_dir,
+            "s1.result.json",
+            {
+                **NIGHT,
+                "merged": [],
+                "filed": [],
+                "handbacks": [
+                   {"group": "sync-9", "issues": [], "why": "a red check"}]})
         self.issue(HARNESS, 5, is_open=False)
         self.ended("s1")
         self.main("survey", "--run", self.run_name)
@@ -3166,8 +3536,14 @@ class TheScope(Workspace):
             self.planned(one, two)
             self.assertEqual([f"launch s2 {HARNESS} --pairs 1"], self.wake())
             self.ended("s2")
-            self.assertEqual({HARNESS: ["s2"]}, cb.barren(self.run_dir, *(cb.load(self.run_dir, name, kind) for name, kind in (
-                ("plan.json", list), ("children.json", dict), ("questions.json", dict)))))
+            self.assertEqual(
+                {HARNESS: ["s2"]},
+                cb.barren(
+                    self.run_dir,
+                    *(cb.load(self.run_dir, name, kind) for name, kind in (
+                        ("plan.json", list),
+                        ("children.json", dict),
+                        ("questions.json", dict)))))
 
     def test_a_night_planned_before_the_last_came_to_nothing_refuses_no_plan_and_is_skipped(self):
         self.depends_outside()
@@ -3187,9 +3563,12 @@ class TheScope(Workspace):
             self.assertEqual({}, cb._spent(self.run_dir, cb.plan(self.run_dir)))
             cb.save(self.run_dir, "state.json", state)
             lines = self.wake()
-            self.assertEqual([f"skip s3 {HARNESS}: the last 1 there merged nothing (s1): a further one needs the owner's "
-                              "word, an answer its trigger names or `scope add --owner`", f"launch s4 {BACKEND} --pairs 1"],
-                             lines)
+            self.assertEqual(
+                [
+                    f"skip s3 {HARNESS}: the last 1 there merged nothing (s1): a further one needs the owner's "
+                    "word, an answer its trigger names or `scope add --owner`",
+                    f"launch s4 {BACKEND} --pairs 1"],
+                lines)
 
     def test_the_owner_takes_an_added_repository_out_until_its_night_has_started(self):
         self.depends_outside()
@@ -3235,28 +3614,87 @@ class TheScope(Workspace):
 # run holds when a harness night changes the scripts under it, so they stay as they are and a later change adds its own.
 OLD_RUN = "20261208-202554"
 OLD_FILES = {
-    "state.json": {"run": OLD_RUN, "pairs": 4, "lang": "ru", "repos": [BACKEND, FRONTEND],
-                   "started": "2026-12-08T20:25:54.400+05:00", "sessions": ["session-1"], "peak": 4},
+    "state.json": {
+        "run": OLD_RUN,
+        "pairs": 4,
+        "lang": "ru",
+        "repos": [BACKEND, FRONTEND],
+        "started": "2026-12-08T20:25:54.400+05:00",
+        "sessions": ["session-1"],
+        "peak": 4},
     "lock.json": ME,
     "plan.json": [
-        {"id": "s1", "repo": BACKEND, "kind": "run", "after": [], "blocked_by": [], "status": "done", "why": "the sync",
-         "trigger": "first night", "cond": None},
-        {"id": "s2", "repo": BACKEND, "kind": "wait", "after": [], "blocked_by": [], "status": "running",
-         "why": "#844 waits on it", "trigger": None, "cond": {"type": "issue-closed", "number": 2490, "until": None}},
-        {"id": "s3", "repo": FRONTEND, "kind": "run", "after": ["s2"], "blocked_by": ["Q1"], "status": "pending",
-         "why": "#844 can start then", "trigger": "s2: the issue closed", "cond": None}],
+        {
+            "id": "s1",
+            "repo": BACKEND,
+            "kind": "run",
+            "after": [],
+            "blocked_by": [],
+            "status": "done",
+            "why": "the sync",
+            "trigger": "first night",
+            "cond": None},
+        {
+            "id": "s2",
+            "repo": BACKEND,
+            "kind": "wait",
+            "after": [],
+            "blocked_by": [],
+            "status": "running",
+            "why": "#844 waits on it",
+            "trigger": None,
+            "cond": {"type": "issue-closed", "number": 2490, "until": None}},
+        {
+            "id": "s3",
+            "repo": FRONTEND,
+            "kind": "run",
+            "after": ["s2"],
+            "blocked_by": ["Q1"],
+            "status": "pending",
+            "why": "#844 can start then",
+            "trigger": "s2: the issue closed",
+            "cond": None}],
     "children.json": {
-        "s1": {"repo": BACKEND, "launched": "2026-12-08T20:59:09.505+05:00", "pairs": 2, "pid": 38592,
-               "started": 1796745549.5, "ended": "2026-12-08T23:04:55.533+05:00", "tokens": [34, 18, 2.5]},
-        "s2": {"repo": BACKEND, "launched": "2026-12-09T04:10:45.729+05:00", "pid": 42588, "started": 1796771455.7,
-               "unmet": "2026-12-09T07:06:42.013+05:00"}},
-    "questions.json": {"Q1": {"kind": "answer", "text": "Which?", "repo": BACKEND, "issue": 7,
-                              "added": "2026-12-08T20:36:18.087+05:00", "asked": "2026-12-08T20:36:19.087+05:00",
-                              "answer": None, "answered": None}},
+        "s1": {
+            "repo": BACKEND,
+            "launched": "2026-12-08T20:59:09.505+05:00",
+            "pairs": 2,
+            "pid": 38592,
+            "started": 1796745549.5,
+            "ended": "2026-12-08T23:04:55.533+05:00",
+            "tokens": [34, 18, 2.5]},
+        "s2": {
+            "repo": BACKEND,
+            "launched": "2026-12-09T04:10:45.729+05:00",
+            "pid": 42588,
+            "started": 1796771455.7,
+            "unmet": "2026-12-09T07:06:42.013+05:00"}},
+    "questions.json": {"Q1": {
+        "kind": "answer",
+        "text": "Which?",
+        "repo": BACKEND,
+        "issue": 7,
+        "added": "2026-12-08T20:36:18.087+05:00",
+        "asked": "2026-12-08T20:36:19.087+05:00",
+        "answer": None,
+        "answered": None}},
     "survey.json": {name: {"held": None, "updated": {}, "issues": []} for name in (BACKEND, FRONTEND)},
-    "s1.result.json": {"run": "20261208-205924", "ended": "night-end", "limit_reset": None, "merged": [], "handbacks": [
-        {"group": "sync-36", "issues": [], "script": None, "sha256": None, "why": f"its one round found o/{HARNESS}#5"}],
-        "filed": [5], "questions": [], "left": [], "tokens": {"input": 40, "output": 38, "cost_usd": 2.3}}}
+    "s1.result.json": {
+        "run": "20261208-205924",
+        "ended": "night-end",
+        "limit_reset": None,
+        "merged": [],
+        "handbacks": [
+            {
+                "group": "sync-36",
+                "issues": [],
+                "script": None,
+                "sha256": None,
+                "why": f"its one round found o/{HARNESS}#5"}],
+        "filed": [5],
+        "questions": [],
+        "left": [],
+        "tokens": {"input": 40, "output": 38, "cost_usd": 2.3}}}
 
 
 def old_run(case):
@@ -3274,8 +3712,10 @@ class AnOlderRun(Workspace):
         self.issue(HARNESS, 5)
         self.assertEqual((3, OLD_RUN), self.main("start"))
         lines = self.main("status", "--run", OLD_RUN)[1].splitlines()
-        self.assertEqual(f"run {OLD_RUN}, mode economy, --lang ru, --sleep off, automerge off, autofile off, "
-                         f"prompts today 0 (stood 0 min), {BACKEND}, {FRONTEND}", lines[0])
+        self.assertEqual(
+            f"run {OLD_RUN}, mode economy, --lang ru, --sleep off, automerge off, autofile off, "
+            f"prompts today 0 (stood 0 min), {BACKEND}, {FRONTEND}",
+            lines[0])
         self.assertFalse([line for line in lines if line.startswith("added")])
         self.assertIn("listening: no", lines)
         # It kept no news, and its survey is the read the first one is compared with.
@@ -3285,21 +3725,25 @@ class AnOlderRun(Workspace):
         self.assertEqual((0, f"new {FRONTEND}#8 ready Title"), self.main("news", "--run", OLD_RUN))
         self.assertEqual(["none: s2 running"], self.wake())
         self.planned(*self.steps().values())
-        self.assertEqual((0, f"add {HARNESS}: {HARNESS}#5: {BACKEND}'s sync-36 was handed back for it"),
-                         self.main("scope", "look", "--run", OLD_RUN))
+        self.assertEqual(
+            (0, f"add {HARNESS}: {HARNESS}#5: {BACKEND}'s sync-36 was handed back for it"),
+            self.main("scope", "look", "--run", OLD_RUN))
         self.assertEqual((0, f"added {HARNESS}, s4 runs it"), self.main("scope", "add", HARNESS, "--run", OLD_RUN))
         self.assertEqual([f"launch s4 {HARNESS} --pairs 1"], self.wake())
         # What an older script still running there reads is as it was, the new repository among the rest.
         state = cb.load(self.run_dir, "state.json")
-        self.assertEqual({**OLD_FILES["state.json"], "repos": [BACKEND, FRONTEND, HARNESS]},
-                         {key: value for key, value in state.items() if key not in ("added", "idle", "machine")})
+        self.assertEqual(
+            {**OLD_FILES["state.json"], "repos": [BACKEND, FRONTEND, HARNESS]},
+            {key: value for key, value in state.items() if key not in ("added", "idle", "machine")})
         self.assertEqual((0, "mode speed"), self.main("mode", "speed", "--by", "telegram", "--run", OLD_RUN))
         code, path = self.main("report", "--run", OLD_RUN)
         self.assertEqual(0, code, path)
         report = Path(path).read_text(encoding="utf-8")
         self.assertRegex(report, r"- mode changed economy to speed at \S+ by the owner in Telegram\n")
-        self.assertRegex(report, r"- economy: [\d.]+ h, 1 groups, 0 rebases, 1 ended with nothing merged; executors' "
-                                 r"tokens 40 in, cache included, 38 out, \$2.30\n")
+        self.assertRegex(
+            report,
+            r"- economy: [\d.]+ h, 1 groups, 0 rebases, 1 ended with nothing merged; executors' "
+            r"tokens 40 in, cache included, 38 out, \$2.30\n")
 
 
 # The repository's own script, as the conductor runs it: each call is kept, and `unblock` leaves its row unsynced.
@@ -3376,16 +3820,25 @@ class TheQuestions(Workspace):
         # Four `owner` issues went unasked in a run of 2026-12-10 with six executors idle, and nothing said why.
         self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
         kinds = {7: "owner", 8: "owner", 9: "ready", 10: "paused", 11: "blocked"}
-        cb.save(self.run_dir, "survey.json", {BACKEND: {"held": None, "read": cb.stamp(), "updated": {}, "issues": [
-            {"number": n, "class": kind, "title": "Title", "why": ""} for n, kind in kinds.items()]}})
+        cb.save(
+            self.run_dir,
+            "survey.json",
+            {BACKEND: {
+                "held": None,
+                "read": cb.stamp(),
+                "updated": {},
+                "issues": [
+                    {"number": n, "class": kind, "title": "Title", "why": ""} for n, kind in kinds.items()]}})
         self.ask("Which one?", "--issue", f"{BACKEND}#7")
         self.answer("Q1")
         self.planned(step("s1"))
         unasked = [f"unasked {BACKEND}#8", f"unasked {BACKEND}#10"]
         self.assertEqual([f"launch s1 {BACKEND} --pairs 1", *unasked], self.wake())
         self.assertEqual([*unasked, "none: s1 running"], self.wake())
-        self.assertEqual(unasked, [line for line in self.main("status", "--run", self.run_name)[1].splitlines()
-                                   if line.startswith("unasked ")])
+        self.assertEqual(
+            unasked,
+            [line for line in self.main("status", "--run", self.run_name)[1].splitlines()
+             if line.startswith("unasked ")])
         self.ask("Which two?", "--issue", f"{BACKEND}#8")
         self.ask("Which three?", "--issue", f"{BACKEND}#10")
         self.assertFalse([line for line in self.wake() if line.startswith("unasked ")])
@@ -3395,13 +3848,22 @@ class TheQuestions(Workspace):
         self.assertFalse([line for line in self.wake() if line.startswith("unasked ")])
 
     def surveyed(self, *numbers, kind="owner"):
-        cb.save(self.run_dir, "survey.json", {BACKEND: {"held": None, "read": cb.stamp(), "updated": {}, "issues": [
-            {"number": n, "class": kind, "title": "Title", "why": "waits on a human"} for n in numbers]}})
+        cb.save(
+            self.run_dir,
+            "survey.json",
+            {BACKEND: {
+                "held": None,
+                "read": cb.stamp(),
+                "updated": {},
+                "issues": [
+                    {"number": n, "class": kind, "title": "Title", "why": "waits on a human"} for n in numbers]}})
 
     def unasked(self):
         """The `unasked` lines of `wake`, which `status` prints alike."""
         said = [line for line in self.wake() if line.startswith("unasked ")]
-        self.assertEqual(said, [line for line in self.main("status", "--run", self.run_name)[1].splitlines() if line.startswith("unasked ")])
+        self.assertEqual(
+            said,
+            [line for line in self.main("status", "--run", self.run_name)[1].splitlines() if line.startswith("unasked ")])
         return said
 
     def test_a_row_of_a_day_agreed_with_the_owner_is_unasked_only_once_the_day_comes(self):
@@ -3414,10 +3876,27 @@ class TheQuestions(Workspace):
 
     def test_an_issue_paused_until_a_day_is_unasked_only_once_the_day_comes(self):
         self.planned(step("s1"))
-        for day, said in (("2099-01-01", []), ("2026-01-01", [f"unasked {BACKEND}#8"]), (date.today().isoformat(), [f"unasked {BACKEND}#8"]),
-                          ("", [f"unasked {BACKEND}#8"]), (None, [f"unasked {BACKEND}#8"])):
-            cb.save(self.run_dir, "survey.json", {BACKEND: {"held": None, "read": cb.stamp(), "updated": {}, "issues": [
-                {"number": 8, "class": "paused", "title": "Title", "why": "", **({} if day is None else {"day": day})}]}})
+        for day, said in (
+            ("2099-01-01", []),
+            ("2026-01-01", [f"unasked {BACKEND}#8"]),
+            (date.today().isoformat(), [f"unasked {BACKEND}#8"]),
+            ("", [f"unasked {BACKEND}#8"]),
+            (None, [f"unasked {BACKEND}#8"])
+        ):
+            cb.save(
+                self.run_dir,
+                "survey.json",
+                {BACKEND: {
+                    "held": None,
+                    "read": cb.stamp(),
+                    "updated": {},
+                    "issues": [
+                        {
+                            "number": 8,
+                            "class": "paused",
+                            "title": "Title",
+                            "why": "",
+                            **({} if day is None else {"day": day})}]}})
             with self.subTest(day):
                 self.assertEqual(said, self.unasked())
 
@@ -3433,9 +3912,15 @@ class TheQuestions(Workspace):
         night = self.parent / BACKEND / "artifacts" / "dispatch" / "20200101-000000"
         self.put(night / "report.md", "ended")
         for minutes, late in ((40, "; late, 40 min with no answer"), (5, "")):
-            self.put(night / "state.json", json.dumps({"groups": {"A1": {
-                "status": "returned", "closed_from": "handed-back", "keys": ["#8"], "issues": [8], "launched": launched,
-                "reason": "runner: web was cancelled"}}}))
+            self.put(
+                night / "state.json",
+                json.dumps({"groups": {"A1": {
+                    "status": "returned",
+                    "closed_from": "handed-back",
+                    "keys": ["#8"],
+                    "issues": [8],
+                    "launched": launched,
+                    "reason": "runner: web was cancelled"}}}))
             self.put(night / "A1.session.json", json.dumps({"ended": (began - timedelta(minutes=minutes)).isoformat()}))
             with self.subTest(minutes):
                 self.assertEqual([f"unasked {BACKEND}#8: runner: web was cancelled{late}"], self.unasked())
@@ -3447,10 +3932,18 @@ class TheQuestions(Workspace):
     def test_a_sync_the_newest_night_left_is_unasked_by_its_pull_request(self):
         self.planned(step("s1"))
         base = self.parent / BACKEND / "artifacts" / "dispatch"
-        entry = {"kind": "sync", "status": "closed", "closed_from": "handed-back", "pr": 90, "keys": [], "reason": "a dirty tree"}
+        entry = {
+            "kind": "sync",
+            "status": "closed",
+            "closed_from": "handed-back",
+            "pr": 90,
+            "keys": [],
+            "reason": "a dirty tree"}
         self.put(base / "20200101-000000" / "state.json", json.dumps({"groups": {"sync-1": entry}}))
         self.assertEqual([f"unasked {BACKEND}#90: a dirty tree"], self.unasked())
-        self.put(base / "20200101-000000" / "state.json", json.dumps({"groups": {"sync-1": {**entry, "reason": "closed unmerged"}}}))
+        self.put(
+            base / "20200101-000000" / "state.json",
+            json.dumps({"groups": {"sync-1": {**entry, "reason": "closed unmerged"}}}))
         self.assertEqual([], self.unasked())
         # A later night that took none leaves nothing to say of a pull request that may be closed by now.
         self.put(base / "20200101-000000" / "state.json", json.dumps({"groups": {"sync-1": entry}}))
@@ -3461,8 +3954,15 @@ class TheQuestions(Workspace):
         # On 2026-12-10 a night held a chain's root on OWNER after three parts, and for three hours the conductor's
         # wake read a survey taken before it and said nothing.
         why = "3 parts of this run landed and the last left no less to do than the one before it"
-        cb.save(self.run_dir, "survey.json", {BACKEND: {"held": None, "read": cb.stamp(), "updated": {}, "issues": [
-            {"number": n, "class": "ready", "title": "Title", "why": ""} for n in (2485, 12, 13)]}})
+        cb.save(
+            self.run_dir,
+            "survey.json",
+            {BACKEND: {
+                "held": None,
+                "read": cb.stamp(),
+                "updated": {},
+                "issues": [
+                    {"number": n, "class": "ready", "title": "Title", "why": ""} for n in (2485, 12, 13)]}})
         self.planned(step("s1"))
         self.assertEqual(f"launch s1 {BACKEND} --pairs 3", self.wake()[0])
         night = ThePool.dispatched(self, "s1", BACKEND, 3, running=1)
@@ -3494,12 +3994,14 @@ class TheQuestions(Workspace):
             return [line for line in self.wake() if line.startswith(("loops ", "unasked "))]
         for times, told in (("once", 1), ("once", 0), ("2 times", 1), ("2 times", 0)):
             with self.subTest(times=times, told=told):
-                self.assertEqual([f"loops {BACKEND}#1422: answered {times}, still PR #9 is red"] * told,
-                                 said({"1422": f"loops: answered {times}, still PR #9 is red"}))
+                self.assertEqual(
+                    [f"loops {BACKEND}#1422: answered {times}, still PR #9 is red"] * told,
+                    said({"1422": f"loops: answered {times}, still PR #9 is red"}))
         self.assertEqual([], said("text"))
         # It ended, so the same words again are another loop.
-        self.assertEqual([f"loops {BACKEND}#1422: answered 2 times, still PR #9 is red"],
-                         said({"1422": "loops: answered 2 times, still PR #9 is red"}))
+        self.assertEqual(
+            [f"loops {BACKEND}#1422: answered 2 times, still PR #9 is red"],
+            said({"1422": "loops: answered 2 times, still PR #9 is red"}))
 
     def test_an_approved_pull_request_a_running_night_leaves_standing_is_said_with_why(self):
         # On 2026-12-24 an approved, green pull request stood for an hour beside a night that launched other work.
@@ -3513,8 +4015,11 @@ class TheQuestions(Workspace):
         def said(lines):
             return [line for line in lines if line.startswith(("approved ", "unasked "))]
         stands = [f"approved {BACKEND}#1364: stands, {why}", f"unasked {BACKEND}#12"]
-        for kept, expected in (({"1364": why}, stands), ({}, [f"unasked {BACKEND}#12", f"unasked {BACKEND}#1364"]),
-                               ("text", [f"unasked {BACKEND}#12", f"unasked {BACKEND}#1364"])):
+        for kept, expected in (
+            ({"1364": why}, stands),
+            ({}, [f"unasked {BACKEND}#12", f"unasked {BACKEND}#1364"]),
+            ("text", [f"unasked {BACKEND}#12", f"unasked {BACKEND}#1364"])
+        ):
             with self.subTest(kept=kept):
                 self.put(night, json.dumps({**state, "approvals_held": kept}))
                 self.assertEqual(expected, said(self.main("status", "--run", self.run_name)[1].splitlines()))
@@ -3525,8 +4030,9 @@ class TheQuestions(Workspace):
         self.assertEqual((0, "Q1"), self.ask("Что выбрать?", "--issue", f"{BACKEND}#7"))
         self.assertEqual((0, "released none"), self.answer("Q1", "The narrower one.", "--unblock", "question"))
         calls = (self.parent / BACKEND / "calls.jsonl").read_text(encoding="utf-8").splitlines()
-        self.assertEqual([[["record", "7"], ["Что выбрать?\n", "The narrower one.\n"], "1"],
-                          [["unblock", "7"], [], "1"]], [json.loads(line) for line in calls])
+        self.assertEqual(
+            [[["record", "7"], ["Что выбрать?\n", "The narrower one.\n"], "1"], [["unblock", "7"], [], "1"]],
+            [json.loads(line) for line in calls])
         # The lift reaches the list now, through the repository's own `tasks sync`, not at its next night.
         self.assertEqual([(BACKEND, 7)], self.synced)
         # What carries the files is a run `issue_decisions.py` reads and no /dispatch resumes.
@@ -3535,8 +4041,9 @@ class TheQuestions(Workspace):
         self.assertEqual((None, None), dr.open_run(self.parent / BACKEND, self.parent / ".todo" / f"{BACKEND}.md"))
 
     def test_an_answer_that_holds_is_recorded_so_and_leaves_no_work_for_a_night(self):
-        self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py",
-                 DECISIONS.replace("sys.argv[1:3]", "sys.argv[1:3] + sys.argv[9:]"))
+        self.put(
+            self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py",
+            DECISIONS.replace("sys.argv[1:3]", "sys.argv[1:3] + sys.argv[9:]"))
         for options, left in ((("--holds",), set()), ((), {f"{BACKEND}#7"})):
             with self.subTest(options=options):
                 cb.save(self.run_dir, "questions.json", {})
@@ -3555,8 +4062,9 @@ class TheQuestions(Workspace):
             self.assertIn("the sync failed", self.answer("Q3", "Yes.", "--unblock", "question")[1])
         self.assertEqual((0, "released none"), self.answer("Q3", "Not yet.", "--holds"))
         calls = (self.parent / BACKEND / "calls.jsonl").read_text(encoding="utf-8").splitlines()
-        self.assertEqual([["record", "8"], ["unblock", "8"], ["record", "8", "--holds"]],
-                         [json.loads(line)[0][:3] for line in calls[-3:]])
+        self.assertEqual(
+            [["record", "8"], ["unblock", "8"], ["record", "8", "--holds"]],
+            [json.loads(line)[0][:3] for line in calls[-3:]])
 
     def test_an_answer_the_running_night_cannot_take_is_said_with_the_reason(self):
         # An issue was answered and reported as on its way, while its night held the row it had placed.
@@ -3572,33 +4080,85 @@ class TheQuestions(Workspace):
         for name, fields, labels, copy, options, said in (
                 ("a row the night did not place", {"groups": back}, (), "", (), None),
                 ("placed, launched and given back", {**placed, "groups": back}, (), "def gave_back(", (), None),
-                ("placed and never launched", placed, (), "def gave_back(", (),
-                 held + "the night placed its row and ran nothing on it since, so nobody has read the issue"),
-                ("placed, its executor ended and its row not back yet",
-                 {**placed, "groups": {"G1": {"status": "handed-back", "issues": [7]}}}, (), "def gave_back(", (),
-                 None),
-                ("placed, its merge not verified yet",
-                 {**placed, "groups": {"G1": {"status": "merged-claimed", "issues": [7]}}}, (), "def gave_back(", (),
-                 None),
-                ("placed, waiting on GitHub to launch again",
-                 {**placed, "groups": {"G1": {"status": "pending", "keys": ["#7"]}}}, (), "def gave_back(", (), None),
-                ("placed, its run started nothing",
-                 {**placed, "groups": {"G1": {"status": dr.PRE_LAUNCH, "issues": [7]}}}, (), "def gave_back(", (),
-                 held + "the night placed its row and ran nothing on it since, so nobody has read the issue"),
+                (
+                    "placed and never launched",
+                    placed,
+                    (),
+                    "def gave_back(",
+                    (),
+                    held + "the night placed its row and ran nothing on it since, so nobody has read the issue"),
+                (
+                    "placed, its executor ended and its row not back yet",
+                    {**placed, "groups": {"G1": {"status": "handed-back", "issues": [7]}}},
+                    (),
+                    "def gave_back(",
+                    (),
+                    None),
+                (
+                    "placed, its merge not verified yet",
+                    {**placed, "groups": {"G1": {"status": "merged-claimed", "issues": [7]}}},
+                    (),
+                    "def gave_back(",
+                    (),
+                    None),
+                (
+                    "placed, waiting on GitHub to launch again",
+                    {**placed, "groups": {"G1": {"status": "pending", "keys": ["#7"]}}},
+                    (),
+                    "def gave_back(",
+                    (),
+                    None),
+                (
+                    "placed, its run started nothing",
+                    {**placed, "groups": {"G1": {"status": dr.PRE_LAUNCH, "issues": [7]}}},
+                    (),
+                    "def gave_back(",
+                    (),
+                    held + "the night placed its row and ran nothing on it since, so nobody has read the issue"),
                 ("a target its sync has not reached", {**placed, "groups": back}, (), "", (), held + synced),
-                ("such a target, its row not back yet",
-                 {**placed, "groups": {"G1": {"status": "handed-back", "issues": [7]}}}, (), "", (), held + synced),
-                ("such a target, its group waiting on GitHub",
-                 {**placed, "groups": {"G1": {"status": "pending", "keys": ["#7"]}}}, (), "", (), None),
-                ("a label the answer left", {}, ("question", "bug"), "", (),
-                 held + "the issue is still labelled question"),
-                ("a label no answer lifts", {}, ("agent-skip",), "", (),
-                 held + "the issue is still labelled agent-skip"),
+                (
+                    "such a target, its row not back yet",
+                    {**placed, "groups": {"G1": {"status": "handed-back", "issues": [7]}}},
+                    (),
+                    "",
+                    (),
+                    held + synced),
+                (
+                    "such a target, its group waiting on GitHub",
+                    {**placed, "groups": {"G1": {"status": "pending", "keys": ["#7"]}}},
+                    (),
+                    "",
+                    (),
+                    None),
+                (
+                    "a label the answer left",
+                    {},
+                    ("question", "bug"),
+                    "",
+                    (),
+                    held + "the issue is still labelled question"),
+                (
+                    "a label no answer lifts",
+                    {},
+                    ("agent-skip",),
+                    "",
+                    (),
+                    held + "the issue is still labelled agent-skip"),
                 ("the label it lifted", {}, ("question",), "", ("--unblock", "question"), None),
-                ("an executor at work on it", {"groups": {"F1": {"status": "running", "keys": ["#7"], "rows": []}}}, (),
-                 "", (), held + "F1 works on it from the text it launched with, and may hand it back as if unanswered"),
-                ("a night the owner started", {"conducted": False}, (), "", (),
-                 held + "it was not started --conducted, so it reads no answer"),
+                (
+                    "an executor at work on it",
+                    {"groups": {"F1": {"status": "running", "keys": ["#7"], "rows": []}}},
+                    (),
+                    "",
+                    (),
+                    held + "F1 works on it from the text it launched with, and may hand it back as if unanswered"),
+                (
+                    "a night the owner started",
+                    {"conducted": False},
+                    (),
+                    "",
+                    (),
+                    held + "it was not started --conducted, so it reads no answer"),
                 ("a closed issue", placed, (), "", ("--close",), None)):
             with self.subTest(name):
                 self.put(night, json.dumps({**state, **fields}))
@@ -3639,9 +4199,12 @@ class TheQuestions(Workspace):
         with mock.patch.object(cb, "decide", lifted):
             self.assertEqual(0, self.answer("Q1", "Yes.", "--unblock", "paused")[0])
         listed = db.parse_tasks((self.parent / ".todo" / f"{BACKEND}.md").read_text(encoding="utf-8"))
-        self.assertEqual(([7], [], [db.UNPLACED]), ([r.number for r in listed.remaining],
-                                                   [r.number for r in listed.paused],
-                                                   [r.cells[db.DEPENDS] for r in listed.remaining]))
+        self.assertEqual(
+            ([7], [], [db.UNPLACED]),
+            (
+                [r.number for r in listed.remaining],
+                [r.number for r in listed.paused],
+                [r.cells[db.DEPENDS] for r in listed.remaining]))
 
     def test_an_answer_that_closes_the_issue_drops_its_row_at_once(self):
         # The row stayed until a hand-run reconcile, and the board read it as waiting on a human.
@@ -3673,8 +4236,9 @@ class TheQuestions(Workspace):
         self.ask("May it run now?", "--issue", f"{BACKEND}#7")
         with mock.patch.object(cb, "decide"), \
                 mock.patch.object(cb, "sync_row", side_effect=cb.Refusal(f"{BACKEND}'s tasks sync 7 exited 3: x")):
-            self.assertEqual((2, f"refused: {BACKEND}'s tasks sync 7 exited 3: x"),
-                             self.answer("Q1", "Yes.", "--unblock", "paused"))
+            self.assertEqual(
+                (2, f"refused: {BACKEND}'s tasks sync 7 exited 3: x"),
+                self.answer("Q1", "Yes.", "--unblock", "paused"))
         self.assertEqual(["Q1"], cb._open(cb.load(self.run_dir, "questions.json")))
 
     def test_the_sync_is_the_repositorys_own_helper_run_without_the_executors_mark(self):
@@ -3683,8 +4247,16 @@ class TheQuestions(Workspace):
         with mock.patch.dict(os.environ, {db.DISPATCHED: "1"}), mock.patch.object(cb, "run_bounded", ran):
             SYNC_ROW(repo, 7)
         argv, cwd, _, env = ran.call_args.args
-        self.assertEqual(([sys.executable, str(self.parent / BACKEND / ".claude" / "scripts" / "dispatch_board.py"),
-                           "tasks", "sync", "7"], self.parent / BACKEND), (argv, cwd))
+        self.assertEqual(
+            (
+                [
+                    sys.executable,
+                    str(self.parent / BACKEND / ".claude" / "scripts" / "dispatch_board.py"),
+                    "tasks",
+                    "sync",
+                    "7"],
+                self.parent / BACKEND),
+            (argv, cwd))
         self.assertNotIn(db.DISPATCHED, env)
         ran.return_value = (2, b"", b"refused: not an issue\n")
         with mock.patch.object(cb, "run_bounded", ran), self.assertRaisesRegex(cb.Refusal, "sync 7 exited 2: refused"):
@@ -3709,8 +4281,9 @@ class TheQuestions(Workspace):
     def test_an_issues_text_is_read_by_its_own_repositorys_script(self):
         read = mock.Mock(return_value='{"title": "t", "body": "b"}\n')
         with mock.patch.object(cb, "helper", read):
-            self.assertEqual((0, '{"title": "t", "body": "b"}'),
-                             self.main("issue", f"{BACKEND}#7", "--run", self.run_name))
+            self.assertEqual(
+                (0, '{"title": "t", "body": "b"}'),
+                self.main("issue", f"{BACKEND}#7", "--run", self.run_name))
             self.assertIn("is not <repo>#<n>", self.main("issue", "7", "--run", self.run_name)[1])
             self.assertIn("nothing is run", self.main("issue", "example-frontend#7", "--run", self.run_name)[1])
         read.assert_called_once_with(self.parent / BACKEND, "gh-issue-text.sh", "7")
@@ -3795,10 +4368,14 @@ class TheAnswersFromTheRunViewer(Workspace):
         self.ask("Which one?", "--blocks", "s1", "--issue", f"{BACKEND}#7")
         self.sent("Q1")
         self.assertEqual(self.line("Q1", self.by_answer("Q1")), self.wake()[0])
-        self.assertIn(self.line("Q1", self.by_answer("Q1")), self.main("status", "--run", self.run_name)[1].splitlines())
+        self.assertIn(
+            self.line("Q1", self.by_answer("Q1")),
+            self.main("status", "--run", self.run_name)[1].splitlines())
         self.assertEqual((0, "released s1"), self.answer("Q1", "The first.", "--by", "viewer"))
         self.assertEqual([f"Q1, {BACKEND}#7: ответ со страницы запусков, а не из этого чата: Первый"], self.told)
-        self.assertEqual(("recorded", "viewer"), (self.state("Q1"), cb.load(self.run_dir, "questions.json")["Q1"]["by"]))
+        self.assertEqual(
+            ("recorded", "viewer"),
+            (self.state("Q1"), cb.load(self.run_dir, "questions.json")["Q1"]["by"]))
         self.assertIn("answered before", self.answer("Q1", "The first.", "--by", "viewer")[1])
         self.assertFalse([line for line in self.wake() if line.startswith("answer ")])
         self.main("report", "--run", self.run_name)
@@ -3855,8 +4432,12 @@ class TheAnswersFromTheRunViewer(Workspace):
     def test_an_answer_given_elsewhere_wins_and_says_it_left_the_other_aside(self):
         self.ask()
         self.sent("Q1")
-        self.assertEqual((0, "released none\nleft aside: the run viewer's answer to Q1, since this one was not given --by "
-                             "viewer"), self.answer("Q1", "The second."))
+        self.assertEqual(
+            (
+                0,
+                "released none\nleft aside: the run viewer's answer to Q1, since this one was not given --by "
+                "viewer"),
+            self.answer("Q1", "The second."))
         self.assertEqual(("elsewhere", [], []), (self.state("Q1"), self.told, cb.unsettled(self.run_dir)))
         self.assertIn("answered before", self.answer("Q1", "The first.", "--by", "viewer")[1])
 
@@ -3869,7 +4450,9 @@ class TheAnswersFromTheRunViewer(Workspace):
         self.sent("Q1")
         why = self.put(self.run_dir / "why.txt", "Неясно, какой из двух\n")
         self.assertEqual((0, "given back Q1"), self.question("refuse", "Q1", "--from", why))
-        self.assertEqual(("refused", "Неясно, какой из двух"), (self.state("Q1"), cb.inbox(self.run_dir)["Q1"]["refused"]))
+        self.assertEqual(
+            ("refused", "Неясно, какой из двух"),
+            (self.state("Q1"), cb.inbox(self.run_dir)["Q1"]["refused"]))
         self.assertEqual([], cb.unsettled(self.run_dir))
         self.assertEqual(2, self.question("refuse", "Q1", "--from", why)[0])
 
@@ -3885,7 +4468,9 @@ class TheAnswersFromTheRunViewer(Workspace):
         self.assertEqual(("recorded", []), (self.state("Q1"), cb.due_again(self.run_dir)))
         self.assertEqual(["none: waits on the owner for Q1"], self.wake())
         self.main("report", "--run", self.run_name)
-        self.assertIn(f"put off by the owner until {self.in_days(3)}", (self.run_dir / "report.md").read_text(encoding="utf-8"))
+        self.assertIn(
+            f"put off by the owner until {self.in_days(3)}",
+            (self.run_dir / "report.md").read_text(encoding="utf-8"))
         later = cb.now() + timedelta(days=3)
         with mock.patch.object(cb, "now", lambda: later):
             self.assertEqual(["Q1"], cb.due_again(self.run_dir))
@@ -3912,15 +4497,25 @@ class TheAnswersFromTheRunViewer(Workspace):
         self.assertIsNone(cb.opened())
 
     def test_a_card_is_kept_with_an_answer_question_alone(self):
-        given = {"why": "Ночь вернула её", "choices": [{"answer": "Первый", "then": "ночь возьмёт её"}, {"answer": "Второй"}]}
+        given = {
+            "why": "Ночь вернула её",
+            "choices": [{"answer": "Первый", "then": "ночь возьмёт её"}, {"answer": "Второй"}]}
         path = self.put(self.run_dir / "card.json", json.dumps(given))
         self.assertEqual((0, "Q1"), self.ask("Which one?", "--card", path))
         given["choices"][1]["then"] = ""
         self.assertEqual(given, cb.load(self.run_dir, "questions.json")["Q1"]["card"])
-        self.assertIn("answer question's", self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", "1", "--card", path,
-                                                    kind="merge")[1])
-        for wrong in ("[", "[]", '{"choices": [1]}', '{"choices": [{"then": "x"}]}', '{"why": 1}',
-                      json.dumps({"choices": [{"answer": "x"}] * 7}), json.dumps({"why": "x" * 501})):
+        self.assertIn(
+            "answer question's",
+            self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", "1", "--card", path, kind="merge")[1])
+        for wrong in (
+            "[",
+            "[]",
+            '{"choices": [1]}',
+            '{"choices": [{"then": "x"}]}',
+            '{"why": 1}',
+            json.dumps({"choices": [{"answer": "x"}] * 7}),
+            json.dumps({"why": "x" * 501})
+        ):
             with self.subTest(wrong[:30]):
                 self.put(path, wrong)
                 self.assertEqual(2, self.ask("Which one?", "--card", path)[0])

@@ -15,9 +15,18 @@ BOUNDS = am.Limits(included=2000, reserve=200, wait=10)
 
 
 def item(minutes, price=0.006, net=0, **fields):
-    return {"product": "Actions", "sku": "actions_linux", "unitType": "Minutes", "pricePerUnit": price,
-            "grossQuantity": minutes, "grossAmount": minutes * price, "discountQuantity": minutes,
-            "discountAmount": minutes * price, "netQuantity": 0, "netAmount": net, **fields}
+    return {
+        "product": "Actions",
+        "sku": "actions_linux",
+        "unitType": "Minutes",
+        "pricePerUnit": price,
+        "grossQuantity": minutes,
+        "grossAmount": minutes * price,
+        "discountQuantity": minutes,
+        "discountAmount": minutes * price,
+        "netQuantity": 0,
+        "netAmount": net,
+        **fields}
 
 
 def summary(*items, day=None, month=12, year=2026):
@@ -49,8 +58,16 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(am.Limits(None, am.RESERVE, am.WAIT), self.read('{"repos": []}'))
 
     def test_no_value_allows_a_paid_minute(self):
-        for actions in ({"reserve_minutes": 0}, {"reserve_minutes": -1}, {"included_minutes": 0}, {"paid_minutes": 5},
-                        {"included_minutes": True}, {"included_minutes": "2000"}, [], None):
+        for actions in (
+            {"reserve_minutes": 0},
+            {"reserve_minutes": -1},
+            {"included_minutes": 0},
+            {"paid_minutes": 5},
+            {"included_minutes": True},
+            {"included_minutes": "2000"},
+            [],
+            None
+        ):
             with self.subTest(actions=actions), self.assertRaises(am.Unread):
                 self.read(json.dumps({"actions": actions}))
         with self.assertRaises(am.Unread):
@@ -66,8 +83,10 @@ class UsageTest(unittest.TestCase):
         read = am.usage(get, [SHOP, TILL], BOUNDS, NOW)
         self.assertEqual({"minutes": 1000, "gross": 6, "net": 0}, read["repos"][SHOP])
         self.assertEqual((862, 431, "2026-12-26"), (read["left"], read["pace"], read["ends"]))
-        self.assertIn("users/o/settings/billing/usage/summary?year=2026&month=12&product=Actions"
-                      "&repository=o%2Fsecret-shop", get.asked)
+        self.assertIn(
+            "users/o/settings/billing/usage/summary?year=2026&month=12&product=Actions"
+            "&repository=o%2Fsecret-shop",
+            get.asked)
         self.assertIn("&month=12&day=23&", get.asked[1])
 
     def test_an_amount_that_outlasts_the_month_has_no_end(self):
@@ -100,9 +119,19 @@ class UsageTest(unittest.TestCase):
     def test_an_answer_out_of_shape_is_unread_and_never_none_used(self):
         short = item(5)
         del short["grossAmount"]
-        for answer in (None, [], {}, summary(month=11), summary(day=3), {**summary(), "usageItems": None},
-                       summary(short), summary(item(5, unitType="ComputeUnits")), summary(item(5, grossAmount="1")),
-                       summary(item(5, grossAmount=float("nan"))), summary(item(5, grossQuantity=-5))):
+        for answer in (
+            None,
+            [],
+            {},
+            summary(month=11),
+            summary(day=3),
+            {**summary(), "usageItems": None},
+            summary(short),
+            summary(item(5, unitType="ComputeUnits")),
+            summary(item(5, grossAmount="1")),
+            summary(item(5, grossAmount=float("nan"))),
+            summary(item(5, grossQuantity=-5))
+        ):
             with self.subTest(answer=answer), self.assertRaisesRegex(am.Unread, "out of shape"):
                 am.usage(lambda path: answer, [SHOP], BOUNDS, NOW)
 
@@ -115,8 +144,15 @@ class UsageTest(unittest.TestCase):
 
 class AdviceTest(unittest.TestCase):
     def test_it_turns_at_each_bound_and_not_on_it(self):
-        for left, wait, said in ((199, 0, "stop"), (199, 60, "stop"), (0, 60, "stop"), (200, 10, "local"),
-                                 (200, 10.1, "overflow"), (2000, 0, "local"), (2000, 60, "overflow")):
+        for left, wait, said in (
+            (199, 0, "stop"),
+            (199, 60, "stop"),
+            (0, 60, "stop"),
+            (200, 10, "local"),
+            (200, 10.1, "overflow"),
+            (2000, 0, "local"),
+            (2000, 60, "overflow")
+        ):
             with self.subTest(left=left, wait=wait):
                 self.assertEqual(said, am.advice(left, BOUNDS, [None, wait]))
 
@@ -134,8 +170,13 @@ class AdviceTest(unittest.TestCase):
 class RunnerTest(unittest.TestCase):
     def job(self, status, created, started=None, completed=None, labels=("self-hosted", am.LABEL), steps=({},)):
         at = lambda ago: None if ago is None else (NOW - timedelta(minutes=ago)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
-        return {"status": status, "labels": list(labels), "steps": list(steps), "created_at": at(created),
-                "started_at": at(started), "completed_at": at(completed)}
+        return {
+            "status": status,
+            "labels": list(labels),
+            "steps": list(steps),
+            "created_at": at(created),
+            "started_at": at(started),
+            "completed_at": at(completed)}
 
     def read(self, runs, total=None, updated=0):
         """The runs by the query that lists them, each {id: its jobs}, last changed `updated` minutes ago."""
@@ -143,25 +184,30 @@ class RunnerTest(unittest.TestCase):
             if "/jobs?" in path:
                 jobs = {k: v for each in runs.values() for k, v in each.items()}[int(path.split("/")[5])]
                 return {"total_count": len(jobs), "jobs": jobs}
-            listed = next(value for key, value in {**dict.fromkeys(("queued", "in_progress", "created"), {}),
-                                                   **runs}.items() if key in path.split("?")[1].split("&")[0])
+            listed = next(value for key, value in {
+                **dict.fromkeys(("queued", "in_progress", "created"), {}),
+                **runs}.items() if key in path.split("?")[1].split("&")[0])
             at = (NOW - timedelta(minutes=updated)).isoformat()
             page = int(path.rpartition("&page=")[2])
-            return {"total_count": len(listed) if total is None else total,
-                    "workflow_runs": [{"id": n, "updated_at": at} for n in list(listed)[100 * (page - 1):100 * page]]}
+            return {
+                "total_count": len(listed) if total is None else total,
+                "workflow_runs": [{"id": n, "updated_at": at} for n in list(listed)[100 * (page - 1):100 * page]]}
         return am.runner(get, SHOP, NOW)
 
     def test_it_counts_the_jobs_on_the_runner_and_how_long_they_wait(self):
         read = self.read({
-            "queued": {1: [self.job("queued", 14), self.job("queued", 5),
-                           self.job("queued", 50, labels=["ubuntu-latest"])]},
+            "queued": {1: [
+                self.job("queued", 14),
+                self.job("queued", 5),
+                self.job("queued", 50, labels=["ubuntu-latest"])]},
             "in_progress": {2: [self.job("in_progress", 20, 15)]},
             "created": {2: [self.job("in_progress", 20, 15)], 3: [self.job("completed", 50, 40, 10)]}})
         self.assertEqual({"queued": 2, "running": 1, "busy": 75, "wait": 14, "waited": 7.5}, read)
 
     def test_only_the_last_hour_counts_and_a_job_no_runner_took_is_no_work(self):
-        read = self.read({"in_progress": {1: [self.job("in_progress", 200, 180)]},
-                          "created": {2: [self.job("completed", 50, 50, 5, steps=())]}})
+        read = self.read({
+            "in_progress": {1: [self.job("in_progress", 200, 180)]},
+            "created": {2: [self.job("completed", 50, 50, 5, steps=())]}})
         self.assertEqual((100, None, 0), (read["busy"], read["waited"], read["wait"]))
 
     def test_a_run_made_before_the_hour_counts_by_when_it_last_changed(self):

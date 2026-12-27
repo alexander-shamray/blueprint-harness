@@ -58,8 +58,11 @@ class WhatItLooksAt(Tree):
         self.write("payload/.github/workflows/gates.yml", f"a/b@{NEW} # v1.0.1")
         self.write(".github/workflows/gates.yml", f"a/b@{OLD} # v1.0.0")
         self.write(".github/workflows/ci.yml", f"a/b/sub@{OLD} # v1.0.0", "./.github/actions/x", "docker://x:1")
-        self.assertEqual([("payload/.github/workflows/gates.yml:1", "a/b", NEW, "v1.0.1"),
-                          (".github/workflows/ci.yml:1", "a/b", OLD, "v1.0.0")], action_pins.pins(self.root))
+        self.assertEqual(
+            [
+                ("payload/.github/workflows/gates.yml:1", "a/b", NEW, "v1.0.1"),
+                (".github/workflows/ci.yml:1", "a/b", OLD, "v1.0.0")],
+            action_pins.pins(self.root))
 
     def test_a_tree_with_no_pin_is_an_error_and_not_current(self) -> None:
         with self.assertRaises(action_pins.PinError):
@@ -68,14 +71,25 @@ class WhatItLooksAt(Tree):
 
 class WhatIsBehind(Tree):
     def test_the_newest_release_is_the_highest_version_and_an_annotated_tag_s_commit(self) -> None:
-        self.assertEqual(("v10.0.0", NEW), action_pins.newest(listing(
-            (OLD, "v9.9.9"), (TAG_OBJECT, "v10.0.0"), (NEW, "v10.0.0^{}"), (OLD, "v11"), (OLD, "v11.0.0-beta.1"),
-            (OLD, "codeql-bundle-v99.0.0"))))
+        self.assertEqual(
+            ("v10.0.0", NEW),
+            action_pins.newest(listing(
+                (OLD, "v9.9.9"),
+                (TAG_OBJECT, "v10.0.0"),
+                (NEW, "v10.0.0^{}"),
+                (OLD, "v11"),
+                (OLD, "v11.0.0-beta.1"),
+                (OLD, "codeql-bundle-v99.0.0"))))
         self.assertIsNone(action_pins.newest(listing((OLD, "v7"))))
 
     def test_a_pin_is_current_only_with_the_release_s_commit_and_tag(self) -> None:
-        cases = {f"a/b@{NEW} # v1.0.1": False, f"a/b@{OLD} # v1.0.0": True, f"a/b@{OLD} # v1.0.1": True,
-                 f"a/b@{NEW} # v1.0.0": True, f"a/b@{NEW}": True, "a/b@v1": True}
+        cases = {
+            f"a/b@{NEW} # v1.0.1": False,
+            f"a/b@{OLD} # v1.0.0": True,
+            f"a/b@{OLD} # v1.0.1": True,
+            f"a/b@{NEW} # v1.0.0": True,
+            f"a/b@{NEW}": True,
+            "a/b@v1": True}
         for uses, stale in cases.items():
             with self.subTest(uses=uses):
                 self.write(".github/workflows/ci.yml", uses)

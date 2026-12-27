@@ -90,8 +90,13 @@ def _changed(repo, pr):
     """Every path the pull request changes, by its name before a rename and after."""
     read = _json(repo, "pr", "view", str(pr), "--repo", repo.slug, "--json", "changedFiles")
     count = read.get("changedFiles") if isinstance(read, dict) else None
-    out = _gh(repo, "api", "--paginate", f"repos/{repo.slug}/pulls/{pr}/files", "--jq",
-              '.[] | [.filename, (.previous_filename // "")] | @tsv')
+    out = _gh(
+        repo,
+        "api",
+        "--paginate",
+        f"repos/{repo.slug}/pulls/{pr}/files",
+        "--jq",
+        '.[] | [.filename, (.previous_filename // "")] | @tsv')
     rows = [line.split("\t") for line in out.splitlines() if line]
     if not rows or len(rows) != count:
         raise Refusal(f"PR #{pr} lists {len(rows)} of its {count} files")
@@ -124,8 +129,9 @@ class NoLog(Refusal):
 def _steps(repo, pr, head, run):
     """(what GitHub's record of a red run's steps says, None) where the runner or the network alone ended each red job,
     or (None, why the run is the change's to answer)."""
-    code, out, err = _child([git_bash(), "-c", JUDGE, "judge", SCRIPTS.as_posix(), repo.slug, str(pr), head,
-                             str(run["id"])], repo.path)
+    code, out, err = _child(
+        [git_bash(), "-c", JUDGE, "judge", SCRIPTS.as_posix(), repo.slug, str(pr), head, str(run["id"])],
+        repo.path)
     said = _flat("; ".join(out.splitlines()))
     if code == 0 and said:
         return said, None
@@ -301,12 +307,18 @@ def rerun(directory, repo, pr, causes):
             failed.append(f"not rerun, {number}: {one_line(error, 200)}")
             continue
         # GitHub calls the run ended until the new attempt begins, so its end is known by the attempt.
-        record["runs"].append({"id": number, "name": _name(run), "cause": one_line(causes[number], WIDTH),
-                               "attempt": run["run_attempt"] + 1})
+        record["runs"].append({
+            "id": number,
+            "name": _name(run),
+            "cause": one_line(causes[number], WIDTH),
+            "attempt": run["run_attempt"] + 1})
     with state_lock(conduct_dir()):
         # Kept with no run too: one whose answer was lost may have started.
-        save(directory, RERUNS, [record if each["at"] == record["at"] else each
-                                 for each in load(directory, RERUNS, list)])
+        save(
+            directory,
+            RERUNS,
+            [record if each["at"] == record["at"] else each
+             for each in load(directory, RERUNS, list)])
     if not record["runs"]:
         raise Refusal("; ".join(failed))
     return [f"rerun {each['id']} {each['name']}, try {record['try']} of {TRIES} at {head}" for each in record["runs"]] \
@@ -327,8 +339,20 @@ def _rerun(repo, run):
 def _track(repo, record):
     """Comment the rerun on the repository's flaky tests tracker; the line that says where, or why not."""
     try:
-        listed = _json(repo, "issue", "list", "--repo", repo.slug, "--state", "open", "--label", "flaky", "--limit",
-                       str(FULL_PAGE), "--json", "number,title,author")
+        listed = _json(
+            repo,
+            "issue",
+            "list",
+            "--repo",
+            repo.slug,
+            "--state",
+            "open",
+            "--label",
+            "flaky",
+            "--limit",
+            str(FULL_PAGE),
+            "--json",
+            "number,title,author")
         owner = repo.slug.split("/")[0].casefold()
         numbers = [each["number"] for each in listed if each["title"].strip().casefold() == TRACKER
                    and each["author"]["login"].casefold() == owner]
@@ -337,8 +361,11 @@ def _track(repo, record):
         rows = [f"- {each['name'].replace('`', '')}, https://github.com/{repo.slug}/actions/runs/{each['id']}: "
                 f"`{each['cause'].replace('`', ' ')}`" for each in record["runs"]]
         text = "\n".join(
-            [f"Rerun {record['try']} of {TRIES} for pull request #{record['pr']} at {record['head'][:7]}, by "
-             "`/conduct`: each failure below names nothing the pull request changes.", "", *rows])
+            [
+                f"Rerun {record['try']} of {TRIES} for pull request #{record['pr']} at {record['head'][:7]}, by "
+                "`/conduct`: each failure below names nothing the pull request changes.",
+                "",
+                *rows])
         # A cause is a line of the job's log, which may name whatever the job read.
         issue_sibling._refuse_private_names(repo.slug, text)
         _gh(repo, "issue", "comment", str(min(numbers)), "--repo", repo.slug, "--body", text)

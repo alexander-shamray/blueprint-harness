@@ -68,8 +68,12 @@ def wired():
 
 def allowed(script):
     """The shells one hook may start: Claude Code's own, and bash where a bash script meets another `sh`."""
-    asked = subprocess.run([SHELL, "-c", 'printf %s "${BASH_VERSION:-}"'], capture_output=True, text=True,
-                           encoding="utf-8", check=True)
+    asked = subprocess.run(
+        [SHELL, "-c", 'printf %s "${BASH_VERSION:-}"'],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True)
     return 1 if asked.stdout or script not in BASH_ONLY else 2
 
 
@@ -92,25 +96,39 @@ class TheShellsAHookStarts(unittest.TestCase):
         for name in ("sh", "dash"):
             if real := shutil.which(name):
                 real = f"/usr/bin/{name}" if os.name == "nt" else real
-                (stand_ins / name).write_text(f'#!/bin/sh\necho {name} >> "$SHELL_LOG"\nexec {real} "$@"\n',
-                                              encoding="utf-8", newline="\n")
+                (stand_ins / name).write_text(
+                    f'#!/bin/sh\necho {name} >> "$SHELL_LOG"\nexec {real} "$@"\n',
+                    encoding="utf-8",
+                    newline="\n")
                 (stand_ins / name).chmod(0o755)
         (root / "tmp").mkdir()
         transcript = root / "transcript.jsonl"
         transcript.write_text("", encoding="utf-8")
         self.fields = {"cwd": str(self.project), "transcript_path": str(transcript)}
-        self.env = {**os.environ, "PATH": str(stand_ins) + os.pathsep + os.environ["PATH"],
-                    "BASH_ENV": counter.as_posix(), "SHELL_LOG": self.log.as_posix(),
-                    "CLAUDE_PROJECT_DIR": str(self.project), "TMPDIR": (root / "tmp").as_posix(),
-                    "HARNESS_HANG_NOTICE": (root / "notice").as_posix(), "HARNESS_EXECUTOR_SESSION": SESSION,
-                    "HARNESS_RESULT": "/work/artifacts/dispatch/night/G1.json"}
+        self.env = {
+            **os.environ,
+            "PATH": str(stand_ins) + os.pathsep + os.environ["PATH"],
+            "BASH_ENV": counter.as_posix(),
+            "SHELL_LOG": self.log.as_posix(),
+            "CLAUDE_PROJECT_DIR": str(self.project),
+            "TMPDIR": (root / "tmp").as_posix(),
+            "HARNESS_HANG_NOTICE": (root / "notice").as_posix(),
+            "HARNESS_EXECUTOR_SESSION": SESSION,
+            "HARNESS_RESULT": "/work/artifacts/dispatch/night/G1.json"}
         (root / "notice.toolu_x1").write_text("it hung", encoding="ascii")
 
     def fire(self, command, given):
         """The run, and how many shells it started: Claude Code's own is a bash the counter sees on Windows alone."""
         self.log.write_text("", encoding="utf-8")
-        done = subprocess.run([SHELL, "-c", command], input=json.dumps({**given, **self.fields}), capture_output=True,
-                              text=True, encoding="utf-8", env=self.env, cwd=self.project, timeout=120)
+        done = subprocess.run(
+            [SHELL, "-c", command],
+            input=json.dumps({**given, **self.fields}),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=self.env,
+            cwd=self.project,
+            timeout=120)
         return done, len(self.log.read_text(encoding="utf-8").splitlines()) + (os.name != "nt")
 
     def test_each_hook_starts_no_shell_but_claude_codes_own(self):
@@ -132,9 +150,11 @@ class TheShellsAHookStarts(unittest.TestCase):
     def test_one_more_shell_is_counted_however_it_is_started(self):
         path = '"$CLAUDE_PROJECT_DIR/.claude/hooks/%s"'
         given = tool("Bash", {"command": "ls"})
-        for command in (f"sh {path % 'run-guard.sh'} guard-git-argv.py",
-                        f"bash {path % 'index-hook.sh'} PreToolUse index-mcp-root.py",
-                        f"bash -c :; {hook_command('run-guard.sh', 'guard-git-argv.py')}"):
+        for command in (
+            f"sh {path % 'run-guard.sh'} guard-git-argv.py",
+            f"bash {path % 'index-hook.sh'} PreToolUse index-mcp-root.py",
+            f"bash -c :; {hook_command('run-guard.sh', 'guard-git-argv.py')}"
+        ):
             with self.subTest(command=command):
                 done, shells = self.fire(command, given)
                 self.assertEqual((0, 2), (done.returncode, shells), done.stderr)

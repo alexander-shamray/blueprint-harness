@@ -8,8 +8,19 @@ from pathlib import Path
 
 from harness_sync.apply import CONFIG
 from harness_sync.config import ConfigError, load_config
-from harness_sync.pr import (FOOTER, IDENTITY, LIST_LIMIT, GhRunner, SyncError, _add_trailer, _close, _ensure_trailer,
-                             _git, _push, _remote_tip, _settle)
+from harness_sync.pr import (
+    FOOTER,
+    IDENTITY,
+    LIST_LIMIT,
+    GhRunner,
+    SyncError,
+    _add_trailer,
+    _close,
+    _ensure_trailer,
+    _git,
+    _push,
+    _remote_tip,
+    _settle)
 from harness_sync.private import REPO
 
 BRANCH = "chore/target-config-copies"
@@ -40,8 +51,11 @@ def _parsed(text: str | None) -> object:
 def _live(api: GhRunner, repo: str) -> str | None:
     """The config on the target's main, or None where it has none and so is not onboarded."""
     try:
-        return api.run(["api", f"repos/{repo}/contents/{CONFIG}?ref=main",
-                        "-H", "Accept: application/vnd.github.raw+json"])
+        return api.run([
+            "api",
+            f"repos/{repo}/contents/{CONFIG}?ref=main",
+            "-H",
+            "Accept: application/vnd.github.raw+json"])
     except SyncError as exc:
         if "(HTTP 404)" in str(exc):
             return None
@@ -97,8 +111,17 @@ def _body(run_url: str | None) -> str:
 
 
 def _open_pr(gh: GhRunner, base: str) -> dict | None:
-    rows = json.loads(gh.run(["pr", "list", "--state", "open", "--head", BRANCH, "--limit", LIST_LIMIT,
-                              "--json", "number,baseRefName,isCrossRepository,createdAt"]))
+    rows = json.loads(gh.run([
+        "pr",
+        "list",
+        "--state",
+        "open",
+        "--head",
+        BRANCH,
+        "--limit",
+        LIST_LIMIT,
+        "--json",
+        "number,baseRefName,isCrossRepository,createdAt"]))
     if len(rows) >= int(LIST_LIMIT):
         raise SyncError(f"gh pr list returned {len(rows)} pull requests, its --limit, so it may be cut")
     # A fork can name a branch anything.
@@ -181,8 +204,15 @@ def _waiting(gh: GhRunner, pr: dict, now: datetime, held: bool) -> list[str]:
     return problems
 
 
-def refresh(harness: Path, own: str, gh: GhRunner, api: GhRunner, private_names: list[str], now: datetime,
-            run_url: str | None = None) -> Outcome:
+def refresh(
+    harness: Path,
+    own: str,
+    gh: GhRunner,
+    api: GhRunner,
+    private_names: list[str],
+    now: datetime,
+    run_url: str | None = None
+) -> Outcome:
     """`gh` acts on this repository, `own`; `api` reads each target's config. `harness` is a clean checkout of main."""
     out = Outcome()
     if _git(harness, "status", "--porcelain", "--untracked-files=all"):
@@ -228,7 +258,10 @@ def refresh(harness: Path, own: str, gh: GhRunner, api: GhRunner, private_names:
             if not _branch(harness, pr["number"])[3]:
                 raise SyncError(f"#{pr['number']} has no copy left to refresh, but carries work this run did not write: "
                                 "land it or close it by hand")
-            _close(gh, [pr["number"]], "Every copy under `targets/` on main is what its target has; nothing is left here.")
+            _close(
+                gh,
+                [pr["number"]],
+                "Every copy under `targets/` on main is what its target has; nothing is left here.")
             out.lines.append(f"closed #{pr['number']}: every copy is what its target has")
         elif not out.problems:
             out.lines.append("every copy under targets/ is what its target has")

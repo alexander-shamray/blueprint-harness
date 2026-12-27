@@ -13,8 +13,13 @@ import unittest
 from pathlib import Path
 
 from review_helpers import (  # noqa: F401 - unittest calls setUpModule
-    BASH, SCRIPTS, SETTINGS, assert_starts_no_program_the_shell_replaces, hook_arguments,
-    interpreter_stand_ins, setUpModule)
+    BASH,
+    SCRIPTS,
+    SETTINGS,
+    assert_starts_no_program_the_shell_replaces,
+    hook_arguments,
+    interpreter_stand_ins,
+    setUpModule)
 
 WRAPPER = SCRIPTS.parent / "hooks" / "index-hook.sh"
 HOOKS = ("index-mcp-root.py", "refresh-index.py")
@@ -82,8 +87,14 @@ class TheLauncher(unittest.TestCase):
 
     def launch(self, path, event, hook, stdin='{"cwd":"x"}\n'):
         env = dict(os.environ, PATH=path, CLAUDE_PROJECT_DIR=str(SCRIPTS.parent.parent))
-        return subprocess.run([BASH, str(WRAPPER), event, hook], input=stdin, capture_output=True, text=True,
-                              encoding="utf-8", env=env, timeout=60)
+        return subprocess.run(
+            [BASH, str(WRAPPER), event, hook],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            timeout=60)
 
     def test_each_registered_command_runs_where_there_is_no_windows_launcher(self):
         # macOS and Linux: no `py`, a `python3`. The stand-in returns its input and proves its start with 91, so the
@@ -100,8 +111,9 @@ class TheLauncher(unittest.TestCase):
 
     def test_py_is_taken_before_python3(self):
         # Windows' `python3` is the Store alias: on PATH and not Python.
-        path, _ = self.path_with(py='[ "$1" = -3.12 ] && echo from-py && exit 91\n',
-                                 python3="echo from-python3; exit 91\n")
+        path, _ = self.path_with(
+            py='[ "$1" = -3.12 ] && echo from-py && exit 91\n',
+            python3="echo from-python3; exit 91\n")
         r = self.launch(path, "SessionStart", "refresh-index.py")
         self.assertEqual((0, "from-py\n"), (r.returncode, r.stdout), r.stderr)
 
@@ -123,8 +135,9 @@ class TheLauncher(unittest.TestCase):
         path, _ = self.path_with(python3="echo half; exit 92\n")
         r = self.launch(path, "PreToolUse", "index-mcp-root.py")
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertIn("did not run (exit unknown under python3)",
-                      json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
+        self.assertIn(
+            "did not run (exit unknown under python3)",
+            json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
 
     def test_a_status_that_proves_nothing_passes_to_the_next_candidate(self):
         # A Python below 3.11 refuses `-P` with 2 and the Store alias leaves 49, neither of them the hook's.
@@ -137,8 +150,9 @@ class TheLauncher(unittest.TestCase):
         path, d = self.path_with(py="exit 137\n", python3='touch "$(dirname "$0")/ran"; exit 91\n')
         r = self.launch(path, "PreToolUse", "index-mcp-root.py")
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertIn("did not run (exit 137 under py -3.12)",
-                      json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
+        self.assertIn(
+            "did not run (exit 137 under py -3.12)",
+            json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
         self.assertFalse((d / "ran").exists())
 
     def test_each_hook_runs_under_the_python_the_shared_rule_chooses(self):
@@ -157,16 +171,22 @@ class TheLauncher(unittest.TestCase):
         interpreter_stand_ins(d, py={"-3": (3, 11, 0)}, python3=(3, 11, 0), python=(3, 10, 0))
         r = self.launch(path, "PreToolUse", "index-mcp-root.py")
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertIn("did not run (exit 127 under no Python 3.12 or newer)",
-                      json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
+        self.assertIn(
+            "did not run (exit 127 under no Python 3.12 or newer)",
+            json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
 
     def test_the_real_hook_runs_through_it(self):
         # The positive control on the shipped files and this host's own interpreters: the root check, handed an
         # event naming no tool, lets it through and says nothing, so any output here is the failure line. Not the
         # refresh, which would refresh the checkout this suite runs in.
-        r = subprocess.run([BASH, str(WRAPPER), "PreToolUse", "index-mcp-root.py"], input="{}", capture_output=True,
-                           text=True, encoding="utf-8", timeout=60,
-                           env=dict(os.environ, CLAUDE_PROJECT_DIR=str(SCRIPTS.parent.parent)))
+        r = subprocess.run(
+            [BASH, str(WRAPPER), "PreToolUse", "index-mcp-root.py"],
+            input="{}",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+            env=dict(os.environ, CLAUDE_PROJECT_DIR=str(SCRIPTS.parent.parent)))
         self.assertEqual((0, ""), (r.returncode, r.stdout), r.stderr)
 
     def test_the_wrapper_starts_no_program_for_what_the_shell_does_itself(self):
@@ -187,15 +207,30 @@ class TheHeldStatus(unittest.TestCase):
 
     def test_the_last_line_is_the_status_and_any_other_is_unknown(self):
         helper = (SCRIPTS.parent / "hooks" / "held-output.sh").as_posix()
-        for held, status in (("half\n\n3", "3"), ("\n1", "1"), ("half\n", "unknown"), ("half 2", "unknown"),
-                             ("\n2x", "unknown"), ("", "unknown")):
+        for held, status in (
+            ("half\n\n3", "3"),
+            ("\n1", "1"),
+            ("half\n", "unknown"),
+            ("half 2", "unknown"),
+            ("\n2x", "unknown"),
+            ("", "unknown")
+        ):
             with self.subTest(held=held):
                 with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", newline="") as file:
                     file.write(held)
                 self.addCleanup(os.unlink, file.name)
-                r = subprocess.run([BASH, "-c", '. "$1"; out="$2"; held_status; printf %s "$rc"', "held", helper,
-                                    Path(file.name).as_posix()], capture_output=True, text=True, encoding="utf-8",
-                                   timeout=60)
+                r = subprocess.run(
+                    [
+                        BASH,
+                        "-c",
+                        '. "$1"; out="$2"; held_status; printf %s "$rc"',
+                        "held",
+                        helper,
+                        Path(file.name).as_posix()],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=60)
                 self.assertEqual((0, status), (r.returncode, r.stdout), r.stderr)
 
 if __name__ == "__main__":

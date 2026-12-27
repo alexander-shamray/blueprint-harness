@@ -6,7 +6,17 @@ import unittest
 from pathlib import Path
 
 from harness_sync.tests.test_gate_workflows import (
-    CALL, CHECKS, GATES_YML, job_of, jobs_of, name_of, run_block, run_step, step_script, steps_of, workflow_files)
+    CALL,
+    CHECKS,
+    GATES_YML,
+    job_of,
+    jobs_of,
+    name_of,
+    run_block,
+    run_step,
+    step_script,
+    steps_of,
+    workflow_files)
 
 RETRY = re.compile(r"(?ms)^( *)for pause in ([\d ]+); do\n(.*?)^\1done$")
 BOUNDED = re.compile(r"timeout -v (\d+) $")
@@ -20,8 +30,9 @@ def tries_of(script: str) -> list[tuple[list[int], list[int | None]]]:
     for loop in RETRY.finditer(script):
         body = loop.group(3)
         bounds = [BOUNDED.search(body[:call.start()]) for call in CALL.finditer(body)]
-        loops.append(([int(pause) for pause in loop.group(2).split()],
-                      [int(bound.group(1)) if bound else None for bound in bounds]))
+        loops.append((
+            [int(pause) for pause in loop.group(2).split()],
+            [int(bound.group(1)) if bound else None for bound in bounds]))
     return loops
 
 
@@ -66,9 +77,13 @@ class EveryTryIsBounded(unittest.TestCase):
     def test_the_scan_sees_a_call_with_no_bound(self) -> None:
         # The positive control: a scan that matched nothing would pass a bare call.
         loop = "for pause in 0 5; do\n  sleep \"$pause\"\n  if %s; then got=yes; fi\ndone\n"
-        for call, bounds in (("git -C \"$d\" fetch -q -- origin main", [None]), ("x=$(gh api a)", [None]),
-                             ("timeout -v 60 git fetch -q origin", [60]), ("x=$(timeout -v 30 gh api a)", [30]),
-                             ("timeout -v 30 gh api a && gh api b", [30, None])):
+        for call, bounds in (
+            ("git -C \"$d\" fetch -q -- origin main", [None]),
+            ("x=$(gh api a)", [None]),
+            ("timeout -v 60 git fetch -q origin", [60]),
+            ("x=$(timeout -v 30 gh api a)", [30]),
+            ("timeout -v 30 gh api a && gh api b", [30, None])
+        ):
             with self.subTest(call=call):
                 self.assertEqual([([0, 5], bounds)], tries_of(loop % call))
 
@@ -93,15 +108,25 @@ class EveryTryIsBounded(unittest.TestCase):
         for match in ("--filter=blob:none", "--depth 1"):
             with self.subTest(match=match), tempfile.TemporaryDirectory() as directory:
                 here = Path(directory)
-                for name, text in (("git", STALLED_STUB), ("sleep", "#!/usr/bin/env bash\n"),
-                                   ("python", "#!/usr/bin/env bash\nprintf '%040d\\n' 0\n")):
+                for name, text in (
+                    ("git", STALLED_STUB),
+                    ("sleep", "#!/usr/bin/env bash\n"),
+                    ("python", "#!/usr/bin/env bash\nprintf '%040d\\n' 0\n")
+                ):
                     (here / name).write_text(text, encoding="utf-8", newline="\n")
                     (here / name).chmod(0o755)
                 (here / ".harness").mkdir()
                 (here / ".harness" / "manifest.json").write_text("{}", encoding="utf-8")
-                rc, out, _ = run_step(step_script("drift_fetch"), {
-                    "STUB_DIR": here.as_posix(), "STUB_MATCH": match, "RUNNER_TEMP": here.as_posix(),
-                    "BASE_SHA": "b" * 40, "HARNESS_REPO": "https://example.invalid/harness"}, cwd=here, stubs=directory)
+                rc, out, _ = run_step(
+                    step_script("drift_fetch"),
+                    {
+                        "STUB_DIR": here.as_posix(),
+                        "STUB_MATCH": match,
+                        "RUNNER_TEMP": here.as_posix(),
+                        "BASE_SHA": "b" * 40,
+                        "HARNESS_REPO": "https://example.invalid/harness"},
+                    cwd=here,
+                    stubs=directory)
                 self.assertEqual(0, rc, out)
                 self.assertEqual(1, out.count("sending signal"), "the log names the stall, and nothing else was ended")
                 self.assertEqual(2, len((here / "tries").read_text(encoding="utf-8").splitlines()))

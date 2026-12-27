@@ -75,8 +75,13 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
             env["GH_READ_TIMEOUT"] = timeout_program
         if compat:
             env["BASH_COMPAT"] = compat
-        return subprocess.run([BASH, str(self.helper), *args], capture_output=True, text=True,
-                              encoding="utf-8", input=body, env=env)
+        return subprocess.run(
+            [BASH, str(self.helper), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            input=body,
+            env=env)
 
     def calls(self):
         f = Path(self.dir) / "argv"
@@ -131,8 +136,13 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
         self.assertIn("--label harness --label test", create)
 
     def test_the_argument_count_is_exactly_three(self):
-        for args in ((), ("bug",), ("bug", "low"), ("bug", "low", "harness", "hand"),
-                     ("a title", "bug", "low", "harness")):
+        for args in (
+            (),
+            ("bug",),
+            ("bug", "low"),
+            ("bug", "low", "harness", "hand"),
+            ("a title", "bug", "low", "harness")
+        ):
             with self.subTest(args=args):
                 self.refused(self.run_helper(*args, body=self.stdin()), "usage: gh-issue-harness.sh")
 
@@ -147,17 +157,37 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
                 self.refused(self.run_helper("bug", severity, "harness", body=self.stdin()), "not a severity")
 
     def test_an_area_outside_the_two_is_refused(self):
-        for area in ("test", "harness,code", "code,harness", "Harness", "harness,", "documentation,test", "code,documentation",
-                     "code,test,test", "test,code",
-                     "harness,documentation", "documentation,",
-                     ",test", "harness,test,test", "harness test", "harness,--repo", "--label bug", ""):
+        for area in (
+            "test",
+            "harness,code",
+            "code,harness",
+            "Harness",
+            "harness,",
+            "documentation,test",
+            "code,documentation",
+            "code,test,test",
+            "test,code",
+            "harness,documentation",
+            "documentation,",
+            ",test",
+            "harness,test,test",
+            "harness test",
+            "harness,--repo",
+            "--label bug",
+            ""
+        ):
             with self.subTest(area=area):
                 self.refused(self.run_helper("bug", "low", area, body=self.stdin()), "not an area")
 
     def test_each_area_the_tree_map_gives_is_filed_under_its_own_label(self):
         # working-rules: `.claude/` is harness, a suite beside it harness,test, other prose documentation.
-        for area, labels in (("harness", ["harness"]), ("harness,test", ["harness", "test"]),
-                             ("documentation", ["documentation"]), ("code", ["code"]), ("code,test", ["code", "test"])):
+        for area, labels in (
+            ("harness", ["harness"]),
+            ("harness,test", ["harness", "test"]),
+            ("documentation", ["documentation"]),
+            ("code", ["code"]),
+            ("code,test", ["code", "test"])
+        ):
             with self.subTest(area=area):
                 Path(self.dir, "argv").unlink(missing_ok=True)
                 result = self.run_helper("bug", "low", area, body=self.stdin())
@@ -178,9 +208,11 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
 
     def test_an_issue_someone_else_opened_under_that_title_takes_no_comment(self):
         # In a public repository anyone can open an issue under a sync row's predictable title.
-        for rows, commented in ((((41, "a title", "stranger"),), None),
-                                (((41, "a title", "stranger"), (42, "a title")), 42),
-                                (((41, "a title", ""),), None)):
+        for rows, commented in (
+            (((41, "a title", "stranger"),), None),
+            (((41, "a title", "stranger"), (42, "a title")), 42),
+            (((41, "a title", ""),), None)
+        ):
             with self.subTest(rows=rows):
                 Path(self.dir, "argv").unlink(missing_ok=True)
                 self.open_issues(*rows)
@@ -215,8 +247,9 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
                     self.open_issues((41, title))
                     result = self.run_helper("bug", "low", "harness", body=self.stdin(title=title), compat=compat)
                     self.assertEqual(0, result.returncode, result.stderr)
-                    self.assertEqual([f"issue comment 41 --repo {HARNESS_REPO} --body-file -"],
-                                     [c for c in self.calls() if c.startswith("issue comment ")])
+                    self.assertEqual(
+                        [f"issue comment 41 --repo {HARNESS_REPO} --body-file -"],
+                        [c for c in self.calls() if c.startswith("issue comment ")])
 
     def test_the_list_asks_for_each_issues_author(self):
         self.run_helper("bug", "low", "harness", body=self.stdin())
@@ -245,8 +278,9 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
         result = self.run_helper("bug", "low", "harness", body=self.stdin(title=title))
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual([], self.creates(), self.calls())
-        self.assertEqual([f"issue comment 141 --repo {HARNESS_REPO} --body-file -"],
-                         [c for c in self.calls() if c.startswith("issue comment ")])
+        self.assertEqual(
+            [f"issue comment 141 --repo {HARNESS_REPO} --body-file -"],
+            [c for c in self.calls() if c.startswith("issue comment ")])
         listed = [c for c in self.calls() if c.startswith("issue list ")]
         self.assertEqual(1, len(listed), self.calls())
         self.assertNotIn("--search", listed[0])
@@ -294,26 +328,32 @@ class HarnessIssueHelperHasNoFreeParameter(unittest.TestCase):
     def test_the_trailer_is_the_hand_routes_and_no_other(self):
         for trailer in (self.SWEEP_TRAILER, self.REQUEST_TRAILER):
             with self.subTest(trailer=trailer[:20]):
-                self.refused(self.run_helper("bug", "low", "harness", body=self.stdin(trailer)),
-                             "does not end with the trailer")
-        self.refused(self.run_helper("bug", "low", "harness", body="a title\n\nthe body\n"),
-                     "does not end with the trailer")
-        self.refused(self.run_helper("bug", "low", "harness", body=f"a title\n\n{self.HAND_TRAILER}\n\nmore\n"),
-                     "does not end with the trailer")
+                self.refused(
+                    self.run_helper("bug", "low", "harness", body=self.stdin(trailer)),
+                    "does not end with the trailer")
+        self.refused(
+            self.run_helper("bug", "low", "harness", body="a title\n\nthe body\n"),
+            "does not end with the trailer")
+        self.refused(
+            self.run_helper("bug", "low", "harness", body=f"a title\n\n{self.HAND_TRAILER}\n\nmore\n"),
+            "does not end with the trailer")
 
     def test_an_enhancement_files_under_the_request_sentence_and_nothing_else(self):
-        self.refused(self.run_helper("enhancement", "low", "harness", body=self.stdin()),
-                     "does not end with the trailer")
+        self.refused(
+            self.run_helper("enhancement", "low", "harness", body=self.stdin()),
+            "does not end with the trailer")
         result = self.run_helper("enhancement", "low", "harness", body=self.stdin(self.REQUEST_TRAILER))
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("--label enhancement", self.creates()[0])
 
     def test_the_title_and_body_shape_is_the_issue_helpers(self):
         self.refused(self.run_helper("bug", "low", "harness", body="\n\nthe body\n"), "the title is empty")
-        self.refused(self.run_helper("bug", "low", "harness", body=self.stdin(title="## Summary")),
-                     "begins with a hash")
-        self.refused(self.run_helper("bug", "low", "harness", body="the body\nand more\n"),
-                     "the second line of stdin must be blank")
+        self.refused(
+            self.run_helper("bug", "low", "harness", body=self.stdin(title="## Summary")),
+            "begins with a hash")
+        self.refused(
+            self.run_helper("bug", "low", "harness", body="the body\nand more\n"),
+            "the second line of stdin must be blank")
         self.refused(self.run_helper("bug", "low", "harness", body="a title"), "stdin ended before the blank line")
 
     def test_the_title_never_crosses_the_parents_command_line(self):

@@ -45,13 +45,20 @@ echo "unexpected gh call: $*" >&2; exit 9
 
 
 def view(login="app/dependabot", base="main", cross=False, oid=OID):
-    return {"author": {"is_bot": True, "login": login}, "baseRefName": base, "isCrossRepository": cross,
-            "headRefOid": oid}
+    return {
+        "author": {"is_bot": True, "login": login},
+        "baseRefName": base,
+        "isCrossRepository": cross,
+        "headRefOid": oid}
 
 
 def commit(sha=OID, author=AUTHOR, committer=COMMITTER, verified=True):
-    return {"sha": sha, "commit": {"author": {"email": author}, "committer": {"email": committer},
-                                   "verification": {"verified": verified}}}
+    return {
+        "sha": sha,
+        "commit": {
+            "author": {"email": author},
+            "committer": {"email": committer},
+            "verification": {"verified": verified}}}
 
 
 class StubbedGh:
@@ -66,15 +73,18 @@ class StubbedGh:
 
     def stub_env(self, view_body, commits_body, rollup=None, runs=None, files=None, **more):
         # The answers travel in files: a quote in an environment value does not survive every Windows launch.
-        bodies = {"view": view_body, "commits": commits_body, "rollup": rollup, "runs": runs,
-                  "files": files}
+        bodies = {"view": view_body, "commits": commits_body, "rollup": rollup, "runs": runs, "files": files}
         for name, body in bodies.items():
             text = body if isinstance(body, str) else json.dumps(body)
             (self.bin / f"{name}.json").write_text(text, encoding="utf-8", newline="\n")
         self.log = self.bin / "writes.log"
-        return {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
-                **{f"STUB_{name.upper()}": (self.bin / f"{name}.json").as_posix() for name in bodies},
-                "STUB_CALLS": self.calls.as_posix(), "STUB_LOG": self.log.as_posix(), **more}
+        return {
+            **os.environ,
+            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+            **{f"STUB_{name.upper()}": (self.bin / f"{name}.json").as_posix() for name in bodies},
+            "STUB_CALLS": self.calls.as_posix(),
+            "STUB_LOG": self.log.as_posix(),
+            **more}
 
     def writes(self):
         """Each write the stub was asked for, as its argument list; none when nothing reached it."""
@@ -84,10 +94,16 @@ class StubbedGh:
         return [chunk.splitlines() for chunk in chunks]
 
     def run_helper(self, helper, *args, view_body=None, commits_body=None, **more):
-        env = self.stub_env(view() if view_body is None else view_body,
-                            [commit()] if commits_body is None else commits_body, **more)
-        return subprocess.run([BASH, str(SCRIPTS / helper), *args], capture_output=True, text=True,
-                              encoding="utf-8", env=env)
+        env = self.stub_env(
+            view() if view_body is None else view_body,
+            [commit()] if commits_body is None else commits_body,
+            **more)
+        return subprocess.run(
+            [BASH, str(SCRIPTS / helper), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env)
 
     def assert_refused(self, result, message, code=3):
         self.assertEqual(code, result.returncode, result.stderr)
@@ -101,11 +117,17 @@ class TheOwnershipCheck(StubbedGh, unittest.TestCase):
         self.stub_gh()
 
     def own(self, view_body=None, commits_body=None, oid=OID, **more):
-        env = self.stub_env(view() if view_body is None else view_body,
-                            [commit()] if commits_body is None else commits_body, **more)
+        env = self.stub_env(
+            view() if view_body is None else view_body,
+            [commit()] if commits_body is None else commits_body,
+            **more)
         env.update(LIB=LIBRARY.as_posix(), OID=oid)
-        return subprocess.run([BASH, "-c", '. "$LIB"; dependabot_own acme/widgets 7 "$OID"'],
-                              capture_output=True, text=True, encoding="utf-8", env=env)
+        return subprocess.run(
+            [BASH, "-c", '. "$LIB"; dependabot_own acme/widgets 7 "$OID"'],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env)
 
     def assert_verdict(self, result, code, message):
         self.assertEqual(code, result.returncode, result.stderr)
@@ -165,8 +187,11 @@ class TheOwnershipCheck(StubbedGh, unittest.TestCase):
         self.assert_verdict(self.own(commits_body="oops"), 2, "cannot say: ")
 
     def test_json_of_another_shape_is_cannot_say(self):
-        for body in ([], {"author": None, "baseRefName": "main", "isCrossRepository": False, "headRefOid": OID},
-                     {**view(), "isCrossRepository": "false"}):
+        for body in (
+            [],
+            {"author": None, "baseRefName": "main", "isCrossRepository": False, "headRefOid": OID},
+            {**view(), "isCrossRepository": "false"}
+        ):
             with self.subTest(view=body):
                 self.assert_verdict(self.own(view_body=body), 2, "cannot say: ")
         for body in ({"message": "Not Found"}, [{"sha": OID}], [OID]):
@@ -205,9 +230,12 @@ class TheOwnershipCheck(StubbedGh, unittest.TestCase):
         # one identity list in two files, so the case is what keeps them one.
         step = re.search(r"^ +DEPENDABOT: (.+)$", WORKFLOW.read_text(encoding="utf-8"), re.MULTILINE)
         self.assertIsNotNone(step, "the workflow no longer names the identities on a DEPENDABOT line")
-        printed = subprocess.run([BASH, "-c", '. "$LIB"; printf "%s\\n" "$DEPENDABOT_MAKERS"'],
-                                 capture_output=True, text=True, encoding="utf-8",
-                                 env={**os.environ, "LIB": LIBRARY.as_posix()})
+        printed = subprocess.run(
+            [BASH, "-c", '. "$LIB"; printf "%s\\n" "$DEPENDABOT_MAKERS"'],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={**os.environ, "LIB": LIBRARY.as_posix()})
         self.assertEqual(0, printed.returncode, printed.stderr)
         self.assertEqual([step.group(1).strip()], printed.stdout.splitlines())
 
@@ -226,10 +254,12 @@ class TheOwnershipRead(StubbedGh, unittest.TestCase):
         self.assertIn("pr view 7 --repo acme/widgets", self.calls.read_text(encoding="utf-8"))
 
     def test_a_foreign_one_and_one_it_cannot_judge_both_exit_3_with_their_line(self):
-        self.assert_refused(self.run_helper(self.HELPER, "7", OID, view_body=view(login="someone")),
-                            "foreign: the author is someone")
-        self.assert_refused(self.run_helper(self.HELPER, "7", OID, commits_body=[]),
-                            "cannot say: the pull request holds no commit")
+        self.assert_refused(
+            self.run_helper(self.HELPER, "7", OID, view_body=view(login="someone")),
+            "foreign: the author is someone")
+        self.assert_refused(
+            self.run_helper(self.HELPER, "7", OID, commits_body=[]),
+            "cannot say: the pull request holds no commit")
 
     def test_arguments_that_are_not_a_number_and_an_oid_exit_2_before_any_read(self):
         for args in ((), ("7",), ("7", "abc"), ("x", OID), ("7", OID, "extra")):

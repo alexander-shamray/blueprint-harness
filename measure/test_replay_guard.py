@@ -50,9 +50,11 @@ def bash(command, cwd=HERE, session="s1", **extra):
         "type": "assistant",
         "cwd": cwd,
         "sessionId": session,
-        "message": {"role": "assistant", "content": [
-            {"type": "tool_use", "name": "Bash", "input": {"command": command}},
-        ]},
+        "message": {
+            "role": "assistant",
+            "content": [
+                {"type": "tool_use", "name": "Bash", "input": {"command": command}},
+            ]},
         **extra,
     }
 
@@ -76,15 +78,23 @@ class Replay(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = replay_guard.main([
-                "--project", "project", "--since", "2000-01-01",
-                "--guard", str(guard or self.guard), "--root", str(self.root),
+                "--project",
+                "project",
+                "--since",
+                "2000-01-01",
+                "--guard",
+                str(guard or self.guard),
+                "--root",
+                str(self.root),
             ])
         return code, [json.loads(line) for line in out.getvalue().splitlines()]
 
     def test_the_window_reads_the_files_last_use_and_not_the_sessions_start(self):
         started = {"timestamp": "1999-01-01T00:00:00.000Z"}
-        self.transcript("used_since", bash("refuse-me before", **started),
-                        bash("refuse-me", timestamp="2000-06-01T00:00:00.000Z"))
+        self.transcript(
+            "used_since",
+            bash("refuse-me before", **started),
+            bash("refuse-me", timestamp="2000-06-01T00:00:00.000Z"))
         self.transcript("not_since", bash("refuse-me too", session="not_since", **started))
         stamp = datetime.datetime(1999, 6, 1).timestamp()
         os.utime(self.project / "not_since.jsonl", (stamp, stamp))
@@ -111,27 +121,58 @@ class Replay(unittest.TestCase):
         self.transcript("s1", bash("refuse-me"), bash("second-me"), bash("git status"))
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            code = replay_guard.main(["--project", "project", "--since", "2000-01-01", "--guard", str(self.guard),
-                                      "--guard", str(second), "--root", str(self.root)])
+            code = replay_guard.main([
+                "--project",
+                "project",
+                "--since",
+                "2000-01-01",
+                "--guard",
+                str(self.guard),
+                "--guard",
+                str(second),
+                "--root",
+                str(self.root)])
         lines = [json.loads(line) for line in out.getvalue().splitlines()]
         self.assertEqual(code, 0)
         self.assertEqual(lines[-1], {"commands": 3, "refused": 2})
-        self.assertEqual({("refuse-me", "guard.py"), ("second-me", "second.py")},
-                         {(row["command"], row["reason"].split(":", 1)[0]) for row in lines[:-1]})
+        self.assertEqual(
+            {("refuse-me", "guard.py"), ("second-me", "second.py")},
+            {(row["command"], row["reason"].split(":", 1)[0]) for row in lines[:-1]})
 
     def test_an_unreadable_second_guard_exits_nonzero(self):
         self.transcript("s1", bash("git status"))
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = replay_guard.main(["--project", "project", "--since", "2000-01-01", "--guard", str(self.guard),
-                                      "--guard", str(self.guard.with_name("absent.py")), "--root", str(self.root)])
+            code = replay_guard.main([
+                "--project",
+                "project",
+                "--since",
+                "2000-01-01",
+                "--guard",
+                str(self.guard),
+                "--guard",
+                str(self.guard.with_name("absent.py")),
+                "--root",
+                str(self.root)])
         self.assertEqual(code, 2)
 
     def test_it_runs_as_the_script_its_usage_names(self):
         self.transcript("s1", bash("refuse-me"))
         done = subprocess.run(
-            [sys.executable, replay_guard.__file__, "--project", "project", "--since", "2000-01-01",
-             "--guard", str(self.guard), "--root", str(self.root)],
-            capture_output=True, encoding="utf-8", check=False, cwd=self.root,
+            [
+                sys.executable,
+                replay_guard.__file__,
+                "--project",
+                "project",
+                "--since",
+                "2000-01-01",
+                "--guard",
+                str(self.guard),
+                "--root",
+                str(self.root)],
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            cwd=self.root,
         )
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout.splitlines()[-1]), {"commands": 1, "refused": 1})
@@ -155,8 +196,10 @@ class Replay(unittest.TestCase):
         kept, gone = self.project / "kept.jsonl", self.project / "gone.jsonl"
         # Gone before its time is read, and gone between that read and its lines.
         for name, attribute, value in (
-            ("before the stat", "_transcripts",
-             lambda project, root: iter([gone, kept] if project == "project" else [])),
+            (
+                "before the stat",
+                "_transcripts",
+                lambda project, root: iter([gone, kept] if project == "project" else [])),
             ("after the stat", "transcripts", lambda project, since, root: iter([gone, kept])),
         ):
             with self.subTest(name), unittest.mock.patch.object(replay_guard, attribute, value):
@@ -168,16 +211,25 @@ class Replay(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             with self.assertRaises(SystemExit) as caught:
-                replay_guard.main(["--project", "absent*", "--since", "2000-01-01",
-                                   "--guard", str(self.guard), "--root", str(self.root)])
+                replay_guard.main([
+                    "--project",
+                    "absent*",
+                    "--since",
+                    "2000-01-01",
+                    "--guard",
+                    str(self.guard),
+                    "--root",
+                    str(self.root)])
         self.assertEqual(caught.exception.code, 2)
         self.assertEqual(out.getvalue(), "")
         self.assertIn("matches no directory", err.getvalue())
 
     def test_a_command_naming_the_project_dir_is_counted_unjudged_and_not_admitted(self):
         # The stub admits it, as the real guard admits a write target it cannot expand.
-        for command in ('echo x > "$CLAUDE_PROJECT_DIR/.claude/settings.json"',
-                        "cd ${CLAUDE_PROJECT_DIR} && git push --force"):
+        for command in (
+            'echo x > "$CLAUDE_PROJECT_DIR/.claude/settings.json"',
+            "cd ${CLAUDE_PROJECT_DIR} && git push --force"
+        ):
             with self.subTest(command):
                 self.transcript("s1", bash(command), bash("refuse-me"))
                 code, lines = self.replay()
@@ -207,14 +259,24 @@ class Replay(unittest.TestCase):
             encoding="utf-8")
         recorded = str(self.root.parent / "recorded-root")
         os.mkdir(recorded)
-        self.guard.write_text(self.guard.read_text(encoding="utf-8").replace("sys.argv[1]", repr(recorded)),
-                              encoding="utf-8")
+        self.guard.write_text(
+            self.guard.read_text(encoding="utf-8").replace("sys.argv[1]", repr(recorded)),
+            encoding="utf-8")
         self.transcript("s1", bash("git status"))
         out = io.StringIO()
         with unittest.mock.patch.dict(os.environ, {"TMPDIR": "caller", "TEMP": "caller", "TMP": "caller"}):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-                code = replay_guard.main(["--project", "project", "--since", "2000-01-01", "--guard", str(self.guard),
-                                          "--root", str(self.root), "--temp-root", recorded])
+                code = replay_guard.main([
+                    "--project",
+                    "project",
+                    "--since",
+                    "2000-01-01",
+                    "--guard",
+                    str(self.guard),
+                    "--root",
+                    str(self.root),
+                    "--temp-root",
+                    recorded])
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out.getvalue().splitlines()[-1]), {"commands": 1, "refused": 0})
             # Without the option the caller's root stays, so the guard above refuses it.
@@ -225,8 +287,17 @@ class Replay(unittest.TestCase):
         self.transcript("s1", bash("git status"))
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-            code = replay_guard.main(["--project", "project", "--since", "2000-01-01", "--guard", str(self.guard),
-                                      "--root", str(self.root), "--temp-root", str(self.root / "absent")])
+            code = replay_guard.main([
+                "--project",
+                "project",
+                "--since",
+                "2000-01-01",
+                "--guard",
+                str(self.guard),
+                "--root",
+                str(self.root),
+                "--temp-root",
+                str(self.root / "absent")])
         self.assertEqual(code, 2)
         self.assertIn("--temp-root", err.getvalue())
 
@@ -281,8 +352,10 @@ class Replay(unittest.TestCase):
     def test_a_removed_worktrees_command_that_climbs_is_judged_as_recorded(self):
         # From the checkout root, ../../.. would climb out of the checkout instead.
         gone = str(self.root / ".claude" / "worktrees" / "merged")
-        self.transcript("s1", bash("gone-me > ../../../.claude/settings.json", cwd=gone),
-                        bash("cd ..&& gone-me", cwd=gone))
+        self.transcript(
+            "s1",
+            bash("gone-me > ../../../.claude/settings.json", cwd=gone),
+            bash("cd ..&& gone-me", cwd=gone))
         _, lines = self.replay()
         self.assertEqual(lines[-1], {"commands": 2, "refused": 2})
         self.assertEqual([line["reason"] for line in lines[:-1]], [f"refused in {gone}"] * 2)
@@ -300,10 +373,14 @@ class Replay(unittest.TestCase):
         main = self.root.parent / "main"
         (main / ".git").mkdir(parents=True)
         removed = str(main / ".claude" / "worktrees" / "merged")
-        self.transcript("s1", bash("git status", cwd=removed), bash("git status", cwd=removed),
-                        bash("ls", cwd=removed), bash("git status", cwd=str(main)),
-                        bash("git push --force origin main", cwd=removed),
-                        bash("git log origin/main..HEAD", cwd=removed))
+        self.transcript(
+            "s1",
+            bash("git status", cwd=removed),
+            bash("git status", cwd=removed),
+            bash("ls", cwd=removed),
+            bash("git status", cwd=str(main)),
+            bash("git push --force origin main", cwd=removed),
+            bash("git log origin/main..HEAD", cwd=removed))
         code, lines = self.replay(GIT_GUARD)
         self.assertEqual(code, 0)
         self.assertEqual(lines[-2:], [{"gone": 3}, {"commands": 6, "refused": 1}])

@@ -35,15 +35,67 @@ import hang_watch
 import heavy_work
 import issue_decisions
 import issue_filing
-from dispatch_board import (CHILD_TIMEOUT, DATE, DEPENDS, DISPATCHED, FOREIGN_REF, NOT_OWNERS, OWNER, SENT_BACK, TASK,
-                            UNPLACED, Refusal, _blocker, _child, _number, _read, _unmarked, _without_owner,
-                            _write, all_issues, depends_reason, git, git_bash, groups, helper,
-                            issue_body, issues_from, one_line, open_issues, owned_issues, parse_tasks, path_which,
-                            run_bounded, where)
-from dispatch_run import (ACTIVE, APPLIED, HANDBACK_KEYS, HANDBACKS, HANDOFF, LANG, PROJECTS, RECEIPT_NAME, RUN_NAME,
-                          SESSION_ID, SHA256, TOKEN_KEYS, _bounded_text, _handbacks, _receipt_lines, _resume_fields,
-                          _sha256, _tree_paths, load_state, now, open_run, project_slug, restored, resumes,
-                          save_state, state_lock)
+from dispatch_board import (
+    CHILD_TIMEOUT,
+    DATE,
+    DEPENDS,
+    DISPATCHED,
+    FOREIGN_REF,
+    NOT_OWNERS,
+    OWNER,
+    SENT_BACK,
+    TASK,
+    UNPLACED,
+    Refusal,
+    _blocker,
+    _child,
+    _number,
+    _read,
+    _unmarked,
+    _without_owner,
+    _write,
+    all_issues,
+    depends_reason,
+    git,
+    git_bash,
+    groups,
+    helper,
+    issue_body,
+    issues_from,
+    one_line,
+    open_issues,
+    owned_issues,
+    parse_tasks,
+    path_which,
+    run_bounded,
+    where)
+from dispatch_run import (
+    ACTIVE,
+    APPLIED,
+    HANDBACK_KEYS,
+    HANDBACKS,
+    HANDOFF,
+    LANG,
+    PROJECTS,
+    RECEIPT_NAME,
+    RUN_NAME,
+    SESSION_ID,
+    SHA256,
+    TOKEN_KEYS,
+    _bounded_text,
+    _handbacks,
+    _receipt_lines,
+    _resume_fields,
+    _sha256,
+    _tree_paths,
+    load_state,
+    now,
+    open_run,
+    project_slug,
+    restored,
+    resumes,
+    save_state,
+    state_lock)
 from harness_sync import actions_minutes, private, weekly_limit
 from heavy_work import QUEUE_LIMIT, START_LIMIT, machine, overload
 
@@ -55,8 +107,14 @@ MODES = ("speed", "economy")
 KINDS = ("run", "wait", "ask")
 STATUSES = ("pending", "running", "done", "failed")
 # What each condition is told by: a number on GitHub, a time, or the repository alone.
-CONDITIONS = {"pr-merged": "number", "sync-pr-open": None, "issue-closed": "number", "checks-green": "number",
-              "dispatch-run-closed": None, "date": "until", "limit-reset": "until"}
+CONDITIONS = {
+    "pr-merged": "number",
+    "sync-pr-open": None,
+    "issue-closed": "number",
+    "checks-green": "number",
+    "dispatch-run-closed": None,
+    "date": "until",
+    "limit-reset": "until"}
 STEP_KEYS = ("id", "repo", "kind", "after", "blocked_by", "status", "why", "trigger", "cond")
 STEP_ID = re.compile(r"s[1-9][0-9]{0,3}")
 QUESTION_ID = re.compile(r"Q[1-9][0-9]{0,3}")
@@ -92,15 +150,36 @@ ROOM = {"use": 60, "queue": 20, "start": 0.15}
 # no second sign, as `_limits` gives it.
 OVERLOADED = {"use": None, "queue": QUEUE_LIMIT, "start": START_LIMIT}
 # How the reason of the run's own move begins, by its kind.
-MOVED_FOR = {"the machine is overloaded": "overload", "the machine gives no reading": "unread",
-             "every executor at work": "room"}
+MOVED_FOR = {
+    "the machine is overloaded": "overload",
+    "the machine gives no reading": "unread",
+    "every executor at work": "room"}
 # For how many hours `day.json` keeps the count of executors; how many minutes apart two equal counts are kept; and how
 # far apart two counts may be before nothing is known between them.
 DAY_HOURS, DAY_EVERY, DAY_GAP = 24, 10, 25
 # What an idle executor waits for: the first five of one a night holds, the rest of a free one.
-IDLE_KINDS = ("path", "wake", "unboarded", "empty", "unused",
-              "stopped", "overload", "starting", "owner", "nothing", "ending", "ceiling", "share", "raise", "overlaps",
-              "spent", "unplanned", "asked", "economy", "after", "held")
+IDLE_KINDS = (
+    "path",
+    "wake",
+    "unboarded",
+    "empty",
+    "unused",
+    "stopped",
+    "overload",
+    "starting",
+    "owner",
+    "nothing",
+    "ending",
+    "ceiling",
+    "share",
+    "raise",
+    "overlaps",
+    "spent",
+    "unplanned",
+    "asked",
+    "economy",
+    "after",
+    "held")
 # The same while GitHub's hourly limit is nearly spent. No kind of the page's, which shows its words as they are.
 LIMITED = "limit"
 # For how many minutes, in most of the readings since the last move, the machine must have room before the run takes a
@@ -118,8 +197,20 @@ WAVE, WAVE_APART = 30, 5
 # *Budget*, in docs/commands/conduct.md, has what was measured.
 SEAT_FOR = 5
 # Why a repository of the priority holds no more executors than it does.
-PRIORITY_KINDS = ("stopped", "ending", "overload", "raise", "starting", "busy", "behind", "waits", "unplanned",
-                  "share", "ceiling", "beside", "nothing")
+PRIORITY_KINDS = (
+    "stopped",
+    "ending",
+    "overload",
+    "raise",
+    "starting",
+    "busy",
+    "behind",
+    "waits",
+    "unplanned",
+    "share",
+    "ceiling",
+    "beside",
+    "nothing")
 # How an executor's session names an issue it filed: the address `gh` prints, or its number in a text.
 FILED_AS = re.compile(rb"(?:issues/|#)([1-9][0-9]*)")
 # How many seconds after an issue changed a running executor's session is sure to hold what it printed of it.
@@ -157,8 +248,10 @@ FILING_WAIT = 900
 # whose settings hold the denies, whose hooks guard and whose commands' and agents' frontmatter grant, deny and hook,
 # and whose scripts the gates run; its config and the sync that renders it; the instructions and MCP servers a session
 # loads; CI and its gates; and a guard or a ruleset by name.
-GUARDED = re.compile(r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
-                     r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset", re.IGNORECASE)
+GUARDED = re.compile(
+    r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
+    r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset",
+    re.IGNORECASE)
 # How a night's result names, in `decisions`, the head its last round reviewed.
 REVIEWED = re.compile(r"reviewed ([0-9a-f]{40})")
 # How many seconds one repository's alerts may take, all read side by side: within the ten minutes a `survey` is given.
@@ -295,8 +388,12 @@ def repository(name):
     except OSError:
         conducted = False
     # An older /dispatch would hold its interview in a session nobody reads.
-    return Repo(name, path, slug, path.parent / tasks,
-                None if conducted else "its /dispatch takes no --conducted until a harness sync lands")
+    return Repo(
+        name,
+        path,
+        slug,
+        path.parent / tasks,
+        None if conducted else "its /dispatch takes no --conducted until a harness sync lands")
 
 
 def repositories(names=None):
@@ -407,11 +504,24 @@ def start(pairs, lang, names=None, fixed=False, sleep=False, mode="economy", fir
             directory.mkdir()
         except OSError as error:
             raise Refusal(f"could not create {directory}: {error}") from None
-        state = {"run": name, "pairs": low, "range": [low, high], "lang": lang, "repos": repos, "fixed": fixed,
-                 "sleep": sleep, "mode": mode, "started": stamp()}
+        state = {
+            "run": name,
+            "pairs": low,
+            "range": [low, high],
+            "lang": lang,
+            "repos": repos,
+            "fixed": fixed,
+            "sleep": sleep,
+            "mode": mode,
+            "started": stamp()}
         if first:
-            state.update(priority=first, priority_changed=[{"at": state["started"], "from": "none",
-                                                            "to": _or_none(first), "by": "the owner at the start"}])
+            state.update(
+                priority=first,
+                priority_changed=[{
+                    "at": state["started"],
+                    "from": "none",
+                    "to": _or_none(first),
+                    "by": "the owner at the start"}])
         save(directory, "state.json", state)
         save(directory, "plan.json", [])
         _take(directory, me)
@@ -441,10 +551,12 @@ def set_pairs(directory, pairs, by):
     with state_lock(directory):
         state = load(directory, "state.json")
         if ends(state) != (low, high):
-            state.setdefault("pairs_changed", []).append({"at": stamp(), "from": _asked(*ends(state)),
-                                                          "to": _asked(low, high), "by": ASKED_IN[by]})
-            save(directory, "state.json", {**state, "pairs": min(high, max(low, state["pairs"])),
-                                           "range": [low, high]})
+            state.setdefault("pairs_changed", []).append({
+                "at": stamp(),
+                "from": _asked(*ends(state)),
+                "to": _asked(low, high),
+                "by": ASKED_IN[by]})
+            save(directory, "state.json", {**state, "pairs": min(high, max(low, state["pairs"])), "range": [low, high]})
             save(directory, "readings.json", [])
     return pairs_line(directory)
 
@@ -464,9 +576,12 @@ def pairs_facts(directory, steps, entries):
     zero for those over the number, and whether it is `kept` at the lower end for want of a reading."""
     state, held = load(directory, "state.json"), holding(directory, steps, entries)
     low, high = ends(state)
-    return {"limit": state["pairs"], "range": [low, high], "working": sum(night.live for night in held),
-            "free": shared(directory) - sum(night.held for night in held),
-            "kept": state["pairs"] == low < high and "why" in (state.get("machine") or {})}
+    return {
+        "limit": state["pairs"],
+        "range": [low, high],
+        "working": sum(night.live for night in held),
+        "free": shared(directory) - sum(night.held for night in held),
+        "kept": state["pairs"] == low < high and "why" in (state.get("machine") or {})}
 
 
 def pairs_line(directory):
@@ -492,8 +607,10 @@ def pairs_moves(state):
     def kind(by):
         why = by.removeprefix("the run: ")
         return asked.get(by) or next((each for start, each in MOVED_FOR.items() if why.startswith(start)), "other")
-    return sorted(({**record, "kind": kind(record["by"])} for key in ("pairs_moved", "pairs_changed")
-                   for record in state.get(key, [])), key=lambda record: moment(record["at"]))
+    return sorted(
+        ({**record, "kind": kind(record["by"])} for key in ("pairs_moved", "pairs_changed")
+         for record in state.get(key, [])),
+        key=lambda record: moment(record["at"]))
 
 
 def _within_day(at):
@@ -530,12 +647,15 @@ def pool_facts(directory):
     state, steps, entries = load(directory, "state.json"), plan(directory), load(directory, "children.json")
     facts, moves = pairs_facts(directory, steps, entries), pairs_moves(state)
     now_at = {"at": stamp(), "limit": shared(directory), "working": facts["working"]}
-    return {**facts, "mode": mode_of(directory), "at": now_at["at"],
-            "moves": [each for each in moves[:-1] if _within_day(each["at"])] + moves[-1:],
-            "idle": idle_seats(directory, steps, entries, load(directory, "questions.json")),
-            "priority": priority_facts(directory, steps, entries, load(directory, "questions.json")),
-            "machine": machine_facts(state),
-            "idled": day_idled([each for each in load(directory, "day.json", list) if _within_day(each["at"])] + [now_at])}
+    return {
+        **facts,
+        "mode": mode_of(directory),
+        "at": now_at["at"],
+        "moves": [each for each in moves[:-1] if _within_day(each["at"])] + moves[-1:],
+        "idle": idle_seats(directory, steps, entries, load(directory, "questions.json")),
+        "priority": priority_facts(directory, steps, entries, load(directory, "questions.json")),
+        "machine": machine_facts(state),
+        "idled": day_idled([each for each in load(directory, "day.json", list) if _within_day(each["at"])] + [now_at])}
 
 
 # The priority
@@ -562,8 +682,11 @@ def set_priority(directory, names, by):
     with state_lock(directory):
         state, was = load(directory, "state.json"), priority(directory)
         if was != names:
-            state.setdefault("priority_changed", []).append({"at": stamp(), "from": _or_none(was), "to": _or_none(names),
-                                                             "by": ASKED_IN[by]})
+            state.setdefault("priority_changed", []).append({
+                "at": stamp(),
+                "from": _or_none(was),
+                "to": _or_none(names),
+                "by": ASKED_IN[by]})
             save(directory, "state.json", {**state, "priority": names})
     return "\n".join(priority_lines(directory) or ["priority none"])
 
@@ -596,8 +719,9 @@ def priority_facts(directory, steps, entries, questions):
         elif holds < could and limited:
             why = LIMITED, limited
         elif holds < could and not (night or name in starting):
-            on = [*_by_number(waiting & set(pending["blocked_by"])),
-                  *(sid for sid in pending["after"] if status[sid] != "done")] if pending else []
+            on = [
+                *_by_number(waiting & set(pending["blocked_by"])),
+                *(sid for sid in pending["after"] if status[sid] != "done")] if pending else []
             why = (("waits", f"{pending['id']} waits on {', '.join(on) or 'its trigger'}") if pending else
                    ("unplanned", "no step is planned there"))
         elif holds < could:
@@ -614,16 +738,25 @@ def priority_facts(directory, steps, entries, questions):
             why = "ceiling", f"{SHARE} is /dispatch's ceiling"
         else:
             why = ("beside", "nothing more that is ready there can start beside it") if night else (
-                "nothing", "nothing there is ready")
-        found.append({"repo": name, "place": place, "of": len(first), "holds": holds, "could": could,
-                      "why": _why(*why, name)})
+                "nothing",
+                "nothing there is ready")
+        found.append({
+            "repo": name,
+            "place": place,
+            "of": len(first),
+            "holds": holds,
+            "could": could,
+            "why": _why(*why, name)})
     return found
 
 
 def priority_lines(directory):
     """What `status` says of each repository of the priority."""
-    facts_of = priority_facts(directory, plan(directory), load(directory, "children.json"),
-                              load(directory, "questions.json"))
+    facts_of = priority_facts(
+        directory,
+        plan(directory),
+        load(directory, "children.json"),
+        load(directory, "questions.json"))
     return [one_line(f"priority {each['place']} of {each['of']} {each['repo']}: holds {each['holds']} of "
                      f"{each['could']} it could use, {each['why']['text']}") for each in facts_of]
 
@@ -718,7 +851,12 @@ def _standing(directory, steps, entries, questions):
     idle = shared(directory) - sum(night.live for night in held)
     if over:
         found["load"] = None, STOOD, over
-    elif idle > 0 and not gh_limit.held() and takers(directory, steps, entries, candidates(directory, steps, entries, questions)):
+    elif idle > 0 and not gh_limit.held() and takers(
+        directory,
+        steps,
+        entries,
+        candidates(directory, steps, entries, questions)
+    ):
         found["idle"] = None, STOOD, idle_line(directory, steps, entries, questions)
     for night in (night for night in held if night.path):
         repo = scope(directory).get(night.repo) or repository(night.repo)
@@ -726,8 +864,10 @@ def _standing(directory, steps, entries, questions):
             for gid, entry in load_state(night.path).get("groups", {}).items():
                 since = _wrote(repo, entry) if isinstance(entry, dict) and entry.get("status") == "running" else None
                 if since:
-                    found[f"{night.sid} {gid}"] = (since.isoformat(timespec="milliseconds"), SILENT,
-                                                   f"{night.sid} {night.repo} {gid} has written nothing")
+                    found[f"{night.sid} {gid}"] = (
+                        since.isoformat(timespec="milliseconds"),
+                        SILENT,
+                        f"{night.sid} {night.repo} {gid} has written nothing")
     return found
 
 
@@ -747,8 +887,11 @@ def stands(directory):
         for key, (since, bound, said) in found.items():
             was = kept.get(key, {})
             looked = was["looked"] if was and minutes(was["seen"]) < STOOD else at
-            stay[key] = {"since": since, "looked": looked, "seen": at,
-                         "told": was.get("told", False) and since == was["since"]}
+            stay[key] = {
+                "since": since,
+                "looked": looked,
+                "seen": at,
+                "told": was.get("told", False) and since == was["since"]}
             stood = min(minutes(looked), minutes(since or looked))
             if stood >= bound and not stay[key]["told"]:
                 stay[key]["told"] = True
@@ -830,8 +973,10 @@ def mode_lines(directory, steps, until):
             continue
         split = night.get("modes")
         if not isinstance(split, dict):
-            split = {"economy": {**night["tokens"], "groups": len(night["merged"]) + len(night["handbacks"]),
-                                 "unmerged": len(night["handbacks"])}}
+            split = {"economy": {
+                **night["tokens"],
+                "groups": len(night["merged"]) + len(night["handbacks"]),
+                "unmerged": len(night["handbacks"])}}
         for mode in MODES:
             came = split.get(mode) if isinstance(split.get(mode), dict) else {}
             spent[mode] = [had + (came[key] if type(came.get(key)) in (int, float) else 0)
@@ -866,8 +1011,10 @@ def keep_reading(directory, read):
     if over and overload(before) and before.get("at") != read.get("at"):
         read = {**read, "again": True}
     if bool(over) != bool(overload(before)):
-        _journal(directory, [over or (machine_line(read) if "why" in read else
-                                      "the machine is within its limits again")])
+        _journal(
+            directory,
+            [over or (machine_line(read) if "why" in read else
+                      "the machine is within its limits again")])
     save(directory, "state.json", {**state, "machine": read})
     return over, bool(over) and not read.get("again")
 
@@ -967,8 +1114,11 @@ def minutes(directory, again=False):
     except (private.PrivateError, actions_minutes.Unread) as error:
         read["why"] = str(error)
     waits = [each.get("wait") for each in read["runners"].values()]
-    read.update(included=bounds.included, reserve=bounds.reserve, bound=bounds.wait,
-                advice=actions_minutes.advice(read["left"], bounds, waits))
+    read.update(
+        included=bounds.included,
+        reserve=bounds.reserve,
+        bound=bounds.wait,
+        advice=actions_minutes.advice(read["left"], bounds, waits))
     # Whether the switch is on is not read, so a target advised to overflow is remembered until one reading says `off`.
     late = _late(read) if read["advice"] == "overflow" else []
     read["overflowed"] = sorted({*kept.get("overflowed", [])} - {*kept.get("off", [])} | {*late})
@@ -1011,8 +1161,10 @@ def minutes_line(directory):
     read = load(directory, "minutes.json")
     if not read:
         return ["minutes: not read yet"]
-    return ["; ".join([f"minutes: {_left(read)}", *(f"{_short(repo)} {_waits(queue)}"
-                                                    for repo, queue in read["runners"].items())]) + f"; at {read['at']}"]
+    return ["; ".join([
+        f"minutes: {_left(read)}",
+        *(f"{_short(repo)} {_waits(queue)}"
+          for repo, queue in read["runners"].items())]) + f"; at {read['at']}"]
 
 
 def minutes_lines(read):
@@ -1214,8 +1366,11 @@ def _lifted_cells(repo, candidates, loops=None):
                 stuck = {}
                 found = {**dispatch_run.greens(repo.path, candidates, found, stuck=stuck)[0], **found}
                 with contextlib.suppress(Refusal):
-                    loops.update(dispatch_run.loop_holds(repo.path, candidates, found,
-                                                         lambda number: issue_body(repo.path, number)))
+                    loops.update(dispatch_run.loop_holds(
+                        repo.path,
+                        candidates,
+                        found,
+                        lambda number: issue_body(repo.path, number)))
                 loops.update(stuck)
             elif "def greens(" in theirs:
                 found = {**dispatch_run.greens(repo.path, candidates, found)[0], **found}
@@ -1223,8 +1378,9 @@ def _lifted_cells(repo, candidates, loops=None):
 
 
 # What a text says under *Resume when*, a label of its own line, in bold or a heading, to the end of its paragraph.
-RESUME_WHEN = re.compile(r"(?:^[^\w\n]*|\*\*)resume when\b[^\w#]*+(?!#+\s)(.+?)(?=\n[ \t]*\n|\Z)",
-                         re.IGNORECASE | re.MULTILINE | re.DOTALL)
+RESUME_WHEN = re.compile(
+    r"(?:^[^\w\n]*|\*\*)resume when\b[^\w#]*+(?!#+\s)(.+?)(?=\n[ \t]*\n|\Z)",
+    re.IGNORECASE | re.MULTILINE | re.DOTALL)
 # The day it waits for, where it names others beside it, as the one it was decided on.
 WAITED_FOR = re.compile(rf"\b(?:before|until|till|after|from)\s+({DATE.pattern})", re.IGNORECASE)
 # The *Resume when* cell of a row under *Paused*.
@@ -1279,9 +1435,15 @@ def read_repo(repo, today):
     at = stamp()
     if repo.held:
         listed, owned = _held_issues(repo)
-        return {"held": repo.held, "read": at, "updated": {},
-                "issues": [{"number": issue.number, "class": "no-harness", "title": _title(issue, owned),
-                            "why": repo.held} for issue in listed.values() if issue.open]}
+        return {
+            "held": repo.held,
+            "read": at,
+            "updated": {},
+            "issues": [{
+                "number": issue.number,
+                "class": "no-harness",
+                "title": _title(issue, owned),
+                "why": repo.held} for issue in listed.values() if issue.open]}
     listed, owned, open_set = all_issues(repo.path), owned_issues(repo.path), open_issues(repo.path)
     # Before the read, so a write the read misses is one the listener's next poll finds.
     at_listed = listed_at(repo)
@@ -1324,11 +1486,19 @@ def read_repo(repo, today):
         if green is None:
             found["unread"] = True
         elif green:
-            found.update({"class": "owner", "why": one_line(f"{GREEN_AGAIN}{green}, and a check had failed: a person "
-                                                            "states the cause and closes it")})
+            found.update({
+                "class": "owner",
+                "why": one_line(f"{GREEN_AGAIN}{green}, and a check had failed: a person "
+                                "states the cause and closes it")})
         issues.append(found)
-    return {"held": None, "read": at, "updated": {str(n): when for n, when in open_set.updated.items()},
-            "issues": issues, "lifted": sorted(lifted), "listed": at_listed, "hints": hints}
+    return {
+        "held": None,
+        "read": at,
+        "updated": {str(n): when for n, when in open_set.updated.items()},
+        "issues": issues,
+        "lifted": sorted(lifted),
+        "listed": at_listed,
+        "hints": hints}
 
 
 def _answered_question(repo, slug, number):
@@ -1339,8 +1509,9 @@ def _answered_question(repo, slug, number):
     if gh is None:
         return None
     try:
-        code, out, _ = _child([gh, "issue", "view", str(number), "--repo", slug, "--json", "author,labels,createdAt,body"],
-                              repo.path)
+        code, out, _ = _child(
+            [gh, "issue", "view", str(number), "--repo", slug, "--json", "author,labels,createdAt,body"],
+            repo.path)
         read = json.loads(out) if code == 0 else {}
         if read["author"]["login"].casefold() != slug.split("/")[0].casefold() \
                 or "question" not in {label["name"].casefold() for label in read["labels"]}:
@@ -1432,7 +1603,9 @@ def survey_lines(name, found):
     return [f"{name}#{issue['number']} {'dated' if put_to_a_day(issue) else issue['class']} {issue['title']}"
             for issue in found["issues"]] + [
         f"{name}#{number} unmoved: {why}" for number, why in found.get("unmoved", {}).items()] + [
-        f"{name}#{number} hint: {why}; where it settles this wait, record that as an answer here" for number, why in found.get("hints", {}).items()]
+        f"{name}#{number} hint: {why}; where it settles this wait, record that as an answer here" for number, why in found.get(
+            "hints",
+            {}).items()]
 
 
 def read_each(repos, read):
@@ -1473,8 +1646,11 @@ def survey(directory=None, names=None, told=True):
             _record_news(directory, before, fresh, told)
             _keep_red(directory, before, fresh, told)
             # One taken out of the scope while it was read is no part of the survey.
-            save(directory, "survey.json", {name: found for name, found in {**before, **fresh}.items()
-                                            if name in inside})
+            save(
+                directory,
+                "survey.json",
+                {name: found for name, found in {**before, **fresh}.items()
+                 if name in inside})
     return [line for name, found in read.items() for line in survey_lines(name, found)]
 
 
@@ -1501,8 +1677,9 @@ def alerts(directory=None, names=None):
     the `survey` command asks: the listener's own surveys, minutes apart, would read every scan again each time."""
     repos = repositories(names)
     with ThreadPoolExecutor(max(1, len(repos))) as pool:
-        said = dict(zip((repo.name for repo in repos),
-                        pool.map(lambda repo: _alerts(repo, "read" if directory is None else "place"), repos)))
+        said = dict(zip(
+            (repo.name for repo in repos),
+            pool.map(lambda repo: _alerts(repo, "read" if directory is None else "place"), repos)))
     if directory is not None:
         with state_lock(directory):
             save(directory, "alerts.json", {**load(directory, "alerts.json"), **said})
@@ -1572,9 +1749,16 @@ def _record_news(directory, before, read, told):
             asks = asks or bool(RED.fullmatch(issue["title"])) and (kind == "new" or was == "closed")
             seen = issue["class"] == "owner" and f"{name}#{issue['number']}" in owned
             quiet = told or seen or (kind, issue["class"]) == ("new", "closed") or (during and not asks)
-            records.append({"issue": f"{name}#{issue['number']}", "kind": kind, "class": issue["class"], "was": was,
-                            "title": issue["title"], "at": at, "during": during, "told": at if quiet else None,
-                            **({"until": issue["day"]} if put_to_a_day(issue) else {})})
+            records.append({
+                "issue": f"{name}#{issue['number']}",
+                "kind": kind,
+                "class": issue["class"],
+                "was": was,
+                "title": issue["title"],
+                "at": at,
+                "during": during,
+                "told": at if quiet else None,
+                **({"until": issue["day"]} if put_to_a_day(issue) else {})})
     save(directory, "news.json", records)
     # What these lines told of a row waiting on the owner, `owe` tells no second time.
     told_now = {f"{name}#{issue['number']}" for name, found in read.items() for issue in found["issues"]
@@ -1611,7 +1795,9 @@ def green_since(repo, number):
     to a person whom nothing on the issue tells; what the runner alone caused is asked of nobody."""
     try:
         api = f"repos/{repo.slug}"
-        run = re.search(rf"github\.com/{re.escape(repo.slug)}/actions/runs/([0-9]+)", _github(f"{api}/issues/{number}")["body"])
+        run = re.search(
+            rf"github\.com/{re.escape(repo.slug)}/actions/runs/([0-9]+)",
+            _github(f"{api}/issues/{number}")["body"])
         red = _github(f"{api}/actions/runs/{run[1]}")
         newest = _github(f"{api}/actions/workflows/{red['workflow_id']}/runs?branch=main&event={red['event']}"
                          "&status=completed&per_page=1")["workflow_runs"][0]
@@ -1742,7 +1928,9 @@ def _handed(path):
         if ended in dispatch_run.HANDED and not why.startswith("stopped mid-run: "):
             at, pr = entry.get("absorbed") or entry.get("launched"), entry["pr"] if _number(entry.get("pr")) else None
             found[f"{path.parents[2].name} {path.name} {gid} {at}"] = (
-                dispatch_run._entry_issues(entry), pr, f"{gid}{f', PR #{pr}' if pr else ''}: {why}")
+                dispatch_run._entry_issues(entry),
+                pr,
+                f"{gid}{f', PR #{pr}' if pr else ''}: {why}")
     return found
 
 
@@ -1759,8 +1947,15 @@ def owe(directory):
         running = running_nights(steps)
 
         def news_of(key, kind, was, title):
-            records.append({"issue": key, "kind": kind, "class": "owner", "was": was, "title": one_line(title, 300),
-                            "at": stamp(), "during": running.get(key.rsplit("#", 1)[0]), "told": None})
+            records.append({
+                "issue": key,
+                "kind": kind,
+                "class": "owner",
+                "was": was,
+                "title": one_line(title, 300),
+                "at": stamp(),
+                "during": running.get(key.rsplit("#", 1)[0]),
+                "told": None})
         live, unread = set(), {name for name in running if name not in repos or repos[name].held}
         entries = load(directory, "children.json")
         for name in sorted(running.keys() - unread):
@@ -1799,8 +1994,11 @@ def owe(directory):
             for key, task in marked.items():
                 issue = listed.get(key)
                 if key not in rows | announced:
-                    news_of(key, "changed" if issue else "new", issue and issue["class"],
-                            issue["title"] if issue else task)
+                    news_of(
+                        key,
+                        "changed" if issue else "new",
+                        issue and issue["class"],
+                        issue["title"] if issue else task)
             # Once its mark is seen a row is told by itself, so one freed and marked again is news again.
             handed = {key: [each for each in about if each not in marked] for key, about in handed.items()}
             # One a survey reads as the owner's by its label or its author alone has no mark yet, and stays told.
@@ -1831,20 +2029,33 @@ def _days_come(directory, read, repos):
     told = {}
     for record in load(directory, "news.json", list):
         told[record["issue"]] = max(told.get(record["issue"], ""), record["at"][:10], record.get("day", ""))
-    return [{"issue": key, "kind": "due", "class": "paused", "was": None, "title": issue["title"], "at": stamp(),
-             "during": None, "told": None, "day": issue["day"], "lifts": bool(issue.get("text_day"))} for key, issue in by_key(read).items()
+    return [{
+        "issue": key,
+        "kind": "due",
+        "class": "paused",
+        "was": None,
+        "title": issue["title"],
+        "at": stamp(),
+        "during": None,
+        "told": None,
+        "day": issue["day"],
+        "lifts": bool(issue.get("text_day"))} for key, issue in by_key(read).items()
             if issue["class"] == "paused" and began < (issue.get("day") or "") <= today and key not in asked
             and told.get(key, "") < issue["day"] and (name := key.rsplit("#", 1)[0]) in repos and not repos[name].held]
 
 
 def news_line(record):
-    notes = "; ".join(filter(None, (record["was"] and f"was {record['was']}",
-                                    record["kind"] == "due" and f"its day, {record['day']}, has come: "
-                                    + ("lift it where its own text says to, else ask" if record["lifts"] else "ask"),
-                                    record.get("until") and f"until {record['until']}: nothing to ask before",
-                                    record["during"] and f"{record['during']} runs there")))
-    return " ".join(filter(None, (record["kind"], record["issue"], record["class"], notes and f"({notes})",
-                                  record["title"])))
+    notes = "; ".join(filter(
+        None,
+        (
+            record["was"] and f"was {record['was']}",
+            record["kind"] == "due" and f"its day, {record['day']}, has come: "
+            + ("lift it where its own text says to, else ask" if record["lifts"] else "ask"),
+            record.get("until") and f"until {record['until']}: nothing to ask before",
+            record["during"] and f"{record['during']} runs there")))
+    return " ".join(filter(
+        None,
+        (record["kind"], record["issue"], record["class"], notes and f"({notes})", record["title"])))
 
 
 def news(directory):
@@ -1991,8 +2202,14 @@ class Facts:
 
 def facts(directory, steps, entries, questions):
     by_id = {step["id"]: step for step in steps}
-    return Facts(directory, steps, by_id, {sid: ancestors(sid, by_id) for sid in by_id}, entries, questions,
-                 load(directory, "survey.json"))
+    return Facts(
+        directory,
+        steps,
+        by_id,
+        {sid: ancestors(sid, by_id) for sid in by_id},
+        entries,
+        questions,
+        load(directory, "survey.json"))
 
 
 def _brought(known, named, since):
@@ -2068,7 +2285,11 @@ def _trigger_fault(step, known, launching=False):
               and (other["status"] != "pending" or (at < place and not launching))]
     refs = [found.group(0) for found in NAMED.finditer(trigger)]
     if all(any(_newer(ref, step, other, known) for ref in refs) for other in nights) or _left_ready(
-            step, refs, nights, known):
+        step,
+        refs,
+        nights,
+        known
+    ):
         return None
     return (f"{step['id']}'s trigger names nothing that changed since {step['repo']}'s last run: name a step it is "
             "after, a question, or <repo>#<n> as the last survey read it")
@@ -2132,8 +2353,15 @@ def rewrite(directory, text):
 def new_step(steps, **fields):
     """A step a helper adds to the plan itself, under the next free id."""
     sid = f"s{max((int(step['id'][1:]) for step in steps), default=0) + 1}"
-    steps.append({"id": sid, "repo": None, "after": [], "blocked_by": [], "status": "pending", "trigger": None,
-                  "cond": None, **fields})
+    steps.append({
+        "id": sid,
+        "repo": None,
+        "after": [],
+        "blocked_by": [],
+        "status": "pending",
+        "trigger": None,
+        "cond": None,
+        **fields})
     return sid
 
 
@@ -2297,8 +2525,11 @@ def look_lines(directory):
                 told += [issue["number"] for issue in new]
                 # Uncut, since each is named this once; a title is cut where it is read.
                 lines.append(f"name {name}, {len(new)} a night could take: " + "; ".join(
-                    ", ".join(filter(None, (f"#{issue['number']} {issue['title']}",
-                                            tied.get(f"{name}#{issue['number']}")))) for issue in new))
+                    ", ".join(filter(
+                        None,
+                        (
+                            f"#{issue['number']} {issue['title']}",
+                            tied.get(f"{name}#{issue['number']}")))) for issue in new))
         save(directory, "outside.json", named)
     return lines
 
@@ -2341,8 +2572,10 @@ def add_repo(directory, name, owner=False):
     _refuse_addition(directory, repo, owner)
     if owner:
         read, why = read_repo(repo, date.today()), "the owner said so"
-        newest = sorted((str(issue["number"]) for issue in read["issues"] if issue["class"] == "ready"),
-                        key=lambda number: read["updated"].get(number, ""), reverse=True)
+        newest = sorted(
+            (str(issue["number"]) for issue in read["issues"] if issue["class"] == "ready"),
+            key=lambda number: read["updated"].get(number, ""),
+            reverse=True)
         trigger = ", ".join([why, *(f"{name}#{number}" for number in newest[:5])])
     else:
         found, tied, unread = look(directory)
@@ -2370,8 +2603,13 @@ def add_repo(directory, name, owner=False):
             if fault:
                 steps.remove(step)
                 planned = [None]
-        state.setdefault("added", []).append({"repo": name, "at": stamp(), "by": "the owner" if owner else "the run",
-                                              "why": why, "dropped": None, "step": planned[0]})
+        state.setdefault("added", []).append({
+            "repo": name,
+            "at": stamp(),
+            "by": "the owner" if owner else "the run",
+            "why": why,
+            "dropped": None,
+            "step": planned[0]})
         if name not in state["repos"]:
             state["repos"].append(name)
         # The scope before the plan: a step in a repository outside it is one nothing could start.
@@ -2521,8 +2759,14 @@ def holding(directory, steps, entries):
         if state.get("conducted") is True and _number(state.get("pairs")):
             live, lent = _live(state), state.get("lent") is True
             ended = lent and not live and state.get("woke_pairs") == 0 and not waits_for_heavy(state)
-            found.append(Night(step["id"], step["repo"], path, 0 if lent else state["pairs"], live,
-                               bool(state.get("groups")), ended or (path / "STOP").exists()))
+            found.append(Night(
+                step["id"],
+                step["repo"],
+                path,
+                0 if lent else state["pairs"],
+                live,
+                bool(state.get("groups")),
+                ended or (path / "STOP").exists()))
         else:
             found.append(Night(step["id"], step["repo"], None, share, share))
     return found
@@ -2687,8 +2931,9 @@ def heft(directory, starts=None):
             slug = slugs.get(name)
             ready = (starts[name] if name in starts else ready_now(directory, name)) if slug else set()
             running = {row.number for row in lists[slug].in_progress} if slug in lists else set()
-            found[name] = ((weights.of(slug, ready).rank if ready else (0, 0, 0),
-                            bool(ready | running) and weights.critical(slug, ready | running)) if slug
+            found[name] = ((
+                weights.of(slug, ready).rank if ready else (0, 0, 0),
+                bool(ready | running) and weights.critical(slug, ready | running)) if slug
                            else ((0, 0, 0), False))
         return found[name]
     return of
@@ -2762,8 +3007,10 @@ def candidates(directory, steps, entries, questions):
         return read[name]
     due = [step for step in _due(steps) if step["kind"] == "run"] + released(steps, known, ready)
     busy, nights = {step["repo"] for step in steps if (step["kind"], step["status"]) == ("run", "running")}, []
-    for step in sorted(due, key=lambda each: (_place(first, each["repo"]), weight(each["repo"])[0],
-                                            _rank(each["repo"]), steps.index(each))):
+    for step in sorted(
+        due,
+        key=lambda each: (_place(first, each["repo"]), weight(each["repo"])[0], _rank(each["repo"]), steps.index(each))
+    ):
         # One night at a time in one checkout, and none where the last came to nothing: `skip_idle` ends it once due.
         if (step["repo"] not in busy and not waiting & set(step["blocked_by"])
                 and not barred(step, spent, entries, questions)):
@@ -2815,12 +3062,19 @@ def apart(directory, repo, free, bodies):
         with paths_of(repo.path):
             made = {group.id: dispatch_board.group_claim(group, texts) for group in read}
     meets = {gid: {other for other in made if other != gid and rule(
-        made[gid], gid, own[gid], made[other], other, own[other])} for gid in made}
+        made[gid],
+        gid,
+        own[gid],
+        made[other],
+        other,
+        own[other])} for gid in made}
 
     def rank(group):
         weighs = weights is not None and repo.name in slugs
-        return (weights.of(slugs[repo.name], own[group.id]).rank if weighs else (), group.wave,
-                len(meets.get(group.id, ())))
+        return (
+            weights.of(slugs[repo.name], own[group.id]).rank if weighs else (),
+            group.wave,
+            len(meets.get(group.id, ())))
     chosen = []
     for group in sorted(free, key=rank):
         if not meets.get(group.id, set()) & set(chosen):
@@ -2841,8 +3095,9 @@ def _kept_bodies(repo):
     """The issue texts the repository's newest night with any kept, or None."""
     base = repo.path / "artifacts" / "dispatch"
     names = [path.name for path in base.iterdir() if RUN_NAME.fullmatch(path.name)] if base.is_dir() else []
-    return next((base / name / "bodies" for name in sorted(names, reverse=True) if (base / name / "bodies").is_dir()),
-                None)
+    return next(
+        (base / name / "bodies" for name in sorted(names, reverse=True) if (base / name / "bodies").is_dir()),
+        None)
 
 
 def unstarted(directory, name):
@@ -2967,8 +3222,12 @@ def pool(directory, steps, entries, nights, over=None, taken=None, once=False):
                 ceiling[night.sid] -= less
                 lacks -= less
         if sid in waiting:
-            more, most = share_out(directory, [step for step in nights if step["id"] == sid], spare(), fit=True,
-                                   total=total)
+            more, most = share_out(
+                directory,
+                [step for step in nights if step["id"] == sid],
+                spare(),
+                fit=True,
+                total=total)
             share, able = {**share, **more}, {**able, **most}
             if more:
                 raise_to(share, sid, waiting[sid], spare())
@@ -3243,8 +3502,11 @@ def idle_seats(directory, steps, entries, questions):
 
     def part(count, night, since, kind, text, able=None):
         text = f"{night.sid} {night.repo} {text}{stood(since)}"
-        parts.append({"seats": count, "night": night.sid, "stood": _unused_for(since),
-                      "why": [_why(kind, text, night.repo, count=able)]})
+        parts.append({
+            "seats": count,
+            "night": night.sid,
+            "stood": _unused_for(since),
+            "why": [_why(kind, text, night.repo, count=able)]})
 
     def stood(since):
         aged = _unused_for(since)
@@ -3260,16 +3522,21 @@ def idle_seats(directory, steps, entries, questions):
             kept -= spare
             part(spare, night, since[kept:], "path", "on the critical path, for the rows its merges free")
         if kept > 0:
-            why = (("wake", f"for {able} ready there, launched at its next wake, an executor's exit or its watch's"
-                    f"{_held_back(night)}") if able else
+            why = ((
+                "wake",
+                f"for {able} ready there, launched at its next wake, an executor's exit or its watch's"
+                f"{_held_back(night)}") if able else
                    ("unboarded", "which has not reached its board and keeps what it was launched with")
                    if not night.boarded else
                    ("empty", "which runs none and keeps one until its next wake ends it") if not night.live else
                    ("unused", "until the next pool move gives it back"))
             part(kept, night, since[:kept], *why, able)
     if left:
-        parts.append({"seats": left, "night": None, "stood": [],
-                      "why": _free_reasons(directory, steps, entries, questions, held, ready, starts, True)})
+        parts.append({
+            "seats": left,
+            "night": None,
+            "stood": [],
+            "why": _free_reasons(directory, steps, entries, questions, held, ready, starts, True)})
     return parts
 
 
@@ -3359,8 +3626,10 @@ def _free_reasons(directory, steps, entries, questions, held, ready, starts, ove
         pending = [s for s in steps if (s["kind"], s["status"], s["repo"]) == ("run", "pending", name)]
         asked = _by_number(waiting & set(pending[0]["blocked_by"])) if pending else []
         if night and night.ending:
-            why.append(_why("ending", f"{night.sid} {name} is ending, and what is ready there waits for the next night",
-                            name))
+            why.append(_why(
+                "ending",
+                f"{night.sid} {name} is ending, and what is ready there waits for the next night",
+                name))
         elif night and night.held >= SHARE:
             why.append(_why("ceiling", f"{night.sid} {name} holds {SHARE}, /dispatch's ceiling", name, count=SHARE))
         elif night and not night.path:
@@ -3370,23 +3639,43 @@ def _free_reasons(directory, steps, entries, questions, held, ready, starts, ove
         elif night:
             stuck = len(ready[name] - starts[night.sid].issues)
             if overlapped and stuck:
-                why.append(_why("overlaps", f"{night.sid} {name} can start {stuck} of its ready issues only once what "
-                                f"it runs lands or it has placed them{_held_back(night)}", name, count=stuck))
+                why.append(_why(
+                    "overlaps",
+                    f"{night.sid} {name} can start {stuck} of its ready issues only once what "
+                    f"it runs lands or it has placed them{_held_back(night)}",
+                    name,
+                    count=stuck))
         elif name in spent and not asked and (not pending or barred(pending[0], spent, entries, questions)):
-            why.append(_why("spent", f"{name} has {len(ready[name])} ready, and {spent_line(spent[name])}", name,
-                            count=len(ready[name])))
+            why.append(_why(
+                "spent",
+                f"{name} has {len(ready[name])} ready, and {spent_line(spent[name])}",
+                name,
+                count=len(ready[name])))
         elif not pending:
-            why.append(_why("unplanned", f"{name} has {len(ready[name])} ready and no step planned", name,
-                            count=len(ready[name])))
+            why.append(_why(
+                "unplanned",
+                f"{name} has {len(ready[name])} ready and no step planned",
+                name,
+                count=len(ready[name])))
         elif asked:
-            why.append(_why("asked", f"{pending[0]['id']} {name} waits on the owner for {', '.join(asked)}", name, asked))
+            why.append(_why(
+                "asked",
+                f"{pending[0]['id']} {name} waits on the owner for {', '.join(asked)}",
+                name,
+                asked))
         else:
             after = [sid for sid in pending[0]["after"] if by_id[sid]["status"] != "done"]
             trivial = not after and mode_of(directory) == "economy" and light(directory, pending[0], steps)
-            why.append(_why("economy", f"{pending[0]['id']} {name} holds one low group, which in economy waits until no "
-                            "other night runs", name) if trivial else
-                       _why("after", f"{pending[0]['id']} {name} waits on {', '.join(after) or 'its trigger'}", name,
-                            after))
+            why.append(_why(
+                "economy",
+                f"{pending[0]['id']} {name} holds one low group, which in economy waits until no "
+                "other night runs",
+                name) if trivial else
+                       _why(
+                           "after",
+                           f"{pending[0]['id']} {name} waits on {', '.join(after) or 'its trigger'}",
+                           name,
+                           after))
     return why or [_why("held", "what is ready is held by the nights running")]
 
 
@@ -3415,14 +3704,26 @@ def count_idle(directory, steps, entries):
     idle, usable, *_ = idle_counts(directory, held)
     # An overloaded machine has no room for them, whatever is ready, and none starts on a spent limit of GitHub's.
     usable = 0 if overload(state.get("machine")) or gh_limit.held() else usable
-    most = max(idle_seats(directory, steps, entries, load(directory, "questions.json")), key=lambda each: each["seats"],
-               default=None)
+    most = max(
+        idle_seats(directory, steps, entries, load(directory, "questions.json")),
+        key=lambda each: each["seats"],
+        default=None)
     keep_day(directory, shared(directory), sum(night.live for night in held), most and most["why"][0]["kind"])
     at = stamp()
     hours, ready_hours, used_hours = idle_hours(state.get("idle"), at)
-    save(directory, "state.json", {**state, "idle": {
-        "at": at, "idle": idle, "usable": usable, "used": sum(night.live for night in held), "hours": hours,
-        "ready_hours": ready_hours, "used_hours": used_hours}})
+    save(
+        directory,
+        "state.json",
+        {
+            **state,
+            "idle": {
+                "at": at,
+                "idle": idle,
+                "usable": usable,
+                "used": sum(night.live for night in held),
+                "hours": hours,
+                "ready_hours": ready_hours,
+                "used_hours": used_hours}})
 
 
 def idle_hours(record, until):
@@ -3432,9 +3733,10 @@ def idle_hours(record, until):
         return 0.0, 0.0, 0.0
     since, to = moment(record.get("at")), moment(until)
     span = max(0.0, (to - since).total_seconds() / 3600) if since and to else 0.0
-    return (record.get("hours", 0.0) + span * record.get("idle", 0),
-            record.get("ready_hours", 0.0) + span * record.get("usable", 0),
-            record.get("used_hours", 0.0) + span * record.get("used", 0))
+    return (
+        record.get("hours", 0.0) + span * record.get("idle", 0),
+        record.get("ready_hours", 0.0) + span * record.get("usable", 0),
+        record.get("used_hours", 0.0) + span * record.get("used", 0))
 
 
 def _journal(directory, lines):
@@ -3470,8 +3772,11 @@ def skip_idle(directory, steps, entries, questions):
             return lines
         for step in idle:
             step["status"] = "done"
-            entries[step["id"]] = {**entries.get(step["id"], {}), "repo": step["repo"], "ended": stamp(),
-                                   "skipped": True}
+            entries[step["id"]] = {
+                **entries.get(step["id"], {}),
+                "repo": step["repo"],
+                "ended": stamp(),
+                "skipped": True}
             lines.append(f"skip {step['id']} {step['repo']}: " + (
                 spent_line(spent[step["repo"]]) if barred(step, spent, entries, questions) else "nothing its trigger names changed"))
 
@@ -3796,9 +4101,11 @@ def owner_lines(directory, steps, entries, theirs=()):
             for each in theirs if each["repo"] in scope(directory)}
     going = {f"{each['repo']}#{each['number']}" for each in theirs if each.get("rerun")}
     return ([f"approved {name}#{number}: stands, {approved[name, number]}" for name, number in sorted(
-                approved, key=lambda key: (_rank(key[0]), key))]
+        approved,
+        key=lambda key: (_rank(key[0]), key))]
             + [f"held {name}#{number}: {held[name, number]}" for name, number in sorted(
-                held, key=lambda key: (_rank(key[0]), key))]
+                held,
+                key=lambda key: (_rank(key[0]), key))]
             + [f"{'rerun' if key in going else 'unasked'} {key}{back.get(key, '')}"
                for key in dict.fromkeys([*unasked(directory, marked), *back])
                if key not in shown])
@@ -3828,8 +4135,9 @@ def freeable(read, answered):
 # with no question yet. docs/commands/conduct.md, *An answer from the run viewer*, says what it does and does not prove.
 INBOX = "inbox"
 CHOICES = 6
-TOLD = {"ru": "{what}: ответ со страницы запусков, а не из этого чата{until}: {text}",
-        "en": "{what}: an answer given in the run viewer, not in this chat{until}: {text}"}
+TOLD = {
+    "ru": "{what}: ответ со страницы запусков, а не из этого чата{until}: {text}",
+    "en": "{what}: an answer given in the run viewer, not in this chat{until}: {text}"}
 TOLD_UNTIL = {"ru": ", отложить до {until}", "en": ", put off until {until}"}
 
 
@@ -3849,12 +4157,18 @@ def inbox(directory):
         # A question is answered once, and an issue may wait again after an answer.
         about = [questions[key]] if key in questions else [
             asked for asked in questions.values() if f"{asked['repo']}#{asked['issue']}" == key]
-        given = [asked for asked in about if asked["answered"] and (key in questions or later(asked["answered"], sent["at"]))]
+        given = [asked for asked in about if asked["answered"] and (key in questions or later(
+            asked["answered"],
+            sent["at"]))]
         off = any(later(each["at"], sent["at"]) for asked in about for each in asked.get("put_off", ()))
         state = ("recorded" if off or any(asked.get("by") == "viewer" for asked in given) else
                  "elsewhere" if given else "refused" if sent.get("refused") else "sent")
-        found[key] = {"text": sent["text"], "until": sent["until"], "at": sent["at"], "state": state,
-                      "refused": sent["refused"] if isinstance(sent.get("refused"), str) else ""}
+        found[key] = {
+            "text": sent["text"],
+            "until": sent["until"],
+            "at": sent["at"],
+            "state": state,
+            "refused": sent["refused"] if isinstance(sent.get("refused"), str) else ""}
     return found
 
 
@@ -3870,7 +4184,8 @@ def sent_lines(directory):
     questions = load(directory, "questions.json")
     for key in unsettled(directory):
         qid = key if key in questions else next(
-            (q for q in reversed(_by_number(_open(questions))) if f"{questions[q]['repo']}#{questions[q]['issue']}" == key), None)
+            (q for q in reversed(_by_number(_open(questions))) if f"{questions[q]['repo']}#{questions[q]['issue']}" == key),
+            None)
         by = f"question postpone {qid or 'Q<k>'}" if found[key]["until"] else \
             f"question answer {qid or 'Q<k>'} --from <its meaning in English> --by viewer"
         lines.append(f"answer {key}: sent from the run viewer, in {where}/{key}.json: {'' if qid else 'question add it, then '}{by}; "
@@ -3882,8 +4197,10 @@ def sent_for(directory, qid):
     """(what it answers, the answer) the run viewer sent for a question or, before there was one, for its issue; None
     where none is unsettled."""
     asked, found = load(directory, "questions.json")[qid], inbox(directory)
-    return next(((key, found[key]) for key in (qid, f"{asked['repo']}#{asked['issue']}")
-                 if found.get(key, {}).get("state") == "sent"), None)
+    return next(
+        ((key, found[key]) for key in (qid, f"{asked['repo']}#{asked['issue']}")
+         if found.get(key, {}).get("state") == "sent"),
+        None)
 
 
 def _of_viewer(directory, qid, asked):
@@ -3970,15 +4287,25 @@ def card(text):
     said = [given.get("why", ""), *(each.get(name, "") for each in choices for name in ("answer", "then"))]
     if not all(isinstance(each, str) for each in said):
         raise Refusal("--card holds something that is no text")
-    return {"why": _part("answer", given["why"]) if given.get("why") else "",
-            "choices": [{"answer": _part("answer", each.get("answer", "")),
-                         "then": _part("answer", each["then"]) if each.get("then") else ""} for each in choices]}
+    return {
+        "why": _part("answer", given["why"]) if given.get("why") else "",
+        "choices": [{
+            "answer": _part("answer", each.get("answer", "")),
+            "then": _part("answer", each["then"]) if each.get("then") else ""} for each in choices]}
 
 
 # How `status` words the parts of what stands, which the viewer has in Russian; one not here is told by its name.
-STANDS_FOR = {"tasks": "on tasks", "date": "on a date", "owner": "on the owner", "answered": "answered, for the next night",
-              "stopped": "stopped", "paused": "paused", "files": "on files", "main": "on a red main",
-              "unplaced": "not placed", "conductor": "on the conductor"}
+STANDS_FOR = {
+    "tasks": "on tasks",
+    "date": "on a date",
+    "owner": "on the owner",
+    "answered": "answered, for the next night",
+    "stopped": "stopped",
+    "paused": "paused",
+    "files": "on files",
+    "main": "on a red main",
+    "unplaced": "not placed",
+    "conductor": "on the conductor"}
 
 
 def _by_day(found, read):
@@ -3990,8 +4317,10 @@ def _by_day(found, read):
     dated = [key for key in parts.get("paused", ()) if key in listed and put_to_a_day(listed[key])]
     if not dated:
         return found
-    parts = {**parts, "paused": [key for key in parts["paused"] if key not in dated],
-             "date": [*parts.get("date", ()), *dated]}
+    parts = {
+        **parts,
+        "paused": [key for key in parts["paused"] if key not in dated],
+        "date": [*parts.get("date", ()), *dated]}
     parts = sorted(((part, ids) for part, ids in parts.items() if ids), key=lambda each: -len(each[1]))
     return {**found, "parts": dict(parts)}
 
@@ -4030,7 +4359,10 @@ def tasks_line(found, why):
         return f"tasks: {why}"
     if found is None:
         return "tasks: none, the run names no repository"
-    said = [f"{found[key]} {word}" for key, word in (("ready", "ready"), ("running", "in work"), ("standing", "standing"))
+    said = [f"{found[key]} {word}" for key, word in (
+        ("ready", "ready"),
+        ("running", "in work"),
+        ("standing", "standing"))
             if found[key] is not None]
     if found["parts"]:
         said[-1] += f" ({', '.join(f'{len(ids)} {STANDS_FOR.get(part, part)}' for part, ids in found['parts'].items())})"
@@ -4089,14 +4421,23 @@ def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
     found, yours, uncounted = viewed(directory)
-    lines = [f"run {state['run']}, mode {mode_of(directory)}, --lang {state['lang']}, --sleep {_on(state.get('sleep'))}, "
-             f"automerge {_on(state.get('automerge'))}, autofile {_on(state.get('autofile'))}"
-             + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
-             + f", {prompts_line(directory)}, {', '.join(state['repos'])}", pairs_line(directory),
-             idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine")),
-             *slept_lines(directory), *wave_lines(directory, steps, entries), *priority_lines(directory),
-             tasks_line(found, uncounted), *(yours_lines(yours) if yours else []), *heavy_work.lines(),
-             weekly_limit.line(ROOT), *([gh_limit.line()] if gh_limit.reading() else []), *minutes_line(directory)]
+    lines = [
+        f"run {state['run']}, mode {mode_of(directory)}, --lang {state['lang']}, --sleep {_on(state.get('sleep'))}, "
+        f"automerge {_on(state.get('automerge'))}, autofile {_on(state.get('autofile'))}"
+        + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
+        + f", {prompts_line(directory)}, {', '.join(state['repos'])}",
+        pairs_line(directory),
+        idle_line(directory, steps, entries, load(directory, "questions.json")),
+        machine_line(state.get("machine")),
+        *slept_lines(directory),
+        *wave_lines(directory, steps, entries),
+        *priority_lines(directory),
+        tasks_line(found, uncounted),
+        *(yours_lines(yours) if yours else []),
+        *heavy_work.lines(),
+        weekly_limit.line(ROOT),
+        *([gh_limit.line()] if gh_limit.reading() else []),
+        *minutes_line(directory)]
     if pairs_changes(directory):
         lines.append(f"pairs changed: {'; '.join(pairs_changes(directory))}")
     # The report lists every move: a run makes many, and each wake reads this.
@@ -4214,12 +4555,30 @@ def own_script(directory, script, texts=(), publishes=(), paths=()):
     for repo in repos:
         if repo.slug is None:
             raise Refusal(f"{repo.name} names no GitHub repository: {repo.held}")
-    return {"script": script, "sha256": digest, "texts": shown, "publishes": [repo.name for repo in repos],
-            "public": [repo.name for repo in repos if _public(repo)], "paths": list(paths)}
+    return {
+        "script": script,
+        "sha256": digest,
+        "texts": shown,
+        "publishes": [repo.name for repo in repos],
+        "public": [repo.name for repo in repos if _public(repo)],
+        "paths": list(paths)}
 
 
-def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None, script=None, texts=(), publishes=(),
-                 paths=(), told=None, stood=None, shown=None):
+def add_question(
+    directory,
+    text,
+    kind="answer",
+    blocks=(),
+    issue=None,
+    pr=None,
+    script=None,
+    texts=(),
+    publishes=(),
+    paths=(),
+    told=None,
+    stood=None,
+    shown=None
+):
     """A question's new id, with each of the `blocks` steps held on it. `told` is its text in the run's language, which the
     run viewer shows and an approval's prompt carries, `stood` the key of the pull request `ask_stood` asks about, and
     `shown` the `card` the run viewer gives it."""
@@ -4258,14 +4617,24 @@ def add_question(directory, text, kind="answer", blocks=(), issue=None, pr=None,
         for sid in blocks:
             if sid not in pending:
                 raise Refusal(f"--blocks names {sid}, which is no pending step")
-        twice = [q for q in _open(questions) if issue and (questions[q]["repo"], questions[q]["issue"],
-                                                           questions[q]["kind"]) == (repo, number, kind)
+        twice = [q for q in _open(questions) if issue and (
+            questions[q]["repo"],
+            questions[q]["issue"],
+            questions[q]["kind"]) == (repo, number, kind)
                  or script and "texts" in questions[q] and questions[q]["script"] == extra["script"]]
         if twice:
             raise Refusal(f"{twice[0]} already asks about {issue or extra['script']}")
         qid = f"Q{len(questions) + 1}"
-        questions[qid] = {"kind": kind, "text": text, "repo": repo, "issue": number, **extra, "added": stamp(),
-                          "asked": None, "answer": None, "answered": None}
+        questions[qid] = {
+            "kind": kind,
+            "text": text,
+            "repo": repo,
+            "issue": number,
+            **extra,
+            "added": stamp(),
+            "asked": None,
+            "answer": None,
+            "answered": None}
         for step in steps:
             if step["id"] in blocks:
                 step["blocked_by"].append(qid)
@@ -4306,12 +4675,17 @@ def ask_stood(directory):
                 continue
             opening = f"Dependabot's pull request {name}#{each['pr']} was left to a person two /deps nights running"
             try:
-                add_question(directory, f"{opening}: {one_line(each.get('title'), 120)}: "
-                                        f"{one_line(each.get('why'), 300)}. What should be done with it?", stood=key)
+                add_question(
+                    directory,
+                    f"{opening}: {one_line(each.get('title'), 120)}: "
+                    f"{one_line(each.get('why'), 300)}. What should be done with it?",
+                    stood=key)
             except Refusal:
                 # Its title or its reason is a line no question takes.
-                add_question(directory, f"{opening}, as that night's report says. What should be done with it?",
-                             stood=key)
+                add_question(
+                    directory,
+                    f"{opening}, as that night's report says. What should be done with it?",
+                    stood=key)
 
 
 def _decided_in(repo, run):
@@ -4355,8 +4729,17 @@ def _record(directory, qid, asked, text, unblock, close, holds):
         files = {"question": place / f"{qid}.question.txt", "answer": place / f"{qid}.answer.txt"}
         _write(files["question"], asked["text"] + "\n")
         _write(files["answer"], text + "\n")
-        decide(repo, "record", number, "--question-file", str(files["question"]),
-               "--answer-file", str(files["answer"]), "--run", run, *(["--holds"] if holds else []))
+        decide(
+            repo,
+            "record",
+            number,
+            "--question-file",
+            str(files["question"]),
+            "--answer-file",
+            str(files["answer"]),
+            "--run",
+            run,
+            *(["--holds"] if holds else []))
         # A retry after a refusal below must not record the answer twice.
         with state_lock(directory):
             questions = load(directory, "questions.json")
@@ -4408,8 +4791,11 @@ def answer(directory, qid, text, unblock=None, close=False, by=None, holds=False
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         entries = load(directory, "children.json")
-        questions[qid].update(answer=text, answered=stamp(), **({"by": by} if by else {}),
-                              **({"holds": True} if holds else {}))
+        questions[qid].update(
+            answer=text,
+            answered=stamp(),
+            **({"by": by} if by else {}),
+            **({"holds": True} if holds else {}))
         waiting, free = set(_open(questions)), []
         for step in steps:
             if step["status"] == "pending" and qid in step["blocked_by"] and not waiting & set(step["blocked_by"]):
@@ -4428,8 +4814,9 @@ def untaken(directory, qid, unblock=None):
     if asked["kind"] != "answer" or asked["issue"] is None or asked.get("closed") or asked.get("holds"):
         return None
     repo, number = reached(directory, asked["repo"], left=True), asked["issue"]
-    step = next((s for s in plan(directory) if (s["kind"], s["status"], s["repo"]) == ("run", "running", repo.name)),
-                None)
+    step = next(
+        (s for s in plan(directory) if (s["kind"], s["status"], s["repo"]) == ("run", "running", repo.name)),
+        None)
     if step is None or repo.held:
         return None
     issue = f"{repo.name}#{number}"
@@ -4495,8 +4882,21 @@ VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
 PARAMETER = re.compile(r"\$(?:\w+|[@*#?$!-])")
 # What another shell or a `-c` text may still expand where bash handed it on as written.
 EXPANDS = re.compile(r"[$`]|%\w+%")
-RESERVED = frozenset({"!", "{", "}", "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "time",
-                      "coproc"})
+RESERVED = frozenset({
+    "!",
+    "{",
+    "}",
+    "if",
+    "then",
+    "elif",
+    "else",
+    "fi",
+    "while",
+    "until",
+    "do",
+    "done",
+    "time",
+    "coproc"})
 SHELLS = frozenset({"bash", "sh", "dash", "zsh", "ksh"})
 PYTHON = re.compile(r"py(?:thon)?w?[\d.]*")
 # The commands whose words are data. One missing here costs the owner a prompt, so none is in whose ordinary use runs
@@ -5029,9 +5429,13 @@ def approves(command, tool):
     if named := APPROVAL.search(command) or APPROVAL.search(QUOTING.sub("", command)):
         return f"`{named[0]}`, an approval's name in a line of another shell than bash"
     flat = QUOTING.sub("", command)
-    return next(filter(None, (
-        _subcommand_approves([Word(word) for word in re.split(r"\s+", flat[name.end():].removeprefix(".py"))[1:2]])
-        for name in MENTION.finditer(flat))), "")
+    return next(
+        filter(
+            None,
+            (
+                _subcommand_approves([Word(word) for word in re.split(r"\s+", flat[name.end():].removeprefix(".py"))[1:2]])
+                for name in MENTION.finditer(flat))),
+        "")
 
 
 # Approvals
@@ -5046,7 +5450,9 @@ HOW = ("Write the helper's call in full and alone in its line, `py -3.12 .claude
 
 def _decision(kind, reason):
     return json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse", "permissionDecision": kind, "permissionDecisionReason": reason}})
+        "hookEventName": "PreToolUse",
+        "permissionDecision": kind,
+        "permissionDecisionReason": reason}})
 
 
 def prompt(event):
@@ -5058,8 +5464,10 @@ def prompt(event):
         command = call["tool_input"]["command"]
         args = plain_approval(command)
         if args:
-            return _decision("ask", "A /conduct approval: the owner answers this, whatever the session says they "
-                                    f"approved | {asked_by(args)}")
+            return _decision(
+                "ask",
+                "A /conduct approval: the owner answers this, whatever the session says they "
+                f"approved | {asked_by(args)}")
         unread = approves(command, call.get("tool_name"))
     except Refusal as refusal:
         return _decision("deny", f"Refused, and nothing ran: {refusal}")
@@ -5138,7 +5546,9 @@ def _masked(text):
         name, between, value = found.groups()
         # `TOKEN=…` and `"token": …` name a value whatever stands before them, and `--token …` only as an option.
         secret = SECRET_NAME.search(name) and (between.strip() or name.startswith("-")) and not re.fullmatch(
-            r"bearer|basic", value, re.IGNORECASE)
+            r"bearer|basic",
+            value,
+            re.IGNORECASE)
         parts += [text[at:found.start(3)], "***" if secret else ""]
         at = found.end() if secret else found.start(3)
     return "".join(parts) + text[at:]
@@ -5173,17 +5583,23 @@ def permission(event):
                 settle_prompts(run_dir(opened()))
                 return ""
     what = _what(call, given_input)
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {
-        "behavior": "deny", "message":
-            f"{UNANSWERED} within {PROMPT_LIMIT // 60} minutes, so it was denied: {what}. Go on with other work, or, "
-            "where the same work has a form that needs no approval, write it so. Where a rule or a deny refuses it, "
-            "leave it and tell the owner: this is no leave to reach the same end another way."}}}, ensure_ascii=False)
+    return json.dumps(
+        {"hookSpecificOutput": {
+            "hookEventName": "PermissionRequest",
+            "decision": {
+                "behavior": "deny",
+                "message":
+                    f"{UNANSWERED} within {PROMPT_LIMIT // 60} minutes, so it was denied: {what}. Go on with other work, or, "
+                    "where the same work has a form that needs no approval, write it so. Where a rule or a deny refuses it, "
+                    "leave it and tell the owner: this is no leave to reach the same end another way."}}},
+        ensure_ascii=False)
 
 
 def _what(call, given_input):
     """The tool and the first 200 characters of what it was to do, with secrets masked before the cut."""
-    text = next((given_input[key] for key in ("command", "file_path", "url") if isinstance(given_input.get(key), str)),
-                json.dumps(given_input, ensure_ascii=False))
+    text = next(
+        (given_input[key] for key in ("command", "file_path", "url") if isinstance(given_input.get(key), str)),
+        json.dumps(given_input, ensure_ascii=False))
     return f"{call.get('tool_name') or 'a tool'} `{one_line(_masked(text), 200)}`"
 
 
@@ -5207,11 +5623,20 @@ def _keep_prompt(call, given_input, approval):
     directory, transcript = run_dir(opened()), call.get("transcript_path")
     lock, (used, size) = load(directory, "lock.json"), _call_id(transcript, call.get("tool_name"), given_input)
     tool, _, text = _what(call, given_input).partition(" `")
-    record = {"at": stamp(), "tool": tool, "command": text[:-1], "cause": _cause(call, given_input, approval),
-              "stood": None, "ended": None,
-              # The owner's answer is read by the call's id alone, so without one nothing will say how it ended.
-              "how": None if used else "not known: its call was not found", "id": used, "transcript": transcript, "from": size,
-              "pid": lock.get("pid"), "started": lock.get("started")}
+    record = {
+        "at": stamp(),
+        "tool": tool,
+        "command": text[:-1],
+        "cause": _cause(call, given_input, approval),
+        "stood": None,
+        "ended": None,
+        # The owner's answer is read by the call's id alone, so without one nothing will say how it ended.
+        "how": None if used else "not known: its call was not found",
+        "id": used,
+        "transcript": transcript,
+        "from": size,
+        "pid": lock.get("pid"),
+        "started": lock.get("started")}
     with state_lock(directory):
         _save_prompts(directory, [*settle_prompts(directory), record])
     return record
@@ -5224,15 +5649,19 @@ def _cause(call, given_input, approval):
         return "an approval"
     if tool in ("AskUserQuestion", "ExitPlanMode"):
         return "a question of the session's own"
-    for path in (ROOT / ".claude" / "settings.json", ROOT / ".claude" / "settings.local.json",
-                 Path.home() / ".claude" / "settings.json"):
+    for path in (
+        ROOT / ".claude" / "settings.json",
+        ROOT / ".claude" / "settings.local.json",
+        Path.home() / ".claude" / "settings.json"
+    ):
         rules = []
         with contextlib.suppress(OSError, ValueError, LookupError, TypeError):
             rules = [rule for rule in json.loads(_read(path))["permissions"]["ask"] if isinstance(rule, str)]
         for rule in rules:
             named = re.fullmatch(r"([\w*]+)(?:\((.*)\))?", rule, re.DOTALL)
             if named and named[1] == tool and (named[2] is None or isinstance(command, str) and fnmatch.fnmatchcase(
-                    command, re.sub(r":\*$", "*", named[2]).replace("[", "[[]"))):
+                command,
+                re.sub(r":\*$", "*", named[2]).replace("[", "[[]"))):
                 return f"the ask rule {rule}"
     mode = call.get("permission_mode")
     return "auto mode's check" if mode == "auto" else f"no rule allows it, in the mode {mode}"
@@ -5540,14 +5969,19 @@ def _not_a_part(repo, pr, number, head):
                                if isinstance(d, str)) if m}
     if reviewed != {head}:
         return f"no round is recorded as having reviewed {head}"
-    code, out, err = _answered(_child, [path_which("gh"), "pr", "view", pr, "--repo", repo.slug, "--json",
-                                        "author,body,headRefOid,isCrossRepository"], repo.path)
+    code, out, err = _answered(
+        _child,
+        [path_which("gh"), "pr", "view", pr, "--repo", repo.slug, "--json", "author,body,headRefOid,isCrossRepository"],
+        repo.path)
     if code:
         raise Unanswered(f"PR #{pr}'s text did not read, gh exited {code}: {one_line(err or out, 200)}")
     try:
         read = json.loads(out)
-        author, body, at, fork = (read["author"]["login"], read["body"] or "", read["headRefOid"],
-                                  read["isCrossRepository"])
+        author, body, at, fork = (
+            read["author"]["login"],
+            read["body"] or "",
+            read["headRefOid"],
+            read["isCrossRepository"])
     except (ValueError, LookupError, TypeError):
         raise Unanswered(f"PR #{pr} did not read as a pull request") from None
     if at != head:
@@ -5594,14 +6028,24 @@ def _not_automerged(repo, pr, number, heads):
         return "no gh on PATH"
     # REST, not `gh pr view`'s list, which names a renamed file by its new path alone: a guarded file moved away is a
     # guarded file changed.
-    code, out, err = _answered(_child, [gh, "api", "--paginate", f"repos/{repo.slug}/pulls/{pr}/files", "--jq",
-                                        '.[] | [.filename, (.previous_filename // "")] | @tsv'], repo.path)
+    code, out, err = _answered(
+        _child,
+        [
+            gh,
+            "api",
+            "--paginate",
+            f"repos/{repo.slug}/pulls/{pr}/files",
+            "--jq",
+            '.[] | [.filename, (.previous_filename // "")] | @tsv'],
+        repo.path)
     if code:
         raise Unanswered(f"PR #{pr}'s files did not read, gh exited {code}: {one_line(err or out, 200)}")
     rows = [line.split("\t") for line in out.splitlines() if line]
     paths = [path for row in rows for path in row if path]
-    code, out, err = _answered(_child, [gh, "pr", "view", pr, "--repo", repo.slug, "--json",
-                                        "headRefOid,changedFiles"], repo.path)
+    code, out, err = _answered(
+        _child,
+        [gh, "pr", "view", pr, "--repo", repo.slug, "--json", "headRefOid,changedFiles"],
+        repo.path)
     if code:
         raise Unanswered(f"PR #{pr} did not read, gh exited {code}: {one_line(err or out, 200)}")
     try:
@@ -5616,8 +6060,10 @@ def _not_automerged(repo, pr, number, heads):
         return f"PR #{pr} lists {len(rows)} of its {count} files"
     # The label names the issue and the night finishes the pull request sent back for it, so this one must be the only
     # pull request that closes the issue, or the part of it that night's own result names.
-    code, out, err = _answered(_child, [gh, "issue", "view", str(number), "--repo", repo.slug, "--json",
-                                        "closedByPullRequestsReferences"], repo.path)
+    code, out, err = _answered(
+        _child,
+        [gh, "issue", "view", str(number), "--repo", repo.slug, "--json", "closedByPullRequestsReferences"],
+        repo.path)
     if code:
         raise Unanswered(f"#{number} did not read, gh exited {code}: {one_line(err or out, 200)}")
     try:
@@ -5765,13 +6211,27 @@ def file_issue(directory, name, text, *labels, by="autofile"):
         # Again, now that no other filing of this checkout can come between the reading and the record.
         refuse()
         kept = [record for record in load(directory, FILED, list) if record["sha256"] != digest]
-        save(directory, FILED, [*kept, {"at": stamp(), "by": by, "repo": name, "sha256": digest, "number": None,
-                                        "url": None, "title": one_line(issue_filing.title(text), 200)}])
+        save(
+            directory,
+            FILED,
+            [
+                *kept,
+                {
+                    "at": stamp(),
+                    "by": by,
+                    "repo": name,
+                    "sha256": digest,
+                    "number": None,
+                    "url": None,
+                    "title": one_line(issue_filing.title(text), 200)}])
 
     def settle(change):
         with state_lock(base):
-            save(directory, FILED, [each for record in load(directory, FILED, list)
-                                    for each in ([record] if record["sha256"] != digest else change(record))])
+            save(
+                directory,
+                FILED,
+                [each for record in load(directory, FILED, list)
+                 for each in ([record] if record["sha256"] != digest else change(record))])
     try:
         number, url = issue_filing.create(repo.path, repo.slug, text, *labels)
     except issue_filing.NotFiled:
@@ -5861,8 +6321,10 @@ def report(directory):
     lines += ["", "## Questions", ""]
     for qid, asked in questions.items():
         about = f" on {asked['repo']}#{asked['issue']}" if asked["issue"] else ""
-        by = {"automerge": ", by the run's automerge setting", "prompt": ", at the prompt",
-              "viewer": ", in the run viewer"}.get(asked.get("by"), "")
+        by = {
+            "automerge": ", by the run's automerge setting",
+            "prompt": ", at the prompt",
+            "viewer": ", in the run viewer"}.get(asked.get("by"), "")
         off = f"Not answered, put off by the owner until {asked['until']}." if put_off(asked) else "Not answered."
         lines.append(f"- {qid}{about}: {asked['text']} " + (f"Answer: {asked['answer']}{by}" if asked["answered"]
                                                              else off))
@@ -5895,23 +6357,28 @@ def report(directory):
     # Counted to now from the last count, but for a stopped run, whose idle executors the owner chose.
     until = state["idle"]["at"] if stopped(directory) and state.get("idle") else stamp()
     hours, ready_hours, used_hours = idle_hours(state.get("idle"), until)
-    lines += ["", "## The conductor", "", f"- {wakes} wakes, at most {state.get('peak', 0)} {limit}",
-              f"- executors idle while ready work could take them: {ready_hours:.1f} executor-hours, of {hours:.1f} "
-              f"idle in all and {used_hours:.1f} at work",
-              *(f"- pairs changed {change}" for change in pairs_changes(directory)),
-              *(f"- pairs moved {change}" for change in moved),
-              *(f"- {line}" for line in priority_lines(directory)),
-              *(f"- priority changed {change}" for change in pairs_changes(directory, "priority_changed")),
-              f"- mode {mode_of(directory)} at the end",
-              *(f"- mode changed {change}" for change in mode_changes(directory)), *mode_lines(directory, steps, until),
-              f"- --sleep {_on(state.get('sleep'))} at the end",
-              *(f"- --sleep turned {change}" for change in switched(directory, "sleep")),
-              f"- automerge {_on(state.get('automerge'))} at the end",
-              *(f"- automerge turned {change}" for change in switched(directory, "automerge")),
-              f"- autofile {_on(state.get('autofile'))} at the end",
-              *(f"- autofile turned {change}" for change in switched(directory, "autofile")),
-              f"- tokens of the sessions that held the run: {sum(own[:-1])} in, cache included, {own[-1]} out"
-              if own else "- tokens: no transcript of a session that held the run was found"]
+    lines += [
+        "",
+        "## The conductor",
+        "",
+        f"- {wakes} wakes, at most {state.get('peak', 0)} {limit}",
+        f"- executors idle while ready work could take them: {ready_hours:.1f} executor-hours, of {hours:.1f} "
+        f"idle in all and {used_hours:.1f} at work",
+        *(f"- pairs changed {change}" for change in pairs_changes(directory)),
+        *(f"- pairs moved {change}" for change in moved),
+        *(f"- {line}" for line in priority_lines(directory)),
+        *(f"- priority changed {change}" for change in pairs_changes(directory, "priority_changed")),
+        f"- mode {mode_of(directory)} at the end",
+        *(f"- mode changed {change}" for change in mode_changes(directory)),
+        *mode_lines(directory, steps, until),
+        f"- --sleep {_on(state.get('sleep'))} at the end",
+        *(f"- --sleep turned {change}" for change in switched(directory, "sleep")),
+        f"- automerge {_on(state.get('automerge'))} at the end",
+        *(f"- automerge turned {change}" for change in switched(directory, "automerge")),
+        f"- autofile {_on(state.get('autofile'))} at the end",
+        *(f"- autofile turned {change}" for change in switched(directory, "autofile")),
+        f"- tokens of the sessions that held the run: {sum(own[:-1])} in, cache included, {own[-1]} out"
+        if own else "- tokens: no transcript of a session that held the run was found"]
     path = Path(directory) / "report.md"
     _write(path, "\n".join(lines) + "\n")
     if not _ids(steps, "running") and (stopped(directory) or not waiting and not unsettled(directory)):
@@ -6096,8 +6563,14 @@ def main(argv=None):
         if not (ROOT / ".git").is_dir():
             raise Refusal(f"{ROOT} is not the main checkout, which the conductor runs in")
         if args.command == "start":
-            name, existed = start(args.pairs, args.lang, _list(args.repos) or None, args.fixed_scope, args.sleep,
-                                  args.mode, _list(args.priority))
+            name, existed = start(
+                args.pairs,
+                args.lang,
+                _list(args.repos) or None,
+                args.fixed_scope,
+                args.sleep,
+                args.mode,
+                _list(args.priority))
             print(name)
             return 3 if existed else 0
         if args.command == "survey" and args.dry_run:
@@ -6107,8 +6580,18 @@ def main(argv=None):
         directory = run_dir(args.run)
         if args.command == "sleep" and args.switch != "check" and not args.by:
             raise Refusal(f"sleep {args.switch} needs --by terminal or --by telegram")
-        if args.command in ("wake", "news", "pairs", "priority", "mode", "plan", "question", "scope", "file-issue",
-                            *APPROVALS) or (
+        if args.command in (
+            "wake",
+            "news",
+            "pairs",
+            "priority",
+            "mode",
+            "plan",
+            "question",
+            "scope",
+            "file-issue",
+            *APPROVALS
+        ) or (
                 args.command == "sleep" and args.switch != "check"):
             held_here(directory)
         if args.command == "survey":
@@ -6141,10 +6624,19 @@ def main(argv=None):
         elif args.command == "plan":
             print(f"plan ok {rewrite(directory, given(directory, args.source))} steps")
         elif args.command == "question" and args.action == "add":
-            qid = add_question(directory, given(directory, args.source), args.kind, _list(args.blocks), args.issue,
-                               args.pr, args.script, _list(args.texts), _list(args.publishes), _list(args.paths),
-                               None if args.prompt is None else given(directory, args.prompt),
-                               shown=None if args.card is None else given(directory, args.card))
+            qid = add_question(
+                directory,
+                given(directory, args.source),
+                args.kind,
+                _list(args.blocks),
+                args.issue,
+                args.pr,
+                args.script,
+                _list(args.texts),
+                _list(args.publishes),
+                _list(args.paths),
+                None if args.prompt is None else given(directory, args.prompt),
+                shown=None if args.card is None else given(directory, args.card))
             on = args.kind == "merge" and load(directory, "state.json").get("automerge")
             print(automerge(directory, qid) if on else qid)
         elif args.command == "question" and args.action == "refuse":
@@ -6154,8 +6646,14 @@ def main(argv=None):
             print(f"{args.question} is put off until {postpone(directory, args.question)}")
         elif args.command == "question":
             aside = args.question in load(directory, "questions.json") and sent_for(directory, args.question)
-            freed = answer(directory, args.question, given(directory, args.source), args.unblock, args.close,
-                           by=args.by, holds=args.holds)
+            freed = answer(
+                directory,
+                args.question,
+                given(directory, args.source),
+                args.unblock,
+                args.close,
+                by=args.by,
+                holds=args.holds)
             print(f"released {', '.join(freed) or 'none'}")
             if aside and not args.by:
                 print(f"left aside: the run viewer's answer to {aside[0]}, since this one was not given --by viewer")
@@ -6177,9 +6675,15 @@ def main(argv=None):
         elif args.command == "approve-merge":
             print(approve_merge(directory, args.question))
         elif args.command in ("file-issue", "approve-issue"):
-            print("\n".join(file_issue(directory, args.repo, given(directory, args.source), args.kind, args.severity,
-                                       args.area, args.route,
-                                       by="autofile" if args.command == "file-issue" else "prompt")))
+            print("\n".join(file_issue(
+                directory,
+                args.repo,
+                given(directory, args.source),
+                args.kind,
+                args.severity,
+                args.area,
+                args.route,
+                by="autofile" if args.command == "file-issue" else "prompt")))
         elif args.command == "report":
             print(report(directory).as_posix())
         else:

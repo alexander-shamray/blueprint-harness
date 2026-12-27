@@ -147,8 +147,10 @@ class NoConfigDeniesAnEditTests(unittest.TestCase):
         for path in config_paths(self):
             raw = json.loads(path.read_text(encoding="utf-8"))
             with self.subTest(config=path.name):
-                self.assertEqual([], [rule for rule in raw.get("settings", {}).get("deny", [])
-                                      if rule.startswith("Edit(")])
+                self.assertEqual(
+                    [],
+                    [rule for rule in raw.get("settings", {}).get("deny", [])
+                     if rule.startswith("Edit(")])
                 self.assertNotIn("manifests", raw)
 
     def test_a_config_still_holding_a_manifest_list_loads(self) -> None:
@@ -191,8 +193,14 @@ class SyncHoldsAPrivateCopyTests(unittest.TestCase):
                 path.parent.mkdir(parents=True)
                 path.write_text(live, encoding="utf-8")
             env = {**os.environ, "LABEL": "private target 2", "INDEX": index, "PRIVATE_TARGETS": private}
-            return subprocess.run([bash, "-e", "-c", script], cwd=scratch, env=env, capture_output=True, text=True,
-                                  encoding="utf-8", check=False)
+            return subprocess.run(
+                [bash, "-e", "-c", script],
+                cwd=scratch,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False)
 
     def test_a_private_targets_copy_is_its_entrys_config_and_a_difference_names_neither(self) -> None:
         held = json.dumps([{"repo": "o/a", "config": {}}, {"repo": "o/secret-shop", "config": {"local": ["a"]}}])

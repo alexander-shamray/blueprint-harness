@@ -46,15 +46,20 @@ class FakeGh:
             return json.dumps(self.prs)
         if args[:2] == ["pr", "create"]:
             self.created = dict(zip(args[2::2], args[3::2]))
-            self.prs.append({"number": 42, "baseRefName": "main", "isCrossRepository": False,
-                             "createdAt": "2026-12-26T11:00:00Z"})
+            self.prs.append({
+                "number": 42,
+                "baseRefName": "main",
+                "isCrossRepository": False,
+                "createdAt": "2026-12-26T11:00:00Z"})
             return "https://github.com/o/harness/pull/42\n"
         if args[:2] == ["pr", "view"]:
             return json.dumps({"headRefOid": git(self.origin, "rev-parse", f"refs/heads/{BRANCH}").strip()})
         if args[:2] == ["run", "list"]:
             return '[{"databaseId": 1}]'
         if args[:2] == ["pr", "checks"]:
-            return json.dumps([{"name": "rulesets", "bucket": "pass"}, *({"name": n, "bucket": "fail"} for n in self.red)])
+            return json.dumps([
+                {"name": "rulesets", "bucket": "pass"},
+                *({"name": n, "bucket": "fail"} for n in self.red)])
         if args[:2] == ["pr", "close"]:
             self.prs = []
             return ""
@@ -150,10 +155,15 @@ class ACopyIsRefreshed(CopiesCase):
             self.assertEqual([], gate.check(42, gate.collect("main", self.tip())))
         headline, _, rest = git(self.origin, "show", "-s", "--format=%B", self.tip()).partition("\n")
         closure = _load("closure_gate_for_copies", "closure-gate/closure_gate.py")
-        self.assertEqual([], closure.check({
-            "number": 42, "url": "https://github.com/o/harness/pull/42", "body": self.gh.created["--body"],
-            "commits": [{"oid": self.tip(), "messageHeadline": headline, "messageBody": rest.strip()}],
-            "closingIssuesReferences": [], "headRefOid": self.tip()}))
+        self.assertEqual(
+            [],
+            closure.check({
+                "number": 42,
+                "url": "https://github.com/o/harness/pull/42",
+                "body": self.gh.created["--body"],
+                "commits": [{"oid": self.tip(), "messageHeadline": headline, "messageBody": rest.strip()}],
+                "closingIssuesReferences": [],
+                "headRefOid": self.tip()}))
 
     def test_own_words_are_left_out(self) -> None:
         self.move("shop", own_words=["ab" * 32])
@@ -245,8 +255,13 @@ class ASecondRunWhileItIsOpen(CopiesCase):
 class ACopyThatCannotBeRefreshed(CopiesCase):
     def test_a_config_the_suites_refuse_is_red_and_the_others_are_copied(self) -> None:
         self.move("desk", local=["b.py"])
-        for live in ('{"repo": "o/shop"}', "not json", "[]", json.dumps(config("o/desk")),
-                     json.dumps(config("o/shop", unknown=1))):
+        for live in (
+            '{"repo": "o/shop"}',
+            "not json",
+            "[]",
+            json.dumps(config("o/desk")),
+            json.dumps(config("o/shop", unknown=1))
+        ):
             with self.subTest(live=live):
                 self.gh.live["o/shop"] = live
                 self.assertRegex(self.refresh().problems[0], f"o/shop's .* cannot be copied to {SHOP}")
@@ -270,8 +285,12 @@ class ACopyThatCannotBeRefreshed(CopiesCase):
 class TheCommand(CopiesCase):
     def run_main(self, **environ: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
-        with (mock.patch("harness_sync.__main__.GhCli", return_value=self.gh), mock.patch.dict(os.environ, environ),
-              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
+        with (
+            mock.patch("harness_sync.__main__.GhCli", return_value=self.gh),
+            mock.patch.dict(os.environ, environ),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err)
+        ):
             code = main(["refresh-copies", "--harness", str(self.here), "--repo", "o/harness"])
         return code, out.getvalue(), err.getvalue()
 

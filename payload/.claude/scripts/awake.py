@@ -27,8 +27,13 @@ CLOCK = time.time
 
 class _Power(ctypes.Structure):
     """SYSTEM_POWER_STATUS."""
-    _fields_ = [("line", ctypes.c_ubyte), ("flag", ctypes.c_ubyte), ("percent", ctypes.c_ubyte),
-                ("saver", ctypes.c_ubyte), ("left", ctypes.c_uint32), ("full", ctypes.c_uint32)]
+    _fields_ = [
+        ("line", ctypes.c_ubyte),
+        ("flag", ctypes.c_ubyte),
+        ("percent", ctypes.c_ubyte),
+        ("saver", ctypes.c_ubyte),
+        ("left", ctypes.c_uint32),
+        ("full", ctypes.c_uint32)]
 
 
 def floor(root):

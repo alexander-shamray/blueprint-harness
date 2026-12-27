@@ -19,11 +19,16 @@ from viewer import run_viewer as rv
 from viewer.test_run_viewer import RUN, sent
 
 ARCHIVED, OLD = "20251201-010101", "20251101-010101"
-PLACES = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-          r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-BROWSER = next(filter(None, [shutil.which(name) for name in ("google-chrome", "chromium", "chrome", "msedge")]
-                      + [place for place in PLACES if os.path.exists(place)]), None)
+PLACES = (
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+BROWSER = next(
+    filter(
+        None,
+        [shutil.which(name) for name in ("google-chrome", "chromium", "chrome", "msedge")]
+        + [place for place in PLACES if os.path.exists(place)]),
+    None)
 # How often the page asks the server, in milliseconds, in place of its own five seconds.
 POLL = 200
 
@@ -35,49 +40,122 @@ def given():
 
     def night(repo, run, is_open, *groups):
         return {"repo": repo, "run": run, "open": is_open, "groups": groups}
-    graph = sent({"shop#1": [], "shop#2": ["shop#1"], "shop#3": [], "shop#4": [], "shed#1": [], "shed#2": ["shed#1"]},
-                 ("shop", "shed", "yard"),
-                 **{"shop#3": {"state": "paused"}, "shop#4": {"state": "tracking"}, "shed#1": {"new": True},
-                    "shop#1": {"state": "work", "log": {"repo": "shop", "run": RUN, "group": "A2"}},
-                    "shed#2": {"state": "waits", "sync": True}})
+    graph = sent(
+        {"shop#1": [], "shop#2": ["shop#1"], "shop#3": [], "shop#4": [], "shed#1": [], "shed#2": ["shed#1"]},
+        ("shop", "shed", "yard"),
+        **{
+            "shop#3": {"state": "paused"},
+            "shop#4": {"state": "tracking"},
+            "shed#1": {"new": True},
+            "shop#1": {"state": "work", "log": {"repo": "shop", "run": RUN, "group": "A2"}},
+            "shed#2": {"state": "waits", "sync": True}})
     for repo in graph["repos"][1:]:
         repo["bumps"] = [{"number": 5, "title": "Bump", "url": "https://example.com/5", "issue": 1, "work": False}]
     says = [{"kind": "tool", "tool": "Bash", "title": f"command {n}", "text": "output\n" * 3} if n % 5 == 0 else
             {"kind": "say", "title": "", "text": f"line {n}"} for n in range(150)]
     steps = [{"id": "S1", "status": "done", "kind": "run", "repo": "shop"}]
     # The executors of the made-up run, with a move for the button that opens the day's.
-    pool = {"working": 1, "limit": 2, "range": [1, 4], "free": 1, "kept": False, "mode": "speed", "moves": [
-                {"at": "2026-01-01T10:00:00+00:00", "from": 3, "to": 2, "by": "the run", "kind": "overload"}],
-            "idle": [], "machine": None, "idled": None, "at": "2026-01-01T12:00:00+00:00"}
+    pool = {
+        "working": 1,
+        "limit": 2,
+        "range": [1, 4],
+        "free": 1,
+        "kept": False,
+        "mode": "speed",
+        "moves": [
+            {"at": "2026-01-01T10:00:00+00:00", "from": 3, "to": 2, "by": "the run", "kind": "overload"}],
+        "idle": [],
+        "machine": None,
+        "idled": None,
+        "at": "2026-01-01T12:00:00+00:00"}
     # More that are ready than a list shows at first, the longest title first.
     able = [f"shed#{n}" for n in range(1, 13)]
-    counts = {"ready": 12, "running": 1, "standing": 2, "done": 1, "able": able, "parts": {"tasks": ["shop#2"], "paused": ["shop#3"]},
-              "stale": {"at": "2026-01-01T12:00:00+00:00", "repos": ["shop"]}}
-    tasks = {**{key: {"title": f"title {n} {'of many words ' * (20 if n == 0 else 1)}".strip(), "why": "ready", "url": f"https://example.com/{n}",
-                      "severity": "low" if n > 9 else "high", "kind": "bug"} for n, key in enumerate(able)},
-             "shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
+    counts = {
+        "ready": 12,
+        "running": 1,
+        "standing": 2,
+        "done": 1,
+        "able": able,
+        "parts": {"tasks": ["shop#2"], "paused": ["shop#3"]},
+        "stale": {"at": "2026-01-01T12:00:00+00:00", "repos": ["shop"]}}
+    tasks = {
+        **{key: {
+            "title": f"title {n} {'of many words ' * (20 if n == 0 else 1)}".strip(),
+            "why": "ready",
+            "url": f"https://example.com/{n}",
+            "severity": "low" if n > 9 else "high",
+            "kind": "bug"} for n, key in enumerate(able)},
+        "shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
     # What the search over every journal finds of the log above: a command and a line, by their numbers in it.
     hits = [{"at": 1767225600000, "kind": kind, "nth": nth, "session": "s1", "agent": "", "about": "", "text": text}
             for kind, nth, text in (("tool", 30, "Bash command 30 output"), ("say", 33, "  line 33"))]
-    search = {"groups": [{"repo": "shop", "run": RUN, "group": "A1", "title": "task 1", "more": True, "hits": hits}],
-              "similar": False, "cut": False, "full": False, "state": {"until": 1767225600000, "left": 0, "floor": 0},
-              "runs": [{"repo": "shop", "run": RUN}, {"repo": "shed", "run": ARCHIVED}, {"repo": "conduct", "run": RUN}]}
-    item = {"title": "Title", "question": "", "since": None, "day": "", "holds": 1, "steps": 0, "command": "", "url": None, "pr": None,
-            "held": ["shop#2"], "by_hand": False, "tasks": [{"id": "shop#3", "severity": "high", "kind": "bug"}]}
-    yours = {"now": [{**item, "id": "shop#3", "what": "Which operator is it to be", "command": "! bash x.sh"}],
-             "dated": [{**item, "id": "shop#4", "what": "Rewrite the history", "day": "2099-01-01"}], "conductor": [], "unsaid": []}
-    pulls = [{"number": number, "title": f"pull {number}", "url": f"https://example.com/pull/{number}", "state": state, **now}
+    search = {
+        "groups": [{"repo": "shop", "run": RUN, "group": "A1", "title": "task 1", "more": True, "hits": hits}],
+        "similar": False,
+        "cut": False,
+        "full": False,
+        "state": {"until": 1767225600000, "left": 0, "floor": 0},
+        "runs": [{"repo": "shop", "run": RUN}, {"repo": "shed", "run": ARCHIVED}, {"repo": "conduct", "run": RUN}]}
+    item = {
+        "title": "Title",
+        "question": "",
+        "since": None,
+        "day": "",
+        "holds": 1,
+        "steps": 0,
+        "command": "",
+        "url": None,
+        "pr": None,
+        "held": ["shop#2"],
+        "by_hand": False,
+        "tasks": [{"id": "shop#3", "severity": "high", "kind": "bug"}]}
+    yours = {
+        "now": [{**item, "id": "shop#3", "what": "Which operator is it to be", "command": "! bash x.sh"}],
+        "dated": [{**item, "id": "shop#4", "what": "Rewrite the history", "day": "2099-01-01"}],
+        "conductor": [],
+        "unsaid": []}
+    pulls = [{
+        "number": number,
+        "title": f"pull {number}",
+        "url": f"https://example.com/pull/{number}",
+        "state": state,
+        **now}
              for number, state, now in ((4, "closed", {}), (6, "merged", {}), (9, "red", {"now": True}))]
-    links = {key: {"url": "https://example.com/issue", "pulls": some} for key, some in (("shop#7", pulls), ("shop#3", pulls[:1]), ("shed#1", pulls[1:2]))}
-    sources = [{"name": "shop: список задач", "at": None, "wrong": "", "note": ""},
-               {"name": "shop: GitHub", "at": "2026-01-01T12:00:00+00:00", "wrong": "HTTP 502", "note": ""}]
-    return {"search": search, "runs": {"tasks": tasks, "links": links, "yours": yours, "sources": sources, "conducts": [{"run": RUN, "open": True, "questions": [], "steps": steps, "log": True, "counts": counts,
-                                               "pool": pool}],
-                     "nights": [night("shop", RUN, True, *[group(f"A{n}", f"task {n}") for n in range(1, 30)],
-                                      group("D1", "finished", "done")),
-                                night("shed", ARCHIVED, False, group("B1", "archived", "done"))]},
-            "old": [night("yard", OLD, False, group("C1", "old", "done"))],
-            "graph": {**graph, "links": links}, "log": says, "agents": [{"id": "agent-one", "title": "reviewer"}], "session": "s1"}
+    links = {key: {"url": "https://example.com/issue", "pulls": some} for key, some in (
+        ("shop#7", pulls),
+        ("shop#3", pulls[:1]),
+        ("shed#1", pulls[1:2]))}
+    sources = [
+        {"name": "shop: список задач", "at": None, "wrong": "", "note": ""},
+        {"name": "shop: GitHub", "at": "2026-01-01T12:00:00+00:00", "wrong": "HTTP 502", "note": ""}]
+    return {
+        "search": search,
+        "runs": {
+            "tasks": tasks,
+            "links": links,
+            "yours": yours,
+            "sources": sources,
+            "conducts": [{
+                "run": RUN,
+                "open": True,
+                "questions": [],
+                "steps": steps,
+                "log": True,
+                "counts": counts,
+                "pool": pool}],
+            "nights": [
+                night(
+                    "shop",
+                    RUN,
+                    True,
+                    *[group(f"A{n}", f"task {n}") for n in range(1, 30)],
+                    group("D1", "finished", "done")),
+                night("shed", ARCHIVED, False, group("B1", "archived", "done"))]},
+        "old": [night("yard", OLD, False, group("C1", "old", "done"))],
+        "graph": {**graph, "links": links},
+        "log": says,
+        "agents": [{"id": "agent-one", "title": "reviewer"}],
+        "session": "s1"}
 
 
 class Runs:
@@ -97,7 +175,9 @@ class Runs:
         """What was given, for any words, with what was asked for as the task's name."""
         found = self.given["search"]
         asked = " ".join(f"{name}={query[name]}" for name in ("repo", "run", "kind") if query.get(name))
-        return {**found, "groups": [{**group, "title": asked or group["title"]} for group in found["groups"]] if query.get("q") else []}
+        return {
+            **found,
+            "groups": [{**group, "title": asked or group["title"]} for group in found["groups"]] if query.get("q") else []}
 
     def log(self, query):
         """A log in parts of forty entries, or ten parts of a long one, the oldest first."""
@@ -106,15 +186,22 @@ class Runs:
             raise rv.NotFound("журнал не читается")
         start = 0 if query.get("session", "") not in ("", session) else int(query.get("from", 0))
         after = min(start + max(40, len(self.given["log"]) // 10), len(self.given["log"]))
-        return {"session": session, "agent": agent, "agents": self.given["agents"], "reset": start == 0, "next": after,
-                "more": start < after < len(self.given["log"]), "entries": self.given["log"][start:after]}
+        return {
+            "session": session,
+            "agent": agent,
+            "agents": self.given["agents"],
+            "reset": start == 0,
+            "next": after,
+            "more": start < after < len(self.given["log"]),
+            "entries": self.given["log"][start:after]}
 
 
 # What a page asked for with the word does before its own script: its storage fails, or its runs come last.
-STORAGE = {"late": 'const answer = window.fetch; window.fetch = async path => { if (path.startsWith("/api/runs")) '
-                   'await new Promise(done => setTimeout(done, 600)); return answer(path); };',
-           "off": 'Object.defineProperty(window, "localStorage", { get() { throw new DOMException("off", "SecurityError"); } });',
-           "full": 'Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };'}
+STORAGE = {
+    "late": 'const answer = window.fetch; window.fetch = async path => { if (path.startsWith("/api/runs")) '
+            'await new Promise(done => setTimeout(done, 600)); return answer(path); };',
+    "off": 'Object.defineProperty(window, "localStorage", { get() { throw new DOMException("off", "SecurityError"); } });',
+    "full": 'Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };'}
 
 
 # A script that does not even start says so at once.
@@ -857,16 +944,26 @@ RUNNER = r"""
 
 # The cases in parts that share nothing, each with a browser and a server of its own: a JavaScript test of a case's name,
 # and the least number of cases it lets through.
-PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30), "looks": ('name => /^kept: #(look|hits)/.test(name)', 6),
-         "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search|owner|head|theme|row): /.test(name)', 30),
-         "theme": ('name => name.startsWith("theme: ")', 9), "rows": ('name => name.startsWith("row: ")', 3),
-         "owner": ('name => /^(owner|head): /.test(name)', 5),
-         "filters": ('name => /^kept: filter .$/.test(name)', 10), "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
+PARTS = {
+    "controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30),
+    "looks": ('name => /^kept: #(look|hits)/.test(name)', 6),
+    "search": ('name => name.startsWith("search: ")', 6),
+    "rules": ('name => !/^(kept|search|owner|head|theme|row): /.test(name)', 30),
+    "theme": ('name => name.startsWith("theme: ")', 9),
+    "rows": ('name => name.startsWith("row: ")', 3),
+    "owner": ('name => /^(owner|head): /.test(name)', 5),
+    "filters": ('name => /^kept: filter .$/.test(name)', 10),
+    "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
 
 
 def browse(only):
     """What the cases `only` lets through have found, by name: nothing, or what is wrong."""
-    done, held, names = {}, tempfile.mkdtemp(), {"RUN": RUN, "ARCHIVED": ARCHIVED, "OLD": OLD, "KEY": KEY, "given": given()}
+    done, held, names = {}, tempfile.mkdtemp(), {
+        "RUN": RUN,
+        "ARCHIVED": ARCHIVED,
+        "OLD": OLD,
+        "KEY": KEY,
+        "given": given()}
     server = rv.Server(("127.0.0.1", 0), None)
     port = server.server_address[1]
     told = "".join(f"const {name} = {json.dumps(value)};" for name, value in names.items()).replace("</", "<\\/")
@@ -875,9 +972,19 @@ def browse(only):
     try:
         with open(Path(held) / "said.txt", "w", encoding="utf-8") as said:
             browser = subprocess.Popen(
-                [BROWSER or "google-chrome", "--headless=new", f"--user-data-dir={held}/profile", "--no-first-run",
-                 "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-gpu",
-                 "--window-size=1600,1000", f"http://127.0.0.1:{port}/suite"], stdout=said, stderr=said)
+                [
+                    BROWSER or "google-chrome",
+                    "--headless=new",
+                    f"--user-data-dir={held}/profile",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--disable-extensions",
+                    "--disable-background-networking",
+                    "--disable-gpu",
+                    "--window-size=1600,1000",
+                    f"http://127.0.0.1:{port}/suite"],
+                stdout=said,
+                stderr=said)
             try:
                 end = time.monotonic() + 180
                 # The last answer has no name.

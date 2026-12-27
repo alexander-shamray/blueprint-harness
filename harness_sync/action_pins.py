@@ -57,9 +57,14 @@ def pins(root: Path) -> list[tuple[str, str, str, str]]:
 
 def ls_remote(repo: str) -> str:
     try:
-        done = subprocess.run(["git", "ls-remote", "--tags", f"https://github.com/{repo}", "v*.*.*"],
-                              capture_output=True, text=True, encoding="utf-8", timeout=60, check=False,
-                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        done = subprocess.run(
+            ["git", "ls-remote", "--tags", f"https://github.com/{repo}", "v*.*.*"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+            check=False,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired:
         raise PinError(f"{repo}: its tags took over 60 s") from None
     if done.returncode:
@@ -128,8 +133,14 @@ Filed by `.github/workflows/action-pins.yml`, which rewrites this list each week
 
 
 def run_gh(args: list[str], text: str | None = None) -> str:
-    done = subprocess.run(["gh", *args], input=text, capture_output=True, text=True, encoding="utf-8", timeout=60,
-                          check=False)
+    done = subprocess.run(
+        ["gh", *args],
+        input=text,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False)
     if done.returncode:
         raise PinError(f"gh {' '.join(args[:2])} exited {done.returncode}: {done.stderr.strip()}")
     return done.stdout
@@ -138,17 +149,41 @@ def run_gh(args: list[str], text: str | None = None) -> str:
 def file(lines: list[str], run_url: str, gh=run_gh, title: str = TITLE, wording=body) -> str:
     """File the one issue of `title`, or rewrite the open one's list; what was done. Another author's issue silences
     nothing."""
-    listed = json.loads(gh(["issue", "list", "--state", "open", "--label", "harness", "--limit", str(LIMIT),
-                            "--json", "number,title,author"]))
+    listed = json.loads(gh([
+        "issue",
+        "list",
+        "--state",
+        "open",
+        "--label",
+        "harness",
+        "--limit",
+        str(LIMIT),
+        "--json",
+        "number,title,author"]))
     if len(listed) >= LIMIT:
         raise PinError("the issue list reached its limit and may be cut")
-    number = next((issue["number"] for issue in listed
-                   if issue["title"] == title and issue["author"]["login"] == AUTHOR), None)
+    number = next(
+        (issue["number"] for issue in listed
+         if issue["title"] == title and issue["author"]["login"] == AUTHOR),
+        None)
     if number:
         gh(["issue", "edit", str(number), "--body-file", "-"], wording(lines, run_url))
         return f"rewrote #{number}"
-    return "filed " + gh(["issue", "create", "--title", title, "--label", "bug", "--label", "medium", "--label",
-                          "harness", "--body-file", "-"], wording(lines, run_url)).strip()
+    return "filed " + gh(
+        [
+            "issue",
+            "create",
+            "--title",
+            title,
+            "--label",
+            "bug",
+            "--label",
+            "medium",
+            "--label",
+            "harness",
+            "--body-file",
+            "-"],
+        wording(lines, run_url)).strip()
 
 
 def run(root: Path, run_url: str | None) -> int:

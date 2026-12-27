@@ -9,8 +9,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from review_helpers import (SCRIPTS, code_lines, copy_template, fixture_template, git_commands, run_bash,  # noqa: F401
-                            setUpModule)
+from review_helpers import (
+    SCRIPTS,
+    code_lines,
+    copy_template,
+    fixture_template,
+    git_commands,
+    run_bash,  # noqa: F401
+    setUpModule)
 
 TRAILER = SCRIPTS / "git-trailer-pr.sh"
 REVERT = SCRIPTS / "git-revert-pr.sh"
@@ -91,8 +97,10 @@ class Fixture(unittest.TestCase):
         self.addCleanup(stub.cleanup)
         shim = stub.name
         # A private repository takes any message, so no case reads this machine's list of private targets.
-        Path(shim, "gh").write_text('#!/usr/bin/env bash\ncase "$*" in *visibility*) echo PRIVATE ;; "repo view"*) echo o/r ;;'
-                                    ' *) printf "%s\\n" "$GH_ROW" ;; esac\n', encoding="utf-8")
+        Path(shim, "gh").write_text(
+            '#!/usr/bin/env bash\ncase "$*" in *visibility*) echo PRIVATE ;; "repo view"*) echo o/r ;;'
+            ' *) printf "%s\\n" "$GH_ROW" ;; esac\n',
+            encoding="utf-8")
         os.chmod(Path(shim, "gh"), 0o755)
         self.shim = shim
 
@@ -117,8 +125,12 @@ class Fixture(unittest.TestCase):
     def run_helper(self, helper, pr="7", row="OPEN\tfeat/x\tmain\tfalse", **env):
         return sh(
             f'cd "$WORK"\nbash "$HELPER" "$PR"',
-            WORK=self.work, HELPER=str(helper), PR=pr, GH_ROW=row,
-            PATH=self.shim + os.pathsep + os.environ["PATH"], **env)
+            WORK=self.work,
+            HELPER=str(helper),
+            PR=pr,
+            GH_ROW=row,
+            PATH=self.shim + os.pathsep + os.environ["PATH"],
+            **env)
 
     def lose_a_renames_contents(self, trailer):
         """Commit a rename that also edits the file, then a further edit, push both, and take the file the rename
@@ -126,8 +138,11 @@ class Fixture(unittest.TestCase):
         cannot compare."""
         self.git("config", "diff.renames", "true")
         lines = [f"line {number}\n" for number in range(40)]
-        for name, text, subject in (("old", lines, "docs: add"), ("new", [*lines, "more\n"], "docs: rename"),
-                                    ("new", [*lines, "last\n"], "docs: change")):
+        for name, text, subject in (
+            ("old", lines, "docs: add"),
+            ("new", [*lines, "more\n"], "docs: rename"),
+            ("new", [*lines, "last\n"], "docs: change")
+        ):
             Path(self.work, "old.txt").unlink(missing_ok=True)
             Path(self.work, f"{name}.txt").write_text("".join(text), encoding="utf-8", newline="\n")
             self.git("add", "-A")
@@ -187,8 +202,11 @@ class TrailerHelper(TwoCommitBranch):
 
     def test_a_remote_with_the_same_trees_under_another_message_or_author_refuses(self):
         # Equal trees are not equal commits: the lease would replace origin's message or author with the local one.
-        for change in (("--message", "docs: two, reworded"), ("--author", "Other <other@example.com>"),
-                       ("--message", "docs: two\n\nPR: #99")):
+        for change in (
+            ("--message", "docs: two, reworded"),
+            ("--author", "Other <other@example.com>"),
+            ("--message", "docs: two\n\nPR: #99")
+        ):
             with self.subTest(change=change):
                 self.git("checkout", "-q", "main")
                 self.git("branch", "-q", "-D", "feat/x", check=False)
@@ -222,10 +240,13 @@ class TrailerHelper(TwoCommitBranch):
         self.branch()
         rename = self.lose_a_renames_contents("PR: #7")
         tip = self.git("rev-parse", "HEAD")
-        made = sh('cd "$WORK"\nother=$(git commit-tree "$RENAME^{tree}" -p "$RENAME^" -m "docs: other")\n'
-                  'export GIT_AUTHOR_DATE="$(git log -1 --format=%aI "$TIP")"\n'
-                  'git log -1 --format=%B "$TIP" | git commit-tree "$TIP^{tree}" -p "$other"',
-                  WORK=self.work, RENAME=rename, TIP=tip)
+        made = sh(
+            'cd "$WORK"\nother=$(git commit-tree "$RENAME^{tree}" -p "$RENAME^" -m "docs: other")\n'
+            'export GIT_AUTHOR_DATE="$(git log -1 --format=%aI "$TIP")"\n'
+            'git log -1 --format=%B "$TIP" | git commit-tree "$TIP^{tree}" -p "$other"',
+            WORK=self.work,
+            RENAME=rename,
+            TIP=tip)
         self.assertEqual(0, made.returncode, made.stderr)
         self.git("update-ref", "refs/heads/feat/x", made.stdout.strip())
         out = self.run_helper(TRAILER)
@@ -335,8 +356,13 @@ class TheTrailerHelpersRebase(TwoCommitBranch):
         of the repository's hooks and a `git` first on PATH loses to the one Git's bash launcher puts there."""
         shim = Path(self.root, "git-shim.sh")
         shim.write_text(FAILING_REBASE, encoding="utf-8", newline="\n")
-        return {"BASH_ENV": shim.as_posix(), "SHIM_COUNT": f"{self.root}/count", "SHIM_FAILS": str(fails),
-                "SHIM_MESSAGE": message, "SHIM_STUCK": stuck, "SHIM_TRACE": f"{self.root}/trace"}
+        return {
+            "BASH_ENV": shim.as_posix(),
+            "SHIM_COUNT": f"{self.root}/count",
+            "SHIM_FAILS": str(fails),
+            "SHIM_MESSAGE": message,
+            "SHIM_STUCK": stuck,
+            "SHIM_TRACE": f"{self.root}/trace"}
 
     def rebases_run(self):
         return int(Path(self.root, "count").read_text(encoding="utf-8").strip())
@@ -353,8 +379,11 @@ class TheTrailerHelpersRebase(TwoCommitBranch):
                 self.git("checkout", "-q", "main")
                 self.branch(f"feat/{program}")
                 self.commit("one", f"feat(x): {program}")
-                out = self.run_helper(TRAILER, row=f"OPEN\tfeat/{program}\tmain\tfalse", GH_READ_TIMEOUT=program,
-                                      **self.failing_rebase(1))
+                out = self.run_helper(
+                    TRAILER,
+                    row=f"OPEN\tfeat/{program}\tmain\tfalse",
+                    GH_READ_TIMEOUT=program,
+                    **self.failing_rebase(1))
                 self.assertEqual(0, out.returncode, out.stderr)
                 self.assertEqual(["sleep", "abort"], self.trace())
 
@@ -441,8 +470,11 @@ class TheTrailerHelpersRebase(TwoCommitBranch):
     def test_the_helper_spells_its_rewrite_and_its_lease_itself(self):
         source = REWRITE.read_text(encoding="utf-8")
         for helper in REWRITERS:
-            self.assertEqual([], [c for c in git_commands("\n".join(code_lines(helper.read_text(encoding="utf-8"))))
-                                  if c.startswith(("git push", "git rebase"))], "only the shared replay and push run")
+            self.assertEqual(
+                [],
+                [c for c in git_commands("\n".join(code_lines(helper.read_text(encoding="utf-8"))))
+                 if c.startswith(("git push", "git rebase"))],
+                "only the shared replay and push run")
         self.assertEqual([], self.unleased(source))
         pushes = [c for c in git_commands("\n".join(code_lines(source))) if c.startswith("git push")]
         self.assertEqual(1, len(pushes), "one push, and it names its lease on the branch and the remote")
@@ -454,23 +486,24 @@ class TheTrailerHelpersRebase(TwoCommitBranch):
         code = chr(10).join(code_lines(REWRITE.read_text(encoding="utf-8")))
         replays = [c for c in git_commands(code) if c.startswith("git rebase") and "--abort" not in c]
         self.assertEqual(1, len(replays), replays)
-        for flag in ("--no-rebase-merges", "--no-update-refs", "--no-autosquash", "--no-fork-point",
-                     "--no-autostash"):
+        for flag in ("--no-rebase-merges", "--no-update-refs", "--no-autosquash", "--no-fork-point", "--no-autostash"):
             with self.subTest(flag=flag):
                 self.assertIn(flag, replays[0])
 
     def test_the_scan_sees_an_unleased_force_in_the_helpers_own_shape(self):
         # A flag between `push` and `--force` must not hide the force, with a lease beside it or without.
         lease = '--force-with-lease="refs/heads/$branch:$remote"'
-        for line in ('git push --quiet --force origin "HEAD:refs/heads/$branch"',
-                     'git push -q -f origin "HEAD:refs/heads/$branch"',
-                     'git push --quiet origin "HEAD:refs/heads/$branch"',
-                     'timeout 60 git push --quiet --force origin "$branch"',
-                     f'git push --quiet {lease} --force origin "HEAD:refs/heads/$branch"',
-                     f'git push --quiet {lease} origin "+HEAD:refs/heads/$branch"',
-                     f'git push -qf {lease} origin "HEAD:refs/heads/$branch"',
-                     f"git push --quiet {lease} origin '+HEAD:refs/heads/$branch'",
-                     f'git push --quiet {lease} origin ' + chr(92) + chr(10) + ' --force "HEAD:refs/heads/$branch"'):
+        for line in (
+            'git push --quiet --force origin "HEAD:refs/heads/$branch"',
+            'git push -q -f origin "HEAD:refs/heads/$branch"',
+            'git push --quiet origin "HEAD:refs/heads/$branch"',
+            'timeout 60 git push --quiet --force origin "$branch"',
+            f'git push --quiet {lease} --force origin "HEAD:refs/heads/$branch"',
+            f'git push --quiet {lease} origin "+HEAD:refs/heads/$branch"',
+            f'git push -qf {lease} origin "HEAD:refs/heads/$branch"',
+            f"git push --quiet {lease} origin '+HEAD:refs/heads/$branch'",
+            f'git push --quiet {lease} origin ' + chr(92) + chr(10) + ' --force "HEAD:refs/heads/$branch"'
+        ):
             with self.subTest(line=line):
                 source = REWRITE.read_text(encoding="utf-8") + chr(10) + line
                 self.assertNotEqual([], self.unleased(source))
@@ -540,8 +573,9 @@ class RevertHelper(Fixture):
 
     def test_a_conflicting_revert_stops_and_leaves_a_clean_tree(self):
         self.land("a", 5)
-        sh(COMMIT.replace("$1", "a").replace("$2", "later").replace("$3", "docs: later").replace("$4", "PR: #6\n"),
-           WORK=self.work)
+        sh(
+            COMMIT.replace("$1", "a").replace("$2", "later").replace("$3", "docs: later").replace("$4", "PR: #6\n"),
+            WORK=self.work)
         self.git("push", "-q", "origin", "HEAD:main")
         self.git("checkout", "-q", "-b", "chore/undo")
         out = self.run_helper(REVERT, pr="5")
@@ -559,7 +593,15 @@ class RevertHelper(Fixture):
         # On a case-insensitive filesystem `Main` is `main`'s ref; `symbolic-ref` takes every spelling on every one.
         self.land("a", 5)
         tip = self.git("rev-parse", "HEAD")
-        for spelling in ("main", "Main", "MAIN", "heads/main", "refs/heads/main", "origin/main", "refs/remotes/origin/main"):
+        for spelling in (
+            "main",
+            "Main",
+            "MAIN",
+            "heads/main",
+            "refs/heads/main",
+            "origin/main",
+            "refs/remotes/origin/main"
+        ):
             with self.subTest(spelling=spelling):
                 self.git("update-ref", f"refs/heads/{spelling}", tip)
                 self.git("symbolic-ref", "HEAD", f"refs/heads/{spelling}")

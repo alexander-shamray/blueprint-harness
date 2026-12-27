@@ -56,8 +56,10 @@ class TheSibling(unittest.TestCase):
                 shutil.copy2(SCRIPTS / helper, scripts / helper)
             cls.put(f"{name}/.harness/config.json", {"repo": f"o/{name}"})
         cls.put("blueprint-harness/.harness/conduct.json", {"private": True, "repos": ["home", "shop"]})
-        cls.put(".private/harness-targets.json", [{"repo": f"o/{n}", "config": {"repo": f"o/{n}"}}
-                                                  for n in ("vault", "crypt")])
+        cls.put(
+            ".private/harness-targets.json",
+            [{"repo": f"o/{n}", "config": {"repo": f"o/{n}"}}
+             for n in ("vault", "crypt")])
         cls.stub = cls.parent / "bin"
         cls.stub.mkdir()
         (cls.stub / "gh").write_text(GH, encoding="utf-8", newline="\n")
@@ -75,8 +77,22 @@ class TheSibling(unittest.TestCase):
     def worktree(cls, name):
         """A linked worktree `w` of the checkout `name`, which is where an executor works."""
         root = cls.parent / name
-        for args in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
-                                     "commit", "-q", "--allow-empty", "-m", "x"], ["worktree", "add", "-q", "w"]):
+        for args in (
+            ["init", "-q"],
+            [
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x"],
+            ["worktree", "add", "-q", "w"]
+        ):
             subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
         for tree in (".claude", ".harness"):
             shutil.copytree(root / tree, root / "w" / tree)
@@ -93,13 +109,22 @@ class TheSibling(unittest.TestCase):
 
     def visible(self, **changed):
         table = {**VISIBILITY, **{f"o/{name}": said for name, said in changed.items()}}
-        (self.stub / "visibility").write_text("".join(f"{r} {v}\n" for r, v in table.items()), encoding="utf-8",
-                                              newline="\n")
+        (self.stub / "visibility").write_text(
+            "".join(f"{r} {v}\n" for r, v in table.items()),
+            encoding="utf-8",
+            newline="\n")
 
     def open(self, *issues):
-        (self.stub / "list").write_text(json.dumps([
-            {"number": 7, "author": {"login": "o"}, "title": "Another", "body": "", "labels": [],
-             "url": f"https://github.com/o/shop/issues/{issue.get('number', 7)}", **issue} for issue in issues]),
+        (self.stub / "list").write_text(
+            json.dumps([
+                {
+                    "number": 7,
+                    "author": {"login": "o"},
+                    "title": "Another",
+                    "body": "",
+                    "labels": [],
+                    "url": f"https://github.com/o/shop/issues/{issue.get('number', 7)}",
+                    **issue} for issue in issues]),
             encoding="utf-8")
 
     def stand_in(self, name):
@@ -137,19 +162,22 @@ class TheSibling(unittest.TestCase):
         self.assertEqual("filed shop#12 https://github.com/o/shop/issues/12", said[0])
         self.assertIn('"shop#12"', said[1])
         self.assertEqual(["issue create"], self.published())
-        self.assertIn("issue create --repo o/shop --title A total is short --label bug --label medium --label code "
-                      "--body-file -", self.calls())
+        self.assertIn(
+            "issue create --repo o/shop --title A total is short --label bug --label medium --label code "
+            "--body-file -",
+            self.calls())
         self.assertIn(SYMBOL, (self.stub / "published").read_text(encoding="utf-8"))
 
     def test_the_entry_point_reads_the_text_on_stdin_and_says_its_exit(self):
         scripts = self.parent / "home" / "w" / ".claude" / "scripts"
-        for name in ("gh-issue-sibling.sh", "issue_sibling.py", "issue_filing.py", "dispatch_board.py",
-                     "gh_limit.py"):
+        for name in ("gh-issue-sibling.sh", "issue_sibling.py", "issue_filing.py", "dispatch_board.py", "gh_limit.py"):
             shutil.copy2(SCRIPTS / name, scripts / name)
 
         def run(*args, stdin=text()):
-            return subprocess.run([BASH, str(scripts / "gh-issue-sibling.sh"), *args], input=stdin.encode("utf-8"),
-                                  capture_output=True)
+            return subprocess.run(
+                [BASH, str(scripts / "gh-issue-sibling.sh"), *args],
+                input=stdin.encode("utf-8"),
+                capture_output=True)
         done = run("shop", "bug", "medium", "code", PATH, SYMBOL)
         self.assertEqual((0, b"filed shop#12"), (done.returncode, done.stdout[:13]), done.stderr)
         done = run("shop", "bug", "medium", "code", PATH, SYMBOL, stdin=text(f"{PATH} {SYMBOL} as in vault"))
@@ -188,8 +216,12 @@ class TheSibling(unittest.TestCase):
         self.refused(5, 'names "vault"', body=named)
 
     def test_an_open_issue_naming_the_file_and_the_symbol_takes_a_comment(self):
-        for issue in ({"body": f"`{PATH}`, {SYMBOL}"}, {"body": f"In Total.cs, `{SYMBOL}()` is\nwrong."},
-                      {"title": f"{SYMBOL} is wrong", "body": f"payload/{PATH}:12"}, {"title": "a total  is short"}):
+        for issue in (
+            {"body": f"`{PATH}`, {SYMBOL}"},
+            {"body": f"In Total.cs, `{SYMBOL}()` is\nwrong."},
+            {"title": f"{SYMBOL} is wrong", "body": f"payload/{PATH}:12"},
+            {"title": "a total  is short"}
+        ):
             with self.subTest(issue=issue):
                 self.open({"number": 11, **issue}, {"number": 9, **issue})
                 self.assertEqual(9, self.tracked()["number"])
@@ -204,12 +236,19 @@ class TheSibling(unittest.TestCase):
 
     def test_an_issue_that_tracks_something_else_takes_nothing(self):
         both = f"{PATH} {SYMBOL}"
-        for issue in ({"body": PATH}, {"body": SYMBOL}, {"body": f"src/returns/Total.cs {SYMBOL}"},
-                      {"body": f"{PATH} {SYMBOL}Half"}, {"body": f"src/orders/SubTotal.cs {SYMBOL}"},
-                      {"body": f"{PATH}.bak {SYMBOL}"},
-                      {"body": both, "author": {"login": "stranger"}}, {"body": both, "author": None},
-                      {"body": both, "title": "Low findings batch"}, {"body": both, "title": "Flaky tests tracker"},
-                      {"body": both, "labels": [{"name": "tracking"}]}):
+        for issue in (
+            {"body": PATH},
+            {"body": SYMBOL},
+            {"body": f"src/returns/Total.cs {SYMBOL}"},
+            {"body": f"{PATH} {SYMBOL}Half"},
+            {"body": f"src/orders/SubTotal.cs {SYMBOL}"},
+            {"body": f"{PATH}.bak {SYMBOL}"},
+            {"body": both, "author": {"login": "stranger"}},
+            {"body": both, "author": None},
+            {"body": both, "title": "Low findings batch"},
+            {"body": both, "title": "Flaky tests tracker"},
+            {"body": both, "labels": [{"name": "tracking"}]}
+        ):
             with self.subTest(issue=issue):
                 self.open(issue)
                 self.assertIsNone(self.tracked())
@@ -228,16 +267,20 @@ class TheSibling(unittest.TestCase):
             self.refused(3, "cannot resolve this checkout's repository")
 
     def test_a_text_or_a_word_out_of_shape_is_refused_before_anything_is_asked(self):
-        for said, options in (("kind is not one of", {"kind": "chore"}), ("severity is not", {"severity": "nit"}),
-                              ("area is not one of", {"area": "code,harness"}),
-                              ("does not end with the hand", {"body": text(trailer="Verified by a second auditor.")}),
-                              ("does not end with the request", {"kind": "enhancement"}),
-                              ("not a title, a blank line", {"body": f"One line\nand another\n{HAND}\n"}),
-                              ("not a title, a blank line", {"body": text(title="# A heading")}),
-                              ("does not name both", {"body": text(f"{PATH} alone")}),
-                              ("does not name both", {"body": text(f"{SYMBOL} alone")}),
-                              ("not a path from", {"path": "../src/Total.cs"}), ("not a path", {"path": "/etc/x"}),
-                              ("the symbol is empty", {"symbol": " "})):
+        for said, options in (
+            ("kind is not one of", {"kind": "chore"}),
+            ("severity is not", {"severity": "nit"}),
+            ("area is not one of", {"area": "code,harness"}),
+            ("does not end with the hand", {"body": text(trailer="Verified by a second auditor.")}),
+            ("does not end with the request", {"kind": "enhancement"}),
+            ("not a title, a blank line", {"body": f"One line\nand another\n{HAND}\n"}),
+            ("not a title, a blank line", {"body": text(title="# A heading")}),
+            ("does not name both", {"body": text(f"{PATH} alone")}),
+            ("does not name both", {"body": text(f"{SYMBOL} alone")}),
+            ("not a path from", {"path": "../src/Total.cs"}),
+            ("not a path", {"path": "/etc/x"}),
+            ("the symbol is empty", {"symbol": " "})
+        ):
             with self.subTest(said=said):
                 self.refused(2, said, **options)
         self.assertEqual([], self.calls())
@@ -252,9 +295,14 @@ class TheSibling(unittest.TestCase):
         depends = self.file()[1].split("Depends on ")[1]
         self.assertEqual("o/shop#12", depends)
         issues = dispatch_board.OpenIssues.of({5: dispatch_board.Issue(5, "Left here", True, (), None)})
-        row = SimpleNamespace(number=5, key="#5", cells={
-            dispatch_board.DEPENDS: depends, dispatch_board.LABELS: "bug", dispatch_board.MODEL: "Opus",
-            dispatch_board.TASK: "Left here"})
+        row = SimpleNamespace(
+            number=5,
+            key="#5",
+            cells={
+                dispatch_board.DEPENDS: depends,
+                dispatch_board.LABELS: "bug",
+                dispatch_board.MODEL: "Opus",
+                dispatch_board.TASK: "Left here"})
         for state, held in (("OPEN", "depends on open o/shop#12"), ("CLOSED", None)):
             with self.subTest(state=state):
                 issues.foreign = lambda repo, number, state=state: state

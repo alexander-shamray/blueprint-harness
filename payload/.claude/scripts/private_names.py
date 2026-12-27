@@ -31,8 +31,12 @@ def configs(root: Path) -> list[Path]:
 
 def listed(root: Path) -> Path | None:
     """The owner's list, or None in a repository other than the harness on a machine that holds none."""
-    done = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                          capture_output=True, text=True, encoding="utf-8", check=False)
+    done = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False)
     main = Path(done.stdout.strip()).parent if done.returncode == 0 else root.resolve()
     path = main.parent / LIST
     return path if path.is_file() or (root / TARGETS).is_file() else None

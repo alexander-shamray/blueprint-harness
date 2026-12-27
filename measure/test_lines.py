@@ -34,10 +34,12 @@ class CountTest(unittest.TestCase):
         self.assertEqual(kinds("hook.py", text), {"code": 4, "comments": 2})
 
     def test_dotnet_framework_languages_and_formats_count(self):
-        self.assertEqual(kinds("App/Order.vb", "' why\n''' <summary/>\nREM old\nDim a = 1\n"),
-                         {"code": 1, "comments": 3})
-        self.assertEqual(kinds("Web/Page.aspx", "<%-- note --%>\n<%@ Page %>\n<!--\nx\n-->\n<div/>\n"),
-                         {"code": 2, "comments": 4})
+        self.assertEqual(
+            kinds("App/Order.vb", "' why\n''' <summary/>\nREM old\nDim a = 1\n"),
+            {"code": 1, "comments": 3})
+        self.assertEqual(
+            kinds("Web/Page.aspx", "<%-- note --%>\n<%@ Page %>\n<!--\nx\n-->\n<div/>\n"),
+            {"code": 2, "comments": 4})
         self.assertEqual(kinds("Lib/Calc.fs", "(* a\nb *)\nlet x = 1\n"), {"code": 1, "comments": 2})
         self.assertEqual(kinds("Model.edmx", "<Edmx>\n</Edmx>\n"), {"config": 2})
         self.assertEqual(kinds("Specs/Order.feature", "# c\nFeature: order\n"), {"tests": 1, "comments": 1})
@@ -52,8 +54,13 @@ class CountTest(unittest.TestCase):
         for path in ("tests/Api.Tests/OrderTests.cs", "src/a.spec.ts", "measure/test_lines.py", "e2e/flow.ts"):
             with self.subTest(path=path):
                 self.assertEqual(kinds(path, "x\n# c\n// c\n"), {"tests": 2, "comments": 1})
-        for path in ("src/GetLatest.cs", "app/Contest.kt", "ios/latest.swift", "src/Latest/A.cs",
-                     "src/Commands/PromoteBuildToTest/Validator.cs"):
+        for path in (
+            "src/GetLatest.cs",
+            "app/Contest.kt",
+            "ios/latest.swift",
+            "src/Latest/A.cs",
+            "src/Commands/PromoteBuildToTest/Validator.cs"
+        ):
             with self.subTest(path=path):
                 self.assertEqual(kinds(path, "x\n"), {"code": 1})
 
@@ -76,8 +83,21 @@ def git(repo, *args, when=None):
     env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1"}
     if when:
         env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = when.isoformat()
-    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                    "-c", "core.autocrlf=false", *args], check=True, capture_output=True, env=env)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "core.autocrlf=false",
+            *args],
+        check=True,
+        capture_output=True,
+        env=env)
 
 
 def commit(repo, files, when):
@@ -102,18 +122,20 @@ class SurveyTest(unittest.TestCase):
     def test_the_count_now_and_the_count_before_the_cutoff_come_from_their_commits(self):
         old = self.repo("old")
         commit(old, {"a.py": "x = 1\n", "README.md": "# A\n"}, NOW - datetime.timedelta(days=40))
-        commit(old, {"a.py": "x = 1\n# why\ny = 2\n", "tests/test_a.py": "assert 1\n"},
-               NOW - datetime.timedelta(days=2))
+        commit(
+            old,
+            {"a.py": "x = 1\n# why\ny = 2\n", "tests/test_a.py": "assert 1\n"},
+            NOW - datetime.timedelta(days=2))
         fresh = self.repo("fresh")
         commit(fresh, {"b.ts": "let b = 1;\n"}, NOW - datetime.timedelta(days=3))
         result = lines.survey([("old", old), ("fresh", fresh), ("gone", self.folder / "gone")], "main", 30, now=NOW)
         old_row, fresh_row, gone_row = result["repos"]
-        self.assertEqual(old_row["now"]["lines"],
-                         {"code": 2, "tests": 1, "comments": 1, "docs": 1, "config": 0, "harness": 0,
-                          "generated": 0})
-        self.assertEqual(old_row["then"]["lines"],
-                         {"code": 1, "tests": 0, "comments": 0, "docs": 1, "config": 0, "harness": 0,
-                          "generated": 0})
+        self.assertEqual(
+            old_row["now"]["lines"],
+            {"code": 2, "tests": 1, "comments": 1, "docs": 1, "config": 0, "harness": 0, "generated": 0})
+        self.assertEqual(
+            old_row["then"]["lines"],
+            {"code": 1, "tests": 0, "comments": 0, "docs": 1, "config": 0, "harness": 0, "generated": 0})
         self.assertEqual(old_row["then"]["date"], (NOW - datetime.timedelta(days=40)).date().isoformat())
         self.assertIsNone(fresh_row["then"])
         self.assertIn("no checkout", gone_row["error"])
@@ -132,24 +154,34 @@ class SurveyTest(unittest.TestCase):
 
     def test_lock_binary_and_oversized_files_count_as_nothing(self):
         repo = self.repo("r")
-        commit(repo, {"package-lock.json": "{\n}\n", "blob.js": b"a;\0\n", "big.js": "a;\n" * 400_000,
-                      "a.js": "a;\n"}, NOW - datetime.timedelta(days=1))
-        self.assertEqual(lines.measure(repo, "main"),
-                         {"code": 1, "tests": 0, "comments": 0, "docs": 0, "config": 0, "harness": 0,
-                          "generated": 0})
+        commit(
+            repo,
+            {"package-lock.json": "{\n}\n", "blob.js": b"a;\0\n", "big.js": "a;\n" * 400_000, "a.js": "a;\n"},
+            NOW - datetime.timedelta(days=1))
+        self.assertEqual(
+            lines.measure(repo, "main"),
+            {"code": 1, "tests": 0, "comments": 0, "docs": 0, "config": 0, "harness": 0, "generated": 0})
 
     def test_the_files_the_harness_manifest_names_count_apart_as_harness(self):
         repo = self.repo("r")
         manifest = '{"harness_commit": "x", "files": {".claude/scripts/a.py": "s", "docs/harness/b.md": "s"}}'
-        commit(repo, {".harness/manifest.json": manifest, ".claude/scripts/a.py": "# why\nx = 1\n",
-                      "docs/harness/b.md": "# B\n", ".claude/local.py": "y = 2\n", "src/c.py": "z = 3\n"},
-               NOW - datetime.timedelta(days=1))
-        self.assertEqual(lines.measure(repo, "main"),
-                         {"code": 2, "tests": 0, "comments": 0, "docs": 0, "config": 0, "harness": 4,
-                          "generated": 0})
+        commit(
+            repo,
+            {
+                ".harness/manifest.json": manifest,
+                ".claude/scripts/a.py": "# why\nx = 1\n",
+                "docs/harness/b.md": "# B\n",
+                ".claude/local.py": "y = 2\n",
+                "src/c.py": "z = 3\n"},
+            NOW - datetime.timedelta(days=1))
+        self.assertEqual(
+            lines.measure(repo, "main"),
+            {"code": 2, "tests": 0, "comments": 0, "docs": 0, "config": 0, "harness": 4, "generated": 0})
         text = lines.report(lines.survey([("r", repo)], "main", 30, now=NOW))
-        self.assertRegex(text, r"harness +Δ +generated +Δ\n.*\n"
-                               r"r +2 +new .* 4 +new +0 +new\ntotal +2 .* - +- +0 +\+0\n")
+        self.assertRegex(
+            text,
+            r"harness +Δ +generated +Δ\n.*\n"
+            r"r +2 +new .* 4 +new +0 +new\ntotal +2 .* - +- +0 +\+0\n")
 
     def test_from_head_counts_back_from_the_newest_commit_with_its_commits_and_authors(self):
         repo = self.repo("quiet")
@@ -192,17 +224,20 @@ class SurveyTest(unittest.TestCase):
 
     def test_what_a_tool_wrote_counts_apart_as_generated(self):
         repo = self.repo("r")
-        commit(repo, {"Migrations/20261201093000_Init.cs": "using A;\n#nullable disable\n",
-                      "Migrations/20261201093000_Init.Designer.cs": "// <auto-generated />\nclass M {}\n",
-                      "Data/Seed.cs": "// <auto-generated>\nclass Seed {}\n",
-                      "Forms/Main.Designer.vb": "Partial Class Main\nEnd Class\n",
-                      "Data/ShopModelSnapshot.cs": "class S {}\n",
-                      "obj/Api.g.cs": "class G {}\n",
-                      "src/Hand.cs": "// Generated by hand, carefully.\nclass H {}\n"},
-               NOW - datetime.timedelta(days=1))
-        self.assertEqual(lines.measure(repo, "main"),
-                         {"code": 1, "tests": 0, "comments": 1, "docs": 0, "config": 0, "harness": 0,
-                          "generated": 10})
+        commit(
+            repo,
+            {
+                "Migrations/20261201093000_Init.cs": "using A;\n#nullable disable\n",
+                "Migrations/20261201093000_Init.Designer.cs": "// <auto-generated />\nclass M {}\n",
+                "Data/Seed.cs": "// <auto-generated>\nclass Seed {}\n",
+                "Forms/Main.Designer.vb": "Partial Class Main\nEnd Class\n",
+                "Data/ShopModelSnapshot.cs": "class S {}\n",
+                "obj/Api.g.cs": "class G {}\n",
+                "src/Hand.cs": "// Generated by hand, carefully.\nclass H {}\n"},
+            NOW - datetime.timedelta(days=1))
+        self.assertEqual(
+            lines.measure(repo, "main"),
+            {"code": 1, "tests": 0, "comments": 1, "docs": 0, "config": 0, "harness": 0, "generated": 10})
 
     def test_a_manifest_in_another_shape_is_reported_for_its_target_alone(self):
         bad, good = self.repo("bad"), self.repo("good")
@@ -225,8 +260,9 @@ class SurveyTest(unittest.TestCase):
         (self.folder / ".private").mkdir()
         (self.folder / ".private" / "harness-targets.json").write_text(
             '[{"repo": "o/secret-shop", "checks": ["build"], "config": {"repo": "o/secret-shop"}}]')
-        self.assertEqual([(n, p.resolve()) for n, p in lines.targets(main / "wt")],
-                         [*here, ("secret-shop", (self.folder / "secret-shop").resolve())])
+        self.assertEqual(
+            [(n, p.resolve()) for n, p in lines.targets(main / "wt")],
+            [*here, ("secret-shop", (self.folder / "secret-shop").resolve())])
 
 
 if __name__ == "__main__":

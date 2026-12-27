@@ -195,8 +195,12 @@ def check(repos: list[Repo], role: str | None, system: str, line: str, own: str,
     in the clone of `own`, so a fix for any other repository names it."""
     report = {"system": system, "ok": True, "repos": {}}
     for repo, cloned, manifest, roles in survey(repos, role):
-        rows = [("clone", str(repo.path) if cloned else "-", "present", "ok" if cloned else "missing",
-                 "" if cloned else f"{line} clone --repo {repo.name}")]
+        rows = [(
+            "clone",
+            str(repo.path) if cloned else "-",
+            "present",
+            "ok" if cloned else "missing",
+            "" if cloned else f"{line} clone --repo {repo.name}")]
         if cloned and manifest is None:
             rows.append((setup_docs.MANIFEST, "-", "present", "none yet", ""))
         entry = {"ok": cloned, "items": [dict(zip(FIELDS, row)) for row in rows], "roles": {}}
@@ -305,9 +309,12 @@ def elevated_argv(lines: list[str], administrator: bool) -> list[str]:
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     if administrator:
         return ["powershell", "-NoProfile", "-EncodedCommand", encoded]
-    return ["powershell", "-NoProfile", "-Command",
-            f"$p = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile','-EncodedCommand',"
-            f"'{encoded}'; exit $p.ExitCode"]
+    return [
+        "powershell",
+        "-NoProfile",
+        "-Command",
+        f"$p = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile','-EncodedCommand',"
+        f"'{encoded}'; exit $p.ExitCode"]
 
 
 def run_plan(packages: list[str], steps: list[Step], system: str, executor, administrator=is_administrator) -> None:
@@ -342,8 +349,10 @@ def refresh_path(system: str) -> None:
     if system == "windows":
         import winreg
 
-        for hive, key in ((winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
-                          (winreg.HKEY_CURRENT_USER, "Environment")):
+        for hive, key in (
+            (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+            (winreg.HKEY_CURRENT_USER, "Environment")
+        ):
             try:
                 with winreg.OpenKey(hive, key) as handle:
                     found += os.path.expandvars(winreg.QueryValueEx(handle, "Path")[0]).split(os.pathsep)
@@ -355,8 +364,17 @@ def refresh_path(system: str) -> None:
     os.environ["PATH"] = os.pathsep.join(have + [path for path in found if path and path not in have])
 
 
-def install(repos: list[Repo], role: str | None, system: str, yes: bool, optional: bool, runner, asker=ask,
-            executor=execute, browse=webbrowser.open) -> int:
+def install(
+    repos: list[Repo],
+    role: str | None,
+    system: str,
+    yes: bool,
+    optional: bool,
+    runner,
+    asker=ask,
+    executor=execute,
+    browse=webbrowser.open
+) -> int:
     """Install what the check finds missing, asked for once, a change to the system's settings apart; then check
     again, and open the download page of each tool still missing."""
     whole = "every tool" if optional else "every tool not marked optional"
@@ -430,8 +448,9 @@ def step_argv(commands: list[str], shell: str, system: str) -> list[str]:
     if system != "windows":
         commands = [re.sub(r"\bpy -3\.12(?!\S)", "python3.12", command) for command in commands]
     if shell != "bash":
-        commands = ["$ErrorActionPreference = 'Stop'",
-                    *(f"{command}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}" for command in commands)]
+        commands = [
+            "$ErrorActionPreference = 'Stop'",
+            *(f"{command}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}" for command in commands)]
     return shell_argv("\n".join(commands), shell)
 
 
@@ -599,8 +618,13 @@ def keep(item: Listed, value: str, system: str, environ) -> str:
     program = shutil.which(item.store[0])
     if program is None:
         return f"{item.store[0]} is not installed"
-    done = subprocess.run([program, *item.store[1:]], input=value, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace")
+    done = subprocess.run(
+        [program, *item.store[1:]],
+        input=value,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace")
     return "" if done.returncode == 0 else (done.stdout + done.stderr).strip().replace(value, "***") or "it failed"
 
 
@@ -608,8 +632,17 @@ def prompt(name: str) -> str:
     return getpass.getpass(f"{name}, not shown as you paste it; empty skips: ").strip()
 
 
-def secrets(repos: list[Repo], role: str | None, system: str, runner, environ, asker=ask, reader=prompt,
-            executor=execute, keeper=keep) -> int:
+def secrets(
+    repos: list[Repo],
+    role: str | None,
+    system: str,
+    runner,
+    environ,
+    asker=ask,
+    reader=prompt,
+    executor=execute,
+    keeper=keep
+) -> int:
     """Each secret the roles need, once: what it is, where to create it, and, where the manifest says how to keep it,
     a masked prompt for the one that is missing."""
     absent, seen = [], set()
@@ -647,32 +680,48 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="doctor", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     commands = {}
-    for name, text in (("check", "report what this machine has and lacks, changing nothing"),
-                       ("install", "install what is missing, asking once first"),
-                       ("clone", "clone every repository beside this one, or the one named, with its first-time steps"),
-                       ("secrets", "run each missing sign-in, and keep each missing token where its manifest says"),
-                       ("smoke", "run each first build, run and test, bounded in time")):
+    for name, text in (
+        ("check", "report what this machine has and lacks, changing nothing"),
+        ("install", "install what is missing, asking once first"),
+        ("clone", "clone every repository beside this one, or the one named, with its first-time steps"),
+        ("secrets", "run each missing sign-in, and keep each missing token where its manifest says"),
+        ("smoke", "run each first build, run and test, bounded in time")
+    ):
         commands[name] = sub.add_parser(name, help=text)
-        commands[name].add_argument("--root", type=Path, default=Path("."),
-                                    help="the clone's root, the current directory by default")
+        commands[name].add_argument(
+            "--root",
+            type=Path,
+            default=Path("."),
+            help="the clone's root, the current directory by default")
         which = commands[name].add_mutually_exclusive_group()
         which.add_argument("--repo", help="one repository by name, in place of this one")
         if name != "clone":
             which.add_argument("--all", action="store_true", help="every repository the harness lists")
             commands[name].add_argument("--role", help="one role; every role of the manifest by default")
     commands["check"].add_argument("--json", action="store_true", help="print the report as JSON, for a script or CI")
-    commands["install"].add_argument("--yes", action="store_true",
-                                     help="install without asking; a change to the system's settings still asks")
+    commands["install"].add_argument(
+        "--yes",
+        action="store_true",
+        help="install without asking; a change to the system's settings still asks")
     commands["install"].add_argument("--optional", action="store_true", help="install the optional tools too")
     args = parser.parse_args(argv)
     system, runner = setup_docs.system(), once(setup_docs.run)
     try:
-        repos = selected(args.root, args.repo, args.command == "clone" and args.repo is None
-                         or getattr(args, "all", False))
+        repos = selected(
+            args.root,
+            args.repo,
+            args.command == "clone" and args.repo is None
+            or getattr(args, "all", False))
         if args.command == "check":
             manifest = setup_docs.load(args.root)
-            report = check(repos, args.role, system, doctor_line(manifest, system), manifest["repo"], runner,
-                           os.environ)
+            report = check(
+                repos,
+                args.role,
+                system,
+                doctor_line(manifest, system),
+                manifest["repo"],
+                runner,
+                os.environ)
             if args.json:
                 say(json.dumps(report, indent=2))
             else:

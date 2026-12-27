@@ -34,7 +34,10 @@ class PyLauncherHooksOutliveASlowStart(unittest.TestCase):
         for launcher, count in COUNTS.items():
             with self.subTest(launcher=launcher):
                 found = [command for command in commands if hook_arguments(command, launcher)]
-                self.assertGreaterEqual(len(found), count, "the scan matched too few hooks to be looking at the settings")
+                self.assertGreaterEqual(
+                    len(found),
+                    count,
+                    "the scan matched too few hooks to be looking at the settings")
 
     def test_a_py_hook_with_a_timeout_allows_a_slow_launcher_start(self):
         for event, hook in self.hooks():

@@ -85,8 +85,17 @@ class ConfigTests(unittest.TestCase):
     def test_shared_documents_are_whole_file_paths(self) -> None:
         self.assertEqual(self.load(MINIMAL).shared_documents, ())
         self.assertEqual(self.load({**MINIMAL, "shared_documents": ["docs/adr.md"]}).shared_documents, ("docs/adr.md",))
-        for value in ("docs/adr.md", [1], [""], ["docs/*.md"], ["/docs/adr.md"], ["docs\\adr.md"], ["docs/"],
-                      ["./docs/adr.md"], ["docs/../adr.md"]):
+        for value in (
+            "docs/adr.md",
+            [1],
+            [""],
+            ["docs/*.md"],
+            ["/docs/adr.md"],
+            ["docs\\adr.md"],
+            ["docs/"],
+            ["./docs/adr.md"],
+            ["docs/../adr.md"]
+        ):
             with self.subTest(value=value):
                 with self.assertRaises(ConfigError) as ctx:
                     self.load({**MINIMAL, "shared_documents": value})
@@ -106,8 +115,16 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.load(MINIMAL).local_suites, {})
         named = {"ci": {"sync-tool": ["measure/test_*.py"]}, "alone": ["viewer/test_a.py"]}
         self.assertEqual(self.load({**MINIMAL, "local_suites": named}).local_suites, named)
-        for value in ([], {"jobs": {}}, {"ci": []}, {"ci": {"sync-tool": []}}, {"ci": {"": ["a"]}},
-                      {"ci": {"sync-tool": "a"}}, {"alone": ["/a"]}, {"alone": "a"}):
+        for value in (
+            [],
+            {"jobs": {}},
+            {"ci": []},
+            {"ci": {"sync-tool": []}},
+            {"ci": {"": ["a"]}},
+            {"ci": {"sync-tool": "a"}},
+            {"alone": ["/a"]},
+            {"alone": "a"}
+        ):
             with self.subTest(value=value):
                 with self.assertRaises(ConfigError) as ctx:
                     self.load({**MINIMAL, "local_suites": value})

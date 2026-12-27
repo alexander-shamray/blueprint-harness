@@ -76,15 +76,13 @@ class ThePlacementIsDerivedFromDiscovery(unittest.TestCase):
         # The one guess a queue still pays for in full is a long class dealt
         # last, so the order is the cost: a measured weight, else the test
         # count at UNMEASURED a test, and the name to break a tie.
-        ids = ["m.Three.a", "m.Three.b", "m.Three.c", "m.One.a",
-               "m.Weighed.a", "m.Tied.a"]
+        ids = ["m.Three.a", "m.Three.b", "m.Three.c", "m.One.a", "m.Weighed.a", "m.Tied.a"]
         with mock.patch.object(SHARD, "WEIGHT", {"m.Weighed": 10.0}), \
                 mock.patch.object(SHARD, "TOGETHER", {}), \
                 mock.patch.object(SHARD, "SERIAL", frozenset()), \
                 mock.patch.object(SHARD, "UNMEASURED", 1.0):
             units, tail = SHARD.plan(ids)
-        self.assertEqual([["m.Weighed.a"], ["m.Three.a", "m.Three.b", "m.Three.c"],
-                          ["m.One.a"], ["m.Tied.a"]], units)
+        self.assertEqual([["m.Weighed.a"], ["m.Three.a", "m.Three.b", "m.Three.c"], ["m.One.a"], ["m.Tied.a"]], units)
         self.assertEqual([], tail)
 
     def test_every_root_contributes(self):
@@ -93,8 +91,7 @@ class ThePlacementIsDerivedFromDiscovery(unittest.TestCase):
         for start, pattern in SHARD.ROOTS:
             with self.subTest(root=start):
                 where = str(ROOT / start)
-                suite = unittest.TestLoader().discover(where, pattern=pattern,
-                                                       top_level_dir=where)
+                suite = unittest.TestLoader().discover(where, pattern=pattern, top_level_dir=where)
                 ids = {test.id() for test in SHARD.walk(suite)}
                 self.assertTrue(ids, f"{start} discovered nothing")
                 self.assertEqual(set(), ids - set(found()))
@@ -131,8 +128,7 @@ class ThePlacementIsDerivedFromDiscovery(unittest.TestCase):
         units, tail = SHARD.plan(found())
         parallel = {SHARD.owner(i) for unit in units for i in unit}
         self.assertEqual(set(), parallel & set(SHARD.SERIAL))
-        self.assertEqual(set(), set(SHARD.SERIAL) -
-                         {SHARD.owner(i) for i in tail})
+        self.assertEqual(set(), set(SHARD.SERIAL) - {SHARD.owner(i) for i in tail})
 
     def test_the_worker_count_follows_the_host_up_to_the_cap(self):
         # Asserting only that the answer sits between one and the cap is an
@@ -140,19 +136,31 @@ class ThePlacementIsDerivedFromDiscovery(unittest.TestCase):
         # `workers()` that ignored the host and always returned 1 would pass
         # it, turning the whole design back into one serial worker while
         # everything stayed green.
-        for cores, expected in ((1, 1), (2, 2), (4, 4),
-                                (SHARD.CAP, SHARD.CAP),
-                                (SHARD.CAP + 1, SHARD.CAP), (64, SHARD.CAP),
-                                (None, 1), (0, 1)):
+        for cores, expected in (
+            (1, 1),
+            (2, 2),
+            (4, 4),
+            (SHARD.CAP, SHARD.CAP),
+            (SHARD.CAP + 1, SHARD.CAP),
+            (64, SHARD.CAP),
+            (None, 1),
+            (0, 1)
+        ):
             with self.subTest(cores=cores):
-                with mock.patch.object(SHARD.os, "cpu_count",
-                                       return_value=cores), mock.patch.dict(os.environ):
+                with mock.patch.object(SHARD.os, "cpu_count", return_value=cores), mock.patch.dict(os.environ):
                     os.environ.pop("HARNESS_PROCESSORS", None)
                     self.assertEqual(expected, SHARD.workers())
 
     def test_an_executors_share_bounds_the_workers_and_never_raises_them(self):
-        for share, cores, expected in (("4", 24, 4), ("2", 24, 2), ("24", 24, SHARD.CAP), ("4", 2, 2), ("0", 24, 1),
-                                       ("", 24, SHARD.CAP), ("half", 24, SHARD.CAP)):
+        for share, cores, expected in (
+            ("4", 24, 4),
+            ("2", 24, 2),
+            ("24", 24, SHARD.CAP),
+            ("4", 2, 2),
+            ("0", 24, 1),
+            ("", 24, SHARD.CAP),
+            ("half", 24, SHARD.CAP)
+        ):
             with self.subTest(share=share, cores=cores), mock.patch.object(SHARD.os, "cpu_count", return_value=cores), \
                     mock.patch.dict(os.environ, {"HARNESS_PROCESSORS": share}):
                 self.assertEqual(expected, SHARD.workers())
@@ -235,7 +243,8 @@ class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
             with contextlib.ExitStack() as open_logs:
                 workers = [subprocess.Popen(
                     [sys.executable, str(RUNNER), "--queue", str(work)],
-                    cwd=str(ROOT), stdout=open_logs.enter_context(log.open("wb")),
+                    cwd=str(ROOT),
+                    stdout=open_logs.enter_context(log.open("wb")),
                     stderr=subprocess.STDOUT) for log in logs]
                 codes = [worker.wait(timeout=600) for worker in workers]
             text = [log.read_text(encoding="utf-8", errors="replace")
@@ -255,7 +264,10 @@ class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
             work, names = queued(tmp, [["test_nothing_at_all.AClass.test_it"]])
             out = subprocess.run(
                 [sys.executable, str(RUNNER), "--queue", str(work)],
-                cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
                 timeout=600)
             self.assertEqual(2, out.returncode, out.stdout + out.stderr)
             self.assertIn("discovery does not hold", out.stderr)
@@ -271,20 +283,27 @@ class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
             work, names = queued(tmp, [ids])
             out = subprocess.run(
                 [sys.executable, str(RUNNER), "--queue", str(work)],
-                cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
                 timeout=600)
             self.assertEqual(0, out.returncode, out.stdout + out.stderr)
             self.assertEqual([], SHARD.unfinished(work, names))
-            self.assertEqual(["test_dispatch_board.ParseTests"],
-                             [cls for _, cls in SHARD.slowest(work)])
+            self.assertEqual(["test_dispatch_board.ParseTests"], [cls for _, cls in SHARD.slowest(work)])
 
     def test_the_serial_tail_leaves_each_class_its_time(self):
         ids = [i for i in found() if SHARD.owner(i) in ("test_dispatch_board.ParseTests", "test_issue_decisions.Shapes")]
         with tempfile.TemporaryDirectory() as tmp:
             listing = Path(tmp) / "serial.ids"
             listing.write_text("\n".join(ids), encoding="utf-8")
-            out = subprocess.run([sys.executable, str(RUNNER), "--ids", str(listing)], cwd=str(ROOT),
-                                 capture_output=True, text=True, encoding="utf-8", timeout=600)
+            out = subprocess.run(
+                [sys.executable, str(RUNNER), "--ids", str(listing)],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=600)
             self.assertEqual(0, out.returncode, out.stdout + out.stderr)
             self.assertEqual(ids, [i for i in ids if f"({i})" in out.stderr])
             rows = (Path(tmp) / "serial.ids.times").read_text(encoding="utf-8").splitlines()
@@ -312,11 +331,13 @@ class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
         # is the one outcome this file exists to prevent.
         with tempfile.TemporaryDirectory() as tmp:
             listing = Path(tmp) / "ids"
-            listing.write_text("test_nothing_at_all.AClass.test_it\n",
-                               encoding="utf-8")
+            listing.write_text("test_nothing_at_all.AClass.test_it\n", encoding="utf-8")
             out = subprocess.run(
                 [sys.executable, str(RUNNER), "--ids", str(listing)],
-                cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
                 timeout=600)
         self.assertEqual(2, out.returncode, out.stdout + out.stderr)
         self.assertIn("discovery does not hold", out.stderr)
@@ -327,7 +348,10 @@ class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
             listing.write_text("", encoding="utf-8")
             out = subprocess.run(
                 [sys.executable, str(RUNNER), "--ids", str(listing)],
-                cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
                 timeout=600)
         self.assertEqual(2, out.returncode, out.stdout + out.stderr)
         self.assertIn("no ids to run", out.stderr)
@@ -336,13 +360,27 @@ class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
         # The shard count is the host's, capped; a caller who could set it
         # would be a second opinion about what the suite is. A slice says
         # which part of the whole this host runs, and nothing else.
-        for args in (["--shards", "3"], ["--selective", "x"], ["--selective=yes"], ["--slice"],
-                     ["--slice", "0/3"], ["--slice", "4/3"], ["--slice", "1/0"], ["--slice", "x/3"],
-                     ["--slice=1/3"], ["--slice", "1/3", "--selective"], ["--selective", "--slice", "1/3"]):
+        for args in (
+            ["--shards", "3"],
+            ["--selective", "x"],
+            ["--selective=yes"],
+            ["--slice"],
+            ["--slice", "0/3"],
+            ["--slice", "4/3"],
+            ["--slice", "1/0"],
+            ["--slice", "x/3"],
+            ["--slice=1/3"],
+            ["--slice", "1/3", "--selective"],
+            ["--selective", "--slice", "1/3"]
+        ):
             with self.subTest(args=args):
-                out = subprocess.run([sys.executable, str(RUNNER), *args],
-                                     cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
-                                     timeout=120)
+                out = subprocess.run(
+                    [sys.executable, str(RUNNER), *args],
+                    cwd=str(ROOT),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=120)
                 self.assertEqual(2, out.returncode, out.stdout)
                 self.assertIn("usage: shard-harness-suite.py [--selective]", out.stderr)
 
@@ -403,8 +441,12 @@ class ATargetPinsItsOwnClasses(unittest.TestCase):
             SHARD.pinned(frozenset({"a.A"}), {}, (frozenset(), {"a.A": "g"}))
 
     def test_a_shape_that_would_read_as_something_else_is_refused(self):
-        for body in ('SERIAL_CLASSES = "t_a.Timed"\n', "SERIAL_CLASSES = [1]\n", 'TOGETHER_CLASSES = ["t_a.A"]\n',
-                     'TOGETHER_CLASSES = {"t_a.A": 3}\n'):
+        for body in (
+            'SERIAL_CLASSES = "t_a.Timed"\n',
+            "SERIAL_CLASSES = [1]\n",
+            'TOGETHER_CLASSES = ["t_a.A"]\n',
+            'TOGETHER_CLASSES = {"t_a.A": 3}\n'
+        ):
             with self.subTest(body=body), self.assertRaises(TypeError):
                 self.declared(body)
 
@@ -475,8 +517,9 @@ class TheRunItselfRefuses(unittest.TestCase):
     def test_what_the_suites_left_is_named_and_removed_with_the_runs_own_directory(self):
         status, out, err = self.run_all(["0000", "0001"], left=["guard-root-aaaaaaaa", "tmpbbbbbbbb"])
         self.assertEqual(0, status, err)
-        self.assertIn("the suites left 2 in their temp directory, removed with it: guard-root-aaaaaaaa, tmpbbbbbbbb",
-                      out)
+        self.assertIn(
+            "the suites left 2 in their temp directory, removed with it: guard-root-aaaaaaaa, tmpbbbbbbbb",
+            out)
         self.assertEqual([], list(self.work.parent.glob(f"{self.work.name}*")))
         self.assertNotIn("the suites left", self.run_all(["0000", "0001"])[1])
 
@@ -522,7 +565,8 @@ class TheRunItselfRefuses(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             work, _ = queued(tmp, [["a.A.x"]])
             (work / "done" / "0000.ids.times").write_text(
-                "".join(f"{n}.0\tm.C{n}\n" for n in range(30)), encoding="utf-8")
+                "".join(f"{n}.0\tm.C{n}\n" for n in range(30)),
+                encoding="utf-8")
             (work / "serial.ids.times").write_text("40.0\tm.Serial\n", encoding="utf-8")
             self.assertEqual(31, len(SHARD.slowest(work)))
             self.assertEqual([(40.0, "m.Serial"), (29.0, "m.C29")], SHARD.slowest(work)[:2])
@@ -563,8 +607,9 @@ class EachUnitIsNamedWhileTheRunGoesOn(unittest.TestCase):
                 done = sorted(p.name for p in (work / "done").glob("*.ids"))
                 name = f"{len(done):04d}.ids"
                 if len(done) < 2:
-                    (work / "done" / f"{name}.times").write_text(f"{len(done) + 1}.5\ta.A{len(done)}\n",
-                                                                  encoding="utf-8")
+                    (work / "done" / f"{name}.times").write_text(
+                        f"{len(done) + 1}.5\ta.A{len(done)}\n",
+                        encoding="utf-8")
                     (work / "done" / name).write_bytes(b"")
             return [Stalling(3, finish)]
 
@@ -649,8 +694,17 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         self.assertEqual([], outside)
         return kept, out.getvalue()
 
-    def chosen(self, ids, selectors, near, paths=(".claude/scripts/tool.py",), placed=None, sources=None,
-               weight=None, why=None):
+    def chosen(
+        self,
+        ids,
+        selectors,
+        near,
+        paths=(".claude/scripts/tool.py",),
+        placed=None,
+        sources=None,
+        weight=None,
+        why=None
+    ):
         """What `selection` keeps of `ids` where the selector answers `selectors`, `near` the closest of them."""
         out, select = io.StringIO(), SHARD.suite_select
         with mock.patch.object(select, "changed", return_value=list(paths)), \
@@ -673,12 +727,18 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
     def test_a_selection_past_the_bound_runs_the_nearest_and_names_what_ci_has_to_run(self):
         # The suite named for the changed file runs whatever it costs, and a near one too long for the rest is left.
         weight = {"test_tool.A": 8.0, "test_near.B": 2.0, "test_long.C": 9.0}
-        kept, outside, said = self.chosen(self.IDS, self.REACHED, {"test_tool", "test_near", "test_long"},
-                                          weight=weight)
+        kept, outside, said = self.chosen(
+            self.IDS,
+            self.REACHED,
+            {"test_tool", "test_near", "test_long"},
+            weight=weight)
         self.assertEqual((["test_tool.A.x", "test_near.B.x"], []), (kept, outside))
         self.assertIn("left to CI, which runs them all, whole or in part: test_long, test_far\n", said)
-        kept, _, _ = self.chosen(self.IDS, self.REACHED, {"test_tool", "test_near"},
-                                 weight={**weight, "test_tool.A": 50.0})
+        kept, _, _ = self.chosen(
+            self.IDS,
+            self.REACHED,
+            {"test_tool", "test_near"},
+            weight={**weight, "test_tool.A": 50.0})
         self.assertEqual(["test_tool.A.x"], kept)
 
     def test_the_bound_counts_a_serial_class_at_its_recorded_seconds(self):
@@ -690,8 +750,9 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         kept, _, said = self.chosen(self.IDS, None, {"test_near"}, weight={"test_far.D": 30.0}, why="no suite names x")
         self.assertEqual(["test_near.B.x"], kept)
         self.assertIn("the whole suite (no suite names x)", said)
-        self.assertIn("left to CI, which runs them all, whole or in part: test_tool, test_long, test_far, test_else\n",
-                      said)
+        self.assertIn(
+            "left to CI, which runs them all, whole or in part: test_tool, test_long, test_far, test_else\n",
+            said)
 
     def test_a_module_that_failed_to_import_runs_past_the_bound(self):
         broken = "unittest.loader._FailedTest.test_c"
@@ -699,15 +760,24 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         self.assertEqual([broken], kept)
 
     def test_the_suites_outside_run_beside_what_is_kept_and_count_in_the_bound(self):
-        page = {"paths": ("viewer/page.html",),
-                "placed": {"viewer/page.html": {"viewer/test_a.py", "viewer/test_b.py"}}}
+        page = {
+            "paths": ("viewer/page.html",),
+            "placed": {"viewer/page.html": {"viewer/test_a.py", "viewer/test_b.py"}}}
         cases = "    def test_x(self):\n"
-        kept, outside, said = self.chosen(self.IDS, {"test_near"}, set(), **page,
-                                          sources={"viewer/test_a.py": cases, "viewer/test_b.py": cases * 3})
+        kept, outside, said = self.chosen(
+            self.IDS,
+            {"test_near"},
+            set(),
+            **page,
+            sources={"viewer/test_a.py": cases, "viewer/test_b.py": cases * 3})
         self.assertEqual((["test_near.B.x"], ["viewer/test_a.py", "viewer/test_b.py"]), (kept, outside))
         self.assertIn("CI runs them all: test_near, viewer/test_a.py, viewer/test_b.py\n", said)
-        kept, outside, said = self.chosen(self.IDS, {"test_near"}, {"test_near"}, **page,
-                                          sources={"viewer/test_a.py": cases, "viewer/test_b.py": cases * 30})
+        kept, outside, said = self.chosen(
+            self.IDS,
+            {"test_near"},
+            {"test_near"},
+            **page,
+            sources={"viewer/test_a.py": cases, "viewer/test_b.py": cases * 30})
         self.assertEqual((["test_near.B.x"], ["viewer/test_a.py"]), (kept, outside))
         self.assertIn("whole or in part: viewer/test_b.py\n", said)
 
@@ -716,8 +786,11 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         child = ("import runpy, sys\nsys.argv = [sys.argv[1], '--no-such']\n"
                  "try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\n"
                  "except SystemExit:\n    print('\\u2192\\ufffd')\n")
-        out = subprocess.run([sys.executable, "-P", "-c", child, str(RUNNER)], capture_output=True, timeout=120,
-                             env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        out = subprocess.run(
+            [sys.executable, "-P", "-c", child, str(RUNNER)],
+            capture_output=True,
+            timeout=120,
+            env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
         self.assertEqual("\u2192\ufffd", out.stdout.decode("utf-8").strip(), out.stderr)
 
     def test_suites_outside_run_where_nothing_inside_does_and_their_red_is_the_runs(self):
@@ -860,8 +933,9 @@ class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
         # Each host discovers on its own, and a directory listing's order is the file system's.
         shuffled = list(found())
         random.Random(784).shuffle(shuffled)
-        self.assertEqual([set(ids) for ids in SHARD.partition(found(), 3)],
-                         [set(ids) for ids in SHARD.partition(shuffled, 3)])
+        self.assertEqual(
+            [set(ids) for ids in SHARD.partition(found(), 3)],
+            [set(ids) for ids in SHARD.partition(shuffled, 3)])
 
     def test_each_unit_goes_to_the_slice_holding_the_fewest_seconds(self):
         # Longest first, to the lightest, the lower number on a tie: A 10 to slice 1, B 6 and C 5 to slice 2, the
@@ -907,9 +981,20 @@ class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
         self.assertIn("in more than one", err)
 
     def test_a_slice_is_read_as_one_based_index_over_count(self):
-        for text, expected in (("1/1", (1, 1)), ("2/3", (2, 3)), ("3/3", (3, 3)), ("0/3", None), ("4/3", None),
-                               ("1/0", None), ("-1/3", None), ("1/3/3", None), ("a/3", None), ("1", None),
-                               ("", None), ("١/3", None)):
+        for text, expected in (
+            ("1/1", (1, 1)),
+            ("2/3", (2, 3)),
+            ("3/3", (3, 3)),
+            ("0/3", None),
+            ("4/3", None),
+            ("1/0", None),
+            ("-1/3", None),
+            ("1/3/3", None),
+            ("a/3", None),
+            ("1", None),
+            ("", None),
+            ("١/3", None)
+        ):
             with self.subTest(text=text):
                 self.assertEqual(expected, SHARD.slice_of(text))
 
@@ -939,8 +1024,15 @@ class TheRecordedSeconds(unittest.TestCase):
                 self.assertGreater(len(classes & set(SHARD.recorded(system))), len(classes) / 2)
 
     def test_a_file_that_gives_no_times_is_said_and_loses_no_test(self):
-        for text in (None, "{", "[]", "{}", '{"seconds": []}', '{"seconds": {"m.A": 3}}',
-                     '{"seconds": {"m.A": {"linux": "x"}}}'):
+        for text in (
+            None,
+            "{",
+            "[]",
+            "{}",
+            '{"seconds": []}',
+            '{"seconds": {"m.A": 3}}',
+            '{"seconds": {"m.A": {"linux": "x"}}}'
+        ):
             with self.subTest(text=text):
                 times, said = self.read(text)
                 self.assertEqual({}, times)
@@ -995,9 +1087,9 @@ class EachRunIsRecorded(unittest.TestCase):
                     self.assertEqual(1, SHARD.main(["shard-harness-suite.py", *args]))
                 lines.append(json.loads(path.read_text(encoding="utf-8")))
         line = lines[0]
-        self.assertEqual(("shard-harness-suite.py", "selective", 7.5, 1, 3, {"a.A": 1.0}),
-                         (line["script"], line["mode"], line["lock_wait"], line["exit"], line["tests"],
-                          line["classes"]))
+        self.assertEqual(
+            ("shard-harness-suite.py", "selective", 7.5, 1, 3, {"a.A": 1.0}),
+            (line["script"], line["mode"], line["lock_wait"], line["exit"], line["tests"], line["classes"]))
         self.assertLessEqual({"repository", "branch", "commit", "wall", "at", "host"}, set(line))
         # A slice's seconds are a part's, so its mode keeps them apart from a whole run's in the report.
         self.assertEqual(["selective", "slice 2/3", "whole"], [line["mode"] for line in lines])
@@ -1158,8 +1250,7 @@ class OneRunAtATime(unittest.TestCase):
                 "r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)\n"
                 "h = open(sys.argv[2], 'a+b')\n"
                 "sys.exit(0 if not r.try_lock(h) else os._exit(7))\n")
-            out = subprocess.run([sys.executable, "-P", "-c", child, str(RUNNER),
-                                  str(path)], timeout=120)
+            out = subprocess.run([sys.executable, "-P", "-c", child, str(RUNNER), str(path)], timeout=120)
             self.assertEqual(7, out.returncode, "the child never held the lock")
             with open(path, "a+b") as after:
                 self.assertTrue(SHARD.try_lock(after))

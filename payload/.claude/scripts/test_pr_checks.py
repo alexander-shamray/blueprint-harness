@@ -54,10 +54,25 @@ echo "unexpected gh call: $*" >&2; exit 9
 """
 
 
-def run(run_id=1, workflow=10, event="pull_request", number=1, status="completed", conclusion="success", name="Gates",
-        head="acme/widgets"):
-    return {"id": run_id, "workflow_id": workflow, "event": event, "run_number": number, "status": status,
-            "conclusion": conclusion, "name": name, "head_repository": head and {"full_name": head}}
+def run(
+    run_id=1,
+    workflow=10,
+    event="pull_request",
+    number=1,
+    status="completed",
+    conclusion="success",
+    name="Gates",
+    head="acme/widgets"
+):
+    return {
+        "id": run_id,
+        "workflow_id": workflow,
+        "event": event,
+        "run_number": number,
+        "status": status,
+        "conclusion": conclusion,
+        "name": name,
+        "head_repository": head and {"full_name": head}}
 
 
 def job(name="harness-drift", status="completed", conclusion="success", job_id=100, completed_at=None):
@@ -66,18 +81,44 @@ def job(name="harness-drift", status="completed", conclusion="success", job_id=1
 
 # What GitHub answered on 2026-12-14 for blueprint-backend's run 49251992665 and its job `changes`, and still answers
 # for that run's first attempt: the run completed at 14:25 (+05:00) and the job was left `in_progress` for good.
-RECORDED_RUN = {"id": 49251992665, "workflow_id": 328463087, "event": "pull_request", "run_number": 6745,
-                "name": "CI", "status": "completed", "conclusion": "success",
-                "head_repository": {"full_name": "acme/widgets"}}
-RECORDED_JOB = {"id": 151524286499, "run_id": 49251992665, "run_attempt": 1, "name": "changes",
-                "status": "in_progress", "conclusion": "success", "created_at": "2026-12-14T09:14:26Z",
-                "started_at": "2026-12-14T09:14:29Z", "completed_at": "2026-12-14T09:14:36Z"}
+RECORDED_RUN = {
+    "id": 49251992665,
+    "workflow_id": 328463087,
+    "event": "pull_request",
+    "run_number": 6745,
+    "name": "CI",
+    "status": "completed",
+    "conclusion": "success",
+    "head_repository": {"full_name": "acme/widgets"}}
+RECORDED_JOB = {
+    "id": 151524286499,
+    "run_id": 49251992665,
+    "run_attempt": 1,
+    "name": "changes",
+    "status": "in_progress",
+    "conclusion": "success",
+    "created_at": "2026-12-14T09:14:26Z",
+    "started_at": "2026-12-14T09:14:29Z",
+    "completed_at": "2026-12-14T09:14:36Z"}
 
 
-def check_run(name="CodeQL", status="completed", conclusion="success", app="github-advanced-security", run_id=900,
-              started="2026-12-14T09:00:00Z", completed_at="2026-12-14T09:01:00Z"):
-    return {"id": run_id, "name": name, "status": status, "conclusion": conclusion, "started_at": started,
-            "completed_at": completed_at, "app": {"slug": app}}
+def check_run(
+    name="CodeQL",
+    status="completed",
+    conclusion="success",
+    app="github-advanced-security",
+    run_id=900,
+    started="2026-12-14T09:00:00Z",
+    completed_at="2026-12-14T09:01:00Z"
+):
+    return {
+        "id": run_id,
+        "name": name,
+        "status": status,
+        "conclusion": conclusion,
+        "started_at": started,
+        "completed_at": completed_at,
+        "app": {"slug": app}}
 
 
 def page(key, rows, total=None):
@@ -107,13 +148,25 @@ class StubbedChecks(unittest.TestCase):
         for run_id, rows in ({1: [job()]} if jobs is None else jobs).items():
             self.put(f"JOBS.{run_id}", rows if isinstance(rows, (dict, str)) else page("jobs", rows))
         self.put("STATUS", {"statuses": list(statuses)})
-        env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "STUB_DIR": self.bin.as_posix(),
-               "STUB_CALLS": self.calls.as_posix(), "STUB_SHA": SHA, "STUB_REFUSAL": REFUSAL,
-               "PR_CHECKS_INTERVAL_SECONDS": "0", "PR_CHECKS_REREAD_SECONDS": "0",
-               # One try a read: the tries after it are test_step6_reads.py's.
-               "GH_READ_PAUSES": "", **more}
-        return subprocess.run([BASH, str(HELPER), "7", *args], capture_output=True, text=True, encoding="utf-8",
-                              env=env, cwd=cwd)
+        env = {
+            **os.environ,
+            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+            "STUB_DIR": self.bin.as_posix(),
+            "STUB_CALLS": self.calls.as_posix(),
+            "STUB_SHA": SHA,
+            "STUB_REFUSAL": REFUSAL,
+            "PR_CHECKS_INTERVAL_SECONDS": "0",
+            "PR_CHECKS_REREAD_SECONDS": "0",
+            # One try a read: the tries after it are test_step6_reads.py's.
+            "GH_READ_PAUSES": "",
+            **more}
+        return subprocess.run(
+            [BASH, str(HELPER), "7", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            cwd=cwd)
 
     def rows(self, result):
         return [tuple(line.split("\t")) for line in result.stdout.splitlines()]
@@ -130,8 +183,9 @@ class TheChecksComeFromTheJobs(StubbedChecks):
     def test_every_job_settled_green_exits_zero_and_names_each(self):
         r = self.checks(jobs={1: [job("harness-drift"), job("commit-gate"), job("main-red", conclusion="skipped")]})
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertEqual([("commit-gate", "success"), ("harness-drift", "success"), ("main-red", "skipped")],
-                         self.rows(r))
+        self.assertEqual(
+            [("commit-gate", "success"), ("harness-drift", "success"), ("main-red", "skipped")],
+            self.rows(r))
 
     def test_a_token_refused_the_check_runs_is_answered_from_the_jobs(self):
         # A private target's: the one read of check runs is for other apps' alone, and its refusal costs nothing.
@@ -146,8 +200,12 @@ class TheChecksComeFromTheJobs(StubbedChecks):
         env = {**os.environ, "STUB_CALLS": self.calls.as_posix(), "STUB_REFUSAL": REFUSAL}
         for argv in (["pr", "checks", "7"], ["api", "repos/acme/widgets/commits/x/check-runs"]):
             with self.subTest(argv=argv):
-                r = subprocess.run([BASH, str(self.bin / "gh"), *argv], capture_output=True, text=True,
-                                   encoding="utf-8", env=env)
+                r = subprocess.run(
+                    [BASH, str(self.bin / "gh"), *argv],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=env)
                 self.assertEqual(1, r.returncode)
                 self.assertIn(REFUSAL, r.stderr)
 
@@ -190,8 +248,9 @@ class TheChecksComeFromTheJobs(StubbedChecks):
 
     def test_the_newest_run_of_a_workflow_and_event_answers_for_it(self):
         # The gates run again on a description edit: the older run's red job is not the head's verdict.
-        r = self.checks(runs=[run(1, number=1), run(2, number=2)],
-                        jobs={1: [job("closure-gate", conclusion="failure")], 2: [job("closure-gate")]})
+        r = self.checks(
+            runs=[run(1, number=1), run(2, number=2)],
+            jobs={1: [job("closure-gate", conclusion="failure")], 2: [job("closure-gate")]})
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual([("closure-gate", "success")], self.rows(r))
         self.assertNotIn("actions/runs/1/jobs", self.called())
@@ -200,8 +259,9 @@ class TheChecksComeFromTheJobs(StubbedChecks):
         # A stranger's pull request at this head: a newer run of the same workflow and event, waiting for approval.
         for fork in ("mallory/widgets", "acme/widgets-fork", None):
             with self.subTest(fork=fork):
-                r = self.checks(runs=[run(1, number=1), run(2, number=2, conclusion="action_required", head=fork)],
-                                jobs={1: [job()], 2: []})
+                r = self.checks(
+                    runs=[run(1, number=1), run(2, number=2, conclusion="action_required", head=fork)],
+                    jobs={1: [job()], 2: []})
                 self.assertEqual(0, r.returncode, r.stderr)
                 self.assertEqual([("harness-drift", "success")], self.rows(r))
                 self.assertNotIn("actions/runs/2/jobs", self.called())
@@ -224,8 +284,9 @@ class TheChecksComeFromTheJobs(StubbedChecks):
         self.assertEqual(4, self.checks(runs=page("workflow_runs", runs, total=3)).returncode)
 
     def test_two_workflows_on_one_head_are_both_read(self):
-        r = self.checks(runs=[run(1, workflow=10), run(2, workflow=20, name="CI")],
-                        jobs={1: [job("harness-drift")], 2: [job("build", conclusion="failure")]})
+        r = self.checks(
+            runs=[run(1, workflow=10), run(2, workflow=20, name="CI")],
+            jobs={1: [job("harness-drift")], 2: [job("build", conclusion="failure")]})
         self.assertEqual(1, r.returncode, r.stderr)
         self.assertEqual([("build", "failure"), ("harness-drift", "success")], self.rows(r))
 
@@ -269,8 +330,13 @@ class AnotherAppsCheckCountsWhereItCanBeRead(StubbedChecks):
 
     def test_a_red_one_fails_the_head_and_actions_own_are_left_to_the_jobs(self):
         # Actions' own rows hold each superseded run's check too, so a red one there is not the head's.
-        self.put("CHECKS", page("check_runs", [check_run(conclusion="failure"),
-                                               check_run("closure-gate", conclusion="failure", app="github-actions")]))
+        self.put(
+            "CHECKS",
+            page(
+                "check_runs",
+                [
+                    check_run(conclusion="failure"),
+                    check_run("closure-gate", conclusion="failure", app="github-actions")]))
         r = self.checks()
         self.assertEqual(1, r.returncode, r.stderr)
         self.assertEqual([("CodeQL", "failure"), ("harness-drift", "success")], self.rows(r))
@@ -278,8 +344,11 @@ class AnotherAppsCheckCountsWhereItCanBeRead(StubbedChecks):
     def test_a_pending_one_holds_the_head_and_the_newest_of_a_name_answers(self):
         self.put("CHECKS", page("check_runs", [check_run(status="queued", conclusion=None, completed_at=None)]))
         self.assertEqual(8, self.checks().returncode)
-        self.put("CHECKS", page("check_runs", [
-            check_run(conclusion="failure"), check_run(run_id=901, started="2026-12-14T10:00:00Z")]))
+        self.put(
+            "CHECKS",
+            page(
+                "check_runs",
+                [check_run(conclusion="failure"), check_run(run_id=901, started="2026-12-14T10:00:00Z")]))
         r = self.checks()
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual([("CodeQL", "success"), ("harness-drift", "success")], self.rows(r))
@@ -294,8 +363,11 @@ class AnotherAppsCheckCountsWhereItCanBeRead(StubbedChecks):
         r = self.checks(STUB_CHECKS_ERROR="HTTP 502")
         self.assertEqual((3, ""), (r.returncode, r.stdout))
         self.assertIn("cannot read the check runs", r.stderr)
-        for body, code in ((page("check_runs", [check_run()], total=2), 4), ("<html>", 3),
-                           (page("check_runs", [check_run(conclusion="sideways")]), 3)):
+        for body, code in (
+            (page("check_runs", [check_run()], total=2), 4),
+            ("<html>", 3),
+            (page("check_runs", [check_run(conclusion="sideways")]), 3)
+        ):
             with self.subTest(body=body):
                 self.put("CHECKS", body)
                 r = self.checks()
@@ -321,8 +393,10 @@ class AStuckCheckIsSettledByItsConclusion(RecordedChecks):
                 self.assertEqual(0, r.returncode, r.stderr)
                 self.assertEqual([("changes", "success")], self.rows(r))
                 self.assertEqual(3, self.passes())
-                self.assertIn("changes is counted as success, its conclusion: GitHub leaves job 151524286499 of run "
-                              "49251992665 unfinished", r.stderr)
+                self.assertIn(
+                    "changes is counted as success, its conclusion: GitHub leaves job 151524286499 of run "
+                    "49251992665 unfinished",
+                    r.stderr)
 
     def test_a_job_only_just_finishing_is_not_taken_for_a_stuck_one(self):
         run_id = RECORDED_RUN["id"]
@@ -346,8 +420,7 @@ class AStuckCheckIsSettledByItsConclusion(RecordedChecks):
         # Its next jobs are not listed yet, so the run's own state is what says the head is done.
         going = {"status": "in_progress", "conclusion": None}
         more = [job("build", job_id=8, status="in_progress", conclusion=None)]
-        r = self.recorded("--watch", run_more=going, others=more, PR_CHECKS_HELD_READS="2",
-                          PR_CHECKS_WATCH_SECONDS="0")
+        r = self.recorded("--watch", run_more=going, others=more, PR_CHECKS_HELD_READS="2", PR_CHECKS_WATCH_SECONDS="0")
         self.assertEqual(8, r.returncode, r.stderr)
         self.assertEqual([("CI", "pending"), ("build", "pending"), ("changes", "pending")], self.rows(r))
         r = self.recorded(run_more=going, others=more)
@@ -358,9 +431,13 @@ class AStuckCheckIsSettledByItsConclusion(RecordedChecks):
         self.put("RUNS.6", page("workflow_runs", [RECORDED_RUN, run(3, workflow=20)]))
         self.put(f"JOBS.{RECORDED_RUN['id']}.pass6", page("jobs", [{**RECORDED_JOB, "status": "completed"}]))
         self.put("JOBS.3", page("jobs", [job("slow", job_id=9)]))
-        r = self.checks("--watch", runs=runs, PR_CHECKS_HELD_READS="2",
-                        jobs={RECORDED_RUN["id"]: [{**RECORDED_JOB, "conclusion": None}],
-                              2: [job("slow", job_id=9, status="in_progress", conclusion=None)]})
+        r = self.checks(
+            "--watch",
+            runs=runs,
+            PR_CHECKS_HELD_READS="2",
+            jobs={
+                RECORDED_RUN["id"]: [{**RECORDED_JOB, "conclusion": None}],
+                2: [job("slow", job_id=9, status="in_progress", conclusion=None)]})
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual(6, self.passes())
 
@@ -394,14 +471,19 @@ class AStuckCheckNothingSettlesEndsTheWatch(RecordedChecks):
         self.few = {"PR_CHECKS_HELD_READS": "4"}
 
     def test_a_job_with_no_conclusion_is_never_settled(self):
-        for status, completed_at in (("in_progress", RECORDED_JOB["completed_at"]), ("queued", None),
-                                     ("completed", RECORDED_JOB["completed_at"])):
+        for status, completed_at in (
+            ("in_progress", RECORDED_JOB["completed_at"]),
+            ("queued", None),
+            ("completed", RECORDED_JOB["completed_at"])
+        ):
             with self.subTest(status=status, completed_at=completed_at):
                 (self.bin / "passes").unlink(missing_ok=True)
                 given = {"status": status, "conclusion": None, "completed_at": completed_at}
                 r = self.recorded("--watch", job_more=given, **self.few)
-                self.ends(r, "changes is stuck: GitHub leaves job 151524286499 of run 49251992665 unfinished, and it "
-                             "holds no conclusion")
+                self.ends(
+                    r,
+                    "changes is stuck: GitHub leaves job 151524286499 of run 49251992665 unfinished, and it "
+                    "holds no conclusion")
                 self.assertEqual([("changes", "pending")], self.rows(r))
                 self.assertEqual(8, self.recorded(job_more=given).returncode, "a single read settled it")
 
@@ -412,8 +494,10 @@ class AStuckCheckNothingSettlesEndsTheWatch(RecordedChecks):
 
     def test_a_run_that_never_completes_though_all_it_lists_is_over_is_named(self):
         r = self.recorded("--watch", run_more={"status": "in_progress", "conclusion": None}, **self.few)
-        self.ends(r, "CI is stuck: GitHub leaves run 49251992665 unfinished, and every job it lists is over",
-                  "job 151524286499 of run 49251992665 unfinished, and its run has not completed")
+        self.ends(
+            r,
+            "CI is stuck: GitHub leaves run 49251992665 unfinished, and every job it lists is over",
+            "job 151524286499 of run 49251992665 unfinished, and its run has not completed")
 
     def test_another_apps_check_left_with_a_passing_conclusion_is_named(self):
         self.put("CHECKS", page("check_runs", [check_run(status="in_progress")]))
@@ -453,8 +537,12 @@ class AReadThatIsNotOneIsRefused(StubbedChecks):
         self.refused(self.checks(runs="<html>"), 3, "did not arrive as the JSON expected")
 
     def test_each_failed_read_is_refused(self):
-        for variable, message in (("STUB_HEAD_EXIT", "cannot read the head"), ("STUB_RUNS_EXIT", "workflow runs"),
-                                  ("STUB_JOBS_EXIT", "cannot read the jobs"), ("STUB_STATUS_EXIT", "statuses")):
+        for variable, message in (
+            ("STUB_HEAD_EXIT", "cannot read the head"),
+            ("STUB_RUNS_EXIT", "workflow runs"),
+            ("STUB_JOBS_EXIT", "cannot read the jobs"),
+            ("STUB_STATUS_EXIT", "statuses")
+        ):
             with self.subTest(read=variable):
                 self.refused(self.checks(**{variable: "1"}), 3, message)
 
@@ -478,8 +566,10 @@ class TheWatchWaitsForAVerdict(StubbedChecks):
         self.put("RUNS.1", page("workflow_runs", [run(status="in_progress", conclusion=None)]))
         self.put("JOBS.2", page("jobs", [job()]))
         # The first pass lists run 1, whose job is pending; every later pass lists run 2, settled.
-        r = self.checks("--watch", runs=[run(2, number=2)],
-                        jobs={1: [job(status="in_progress", conclusion=None)], 2: [job()]})
+        r = self.checks(
+            "--watch",
+            runs=[run(2, number=2)],
+            jobs={1: [job(status="in_progress", conclusion=None)], 2: [job()]})
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual([("harness-drift", "success")], self.rows(r))
         self.assertEqual("2", (self.bin / "passes").read_text(encoding="utf-8").strip())
@@ -491,16 +581,20 @@ class TheWatchWaitsForAVerdict(StubbedChecks):
 
     def test_a_watch_stops_at_its_limit_and_says_so(self):
         # The run still goes on: a job queued in a completed one is stuck, and a fast host ends the watch on it first.
-        r = self.checks("--watch", runs=[run(status="in_progress", conclusion=None)],
-                        jobs={1: [job(status="queued", conclusion=None)]}, PR_CHECKS_WATCH_SECONDS="0",
-                        PR_CHECKS_HELD_READS="1")
+        r = self.checks(
+            "--watch",
+            runs=[run(status="in_progress", conclusion=None)],
+            jobs={1: [job(status="queued", conclusion=None)]},
+            PR_CHECKS_WATCH_SECONDS="0",
+            PR_CHECKS_HELD_READS="1")
         self.assertEqual(8, r.returncode, r.stderr)
         self.assertIn("still pending after 0 s", r.stderr)
         self.assertEqual([("Gates", "pending"), ("harness-drift", "pending")], self.rows(r))
 
     def test_a_watch_stops_at_the_first_failure(self):
-        r = self.checks("--watch", jobs={1: [job("build", conclusion="failure"),
-                                             job("e2e", status="in_progress", conclusion=None)]})
+        r = self.checks(
+            "--watch",
+            jobs={1: [job("build", conclusion="failure"), job("e2e", status="in_progress", conclusion=None)]})
         self.assertEqual(1, r.returncode, r.stderr)
         self.assertEqual("1", (self.bin / "passes").read_text(encoding="utf-8").strip())
 
@@ -516,9 +610,13 @@ class AWatchReadsAgainAfterAFailedRead(StubbedChecks):
     def drop_jobs_on(self, passes):
         """Drop the jobs read of each pass a shell pattern names."""
         stub = self.bin / "gh"
-        stub.write_text(stub.read_text(encoding="utf-8").replace(
-            "    dropped jobs\n", f'    case "$(< "$STUB_DIR/passes")" in {passes}) echo 1 > "$STUB_DIR/FAIL.jobs" ;; esac\n'
-                                 "    dropped jobs\n"), encoding="utf-8", newline="\n")
+        stub.write_text(
+            stub.read_text(encoding="utf-8").replace(
+                "    dropped jobs\n",
+                f'    case "$(< "$STUB_DIR/passes")" in {passes}) echo 1 > "$STUB_DIR/FAIL.jobs" ;; esac\n'
+                                     "    dropped jobs\n"),
+            encoding="utf-8",
+            newline="\n")
 
     def test_a_read_that_fails_once_and_then_answers_costs_the_watch_one_pass(self):
         for read in self.READS:
@@ -604,11 +702,17 @@ class TheWatchEndsOnAHeadNoCheckWillReach(StubbedChecks):
         # The stub answers the merge read from a file the second runs listing writes: main moved after pass one.
         self.put("RUNS.2", page("workflow_runs", [run(status="in_progress", conclusion=None)]))
         stub = self.bin / "gh"
-        stub.write_text(stub.read_text(encoding="utf-8").replace(
-            '*mergeable*) printf', '*mergeable*) [ "$(cat "$STUB_DIR/passes" 2> /dev/null)" = 2 ] && STUB_MERGE="CONFLICTING DIRTY"; printf'),
-            encoding="utf-8", newline="\n")
-        r = self.checks("--watch", runs=[run(status="in_progress", conclusion=None)],
-                        jobs={1: [job(status="in_progress", conclusion=None)]}, PR_CHECKS_WATCH_SECONDS="300")
+        stub.write_text(
+            stub.read_text(encoding="utf-8").replace(
+                '*mergeable*) printf',
+                '*mergeable*) [ "$(cat "$STUB_DIR/passes" 2> /dev/null)" = 2 ] && STUB_MERGE="CONFLICTING DIRTY"; printf'),
+            encoding="utf-8",
+            newline="\n")
+        r = self.checks(
+            "--watch",
+            runs=[run(status="in_progress", conclusion=None)],
+            jobs={1: [job(status="in_progress", conclusion=None)]},
+            PR_CHECKS_WATCH_SECONDS="300")
         self.assertEqual(5, r.returncode, r.stderr)
         self.assertEqual(3, self.merge_reads())
         self.assertEqual("2", (self.bin / "passes").read_text(encoding="utf-8").strip())
@@ -619,10 +723,16 @@ class TheWatchEndsOnAHeadNoCheckWillReach(StubbedChecks):
         flows.mkdir(parents=True)
         (flows / "gates.yml").write_text("on:\n  pull_request:\n    branches: [main]\n", encoding="utf-8")
         (flows / "ci.yaml").write_text("on: [push, pull_request]\n", encoding="utf-8")
-        (flows / "nightly.yml").write_text("on:\n  schedule: []\nenv:\n  N: ${{ github.event.pull_request.number }}\n",
-                                           encoding="utf-8")
-        r = self.checks("--watch", runs=[], jobs={}, cwd=root, PR_CHECKS_QUIET_PASSES="3",
-                        PR_CHECKS_WATCH_SECONDS="300")
+        (flows / "nightly.yml").write_text(
+            "on:\n  schedule: []\nenv:\n  N: ${{ github.event.pull_request.number }}\n",
+            encoding="utf-8")
+        r = self.checks(
+            "--watch",
+            runs=[],
+            jobs={},
+            cwd=root,
+            PR_CHECKS_QUIET_PASSES="3",
+            PR_CHECKS_WATCH_SECONDS="300")
         self.assertEqual(6, r.returncode, r.stderr)
         self.assertIn("in 3 passes", r.stderr)
         self.assertIn("(gates.yml ci.yaml)", r.stderr)
@@ -631,8 +741,13 @@ class TheWatchEndsOnAHeadNoCheckWillReach(StubbedChecks):
 
     def test_no_check_while_mergeability_is_unknown_is_not_counted(self):
         # GitHub answers UNKNOWN until it has computed the merge, so those passes say nothing about the workflows.
-        r = self.checks("--watch", runs=[], jobs={}, STUB_MERGE="UNKNOWN UNKNOWN", PR_CHECKS_QUIET_PASSES="1",
-                        PR_CHECKS_WATCH_SECONDS="0")
+        r = self.checks(
+            "--watch",
+            runs=[],
+            jobs={},
+            STUB_MERGE="UNKNOWN UNKNOWN",
+            PR_CHECKS_QUIET_PASSES="1",
+            PR_CHECKS_WATCH_SECONDS="0")
         self.assertEqual(8, r.returncode, r.stderr)
         self.assertIn("still pending after 0 s", r.stderr)
 
@@ -640,16 +755,20 @@ class TheWatchEndsOnAHeadNoCheckWillReach(StubbedChecks):
         self.put("RUNS.1", page("workflow_runs", [run(status="in_progress", conclusion=None)]))
         self.put("RUNS.2", page("workflow_runs", [run(status="in_progress", conclusion=None)]))
         self.put("JOBS.2", page("jobs", [job()]))
-        r = self.checks("--watch", runs=[run(2, number=2)],
-                        jobs={1: [job(status="in_progress", conclusion=None)], 2: [job()]},
-                        PR_CHECKS_QUIET_PASSES="1")
+        r = self.checks(
+            "--watch",
+            runs=[run(2, number=2)],
+            jobs={1: [job(status="in_progress", conclusion=None)], 2: [job()]},
+            PR_CHECKS_QUIET_PASSES="1")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual("3", (self.bin / "passes").read_text(encoding="utf-8").strip())
         self.assertEqual(3, self.merge_reads())
 
     def test_a_merge_read_that_fails_or_is_not_its_shape_is_refused(self):
-        for more, message in (({"STUB_MERGE_EXIT": "1"}, "cannot read the mergeability"),
-                              ({"STUB_MERGE": "<html>"}, "did not arrive as the JSON expected")):
+        for more, message in (
+            ({"STUB_MERGE_EXIT": "1"}, "cannot read the mergeability"),
+            ({"STUB_MERGE": "<html>"}, "did not arrive as the JSON expected")
+        ):
             with self.subTest(more=more):
                 r = self.checks("--watch", **more)
                 self.assertEqual(3, r.returncode, r.stderr)
@@ -668,8 +787,9 @@ class ShipWaitsThroughIt(unittest.TestCase):
     def test_it_is_the_runbooks_one_wait_on_checks(self):
         text = self.SHIP.read_text(encoding="utf-8")
         step = text.split("6. **Merge, then tear the workspace down.**")[1]
-        self.assertLess(step.index("bash .claude/scripts/pr-checks.sh <n> --rerun"),
-                        step.index("bash .claude/scripts/main-red-open.sh"))
+        self.assertLess(
+            step.index("bash .claude/scripts/pr-checks.sh <n> --rerun"),
+            step.index("bash .claude/scripts/main-red-open.sh"))
         self.assertNotRegex(text, r"gh pr checks[^`\n]*--watch", "a watch that reads a stuck check as pending for good")
 
     def test_step_six_stops_on_a_stuck_check_with_its_line(self):

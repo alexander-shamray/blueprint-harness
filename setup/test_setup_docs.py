@@ -26,8 +26,10 @@ class ThisRepositoryTests(unittest.TestCase):
         for rel, text in setup_docs.documents(ROOT).items():
             path = ROOT / rel
             self.assertTrue(path.is_file(), f"{rel} is missing; {GENERATE}")
-            self.assertEqual(path.read_text(encoding="utf-8"), text,
-                             f"{rel} differs from what generate writes; {GENERATE}")
+            self.assertEqual(
+                path.read_text(encoding="utf-8"),
+                text,
+                f"{rel} differs from what generate writes; {GENERATE}")
 
     def test_every_program_the_scripts_start_is_in_the_manifest(self) -> None:
         # The gate's step does not run here, where the rendered copy is a sync behind: this is its run.

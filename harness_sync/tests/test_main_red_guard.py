@@ -17,8 +17,11 @@ from harness_sync.tests.test_main_red_job import CI, ROOT, _jobs
 
 GUARD = ROOT / ".github" / "workflows" / "main-red-guard.yml"
 IDENTITY = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
-CAUSE = {"issue": 7, "paths": ["payload/.claude/scripts/dispatch_"], "os": "windows-latest",
-         "run": "python -m unittest test_dispatch_sync"}
+CAUSE = {
+    "issue": 7,
+    "paths": ["payload/.claude/scripts/dispatch_"],
+    "os": "windows-latest",
+    "run": "python -m unittest test_dispatch_sync"}
 
 
 def _grants(job: str) -> dict[str, str]:
@@ -38,8 +41,13 @@ class MergeRef(unittest.TestCase):
         self.commit("base")
 
     def git(self, *args: str) -> str:
-        return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, text=True,
-                              env={**os.environ, **IDENTITY}).stdout.strip()
+        return subprocess.run(
+            ["git", *args],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+            text=True,
+            env={**os.environ, **IDENTITY}).stdout.strip()
 
     def write(self, rel: str, text: str) -> None:
         path = self.root / rel
@@ -88,16 +96,20 @@ class MergeRef(unittest.TestCase):
         self.assertEqual([], decide(self.root)["causes"])
 
     def test_since_runs_only_what_changed_after_it(self) -> None:
-        first, _ = self.merge(lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"),
-                              lambda: self.write("README.md", "docs\n"), main_moves=False)
+        first, _ = self.merge(
+            lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"),
+            lambda: self.write("README.md", "docs\n"),
+            main_moves=False)
         self.assertEqual([], decide(self.root, first)["causes"])
         self.assertEqual([CAUSE], decide(self.root)["causes"])
 
     def test_a_cause_the_head_gained_after_since_runs_on_the_whole_pull_request(self) -> None:
         # The guard passed on `since` without the cause, so the commits before it never ran it.
         later = {**CAUSE, "issue": 8, "paths": ["payload/.claude/scripts/dispatch_sync"]}
-        first, _ = self.merge(lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"),
-                              lambda: self.causes([CAUSE, later]), main_moves=False)
+        first, _ = self.merge(
+            lambda: self.write("payload/.claude/scripts/dispatch_sync.py", "changed\n"),
+            lambda: self.causes([CAUSE, later]),
+            main_moves=False)
         self.assertEqual([CAUSE, later], decide(self.root, first)["causes"])
 
     def test_nothing_changed_since_the_guarded_head_runs_nothing(self) -> None:
@@ -174,8 +186,14 @@ class MergeRef(unittest.TestCase):
             decide(self.root)
 
     def test_an_entry_the_matrix_could_not_run_is_refused(self) -> None:
-        for bad in ({**CAUSE, "os": "self-hosted"}, {**CAUSE, "paths": []}, {**CAUSE, "issue": "7"},
-                    {**CAUSE, "run": " "}, {k: v for k, v in CAUSE.items() if k != "run"}, {**CAUSE, "extra": 1}):
+        for bad in (
+            {**CAUSE, "os": "self-hosted"},
+            {**CAUSE, "paths": []},
+            {**CAUSE, "issue": "7"},
+            {**CAUSE, "run": " "},
+            {k: v for k, v in CAUSE.items() if k != "run"},
+            {**CAUSE, "extra": 1}
+        ):
             with self.subTest(bad=bad):
                 self.causes([bad])
                 with self.assertRaises(GuardError):
@@ -231,7 +249,10 @@ class TheWorkflows(unittest.TestCase):
             cli = Path(tmp) / "harness_sync" / "__main__.py"
             cli.parent.mkdir()
             real = (ROOT / "harness_sync" / "__main__.py").read_text(encoding="utf-8")
-            for text, code, said in ((real, 0, ""), (real.replace("--main", "--gone"), 1, "rebase the branch onto main")):
+            for text, code, said in (
+                (real, 0, ""),
+                (real.replace("--main", "--gone"), 1, "rebase the branch onto main")
+            ):
                 with self.subTest(code=code):
                     cli.write_text(text, encoding="utf-8")
                     done = subprocess.run([bash, "-c", check.group(0)], cwd=tmp, capture_output=True, text=True)

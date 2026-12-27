@@ -20,8 +20,12 @@ from measure import lines
 
 DOTNET_FILTER = "FullyQualifiedName!~ArchitectureTests&Category!=Integration"
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
-PYTHON_SUITES = (("harness_sync/tests", "."), ("measure", "."), ("viewer", "."), ("tools/ci-runner", "tools/ci-runner"),
-                 ("setup", "setup"))
+PYTHON_SUITES = (
+    ("harness_sync/tests", "."),
+    ("measure", "."),
+    ("viewer", "."),
+    ("tools/ci-runner", "tools/ci-runner"),
+    ("setup", "setup"))
 RESULTS = (
     re.compile(r"^\s*failed: (?P<failed>\d+)\s+succeeded: (?P<passed>\d+)", re.M),
     re.compile(r"Tests\s+(?:(?P<failed>\d+) failed \| )?(?P<passed>\d+) passed"),
@@ -98,8 +102,11 @@ def plan(repo, out):
             test = (f'dotnet test --solution {sln.name} --filter "{DOTNET_FILTER}" --ignore-exit-code 8' if mtp
                     else f'dotnet test {sln.name} --filter "{DOTNET_FILTER}"')
             report = out / f"{sln.stem}.cobertura.xml"
-            steps.append((".NET", ["dotnet-coverage", "collect", "-f", "cobertura", "-o", str(report), test], repo,
-                          report))
+            steps.append((
+                ".NET",
+                ["dotnet-coverage", "collect", "-f", "cobertura", "-o", str(report), test],
+                repo,
+                report))
     for package in sorted([repo / "package.json", *repo.glob("src/*/package.json")]):
         if not package.exists():
             continue
@@ -110,8 +117,17 @@ def plan(repo, out):
         if not (app / "node_modules").is_dir():
             notes.append(f"{app.relative_to(repo).as_posix() or '.'} skipped: no node_modules (npm ci)")
             continue
-        steps.append(("Angular", [shutil.which("npx") or "npx", "ng", "test", "--watch=false", "--coverage",
-                                  "--coverage-reporters=cobertura"], app, app / "coverage"))
+        steps.append((
+            "Angular",
+            [
+                shutil.which("npx") or "npx",
+                "ng",
+                "test",
+                "--watch=false",
+                "--coverage",
+                "--coverage-reporters=cobertura"],
+            app,
+            app / "coverage"))
     if (repo / "harness_sync").is_dir():
         if importlib.util.find_spec("coverage") is None:
             notes.append("Python skipped: no coverage.py (py -3.12 -m pip install coverage)")
@@ -119,18 +135,53 @@ def plan(repo, out):
             data = out / ".coverage"
             include = ",".join(f"{start.removesuffix('/tests')}/*" for start, _ in PYTHON_SUITES)
             for start, top in PYTHON_SUITES:
-                steps.append(("Python", [sys.executable, "-m", "coverage", "run", "-p", f"--data-file={data}",
-                                         f"--include={include}", "-m", "unittest", "discover", "-s", start, "-t", top],
-                              repo, None))
+                steps.append((
+                    "Python",
+                    [
+                        sys.executable,
+                        "-m",
+                        "coverage",
+                        "run",
+                        "-p",
+                        f"--data-file={data}",
+                        f"--include={include}",
+                        "-m",
+                        "unittest",
+                        "discover",
+                        "-s",
+                        start,
+                        "-t",
+                        top],
+                    repo,
+                    None))
             steps.append(("Python", [sys.executable, "-m", "coverage", "combine", f"--data-file={data}"], repo, None))
-            steps.append(("Python", [sys.executable, "-m", "coverage", "xml", f"--data-file={data}", "-o",
-                                     str(out / "python.cobertura.xml")], repo, out / "python.cobertura.xml"))
+            steps.append((
+                "Python",
+                [
+                    sys.executable,
+                    "-m",
+                    "coverage",
+                    "xml",
+                    f"--data-file={data}",
+                    "-o",
+                    str(out / "python.cobertura.xml")],
+                repo,
+                out / "python.cobertura.xml"))
     return steps, notes
 
 
 def empty(name, note):
-    return {"repo": name, "head": None, "branch": None, "stacks": [], "covered": 0, "valid": 0, "passed": 0,
-            "failed": 0, "minutes": 0.0, "notes": [note]}
+    return {
+        "repo": name,
+        "head": None,
+        "branch": None,
+        "stacks": [],
+        "covered": 0,
+        "valid": 0,
+        "passed": 0,
+        "failed": 0,
+        "minutes": 0.0,
+        "notes": [note]}
 
 
 def attempt(name, repo, out):
@@ -149,8 +200,17 @@ def measure(name, repo, out):
     if not (repo / ".git").exists():
         return empty(name, f"no checkout at {repo}")
     branch = lines.git(repo, "branch", "--show-current").decode().strip() or "detached"
-    row = {"repo": name, "head": lines.git(repo, "rev-parse", "HEAD").decode().strip(), "branch": branch,
-           "stacks": [], "covered": 0, "valid": 0, "passed": 0, "failed": 0, "minutes": 0.0, "notes": []}
+    row = {
+        "repo": name,
+        "head": lines.git(repo, "rev-parse", "HEAD").decode().strip(),
+        "branch": branch,
+        "stacks": [],
+        "covered": 0,
+        "valid": 0,
+        "passed": 0,
+        "failed": 0,
+        "minutes": 0.0,
+        "notes": []}
     steps, row["notes"] = plan(repo, out)
     found, start = {}, time.monotonic()
     for number, (stack, command, folder, report) in enumerate(steps):
@@ -190,13 +250,25 @@ def measure(name, repo, out):
 
 def report(rows, out):
     head = ("repo", "stacks", "covered", "lines", "share", "passed", "failed", "minutes")
-    table = [(r["repo"], "+".join(r["stacks"]) or "-", f"{r['covered']:,}", f"{r['valid']:,}",
-              f"{100 * r['covered'] / r['valid']:.1f}%" if r["valid"] else "-", f"{r['passed']:,}",
-              f"{r['failed']:,}", f"{r['minutes']:.1f}") for r in rows]
+    table = [(
+        r["repo"],
+        "+".join(r["stacks"]) or "-",
+        f"{r['covered']:,}",
+        f"{r['valid']:,}",
+        f"{100 * r['covered'] / r['valid']:.1f}%" if r["valid"] else "-",
+        f"{r['passed']:,}",
+        f"{r['failed']:,}",
+        f"{r['minutes']:.1f}") for r in rows]
     covered, valid = sum(r["covered"] for r in rows), sum(r["valid"] for r in rows)
-    table.append(("total", "", f"{covered:,}", f"{valid:,}", f"{100 * covered / valid:.1f}%" if valid else "-",
-                  f"{sum(r['passed'] for r in rows):,}", f"{sum(r['failed'] for r in rows):,}",
-                  f"{sum(r['minutes'] for r in rows):.1f}"))
+    table.append((
+        "total",
+        "",
+        f"{covered:,}",
+        f"{valid:,}",
+        f"{100 * covered / valid:.1f}%" if valid else "-",
+        f"{sum(r['passed'] for r in rows):,}",
+        f"{sum(r['failed'] for r in rows):,}",
+        f"{sum(r['minutes'] for r in rows):.1f}"))
     widths = [max(len(cell) for cell in column) for column in zip(head, *table)]
     text = ["  ".join(c.ljust(w) if i == 0 else c.rjust(w) for i, (c, w) in enumerate(zip(line, widths)))
             for line in (head, tuple("-" * w for w in widths), *table)]
@@ -209,8 +281,7 @@ def report(rows, out):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--json", action="store_true", help="print the rows as JSON instead of a table")
-    parser.add_argument("repos", nargs="*", type=pathlib.Path,
-                        help="checkouts to measure in place of every target")
+    parser.add_argument("repos", nargs="*", type=pathlib.Path, help="checkouts to measure in place of every target")
     args = parser.parse_args(argv)
     repos = [(path.resolve().name, path) for path in args.repos] or lines.targets(lines.ROOT)
     out = pathlib.Path(tempfile.mkdtemp(prefix="coverage-"))

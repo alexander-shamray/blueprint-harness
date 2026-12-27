@@ -93,9 +93,7 @@ def repository_of(pull_url: str) -> str | None:
 
 ISSUE_URL = re.compile(r"^https?://github\.com/(?P<repo>[\w.-]+/[\w.-]+)/issues/\d+", re.IGNORECASE)
 
-ISSUE_URL_ANYWHERE = re.compile(
-    r"https?://github\.com/[\w.-]+/[\w.-]+/issues/\d+(?!\d)", re.IGNORECASE
-)
+ISSUE_URL_ANYWHERE = re.compile(r"https?://github\.com/[\w.-]+/[\w.-]+/issues/\d+(?!\d)", re.IGNORECASE)
 
 
 def _issue_urls(text: str) -> set[str]:
@@ -104,7 +102,10 @@ def _issue_urls(text: str) -> set[str]:
 
 
 def linked_issues(
-    entries: list[dict], repository: str, notes: str = "", outside: str = ""
+    entries: list[dict],
+    repository: str,
+    notes: str = "",
+    outside: str = ""
 ) -> tuple[set[int], list[str]]:
     """This repository's closing numbers, and a description of each foreign entry.
 
@@ -356,9 +357,7 @@ def check(payload: dict) -> list[str]:
     # For the Dependabot bot, `body` is now what lies outside the blocks and
     # `notes` the whole description; for any other author `body` is the whole
     # description and `notes` is empty.
-    linked, foreign = linked_issues(
-        payload["closingIssuesReferences"], repository, notes, body
-    )
+    linked, foreign = linked_issues(payload["closingIssuesReferences"], repository, notes, body)
     for reference in foreign:
         problems.append(
             f"GitHub links `{reference}` as closed by merging, which is outside "
