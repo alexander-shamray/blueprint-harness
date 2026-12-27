@@ -727,7 +727,7 @@ def _nodes(repo, repos, today):
     judged, answers = _judged(repo, repos, today) if repo.tasks else ({}, {})
     waiting = {row.key for row in unplaced(repo.tasks)} if repo.tasks else set()
     said_red = [_says_red(repo, number, title) for number, title in (
-        *((row.number, row.cells[TASK_AT[row.section]]) for row in repo.rows),
+        *((row.number, titled(row.cells[TASK_AT[row.section]])) for row in repo.rows),
         *((issue["number"], str(issue.get("title") or "")) for issue in repo.outside)) if RED.fullmatch(title)]
     red = any(said_red)
     for row in repo.rows:
