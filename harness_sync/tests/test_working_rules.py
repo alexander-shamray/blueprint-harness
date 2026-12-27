@@ -137,7 +137,14 @@ class WorkingRulesTests(unittest.TestCase):
         for gate in gates:
             # A status the gates job posts, or the job of its own the duplication gate has.
             self.assertRegex(workflow, rf"(?m)(?:^ +gate={re.escape(gate)} line=|^  {re.escape(gate)}:$)", gate)
-        self.assertEqual(["closure-gate", "comment-gate", "commit-gate", "duplication-gate", "harness-drift"], gates)
+        expected = [
+            "closure-gate",
+            "comment-gate",
+            "commit-gate",
+            "duplication-gate",
+            "harness-drift",
+            "list-shape-gate"]
+        self.assertEqual(expected, gates)
 
     def test_tests_at_one_limit_under_load_are_one_issue_and_a_cause_of_its_own_stays_apart(self):
         shared = _bullet(self.rules, "Tests that stop at one limit under load are one issue")

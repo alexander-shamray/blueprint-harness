@@ -169,6 +169,13 @@ The jobs of step 7 are the target's own too.
   `.github/duplication-gate/baseline.json`.
   `.github/duplication-gate/README.md` gives its form and the commands that
   record it.
+- **The list-shape gate's config, once a tree is clean.** `gates.yml` runs
+  the gate over the lines a pull request touches from the first day. After
+  its `--fix` has gone over a tree, `.github/list-shape-gate/config.json`
+  names that tree under `clean`, and the gate judges it whole; the target's
+  generated files go under `except`. `.github/list-shape-gate/README.md`
+  gives the form, and the target's style guide cites
+  `docs/harness/list-shape.md` for the rule.
 - **The output gate, where the target does not exclude it.** It runs after
   the target's own build, as `.github/output-gate/README.md` says.
 - **The labels come before the issue-form gate.** A new repository has only
