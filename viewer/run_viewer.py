@@ -729,11 +729,12 @@ class Runs:
 
     @staticmethod
     def _graded(entry, issues):
-        """The severity and the kind of each issue of a group, as its rows had them; none of a sync, which has no issue."""
+        """The title, severity and kind of each issue of a group, as its rows had them, the title "" where none did; none
+        of a sync, which has no issue."""
         if entry.get("kind") == "sync":
             return []
         told = task_graph.told(entry)
-        return [{"id": key, **{name: told.get(key, task_graph.graded(None))[name] for name in ("severity", "kind")}}
+        return [{"id": key, **told.get(key, {"title": "", **task_graph.graded(None)})}
                 for key in (f"#{issue}" for issue in issues)]
 
     def _held_over(self, path, entry, reason):
@@ -887,6 +888,8 @@ class Runs:
             counts = {"done": len(work.done), "standing": len(left)}
         # What an issue is labelled now, where that is known, is newer than the row its night took.
         nodes = {**lists()[1], **lists()[0].get(name, {}).get("labelled", {})}
+        for _, group in groups:
+            group["waited"] = task_graph.waited([f"{name}{task['id']}" for task in group["tasks"]], lists()[1])
         for task in (task for _, group in groups for task in group["tasks"]):
             now = nodes.get(f"{name}{task['id']}")
             if now and now["severity"] is not None:
