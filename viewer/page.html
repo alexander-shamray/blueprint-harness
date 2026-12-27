@@ -1260,9 +1260,10 @@ function machineCard(read, heat) {
   const slow = fresh && (own.level === "bad" || own.colon) ? own.figure : "", [follows, ...bounds] = own.said, span = ranged(heat);
   const unread = [...["cpu", "gpu"].filter(name => heat[name].why).map(name => `${CHIPS[name]}: ${heat[name].why}`), ...Object.entries(gpu.lacks ?? {}).filter(([key]) => LACKS[key]).map(([key, why]) => `ГП, ${LACKS[key]}: ${why}`)].map(why => `не прочитано: ${why}`);
   const zone = known.includes("cpu") && "Температура ЦП — самая горячая из зон, о которых сообщает Windows или Linux, а не самое горячее ядро";
+  const warmth = hot.map(name => `${CHIPS[name]} ${HOT[heated(heat, name)]}: ${heat[name].temp} °C, предел ${limits[name][1]} °C`).join("; ");
   const { card, brief, fig } = resource({ ...own, level, figure: parts().length ? "" : "нет данных", at: heat.at, ...leads ? { used: heat[hottest].temp, of: limits[hottest][1] } : fresh ? {} : { used: null },
     hint: [fresh && own.hint, ...unread, zone].filter(Boolean).join("; "),
-    said: [hot.map(name => `${CHIPS[name]} ${HOT[heated(heat, name)]}: ${heat[name].temp} °C, предел ${limits[name][1]} °C`).join("; "), read !== undefined && comma(slow, follows, late), !read && !hot.length && span, ...rowsOf(read, heat, late),
+    said: [leads && warmth, read !== undefined && comma(slow, follows, late), !leads && warmth, !read && !hot.length && span, ...rowsOf(read, heat, late),
       known.length && heatChart(heat, span), ...unread, ...bounds, zone] });
   if (!parts().length) return { card, brief };
   const shown = el("span", "shown"); shown.append(...parts(), ...[slow, age].filter(Boolean).map(said => `, ${said}`));
