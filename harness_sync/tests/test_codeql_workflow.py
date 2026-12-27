@@ -107,8 +107,12 @@ class WhatIsLeftOut(unittest.TestCase):
             whole = {"version": "2.1.0", "runs": [{"tool": {}, "results": results}]}
             sarif.write_text(json.dumps(whole), encoding="utf-8")
             env = {**os.environ, "SARIF": sarif.parent.as_posix(), "RUNNER_TEMP": Path(temp).as_posix()}
-            done = subprocess.run([shutil.which("bash"), "-c", _step("Leave out what the guard's cache-mode answers")],
-                                  env=env, capture_output=True, text=True, check=False)
+            done = subprocess.run(
+                [shutil.which("bash"), "-c", _step("Leave out what the guard's cache-mode answers")],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False)
             self.assertEqual(0, done.returncode, done.stderr)
             written = json.loads(sarif.read_text(encoding="utf-8"))
             self.assertEqual(("2.1.0", {}), (written["version"], written["runs"][0]["tool"]))
@@ -138,8 +142,12 @@ class WhatIsLeftOut(unittest.TestCase):
     def test_no_sarif_file_fails(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             env = {**os.environ, "SARIF": Path(temp).as_posix(), "RUNNER_TEMP": Path(temp).as_posix()}
-            done = subprocess.run([shutil.which("bash"), "-c", _step("Leave out what the guard's cache-mode answers")],
-                                  env=env, capture_output=True, text=True, check=False)
+            done = subprocess.run(
+                [shutil.which("bash"), "-c", _step("Leave out what the guard's cache-mode answers")],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False)
         self.assertNotEqual(0, done.returncode)
         self.assertRegex(done.stderr, r"Could not open file .*/\*\.sarif")
 
@@ -173,8 +181,11 @@ class TheLastStep(unittest.TestCase):
             # A leading `/` in an argument or variable is a path Git Bash would rewrite for a Windows program; bash's
             # own expansions leave it, so the workspace is set inside the script.
             script = f"GITHUB_WORKSPACE={WORKSPACE}\n" + _step("The analysis read every file it is here for")
-            env = {**os.environ, "DATABASE": Path(temp).as_posix(), "FILES": files,
-                   "RUNNER_TEMP": Path(temp).as_posix()}
+            env = {
+                **os.environ,
+                "DATABASE": Path(temp).as_posix(),
+                "FILES": files,
+                "RUNNER_TEMP": Path(temp).as_posix()}
             return subprocess.run([bash, "-c", script], cwd=repo, env=env, capture_output=True, text=True, check=False)
 
     def test_a_whole_read_passes(self) -> None:

@@ -324,10 +324,13 @@ def _merge_effective(rules: list[dict]) -> list[dict]:
         have = merged[kind]["parameters"]
         if kind == "required_status_checks":
             have["required_status_checks"] = have.get("required_status_checks", []) + params.get(
-                "required_status_checks", []
+                "required_status_checks",
+                []
             )
         elif kind == "pull_request":
-            count = max(have.get("required_approving_review_count", 0), params.get("required_approving_review_count", 0))
+            count = max(
+                have.get("required_approving_review_count", 0),
+                params.get("required_approving_review_count", 0))
             have["required_approving_review_count"] = count
             if "allowed_merge_methods" in params:
                 methods = have.get("allowed_merge_methods", params["allowed_merge_methods"])

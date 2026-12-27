@@ -33,9 +33,17 @@ class PhoneCase(ServerCase):
     def post(self, host, token="", origin=None, path="/api/answer", **more):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         self.addCleanup(connection.close)
-        connection.request("POST", path, json.dumps({"run": RUN, "to": "Q1", "text": "yes", "until": ""}),
-                           {"Host": host, "Origin": origin or f"https://{host}", "Cookie": self.cookie,
-                            "Content-Type": "application/json", "X-Viewer-Token": token, **more})
+        connection.request(
+            "POST",
+            path,
+            json.dumps({"run": RUN, "to": "Q1", "text": "yes", "until": ""}),
+            {
+                "Host": host,
+                "Origin": origin or f"https://{host}",
+                "Cookie": self.cookie,
+                "Content-Type": "application/json",
+                "X-Viewer-Token": token,
+                **more})
         answer = connection.getresponse()
         return answer.status, json.loads(answer.read())
 
@@ -71,8 +79,9 @@ class PhoneTests(PhoneCase):
                 with self.subTest(own, added=added):
                     answer, text = self.get("/", host=own, **{added: "a"})
                     self.assertEqual((403, False), (answer.status, "TOKEN" in text))
-                    self.assertEqual((403, {"error": "чужой адрес"}),
-                                     self.post(own, token, f"http://{own}", **{added: "a"}))
+                    self.assertEqual(
+                        (403, {"error": "чужой адрес"}),
+                        self.post(own, token, f"http://{own}", **{added: "a"}))
         self.assertEqual(200, self.get("/", host=NAME, **{"X-Forwarded-Host": NAME})[0].status)
 
     def test_the_key_is_asked_by_its_name_too(self):
@@ -111,8 +120,20 @@ class PhoneTests(PhoneCase):
                         self.assertIn(rv.NO_KEY, text)
 
     def test_a_near_miss_of_the_name_is_refused(self):
-        for host in (f"x{NAME}", f"x.{NAME}", NAME[1:], f"{NAME}.", f"{NAME}.evil.example", f"{NAME}:443", f"{NAME}:8443",
-                     f"{NAME}:{self.port}", NAME.upper(), "example.ts.net", "phone.example.ts.net", f"{NAME}, {NAME}"):
+        for host in (
+            f"x{NAME}",
+            f"x.{NAME}",
+            NAME[1:],
+            f"{NAME}.",
+            f"{NAME}.evil.example",
+            f"{NAME}:443",
+            f"{NAME}:8443",
+            f"{NAME}:{self.port}",
+            NAME.upper(),
+            "example.ts.net",
+            "phone.example.ts.net",
+            f"{NAME}, {NAME}"
+        ):
             with self.subTest(host):
                 for path in READS:
                     self.assertEqual(403, self.get(path, host=host)[0].status, path)
@@ -153,35 +174,59 @@ class AppTests(PhoneCase):
     def test_what_an_installation_asks_for_is_served(self):
         answer, body = self.raw("/manifest.webmanifest")
         told = json.loads(body)
-        self.assertEqual(("application/manifest+json; charset=utf-8", "no-store"),
-                         (answer.headers["Content-Type"], answer.headers["Cache-Control"]))
+        self.assertEqual(
+            ("application/manifest+json; charset=utf-8", "no-store"),
+            (answer.headers["Content-Type"], answer.headers["Cache-Control"]))
         self.assertEqual(("/", "/", "standalone"), (told["start_url"], told["scope"], told["display"]))
         self.assertTrue(told["name"] and told["short_name"])
         # The first screen and the bar over it are of the first skin by night, as the page that follows them.
         page = (rv.HERE / "page.html").read_text(encoding="utf-8")
-        self.assertEqual([re.search(rf"--{name}: light-dark\(#\w+, (#\w+)\)", page)[1] for name in ("bg", "card")],
-                         [told["background_color"], told["theme_color"]])
+        self.assertEqual(
+            [re.search(rf"--{name}: light-dark\(#\w+, (#\w+)\)", page)[1] for name in ("bg", "card")],
+            [told["background_color"], told["theme_color"]])
         self.assertNotIn("prefer_related_applications", told)
-        self.assertEqual({("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")},
-                         {(icon["sizes"], icon.get("purpose", "any")) for icon in told["icons"]})
+        self.assertEqual(
+            {("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")},
+            {(icon["sizes"], icon.get("purpose", "any")) for icon in told["icons"]})
         sizes = {"/apple-touch-icon.png": "180x180", **{icon["src"]: icon["sizes"] for icon in told["icons"]}}
         self.assertEqual({path for path in rv.APP if path.endswith(".png")}, set(sizes))
         for path, size in sizes.items():
             with self.subTest(path):
                 answer, body = self.raw(path)
-                self.assertEqual((200, "image/png", b"\x89PNG\r\n\x1a\n"), (answer.status, answer.headers["Content-Type"], body[:8]))
+                self.assertEqual(
+                    (200, "image/png", b"\x89PNG\r\n\x1a\n"),
+                    (answer.status, answer.headers["Content-Type"], body[:8]))
                 self.assertEqual(size, "{}x{}".format(*struct.unpack(">II", body[16:24])))
 
     def test_nothing_beside_them_is_served(self):
-        for path in ("/app/icon-192.png", "/app/", "/icon-192.png/", "/icon-192", "/../page.html", "/page.html",
-                     "/icon-192.png%00", "/%2e%2e/run_viewer.py", "/run_viewer.py"):
+        for path in (
+            "/app/icon-192.png",
+            "/app/",
+            "/icon-192.png/",
+            "/icon-192",
+            "/../page.html",
+            "/page.html",
+            "/icon-192.png%00",
+            "/%2e%2e/run_viewer.py",
+            "/run_viewer.py"
+        ):
             with self.subTest(path):
                 self.assertEqual(404, self.raw(path)[0].status)
 
     def test_the_policy_opens_by_the_apps_own_files_and_no_more(self):
         policy = dict(part.split(" ", 1) for part in self.get("/", host=NAME)[0].headers["Content-Security-Policy"].split("; "))
-        self.assertEqual({"default-src", "connect-src", "img-src", "manifest-src", "script-src", "style-src", "frame-ancestors",
-                          "base-uri", "form-action"}, set(policy))
+        self.assertEqual(
+            {
+                "default-src",
+                "connect-src",
+                "img-src",
+                "manifest-src",
+                "script-src",
+                "style-src",
+                "frame-ancestors",
+                "base-uri",
+                "form-action"},
+            set(policy))
         self.assertEqual(["'self'"] * 3, [policy[name] for name in ("connect-src", "img-src", "manifest-src")])
 
 
@@ -204,8 +249,26 @@ class SettingTests(Case):
     def test_what_is_no_one_exact_name_stops_the_start_and_says_which_file(self):
         host = self.root / "artifacts" / "viewer" / "host"
         host.parent.mkdir(parents=True, exist_ok=True)
-        for text in ("*.ts.net", "*", ".ts.net", "ts", "localhost", f"https://{NAME}", f"{NAME}/", f"{NAME} {NAME}", f"{NAME}\nb.example",
-                     NAME.upper(), f"{NAME}.", f"{NAME}:443", f"{NAME}:0", f"{NAME}:", f"{NAME}:x", "100.64.0.1", "a_b.example", "-a.example"):
+        for text in (
+            "*.ts.net",
+            "*",
+            ".ts.net",
+            "ts",
+            "localhost",
+            f"https://{NAME}",
+            f"{NAME}/",
+            f"{NAME} {NAME}",
+            f"{NAME}\nb.example",
+            NAME.upper(),
+            f"{NAME}.",
+            f"{NAME}:443",
+            f"{NAME}:0",
+            f"{NAME}:",
+            f"{NAME}:x",
+            "100.64.0.1",
+            "a_b.example",
+            "-a.example"
+        ):
             for encoding in ("utf-8", "utf-16"):
                 with self.subTest(text, encoding=encoding):
                     host.write_bytes(text.encode(encoding))

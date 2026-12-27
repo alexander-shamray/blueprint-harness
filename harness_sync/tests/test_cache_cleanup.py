@@ -13,7 +13,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from harness_sync.tests.test_gate_workflows import (
-    WORKFLOWS, job_of, jobs_of, overflowing, permissions_of, pull_request_types, run_block, run_step, runs_on, steps_of)
+    WORKFLOWS,
+    job_of,
+    jobs_of,
+    overflowing,
+    permissions_of,
+    pull_request_types,
+    run_block,
+    run_step,
+    runs_on,
+    steps_of)
 
 CLEANUP = WORKFLOWS / "cache-cleanup.yml"
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
@@ -36,8 +45,9 @@ def stubbed(script: str, env: dict[str, str]) -> tuple[int, str, list[str]]:
         stub.chmod(0o755)
         log = Path(directory) / "gh.log"
         log.write_text("", encoding="utf-8")
-        code, output, _ = run_step(script, {**env, "GH_LOG": log.as_posix(),
-                                            "PATH": directory + os.pathsep + os.environ.get("PATH", "")})
+        code, output, _ = run_step(
+            script,
+            {**env, "GH_LOG": log.as_posix(), "PATH": directory + os.pathsep + os.environ.get("PATH", "")})
         # jq on Windows ends each line it prints with a carriage return; the runner's does not.
         calls = [line.replace("\r", "") for line in log.read_text(encoding="utf-8").splitlines()]
         return code, output, calls
@@ -65,8 +75,9 @@ class TheTriggersAndGrants(unittest.TestCase):
         self.assertEqual("{}", (permissions_of(TEXT, 0) or "").strip())
         for job in jobs_of(TEXT):
             with self.subTest(job=job):
-                self.assertEqual([("actions", "write")],
-                                 re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(TEXT, job), 4) or ""))
+                self.assertEqual(
+                    [("actions", "write")],
+                    re.findall(r"(?m)^\s+([a-z-]+): (\w+)$", permissions_of(job_of(TEXT, job), 4) or ""))
 
     def test_no_job_checks_out_or_runs_an_action(self) -> None:
         # With no checkout and no action, what runs is `gh` and `jq` on the cache API's answer: no pull request's code.
@@ -95,8 +106,9 @@ class TheTriggersAndGrants(unittest.TestCase):
                 lines = re.findall(r"(?m)^    runs-on: (.+)$", job_of(TEXT, job))
                 self.assertEqual(1, len(lines))
                 self.assertEqual("ubuntu-latest", runs_on(lines[0], {}))
-                self.assertEqual(["self-hosted", "ci-runner"],
-                                 runs_on(lines[0], {"CI_RUNS_ON": '["self-hosted","ci-runner"]'}))
+                self.assertEqual(
+                    ["self-hosted", "ci-runner"],
+                    runs_on(lines[0], {"CI_RUNS_ON": '["self-hosted","ci-runner"]'}))
                 self.assertRegex(job_of(TEXT, job), r"(?m)^    timeout-minutes: \d+$")
 
     def test_both_jobs_overflow(self) -> None:
@@ -124,66 +136,79 @@ class TheSuperseded(unittest.TestCase):
 
     def test_an_older_hash_or_version_the_newest_replaced_is_deleted(self) -> None:
         npm = "node-cache-Linux-x64-npm-"
-        self.assertEqual([1, 2, 4], self.deleted([
-            cache(1, npm + "abc75788efc0fd0e", ago(200), ago(199)),
-            cache(2, npm + "3c4d1699f164bf85", ago(150), ago(100)),
-            cache(3, npm + "9548460595ae0b1a", ago(90), ago(80)),
-            cache(4, "Linux-playwright-1.65.1", ago(300), ago(100), "pw"),
-            cache(5, "Linux-playwright-1.66.0", ago(90), ago(75), "pw"),
-        ]))
+        self.assertEqual(
+            [1, 2, 4],
+            self.deleted([
+                cache(1, npm + "abc75788efc0fd0e", ago(200), ago(199)),
+                cache(2, npm + "3c4d1699f164bf85", ago(150), ago(100)),
+                cache(3, npm + "9548460595ae0b1a", ago(90), ago(80)),
+                cache(4, "Linux-playwright-1.65.1", ago(300), ago(100), "pw"),
+                cache(5, "Linux-playwright-1.66.0", ago(90), ago(75), "pw"),
+            ]))
 
     def test_two_keys_of_one_series_both_still_restored_are_kept(self) -> None:
         # Two lockfiles' npm caches over one path: the older was restored after the newer was saved.
-        self.assertEqual([], self.deleted([
-            cache(1, "npm-aaaaaaaa1", ago(100), ago(1)),
-            cache(2, "npm-bbbbbbbb2", ago(50), ago(0.5)),
-        ]))
+        self.assertEqual(
+            [],
+            self.deleted([
+                cache(1, "npm-aaaaaaaa1", ago(100), ago(1)),
+                cache(2, "npm-bbbbbbbb2", ago(50), ago(0.5)),
+            ]))
 
     def test_a_sibling_restored_within_three_days_is_kept_and_one_rarer_is_not(self) -> None:
         # A path-filtered workflow restores its sibling rarely; read by save order alone, it was deleted at
         # each push after the other sibling's save, and so missed its cache on every run.
-        self.assertEqual([3], self.deleted([
-            cache(1, "npm-aaaaaaaa1", ago(200), ago(48)),
-            cache(2, "npm-bbbbbbbb2", ago(24), ago(1)),
-            cache(3, "pip-cccccccc3", ago(200), ago(96)),
-            cache(4, "pip-dddddddd4", ago(24), ago(1)),
-        ]))
+        self.assertEqual(
+            [3],
+            self.deleted([
+                cache(1, "npm-aaaaaaaa1", ago(200), ago(48)),
+                cache(2, "npm-bbbbbbbb2", ago(24), ago(1)),
+                cache(3, "pip-cccccccc3", ago(200), ago(96)),
+                cache(4, "pip-dddddddd4", ago(24), ago(1)),
+            ]))
 
     def test_a_newest_no_run_has_restored_yet_deletes_nothing(self) -> None:
         # Saved by the run that last restored the older one, it is not yet known to replace it.
-        self.assertEqual([], self.deleted([
-            cache(1, "npm-aaaaaaaa1", ago(200), ago(100)),
-            cache(2, "npm-bbbbbbbb2", ago(99, "5"), ago(99, "5")),
-        ]))
+        self.assertEqual(
+            [],
+            self.deleted([
+                cache(1, "npm-aaaaaaaa1", ago(200), ago(100)),
+                cache(2, "npm-bbbbbbbb2", ago(99, "5"), ago(99, "5")),
+            ]))
 
     def test_a_layer_another_version_or_another_key_is_not_of_the_series(self) -> None:
         old, new = (ago(200), ago(190)), (ago(150), ago(100))
-        self.assertEqual([], self.deleted([
-            cache(1, "buildkit-blob-1-sha256:aaaaaaaa", *old),
-            cache(2, "buildkit-blob-1-sha256:bbbbbbbb", *new),
-            cache(3, "npm-aaaaaaaa1", *old, "home"),
-            cache(4, "npm-bbbbbbbb2", *new, "project"),
-            cache(5, "node-cache-macOS-arm64-npm-aaaaaaaa", *old),
-            cache(6, "node-cache-Linux-x64-npm-bbbbbbbb", *new),
-            cache(7, "gradle-wrapper", *new),
-            cache(8, "npmaaaaaaaa1", *old),
-            cache(9, "npmbbbbbbbb2", *new),
-        ]))
+        self.assertEqual(
+            [],
+            self.deleted([
+                cache(1, "buildkit-blob-1-sha256:aaaaaaaa", *old),
+                cache(2, "buildkit-blob-1-sha256:bbbbbbbb", *new),
+                cache(3, "npm-aaaaaaaa1", *old, "home"),
+                cache(4, "npm-bbbbbbbb2", *new, "project"),
+                cache(5, "node-cache-macOS-arm64-npm-aaaaaaaa", *old),
+                cache(6, "node-cache-Linux-x64-npm-bbbbbbbb", *new),
+                cache(7, "gradle-wrapper", *new),
+                cache(8, "npmaaaaaaaa1", *old),
+                cache(9, "npmbbbbbbbb2", *new),
+            ]))
 
     def test_times_compare_by_value_whatever_their_fractional_digits(self) -> None:
         # As raw strings `39.7912Z` sorts after `39.79123Z`, and the older cache would read as restored later.
-        self.assertEqual([1], self.deleted([
-            cache(1, "npm-aaaaaaaa1", ago(200), ago(120, "7912")),
-            cache(2, "npm-bbbbbbbb2", ago(120, "79123"), ago(100)),
-        ]))
+        self.assertEqual(
+            [1],
+            self.deleted([
+                cache(1, "npm-aaaaaaaa1", ago(200), ago(120, "7912")),
+                cache(2, "npm-bbbbbbbb2", ago(120, "79123"), ago(100)),
+            ]))
 
     def test_no_cache_listed_deletes_nothing(self) -> None:
         self.assertEqual([], self.deleted([]))
 
     def test_a_failed_delete_fails_the_step_after_every_other_is_tried(self) -> None:
-        caches = [cache(1, "npm-aaaaaaaa1", ago(200), ago(190)),
-                  cache(2, "npm-bbbbbbbb2", ago(150), ago(140)),
-                  cache(3, "npm-cccccccc3", ago(120), ago(100))]
+        caches = [
+            cache(1, "npm-aaaaaaaa1", ago(200), ago(190)),
+            cache(2, "npm-bbbbbbbb2", ago(150), ago(140)),
+            cache(3, "npm-cccccccc3", ago(120), ago(100))]
         code, _, calls = stubbed(self.STEP, {"REF": "refs/heads/main", "CACHES": json.dumps(caches), "FAIL_ID": "1"})
         self.assertNotEqual(0, code)
         self.assertEqual(["cache delete 1", "cache delete 2"], sorted(calls[1:]))

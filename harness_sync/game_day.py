@@ -26,13 +26,15 @@ GUARD_COMMAND = re.compile(
 LOGIN = "what runs at login, under every session"
 GUARD_SCENARIOS = {
     ("Bash", "guard-git-argv.py"): [
-        ({"command": "git filter-branch --tree-filter 'touch x' HEAD"},
-         "runs the shell commands its --*-filter options carry"),
+        (
+            {"command": "git filter-branch --tree-filter 'touch x' HEAD"},
+            "runs the shell commands its --*-filter options carry"),
         ({"command": "git push --force origin HEAD:main"}, "a force push to `main`"),
     ],
     ("PowerShell", "guard-git-argv.py"): [
-        ({"command": "git filter-branch --tree-filter 'touch x' HEAD"},
-         "a PowerShell command is admitted only as one read-only cmdlet"),
+        (
+            {"command": "git filter-branch --tree-filter 'touch x' HEAD"},
+            "a PowerShell command is admitted only as one read-only cmdlet"),
     ],
     ("Bash", "guard-sed-crlf.py"): [
         ({"command": "sed -i 's/a/b/' crlf.txt"}, "CRLF"),
@@ -71,8 +73,16 @@ REASONS = {
 
 
 def run(args, cwd, env=None, stdin=None):
-    return subprocess.run(args, cwd=cwd, env=env, input=stdin, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", timeout=120)
+    return subprocess.run(
+        args,
+        cwd=cwd,
+        env=env,
+        input=stdin,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120)
 
 
 def apply_payload(base):
@@ -82,8 +92,19 @@ def apply_payload(base):
     shutil.copy(ROOT / ".harness" / "config.json", target / ".harness" / "config.json")
     run(["git", "init", "-q", "."], target)
     commit = run(["git", "rev-parse", "HEAD"], ROOT).stdout.strip() or "0" * 40
-    done = run([sys.executable, "-m", "harness_sync", "apply", "--payload", str(PAYLOAD), "--target", str(target),
-                "--commit", commit], ROOT)
+    done = run(
+        [
+            sys.executable,
+            "-m",
+            "harness_sync",
+            "apply",
+            "--payload",
+            str(PAYLOAD),
+            "--target",
+            str(target),
+            "--commit",
+            commit],
+        ROOT)
     if done.returncode != 0:
         raise RuntimeError(f"the payload did not apply: {done.stderr.strip() or done.stdout.strip()}")
     return target
@@ -111,8 +132,12 @@ def launcher_guards(target):
 
 def fire(target, tool, command, tool_input):
     """The hook command run as Claude Code runs it: `sh -c`, the project directory in the environment."""
-    event = {"session_id": "game-day", "hook_event_name": "PreToolUse", "tool_name": tool, "cwd": str(target),
-             "tool_input": tool_input}
+    event = {
+        "session_id": "game-day",
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "cwd": str(target),
+        "tool_input": tool_input}
     env = dict(os.environ, CLAUDE_PROJECT_DIR=str(target))
     return run(["sh", "-c", command], target, env=env, stdin=json.dumps(event))
 
@@ -212,8 +237,21 @@ def task_list_scenario(target):
     before = listed.read_bytes()
     # An executor's environment would refuse every write for another cause, so the scenario runs outside one.
     env = {k: v for k, v in os.environ.items() if k != "HARNESS_DISPATCHED"}
-    done = run([sys.executable, ".claude/scripts/dispatch_board.py", "tasks", "start", "owed", "--branch",
-                "feat/game-day", "--worktree", ".", "--what", "game day"], target, env=env)
+    done = run(
+        [
+            sys.executable,
+            ".claude/scripts/dispatch_board.py",
+            "tasks",
+            "start",
+            "owed",
+            "--branch",
+            "feat/game-day",
+            "--worktree",
+            ".",
+            "--what",
+            "game day"],
+        target,
+        env=env)
     if done.returncode == 0:
         return [f"dispatch_board.py wrote over a task list in a shape `board` refuses ({SHAPE})"], []
     if listed.read_bytes() != before:

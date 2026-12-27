@@ -15,10 +15,23 @@ from dispatch_board import run_bounded
 from review_helpers import BASH, GIT, HOOKS, SCRIPTS, setUpModule, temp_root  # noqa: F401
 
 # The scripts that held a here-string when the rule was set, so a walk that stops reaching them fails.
-REWRITTEN = ("gh-issue-create.sh", "gh-issue-harness.sh", "gh-issue-list.sh", "gh-issue-owned.sh",
-             "gh-label-ensure.sh", "gh-pr-merge.sh", "git-branch-drop.sh", "git-rebase-onto-main.sh",
-             "git-trailer-pr.sh", "git-worktree-detach.sh", "git-worktree-fork.sh", "git-worktree-remove.sh",
-             "main-red-open.sh", "pr-for-branch.sh", "pr-locality.sh", "sweep-slices.sh")
+REWRITTEN = (
+    "gh-issue-create.sh",
+    "gh-issue-harness.sh",
+    "gh-issue-list.sh",
+    "gh-issue-owned.sh",
+    "gh-label-ensure.sh",
+    "gh-pr-merge.sh",
+    "git-branch-drop.sh",
+    "git-rebase-onto-main.sh",
+    "git-trailer-pr.sh",
+    "git-worktree-detach.sh",
+    "git-worktree-fork.sh",
+    "git-worktree-remove.sh",
+    "main-red-open.sh",
+    "pr-for-branch.sh",
+    "pr-locality.sh",
+    "sweep-slices.sh")
 # A skill's bash, which no `.sh` glob under scripts or hooks reaches: `cbx` by its shebang, `gate.sh` by its name.
 SKILL_SCRIPTS = ("cbx", "gate.sh")
 # `<<<` outside a comment; `<<` and `<<-` are heredocs, which bash writes to a file once they pass a pipe's size.
@@ -99,12 +112,16 @@ class NoToolFedByProcessSubstitution(unittest.TestCase):
         self.assertEqual({}, offenders, "judge it in bash or pipe it, as docs/harness/pitfalls.md's entry says")
 
     def test_the_pattern_catches_a_tool_and_passes_the_shells_own_read(self):
-        self.assertEqual([1, 3, 4, 5, 6], tools_fed_by_process_substitution(
-            'count=$(jq length < <(printf x) | tr -d y)\ndone < <(printf x)\n  grep -q a < <(printf x)\n'
-            'read -r a < <(x); jq . < <(y)\nwhile read -r l; do grep -c . < <(printf "$l"); done\n'
-            'read-config < <(printf x)\n'))
-        self.assertEqual([], tools_fed_by_process_substitution(
-            'IFS=, read -r -a a < <(printf x)\n  done < <(printf "$m")\n# jq length < <(printf x)\n'))
+        self.assertEqual(
+            [1, 3, 4, 5, 6],
+            tools_fed_by_process_substitution(
+                'count=$(jq length < <(printf x) | tr -d y)\ndone < <(printf x)\n  grep -q a < <(printf x)\n'
+                'read -r a < <(x); jq . < <(y)\nwhile read -r l; do grep -c . < <(printf "$l"); done\n'
+                'read-config < <(printf x)\n'))
+        self.assertEqual(
+            [],
+            tools_fed_by_process_substitution(
+                'IFS=, read -r -a a < <(printf x)\n  done < <(printf "$m")\n# jq length < <(printf x)\n'))
 
 
 # A letter or digit range in a bracket expression that `=~` matches with, outside a comment, on its own line or in a
@@ -118,13 +135,38 @@ NAMED_MATCH = re.compile(r"^(?!\s*#).*=~\s*\$\{?(\w+)")
 C_LOCALE = re.compile(r"^LC_ALL=C\s*(?:#.*)?$")
 C_LOCAL = re.compile(r"^\s+local\s(?:.*\s)?LC_ALL=C(?:\s|$)")
 # The scripts that held one when the rule was set, so a walk that stops reaching them fails.
-RANGED = ("commit-form.sh", "dependabot-own.sh", "gh-issue-create.sh", "gh-issue-harness.sh", "gh-issue-suppresses.sh",
-          "gh-issue-text.sh", "gh-pr-body.sh", "gh-pr-dependabot-rerun.sh", "gh-pr-merge.sh", "git-branch-create.sh",
-          "git-branch-drop.sh", "git-push-url.sh", "git-rebase-onto-main.sh", "git-rescue.sh", "git-revert-pr.sh",
-          "git-reword-pr.sh", "git-stage-hunks.sh", "git-switch-existing.sh", "git-sync-head-drop.sh", "git-trailer-pr.sh",
-          "git-worktree-detach.sh", "git-worktree-fork.sh", "git-worktree-remove.sh", "git-worktree-sync.sh",
-          "pr-checks.sh", "pr-closure-input.sh", "pr-dependabot-list.sh", "pr-for-branch.sh", "pr-main-checks.sh",
-          "pr-state.sh", "sweep-mark.sh")
+RANGED = (
+    "commit-form.sh",
+    "dependabot-own.sh",
+    "gh-issue-create.sh",
+    "gh-issue-harness.sh",
+    "gh-issue-suppresses.sh",
+    "gh-issue-text.sh",
+    "gh-pr-body.sh",
+    "gh-pr-dependabot-rerun.sh",
+    "gh-pr-merge.sh",
+    "git-branch-create.sh",
+    "git-branch-drop.sh",
+    "git-push-url.sh",
+    "git-rebase-onto-main.sh",
+    "git-rescue.sh",
+    "git-revert-pr.sh",
+    "git-reword-pr.sh",
+    "git-stage-hunks.sh",
+    "git-switch-existing.sh",
+    "git-sync-head-drop.sh",
+    "git-trailer-pr.sh",
+    "git-worktree-detach.sh",
+    "git-worktree-fork.sh",
+    "git-worktree-remove.sh",
+    "git-worktree-sync.sh",
+    "pr-checks.sh",
+    "pr-closure-input.sh",
+    "pr-dependabot-list.sh",
+    "pr-for-branch.sh",
+    "pr-main-checks.sh",
+    "pr-state.sh",
+    "sweep-mark.sh")
 UPPER = "A" * 40
 SYNC_UPPER = "chore/harness-sync-AAAAAAA"
 SUPERSCRIPT = "1\u00b2"
@@ -162,8 +204,7 @@ class NoRangeFollowsTheLocale(unittest.TestCase):
         self.assertEqual([(1, False)], ranges(match + "LC_ALL=C\n"))
         self.assertEqual([(2, False)], ranges("LC_ALL=C sort rows\n" + match))
         self.assertEqual([(2, True)], ranges("LC_ALL=C  # why\n" + match))
-        self.assertEqual([(3, True), (5, False)],
-                         ranges("f() {\n  local a=1 LC_ALL=C\n  " + match + "}\n" + match))
+        self.assertEqual([(3, True), (5, False)], ranges("f() {\n  local a=1 LC_ALL=C\n  " + match + "}\n" + match))
         self.assertEqual([(1, False)], ranges('[[ "$1" =~ ^[1-9][0-9]*$ ]]\n# [[ "$1" =~ ^[a-f]$ ]]\n'))
         self.assertEqual([], ranges('[[ "$1" =~ ^[0123456789]+$ ]]\n'))
 
@@ -188,22 +229,35 @@ class NoRangeFollowsTheLocale(unittest.TestCase):
         sha, name = "must be a full 40-character sha", "not a branch name this helper will take"
         issue, pr = "issue must be a positive number", "pr must be a number"
         for script, args, message in (
-                ("gh-pr-merge.sh", ("7", UPPER), sha), ("gh-pr-merge-dependabot.sh", ("7", UPPER), sha),
-                ("git-worktree-detach.sh", (UPPER,), sha), ("sweep-mark.sh", ("bug", UPPER), sha),
-                ("git-sync-head-drop.sh", (SYNC_UPPER,), "not a sync head"),
-                ("git-worktree-sync.sh", (".claude/worktrees/x", SYNC_UPPER), "not a sync branch"),
-                ("git-branch-drop.sh", ("fix/n\u00e9",), name), ("pr-for-branch.sh", ("fix/n\u00e9",), name),
-                ("gh-issue-suppresses.sh", (SUPERSCRIPT,), issue), ("gh-issue-text.sh", (SUPERSCRIPT,), issue),
-                ("git-revert-pr.sh", (SUPERSCRIPT,), pr), ("git-trailer-pr.sh", (SUPERSCRIPT,), pr),
-                ("gh-pr-body.sh", (SUPERSCRIPT, "x"), pr), ("commit-form.sh", (SUPERSCRIPT,), pr),
-                ("git-reword-pr.sh", (SUPERSCRIPT, UPPER, "x"), pr),
-                ("git-reword-pr.sh", ("7", UPPER, "x"), "hex characters"),
-                ("git-stage-hunks.sh", ("a.txt", SUPERSCRIPT), "hunk numbers are"),
-                ("pr-closure-input.sh", (SUPERSCRIPT,), pr), ("pr-locality.sh", (SUPERSCRIPT,), pr),
-                ("pr-state.sh", (SUPERSCRIPT,), pr)):
+            ("gh-pr-merge.sh", ("7", UPPER), sha),
+            ("gh-pr-merge-dependabot.sh", ("7", UPPER), sha),
+            ("git-worktree-detach.sh", (UPPER,), sha),
+            ("sweep-mark.sh", ("bug", UPPER), sha),
+            ("git-sync-head-drop.sh", (SYNC_UPPER,), "not a sync head"),
+            ("git-worktree-sync.sh", (".claude/worktrees/x", SYNC_UPPER), "not a sync branch"),
+            ("git-branch-drop.sh", ("fix/n\u00e9",), name),
+            ("pr-for-branch.sh", ("fix/n\u00e9",), name),
+            ("gh-issue-suppresses.sh", (SUPERSCRIPT,), issue),
+            ("gh-issue-text.sh", (SUPERSCRIPT,), issue),
+            ("git-revert-pr.sh", (SUPERSCRIPT,), pr),
+            ("git-trailer-pr.sh", (SUPERSCRIPT,), pr),
+            ("gh-pr-body.sh", (SUPERSCRIPT, "x"), pr),
+            ("commit-form.sh", (SUPERSCRIPT,), pr),
+            ("git-reword-pr.sh", (SUPERSCRIPT, UPPER, "x"), pr),
+            ("git-reword-pr.sh", ("7", UPPER, "x"), "hex characters"),
+            ("git-stage-hunks.sh", ("a.txt", SUPERSCRIPT), "hunk numbers are"),
+            ("pr-closure-input.sh", (SUPERSCRIPT,), pr),
+            ("pr-locality.sh", (SUPERSCRIPT,), pr),
+            ("pr-state.sh", (SUPERSCRIPT,), pr)
+        ):
             with self.subTest(script=script):
-                done = subprocess.run([BASH, str(SCRIPTS / script), *args], cwd=root, env=env, capture_output=True,
-                                      text=True, encoding="utf-8")
+                done = subprocess.run(
+                    [BASH, str(SCRIPTS / script), *args],
+                    cwd=root,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8")
                 self.assertEqual(2, done.returncode, done.stderr)
                 self.assertIn(message, done.stderr)
 

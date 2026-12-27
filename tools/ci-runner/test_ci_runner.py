@@ -44,12 +44,26 @@ def setUpModule():
 class FakeGitHub:
     """GitHub as the switch sees it, writing each call into one log shared with the fake docker."""
 
-    def __init__(self, log: list, private: bool = True, listed: bool = True, online_after: int = 1,
-                 public: tuple[str, ...] = (), container: str = "absent", dies: bool = False,
-                 started: bool = False, jobs: tuple[int, ...] = (), readable: int | None = None,
-                 pins: tuple[str, ...] | None = (CHECKOUT, PYTHON), missing: tuple[str, ...] = (),
-                 used: float | Exception = 0, mounted: tuple[str, ...] = (), uncarried: bool = False,
-                 left: tuple[str, ...] = (), unwritable: bool = False) -> None:
+    def __init__(
+        self,
+        log: list,
+        private: bool = True,
+        listed: bool = True,
+        online_after: int = 1,
+        public: tuple[str, ...] = (),
+        container: str = "absent",
+        dies: bool = False,
+        started: bool = False,
+        jobs: tuple[int, ...] = (),
+        readable: int | None = None,
+        pins: tuple[str, ...] | None = (CHECKOUT, PYTHON),
+        missing: tuple[str, ...] = (),
+        used: float | Exception = 0,
+        mounted: tuple[str, ...] = (),
+        uncarried: bool = False,
+        left: tuple[str, ...] = (),
+        unwritable: bool = False
+    ) -> None:
         self.log, self.private, self.listed, self.public = log, private, listed, public
         self.online_after = online_after
         self.polls = 0
@@ -74,9 +88,14 @@ class FakeGitHub:
         if isinstance(self.used, Exception):
             raise self.used
         asked = dict(part.split("=") for part in path.partition("?")[2].split("&"))
-        return {"timePeriod": {key: int(asked[key]) for key in ("year", "month", "day") if key in asked},
-                "usageItems": [{"product": "Actions", "unitType": "Minutes", "grossQuantity": self.used,
-                                "grossAmount": self.used * 0.006, "netAmount": 0}]}
+        return {
+            "timePeriod": {key: int(asked[key]) for key in ("year", "month", "day") if key in asked},
+            "usageItems": [{
+                "product": "Actions",
+                "unitType": "Minutes",
+                "grossQuantity": self.used,
+                "grossAmount": self.used * 0.006,
+                "netAmount": 0}]}
 
     def is_private(self, repo):
         self.log.append(("is_private", repo))
@@ -153,9 +172,13 @@ def run(argv, github=None, environ=None):
 
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = ci_runner.main(argv, environ={"CI_RUNNER_TOKEN": TOKEN} if environ is None else environ,
-                              make_github=lambda token: fake, run_docker=run_docker, sleep=lambda s: None,
-                              clock=iter(range(0, 10_000, 5)).__next__)
+        code = ci_runner.main(
+            argv,
+            environ={"CI_RUNNER_TOKEN": TOKEN} if environ is None else environ,
+            make_github=lambda token: fake,
+            run_docker=run_docker,
+            sleep=lambda s: None,
+            clock=iter(range(0, 10_000, 5)).__next__)
     return code, log, out.getvalue() + err.getvalue()
 
 
@@ -231,11 +254,21 @@ class OrderTest(unittest.TestCase):
         self.assertIn("CI_RUNS_ON is unset", text)
 
     def test_a_runner_already_online_is_left_running_and_only_the_variable_is_set(self):
-        code, log, _ = run(["on", BACKEND],
-                           github=lambda log: FakeGitHub(log, container="running", online_after=0, started=True))
+        code, log, _ = run(
+            ["on", BACKEND],
+            github=lambda log: FakeGitHub(log, container="running", online_after=0, started=True))
         self.assertEqual(0, code)
-        self.assertEqual(["is_private", "runner_status", "docker ps", "action_pins", "docker run", "checkout_pins",
-                          "docker run", "set_variable"], kinds(log))
+        self.assertEqual(
+            [
+                "is_private",
+                "runner_status",
+                "docker ps",
+                "action_pins",
+                "docker run",
+                "checkout_pins",
+                "docker run",
+                "set_variable"],
+            kinds(log))
 
     def test_a_runner_whose_container_dies_is_not_waited_on(self):
         code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, online_after=10**9, dies=True))
@@ -255,8 +288,16 @@ class OrderTest(unittest.TestCase):
     def test_a_registration_github_no_longer_lists_is_cleared_before_the_runner_starts(self):
         _, log, _ = run(["on", BACKEND], github=lambda log: FakeGitHub(log, listed=False))
         order = kinds(log)
-        self.assertEqual(["is_private", "runner_status", "docker ps", "docker rm", "docker volume",
-                          "registration_token", "docker up"], order[:7])
+        self.assertEqual(
+            [
+                "is_private",
+                "runner_status",
+                "docker ps",
+                "docker rm",
+                "docker volume",
+                "registration_token",
+                "docker up"],
+            order[:7])
         volume = next(entry[1] for entry in log if entry[0] == "docker" and entry[1][0] == "volume")
         self.assertEqual(("volume", "rm", "--force", f"ci-runner_{NAME}"), volume)
 
@@ -268,15 +309,17 @@ class OrderTest(unittest.TestCase):
     def test_off_reads_the_jobs_then_deletes_the_variable_before_it_stops_the_runner(self):
         code, log, _ = run(["off", BACKEND, FRONTEND], github=lambda log: FakeGitHub(log, container="exited"))
         self.assertEqual(0, code)
-        self.assertEqual(["is_private", "label_jobs", "delete_variable", "docker stop"] * 2,
-                         [kind for kind in kinds(log) if kind != "docker ps"])
+        self.assertEqual(
+            ["is_private", "label_jobs", "delete_variable", "docker stop"] * 2,
+            [kind for kind in kinds(log) if kind != "docker ps"])
 
     def test_off_stops_a_running_runner_only_once_no_job_wants_it(self):
         code, log, _ = run(["off", BACKEND], github=lambda log: FakeGitHub(log, container="running", jobs=(2, 2, 1)))
         self.assertEqual(0, code)
         order = [kind for kind in kinds(log) if kind != "docker ps"]
-        self.assertEqual(["is_private", "label_jobs", "delete_variable", "label_jobs", "label_jobs", "label_jobs",
-                          "docker stop"], order)
+        self.assertEqual(
+            ["is_private", "label_jobs", "delete_variable", "label_jobs", "label_jobs", "label_jobs", "docker stop"],
+            order)
 
     def test_off_with_a_token_that_cannot_read_the_jobs_changes_nothing(self):
         code, log, text = run(["off", BACKEND], github=lambda log: FakeGitHub(log, container="running", readable=0))
@@ -293,8 +336,9 @@ class OrderTest(unittest.TestCase):
         self.assertIn("CI_RUNS_ON is unset", text)
 
     def test_off_leaves_a_runner_running_while_jobs_still_want_it_at_the_bound(self):
-        code, log, text = run(["off", BACKEND],
-                              github=lambda log: FakeGitHub(log, container="running", jobs=(1,) * 999))
+        code, log, text = run(
+            ["off", BACKEND],
+            github=lambda log: FakeGitHub(log, container="running", jobs=(1,) * 999))
         self.assertEqual(1, code)
         self.assertNotIn("docker stop", kinds(log))
         self.assertIn("left running", text)
@@ -309,8 +353,9 @@ class OpenedTest(unittest.TestCase):
     """A repository that was private when its runner was turned on, and is not now."""
 
     def opened(self, command, **github):
-        return run([command, BACKEND],
-                   github=lambda log: FakeGitHub(log, **{"public": (BACKEND,), "container": "running", **github}))
+        return run(
+            [command, BACKEND],
+            github=lambda log: FakeGitHub(log, **{"public": (BACKEND,), "container": "running", **github}))
 
     def test_status_stops_the_runner_and_fails_and_a_private_one_is_left_running(self):
         code, log, text = self.opened("status", jobs=(1,) * 9)
@@ -329,8 +374,9 @@ class OpenedTest(unittest.TestCase):
     def test_off_does_not_wait_for_the_jobs_of_an_opened_repository(self):
         code, log, text = self.opened("off", jobs=(1,) * 9)
         self.assertEqual(0, code)
-        self.assertEqual(["is_private", "docker stop", "delete_variable"],
-                         [kind for kind in kinds(log) if kind != "docker ps"])
+        self.assertEqual(
+            ["is_private", "docker stop", "delete_variable"],
+            [kind for kind in kinds(log) if kind != "docker ps"])
         self.assertIn("Remove its registration", text)
 
     def test_a_variable_that_cannot_be_unset_leaves_the_runner_stopped_and_says_so(self):
@@ -380,11 +426,28 @@ sleep() { :; }
             env = {key: value for key, value in os.environ.items() if key not in ("GITHUB_REPOSITORY", "REPO_URL")}
             name, value = named.split("=", 1)
             # As the runner starts a hook: `-e` ends the script at a command that fails unasked.
-            done = subprocess.run([BASH, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c",
-                                   self.STAND_INS + self.script, "private-only.sh", *args],
-                                  capture_output=True, text=True, encoding="utf-8",
-                                  env={**env, name: value, "LOG": log.as_posix(), "CODES": " ".join(codes),
-                                       "STOPS": stops, "HOSTNAME": "c1"})
+            done = subprocess.run(
+                [
+                    BASH,
+                    "--noprofile",
+                    "--norc",
+                    "-e",
+                    "-o",
+                    "pipefail",
+                    "-c",
+                    self.STAND_INS + self.script,
+                    "private-only.sh",
+                    *args],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env={
+                    **env,
+                    name: value,
+                    "LOG": log.as_posix(),
+                    "CODES": " ".join(codes),
+                    "STOPS": stops,
+                    "HOSTNAME": "c1"})
             self.assertEqual("", done.stderr)
             return done.returncode, log.read_text(encoding="utf-8").splitlines(), done.stdout
 
@@ -408,8 +471,9 @@ sleep() { :; }
         self.assertEqual((1, [self.ASK] * 5), self.look(*codes, args=("check",))[:2])
 
     def test_the_health_check_reads_the_repository_from_the_address_compose_sets(self):
-        self.assertEqual([self.ASK], self.look("401", args=("check",),
-                                               named="REPO_URL=https://github.com/o/secret-shop")[1])
+        self.assertEqual(
+            [self.ASK],
+            self.look("401", args=("check",), named="REPO_URL=https://github.com/o/secret-shop")[1])
 
     def test_compose_runs_it_before_each_job_and_each_hour_from_where_the_image_holds_it(self):
         text = ci_runner.composed(NAMES)
@@ -439,11 +503,11 @@ class OverflowTest(unittest.TestCase):
         self.assertIn("199 included minutes are left, under the reserve of 200", text)
 
     def test_on_is_refused_on_an_answer_that_was_not_read(self):
-        for unread, included, said in ((ci_runner.actions_minutes.refused(403, "users/o/settings/billing/x"), 2000,
-                                        "Plan, read-only"),
-                                       (ci_runner.actions_minutes.Unread("GitHub could not be reached (timed out)"), 2000,
-                                        "could not be reached"),
-                                       (0, None, "included_minutes is not set")):
+        for unread, included, said in (
+            (ci_runner.actions_minutes.refused(403, "users/o/settings/billing/x"), 2000, "Plan, read-only"),
+            (ci_runner.actions_minutes.Unread("GitHub could not be reached (timed out)"), 2000, "could not be reached"),
+            (0, None, "included_minutes is not set")
+        ):
             with self.subTest(said=said):
                 code, log, text = self.turn("on", BACKEND, used=unread, included=included)
                 self.assertEqual((2, []), (code, log))
@@ -457,7 +521,9 @@ class OverflowTest(unittest.TestCase):
 
     def test_off_deletes_it_and_reads_no_minutes(self):
         code, log, _ = run(["overflow", "off", BACKEND, FRONTEND], github=lambda log: FakeGitHub(log, used=OSError()))
-        self.assertEqual((0, [("delete_variable", repo, "CI_OVERFLOW_ON") for repo in (BACKEND, FRONTEND)]), (code, log))
+        self.assertEqual(
+            (0, [("delete_variable", repo, "CI_OVERFLOW_ON") for repo in (BACKEND, FRONTEND)]),
+            (code, log))
 
     def test_it_needs_a_word_a_repository_and_a_runner(self):
         for argv in ([], ["on"], [BACKEND], ["maybe", BACKEND]):
@@ -484,8 +550,11 @@ class OverflowTest(unittest.TestCase):
         with mock.patch.object(github, "_call", side_effect=call):
             ci_runner.overflow(github, "o/r", True)
             ci_runner.overflow(github, "o/r", False)
-        self.assertEqual([("POST", "/repos/o/r/actions/variables", {"name": "CI_OVERFLOW_ON", "value": '"ubuntu-latest"'}),
-                          ("DELETE", "/repos/o/r/actions/variables/CI_OVERFLOW_ON", None)], calls[1:])
+        self.assertEqual(
+            [
+                ("POST", "/repos/o/r/actions/variables", {"name": "CI_OVERFLOW_ON", "value": '"ubuntu-latest"'}),
+                ("DELETE", "/repos/o/r/actions/variables/CI_OVERFLOW_ON", None)],
+            calls[1:])
 
 
 class ArchiveTest(unittest.TestCase):
@@ -498,8 +567,11 @@ class ArchiveTest(unittest.TestCase):
         self.assertIn("2 fetched", text)
 
     def test_on_goes_on_where_the_pins_cannot_be_read_or_an_archive_does_not_come(self):
-        for broken, said in (({"pins": None}, "Contents: read"), ({"missing": (PYTHON,)}, PYTHON),
-                             ({"missing": (PLATFORM,)}, PLATFORM)):
+        for broken, said in (
+            ({"pins": None}, "Contents: read"),
+            ({"missing": (PYTHON,)}, PYTHON),
+            ({"missing": (PLATFORM,)}, PLATFORM)
+        ):
             for state in ({}, {"container": "running", "online_after": 0, "started": True}):
                 with self.subTest(said=said, state=state):
                     code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, **broken, **state))
@@ -559,8 +631,9 @@ class ArchiveTest(unittest.TestCase):
             "docs/workflow.yml": f"- uses: not/read@{commit}\n",
         }
         with holding(files) as (github, answers):
-            self.assertEqual([f"actions/{name}@{commit}" for name in ("cache", "checkout", "setup-node")],
-                             github.action_pins("r"))
+            self.assertEqual(
+                [f"actions/{name}@{commit}" for name in ("cache", "checkout", "setup-node")],
+                github.action_pins("r"))
             answers["/repos/r/git/trees/HEAD?recursive=1"]["truncated"] = True
             with self.assertRaises(ci_runner.Failed):
                 github.action_pins("r")
@@ -586,8 +659,9 @@ services:
             "notes.md": f"- https://github.com/acme/prose.git#{commit}\n",
         }
         with holding(files) as (github, answers):
-            self.assertEqual([f"https://github.com/acme/{name}.git#{commit}" for name in ("one", "three", "two")],
-                             github.checkout_pins("r"))
+            self.assertEqual(
+                [f"https://github.com/acme/{name}.git#{commit}" for name in ("one", "three", "two")],
+                github.checkout_pins("r"))
 
     def test_the_checkouts_are_written_where_compose_reads_them_in_the_runner(self):
         _, log, _ = run(["cache", BACKEND])
@@ -599,8 +673,12 @@ services:
     @unittest.skipUnless(sys.platform == "linux", "the script runs in the runner's Linux image")
     def test_a_checkout_takes_its_name_only_once_it_is_whole(self):
         def fetch(cache, *pins, before=""):
-            return subprocess.run(["bash", "-c", before + ci_runner.FETCH_CHECKOUTS, "fetch", cache, *pins],
-                                  capture_output=True, text=True, encoding="utf-8", check=True).stdout.splitlines()
+            return subprocess.run(
+                ["bash", "-c", before + ci_runner.FETCH_CHECKOUTS, "fetch", cache, *pins],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True).stdout.splitlines()
 
         with tempfile.TemporaryDirectory() as root:
             source, cache = Path(root, "source"), Path(root, "cache")
@@ -609,8 +687,11 @@ services:
             (source / "compose.yml").write_text("services: {}\n")
             subprocess.run([*git, "add", "."], check=True)
             subprocess.run([*git, "commit", "--quiet", "--message", "one"], check=True)
-            commit = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True,
-                                    check=True).stdout.strip()
+            commit = subprocess.run(
+                [*git, "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=True).stdout.strip()
             pin, absent = f"file://{source}#{commit}", f"file://{root}/absent#{'e' * 40}"
             self.assertEqual([f"missing {pin} timed out"], fetch(str(cache), pin, before="timeout() { return 124; }\n"))
             self.assertEqual([], list((cache / "git").iterdir()))
@@ -624,8 +705,12 @@ services:
     @unittest.skipIf(os.name == "nt", "the script runs in the runner's Linux image")
     def test_the_fetch_keeps_a_whole_archive_alone_and_stops_at_a_host_that_does_not_answer(self):
         def fetch(cache, curl, *pins):
-            done = subprocess.run(["bash", "-c", curl + ci_runner.FETCH, "fetch", cache, *pins],
-                                  capture_output=True, text=True, encoding="utf-8", check=True)
+            done = subprocess.run(
+                ["bash", "-c", curl + ci_runner.FETCH, "fetch", cache, *pins],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True)
             return done.stdout.splitlines()
 
         def output(body):
@@ -635,22 +720,29 @@ services:
             cache, asked = Path(root, "cache"), Path(root, "asked")
             with mock.patch.dict(os.environ, {"LOG": str(asked)}):
                 good = output('tar -czf "$2" -C / etc/hostname')
-                self.assertRegex(fetch(str(cache), output('echo cut > "$2"'), CHECKOUT)[0], f"^missing {CHECKOUT} .*tar")
-                self.assertEqual([f"missing {CHECKOUT} no such", f"missing {PYTHON} no such"],
-                                 fetch(str(cache), output("echo no such >&2; return 22"), CHECKOUT, PYTHON))
+                self.assertRegex(
+                    fetch(str(cache), output('echo cut > "$2"'), CHECKOUT)[0],
+                    f"^missing {CHECKOUT} .*tar")
+                self.assertEqual(
+                    [f"missing {CHECKOUT} no such", f"missing {PYTHON} no such"],
+                    fetch(str(cache), output("echo no such >&2; return 22"), CHECKOUT, PYTHON))
                 asked.unlink()
-                self.assertEqual([f"missing {CHECKOUT} stalled", f"missing {PYTHON} not tried after the host failed"],
-                                 fetch(str(cache), output("echo stalled >&2; return 28"), CHECKOUT, PYTHON))
+                self.assertEqual(
+                    [f"missing {CHECKOUT} stalled", f"missing {PYTHON} not tried after the host failed"],
+                    fetch(str(cache), output("echo stalled >&2; return 28"), CHECKOUT, PYTHON))
                 self.assertEqual(1, len(asked.read_text().splitlines()))
                 self.assertEqual([], [path for path in cache.rglob("*") if path.is_file()])
-                self.assertEqual([f"missing {CHECKOUT} disk full"],
-                                 fetch(str(cache), "mktemp() { echo disk full >&2; return 1; }\n", CHECKOUT))
+                self.assertEqual(
+                    [f"missing {CHECKOUT} disk full"],
+                    fetch(str(cache), "mktemp() { echo disk full >&2; return 1; }\n", CHECKOUT))
                 self.assertEqual([f"fetched {CHECKOUT}"], fetch(str(cache), good, CHECKOUT))
                 self.assertEqual([f"kept {CHECKOUT}", f"fetched {PYTHON}"], fetch(str(cache), good, CHECKOUT, PYTHON))
-            self.assertEqual([f"actions_checkout/{'a' * 40}.tar.gz", f"actions_setup-python/{'b' * 40}.tar.gz"],
-                             sorted(path.relative_to(cache).as_posix() for path in cache.rglob("*.gz")))
-            self.assertEqual(f"https://codeload.github.com/actions/setup-python/tar.gz/{'b' * 40}",
-                             asked.read_text().splitlines()[-1])
+            self.assertEqual(
+                [f"actions_checkout/{'a' * 40}.tar.gz", f"actions_setup-python/{'b' * 40}.tar.gz"],
+                sorted(path.relative_to(cache).as_posix() for path in cache.rglob("*.gz")))
+            self.assertEqual(
+                f"https://codeload.github.com/actions/setup-python/tar.gz/{'b' * 40}",
+                asked.read_text().splitlines()[-1])
 
 
 class CarryTest(unittest.TestCase):
@@ -660,8 +752,9 @@ class CarryTest(unittest.TestCase):
         for state in ("running", "exited"):
             for listed, first in ((True, "docker up"), (False, "docker rm")):
                 with self.subTest(state=state, listed=listed):
-                    code, log, text = run(["on", BACKEND],
-                                          github=lambda log: FakeGitHub(log, container=state, listed=listed))
+                    code, log, text = run(
+                        ["on", BACKEND],
+                        github=lambda log: FakeGitHub(log, container=state, listed=listed))
                     self.assertEqual(0, code)
                     order = kinds(log)
                     self.assertEqual(["docker inspect", "docker run"], order[3:5])
@@ -669,8 +762,9 @@ class CarryTest(unittest.TestCase):
                     self.assertIn("carried to the host: /root/.npm", text)
         args = next(entry[1] for entry in log if entry[0] == "docker" and "carry" in entry[1])
         self.assertIn(f"/var/lib/ci-runner/{NAME}:/runner-directory", args)
-        self.assertEqual(("c1", *(f"{path}:{directory}" for directory, path, _ in ci_runner.CACHES)),
-                         args[args.index("carry") + 1:])
+        self.assertEqual(
+            ("c1", *(f"{path}:{directory}" for directory, path, _ in ci_runner.CACHES)),
+            args[args.index("carry") + 1:])
 
     def test_a_container_with_every_mount_is_not_copied_and_one_with_some_gives_the_rest(self):
         mounts = tuple(mount for *_, mount in ci_runner.CACHES)
@@ -680,8 +774,9 @@ class CarryTest(unittest.TestCase):
             self.assertEqual(rows, [row for args in carried for row in args[args.index("c1") + 1:]])
 
     def test_a_copy_that_fails_leaves_the_container_as_it_was(self):
-        code, log, text = run(["on", BACKEND],
-                              github=lambda log: FakeGitHub(log, container="exited", listed=False, uncarried=True))
+        code, log, text = run(
+            ["on", BACKEND],
+            github=lambda log: FakeGitHub(log, container="exited", listed=False, uncarried=True))
         self.assertEqual(1, code)
         self.assertEqual("docker run", kinds(log)[-1])
         self.assertIn("no space left", text)
@@ -701,9 +796,12 @@ class CarryTest(unittest.TestCase):
             (held / "f").write_text("kept")
             script = docker + ci_runner.CARRY.replace("/runner-directory", str(to))
             for cut, code in (("0", 0), ("1", 1)):
-                done = subprocess.run(["bash", "-c", script, "carry", "c1", "/root/.npm:_npm", "/root/.gradle:_gradle"],
-                                      capture_output=True, text=True, encoding="utf-8",
-                                      env={**os.environ, "HELD": str(held), "CUT": cut})
+                done = subprocess.run(
+                    ["bash", "-c", script, "carry", "c1", "/root/.npm:_npm", "/root/.gradle:_gradle"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env={**os.environ, "HELD": str(held), "CUT": cut})
                 self.assertEqual((code, "" if code else "carried /root/.npm\n"), (done.returncode, done.stdout))
             self.assertEqual("kept", (to / "_npm" / "f").read_text())
             self.assertEqual(["_npm"], [path.name for path in to.iterdir()])
@@ -745,8 +843,9 @@ class GitHubTest(unittest.TestCase):
         with mock.patch.object(github, "_call", side_effect=call):
             code, log, text = run(["off", BACKEND], github=lambda log: github)
         self.assertEqual(1, code)
-        self.assertEqual([("GET", f"/repos/{BACKEND}"),
-                          ("GET", f"/repos/{BACKEND}/actions/runs?status=queued&per_page=100")], calls)
+        self.assertEqual(
+            [("GET", f"/repos/{BACKEND}"), ("GET", f"/repos/{BACKEND}/actions/runs?status=queued&per_page=100")],
+            calls)
         self.assertEqual(["docker ps"], kinds(log))
         self.assertIn("403", text)
 
@@ -849,8 +948,9 @@ class ComposeTest(unittest.TestCase):
     def test_each_runner_keeps_its_home_caches_across_a_recreation(self):
         environment = self.text.split("\nx-environment: &environment\n", 1)[1].split("\n\n", 1)[0]
         self.assertIn("  DOTNET_INSTALL_DIR: /opt/dotnet", environment.splitlines())
-        self.assertEqual({"/root/.nuget/packages", "/root/.npm", "/root/.gradle", "/root/.cache/docker-compose",
-                          "/opt/dotnet"}, {mount for *_, mount in ci_runner.CACHES})
+        self.assertEqual(
+            {"/root/.nuget/packages", "/root/.npm", "/root/.gradle", "/root/.cache/docker-compose", "/opt/dotnet"},
+            {mount for *_, mount in ci_runner.CACHES})
         for name in NAMES:
             for directory, _, mount in ci_runner.CACHES:
                 self.assertIn(f"- {ci_runner.RUNNERS}/{name}/{directory}:{mount}\n", self.text)
@@ -858,7 +958,9 @@ class ComposeTest(unittest.TestCase):
     def test_the_runner_prunes_every_cache_it_mounts_after_a_job(self):
         self.assertEqual({mount for *_, mount in ci_runner.CACHES}, set(prune_caches.CACHES))
         hook = re.search(r"(?m)^  ACTIONS_RUNNER_HOOK_JOB_COMPLETED: (.+)/(.+)$", self.text)
-        copied = re.search(r"(?m)^COPY (private-only\.sh job-completed\.sh prune_caches\.py) (.+)/$", DockerfileTest.text)
+        copied = re.search(
+            r"(?m)^COPY (private-only\.sh job-completed\.sh prune_caches\.py) (.+)/$",
+            DockerfileTest.text)
         self.assertEqual(copied.group(2), hook.group(1))
         self.assertIn(hook.group(2), copied.group(1).split())
         self.assertEqual(hook.group(1), prune_caches.STAMP.parent.as_posix())

@@ -29,8 +29,10 @@ def payload(
     author: dict | None = None,
 ) -> dict:
     commits = [
-        {"oid": oid(index), "messageHeadline": message.split("\n")[0],
-         "messageBody": "\n".join(message.split("\n")[1:])}
+        {
+            "oid": oid(index),
+            "messageHeadline": message.split("\n")[0],
+            "messageBody": "\n".join(message.split("\n")[1:])}
         for index, message in enumerate(commit_messages)
     ]
     return {
@@ -144,8 +146,7 @@ class KeywordParser(unittest.TestCase):
         self.assertEqual(len(unreadable), 1)
 
     def test_a_cross_repository_url_is_refused_not_ignored(self):
-        numbers, unreadable = closing_references(
-            "Closes https://github.com/other/repo/issues/19", REPO)
+        numbers, unreadable = closing_references("Closes https://github.com/other/repo/issues/19", REPO)
         self.assertEqual(numbers, set())
         self.assertEqual(len(unreadable), 1)
 
@@ -277,7 +278,11 @@ class TableRow(unittest.TestCase):
     def test_this_repositorys_own_prefix_or_url_in_the_row_is_local(self):
         short = REPO.rpartition("/")[2]
         for cell in (
-            f"{REPO}#5", f"https://github.com/{REPO}/issues/5", f"{REPO.upper()}#5", f"{short}#5", f"{short.upper()}#5"
+            f"{REPO}#5",
+            f"https://github.com/{REPO}/issues/5",
+            f"{REPO.upper()}#5",
+            f"{short}#5",
+            f"{short.upper()}#5"
         ):
             with self.subTest(cell=cell):
                 self.assertEqual([], check(payload(body=f"| Closes | {cell} |\n\nCloses #5\n", linked=(5,))))
@@ -286,7 +291,12 @@ class TableRow(unittest.TestCase):
         # Each names this repository's issue; a `\b` after the number, or a prefix taking the leading `_`, once read none.
         short = REPO.rpartition("/")[2]
         for cell in (
-            "_#5_", "__#5__", "_GH-5_", "__gh-5__", f"_https://github.com/{REPO}/issues/5_", f"_{short}#5_",
+            "_#5_",
+            "__#5__",
+            "_GH-5_",
+            "__gh-5__",
+            f"_https://github.com/{REPO}/issues/5_",
+            f"_{short}#5_",
             f"__{REPO}#5__",
         ):
             with self.subTest(cell=cell):
@@ -377,11 +387,13 @@ class Directions(unittest.TestCase):
         self.assertEqual(check(data), [])
 
     def test_the_house_form_done_right_passes(self):
-        self.assertEqual(check(payload(
-            body="| | |\n|---|---|\n| Closes | #88 (high) |\n\nCloses #88\n",
-            commit_messages=("fix: a\n\nCloses #88",),
-            linked=(88,),
-        )), [])
+        self.assertEqual(
+            check(payload(
+                body="| | |\n|---|---|\n| Closes | #88 (high) |\n\nCloses #88\n",
+                commit_messages=("fix: a\n\nCloses #88",),
+                linked=(88,),
+            )),
+            [])
 
     def test_a_description_closure_no_commit_repeats_passes(self):
         """NoCommitRepeatsIt: a closure made only in the description is allowed.
@@ -389,18 +401,22 @@ class Directions(unittest.TestCase):
         A `linked - from_commits` check would make a commit keyword mandatory
         and fail this.
         """
-        self.assertEqual(check(payload(
-            body="| | |\n|---|---|\n| Closes | #77 |\n\nCloses #77\n",
-            commit_messages=("fix: a", "docs: b"),
-            linked=(77,),
-        )), [])
+        self.assertEqual(
+            check(payload(
+                body="| | |\n|---|---|\n| Closes | #77 |\n\nCloses #77\n",
+                commit_messages=("fix: a", "docs: b"),
+                linked=(77,),
+            )),
+            [])
 
     def test_a_pull_request_closing_nothing_passes(self):
-        self.assertEqual(check(payload(
-            body="Some prose that closes the naive spelling and nothing more.",
-            commit_messages=("docs: a",),
-            linked=(),
-        )), [])
+        self.assertEqual(
+            check(payload(
+                body="Some prose that closes the naive spelling and nothing more.",
+                commit_messages=("docs: a",),
+                linked=(),
+            )),
+            [])
 
 
 class BeforeItIsPublished(unittest.TestCase):
@@ -424,14 +440,19 @@ class BeforeItIsPublished(unittest.TestCase):
                 self.assertEqual(sorted(check(payload(body=body, linked=linked))), sorted(problems))
 
     def run_gate(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(Path(__file__).with_name("closure_gate.py")), *args], input=b"",
-                              capture_output=True)
+        return subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("closure_gate.py")), *args],
+            input=b"",
+            capture_output=True)
 
     def test_the_command_line_judges_the_file(self):
         with tempfile.TemporaryDirectory() as held:
             body = Path(held, "body.md")
-            for data, code in (("Closes #5 — “quoted”\n".encode("utf-8"), 1),
-                               ("| Closes | #5 |\n\nCloses #5\n".encode("utf-8"), 0), (b"\xff", 2)):
+            for data, code in (
+                ("Closes #5 — “quoted”\n".encode("utf-8"), 1),
+                ("| Closes | #5 |\n\nCloses #5\n".encode("utf-8"), 0),
+                (b"\xff", 2)
+            ):
                 with self.subTest(data=data):
                     body.write_bytes(data)
                     result = self.run_gate("--body", str(body), "--repository", REPO)
@@ -476,11 +497,14 @@ class ADispatchedGroup(unittest.TestCase):
             body.write_bytes(b"| Closes | #5 |\n\nCloses #5\n")
             for group, code in (("5", 0), ("5 6", 1), ("6", 1), ("", 2), ("5,6", 2), ("#5", 2)):
                 with self.subTest(group=group):
-                    result = subprocess.run([sys.executable, gate, "--body", str(body), "--repository", REPO,
-                                             "--group", group], input=b"", capture_output=True)
+                    result = subprocess.run(
+                        [sys.executable, gate, "--body", str(body), "--repository", REPO, "--group", group],
+                        input=b"",
+                        capture_output=True)
                     self.assertEqual(code, result.returncode, result.stderr)
-            self.assertEqual(2, subprocess.run([sys.executable, gate, "--group", "5"], input=b"{}",
-                                               capture_output=True).returncode)
+            self.assertEqual(
+                2,
+                subprocess.run([sys.executable, gate, "--group", "5"], input=b"{}", capture_output=True).returncode)
 
 
 class FailsClosed(unittest.TestCase):
@@ -492,8 +516,7 @@ class FailsClosed(unittest.TestCase):
         A loop over `REQUIRED_FIELDS` would pass whatever that list contains,
         including a list an edit shortened.
         """
-        for field in ("number", "url", "body", "commits",
-                      "closingIssuesReferences", "headRefOid"):
+        for field in ("number", "url", "body", "commits", "closingIssuesReferences", "headRefOid"):
             with self.subTest(field=field):
                 broken = payload()
                 del broken[field]
@@ -514,11 +537,13 @@ class FailsClosed(unittest.TestCase):
 
     def test_a_fresh_read_naming_the_newest_commit_is_judged(self):
         """The guard must not refuse the ordinary case it was written beside."""
-        self.assertEqual(check(payload(
-            body="| Closes | #7 |\n\nCloses #7\n",
-            commit_messages=("fix: a", "fix: b\n\nCloses #7"),
-            linked=(7,),
-        )), [])
+        self.assertEqual(
+            check(payload(
+                body="| Closes | #7 |\n\nCloses #7\n",
+                commit_messages=("fix: a", "fix: b\n\nCloses #7"),
+                linked=(7,),
+            )),
+            [])
 
     def test_a_commit_list_at_the_page_size_is_refused(self):
         problems = check(payload(
@@ -531,11 +556,13 @@ class FailsClosed(unittest.TestCase):
 
     def test_a_commit_list_below_the_page_size_is_judged(self):
         """The boundary is a boundary, not a permanent refusal."""
-        self.assertEqual(check(payload(
-            body="| | |\n|---|---|\n| Closes | #88 |\n\nCloses #88\n",
-            commit_messages=tuple(f"fix: {i}\n\nCloses #88" for i in range(99)),
-            linked=(88,),
-        )), [])
+        self.assertEqual(
+            check(payload(
+                body="| | |\n|---|---|\n| Closes | #88 |\n\nCloses #88\n",
+                commit_messages=tuple(f"fix: {i}\n\nCloses #88" for i in range(99)),
+                linked=(88,),
+            )),
+            [])
 
     def test_a_linked_list_at_the_page_size_is_judged_not_refused(self):
         """The commit guard must not gain a twin here.
@@ -545,11 +572,13 @@ class FailsClosed(unittest.TestCase):
         """
         numbers = tuple(range(1, 101))
         cell = " ".join(f"#{n}" for n in numbers)
-        self.assertEqual(check(payload(
-            body=f"| | |\n|---|---|\n| Closes | {cell} |\n",
-            commit_messages=("fix: a",),
-            linked=numbers,
-        )), [])
+        self.assertEqual(
+            check(payload(
+                body=f"| | |\n|---|---|\n| Closes | {cell} |\n",
+                commit_messages=("fix: a",),
+                linked=numbers,
+            )),
+            [])
 
     def test_a_missing_field_is_a_problem_not_a_pass(self):
         broken = payload()
@@ -691,8 +720,10 @@ class ARedMainsCause(unittest.TestCase):
 
     def test_a_run_id_is_no_commit(self):
         # Seven decimal digits are hex too, and a flake's natural citation is its run.
-        self.assertEqual(1, len(self.judge(
-            "| Cause | a flake, https://github.com/o/r/actions/runs/12345678901 and run 12345678901 |\n")))
+        self.assertEqual(
+            1,
+            len(self.judge(
+                "| Cause | a flake, https://github.com/o/r/actions/runs/12345678901 and run 12345678901 |\n")))
 
     def test_another_issue_asks_for_no_cause(self):
         self.assertEqual([], self.judge("", title="main is redder than it was"))
@@ -717,8 +748,7 @@ class TheInput(unittest.TestCase):
         # cp1252 is what a Windows console hands Python, and it has no
         # character for 0x9D, the last byte of a right double quote.
         env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
-        return subprocess.run([sys.executable, str(self.GATE)], input=data,
-                              capture_output=True, env=env)
+        return subprocess.run([sys.executable, str(self.GATE)], input=data, capture_output=True, env=env)
 
     def test_utf8_on_stdin_is_read_as_utf8_whatever_the_locale(self):
         text = json.dumps(payload(body="a “quoted” body"), ensure_ascii=False)

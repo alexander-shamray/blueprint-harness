@@ -19,8 +19,19 @@ OID = "a" * 40
 DROPPED = "net/http: TLS handshake timeout"
 
 # Every helper step 6 of ship.md runs, by how the network reaches it. A helper added there fails until it is named here.
-READS = {"pr-state.sh", "pr-checks.sh", "main-red-open.sh", "main-red-guard.sh", "gh-pr-merge.sh", "gh-pr-body.sh",
-         "pr-for-branch.sh", "commit-form.sh", "git-rebase-onto-main.sh", "git-push-force.sh", "git-reword-pr.sh", "git-branch-drop.sh"}
+READS = {
+    "pr-state.sh",
+    "pr-checks.sh",
+    "main-red-open.sh",
+    "main-red-guard.sh",
+    "gh-pr-merge.sh",
+    "gh-pr-body.sh",
+    "pr-for-branch.sh",
+    "commit-form.sh",
+    "git-rebase-onto-main.sh",
+    "git-push-force.sh",
+    "git-reword-pr.sh",
+    "git-branch-drop.sh"}
 # `dispatch_board.py tasks` reads through its own `_read_github`; the others read the checkout alone.
 READS_NOTHING = {"git-switch-existing.sh", "git-worktree-remove.sh"}
 READS_ITS_OWN_WAY = {"dispatch_board.py"}
@@ -65,9 +76,20 @@ class Stubbed(unittest.TestCase):
         for old in self.dir.iterdir():
             if old.is_file() and old.name not in ("gh", "git", "merges"):
                 old.unlink()
-        return subprocess.run([BASH, *argv], capture_output=True, text=True, encoding="utf-8", cwd=self.cwd, env={
-            **os.environ, "PATH": str(self.dir) + os.pathsep + os.environ["PATH"], "STUB_DIR": self.dir.as_posix(),
-            "STUB_OID": OID, "STUB_BECAME": "OPEN", "GH_READ_PAUSES": "0 0", **env})
+        return subprocess.run(
+            [BASH, *argv],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=self.cwd,
+            env={
+                **os.environ,
+                "PATH": str(self.dir) + os.pathsep + os.environ["PATH"],
+                "STUB_DIR": self.dir.as_posix(),
+                "STUB_OID": OID,
+                "STUB_BECAME": "OPEN",
+                "GH_READ_PAUSES": "0 0",
+                **env})
 
     def helper(self, name, *args, **env):
         return self.bash((SCRIPTS / name).as_posix(), *args, **env)
@@ -85,22 +107,33 @@ class TheSharedTries(Stubbed):
             (self.dir / name).write_text(
                 '#!/usr/bin/env bash\nn=$(cat "$STUB_DIR/n" 2> /dev/null || echo 0); echo $((n + 1)) > "$STUB_DIR/n"\n'
                 '[ "$n" -lt "$AT" ] || { echo whole; exit 0; }\nprintf half; echo "$SAID" >&2; exit 1\n',
-                encoding="utf-8", newline="\n")
+                encoding="utf-8",
+                newline="\n")
             (self.dir / name).chmod(0o755)
-        run = self.bash("-c", f'. "$SHARED"; {call}; rc=$?; echo "dropped=$NETWORK_DROPPED"; exit $rc', SAID=said,
-                        AT=str(answers_at), SHARED=(SCRIPTS / SHARED).as_posix(), GH_READ_PAUSES=pauses)
+        run = self.bash(
+            "-c",
+            f'. "$SHARED"; {call}; rc=$?; echo "dropped=$NETWORK_DROPPED"; exit $rc',
+            SAID=said,
+            AT=str(answers_at),
+            SHARED=(SCRIPTS / SHARED).as_posix(),
+            GH_READ_PAUSES=pauses)
         count = int((self.dir / "n").read_text(encoding="utf-8"))
         for name in ("n", "git"):
             (self.dir / name).unlink()
         return run, count
 
     def test_a_dropped_read_is_made_again_and_only_the_last_answer_printed(self):
-        for call, said in (("gh_read pr view", DROPPED), ("gh_read pr view", "HTTP 502: Bad Gateway"),
-                           ("gh_read pr view", "error connecting to api.github.com"),
-                           ("gh_read pr view", 'Get "https://api.github.com/x": unexpected EOF'),
-                           ("git_read fetch origin", "fatal: unable to access 'u': Could not resolve host: github.com"),
-                           ("git_read ls-remote origin", "fatal: unable to access 'u': The requested URL returned error: "
-                                                         "503")):
+        for call, said in (
+            ("gh_read pr view", DROPPED),
+            ("gh_read pr view", "HTTP 502: Bad Gateway"),
+            ("gh_read pr view", "error connecting to api.github.com"),
+            ("gh_read pr view", 'Get "https://api.github.com/x": unexpected EOF'),
+            ("git_read fetch origin", "fatal: unable to access 'u': Could not resolve host: github.com"),
+            (
+                "git_read ls-remote origin",
+                "fatal: unable to access 'u': The requested URL returned error: "
+                "503")
+        ):
             with self.subTest(said=said):
                 run, count = self.tried(call, said, answers_at=2)
                 self.assertEqual((0, "whole\ndropped=0\n", 3), (run.returncode, run.stdout, count), run.stderr)
@@ -116,8 +149,13 @@ class TheSharedTries(Stubbed):
         self.assertEqual("gh pr view\n", (self.dir / "drops").read_text(encoding="utf-8"))
 
     def test_an_answer_is_never_asked_for_again(self):
-        for said in ("HTTP 404: Not Found", "Resource not accessible by personal access token", "HTTP 401: Bad credentials",
-                     "GraphQL: Could not resolve to a PullRequest with the number of 5000.", ""):
+        for said in (
+            "HTTP 404: Not Found",
+            "Resource not accessible by personal access token",
+            "HTTP 401: Bad credentials",
+            "GraphQL: Could not resolve to a PullRequest with the number of 5000.",
+            ""
+        ):
             with self.subTest(said=said):
                 run, count = self.tried("gh_read pr view", said)
                 self.assertEqual((1, 1), (run.returncode, count))
@@ -145,8 +183,10 @@ class EveryHelperOfStep6(Stubbed):
         text = (COMMANDS / "ship.md").read_text(encoding="utf-8")
         step = text[text.index("6. **Merge, then tear the workspace down.**"):text.index("7. **Sleep, only when asked.**")]
         found = set(re.findall(r"(?<![\w-])([\w-]+\.(?:sh|py))\b", step))
-        self.assertEqual(READS | READS_NOTHING | READS_ITS_OWN_WAY, found,
-                         "name it in READS once its reads go through gh-read-bound.sh")
+        self.assertEqual(
+            READS | READS_NOTHING | READS_ITS_OWN_WAY,
+            found,
+            "name it in READS once its reads go through gh-read-bound.sh")
 
     def reached(self, name):
         """The code lines of a helper and of each script it sources or runs."""
@@ -161,7 +201,13 @@ class EveryHelperOfStep6(Stubbed):
 
     def test_each_reads_through_the_shared_tries_alone(self):
         raw = re.compile(r"(?:^\s*|[($|;&{!]\s*|\b(?:bounded \S+|then|do)\s+)(?:gh|git (?:-C \S+ )?(?:fetch|ls-remote))\s")
-        for line in ("x=$(gh pr view 1)", "gh api x", "bounded 60 gh api x", "x=$(git ls-remote origin)", "  git fetch origin"):
+        for line in (
+            "x=$(gh pr view 1)",
+            "gh api x",
+            "bounded 60 gh api x",
+            "x=$(git ls-remote origin)",
+            "  git fetch origin"
+        ):
             self.assertRegex(line, raw)
         for line in ("x=$(gh_read pr view)", "git_read fetch origin", "echo 'see gh pr view'", "gh_write pr merge"):
             self.assertNotRegex(line, raw)
@@ -181,18 +227,29 @@ class EveryHelperOfStep6(Stubbed):
         self.assertRegex('gh_read workflow run "$x"', write)
         for path in sorted(SCRIPTS.glob("*.sh")):
             with self.subTest(helper=path.name):
-                self.assertEqual([], [line for line in code_lines(path.read_text(encoding="utf-8")) if write.search(line)])
+                self.assertEqual(
+                    [],
+                    [line for line in code_lines(path.read_text(encoding="utf-8")) if write.search(line)])
 
     def test_a_read_that_drops_and_then_answers_passes_each_gate(self):
-        for name, args, said in (("pr-state.sh", ("7",), '"mergeable":"MERGEABLE"'), ("pr-checks.sh", ("7",), "ci\tsuccess"),
-                                 ("pr-checks.sh", ("7", "--watch"), "ci\tsuccess"), ("main-red-open.sh", (), ""),
-                                 ("pr-for-branch.sh", ("feat/x",), "[]")):
+        for name, args, said in (
+            ("pr-state.sh", ("7",), '"mergeable":"MERGEABLE"'),
+            ("pr-checks.sh", ("7",), "ci\tsuccess"),
+            ("pr-checks.sh", ("7", "--watch"), "ci\tsuccess"),
+            ("main-red-open.sh", (), ""),
+            ("pr-for-branch.sh", ("feat/x",), "[]")
+        ):
             with self.subTest(helper=name, args=args):
                 # A watch asks for `mergeable mergeStateStatus` through gh's own --jq, which the stub does not run.
                 stub = STUB.replace('echo \'{"state":"OPEN","mergeable":"MERGEABLE"}\'', "echo 'MERGEABLE CLEAN'") \
                     if "--watch" in args else STUB
                 (self.dir / "gh").write_text(stub, encoding="utf-8", newline="\n")
-                run = self.helper(name, *args, STUB_DROPS="1", PR_CHECKS_INTERVAL_SECONDS="0", PR_CHECKS_FAILED_READS="9")
+                run = self.helper(
+                    name,
+                    *args,
+                    STUB_DROPS="1",
+                    PR_CHECKS_INTERVAL_SECONDS="0",
+                    PR_CHECKS_FAILED_READS="9")
                 self.assertEqual(0, run.returncode, run.stderr)
                 self.assertIn(said, run.stdout)
                 self.assertNotIn("half an answer", run.stdout)
@@ -206,8 +263,12 @@ class EveryHelperOfStep6(Stubbed):
         self.assertEqual((1, 1), (run.returncode, len([c for c in self.calls("api") if "/jobs" in c])), run.stderr)
 
     def test_reads_that_stay_dropped_end_each_gate_on_the_network(self):
-        for name, args, code in (("pr-state.sh", ("7",), 1), ("pr-checks.sh", ("7",), 2), ("main-red-open.sh", (), 2),
-                                 ("pr-checks.sh", ("7", "--watch"), 2)):
+        for name, args, code in (
+            ("pr-state.sh", ("7",), 1),
+            ("pr-checks.sh", ("7",), 2),
+            ("main-red-open.sh", (), 2),
+            ("pr-checks.sh", ("7", "--watch"), 2)
+        ):
             with self.subTest(helper=name, args=args):
                 run = self.helper(name, *args, STUB_DROPS="99", PR_CHECKS_INTERVAL_SECONDS="0")
                 self.assertEqual(code, run.returncode, run.stderr)
@@ -271,8 +332,13 @@ class ShipWaitsOnTheNetwork(unittest.TestCase):
     def test_the_step_says_what_a_network_line_means(self):
         text = " ".join((COMMANDS / "ship.md").read_text(encoding="utf-8").split())
         step = text[text.index("6. **Merge, then tear"):text.index("7. **Sleep, only when asked.**")]
-        for part in ("`network:` line", "no stop** until `MERGED` is read", "up to an hour", "`reason` opening `network: `",
-                     "run `git-push-force.sh` or `publish` again"):
+        for part in (
+            "`network:` line",
+            "no stop** until `MERGED` is read",
+            "up to an hour",
+            "`reason` opening `network: `",
+            "run `git-push-force.sh` or `publish` again"
+        ):
             with self.subTest(part=part):
                 self.assertIn(part, step)
         stop = text[text.index("| A helper or a guarded git command exits non-zero"):text.index("| This branch's PR was closed")]

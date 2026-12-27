@@ -43,8 +43,13 @@ def run(event: dict, project: Path | str | None, where: Path | None = None):
     if project is not None:
         environment["CLAUDE_PROJECT_DIR"] = str(project)
     return subprocess.run(
-        [sys.executable, str(HOOK)], input=json.dumps(event).encode(), capture_output=True,
-        timeout=30, check=False, env=environment, cwd=where)
+        [sys.executable, str(HOOK)],
+        input=json.dumps(event).encode(),
+        capture_output=True,
+        timeout=30,
+        check=False,
+        env=environment,
+        cwd=where)
 
 
 def reason(done) -> str:
@@ -73,8 +78,11 @@ class Checkouts(unittest.TestCase):
         (self.tree / ".git").write_text("gitdir: ../../../.git/worktrees/wt\n", encoding="utf-8")
 
     def ask(self, tool, given=None, cwd=None, project="main"):
-        event = {"hook_event_name": EVENT, "tool_name": "mcp__codebase-index__" + tool,
-                 "tool_input": {} if given is None else given, "cwd": str(cwd or self.tree / "src")}
+        event = {
+            "hook_event_name": EVENT,
+            "tool_name": "mcp__codebase-index__" + tool,
+            "tool_input": {} if given is None else given,
+            "cwd": str(cwd or self.tree / "src")}
         return reason(run(event, self.main if project == "main" else project))
 
 
@@ -96,8 +104,13 @@ class TheWiring(unittest.TestCase):
         check did not run."""
         argv = [shutil.which("bash"), str(WRAPPER), *hook_arguments(COMMAND, WRAPPER.name)]
         with tempfile.TemporaryDirectory() as scratch:
-            done = subprocess.run(argv, input=b"{}", capture_output=True, timeout=30, check=False,
-                                  env=dict(os.environ, CLAUDE_PROJECT_DIR=scratch))
+            done = subprocess.run(
+                argv,
+                input=b"{}",
+                capture_output=True,
+                timeout=30,
+                check=False,
+                env=dict(os.environ, CLAUDE_PROJECT_DIR=scratch))
             self.assertEqual(0, done.returncode, done.stderr)
             output = json.loads(done.stdout)["hookSpecificOutput"]
             self.assertEqual(EVENT, output["hookEventName"])
@@ -119,8 +132,7 @@ class WhenItRefuses(Checkouts):
         self.assertIn(f"reads {self.main}", text)
         self.assertIn(f"not {self.tree}", text)
         self.assertIn("codebase-index skill", text)
-        self.assertEqual(["bash .claude/skills/codebase-index/scripts/cbx refs RefusedAsync --json"],
-                         commands(text))
+        self.assertEqual(["bash .claude/skills/codebase-index/scripts/cbx refs RefusedAsync --json"], commands(text))
 
     def test_a_session_started_in_the_worktree_is_let_through(self):
         self.assertEqual("", self.ask("find_refs", {"symbol": "X"}, project=self.tree))
@@ -139,8 +151,7 @@ class WhenItRefuses(Checkouts):
         self.assertEqual("", self.ask("find_refs", {"symbol": "X"}, project=None))
 
     def test_an_empty_project_directory_is_not_the_hooks_own(self):
-        event = {"tool_name": "mcp__codebase-index__find_refs", "tool_input": {"symbol": "X"},
-                 "cwd": str(self.tree)}
+        event = {"tool_name": "mcp__codebase-index__find_refs", "tool_input": {"symbol": "X"}, "cwd": str(self.tree)}
         self.assertEqual("", reason(run(event, "", where=self.main)))
 
     def test_a_directory_in_no_checkout_is_let_through(self):
@@ -207,8 +218,14 @@ class WhenTheIndexIsNotOpenable(Checkouts):
         sentence cannot drift apart."""
         loose = self.main.parent / "loose"
         self.plant(loose, "index.sqlite-journal")
-        done = subprocess.run([sys.executable, str(GATE)], capture_output=True, timeout=30, check=False,
-                              cwd=loose, encoding="utf-8", errors="replace")
+        done = subprocess.run(
+            [sys.executable, str(GATE)],
+            capture_output=True,
+            timeout=30,
+            check=False,
+            cwd=loose,
+            encoding="utf-8",
+            errors="replace")
 
         self.assertEqual(3, done.returncode, done.stderr)
         self.assertIn(self.SENTENCE, done.stderr)
@@ -216,16 +233,25 @@ class WhenTheIndexIsNotOpenable(Checkouts):
 
 class WhatItNames(Checkouts):
     CASES = (
-        ("search_code", {"query": "outbox relay", "session": "r1"},
-         "cbx search 'outbox relay' --session r1 --json"),
+        ("search_code", {"query": "outbox relay", "session": "r1"}, "cbx search 'outbox relay' --session r1 --json"),
         ("search_code", {"query": "relay", "limit": 3}, "cbx search relay --limit 3 --json"),
-        ("search_code", {"query": "relay", "limit": 3, "offset": 6, "token_budget": 900, "mode": "fts",
-                         "raw": True, "session": "r1"},
-         "cbx search relay --limit 3 --offset 6 --token-budget 900 --mode fts --raw --session r1 --json"),
+        (
+            "search_code",
+            {
+                "query": "relay",
+                "limit": 3,
+                "offset": 6,
+                "token_budget": 900,
+                "mode": "fts",
+                "raw": True,
+                "session": "r1"},
+            "cbx search relay --limit 3 --offset 6 --token-budget 900 --mode fts --raw --session r1 --json"),
         ("search_code", {"query": "relay", "raw": False}, "cbx search relay --json"),
         ("explain_code", {"query": "saga"}, "cbx explain saga --json"),
-        ("explain_code", {"query": "saga", "token_budget": 3000, "raw": True},
-         "cbx explain saga --token-budget 3000 --raw --json"),
+        (
+            "explain_code",
+            {"query": "saga", "token_budget": 3000, "raw": True},
+            "cbx explain saga --token-budget 3000 --raw --json"),
         ("find_symbol", {"name": "Order"}, "cbx symbol Order --json"),
         ("find_refs", {"symbol": "Order", "kind": "callers"}, "cbx refs Order --kind callers --json"),
         ("impact_of", {"target": "Order"}, "cbx impact Order --json"),
@@ -299,12 +325,21 @@ class WhatItNames(Checkouts):
 class WhatItCannotRead(unittest.TestCase):
     def test_input_it_cannot_read_goes_through(self):
         with tempfile.TemporaryDirectory() as scratch:
-            for payload in (b"", b"<html>", b"\xff\xfe\x00", b"[1, 2]",
-                            b'{"tool_name": "mcp__codebase-index__find_refs", "tool_input": "X", "cwd": 3}'):
+            for payload in (
+                b"",
+                b"<html>",
+                b"\xff\xfe\x00",
+                b"[1, 2]",
+                b'{"tool_name": "mcp__codebase-index__find_refs", "tool_input": "X", "cwd": 3}'
+            ):
                 with self.subTest(payload=payload):
                     done = subprocess.run(
-                        [sys.executable, str(HOOK)], input=payload, capture_output=True, timeout=30,
-                        check=False, env=dict(os.environ, CLAUDE_PROJECT_DIR=scratch))
+                        [sys.executable, str(HOOK)],
+                        input=payload,
+                        capture_output=True,
+                        timeout=30,
+                        check=False,
+                        env=dict(os.environ, CLAUDE_PROJECT_DIR=scratch))
                     self.assertEqual(0, done.returncode, done.stderr)
                     self.assertEqual(b"", done.stdout.strip())
 

@@ -41,9 +41,15 @@ class PruneTest(unittest.TestCase):
             return prune_caches.prune(caches, NOW, bound, str(self.root / DOTNET.strip("/")))
 
     def test_a_path_goes_whole_once_nothing_in_it_was_read_for_thirty_days(self):
-        for cache, unit in ((NUGET, "pkg/1.0.0"), (GRADLE, "wrapper/dists/gradle-8/h"),
-                            (GRADLE, "caches/modules-2/files-2.1/g/a/1"), (GRADLE, "caches/8.1"), (GRADLE, "jdks/temurin"),
-                            (CHECKOUTS, "git/" + "a" * 40), (DOTNET, "sdk/10.0.1")):
+        for cache, unit in (
+            (NUGET, "pkg/1.0.0"),
+            (GRADLE, "wrapper/dists/gradle-8/h"),
+            (GRADLE, "caches/modules-2/files-2.1/g/a/1"),
+            (GRADLE, "caches/8.1"),
+            (GRADLE, "jdks/temurin"),
+            (CHECKOUTS, "git/" + "a" * 40),
+            (DOTNET, "sdk/10.0.1")
+        ):
             with self.subTest(unit=unit):
                 old = [self.file(cache, f"{unit}/{name}", 31) for name in ("one", "lib/two")]
                 mixed = [self.file(cache, f"{unit}9/{name}", days) for name, days in (("one", 400), ("two", 29))]
@@ -93,8 +99,9 @@ class PruneTest(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "O_NOATIME"), "only Linux reads without an access time")
     def test_the_prune_does_not_count_as_a_read(self):
-        read = [self.file(DOTNET, "sdk/10.0.3/dotnet.runtimeconfig.json", 20, "{}"),
-                self.file(NPM, "_cacache/index-v5/aa/bb/c", 20, '\nsum\t{"integrity": null}')]
+        read = [
+            self.file(DOTNET, "sdk/10.0.3/dotnet.runtimeconfig.json", 20, "{}"),
+            self.file(NPM, "_cacache/index-v5/aa/bb/c", 20, '\nsum\t{"integrity": null}')]
         self.prune()
         self.assertEqual([NOW - 20 * prune_caches.DAY] * 2, [path.stat().st_atime for path in read])
 

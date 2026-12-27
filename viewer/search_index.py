@@ -175,8 +175,12 @@ def own(folder):
 
     def run(tool, *given):
         try:
-            done = subprocess.run([str(tools / tool), *given], stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
-                                  creationflags=subprocess.CREATE_NO_WINDOW)
+            done = subprocess.run(
+                [str(tools / tool), *given],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=60,
+                creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:
             raise OSError(f"{tool} did not end over {folder}") from None
         if done.returncode:
@@ -346,9 +350,10 @@ class Index:
         for file, about in journals.items():
             # One that is as it was is not written: there are thousands, at every pass.
             now = astuple(about)
-            db.execute("UPDATE files SET (repo, run, gid, title, agent, about, session) = (?, ?, ?, ?, ?, ?, ?) "
-                       "WHERE path = ? AND (repo, run, gid, title, agent, about, session) IS NOT (?, ?, ?, ?, ?, ?, ?)",
-                       (*now, str(file), *now))
+            db.execute(
+                "UPDATE files SET (repo, run, gid, title, agent, about, session) = (?, ?, ?, ?, ?, ?, ?) "
+                "WHERE path = ? AND (repo, run, gid, title, agent, about, session) IS NOT (?, ?, ?, ?, ?, ?, ?)",
+                (*now, str(file), *now))
         db.execute("COMMIT")
 
     @staticmethod
@@ -396,8 +401,10 @@ class Index:
                     db.execute(f"CREATE VIRTUAL TABLE parts{day} USING fts5vocab(day{day}, row)")
                 db.executemany(f"INSERT INTO day{day}(rowid, text) VALUES(?, ?)", rows)
             rows = sorted((word, day) for run, day in words.items() for _, word in words_of(run))
-            db.executemany("INSERT INTO words VALUES(?, ?) ON CONFLICT(word) DO UPDATE SET day = excluded.day "
-                           "WHERE day < excluded.day", rows)
+            db.executemany(
+                "INSERT INTO words VALUES(?, ?) ON CONFLICT(word) DO UPDATE SET day = excluded.day "
+                "WHERE day < excluded.day",
+                rows)
             db.execute("UPDATE state SET remains = ?, pieces = ?", (max(0, left - read), self.pieces))
             db.execute("COMMIT")
             return read
@@ -421,8 +428,10 @@ class Index:
         except OSError:
             return 0, False
         if number is None:
-            number = db.execute("INSERT INTO files(path, missed, repo, run, gid, title, agent, about, session) "
-                                "VALUES(?, 0, ?, ?, ?, ?, ?, ?, ?)", (file, *astuple(about))).lastrowid
+            number = db.execute(
+                "INSERT INTO files(path, missed, repo, run, gid, title, agent, about, session) "
+                "VALUES(?, 0, ?, ?, ?, ?, ?, ?, ?)",
+                (file, *astuple(about))).lastrowid
         for place, line in found:
             try:
                 record = json.loads(line)
@@ -438,9 +447,9 @@ class Index:
                 if last < floor:
                     continue
                 text, day = plain(shown_text(entry)), last // DAY
-                db.execute("INSERT INTO entries VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-                           (self.pieces + 1, last, number, entry["kind"], nth, place, part,
-                            zlib.compress(text.encode(), 1)))
+                db.execute(
+                    "INSERT INTO entries VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                    (self.pieces + 1, last, number, entry["kind"], nth, place, part, zlib.compress(text.encode(), 1)))
                 # A word of one or two letters is found by the parts it begins, so the last ones need what follows.
                 # The tokenizer of an older SQLite ends a text at its first zero.
                 padded = text.replace("\0", " ") + "\n\n"
@@ -450,8 +459,9 @@ class Index:
                 for run in RUN.findall(text):
                     if words.get(run, -1) < day:
                         words[run] = day
-        db.execute("UPDATE files SET next = ?, count = ?, last = ?, pull = ? WHERE id = ?",
-                   (after, count, last, pull, number))
+        db.execute(
+            "UPDATE files SET next = ?, count = ?, last = ?, pull = ? WHERE id = ?",
+            (after, count, last, pull, number))
         return after - start, more and after > start
 
 
@@ -473,8 +483,9 @@ def asked_of(db, day, terms, alike):
             if len(text) > 2:
                 ways.append(" AND ".join(sorted({quoted(text[i:i + 3]) for i in range(len(text) - 2)})))
                 continue
-            parts = [row[0] for row in db.execute(f"SELECT term FROM parts{day} WHERE term >= ? AND term < ? LIMIT ?",
-                                                  (text, text + LAST, SHORT + 1))]
+            parts = [row[0] for row in db.execute(
+                f"SELECT term FROM parts{day} WHERE term >= ? AND term < ? LIMIT ?",
+                (text, text + LAST, SHORT + 1))]
             if len(parts) > SHORT:
                 break
             ways += map(quoted, parts)
@@ -546,8 +557,10 @@ class Reader:
     def __init__(self, db, asked, entries):
         self.db, self.asked, self.entries, self.end = db, asked, entries, time.monotonic() + BUDGET
         names = ("id", "path", "repo", "run", "group", "title", "agent", "about", "session")
-        rows = db.execute("SELECT id, path, repo, run, gid, title, agent, about, session FROM files WHERE "
-                          "(? = '' OR repo = ?) AND (? = '' OR run = ?)", (asked.repo, asked.repo, asked.run, asked.run))
+        rows = db.execute(
+            "SELECT id, path, repo, run, gid, title, agent, about, session FROM files WHERE "
+            "(? = '' OR repo = ?) AND (? = '' OR run = ?)",
+            (asked.repo, asked.repo, asked.run, asked.run))
         self.files = {row[0]: dict(zip(names, row)) for row in rows}
         self.groups, self.count, self.cut, self.full = {}, 0, False, False
         # One statement may work long before its first row; the short ones between are timed by `_in_time`.
@@ -573,8 +586,10 @@ class Reader:
                     form.near = similar(self.db, form.text, form.most, self._in_time) if form.most else ()
             if not any(form.near for term in self.asked.terms for form in term):
                 return
-        for day, in self.db.execute("SELECT day FROM days WHERE (day + 1) * ? > ? ORDER BY day DESC",
-                                    (DAY, self.asked.since)).fetchall():
+        for day, in self.db.execute(
+            "SELECT day FROM days WHERE (day + 1) * ? > ? ORDER BY day DESC",
+            (DAY, self.asked.since)
+        ).fetchall():
             self._in_time()
             asked = asked_of(self.db, day, self.asked.terms, alike)
             if asked is None:
@@ -616,15 +631,22 @@ class Reader:
         if plain(text).encode() != data:
             return
         if group is None:
-            group = self.groups[key] = {**{name: file[name] for name in ("repo", "run", "group", "title")}, "more": False,
-                                        "hits": []}
+            group = self.groups[key] = {
+                **{name: file[name] for name in ("repo", "run", "group", "title")},
+                "more": False,
+                "hits": []}
         if len(group["hits"]) == EACH:
             group["more"] = True
             return
         self.count += 1
-        group["hits"].append({"at": at, "kind": kind, "nth": nth, "session": file["session"],
-                              "agent": file["agent"], "about": file["about"],
-                              "text": excerpt(text, self.asked.terms, alike)})
+        group["hits"].append({
+            "at": at,
+            "kind": kind,
+            "nth": nth,
+            "session": file["session"],
+            "agent": file["agent"],
+            "about": file["about"],
+            "text": excerpt(text, self.asked.terms, alike)})
 
 
 def search(path, asked, entries):
@@ -652,7 +674,11 @@ def search(path, asked, entries):
             alike = not reader.groups and not reader.cut
             if alike:
                 reader.look(True)
-            return {**found, "groups": list(reader.groups.values()), "similar": alike and bool(reader.groups),
-                    "cut": reader.cut, "full": reader.full}
+            return {
+                **found,
+                "groups": list(reader.groups.values()),
+                "similar": alike and bool(reader.groups),
+                "cut": reader.cut,
+                "full": reader.full}
     except sqlite3.DatabaseError:
         return empty

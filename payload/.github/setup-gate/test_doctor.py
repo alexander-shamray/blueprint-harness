@@ -41,9 +41,11 @@ class DoctorTree(Tree):
         for name in ("ci.yml", "targets.json", "setup"):
             shutil.move(self.above / name, self.root / name)
         (self.root / ".git").mkdir()
-        for target in (mock.patch.object(doctor, "home", lambda root: self.above),
-                       mock.patch.object(doctor, "refresh_path", lambda system: None),
-                       mock.patch.object(doctor, "runnable", lambda line: True)):
+        for target in (
+            mock.patch.object(doctor, "home", lambda root: self.above),
+            mock.patch.object(doctor, "refresh_path", lambda system: None),
+            mock.patch.object(doctor, "runnable", lambda line: True)
+        ):
             target.start()
             self.addCleanup(target.stop)
         self.out = io.StringIO()
@@ -57,8 +59,10 @@ class DoctorTree(Tree):
     def sibling(self, name: str, body: dict | None) -> None:
         (self.above / name / ".git").mkdir(parents=True)
         if body is not None:
-            for rel, text in (("setup/manifest.json", json.dumps({**body, "repo": f"owner/{name}"})),
-                              ("ci.yml", "python-version: '3.12'\n")):
+            for rel, text in (
+                ("setup/manifest.json", json.dumps({**body, "repo": f"owner/{name}"})),
+                ("ci.yml", "python-version: '3.12'\n")
+            ):
                 path = self.above / name / rel
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8")
@@ -78,8 +82,7 @@ class SelectionTests(DoctorTree):
 
     def test_a_repository_is_named_short_or_whole_and_an_unknown_one_is_refused(self) -> None:
         for name in ("example-backend", "owner/example-backend"):
-            self.assertEqual([repo.slug for repo in doctor.selected(self.root, name, False)],
-                             ["owner/example-backend"])
+            self.assertEqual([repo.slug for repo in doctor.selected(self.root, name, False)], ["owner/example-backend"])
         with self.assertRaisesRegex(setup_docs.SetupError, "no repository 'nothing'"):
             doctor.selected(self.root, "nothing", False)
 
@@ -87,18 +90,21 @@ class SelectionTests(DoctorTree):
         path = self.above / doctor.PRIVATE
         path.parent.mkdir()
         path.write_text(json.dumps([{"repo": "owner/secret-shop"}]), encoding="utf-8")
-        self.assertEqual([repo.name for repo in doctor.selected(self.root, None, True)],
-                         ["blueprint-harness", "blueprint-backend", "example-backend", "secret-shop"])
-        self.assertEqual([repo.path for repo in doctor.selected(self.root, "secret-shop", False)],
-                         [self.above / "secret-shop"])
+        self.assertEqual(
+            [repo.name for repo in doctor.selected(self.root, None, True)],
+            ["blueprint-harness", "blueprint-backend", "example-backend", "secret-shop"])
+        self.assertEqual(
+            [repo.path for repo in doctor.selected(self.root, "secret-shop", False)],
+            [self.above / "secret-shop"])
         path.write_text("[1]", encoding="utf-8")
         with self.assertRaisesRegex(setup_docs.SetupError, "not the list of private targets"):
             doctor.selected(self.root, None, True)
 
     def test_a_clone_with_no_targets_list_reads_itself_alone(self) -> None:
         (self.root / setup_docs.TARGETS).unlink()
-        self.assertEqual([repo.name for repo in doctor.selected(self.root, "blueprint-harness", False)],
-                         ["blueprint-harness"])
+        self.assertEqual(
+            [repo.name for repo in doctor.selected(self.root, "blueprint-harness", False)],
+            ["blueprint-harness"])
         with self.assertRaisesRegex(setup_docs.SetupError, "run this from its clone"):
             doctor.selected(self.root, None, True)
 
@@ -116,35 +122,53 @@ class HomeTests(unittest.TestCase):
 
 class CheckTests(DoctorTree):
     def check(self, repos=None, run=None, environ=None, system="linux") -> dict:
-        return doctor.check(repos or self.own(), None, system, "bash doctor.sh", "owner/blueprint-harness",
-                            run or runner(), environ or {})
+        return doctor.check(
+            repos or self.own(),
+            None,
+            system,
+            "bash doctor.sh",
+            "owner/blueprint-harness",
+            run or runner(),
+            environ or {})
 
     def test_the_report_holds_the_clone_the_tools_and_the_secrets(self) -> None:
         report = self.check()
         entry = report["repos"]["blueprint-harness"]
         self.assertTrue(report["ok"])
         self.assertEqual([item["item"] for item in entry["items"]], ["clone"])
-        self.assertEqual([(item["item"], item["status"]) for item in entry["roles"]["developer"]["items"]],
-                         [("Git", "ok"), ("Python", "ok"), ("GH_TOKEN", "by hand")])
+        self.assertEqual(
+            [(item["item"], item["status"]) for item in entry["roles"]["developer"]["items"]],
+            [("Git", "ok"), ("Python", "ok"), ("GH_TOKEN", "by hand")])
 
     def test_a_missing_tool_names_its_install_line_and_fails_the_whole(self) -> None:
         report = self.check(run=runner(git=None))
         self.assertFalse(report["ok"])
-        self.assertEqual(report["repos"]["blueprint-harness"]["roles"]["developer"]["items"][0],
-                         {"item": "Git", "found": "-", "wanted": "2.31 or newer", "status": "missing",
-                          "fix": "sudo apt install git"})
+        self.assertEqual(
+            report["repos"]["blueprint-harness"]["roles"]["developer"]["items"][0],
+            {
+                "item": "Git",
+                "found": "-",
+                "wanted": "2.31 or newer",
+                "status": "missing",
+                "fix": "sudo apt install git"})
 
     def test_a_secret_is_read_for_presence_and_its_value_is_nowhere_in_the_report(self) -> None:
-        self.edit(lambda body: body["roles"]["developer"]["secrets"][0].update(env="GH_TOKEN",
-                                                                               store=doctor.USER_ENVIRONMENT))
+        self.edit(lambda body: body["roles"]["developer"]["secrets"][0].update(
+            env="GH_TOKEN",
+            store=doctor.USER_ENVIRONMENT))
         report = self.check(environ={"GH_TOKEN": "s3cret"})
         self.assertTrue(report["ok"])
         self.assertNotIn("s3cret", json.dumps(report))
         report = self.check()
         self.assertFalse(report["ok"])
-        self.assertEqual(report["repos"]["blueprint-harness"]["roles"]["developer"]["items"][-1],
-                         {"item": "GH_TOKEN", "found": "-", "wanted": "present", "status": "missing",
-                          "fix": "bash doctor.sh secrets --role developer"})
+        self.assertEqual(
+            report["repos"]["blueprint-harness"]["roles"]["developer"]["items"][-1],
+            {
+                "item": "GH_TOKEN",
+                "found": "-",
+                "wanted": "present",
+                "status": "missing",
+                "fix": "bash doctor.sh secrets --role developer"})
 
     def test_the_fix_for_another_repository_s_secret_names_that_repository(self) -> None:
         body = manifest()
@@ -152,8 +176,9 @@ class CheckTests(DoctorTree):
         self.sibling("example-backend", body)
         self.write_manifest(body)
         one = doctor.selected(self.root, "example-backend", False)
-        self.assertEqual(self.check(one)["repos"]["example-backend"]["roles"]["developer"]["items"][-1]["fix"],
-                         "bash doctor.sh secrets --role developer --repo example-backend")
+        self.assertEqual(
+            self.check(one)["repos"]["example-backend"]["roles"]["developer"]["items"][-1]["fix"],
+            "bash doctor.sh secrets --role developer --repo example-backend")
         own = self.check([*self.own(), *one])["repos"]["blueprint-harness"]["roles"]["developer"]["items"][-1]
         self.assertEqual(own["fix"], "bash doctor.sh secrets --role developer")
 
@@ -161,8 +186,9 @@ class CheckTests(DoctorTree):
         self.edit(lambda body: body["roles"]["developer"]["secrets"][0].update(env="GH_TOKEN", optional=True))
         report = self.check()
         self.assertTrue(report["ok"])
-        self.assertEqual(report["repos"]["blueprint-harness"]["roles"]["developer"]["items"][-1]["status"],
-                         "missing, optional")
+        self.assertEqual(
+            report["repos"]["blueprint-harness"]["roles"]["developer"]["items"][-1]["status"],
+            "missing, optional")
 
     def test_every_repository_is_reported_one_not_cloned_with_the_line_that_clones_it(self) -> None:
         self.sibling("blueprint-backend", None)
@@ -170,8 +196,9 @@ class CheckTests(DoctorTree):
         self.assertFalse(report["ok"])
         self.assertTrue(report["repos"]["blueprint-backend"]["ok"])
         self.assertEqual([item["status"] for item in report["repos"]["blueprint-backend"]["items"]], ["ok", "none yet"])
-        self.assertEqual(report["repos"]["example-backend"]["items"][0]["fix"],
-                         "bash doctor.sh clone --repo example-backend")
+        self.assertEqual(
+            report["repos"]["example-backend"]["items"][0]["fix"],
+            "bash doctor.sh clone --repo example-backend")
 
     def test_json_is_the_whole_output_and_the_exit_code_its_verdict(self) -> None:
         for git, code in ((FOUND["git"], 0), (None, 1)):
@@ -197,18 +224,30 @@ class SecretStatusTests(unittest.TestCase):
     def test_a_command_s_exit_code_or_the_name_in_its_list_says_whether_it_is_there(self) -> None:
         signed = {"check": {"run": ["gh", "auth", "status"]}}
         listed = {"check": {"run": ["gh", "secret", "list"], "names": "TOKEN"}}
-        for secret, answer, status in ((signed, (0, ""), "ok"), (signed, (1, ""), "missing"), (signed, None, "missing"),
-                                       (listed, (0, "TOKEN\t2026-01-01\n"), "ok"),
-                                       (listed, (0, "TOKEN_OLD\t2026-01-01\n"), "missing"),
-                                       (listed, (1, "HTTP 403"), "unknown"), ({}, (0, ""), "by hand")):
+        for secret, answer, status in (
+            (signed, (0, ""), "ok"),
+            (signed, (1, ""), "missing"),
+            (signed, None, "missing"),
+            (listed, (0, "TOKEN\t2026-01-01\n"), "ok"),
+            (listed, (0, "TOKEN_OLD\t2026-01-01\n"), "missing"),
+            (listed, (1, "HTTP 403"), "unknown"),
+            ({}, (0, ""), "by hand")
+        ):
             with self.subTest(secret=secret, answer=answer):
                 item = doctor.Listed("TOKEN", "A token.", "Ask for one.", **secret)
                 self.assertEqual(doctor.presence(item, lambda argv, answer=answer: answer, {}), status)
 
 
 class InstallTests(DoctorTree):
-    def install(self, missing: set[str], system: str = "linux", yes: bool = False, optional: bool = False,
-                answers=(), heals: bool = True) -> tuple[int, list[list[str]], list[str], list[str]]:
+    def install(
+        self,
+        missing: set[str],
+        system: str = "linux",
+        yes: bool = False,
+        optional: bool = False,
+        answers=(),
+        heals: bool = True
+    ) -> tuple[int, list[list[str]], list[str], list[str]]:
         """The exit code, the programs run, the questions asked and the pages opened; `heals` says whether what ran
         installed what was missing."""
         ran, asked, opened, replies = [], [], [], iter(answers)
@@ -223,9 +262,16 @@ class InstallTests(DoctorTree):
             asked.append(question)
             return next(replies)
 
-        code = doctor.install(self.own(), None, system, yes, optional,
-                              lambda argv: None if argv[0] in missing else FOUND.get(argv[0]), ask, execute,
-                              opened.append)
+        code = doctor.install(
+            self.own(),
+            None,
+            system,
+            yes,
+            optional,
+            lambda argv: None if argv[0] in missing else FOUND.get(argv[0]),
+            ask,
+            execute,
+            opened.append)
         return code, ran, asked, opened
 
     def test_nothing_missing_runs_and_asks_nothing(self) -> None:
@@ -297,12 +343,14 @@ class PlanTests(unittest.TestCase):
 
     def test_what_follows_an_apt_install_runs_after_it_and_any_other_line_runs_as_it_is(self) -> None:
         piped = "curl -fsSL https://example.com/install.sh | bash"
-        self.assertEqual(self.plan("sudo apt install nodejs npm", "sudo apt install pipx && pipx ensurepath", piped),
-                         (["nodejs", "npm", "pipx"], ["pipx ensurepath", piped]))
+        self.assertEqual(
+            self.plan("sudo apt install nodejs npm", "sudo apt install pipx && pipx ensurepath", piped),
+            (["nodejs", "npm", "pipx"], ["pipx ensurepath", piped]))
 
     def test_a_line_two_tools_share_runs_once_and_prose_never(self) -> None:
-        self.assertEqual(self.plan("brew install git", "brew install git", "Ships with macOS.", "", system="macos"),
-                         ([], ["brew install git"]))
+        self.assertEqual(
+            self.plan("brew install git", "brew install git", "Ships with macOS.", "", system="macos"),
+            ([], ["brew install git"]))
 
     def test_an_apt_line_with_an_option_or_a_second_command_word_is_not_taken_apart(self) -> None:
         for line in ("sudo apt install --reinstall git", "sudo apt install git; reboot", "sudo apt install $(x)"):
@@ -310,8 +358,9 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(self.plan(line), ([], [line]))
 
     def test_the_package_manager_is_told_not_to_ask_again(self) -> None:
-        self.assertEqual(doctor.unattended("winget install --id X -e"),
-                         "winget install --id X -e --accept-package-agreements --accept-source-agreements")
+        self.assertEqual(
+            doctor.unattended("winget install --id X -e"),
+            "winget install --id X -e --accept-package-agreements --accept-source-agreements")
         self.assertEqual(doctor.unattended("sudo apt install x && y"), "sudo apt-get install -y x && y")
         self.assertEqual(doctor.unattended("brew install x"), "brew install x")
 
@@ -337,9 +386,12 @@ class StepTests(DoctorTree):
 
         self.edit(steps)
         self.assertEqual(doctor.smoke(self.own(), None, "linux", self.step), 1)
-        self.assertEqual(self.ran, [("make\nmake check", self.root, 120, ""),
-                                    ("serve", self.root, 60 * doctor.MINUTES, "http://localhost:1/"),
-                                    ("fails", self.root, 60 * doctor.MINUTES, "")])
+        self.assertEqual(
+            self.ran,
+            [
+                ("make\nmake check", self.root, 120, ""),
+                ("serve", self.root, 60 * doctor.MINUTES, "http://localhost:1/"),
+                ("fails", self.root, 60 * doctor.MINUTES, "")])
         table = self.out.getvalue()
         self.assertRegex(table, r"First build +0 +ok\n")
         self.assertRegex(table, r"Sign in +- +by hand\n")
@@ -358,22 +410,33 @@ class StepTests(DoctorTree):
             started.append(argv)
             if code == 0:
                 body = manifest()
-                body["clone"]["steps"] = [{"text": "x", "commands": ["restore"]},
-                                          {"text": "x", "commands": ["seed"], "tool": "git"}]
+                body["clone"]["steps"] = [
+                    {"text": "x", "commands": ["restore"]},
+                    {"text": "x", "commands": ["seed"], "tool": "git"}]
                 self.sibling(argv[3].split("/")[-1], body)
             return code
 
-        return doctor.clone(repos or doctor.selected(self.root, None, True), "linux", run or runner(), execute,
-                            self.step), started
+        return doctor.clone(
+            repos or doctor.selected(self.root, None, True),
+            "linux",
+            run or runner(),
+            execute,
+            self.step), started
 
     def test_each_missing_repository_is_cloned_in_order_then_its_first_time_steps_run(self) -> None:
         code, started = self.clone()
         self.assertEqual(code, 0)
-        self.assertEqual(started, [["gh", "repo", "clone", f"owner/{name}", str(self.above / name)]
-                                   for name in ("blueprint-backend", "example-backend")])
-        self.assertEqual([(script, cwd.name) for script, cwd, _, _ in self.ran],
-                         [("restore", "blueprint-backend"), ("seed", "blueprint-backend"),
-                          ("restore", "example-backend"), ("seed", "example-backend")])
+        self.assertEqual(
+            started,
+            [["gh", "repo", "clone", f"owner/{name}", str(self.above / name)]
+             for name in ("blueprint-backend", "example-backend")])
+        self.assertEqual(
+            [(script, cwd.name) for script, cwd, _, _ in self.ran],
+            [
+                ("restore", "blueprint-backend"),
+                ("seed", "blueprint-backend"),
+                ("restore", "example-backend"),
+                ("seed", "example-backend")])
         # A second run clones nothing and runs the steps again, which a clone cut short is owed.
         self.ran.clear()
         self.assertEqual(self.clone(), (0, []))
@@ -391,8 +454,9 @@ class StepTests(DoctorTree):
 
 class ShellTests(unittest.TestCase):
     def test_python_is_spelt_as_the_system_spells_it(self) -> None:
-        self.assertEqual(doctor.step_argv(["py -3.12 -m x", "py -3.12"], "bash", "linux")[-1],
-                         "python3.12 -m x\npython3.12")
+        self.assertEqual(
+            doctor.step_argv(["py -3.12 -m x", "py -3.12"], "bash", "linux")[-1],
+            "python3.12 -m x\npython3.12")
         self.assertEqual(doctor.step_argv(["py -3.12 -m x"], "bash", "windows")[-1], "py -3.12 -m x")
 
     def test_a_bash_step_stops_at_the_first_failure(self) -> None:
@@ -403,8 +467,11 @@ class ShellTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell"), "no PowerShell here")
     def test_a_powershell_step_stops_at_the_first_program_that_fails(self) -> None:
         failing = f"& '{sys.executable}' -P -c 'raise SystemExit(3)'"
-        done = subprocess.run(doctor.step_argv([failing, "echo reached"], "powershell", "windows"),
-                              capture_output=True, text=True, encoding="utf-8")
+        done = subprocess.run(
+            doctor.step_argv([failing, "echo reached"], "powershell", "windows"),
+            capture_output=True,
+            text=True,
+            encoding="utf-8")
         self.assertEqual((done.returncode, done.stdout.strip()), (3, ""))
 
 
@@ -440,8 +507,14 @@ class BoundedTests(unittest.TestCase):
         (self.cwd / "beat.py").write_text(beat, encoding="utf-8")
         line = f"'{Path(sys.executable).as_posix()}' beat.py"
         answering = lambda url: (self.cwd / "beat").exists()  # noqa: E731
-        self.assertEqual(doctor.bounded(doctor.step_argv([line, "echo never"], "bash", setup_docs.system()), self.cwd,
-                                        60, "http://u/", answering), "")
+        self.assertEqual(
+            doctor.bounded(
+                doctor.step_argv([line, "echo never"], "bash", setup_docs.system()),
+                self.cwd,
+                60,
+                "http://u/",
+                answering),
+            "")
         last = (self.cwd / "beat").read_text()
         time.sleep(1)
         self.assertEqual((self.cwd / "beat").read_text(), last, "the shell's child still beats")
@@ -452,15 +525,18 @@ class BoundedTests(unittest.TestCase):
         start = time.monotonic()
         self.assertEqual(doctor.bounded(self.python(serve), self.cwd, 60, "http://localhost:1/", answering), "")
         self.assertLess(time.monotonic() - start, 50)
-        self.assertIn("another program holds it",
-                      doctor.bounded(self.python(serve), self.cwd, 60, "http://localhost:1/", answering))
+        self.assertIn(
+            "another program holds it",
+            doctor.bounded(self.python(serve), self.cwd, 60, "http://localhost:1/", answering))
 
     def test_a_server_that_dies_or_never_answers_fails(self) -> None:
         never = lambda url: False  # noqa: E731
-        self.assertEqual(doctor.bounded(self.python("raise SystemExit(5)"), self.cwd, 60, "http://u/", never),
-                         "exit 5 before http://u/ answered")
-        self.assertEqual(doctor.bounded(self.python("import time; time.sleep(600)"), self.cwd, 1.5, "http://u/", never),
-                         "http://u/ did not answer in 0.025 minutes")
+        self.assertEqual(
+            doctor.bounded(self.python("raise SystemExit(5)"), self.cwd, 60, "http://u/", never),
+            "exit 5 before http://u/ answered")
+        self.assertEqual(
+            doctor.bounded(self.python("import time; time.sleep(600)"), self.cwd, 1.5, "http://u/", never),
+            "http://u/ did not answer in 0.025 minutes")
 
 
 class SecretsTests(DoctorTree):
@@ -473,8 +549,16 @@ class SecretsTests(DoctorTree):
             environ["GH_TOKEN"] = value
             return ""
 
-        code = doctor.secrets(self.own(), None, "linux", run or runner(), environ, lambda question: agree,
-                              lambda name: value, lambda argv: ran.append(argv) or 0, keeper or keep)
+        code = doctor.secrets(
+            self.own(),
+            None,
+            "linux",
+            run or runner(),
+            environ,
+            lambda question: agree,
+            lambda name: value,
+            lambda argv: ran.append(argv) or 0,
+            keeper or keep)
         return code, ran, kept
 
     def test_a_missing_one_is_read_and_kept_and_its_value_never_printed(self) -> None:
@@ -530,8 +614,9 @@ class KeepTests(unittest.TestCase):
         path.write_text("alias x=y\nexport TOKEN=by-hand\n", encoding="utf-8")
         doctor.keep_in_profile("TOKEN", "old", path)
         doctor.keep_in_profile("TOKEN", "it's $new", path)
-        self.assertEqual(path.read_text(encoding="utf-8").splitlines(),
-                         ["alias x=y", "export TOKEN=by-hand", f"export TOKEN='it'\"'\"'s $new' {doctor.MARK}"])
+        self.assertEqual(
+            path.read_text(encoding="utf-8").splitlines(),
+            ["alias x=y", "export TOKEN=by-hand", f"export TOKEN='it'\"'\"'s $new' {doctor.MARK}"])
         if os.name != "nt":
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
@@ -555,8 +640,9 @@ class KeepTests(unittest.TestCase):
         self.assertEqual(doctor.keep(self.listed(store=store), "s3cret", "linux", {}), "")
         echo = [sys.executable, "-P", "-c", "import sys; sys.exit('refused ' + sys.stdin.read())"]
         self.assertEqual(doctor.keep(self.listed(store=echo), "s3cret", "linux", {}), "refused ***")
-        self.assertEqual(doctor.keep(self.listed(store=["no-such-program"]), "s3cret", "linux", {}),
-                         "no-such-program is not installed")
+        self.assertEqual(
+            doctor.keep(self.listed(store=["no-such-program"]), "s3cret", "linux", {}),
+            "no-such-program is not installed")
 
 
 def bash() -> str | None:
@@ -585,8 +671,11 @@ class StartTests(unittest.TestCase):
                 if not (self.bin / name).exists():
                     (self.bin / name).symlink_to(shutil.which(name))
         # In bytes: text mode would end the answer with the `\r` no terminal sends.
-        done = subprocess.run([bash(), str(HERE / "doctor.sh"), *argv], input=answer.encode(), capture_output=True,
-                              env={**os.environ, "PATH": os.pathsep.join(path)})
+        done = subprocess.run(
+            [bash(), str(HERE / "doctor.sh"), *argv],
+            input=answer.encode(),
+            capture_output=True,
+            env={**os.environ, "PATH": os.pathsep.join(path)})
         return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode(), done.stderr.decode())
 
     PYTHON = "#!/usr/bin/env bash\nprintf '%s\\n' \"${1##*/}\" \"${@:2}\"\n"
@@ -594,8 +683,10 @@ class StartTests(unittest.TestCase):
     def test_bash_hands_every_word_to_the_doctor(self) -> None:
         self.stub("python3.12", self.PYTHON)
         done = self.start_bash("check", "--role", "a b")
-        self.assertEqual((done.returncode, done.stdout.split("\n")), (0, ["doctor.py", "check", "--role", "a b", ""]),
-                         done.stderr)
+        self.assertEqual(
+            (done.returncode, done.stdout.split("\n")),
+            (0, ["doctor.py", "check", "--role", "a b", ""]),
+            done.stderr)
 
     def test_bash_installs_python_once_agreed_and_keeps_its_output_off_stdout(self) -> None:
         self.stub("python-stub", self.PYTHON)
@@ -621,9 +712,14 @@ class StartTests(unittest.TestCase):
 
     def start_powershell(self, *argv: str, answer: str = "") -> subprocess.CompletedProcess:
         path = os.pathsep.join([str(self.bin), r"C:\Windows\System32", r"C:\Windows\System32\WindowsPowerShell\v1.0"])
-        return subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                               str(HERE / "doctor.ps1"), *argv], input=answer, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", env={**os.environ, "PATH": path})
+        return subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(HERE / "doctor.ps1"), *argv],
+            input=answer,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env={**os.environ, "PATH": path})
 
     PY = "@echo off\nif \"%2\"==\"--version\" exit /b 0\necho %~nx2 %3 %4 %5\nexit /b 1\n"
 
@@ -631,8 +727,10 @@ class StartTests(unittest.TestCase):
     def test_powershell_hands_every_word_and_the_exit_code_through(self) -> None:
         self.stub("py.cmd", self.PY)
         done = self.start_powershell("check", "--role", "developer")
-        self.assertEqual((done.returncode, done.stdout.split()), (1, ["doctor.py", "check", "--role", "developer"]),
-                         done.stderr)
+        self.assertEqual(
+            (done.returncode, done.stdout.split()),
+            (1, ["doctor.py", "check", "--role", "developer"]),
+            done.stderr)
 
     @unittest.skipUnless(os.name == "nt", "Windows alone starts it by PowerShell")
     def test_powershell_installs_python_once_agreed_and_keeps_its_output_off_stdout(self) -> None:

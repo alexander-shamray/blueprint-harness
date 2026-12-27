@@ -24,8 +24,20 @@ import dispatch_run as dr
 import issue_filing
 from review_helpers import COMMANDS, SCRIPTS
 from test_command_grants import bash_deny_matches, frontmatter_list, profiles
-from test_conduct_board import (ADMIN, BACKEND, FRONTEND, HARNESS, HEAD, HELPER, NIGHT, SCRIPT, WORKTREE,
-                               Clock, Workspace, step, wait)
+from test_conduct_board import (
+    ADMIN,
+    BACKEND,
+    FRONTEND,
+    HARNESS,
+    HEAD,
+    HELPER,
+    NIGHT,
+    SCRIPT,
+    WORKTREE,
+    Clock,
+    Workspace,
+    step,
+    wait)
 
 # The real reader, which TheSleep's cases replace with the process table they set.
 CLAUDE_SESSIONS = cb.claude_sessions
@@ -41,22 +53,37 @@ class TheApprovals(Workspace):
         patch = mock.patch.object(cb, "git", lambda _tree, *_args: HEAD + "\n")
         patch.start()
         self.addCleanup(patch.stop)
-        managed = self.put(self.parent / "managed-settings.json", json.dumps({"permissions": {"deny": [
-            "Edit(.git/**)", "Bash(gh secret:*)", "Bash(git push * +main*)", "Bash(schtasks:*)"]}}))
+        managed = self.put(
+            self.parent / "managed-settings.json",
+            json.dumps({"permissions": {"deny": [
+                "Edit(.git/**)",
+                "Bash(gh secret:*)",
+                "Bash(git push * +main*)",
+                "Bash(schtasks:*)"]}}))
         patch = mock.patch.object(cb, "MANAGED", managed)
         patch.start()
         self.addCleanup(patch.stop)
 
     def handed_back(self, text=SCRIPT % (HEAD, "applied"), answered="yes", name="edit.py", paths=("edited.txt",)):
         script = self.put(self.tree / "artifacts" / "handoff" / name, text)
-        self.record = {"run": "20261208-120000", "group": "A8", "issues": [8], "branch": "fix/it", "head": HEAD,
-                       "script": f"artifacts/handoff/{name}", "receipt": f"artifacts/handoff/{name}.receipt",
-                       "paths": list(paths), "sha256": dr._sha256(script),
-                       "rows": {"#8": {"marked": "OWNER", "before": "none"}}}
+        self.record = {
+            "run": "20261208-120000",
+            "group": "A8",
+            "issues": [8],
+            "branch": "fix/it",
+            "head": HEAD,
+            "script": f"artifacts/handoff/{name}",
+            "receipt": f"artifacts/handoff/{name}.receipt",
+            "paths": list(paths),
+            "sha256": dr._sha256(script),
+            "rows": {"#8": {"marked": "OWNER", "before": "none"}}}
         dr._save_handbacks(self.parent / BACKEND, {WORKTREE: self.record})
         self.planned(step("s1"))
-        cb.save(self.run_dir, "s1.result.json", {"handbacks": [
-            {"issues": [8], "script": script.as_posix(), "sha256": self.record["sha256"]}]})
+        cb.save(
+            self.run_dir,
+            "s1.result.json",
+            {"handbacks": [
+                {"issues": [8], "script": script.as_posix(), "sha256": self.record["sha256"]}]})
         self.assertEqual((0, "Q1"), self.ask("Apply?", "--issue", f"{BACKEND}#8", kind="script"))
         if answered:
             self.assertEqual(0, self.answer("Q1", answered)[0])
@@ -99,8 +126,10 @@ class TheApprovals(Workspace):
         self.assertEqual(["once"], self.edits())
 
     def test_a_shell_script_runs_in_its_worktree(self):
-        self.handed_back(f"echo once >> edited.txt\nprintf 'head {HEAD}\\napplied\\n' > "
-                         "artifacts/handoff/edit.sh.receipt\n", name="edit.sh")
+        self.handed_back(
+            f"echo once >> edited.txt\nprintf 'head {HEAD}\\napplied\\n' > "
+            "artifacts/handoff/edit.sh.receipt\n",
+            name="edit.sh")
         self.assertEqual((0, "applied"), self.apply())
         self.assertEqual(["once"], self.edits())
 
@@ -132,16 +161,28 @@ class TheApprovals(Workspace):
     def test_a_replaced_hand_back_is_asked_and_run_as_the_repository_records_it(self):
         # `replace` moved the record to a corrected script; the night's result still names the one that failed.
         failed = self.put(self.tree / "artifacts" / "handoff" / "edit.py", SCRIPT % (HEAD, "failed"))
-        fixed = self.put(self.tree / "artifacts" / "handoff" / "fix.py",
-                         SCRIPT.replace("edit.py.receipt", "fix.py.receipt") % (HEAD, "applied"))
-        dr._save_handbacks(self.parent / BACKEND, {WORKTREE: {
-            "run": "20261208-120000", "group": "A8", "issues": [8], "branch": "fix/it", "head": HEAD,
-            "script": "artifacts/handoff/fix.py", "receipt": "artifacts/handoff/fix.py.receipt",
-            "paths": ["edited.txt"], "sha256": dr._sha256(fixed),
-            "rows": {"#8": {"marked": "OWNER", "before": "none"}}}})
+        fixed = self.put(
+            self.tree / "artifacts" / "handoff" / "fix.py",
+            SCRIPT.replace("edit.py.receipt", "fix.py.receipt") % (HEAD, "applied"))
+        dr._save_handbacks(
+            self.parent / BACKEND,
+            {WORKTREE: {
+                "run": "20261208-120000",
+                "group": "A8",
+                "issues": [8],
+                "branch": "fix/it",
+                "head": HEAD,
+                "script": "artifacts/handoff/fix.py",
+                "receipt": "artifacts/handoff/fix.py.receipt",
+                "paths": ["edited.txt"],
+                "sha256": dr._sha256(fixed),
+                "rows": {"#8": {"marked": "OWNER", "before": "none"}}}})
         self.planned(step("s1"))
-        cb.save(self.run_dir, "s1.result.json", {"handbacks": [
-            {"issues": [8], "script": failed.as_posix(), "sha256": dr._sha256(failed)}]})
+        cb.save(
+            self.run_dir,
+            "s1.result.json",
+            {"handbacks": [
+                {"issues": [8], "script": failed.as_posix(), "sha256": dr._sha256(failed)}]})
         self.assertEqual((0, "Q1"), self.ask("Apply?", "--issue", f"{BACKEND}#8", kind="script"))
         self.assertTrue(Path(cb.load(self.run_dir, "questions.json")["Q1"]["script"]).samefile(fixed))
         self.assertEqual(0, self.answer("Q1", "yes")[0])
@@ -156,20 +197,33 @@ class TheApprovals(Workspace):
         self.refuses_to_apply("not the hand-back's")
 
     def test_what_the_deny_core_refuses_needs_the_terminal(self):
-        for name, text, paths in (("out.py", SCRIPT, ("edited.txt", "../../../elsewhere.txt")),
-                                  ("git.py", SCRIPT, (".git/config",)), ("bat.cmd", "echo", ("edited.txt",)),
-                                  ("a.py", SCRIPT + 'run(["gh", "secret", "set"])\n', ("edited.txt",)),
-                                  ("b.sh", "git  push origin +main\n", ("edited.txt",)),
-                                  ("c.sh", "schtasks.exe /create\n", ("edited.txt",))):
+        for name, text, paths in (
+            ("out.py", SCRIPT, ("edited.txt", "../../../elsewhere.txt")),
+            ("git.py", SCRIPT, (".git/config",)),
+            ("bat.cmd", "echo", ("edited.txt",)),
+            ("a.py", SCRIPT + 'run(["gh", "secret", "set"])\n', ("edited.txt",)),
+            ("b.sh", "git  push origin +main\n", ("edited.txt",)),
+            ("c.sh", "schtasks.exe /create\n", ("edited.txt",))
+        ):
             with self.subTest(name=name):
                 asked = {"kind": "script", "answer": "yes", "repo": BACKEND}
                 script = self.put(self.tree / "artifacts" / "handoff" / name, text)
-                record = {"run": "20261208-120000", "group": "A8", "issues": [8], "branch": "fix/it", "head": HEAD,
-                          "script": f"artifacts/handoff/{name}", "receipt": f"artifacts/handoff/{name}.receipt",
-                          "paths": list(paths), "sha256": dr._sha256(script), "rows": {}}
+                record = {
+                    "run": "20261208-120000",
+                    "group": "A8",
+                    "issues": [8],
+                    "branch": "fix/it",
+                    "head": HEAD,
+                    "script": f"artifacts/handoff/{name}",
+                    "receipt": f"artifacts/handoff/{name}.receipt",
+                    "paths": list(paths),
+                    "sha256": dr._sha256(script),
+                    "rows": {}}
                 dr._save_handbacks(self.parent / BACKEND, {WORKTREE: record})
-                cb.save(self.run_dir, "questions.json", {"Q1": {**asked, "script": script.as_posix(),
-                                                                "sha256": record["sha256"]}})
+                cb.save(
+                    self.run_dir,
+                    "questions.json",
+                    {"Q1": {**asked, "script": script.as_posix(), "sha256": record["sha256"]}})
                 self.refuses_to_apply("needs the terminal")
                 # The owner ran it there, and the yes after that is only read back.
                 self.put(self.tree / record["receipt"], f"head {HEAD}\napplied\n")
@@ -254,8 +308,10 @@ class TheApprovals(Workspace):
             kind, said = self.decided(f"{HELPER} approve-merge Q1 {run}", tool)
             self.assertEqual("ask", kind)
             self.assertTrue(said.endswith(f" | Q1: Сделать? ({BACKEND}#7, PR #5)"), said)
-        for line, told in ((f"{HELPER} automerge on --by terminal {run}", "automerge on"),
-                           (f"{HELPER} autofile --by=telegram off {run}\n", "autofile off")):
+        for line, told in (
+            (f"{HELPER} automerge on --by terminal {run}", "automerge on"),
+            (f"{HELPER} autofile --by=telegram off {run}\n", "autofile off")
+        ):
             with self.subTest(line=line):
                 kind, said = self.decided(line)
                 self.assertEqual(("ask", told), (kind, said.rpartition(" | ")[2]))
@@ -264,14 +320,17 @@ class TheApprovals(Workspace):
         self.merge_asked(answered=None)
         self.ask("Which one?")
         run = f"--run {self.run_name}"
-        for line, why in ((f"approve-merge Q9 {run}", "Q9 is no merge question of the open run"),
-                          (f"approve-merge Q2 {run}", "Q2 is no merge question of the open run"),
-                          (f"apply Q1 {run}", "Q1 is no script question of the open run"),
-                          ("approve-merge Q1 --run 20200101-000000", "the open run is " + self.run_name),
-                          ("approve-merge Q1", "the following arguments are required: --run"),
-                          (f"automerge on {run}", "required: --by"),
-                          (f"approve-issue {BACKEND} --from gone.md --kind bug --severity low --area code --route hand {run}",
-                           "gone.md")):
+        for line, why in (
+            (f"approve-merge Q9 {run}", "Q9 is no merge question of the open run"),
+            (f"approve-merge Q2 {run}", "Q2 is no merge question of the open run"),
+            (f"apply Q1 {run}", "Q1 is no script question of the open run"),
+            ("approve-merge Q1 --run 20200101-000000", "the open run is " + self.run_name),
+            ("approve-merge Q1", "the following arguments are required: --run"),
+            (f"automerge on {run}", "required: --by"),
+            (
+                f"approve-issue {BACKEND} --from gone.md --kind bug --severity low --area code --route hand {run}",
+                "gone.md")
+        ):
             with self.subTest(line=line):
                 kind, said = self.decided(f"{HELPER} {line}")
                 self.assertEqual("deny", kind)
@@ -283,12 +342,14 @@ class TheApprovals(Workspace):
 
     def test_a_line_that_stood_on_a_prompt_is_refused_with_its_unread_part_and_the_plain_one_passes(self):
         run = f"--run {self.run_name}"
-        for line, part in ((f"{HELPER} $c {run}", "the helper's subcommand, `$c`"),
-                           (f'timeout 60 {HELPER} status --run "$(cat run.txt)"', "`$(cat run.txt)`"),
-                           (f"for n in 1 2; do timeout 60 {HELPER} question add --issue b#$n {run}; done", "`$n`"),
-                           (f"py -3.12 - <<E\nprint('$D')\nE\n{HELPER} status {run}", "`$D` in what Python is fed"),
-                           (f'py -3.12 -c "print($(cat x))"; {HELPER} status {run}', "`$(cat x)` in the text Python runs"),
-                           (f"{HELPER} status 'unclosed", "a quote with no end")):
+        for line, part in (
+            (f"{HELPER} $c {run}", "the helper's subcommand, `$c`"),
+            (f'timeout 60 {HELPER} status --run "$(cat run.txt)"', "`$(cat run.txt)`"),
+            (f"for n in 1 2; do timeout 60 {HELPER} question add --issue b#$n {run}; done", "`$n`"),
+            (f"py -3.12 - <<E\nprint('$D')\nE\n{HELPER} status {run}", "`$D` in what Python is fed"),
+            (f'py -3.12 -c "print($(cat x))"; {HELPER} status {run}', "`$(cat x)` in the text Python runs"),
+            (f"{HELPER} status 'unclosed", "a quote with no end")
+        ):
             with self.subTest(line=line):
                 kind, said = self.decided(line)
                 self.assertEqual("deny", kind)
@@ -301,9 +362,20 @@ class TheApprovals(Workspace):
         self.merge_asked(answered=None)
         call = f"{HELPER} approve-merge Q1 --run {self.run_name}"
         self.assertEqual("ask", self.decided(call)[0])
-        for line in (f"c='{call}'; $c", f"q=Q1; {call.replace('Q1', '$q')}", f"echo $({call})", f"bash <<'E'\n{call}\nE",
-                     f"echo '{call}' > x.sh; bash x.sh", f"{call} | tail -1", f"{call} && echo done", f"{call} 2>&1",
-                     f"{call} # Q1", f"{call}\n{call}", f"cd x && {call}", call.replace("Q1", "'Q1'")):
+        for line in (
+            f"c='{call}'; $c",
+            f"q=Q1; {call.replace('Q1', '$q')}",
+            f"echo $({call})",
+            f"bash <<'E'\n{call}\nE",
+            f"echo '{call}' > x.sh; bash x.sh",
+            f"{call} | tail -1",
+            f"{call} && echo done",
+            f"{call} 2>&1",
+            f"{call} # Q1",
+            f"{call}\n{call}",
+            f"cd x && {call}",
+            call.replace("Q1", "'Q1'")
+        ):
             with self.subTest(line=line):
                 self.assertEqual("deny", self.decided(line)[0])
 
@@ -314,8 +386,18 @@ class TheApprovals(Workspace):
 
     def test_a_refusal_is_as_quick_for_a_line_built_of_what_the_mask_looks_for(self):
         # Claude Code runs the line where the hook outlasts its time. Processor time, since a busy host stretches the clock.
-        for text in ("token" * 40000, "token-" * 40000, "token " * 40000, "a=" * 40000, " " * 40000, "x" * 40000,
-                     "://" * 40000, "://a:" * 40000, "-----BEGIN " * 20000, "bearer " * 40000):
+        for text in (
+            "token" * 40000,
+            "token-" * 40000,
+            "token " * 40000,
+            "a=" * 40000,
+            " " * 40000,
+            "x" * 40000,
+            "://" * 40000,
+            "://a:" * 40000,
+            "-----BEGIN " * 20000,
+            "bearer " * 40000
+        ):
             with self.subTest(text=text[:12]):
                 began = time.process_time()
                 self.assertEqual("deny", self.decided(f"{HELPER} $(: {text}) --run r")[0])
@@ -333,11 +415,13 @@ class TheApprovals(Workspace):
     def test_approve_merge_adds_label_and_plans_a_run(self):
         self.merge_asked()
         self.assertEqual((0, f"label agent-merge-ok on {BACKEND}#7, s2 runs it"), self.approve())
-        self.assertEqual([["issue", "edit", "7", "--repo", f"o/{BACKEND}", "--add-label", "agent-merge-ok"]],
-                         self.labelled())
+        self.assertEqual(
+            [["issue", "edit", "7", "--repo", f"o/{BACKEND}", "--add-label", "agent-merge-ok"]],
+            self.labelled())
         planned = self.steps()["s2"]
-        self.assertEqual(("run", BACKEND, "pending", f"label agent-merge-ok on {BACKEND}#7, Q1"),
-                         tuple(planned[key] for key in ("kind", "repo", "status", "trigger")))
+        self.assertEqual(
+            ("run", BACKEND, "pending", f"label agent-merge-ok on {BACKEND}#7, Q1"),
+            tuple(planned[key] for key in ("kind", "repo", "status", "trigger")))
         # A second call plans nothing more, and the plan stands when the session rewrites it.
         self.assertEqual(f"label agent-merge-ok on {BACKEND}#7, s2 runs it", self.approve()[1])
         self.assertEqual([], self.calls)
@@ -347,8 +431,10 @@ class TheApprovals(Workspace):
     def test_approve_merge_leaves_a_night_already_planned_to_take_it(self):
         self.merge_asked()
         # A night planned on a wait whose condition had come before anyone waited, which brings nothing.
-        self.planned(*self.steps().values(), wait("s2", cond="date", until="2020-01-01"),
-                     step("s3", after=["s2"], trigger="s2 came"))
+        self.planned(
+            *self.steps().values(),
+            wait("s2", cond="date", until="2020-01-01"),
+            step("s3", after=["s2"], trigger="s2 came"))
         self.wake()
         self.ended("s2")
         self.assertEqual((0, f"label agent-merge-ok on {BACKEND}#7, s3 runs it"), self.approve())
@@ -374,16 +460,23 @@ class TheAutomerge(Workspace):
     def setUp(self):
         super().setUp()
         self.start()
-        self.calls, self.read = [], {"state": "OPEN", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
-                                     "headRefOid": HEAD}
+        self.calls, self.read = [], {
+            "state": "OPEN",
+            "mergeable": "MERGEABLE",
+            "mergeStateStatus": "CLEAN",
+            "headRefOid": HEAD}
         self.checks, self.checked, self.label = 0, HEAD, 0
         self.files = [("src/app.ts", ""), ("docs/b.md", "docs/a.md")]
         self.closes = [f"https://github.com/o/{BACKEND}/pull/5"]
         self.text = {"author": {"login": "O"}, "body": "Refs #7", "headRefOid": HEAD, "isCrossRepository": False}
         # What the next reads of the state and of the checks answer, before `read` and `checks` do.
         self.reads, self.checks_first, self.clock, self.silent, self.states = [], [], Clock(), "", 0
-        for patch in (mock.patch.object(cb, "_child", self.child), mock.patch.object(cb, "path_which", lambda _: "gh"),
-                      mock.patch.object(cb, "helper", self.state), mock.patch.object(cb, "time", self.clock)):
+        for patch in (
+            mock.patch.object(cb, "_child", self.child),
+            mock.patch.object(cb, "path_which", lambda _: "gh"),
+            mock.patch.object(cb, "helper", self.state),
+            mock.patch.object(cb, "time", self.clock)
+        ):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -443,8 +536,9 @@ class TheAutomerge(Workspace):
             self.ended("s2")
             self.issue(BACKEND, 7, updated="2099-01-01T00:00:00Z")
             cb.survey(self.run_dir)
-            self.assertIn("a further one needs the owner's word", self.plan(
-                *self.steps().values(), step("s3", trigger=f"Q1, {BACKEND}#7"))[1])
+            self.assertIn(
+                "a further one needs the owner's word",
+                self.plan(*self.steps().values(), step("s3", trigger=f"Q1, {BACKEND}#7"))[1])
 
     def test_the_owner_turns_it_on_or_off_and_the_run_keeps_each_change(self):
         self.assertIn("automerge off", self.main("status", "--run", self.run_name)[1].splitlines()[0])
@@ -452,8 +546,9 @@ class TheAutomerge(Workspace):
         self.assertEqual((0, "automerge on"), self.automerge(by="terminal"))
         self.assertEqual((0, "automerge off"), self.automerge("off", "terminal"))
         changed = cb.load(self.run_dir, "state.json")["automerge_changed"]
-        self.assertEqual([("on", "the owner in Telegram"), ("off", "the owner in the terminal")],
-                         [(each["to"], each["by"]) for each in changed])
+        self.assertEqual(
+            [("on", "the owner in Telegram"), ("off", "the owner in the terminal")],
+            [(each["to"], each["by"]) for each in changed])
         lines = self.main("status", "--run", self.run_name)[1].splitlines()
         self.assertIn("automerge off", lines[0])
         self.assertIn(f"automerge changed: {'; '.join(cb.switched(self.run_dir, 'automerge'))}", lines)
@@ -471,10 +566,12 @@ class TheAutomerge(Workspace):
 
     def test_on_it_answers_a_clean_green_pull_request_and_labels_its_issue(self):
         self.automerge()
-        self.assertEqual((0, f"Q1 answered yes by automerge: label agent-merge-ok on {BACKEND}#7, s2 runs it"),
-                         self.merge_asked())
-        self.assertEqual([["issue", "edit", "7", "--repo", f"o/{BACKEND}", "--add-label", "agent-merge-ok"]],
-                         self.labelled())
+        self.assertEqual(
+            (0, f"Q1 answered yes by automerge: label agent-merge-ok on {BACKEND}#7, s2 runs it"),
+            self.merge_asked())
+        self.assertEqual(
+            [["issue", "edit", "7", "--repo", f"o/{BACKEND}", "--add-label", "agent-merge-ok"]],
+            self.labelled())
         asked = cb.load(self.run_dir, "questions.json")["Q1"]
         self.assertEqual(("yes", "automerge", "s2"), (asked["answer"], asked["by"], asked["night"]))
         self.assertEqual(f"label agent-merge-ok on {BACKEND}#7, Q1", self.steps()["s2"]["trigger"])
@@ -517,8 +614,10 @@ class TheAutomerge(Workspace):
 
     def test_an_unknown_mergeability_is_the_owners(self):
         self.automerge()
-        self.refused("GitHub did not answer: PR #5 reads UNKNOWN, UNKNOWN", mergeable="UNKNOWN",
-                     mergeStateStatus="UNKNOWN")
+        self.refused(
+            "GitHub did not answer: PR #5 reads UNKNOWN, UNKNOWN",
+            mergeable="UNKNOWN",
+            mergeStateStatus="UNKNOWN")
 
     def answered(self, said):
         self.assertEqual((0, f"Q1 answered yes by automerge: label agent-merge-ok on {BACKEND}#7, s2 runs it"), said)
@@ -550,9 +649,13 @@ class TheAutomerge(Workspace):
                 self.assertGreater(len(self.clock.slept), 2)
 
     def test_a_refusal_is_not_tried_again_now_or_at_a_wake(self):
-        for field, value in (("checks", 1), ("checks", 8), ("read", {"mergeable": "CONFLICTING",
-                                                                     "mergeStateStatus": "UNKNOWN"}),
-                             ("files", [("CLAUDE.md", "")]), ("closes", [])):
+        for field, value in (
+            ("checks", 1),
+            ("checks", 8),
+            ("read", {"mergeable": "CONFLICTING", "mergeStateStatus": "UNKNOWN"}),
+            ("files", [("CLAUDE.md", "")]),
+            ("closes", [])
+        ):
             with self.subTest(field=field, value=value):
                 self.setUp()
                 self.automerge()
@@ -571,10 +674,12 @@ class TheAutomerge(Workspace):
         self.assertEqual(2, self.states)
 
     def test_what_changes_during_the_wait_leaves_the_merge_to_the_owner(self):
-        for why, change in (("the setting is off", lambda: self.automerge("off")),
-                            ("the run is stopped", lambda: self.main("stop", "--run", self.run_name)),
-                            ("Q2 on the issue is still open", lambda: self.ask("Which?", "--issue", f"{BACKEND}#7")),
-                            ("it is answered already", lambda: self.answer("Q1", "no"))):
+        for why, change in (
+            ("the setting is off", lambda: self.automerge("off")),
+            ("the run is stopped", lambda: self.main("stop", "--run", self.run_name)),
+            ("Q2 on the issue is still open", lambda: self.ask("Which?", "--issue", f"{BACKEND}#7")),
+            ("it is answered already", lambda: self.answer("Q1", "no"))
+        ):
             with self.subTest(why=why):
                 self.setUp()
                 self.automerge()
@@ -591,8 +696,11 @@ class TheAutomerge(Workspace):
     def test_a_merge_github_did_not_answer_for_is_answered_at_the_next_wake(self):
         self.unanswered()
         self.silent = ""
-        self.assertEqual([f"Q1 answered yes by automerge: label agent-merge-ok on {BACKEND}#7, s2 runs it",
-                          f"launch s2 {BACKEND} --pairs 4"], self.wake())
+        self.assertEqual(
+            [
+                f"Q1 answered yes by automerge: label agent-merge-ok on {BACKEND}#7, s2 runs it",
+                f"launch s2 {BACKEND} --pairs 4"],
+            self.wake())
         asked = cb.load(self.run_dir, "questions.json")["Q1"]
         self.assertEqual(("yes", "automerge", None), (asked["answer"], asked["by"], asked["asked"]))
 
@@ -604,8 +712,10 @@ class TheAutomerge(Workspace):
         self.assertEqual(1, len(self.labelled()))
 
     def test_a_wake_that_finds_a_refusal_says_it_once_and_tries_no_more(self):
-        for field, value, why in (("checks", 1, "checks are not all green"),
-                                  ("read", {"headRefOid": "c" * 40}, f"moved from {HEAD}")):
+        for field, value, why in (
+            ("checks", 1, "checks are not all green"),
+            ("read", {"headRefOid": "c" * 40}, f"moved from {HEAD}")
+        ):
             with self.subTest(field=field):
                 self.setUp()
                 self.unanswered()
@@ -657,8 +767,10 @@ class TheAutomerge(Workspace):
         self.refused("lists 2 of its 101 files")
 
     def test_a_pull_request_that_is_not_the_one_closing_the_issue_is_the_owners(self):
-        for closes in ([f"https://github.com/o/{FRONTEND}/pull/5"],
-                       [f"https://github.com/o/{BACKEND}/pull/5", f"https://github.com/o/{BACKEND}/pull/6"]):
+        for closes in (
+            [f"https://github.com/o/{FRONTEND}/pull/5"],
+            [f"https://github.com/o/{BACKEND}/pull/5", f"https://github.com/o/{BACKEND}/pull/6"]
+        ):
             with self.subTest(closes=closes):
                 self.setUp()
                 self.automerge()
@@ -668,10 +780,17 @@ class TheAutomerge(Workspace):
     def part(self, run="20261209-200000", **fields):
         """A pull request that closes nothing, and the night of its repository that sent it back."""
         self.closes = []
-        entry = {"status": "returned", "closed_from": "stopped", "issues": [7], "keys": ["#7"], "pr": 5,
-                 "launched": "2026-12-09T20:05:00+00:00", "review_end": "clean",
-                 "rounds": [{"kind": "full", "raised": 0, "fixed": 0, "refused": 0}],
-                 "decisions": ["kept the name", f"reviewed {HEAD}"], **fields}
+        entry = {
+            "status": "returned",
+            "closed_from": "stopped",
+            "issues": [7],
+            "keys": ["#7"],
+            "pr": 5,
+            "launched": "2026-12-09T20:05:00+00:00",
+            "review_end": "clean",
+            "rounds": [{"kind": "full", "raised": 0, "fixed": 0, "refused": 0}],
+            "decisions": ["kept the name", f"reviewed {HEAD}"],
+            **fields}
         path = self.parent / BACKEND / "artifacts" / "dispatch" / run / "state.json"
         self.put(path, json.dumps({"run": run, "groups": {"A7": entry}}))
         return path
@@ -690,7 +809,8 @@ class TheAutomerge(Workspace):
         other = "b" * 40
         unnamed = "the last night's result for the issue does not name it"
         cases = (
-            ("the night names another", {"pr": 6}, {}, unnamed), ("it names none", {"pr": None}, {}, unnamed),
+            ("the night names another", {"pr": 6}, {}, unnamed),
+            ("it names none", {"pr": None}, {}, unnamed),
             ("the night is at it still", {"status": "running", "closed_from": None}, {}, unnamed),
             ("another issue's night", {"issues": [8], "keys": ["#8"]}, {}, unnamed),
             ("at its ceiling", {"review_end": "ceiling"}, {}, "its review did not end clean"),
@@ -700,8 +820,11 @@ class TheAutomerge(Workspace):
             ("a fork", {}, {"isCrossRepository": True}, "not the repository owner's"),
             ("a stranger", {}, {"author": {"login": "stranger"}}, "not the repository owner's"),
             ("moved as it was read", {}, {"headRefOid": other}, f"it moved from {HEAD}"),
-            ("a body with no word of it", {}, {"body": "See #7, Refs #70, Part of o/other#7"},
-             "says neither Refs #7 nor Part of #7"),
+            (
+                "a body with no word of it",
+                {},
+                {"body": "See #7, Refs #70, Part of o/other#7"},
+                "says neither Refs #7 nor Part of #7"),
             ("no body", {}, {"body": None}, "says neither Refs #7 nor Part of #7"))
         for name, night, text, why in cases:
             with self.subTest(name):
@@ -736,8 +859,9 @@ class TheAutomerge(Workspace):
         self.automerge()
         self.ask("Which option?", "--issue", f"{BACKEND}#7")
         code, said = self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")
-        self.assertEqual((0, "Q2, asked: automerge leaves it to the owner, Q1 on the issue is still open"),
-                         (code, said))
+        self.assertEqual(
+            (0, "Q2, asked: automerge leaves it to the owner, Q1 on the issue is still open"),
+            (code, said))
         self.assertEqual([], self.calls)
 
     def test_a_label_that_did_not_land_leaves_the_question_open(self):
@@ -746,11 +870,25 @@ class TheAutomerge(Workspace):
         self.refused("was not added, gh exited 1: HTTP 403", tried=1)
 
     def test_a_deny_a_guard_settings_or_a_ruleset_is_the_owners(self):
-        for path in (".claude/settings.json", ".claude/settings.local.json", "payload/.claude/settings.json",
-                     ".harness/settings.base.json", ".claude/commands/ship.md", "payload/.claude/agents/a.md",
-                     ".claude/hooks/guard-git-argv.py", "src/AuthGuard.ts", ".github/workflows/ci.yml",
-                     "rulesets/main.json", "harness_sync/render.py", ".claude/scripts/conduct_board.py",
-                     ".claude/scripts/pr-checks.sh", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json", ".claude.json"):
+        for path in (
+            ".claude/settings.json",
+            ".claude/settings.local.json",
+            "payload/.claude/settings.json",
+            ".harness/settings.base.json",
+            ".claude/commands/ship.md",
+            "payload/.claude/agents/a.md",
+            ".claude/hooks/guard-git-argv.py",
+            "src/AuthGuard.ts",
+            ".github/workflows/ci.yml",
+            "rulesets/main.json",
+            "harness_sync/render.py",
+            ".claude/scripts/conduct_board.py",
+            ".claude/scripts/pr-checks.sh",
+            "CLAUDE.md",
+            "CLAUDE.local.md",
+            ".mcp.json",
+            ".claude.json"
+        ):
             for files in ([(path, "")], [("src/moved.json", path)]):
                 with self.subTest(path=path, renamed=bool(files[0][1])):
                     self.setUp()
@@ -779,9 +917,11 @@ class TheAutofile(Workspace):
         # The board counts filings by the day, so a midnight inside a test would part a filing from its count.
         now = cb.now()
         self.enterContext(mock.patch.object(cb, "now", lambda: now))
-        for patch in (mock.patch.object(issue_filing, "create", self.create),
-                      mock.patch.object(issue_filing, "helper", self.listed),
-                      mock.patch.object(issue_filing, "owned_issues", self.owners)):
+        for patch in (
+            mock.patch.object(issue_filing, "create", self.create),
+            mock.patch.object(issue_filing, "helper", self.listed),
+            mock.patch.object(issue_filing, "owned_issues", self.owners)
+        ):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -799,13 +939,27 @@ class TheAutofile(Workspace):
         return number, f"https://github.com/{slug}/issues/{number}"
 
     def autofile(self, switch="on"):
-        self.assertEqual((0, f"autofile {switch}"), self.main("autofile", switch, "--by", "telegram", "--run",
-                                                              self.run_name))
+        self.assertEqual(
+            (0, f"autofile {switch}"),
+            self.main("autofile", switch, "--by", "telegram", "--run", self.run_name))
 
     def file(self, title="A finding", repo=BACKEND, command="file-issue", source=None):
         source = source or self.put(self.run_dir / "issue.md", f"{title}\n\nWhat was found.\n\n{TRAILER}\n")
-        return self.main(command, repo, "--from", source, "--kind", "bug", "--severity", "medium", "--area", "code",
-                         "--route", "hand", "--run", self.run_name)
+        return self.main(
+            command,
+            repo,
+            "--from",
+            source,
+            "--kind",
+            "bug",
+            "--severity",
+            "medium",
+            "--area",
+            "code",
+            "--route",
+            "hand",
+            "--run",
+            self.run_name)
 
     def test_on_an_issue_is_filed_with_its_row_and_shown(self):
         self.autofile()
@@ -817,7 +971,9 @@ class TheAutofile(Workspace):
         self.assertEqual([(BACKEND, 101)], self.synced)
         self.assertIn("autofile on (1 of 50 today)", self.main("status", "--run", self.run_name)[1].splitlines()[0])
         report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8")
-        self.assertRegex(report, rf"## Issues filed\n\n- {BACKEND}#101 {url}: A finding, by the run's autofile setting, ")
+        self.assertRegex(
+            report,
+            rf"## Issues filed\n\n- {BACKEND}#101 {url}: A finding, by the run's autofile setting, ")
         self.assertIn("- autofile on at the end", report)
         self.assertRegex(report, r"- autofile turned on at \S+ by the owner in Telegram")
 
@@ -842,8 +998,11 @@ class TheAutofile(Workspace):
         self.autofile()
         state = cb.load(self.run_dir, "state.json")
         cb.save(self.run_dir, "state.json", {**state, "repos": [BACKEND, "example-frontend"]})
-        for repo, said in ((ADMIN, "is not in this run's scope"), ("elsewhere", "is not in this run's scope"),
-                           ("example-frontend", "nothing is run, asked or recorded")):
+        for repo, said in (
+            (ADMIN, "is not in this run's scope"),
+            ("elsewhere", "is not in this run's scope"),
+            ("example-frontend", "nothing is run, asked or recorded")
+        ):
             for command in ("file-issue", "approve-issue"):
                 with self.subTest(repo=repo, command=command):
                     self.assertIn(said, self.file(repo=repo, command=command)[1])
@@ -854,8 +1013,21 @@ class TheAutofile(Workspace):
             for route in ("sweep", "mutation"):
                 with self.subTest(command=command, route=route), contextlib.redirect_stderr(io.StringIO()), \
                         self.assertRaises(SystemExit):
-                    cb._parser().parse_args([command, BACKEND, "--from", "x", "--kind", "bug", "--severity", "low",
-                                             "--area", "code", "--run", "r", "--route", route])
+                    cb._parser().parse_args([
+                        command,
+                        BACKEND,
+                        "--from",
+                        "x",
+                        "--kind",
+                        "bug",
+                        "--severity",
+                        "low",
+                        "--area",
+                        "code",
+                        "--run",
+                        "r",
+                        "--route",
+                        route])
 
     def test_a_text_from_outside_the_run_is_never_filed(self):
         self.autofile()
@@ -870,8 +1042,9 @@ class TheAutofile(Workspace):
         for repo, source in ((BACKEND, None), (ADMIN, None), (ADMIN, crlf)):
             for command in ("file-issue", "approve-issue"):
                 with self.subTest(repo=repo, source=source, command=command):
-                    self.assertIn(f"filed already, as {BACKEND}#101", self.file(repo=repo, source=source,
-                                                                                command=command)[1])
+                    self.assertIn(
+                        f"filed already, as {BACKEND}#101",
+                        self.file(repo=repo, source=source, command=command)[1])
         # An earlier run's filing counts too.
         shutil.move(self.run_dir / cb.FILED, self.put(self.root / "artifacts/conduct/20200101-000000/x", "").parent)
         self.assertIn("filed already", self.file()[1])
@@ -891,7 +1064,14 @@ class TheAutofile(Workspace):
     def test_the_setting_files_fifty_a_day_and_the_next_is_the_owners(self):
         self.autofile()
         today = cb.now().isoformat()
-        kept = [{"at": today, "by": "autofile", "repo": BACKEND, "sha256": str(n), "number": n, "url": "u", "title": "t"}
+        kept = [{
+            "at": today,
+            "by": "autofile",
+            "repo": BACKEND,
+            "sha256": str(n),
+            "number": n,
+            "url": "u",
+            "title": "t"}
                 for n in range(1, cb.FILINGS_A_DAY)]
         # The owner's own and another day's do not count, and an earlier run's of today does.
         yesterday = (cb.now() - timedelta(days=1)).isoformat()
@@ -919,8 +1099,9 @@ class TheAutofile(Workspace):
         self.result = None
         self.assertIn("has no known end", self.file(command="approve-issue")[1])
         self.assertEqual(1, cb.filed_today())
-        self.assertIn(f"- {BACKEND}, whether it was filed is not known: A finding",
-                      cb.filing_line(cb.load(self.run_dir, cb.FILED, list)[0]))
+        self.assertIn(
+            f"- {BACKEND}, whether it was filed is not known: A finding",
+            cb.filing_line(cb.load(self.run_dir, cb.FILED, list)[0]))
         (record,) = cb.load(self.run_dir, cb.FILED, list)
         late = (cb.now() - timedelta(seconds=cb.FILING_WAIT + 1)).isoformat()
         cb.save(self.run_dir, cb.FILED, [{**record, "at": late}])
@@ -941,8 +1122,12 @@ class TheAutofile(Workspace):
                 f"--route hand --run {self.run_name}")
         said = json.loads(cb.prompt(json.dumps({"tool_name": "Bash", "tool_input": {"command": line}})))
         self.assertTrue(said["hookSpecificOutput"]["permissionDecisionReason"].endswith("issue.md: A finding"))
-        self.assertEqual("", cb.prompt(json.dumps({"tool_name": "Bash", "tool_input": {
-            "command": line.replace("approve-issue", "file-issue")}})))
+        self.assertEqual(
+            "",
+            cb.prompt(json.dumps({
+                "tool_name": "Bash",
+                "tool_input": {
+                    "command": line.replace("approve-issue", "file-issue")}})))
 
 
 class TheFiling(unittest.TestCase):
@@ -955,18 +1140,26 @@ class TheFiling(unittest.TestCase):
         self.root, self.log = parent / "shop", parent / "gh.log"
         scripts = self.root / ".claude" / "scripts"
         scripts.mkdir(parents=True)
-        for name in ("gh-issue-create.sh", "gh-label-ensure.sh", "gh-read-bound.sh", "pick-python.sh",
-                     "private-names.sh", "private_names.py"):
+        for name in (
+            "gh-issue-create.sh",
+            "gh-label-ensure.sh",
+            "gh-read-bound.sh",
+            "pick-python.sh",
+            "private-names.sh",
+            "private_names.py"
+        ):
             shutil.copy(SCRIPTS / name, scripts)
         (self.root / ".harness").mkdir()
         (self.root / ".harness" / "config.json").write_text('{"repo": "o/shop"}', encoding="utf-8")
         (parent / ".private").mkdir()
         (parent / ".private" / "harness-targets.json").write_text(
-            '[{"repo": "o/vault", "config": {"repo": "o/vault"}}]', encoding="utf-8")
+            '[{"repo": "o/vault", "config": {"repo": "o/vault"}}]',
+            encoding="utf-8")
         binaries = parent / "bin"
         binaries.mkdir()
         gh = binaries / "gh"
-        gh.write_text(f"""#!/usr/bin/env bash
+        gh.write_text(
+            f"""#!/usr/bin/env bash
 printf '%s\\n' "$*" >> '{self.log.as_posix()}'
 case "$*" in
   *"repo view o/vault"*) echo PRIVATE ;;
@@ -976,7 +1169,9 @@ case "$*" in
   *"issue create"*) cat >/dev/null; echo "${{GH_SAYS-https://github.com/o/shop/issues/12}}"; exit "${{GH_EXIT-0}}" ;;
   *) echo "unexpected: $*" >&2; exit 99 ;;
 esac
-""", encoding="utf-8", newline="\n")
+""",
+            encoding="utf-8",
+            newline="\n")
         gh.chmod(0o755)
         patch = mock.patch.dict(os.environ, {"PATH": f"{binaries}{os.pathsep}{os.environ['PATH']}"})
         patch.start()
@@ -990,14 +1185,16 @@ esac
 
     def test_the_repositorys_own_helper_files_it(self):
         self.assertEqual((12, "https://github.com/o/shop/issues/12"), self.create())
-        self.assertIn("--repo o/shop --title A finding --label bug --label medium --label code",
-                      self.log.read_text(encoding="utf-8"))
+        self.assertIn(
+            "--repo o/shop --title A finding --label bug --label medium --label code",
+            self.log.read_text(encoding="utf-8"))
 
     def test_a_private_name_and_a_word_outside_the_closed_sets_file_nothing(self):
-        for said, options in (('exited 5: refused: the text names "vault"', {"body": "Seen in vault."}),
-                              ("exited 2: not a kind", {"labels": ("chore", "medium", "code", "hand")}),
-                              ("exited 2: the body does not end with the trailer",
-                               {"labels": ("bug", "medium", "code", "sweep")})):
+        for said, options in (
+            ('exited 5: refused: the text names "vault"', {"body": "Seen in vault."}),
+            ("exited 2: not a kind", {"labels": ("chore", "medium", "code", "hand")}),
+            ("exited 2: the body does not end with the trailer", {"labels": ("bug", "medium", "code", "sweep")})
+        ):
             with self.subTest(said=said), self.assertRaisesRegex(issue_filing.NotFiled, said):
                 self.create(**options)
         self.assertFalse(self.filed())
@@ -1023,15 +1220,20 @@ class TheConductorsOwnScripts(Workspace):
     def setUp(self):
         super().setUp()
         self.start()
-        managed = self.put(self.parent / "managed-settings.json", json.dumps({"permissions": {"deny": [
-            "Bash(gh secret:*)"]}}))
+        managed = self.put(
+            self.parent / "managed-settings.json",
+            json.dumps({"permissions": {"deny": [
+                "Bash(gh secret:*)"]}}))
         self.gh = []
 
         def child(argv, cwd):
             self.gh.append(argv[1:])
             return 0, json.dumps({"isPrivate": argv[3] == f"o/{BACKEND}"}), ""
-        for patch in (mock.patch.object(cb, "_child", child), mock.patch.object(cb, "path_which", lambda _name: "gh"),
-                      mock.patch.object(cb, "MANAGED", managed)):
+        for patch in (
+            mock.patch.object(cb, "_child", child),
+            mock.patch.object(cb, "path_which", lambda _name: "gh"),
+            mock.patch.object(cb, "MANAGED", managed)
+        ):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -1059,13 +1261,16 @@ class TheConductorsOwnScripts(Workspace):
     def test_the_question_carries_the_digests_and_says_where_it_publishes_in_public(self):
         script = self.written()
         texts = self.text.relative_to(self.root).as_posix()
-        self.assertEqual((0, "Q1"), self.own(script, "--texts", texts, "--publishes", f"{HARNESS},{BACKEND}",
-                                             answered=None))
+        self.assertEqual(
+            (0, "Q1"),
+            self.own(script, "--texts", texts, "--publishes", f"{HARNESS},{BACKEND}", answered=None))
         asked = cb.load(self.run_dir, "questions.json")["Q1"]
-        self.assertEqual((script, dr._sha256(self.root / script), {texts: dr._sha256(self.text)}),
-                         (asked["script"], asked["sha256"], asked["texts"]))
-        self.assertEqual(([HARNESS, BACKEND], [HARNESS], [], None),
-                         (asked["publishes"], asked["public"], asked["paths"], asked["issue"]))
+        self.assertEqual(
+            (script, dr._sha256(self.root / script), {texts: dr._sha256(self.text)}),
+            (asked["script"], asked["sha256"], asked["texts"]))
+        self.assertEqual(
+            ([HARNESS, BACKEND], [HARNESS], [], None),
+            (asked["publishes"], asked["public"], asked["paths"], asked["issue"]))
         # A visibility that does not read is taken as public.
         with mock.patch.object(cb, "_child", lambda *_: (1, "", "denied")):
             self.assertEqual([BACKEND], cb.own_script(self.run_dir, script, [texts], [BACKEND])["public"])
@@ -1082,14 +1287,18 @@ class TheConductorsOwnScripts(Workspace):
         self.assertEqual((0, "already applied"), self.apply())
         self.assertEqual(["once"], self.edits())
         line, = self.scripts_in_report()
-        self.assertRegex(line, rf"^- Q1, the conductor's own artifacts/conduct/{self.run_name}/own.py: answered yes, "
-                               r"run by apply \S+; receipt: applied$")
+        self.assertRegex(
+            line,
+            rf"^- Q1, the conductor's own artifacts/conduct/{self.run_name}/own.py: answered yes, "
+            r"run by apply \S+; receipt: applied$")
 
     def test_no_runs_nothing(self):
         self.own(self.written(), answered="no")
         self.refuses_to_apply("Q1 was not answered yes")
-        self.assertEqual(["- Q1, the conductor's own artifacts/conduct/" f"{self.run_name}/own.py: answered no; "
-                          "receipt: none"], self.scripts_in_report())
+        self.assertEqual(
+            ["- Q1, the conductor's own artifacts/conduct/" f"{self.run_name}/own.py: answered no; "
+             "receipt: none"],
+            self.scripts_in_report())
 
     def test_a_script_or_a_text_changed_after_the_question_is_refused(self):
         script = self.written()
@@ -1140,14 +1349,16 @@ class TheConductorsOwnScripts(Workspace):
         outside = self.put(self.root / "own.py", OWN % "applied").relative_to(self.root).as_posix()
         silent = self.written("print('no receipt')\n", name="silent.py")
         other = self.written(OWN % "applied" + "# writes other.py.receipt\n", name="other.py")
-        for options, said in (((outside,), "is not a file under"),
-                              ((f"artifacts/conduct/{self.run_name}/../../../own.py",), "is not a file under"),
-                              ((script, "--texts", "own.py"), "own.py is not a file under"),
-                              ((silent,), "does not spell out its receipt's name, silent.py.receipt"),
-                              ((other,), "does not spell out its receipt's name, other.py.receipt"),
-                              ((script, "--publishes", HARNESS), "takes --texts"),
-                              ((script, "--texts", texts, "--publishes", "nowhere"), "nowhere is not in"),
-                              ((script, "--issue", f"{BACKEND}#8"), "asked with no --issue")):
+        for options, said in (
+            ((outside,), "is not a file under"),
+            ((f"artifacts/conduct/{self.run_name}/../../../own.py",), "is not a file under"),
+            ((script, "--texts", "own.py"), "own.py is not a file under"),
+            ((silent,), "does not spell out its receipt's name, silent.py.receipt"),
+            ((other,), "does not spell out its receipt's name, other.py.receipt"),
+            ((script, "--publishes", HARNESS), "takes --texts"),
+            ((script, "--texts", texts, "--publishes", "nowhere"), "nowhere is not in"),
+            ((script, "--issue", f"{BACKEND}#8"), "asked with no --issue")
+        ):
             with self.subTest(options=options):
                 code, line = self.own(*options, answered=None)
                 self.assertEqual(2, code, line)
@@ -1163,12 +1374,14 @@ class TheConductorsOwnScripts(Workspace):
         self.assertIn("already reads applied", self.own(script, answered=None)[1])
 
     def test_what_a_chat_cannot_approve_needs_the_terminal(self):
-        for name, extra, paths in (("out.py", "", f"edited.txt,{self.parent / 'elsewhere.txt'}"),
-                                   ("git.py", "", ".git/config"),
-                                   ("nested.py", "", ".claude/worktrees/x/.git/config"),
-                                   ("sib.py", "", (self.parent / BACKEND / ".git" / "config").as_posix()),
-                                   ("deny.py", "# gh secret set\n", ""),
-                                   ("admin.py", "# sudo\n", "")):
+        for name, extra, paths in (
+            ("out.py", "", f"edited.txt,{self.parent / 'elsewhere.txt'}"),
+            ("git.py", "", ".git/config"),
+            ("nested.py", "", ".claude/worktrees/x/.git/config"),
+            ("sib.py", "", (self.parent / BACKEND / ".git" / "config").as_posix()),
+            ("deny.py", "# gh secret set\n", ""),
+            ("admin.py", "# sudo\n", "")
+        ):
             with self.subTest(name=name):
                 cb.save(self.run_dir, "questions.json", {})
                 text = (OWN % "applied").replace("own.py.receipt", f"{name}.receipt") + extra
@@ -1180,12 +1393,24 @@ class TheConductorsOwnScripts(Workspace):
         self.assertEqual((0, "applied"), self.apply())
 
     def test_a_hand_back_question_an_older_helper_kept_is_still_reported(self):
-        cb.save(self.run_dir, "questions.json", {"Q1": {
-            "kind": "script", "text": "Apply?", "repo": BACKEND, "issue": 8, "script": "gone/edit.py", "sha256": "0",
-            "added": "t", "asked": None, "answer": "yes", "answered": "t"}})
-        self.assertEqual([f"- Q1, {BACKEND}#8's hand-back gone/edit.py: answered yes, who ran it not recorded; receipt: "
-                          "none"],
-                         self.scripts_in_report())
+        cb.save(
+            self.run_dir,
+            "questions.json",
+            {"Q1": {
+                "kind": "script",
+                "text": "Apply?",
+                "repo": BACKEND,
+                "issue": 8,
+                "script": "gone/edit.py",
+                "sha256": "0",
+                "added": "t",
+                "asked": None,
+                "answer": "yes",
+                "answered": "t"}})
+        self.assertEqual(
+            [f"- Q1, {BACKEND}#8's hand-back gone/edit.py: answered yes, who ran it not recorded; receipt: "
+             "none"],
+            self.scripts_in_report())
 
 
 class TheReport(Workspace):
@@ -1205,23 +1430,33 @@ class TheReport(Workspace):
         self.ended("s1", tokens=[7, 3, 0.25])
         counts = {"input_tokens": 1, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 3, "output_tokens": 1}
         turns = [{"id": "m1", "usage": counts}, {"id": "m1", "usage": {**counts, "output_tokens": 9}}, {"content": "x"}]
-        self.put(self.parent / "projects" / dr.project_slug(str(self.root)) / "session-1.jsonl",
-                 "\n".join(json.dumps({"message": turn}) for turn in turns) + "\nnot json\n")
+        self.put(
+            self.parent / "projects" / dr.project_slug(str(self.root)) / "session-1.jsonl",
+            "\n".join(json.dumps({"message": turn}) for turn in turns) + "\nnot json\n")
         text = self.report()
-        for line in ("- s1 done, trigger first run: night 20261208-120000 ended night-end, merged PR #50, 0 handed "
-                     "back, 1 filed", "- tokens: 107 in, cache included, 23 out, $1.75",
-                     "- 1 wakes, at most 4 of 6 executors at once",
-                     "- tokens of the sessions that held the run: 6 in, cache included, 9 out"):
+        for line in (
+            "- s1 done, trigger first run: night 20261208-120000 ended night-end, merged PR #50, 0 handed "
+            "back, 1 filed",
+            "- tokens: 107 in, cache included, 23 out, $1.75",
+            "- 1 wakes, at most 4 of 6 executors at once",
+            "- tokens of the sessions that held the run: 6 in, cache included, 9 out"
+        ):
             self.assertIn(line, text.splitlines())
 
     def test_the_report_lists_each_command_a_night_ended_as_hung(self):
-        hang = {"group": "G1", "command": "dotnet test", "seconds": 9180, "followed": "the executor was told and went on"}
+        hang = {
+            "group": "G1",
+            "command": "dotnet test",
+            "seconds": 9180,
+            "followed": "the executor was told and went on"}
         cb.save(self.run_dir, "s1.result.json", {**NIGHT, "hangs": [hang, "garbled"]})
         self.ended("s1")
         lines = self.report().splitlines()
         at = lines.index("- s1 done, trigger first run: night 20261208-120000 ended night-end, merged PR #50, 0 handed "
                          "back, 1 filed")
-        self.assertEqual('  - hung in G1: "dotnet test" stood 153 min; the executor was told and went on', lines[at + 1])
+        self.assertEqual(
+            '  - hung in G1: "dotnet test" stood 153 min; the executor was told and went on',
+            lines[at + 1])
 
     def test_the_report_closes_the_run_only_when_nothing_runs_and_nothing_is_asked(self):
         opened = self.root / "artifacts" / "conduct" / "open"
@@ -1275,8 +1510,9 @@ class TheSleep(Workspace):
         self.assertEqual("stay: --sleep is off", self.check())
         self.assertEqual((0, "sleep on"), self.sleep("on", "--by", "terminal"))
         changed = cb.load(self.run_dir, "state.json")["sleep_changed"]
-        self.assertEqual([("off", "the owner in Telegram"), ("on", "the owner in the terminal")],
-                         [(each["to"], each["by"]) for each in changed])
+        self.assertEqual(
+            [("off", "the owner in Telegram"), ("on", "the owner in the terminal")],
+            [(each["to"], each["by"]) for each in changed])
         lines = [f"{each['to']} at {each['at']} by {each['by']}" for each in changed]
         self.assertIn(f"sleep changed: {'; '.join(lines)}", self.main("status", "--run", self.run_name)[1].splitlines())
         self.table[20] = 2000.0
@@ -1284,8 +1520,9 @@ class TheSleep(Workspace):
             self.assertIn("does not hold the run", self.sleep("off", "--by", "terminal")[1])
         report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8").splitlines()
         self.assertIn("- --sleep on at the end", report)
-        self.assertEqual([f"- --sleep turned {each['to']} at {each['at']} by {each['by']}" for each in changed],
-                         [line for line in report if line.startswith("- --sleep turned")])
+        self.assertEqual(
+            [f"- --sleep turned {each['to']} at {each['at']} by {each['by']}" for each in changed],
+            [line for line in report if line.startswith("- --sleep turned")])
 
     def test_without_the_token_nothing_suspends_the_machine_until_a_resume_names_it(self):
         self.start()
@@ -1293,8 +1530,9 @@ class TheSleep(Workspace):
         self.assertEqual("stay: --sleep is off", self.check())
         self.assertEqual((3, self.run_name), self.main("start", "--sleep"))
         state = cb.load(self.run_dir, "state.json")
-        self.assertEqual((True, ["the owner in the terminal"]),
-                         (state["sleep"], [change["by"] for change in state["sleep_changed"]]))
+        self.assertEqual(
+            (True, ["the owner in the terminal"]),
+            (state["sleep"], [change["by"] for change in state["sleep_changed"]]))
         self.main("report", "--run", self.run_name)
         self.assertEqual("sleep: the run is closed", self.check())
 
@@ -1314,8 +1552,9 @@ class TheSleep(Workspace):
         self.assertEqual("stay: another Claude Code session runs, pid 42", self.check())
         self.others = [10]
         # A /deps night holds the machine by a power request, which the suspend does not honour.
-        night = self.put(self.parent / BACKEND / "artifacts" / "dispatch" / "20261209-030000" / "state.json",
-                         json.dumps({"kind": "deps", "deps": {"pid": os.getpid()}}))
+        night = self.put(
+            self.parent / BACKEND / "artifacts" / "dispatch" / "20261209-030000" / "state.json",
+            json.dumps({"kind": "deps", "deps": {"pid": os.getpid()}}))
         self.assertEqual(f"stay: a /deps night runs, {BACKEND} 20261209-030000", self.check())
         # One that died unreported, its pid another process's since, is no night.
         os.utime(night, (0, 0))
@@ -1353,14 +1592,18 @@ class TheSleep(Workspace):
         reset = cb.moment(later).isoformat(timespec="minutes")
         self.assertEqual(f"sleep: every night waits on a usage limit, the first reset at {reset}", self.check())
         self.assertEqual(f"{self.run_name} is running", conduct_watch.check(self.root, self.fail, 9e9))
-        self.assertEqual(f"stay: sleep was tried once already as every night waits on a usage limit, the first reset "
-                         f"at {reset}", self.check())
+        self.assertEqual(
+            f"stay: sleep was tried once already as every night waits on a usage limit, the first reset "
+            f"at {reset}",
+            self.check())
         steps = self.steps()
         soon = (cb.now() + timedelta(minutes=30)).isoformat(timespec="seconds")
         steps["s2"]["cond"]["until"] = soon
         cb.save(self.run_dir, "plan.json", list(steps.values()))
-        self.assertEqual(f"stay: a usage limit resets at {cb.moment(soon).isoformat(timespec='minutes')}, within "
-                         "the hour", self.check())
+        self.assertEqual(
+            f"stay: a usage limit resets at {cb.moment(soon).isoformat(timespec='minutes')}, within "
+            "the hour",
+            self.check())
         steps["s2"]["cond"] = {"type": "pr-merged", "number": 5, "until": None}
         cb.save(self.run_dir, "plan.json", list(steps.values()))
         self.assertEqual("stay: the run is open, and s2 runs but a usage limit's wait", self.check())
@@ -1407,8 +1650,12 @@ class TheNews(Workspace):
         self.issue(ADMIN, 1, is_open=False, updated="2026-12-02T00:00:00Z")
         self.issue(ADMIN, 1, updated="2026-12-03T00:00:00Z")
         cb.survey(self.run_dir, told=False)
-        self.assertEqual([f"changed {BACKEND}#2 owner (was ready) Title", f"new {BACKEND}#4 ready New one",
-                          f"closed {BACKEND}#3 closed (was ready) Title"], self.news())
+        self.assertEqual(
+            [
+                f"changed {BACKEND}#2 owner (was ready) Title",
+                f"new {BACKEND}#4 ready New one",
+                f"closed {BACKEND}#3 closed (was ready) Title"],
+            self.news())
         self.assertEqual(["none"], self.news())
         # What the session's own survey prints is told by its lines.
         self.issue(BACKEND, 5)
@@ -1426,9 +1673,12 @@ class TheNews(Workspace):
         cb.survey(self.run_dir, told=False)
         # A row the night moved to the owner is a give-back the session may answer while the night runs;
         # one it paused, closed or filed ready is the night's own.
-        self.assertEqual([f"changed {BACKEND}#2 owner (was ready; s1 runs there) Title",
-                          f"new {BACKEND}#5 owner (s1 runs there) Title", f"new {BACKEND}#6 paused (s1 runs there) Title"],
-                         self.news())
+        self.assertEqual(
+            [
+                f"changed {BACKEND}#2 owner (was ready; s1 runs there) Title",
+                f"new {BACKEND}#5 owner (s1 runs there) Title",
+                f"new {BACKEND}#6 paused (s1 runs there) Title"],
+            self.news())
 
     def test_an_issue_opened_and_closed_between_two_reads_wakes_nobody_and_is_reported(self):
         self.issue(BACKEND, 4, is_open=False)
@@ -1479,8 +1729,9 @@ class TheNews(Workspace):
         def told(minutes):
             with mock.patch.object(cb, "now", lambda: filed + timedelta(minutes=minutes)):
                 return bool(cb.red_due(self.run_dir))
-        self.assertEqual([19, False, 20, True, 21, False, 79, False, 80, True, 139, False, 140, True],
-                         [each for at in (19, 20, 21, 79, 80, 139, 140) for each in (at, told(at))])
+        self.assertEqual(
+            [19, False, 20, True, 21, False, 79, False, 80, True, 139, False, 140, True],
+            [each for at in (19, 20, 21, 79, 80, 139, 140) for each in (at, told(at))])
         # What a stopped listener missed is told once.
         self.assertEqual([True, False], [told(500), told(501)])
         self.put(self.run_dir / "stop", "x")
@@ -1508,15 +1759,21 @@ class TheNews(Workspace):
         """GitHub's answers of a red run 77, whose one job ended at `step`, and of the newest run beside it."""
         api = f"repos/o/{BACKEND}"
         body = f"Red: https://github.com/o/{BACKEND}/actions/runs/77" if body is None else body
-        answers = {f"{api}/issues/4": {"body": body}, f"{api}/actions/runs/77": self.RED_RUN,
-                   f"{api}/actions/workflows/5/runs?branch=main&event=push&status=completed&per_page=1":
-                       {"workflow_runs": [{"conclusion": newest, "run_number": number, "html_url": "https://run/11"}]},
-                   f"{api}/actions/runs/77/jobs?filter=all&per_page=100":
-                       {"jobs": [{"conclusion": conclusion, "steps": [
-                                     {"name": "Set up job", "conclusion": "success"},
-                                     {"name": step, "conclusion": conclusion}, *more]},
-                                 {"conclusion": "cancelled", "steps": None},
-                                 {"conclusion": "success", "steps": [{"name": "Test", "conclusion": "failure"}]}]}}
+        answers = {
+            f"{api}/issues/4": {"body": body},
+            f"{api}/actions/runs/77": self.RED_RUN,
+            f"{api}/actions/workflows/5/runs?branch=main&event=push&status=completed&per_page=1":
+                {"workflow_runs": [{"conclusion": newest, "run_number": number, "html_url": "https://run/11"}]},
+            f"{api}/actions/runs/77/jobs?filter=all&per_page=100":
+                {"jobs": [
+                    {
+                        "conclusion": conclusion,
+                        "steps": [
+                            {"name": "Set up job", "conclusion": "success"},
+                            {"name": step, "conclusion": conclusion},
+                            *more]},
+                    {"conclusion": "cancelled", "steps": None},
+                    {"conclusion": "success", "steps": [{"name": "Test", "conclusion": "failure"}]}]}}
         return mock.patch.object(cb, "_github", answers.__getitem__)
 
     def test_a_check_that_failed_and_a_newer_green_run_ask_the_owner_at_once(self):
@@ -1549,24 +1806,39 @@ class TheNews(Workspace):
     def test_only_a_check_that_failed_and_is_green_since_is_a_persons(self):
         repo = cb.repositories([BACKEND])[0]
         config = json.loads((repo.path / ".harness" / "config.json").read_text(encoding="utf-8"))
-        self.put(repo.path / ".harness" / "config.json", json.dumps({**config, "runner_steps": ["Restore*", "Pull", "*"]}))
-        for given, green in (({}, True), ({"conclusion": "timed_out"}, True), ({"step": "Pull it"}, True),
-                             ({"step": "Restore packages"}, False), ({"step": "Pull"}, False),
-                             ({"step": "Set up job"}, False), ({"conclusion": "cancelled"}, True),
-                             # A job cancelled in a fetch is the runner's, unless a check of it failed as well.
-                             ({"step": "Pull", "conclusion": "cancelled"}, False),
-                             ({"step": "Pull", "more": [{"name": "Test", "conclusion": "cancelled"}]}, False),
-                             ({"step": "Pull", "more": [{"name": "Test", "conclusion": "failure"}]}, True),
-                             ({"newest": "failure"}, False), ({"number": 10}, False), ({"body": "no run"}, False),
-                             ({"body": "https://github.com/o/other/actions/runs/77"}, False)):
+        self.put(
+            repo.path / ".harness" / "config.json",
+            json.dumps({**config, "runner_steps": ["Restore*", "Pull", "*"]}))
+        for given, green in (
+            ({}, True),
+            ({"conclusion": "timed_out"}, True),
+            ({"step": "Pull it"}, True),
+            ({"step": "Restore packages"}, False),
+            ({"step": "Pull"}, False),
+            ({"step": "Set up job"}, False),
+            ({"conclusion": "cancelled"}, True),
+            # A job cancelled in a fetch is the runner's, unless a check of it failed as well.
+            ({"step": "Pull", "conclusion": "cancelled"}, False),
+            ({"step": "Pull", "more": [{"name": "Test", "conclusion": "cancelled"}]}, False),
+            ({"step": "Pull", "more": [{"name": "Test", "conclusion": "failure"}]}, True),
+            ({"newest": "failure"}, False),
+            ({"number": 10}, False),
+            ({"body": "no run"}, False),
+            ({"body": "https://github.com/o/other/actions/runs/77"}, False)
+        ):
             with self.subTest(given), self.github(**given):
                 self.assertEqual("https://run/11" if green else "", cb.green_since(repo, 4))
         with mock.patch.object(cb, "_github", side_effect=cb.actions_minutes.Unread("no network")):
             self.assertIsNone(cb.green_since(repo, 4))
 
     def test_a_red_main_under_repair_or_the_owners_already_is_not_asked_about(self):
-        for kind, why, asked in (("ready", "", True), ("blocked", "grouped with #2", True), ("owner", "", False),
-                                 ("blocked", cb.IN_PROGRESS, False), ("paused", "", False)):
+        for kind, why, asked in (
+            ("ready", "", True),
+            ("blocked", "grouped with #2", True),
+            ("owner", "", False),
+            ("blocked", cb.IN_PROGRESS, False),
+            ("paused", "", False)
+        ):
             with self.subTest(kind, why=why):
                 self.assertEqual(asked, cb.red_unsettled({"title": "main is red", "class": kind, "why": why}))
         self.assertFalse(cb.red_unsettled({"title": "main is red:", "class": "ready", "why": ""}))
@@ -1584,12 +1856,15 @@ class TheNews(Workspace):
         self.assertIn("listening: no", self.main("status", "--run", self.run_name)[1].splitlines())
         self.table[77] = 7.0
         cb.save(self.run_dir, "listener.json", {"pid": 77, "started": 7.0, "since": "2026-12-09T10:00:00.000+05:00"})
-        self.assertIn("listening: since 2026-12-09T10:00:00.000+05:00",
-                      self.main("status", "--run", self.run_name)[1].splitlines())
+        self.assertIn(
+            "listening: since 2026-12-09T10:00:00.000+05:00",
+            self.main("status", "--run", self.run_name)[1].splitlines())
         # A listener on a stopped run would end at once and wake the session, for as long as a night runs on.
         self.table.pop(77)
         self.main("stop", "--run", self.run_name)
-        self.assertIn("listening: none, the run is stopped", self.main("status", "--run", self.run_name)[1].splitlines())
+        self.assertIn(
+            "listening: none, the run is stopped",
+            self.main("status", "--run", self.run_name)[1].splitlines())
 
 
 class ThePrompts(Workspace):
@@ -1614,8 +1889,12 @@ class ThePrompts(Workspace):
         self.calls += 1
         given = given or {"command": command, "description": "Do it"}
         self.said("assistant", {"type": "tool_use", "id": f"toolu_{self.calls}", "name": tool, "input": given})
-        event = {"hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": given, "permission_mode": mode,
-                 "transcript_path": str(self.transcript)}
+        event = {
+            "hook_event_name": "PermissionRequest",
+            "tool_name": tool,
+            "tool_input": given,
+            "permission_mode": mode,
+            "transcript_path": str(self.transcript)}
         sleep = self.clock.sleep
 
         def wait(seconds):
@@ -1629,8 +1908,10 @@ class ThePrompts(Workspace):
         return json.loads(said)["hookSpecificOutput"]["decision"] if said else None
 
     def ended(self, content, is_error=True, **fields):
-        self.said("user", {"type": "tool_result", "tool_use_id": f"toolu_{self.calls}", "content": content,
-                           "is_error": is_error}, **fields)
+        self.said(
+            "user",
+            {"type": "tool_result", "tool_use_id": f"toolu_{self.calls}", "content": content, "is_error": is_error},
+            **fields)
 
     def kept(self):
         cb.settle_prompts(self.run_dir)
@@ -1640,8 +1921,13 @@ class ThePrompts(Workspace):
         decision = self.prompted("curl https://example.com")
         self.assertEqual("deny", decision["behavior"])
         self.assertEqual(cb.PROMPT_LIMIT, sum(self.clock.slept))
-        for part in ("within 10 minutes", "Bash `curl https://example.com`", "Go on with other work",
-                     "a form that needs no approval", "no leave to reach the same end another way"):
+        for part in (
+            "within 10 minutes",
+            "Bash `curl https://example.com`",
+            "Go on with other work",
+            "a form that needs no approval",
+            "no leave to reach the same end another way"
+        ):
             self.assertIn(part, decision["message"])
         self.ended(decision["message"], toolDenialKind="permission-rule")
         (record,) = self.kept()
@@ -1649,8 +1935,11 @@ class ThePrompts(Workspace):
         self.assertIsNotNone(record["ended"])
 
     def test_an_approval_never_ends_by_itself(self):
-        for line in (f"{HELPER} approve-merge Q1 --run r", f"{HELPER} apply Q1 --run r",
-                     f"{HELPER} automerge on --by telegram --run r"):
+        for line in (
+            f"{HELPER} approve-merge Q1 --run r",
+            f"{HELPER} apply Q1 --run r",
+            f"{HELPER} automerge on --by telegram --run r"
+        ):
             with self.subTest(line=line):
                 self.assertIsNone(self.prompted(line))
         self.assertEqual([], self.clock.slept)
@@ -1661,8 +1950,9 @@ class ThePrompts(Workspace):
 
     def test_the_owners_answer_is_kept_and_ends_the_wait(self):
         self.assertIsNone(self.prompted("a", during=lambda: self.ended("done", is_error=False)))
-        self.assertIsNone(self.prompted("b", during=lambda: self.ended(
-            "The user doesn't want to proceed", toolDenialKind="user-rejected")))
+        self.assertIsNone(self.prompted(
+            "b",
+            during=lambda: self.ended("The user doesn't want to proceed", toolDenialKind="user-rejected")))
         self.assertEqual([cb.PROMPT_POLL] * 2, self.clock.slept)
         self.assertEqual(["allowed", "denied by the owner"], [each["how"] for each in self.kept()])
 
@@ -1688,8 +1978,9 @@ class ThePrompts(Workspace):
         self.assertEqual("prompts today 1 (stood 0 min)", cb.prompts_line(self.run_dir))
 
     def test_a_line_says_what_put_the_prompt_up(self):
-        self.put(self.root / ".claude" / "settings.json", json.dumps({"permissions": {"ask": [
-            "Bash(bash artifacts/handoff/*)", "Bash(gh release:*)", "WebFetch"]}}))
+        self.put(
+            self.root / ".claude" / "settings.json",
+            json.dumps({"permissions": {"ask": ["Bash(bash artifacts/handoff/*)", "Bash(gh release:*)", "WebFetch"]}}))
         for command, tool, mode, cause in (
                 ("bash artifacts/handoff/x.sh", "Bash", "auto", "the ask rule Bash(bash artifacts/handoff/*)"),
                 ("gh release list", "Bash", "default", "the ask rule Bash(gh release:*)"),
@@ -1701,18 +1992,22 @@ class ThePrompts(Workspace):
         self.prompted(None, "AskUserQuestion", "auto", questions=[])
         self.assertEqual("a question of the session's own", self.kept()[-1]["cause"])
         self.prompted(None, "WebFetch", "auto", url="https://example.com")
-        self.assertEqual(("the ask rule WebFetch", "https://example.com"),
-                         tuple(self.kept()[-1][key] for key in ("cause", "command")))
+        self.assertEqual(
+            ("the ask rule WebFetch", "https://example.com"),
+            tuple(self.kept()[-1][key] for key in ("cause", "command")))
 
     def test_a_line_holds_the_first_200_characters_with_secrets_masked(self):
         for command, secret in (
-                ("curl -H 'Authorization: Bearer abc.def-123' x", "abc.def-123"),
-                ("GH_TOKEN=s3cr3tvalue gh api x", "s3cr3tvalue"), ("x --password 's3cr3t value' y", "s3cr3t value"),
-                ("curl https://me:s3cr3tvalue@example.com", "s3cr3tvalue"), ("echo ghp_abcdefghij0123456789", "ghp_abc"),
-                ('curl -d \'{"api_key": "s3cr3tvalue"}\' x', "s3cr3tvalue"),
-                ("echo 123456789:AAabcdefghijklmnopqrstuvwxyz0123456", "AAabcdef"),
-                # One the cut would leave half of.
-                ("y" * 180 + " TOKEN=s3cr3tvalue", "s3cr")):
+            ("curl -H 'Authorization: Bearer abc.def-123' x", "abc.def-123"),
+            ("GH_TOKEN=s3cr3tvalue gh api x", "s3cr3tvalue"),
+            ("x --password 's3cr3t value' y", "s3cr3t value"),
+            ("curl https://me:s3cr3tvalue@example.com", "s3cr3tvalue"),
+            ("echo ghp_abcdefghij0123456789", "ghp_abc"),
+            ('curl -d \'{"api_key": "s3cr3tvalue"}\' x', "s3cr3tvalue"),
+            ("echo 123456789:AAabcdefghijklmnopqrstuvwxyz0123456", "AAabcdef"),
+            # One the cut would leave half of.
+            ("y" * 180 + " TOKEN=s3cr3tvalue", "s3cr")
+        ):
             with self.subTest(command=command):
                 decision = self.prompted(command)
                 self.assertNotIn(secret, decision["message"])
@@ -1731,8 +2026,9 @@ class ThePrompts(Workspace):
         ago = lambda minutes: (cb.now() - timedelta(minutes=minutes)).isoformat()  # noqa: E731
         with mock.patch.object(cb, "now", lambda now=cb.now().replace(hour=12): now):
             # The approval still stands, so it counts to now; a prompt of another day does not.
-            cb._save_prompts(self.run_dir, [{**early, "at": ago(2000)}, {**early, "at": ago(60), "stood": 600},
-                                            {**approval, "at": ago(20)}])
+            cb._save_prompts(
+                self.run_dir,
+                [{**early, "at": ago(2000)}, {**early, "at": ago(60), "stood": 600}, {**approval, "at": ago(20)}])
             self.assertEqual("prompts today 2 (stood 30 min, 1 ended unanswered)", line())
             # A session that went away with its prompt up no longer waits.
             self.table.clear()
@@ -1746,19 +2042,29 @@ class TheCommand(unittest.TestCase):
         return frontmatter_list((COMMANDS / "conduct.md").read_text(encoding="utf-8"), key)
 
     def test_the_grants_are_the_helpers_the_runs_files_and_the_channel(self):
-        board = [name for name in cb._parser()._subparsers._group_actions[0].choices if name not in (*cb.APPROVALS, *cb.HOOKS)]
+        board = [name for name in cb._parser()._subparsers._group_actions[0].choices if name not in (
+            *cb.APPROVALS,
+            *cb.HOOKS)]
         self.assertEqual(
-            {"Read", "Grep", "Glob", "Edit(artifacts/conduct/**)", "Edit(./artifacts/conduct/**)",
-             *(f"Bash(py -3.12 .claude/scripts/conduct_board.py {name}:*)" for name in board),
-             "Bash(py -3.12 .claude/scripts/conduct_run.py:*)",
-             "Bash(py -3.12 .claude/scripts/conduct_checks.py read:*)",
-             "Bash(py -3.12 .claude/scripts/conduct_checks.py rerun:*)", "Bash(bash .claude/scripts/system-sleep.sh)",
-             "mcp__plugin_telegram_telegram__reply", "mcp__plugin_telegram_telegram__edit_message"},
+            {
+                "Read",
+                "Grep",
+                "Glob",
+                "Edit(artifacts/conduct/**)",
+                "Edit(./artifacts/conduct/**)",
+                *(f"Bash(py -3.12 .claude/scripts/conduct_board.py {name}:*)" for name in board),
+                "Bash(py -3.12 .claude/scripts/conduct_run.py:*)",
+                "Bash(py -3.12 .claude/scripts/conduct_checks.py read:*)",
+                "Bash(py -3.12 .claude/scripts/conduct_checks.py rerun:*)",
+                "Bash(bash .claude/scripts/system-sleep.sh)",
+                "mcp__plugin_telegram_telegram__reply",
+                "mcp__plugin_telegram_telegram__edit_message"},
             set(self.frontmatter("allowed-tools")))
 
     def test_an_approval_is_put_to_the_owner_by_claude_code_itself(self):
         front = (COMMANDS / "conduct.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
-        self.assertTrue(front.endswith("""
+        self.assertTrue(
+            front.endswith("""
 hooks:
   PreToolUse:
     - matcher: "Bash|PowerShell"
@@ -1769,24 +2075,40 @@ hooks:
     - hooks:
         - type: command
           command: py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" permission
-          timeout: 900"""), front[-600:])
+          timeout: 900"""),
+            front[-600:])
         # Claude Code ends a hook at its `timeout`, 600 s where none is given, and drops its answer.
         self.assertGreater(900, cb.PROMPT_LIMIT + 60)
 
         def decided(line, event=None):
-            event = event or json.dumps({"tool_name": "Bash", "tool_input": {"command": line, "description": "Apply it"}})
-            done = subprocess.run([sys.executable, str(SCRIPTS / "conduct_board.py"), "prompt"], input=event.encode(),
-                                  capture_output=True, timeout=60)
+            event = event or json.dumps({
+                "tool_name": "Bash",
+                "tool_input": {"command": line, "description": "Apply it"}})
+            done = subprocess.run(
+                [sys.executable, str(SCRIPTS / "conduct_board.py"), "prompt"],
+                input=event.encode(),
+                capture_output=True,
+                timeout=60)
             self.assertEqual((0, b""), (done.returncode, done.stderr))
             return json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"] if done.stdout.strip() else None
         script = "py -3.12 .claude/scripts/conduct_board.py"
         for name in cb.APPROVALS:
-            for line in (f"{script} {name} Q1 --run r", f"cd x && {script}  {name} Q1", f'py -3.12 "{script[9:]}" {name}',
-                         f"{script} \\\n  {name} Q1", f"{script}\t{name} Q1", f's={script[9:]}; py -3.12 "$s" {name} Q1'):
+            for line in (
+                f"{script} {name} Q1 --run r",
+                f"cd x && {script}  {name} Q1",
+                f'py -3.12 "{script[9:]}" {name}',
+                f"{script} \\\n  {name} Q1",
+                f"{script}\t{name} Q1",
+                f's={script[9:]}; py -3.12 "$s" {name} Q1'
+            ):
                 with self.subTest(line=line):
                     self.assertEqual("deny", decided(line))
-        for line in (f"{script} wake --run r", f"{script} question add --kind script --run r", "git status",
-                     f"{script} status --run r | grep -vE 'x|automerge changed|y'"):
+        for line in (
+            f"{script} wake --run r",
+            f"{script} question add --kind script --run r",
+            "git status",
+            f"{script} status --run r | grep -vE 'x|automerge changed|y'"
+        ):
             with self.subTest(line=line):
                 self.assertIsNone(decided(line))
         for event in ("{", "[]", '{"tool_input": {}}'):
@@ -1842,44 +2164,72 @@ hooks:
         path = ".claude/scripts/conduct_board.py"
         script = f"py -3.12 {path}"
         for line in (
-                # What bash reads otherwise than this reader, or not at all.
-                f"{script} status 'unclosed", f'{script} status "$(', f"cat <<E\n{script} status", f"{script} status )",
-                f"case x in x) {script} status;; esac",
-                # The subcommand, the script or the whole command in an expansion.
-                f"c=apply; {script} $c Q1", f'{script} "$1" Q1', f"{script} $(cat c.txt) Q1", f"{script} `cat c.txt`",
-                f"{script} ${{c:-status}}", f"{script} $'apply' Q1", f"{script} {{apply,Q1}}", f"{script} appl?",
-                f's={path}; py -3.12 "$s" apply Q1', f'c="{script} apply"; $c Q1',
-                f'f() {{ {script} "$@"; }}; f apply Q1', f"set -- {script} apply Q1; \"$@\"",
-                # A command built for another reader.
-                f"eval '{script} apply Q1'", f'x="{script} apply"; eval "$x"', f'bash -c "$x"; {script} status',
-                f"echo '{script} apply Q1' | bash", f"echo '{script} apply Q1' | ssh host",
-                f"printf %s '{script} apply' | sh -s",
-                f"bash -c '{script} $0' apply", f"alias a='{script}'; a apply Q1",
-                f"cat > x.sh <<'E'\n{script} apply Q1\nE\nbash x.sh", f"echo '{script} apply' > x.sh; . ./x.sh",
-                f"echo '{script} apply' | tee x.sh; chmod +x x.sh; ./x.sh",
-                f"echo '{script} apply' > x.sh; timeout 60 bash x.sh",
-                f"echo '{script} apply' > x.sh; cp x.sh y.sh; bash y.sh",
-                # A launcher named by its path, and a shell fed its script by name.
-                f"/usr/bin/env bash <<'E'\n{script} apply Q1\nE", f"echo '{script} apply Q1' | /usr/bin/env bash",
-                f"/usr/bin/env bash -c '{script} $c Q1'", f"/usr/bin/timeout 60 {script} $c",
-                f"echo '{script} apply' > x.sh; /usr/bin/timeout 60 bash x.sh",
-                f"source /dev/stdin <<'E'\n{script} apply Q1\nE", f"echo '{script} apply Q1' | bash /dev/stdin",
-                f"PAGER='{script} apply Q1' git log", f"export PAGER='{script} apply Q1'; git log",
-                # The script run through another program.
-                f"timeout 60 {script} apply Q1", f"env A=1 {script} automerge on", f"nohup {script} approve-merge Q1 &",
-                f"echo apply Q1 | xargs {script}", f"find . -maxdepth 0 -exec {script} apply Q1 \\;",
-                f"pwsh -c '{script} apply Q1'", f"pwsh -c '{script} $c Q1'", f"cmd /c {script} apply Q1",
-                f"trap '{script} apply Q1' EXIT", f"py -3.12 -m pdb {path} apply Q1",
-                "py -3.12 -c 'import conduct_board; conduct_board.approve_merge(d, q)'",
-                "py -3.12 - <<'E'\nimport conduct_board\nconduct_board.apply(d, 'Q1')\nE",
-                f"cat x.py | py -3.12 -; {script} status",
-                # A subcommand the helper does not have, so one this reader does not know.
-                f"{script} Apply Q1", script,
-                # The autofile setting hidden, beside a filing the hook lets pass.
-                f"{script} file-issue b --from x.md --run r; s=autofile; {script} $s on --by terminal --run r",
-                f"{script} file-issue b --from x.md --run r && bash -c '{script} auto\"\"file on --run r'",
-                f"echo '{script} autofile on --by terminal' > x.sh; {script} file-issue b --run r; bash x.sh",
-                f"for c in autofile file-issue; do {script} $c on --run r; done"):
+            # What bash reads otherwise than this reader, or not at all.
+            f"{script} status 'unclosed",
+            f'{script} status "$(',
+            f"cat <<E\n{script} status",
+            f"{script} status )",
+            f"case x in x) {script} status;; esac",
+            # The subcommand, the script or the whole command in an expansion.
+            f"c=apply; {script} $c Q1",
+            f'{script} "$1" Q1',
+            f"{script} $(cat c.txt) Q1",
+            f"{script} `cat c.txt`",
+            f"{script} ${{c:-status}}",
+            f"{script} $'apply' Q1",
+            f"{script} {{apply,Q1}}",
+            f"{script} appl?",
+            f's={path}; py -3.12 "$s" apply Q1',
+            f'c="{script} apply"; $c Q1',
+            f'f() {{ {script} "$@"; }}; f apply Q1',
+            f"set -- {script} apply Q1; \"$@\"",
+            # A command built for another reader.
+            f"eval '{script} apply Q1'",
+            f'x="{script} apply"; eval "$x"',
+            f'bash -c "$x"; {script} status',
+            f"echo '{script} apply Q1' | bash",
+            f"echo '{script} apply Q1' | ssh host",
+            f"printf %s '{script} apply' | sh -s",
+            f"bash -c '{script} $0' apply",
+            f"alias a='{script}'; a apply Q1",
+            f"cat > x.sh <<'E'\n{script} apply Q1\nE\nbash x.sh",
+            f"echo '{script} apply' > x.sh; . ./x.sh",
+            f"echo '{script} apply' | tee x.sh; chmod +x x.sh; ./x.sh",
+            f"echo '{script} apply' > x.sh; timeout 60 bash x.sh",
+            f"echo '{script} apply' > x.sh; cp x.sh y.sh; bash y.sh",
+            # A launcher named by its path, and a shell fed its script by name.
+            f"/usr/bin/env bash <<'E'\n{script} apply Q1\nE",
+            f"echo '{script} apply Q1' | /usr/bin/env bash",
+            f"/usr/bin/env bash -c '{script} $c Q1'",
+            f"/usr/bin/timeout 60 {script} $c",
+            f"echo '{script} apply' > x.sh; /usr/bin/timeout 60 bash x.sh",
+            f"source /dev/stdin <<'E'\n{script} apply Q1\nE",
+            f"echo '{script} apply Q1' | bash /dev/stdin",
+            f"PAGER='{script} apply Q1' git log",
+            f"export PAGER='{script} apply Q1'; git log",
+            # The script run through another program.
+            f"timeout 60 {script} apply Q1",
+            f"env A=1 {script} automerge on",
+            f"nohup {script} approve-merge Q1 &",
+            f"echo apply Q1 | xargs {script}",
+            f"find . -maxdepth 0 -exec {script} apply Q1 \\;",
+            f"pwsh -c '{script} apply Q1'",
+            f"pwsh -c '{script} $c Q1'",
+            f"cmd /c {script} apply Q1",
+            f"trap '{script} apply Q1' EXIT",
+            f"py -3.12 -m pdb {path} apply Q1",
+            "py -3.12 -c 'import conduct_board; conduct_board.approve_merge(d, q)'",
+            "py -3.12 - <<'E'\nimport conduct_board\nconduct_board.apply(d, 'Q1')\nE",
+            f"cat x.py | py -3.12 -; {script} status",
+            # A subcommand the helper does not have, so one this reader does not know.
+            f"{script} Apply Q1",
+            script,
+            # The autofile setting hidden, beside a filing the hook lets pass.
+            f"{script} file-issue b --from x.md --run r; s=autofile; {script} $s on --by terminal --run r",
+            f"{script} file-issue b --from x.md --run r && bash -c '{script} auto\"\"file on --run r'",
+            f"echo '{script} autofile on --by terminal' > x.sh; {script} file-issue b --run r; bash x.sh",
+            f"for c in autofile file-issue; do {script} $c on --run r; done"
+        ):
             with self.subTest(line=line):
                 self.assertEqual("deny", self.decided(line))
 
@@ -1887,26 +2237,33 @@ hooks:
         path = ".claude/scripts/conduct_board.py"
         script = f"py -3.12 {path}"
         for line in (
-                f"{script} status --run 20261208-202554 | grep -vE '^listening|automerge changed|^repo'",
-                f"{script} question add --run r --from artifacts/conduct/r/ask.txt --kind merge --issue b#7 --pr 5; "
-                f"sed -n '/def .*automerge/,/^def /p' {path}",
-                f"{script} file-issue {BACKEND} --from artifacts/conduct/r/issue.md --kind bug --severity low "
-                "--area code --route hand --run r",
-                f"{script} status --run r | grep autofile",
-                f"grep -n automerge {path}", f"git grep -n 'apply' -- {path}", f"cat {path} | grep -c apply",
-                f"{script} status --run r # then apply Q1", f"{script} status --run r && echo 'apply Q1 next'",
-                f"{script} status --run r 2>&1 | tee artifacts/apply.txt", f"{script} wake --run \"$R\" > out.txt",
-                f"{script} question answer Q1 --run r --from artifacts/apply/answer.txt",
-                f"cat > ask.txt <<'E'\nOn yes, conduct_board.py apply Q1 runs it; it's public.\nE\n"
-                f"{script} question add --run r --from ask.txt --kind script",
-                f"printf '%s' 'conduct_board.py apply' > ask.txt && {script} question add --from ask.txt --run r",
-                f"for r in a b; do {script} survey --repos $r --run r; done", f"bash -c '{script} status --run r'",
-                f'n=$(({script.count("p")} + 1)); {script} status --run r', f"{script} --help",
-                f"py -3.12 .claude/scripts/conduct_run.py run s1 --run $R; {script} status --run $R",
-                f"bash .claude/scripts/gh-issue-hand.sh bug low harness <<'E'\nconduct_board.py apply fails\nE",
-                f"/usr/bin/grep -n automerge {path}",
-                f"{script} status --run r | awk '{{print $1}}' | sort -u",
-                "py -3.12 -m unittest test_conduct_approvals.TheAutomerge"):
+            f"{script} status --run 20261208-202554 | grep -vE '^listening|automerge changed|^repo'",
+            f"{script} question add --run r --from artifacts/conduct/r/ask.txt --kind merge --issue b#7 --pr 5; "
+            f"sed -n '/def .*automerge/,/^def /p' {path}",
+            f"{script} file-issue {BACKEND} --from artifacts/conduct/r/issue.md --kind bug --severity low "
+            "--area code --route hand --run r",
+            f"{script} status --run r | grep autofile",
+            f"grep -n automerge {path}",
+            f"git grep -n 'apply' -- {path}",
+            f"cat {path} | grep -c apply",
+            f"{script} status --run r # then apply Q1",
+            f"{script} status --run r && echo 'apply Q1 next'",
+            f"{script} status --run r 2>&1 | tee artifacts/apply.txt",
+            f"{script} wake --run \"$R\" > out.txt",
+            f"{script} question answer Q1 --run r --from artifacts/apply/answer.txt",
+            f"cat > ask.txt <<'E'\nOn yes, conduct_board.py apply Q1 runs it; it's public.\nE\n"
+            f"{script} question add --run r --from ask.txt --kind script",
+            f"printf '%s' 'conduct_board.py apply' > ask.txt && {script} question add --from ask.txt --run r",
+            f"for r in a b; do {script} survey --repos $r --run r; done",
+            f"bash -c '{script} status --run r'",
+            f'n=$(({script.count("p")} + 1)); {script} status --run r',
+            f"{script} --help",
+            f"py -3.12 .claude/scripts/conduct_run.py run s1 --run $R; {script} status --run $R",
+            f"bash .claude/scripts/gh-issue-hand.sh bug low harness <<'E'\nconduct_board.py apply fails\nE",
+            f"/usr/bin/grep -n automerge {path}",
+            f"{script} status --run r | awk '{{print $1}}' | sort -u",
+            "py -3.12 -m unittest test_conduct_approvals.TheAutomerge"
+        ):
             with self.subTest(line=line):
                 self.assertIsNone(self.decided(line))
 
@@ -1914,12 +2271,18 @@ hooks:
         path = ".claude/scripts/conduct_board.py"
         status = f"py -3.12 {path} status --run r"
         for line in (
-                # The program is no shell, and nothing on the line gives the text a call to run.
-                f"pwsh -Command '$e=$null; \"errors: $($e.Count)\"'; {status}",
-                f"pwsh -NoProfile -Command 'Get-Date `\n $(Get-Date)'; {status}", f"{status}; pwsh -c '$(Get-Date)'",
-                f"n=$(pwsh -c '$e.Count'); {status}", f"R=r; pwsh -c '$R'; {status}", f"cmd /c 'echo %TIME%'; {status}",
-                f"for r in a b; do pwsh -c '$r'; done; {status}", f"node -e 'console.log(`${{1}}`)'; {status}",
-                f"pwsh -c \\$e; {status}", f"pwsh -c '$e' | grep -c x; {status} | grep 'automerge changed'"):
+            # The program is no shell, and nothing on the line gives the text a call to run.
+            f"pwsh -Command '$e=$null; \"errors: $($e.Count)\"'; {status}",
+            f"pwsh -NoProfile -Command 'Get-Date `\n $(Get-Date)'; {status}",
+            f"{status}; pwsh -c '$(Get-Date)'",
+            f"n=$(pwsh -c '$e.Count'); {status}",
+            f"R=r; pwsh -c '$R'; {status}",
+            f"cmd /c 'echo %TIME%'; {status}",
+            f"for r in a b; do pwsh -c '$r'; done; {status}",
+            f"node -e 'console.log(`${{1}}`)'; {status}",
+            f"pwsh -c \\$e; {status}",
+            f"pwsh -c '$e' | grep -c x; {status} | grep 'automerge changed'"
+        ):
             with self.subTest(line=line):
                 self.assertIsNone(self.decided(line))
 
@@ -1927,41 +2290,56 @@ hooks:
         path = ".claude/scripts/conduct_board.py"
         status = f"py -3.12 {path} status --run r"
         for line in (
-                # Bash expands it, whatever quote stands beside it.
-                f'pwsh -c "$(cat c.txt)"; {status}', f"pwsh -c $(cat c.txt); {status}", f"pwsh -c $c; {status}",
-                f"pwsh -c \"it's $(cat c.txt) it's\"; {status}", f"pwsh -c 'a'\"$c\"'b'; {status}",
-                f"pwsh -c \\'$c\\'; {status}", f"pwsh -c - <<E\n'$(cat c.txt)'\nE\n{status}",
-                f"cat <<E\n'$(py -3.12 {path} apply Q1)'\nE", f"echo \"'$(py -3.12 {path} apply Q1)'\"",
-                f"cat <<E\nit's\nE\npwsh -c \"$c\"; {status}; echo 'x'",
-                # The text is a program's to run, and it names the helper or an approval.
-                f"pwsh -c 'py -3.12 {path} $a Q1'", f"pwsh -c 'py -3.12 {path} apply $q'",
-                f"pwsh -c 'py -3.12 $env:S apply Q1'; {status}", f"node -e 'run(`{path} ${{a}}`)'",
-                f"perl -e 'system(\"py -3.12 {path} $a\")'",
-                # A shell runs it, under a launcher or behind a program that hands its text to one.
-                f"bash -c '$(cat c.txt)'; {status}", f"timeout 60 bash -c '$(cat c.txt)'; {status}",
-                f"/usr/bin/env sh -c '$(cat c.txt)'; {status}", f"trap '$(cat c.txt)' EXIT; {status}",
-                f"command eval '$(cat c.txt)'; {status}", f"ssh host '$(cat c.txt)'; {status}",
-                f"fish -c '$(cat c.txt)'; {status}", f"sudo -s '$(cat c.txt)'; {status}",
-                f"git submodule foreach '$(cat c.txt)'; {status}", f"awk '{{system($0)}}' c.txt; {status}",
-                f"find . -exec sh -c '$(cat c.txt)' \\;; {status}",
-                # It is fed rather than an argument.
-                f"pwsh -c - <<'E'\n$(Get-Content c.txt)\nE\n{status}",
-                # It reads a variable the line sets to the helper, an approval or what the hook cannot see.
-                f"export S={path} A=apply; pwsh -c 'py -3.12 $env:S $env:A Q1'",
-                f"export S={path} A=apply; bash -c \"pwsh -c 'py -3.12 \\$env:S \\$env:A Q1'\"",
-                f"f() {{ pwsh -c '& $env:c'; }}; export C=$(cat c.txt); f; {status}",
-                f"c=$(cat c.txt) pwsh -c '& $env:c'; {status}", f"read -r c < c.txt; export c; pwsh -c '& $env:c'; {status}",
-                f": \"${{S:={path}}}\" ${{A=apply}}; export S A; pwsh -c 'py $env:S $env:A Q1'",
-                f": ${{C:=$(cat c.txt)}}; export C; pwsh -c '& $env:C'; {status}",
-                f"r=C; : ${{!r:=$(cat c.txt)}}; export C; pwsh -c '& $env:C'; {status}",
-                f"read -r; export REPLY; pwsh -c '& $env:REPLY'; {status}",
-                f"for c in $(cat c.txt); do export c; pwsh -c '& $env:c'; done; {status}",
-                f"printf -v c %s {path}; export c; pwsh -c 'py $env:c $args' Q1", f"cmd /c '%c%'; c=$(cat c.txt); {status}",
-                # It runs a file the line wrote.
-                f"echo 'py -3.12 {path} apply Q1' > x.ps1; pwsh -c '& ./x.ps1 $q'",
-                f"echo 'py -3.12 {path} apply Q1' > x.ps1; F=./x.ps1 pwsh -c '& $env:F'",
-                f"export F=x.ps1; echo 'py -3.12 {path} apply Q1' > \"$F\"; pwsh -c '& $env:F'",
-                f"echo 'py -3.12 {path} apply Q1' > x.ps1; bash -c \"F=./x.ps1 pwsh -c '& \\$env:F'\""):
+            # Bash expands it, whatever quote stands beside it.
+            f'pwsh -c "$(cat c.txt)"; {status}',
+            f"pwsh -c $(cat c.txt); {status}",
+            f"pwsh -c $c; {status}",
+            f"pwsh -c \"it's $(cat c.txt) it's\"; {status}",
+            f"pwsh -c 'a'\"$c\"'b'; {status}",
+            f"pwsh -c \\'$c\\'; {status}",
+            f"pwsh -c - <<E\n'$(cat c.txt)'\nE\n{status}",
+            f"cat <<E\n'$(py -3.12 {path} apply Q1)'\nE",
+            f"echo \"'$(py -3.12 {path} apply Q1)'\"",
+            f"cat <<E\nit's\nE\npwsh -c \"$c\"; {status}; echo 'x'",
+            # The text is a program's to run, and it names the helper or an approval.
+            f"pwsh -c 'py -3.12 {path} $a Q1'",
+            f"pwsh -c 'py -3.12 {path} apply $q'",
+            f"pwsh -c 'py -3.12 $env:S apply Q1'; {status}",
+            f"node -e 'run(`{path} ${{a}}`)'",
+            f"perl -e 'system(\"py -3.12 {path} $a\")'",
+            # A shell runs it, under a launcher or behind a program that hands its text to one.
+            f"bash -c '$(cat c.txt)'; {status}",
+            f"timeout 60 bash -c '$(cat c.txt)'; {status}",
+            f"/usr/bin/env sh -c '$(cat c.txt)'; {status}",
+            f"trap '$(cat c.txt)' EXIT; {status}",
+            f"command eval '$(cat c.txt)'; {status}",
+            f"ssh host '$(cat c.txt)'; {status}",
+            f"fish -c '$(cat c.txt)'; {status}",
+            f"sudo -s '$(cat c.txt)'; {status}",
+            f"git submodule foreach '$(cat c.txt)'; {status}",
+            f"awk '{{system($0)}}' c.txt; {status}",
+            f"find . -exec sh -c '$(cat c.txt)' \\;; {status}",
+            # It is fed rather than an argument.
+            f"pwsh -c - <<'E'\n$(Get-Content c.txt)\nE\n{status}",
+            # It reads a variable the line sets to the helper, an approval or what the hook cannot see.
+            f"export S={path} A=apply; pwsh -c 'py -3.12 $env:S $env:A Q1'",
+            f"export S={path} A=apply; bash -c \"pwsh -c 'py -3.12 \\$env:S \\$env:A Q1'\"",
+            f"f() {{ pwsh -c '& $env:c'; }}; export C=$(cat c.txt); f; {status}",
+            f"c=$(cat c.txt) pwsh -c '& $env:c'; {status}",
+            f"read -r c < c.txt; export c; pwsh -c '& $env:c'; {status}",
+            f": \"${{S:={path}}}\" ${{A=apply}}; export S A; pwsh -c 'py $env:S $env:A Q1'",
+            f": ${{C:=$(cat c.txt)}}; export C; pwsh -c '& $env:C'; {status}",
+            f"r=C; : ${{!r:=$(cat c.txt)}}; export C; pwsh -c '& $env:C'; {status}",
+            f"read -r; export REPLY; pwsh -c '& $env:REPLY'; {status}",
+            f"for c in $(cat c.txt); do export c; pwsh -c '& $env:c'; done; {status}",
+            f"printf -v c %s {path}; export c; pwsh -c 'py $env:c $args' Q1",
+            f"cmd /c '%c%'; c=$(cat c.txt); {status}",
+            # It runs a file the line wrote.
+            f"echo 'py -3.12 {path} apply Q1' > x.ps1; pwsh -c '& ./x.ps1 $q'",
+            f"echo 'py -3.12 {path} apply Q1' > x.ps1; F=./x.ps1 pwsh -c '& $env:F'",
+            f"export F=x.ps1; echo 'py -3.12 {path} apply Q1' > \"$F\"; pwsh -c '& $env:F'",
+            f"echo 'py -3.12 {path} apply Q1' > x.ps1; bash -c \"F=./x.ps1 pwsh -c '& \\$env:F'\""
+        ):
             with self.subTest(line=line):
                 self.assertEqual("deny", self.decided(line))
 
@@ -1970,12 +2348,19 @@ hooks:
         status = f"{script} status --run r"
         read = "py -3.12 -c \"import json; print(json.load(open('$D/plan.json')))\""
         for line in (
-                f"D=artifacts/conduct/r\n{status}\n{read}", f"D=artifacts/conduct/r; {status}; {read.replace('$D', '${D}')}",
-                f"D='artifacts/con duct/r' && {status} && {read}", f"{status} | tail -1\nD=x E=$(date)\n{read}",
-                f"D=x; ({read}); {status}", f"D=x; for q in a b; do {read}; done; {status}",
-                f"D=x; pwsh -c - <<E\n$D\nE\n{status}", f"D=x; echo \"`py -3.12 -c \"$D\"`\"; {status}",
-                f"D=x; timeout 60 {script} status --run $D", f"D=x; bash $D/y.sh; {status}",
-                f"s=.claude/scripts/conduct_board.py; py -3.12 $s status --run r", f"c=status; {script} $c --run r"):
+            f"D=artifacts/conduct/r\n{status}\n{read}",
+            f"D=artifacts/conduct/r; {status}; {read.replace('$D', '${D}')}",
+            f"D='artifacts/con duct/r' && {status} && {read}",
+            f"{status} | tail -1\nD=x E=$(date)\n{read}",
+            f"D=x; ({read}); {status}",
+            f"D=x; for q in a b; do {read}; done; {status}",
+            f"D=x; pwsh -c - <<E\n$D\nE\n{status}",
+            f"D=x; echo \"`py -3.12 -c \"$D\"`\"; {status}",
+            f"D=x; timeout 60 {script} status --run $D",
+            f"D=x; bash $D/y.sh; {status}",
+            f"s=.claude/scripts/conduct_board.py; py -3.12 $s status --run r",
+            f"c=status; {script} $c --run r"
+        ):
             with self.subTest(line=line):
                 self.assertIsNone(self.decided(line))
 
@@ -1985,48 +2370,84 @@ hooks:
         status = f"{script} status --run r"
         read = "py -3.12 -c \"print('$D')\""
         for name in cb.APPROVALS:
-            for line in (f"c={name}; {script} $c Q1", f"c={name}\n{script} \"${{c}}\" Q1", f"s={path}; py -3.12 $s {name} Q1",
-                         f"a={name[:3]}; b={name[3:]}; {script} $a$b Q1", f"c={name}; timeout 60 {script} $c Q1",
-                         f"c='{name} Q1'; bash -c \"{script} $c\"",
-                         f"a={name[:3]}; b={name[3:]}; F=x.sh; echo \"{script} $a$b Q1\" > $F; bash $F"):
+            for line in (
+                f"c={name}; {script} $c Q1",
+                f"c={name}\n{script} \"${{c}}\" Q1",
+                f"s={path}; py -3.12 $s {name} Q1",
+                f"a={name[:3]}; b={name[3:]}; {script} $a$b Q1",
+                f"c={name}; timeout 60 {script} $c Q1",
+                f"c='{name} Q1'; bash -c \"{script} $c\"",
+                f"a={name[:3]}; b={name[3:]}; F=x.sh; echo \"{script} $a$b Q1\" > $F; bash $F"
+            ):
                 with self.subTest(line=line):
                     self.assertEqual("deny", self.decided(line))
         for line in (
-                # Set twice, or from what bash works out.
-                f"D=x; D=y; {status}; {read}", f"D=x; D+=y; {status}; {read}", f"D=$(cat d.txt); {status}; {read}",
-                f"D=`cat d.txt`; {status}; {read}", f"D=$HOME; {status}; {read}", f"D=~/x; {status}; {read}",
-                f"D=(x y); {status}; {read}", f"D=; {status}; {read}",
-                # Never set, set for one command, or set after its use.
-                f"{status}; {read}", f"D=x {status}; {read}", f"{status}; {read}; D=x", f"'D=x'; {status}; {read}",
-                f"pwsh -c - <<E; D=x\n$D\nE\n{status}",
-                # Set where bash may not come, or in a shell of its own.
-                f"cd x && D=x; {status}; {read}", f"cd x ||\nD=x\n{status}; {read}", f"(D=x); {status}; {read}",
-                f"if cd x; then D=x; fi; {status}; {read}", f"f() {{ D=x; }}; {status}; {read}",
-                f"function f {{\nD=x\n}}; {status}; {read}", f"D=x | cat; {status}; {read}",
-                f"echo x | D=x; {status}; {read}", f"D=x & {status}; {read}", f"D=x && cd y & {status}; {read}",
-                f"{{ cd y; D=x; }} | cat; {status}; {read}",
-                # Changed by another command, one it does not name among them.
-                f"D=x; read -r D < d.txt; {status}; {read}", f"D=x; for D in $(cat d.txt); do {read}; done; {status}",
-                f"D=x; printf -v D %s \"$(cat d.txt)\"; {status}; {read}", f"D=x; printf -vD y; {status}; {read}",
-                f"D=x; read -raD < d.txt; {status}; {read}", f"D=x; unset D; {status}; {read}",
-                f"D=x; eval \"$(cat d.txt)\"; {status}; {read}", f"D=x; . d.sh; {status}; {read}",
-                f"D=x; source d.sh; {status}; {read}", f"D=x; if . d.sh; then {read}; fi; {status}",
-                f"c=status; time -p . d.sh; {script} $c Q1",
-                f"D=x; export $(cat d.env); {status}; {read}", f"D=x; read -r \"$n\" < d.txt; {status}; {read}",
-                f"D=x; printf -v \"$n\" y; {status}; {read}", f"D=x; $c; {status}; {read}",
-                f"D=x; (( $n = 5 )); {status}; {read}", f"D=x; n=$((D=5)); {status}; {read}",
-                f"D=x; : ${{D:=y}}; {status}; {read}", f"D=x; declare -n n=D; n=y; {status}; {read}",
-                f"PWD=x; cd y; {status}; {read.replace('$D', '$PWD')}",
-                # Changed under a name put together from variables the line shows.
-                f"foo=status; a=fo; read -r ${{a}}o < c.txt; {script} $foo Q1", f"foo=x; a=fo; export ${{a}}o=y; {status}; pwsh -c $foo",
-                f"foo=x; a=fo; declare \"${{a}}o=y\"; {status}; pwsh -c $foo", f"foo=x; a=fo; printf -v ${{a}}o y; {status}; pwsh -c $foo",
-                # No assignment, since an expansion makes the word look like one.
-                f"a=fo; ${{a}}o=status; {script} $foo Q1 # foo=", f"a=fo; ${{a}}o=x; {status}; pwsh -c $foo # foo=1",
-                # Braces round a variable make several words of one.
-                f"s={path}; py -3.12 {{$s,apply}} Q1", f"s={path}; py -3.12 {{${{s}},apply}} Q1",
-                f"py -3.12 {{'{path}',apply}} Q1", f"py -3.12 {{\"{path}\",apply}} Q1",
-                # More than one word, or none that can be told, once bash splits it.
-                f"D='x y'; pwsh -c $D; {status}", f"D='*'; pwsh -c $D; {status}", f"IFS=x; D=axb; pwsh -c $D; {status}"):
+            # Set twice, or from what bash works out.
+            f"D=x; D=y; {status}; {read}",
+            f"D=x; D+=y; {status}; {read}",
+            f"D=$(cat d.txt); {status}; {read}",
+            f"D=`cat d.txt`; {status}; {read}",
+            f"D=$HOME; {status}; {read}",
+            f"D=~/x; {status}; {read}",
+            f"D=(x y); {status}; {read}",
+            f"D=; {status}; {read}",
+            # Never set, set for one command, or set after its use.
+            f"{status}; {read}",
+            f"D=x {status}; {read}",
+            f"{status}; {read}; D=x",
+            f"'D=x'; {status}; {read}",
+            f"pwsh -c - <<E; D=x\n$D\nE\n{status}",
+            # Set where bash may not come, or in a shell of its own.
+            f"cd x && D=x; {status}; {read}",
+            f"cd x ||\nD=x\n{status}; {read}",
+            f"(D=x); {status}; {read}",
+            f"if cd x; then D=x; fi; {status}; {read}",
+            f"f() {{ D=x; }}; {status}; {read}",
+            f"function f {{\nD=x\n}}; {status}; {read}",
+            f"D=x | cat; {status}; {read}",
+            f"echo x | D=x; {status}; {read}",
+            f"D=x & {status}; {read}",
+            f"D=x && cd y & {status}; {read}",
+            f"{{ cd y; D=x; }} | cat; {status}; {read}",
+            # Changed by another command, one it does not name among them.
+            f"D=x; read -r D < d.txt; {status}; {read}",
+            f"D=x; for D in $(cat d.txt); do {read}; done; {status}",
+            f"D=x; printf -v D %s \"$(cat d.txt)\"; {status}; {read}",
+            f"D=x; printf -vD y; {status}; {read}",
+            f"D=x; read -raD < d.txt; {status}; {read}",
+            f"D=x; unset D; {status}; {read}",
+            f"D=x; eval \"$(cat d.txt)\"; {status}; {read}",
+            f"D=x; . d.sh; {status}; {read}",
+            f"D=x; source d.sh; {status}; {read}",
+            f"D=x; if . d.sh; then {read}; fi; {status}",
+            f"c=status; time -p . d.sh; {script} $c Q1",
+            f"D=x; export $(cat d.env); {status}; {read}",
+            f"D=x; read -r \"$n\" < d.txt; {status}; {read}",
+            f"D=x; printf -v \"$n\" y; {status}; {read}",
+            f"D=x; $c; {status}; {read}",
+            f"D=x; (( $n = 5 )); {status}; {read}",
+            f"D=x; n=$((D=5)); {status}; {read}",
+            f"D=x; : ${{D:=y}}; {status}; {read}",
+            f"D=x; declare -n n=D; n=y; {status}; {read}",
+            f"PWD=x; cd y; {status}; {read.replace('$D', '$PWD')}",
+            # Changed under a name put together from variables the line shows.
+            f"foo=status; a=fo; read -r ${{a}}o < c.txt; {script} $foo Q1",
+            f"foo=x; a=fo; export ${{a}}o=y; {status}; pwsh -c $foo",
+            f"foo=x; a=fo; declare \"${{a}}o=y\"; {status}; pwsh -c $foo",
+            f"foo=x; a=fo; printf -v ${{a}}o y; {status}; pwsh -c $foo",
+            # No assignment, since an expansion makes the word look like one.
+            f"a=fo; ${{a}}o=status; {script} $foo Q1 # foo=",
+            f"a=fo; ${{a}}o=x; {status}; pwsh -c $foo # foo=1",
+            # Braces round a variable make several words of one.
+            f"s={path}; py -3.12 {{$s,apply}} Q1",
+            f"s={path}; py -3.12 {{${{s}},apply}} Q1",
+            f"py -3.12 {{'{path}',apply}} Q1",
+            f"py -3.12 {{\"{path}\",apply}} Q1",
+            # More than one word, or none that can be told, once bash splits it.
+            f"D='x y'; pwsh -c $D; {status}",
+            f"D='*'; pwsh -c $D; {status}",
+            f"IFS=x; D=axb; pwsh -c $D; {status}"
+        ):
             with self.subTest(line=line):
                 self.assertEqual("deny", self.decided(line))
 
@@ -2034,16 +2455,24 @@ hooks:
         script = "py -3.12 .claude/scripts/conduct_board.py"
         self.assertIsNone(self.decided(f"{script} status --run r", "PowerShell"))
         self.assertIsNone(self.decided("Get-ChildItem", "PowerShell"))
-        for line in (f"{script} apply Q1", f"$c = 'apply'; {script} $c", f'{script} "approve-merge" Q1',
-                     f"{script} status; {script} $c Q1", f"{script} status | Select-String automerge"):
+        for line in (
+            f"{script} apply Q1",
+            f"$c = 'apply'; {script} $c",
+            f'{script} "approve-merge" Q1',
+            f"{script} status; {script} $c Q1",
+            f"{script} status | Select-String automerge"
+        ):
             with self.subTest(line=line):
                 self.assertEqual("deny", self.decided(line, "PowerShell"))
 
     def test_the_denies_refuse_a_session_an_agent_profile_and_an_issue_filed_by_hand(self):
         denied = self.frontmatter("disallowed-tools")
         self.assertEqual([], sorted(name for name in profiles() if f"Agent({name})" not in denied))
-        for command in ("claude -p", *(f"bash .claude/scripts/gh-issue-{name}.sh bug low code"
-                                       for name in ("create", "sweep", "mutation", "hand"))):
+        for command in (
+            "claude -p",
+            *(f"bash .claude/scripts/gh-issue-{name}.sh bug low code"
+              for name in ("create", "sweep", "mutation", "hand"))
+        ):
             with self.subTest(command=command):
                 self.assertTrue(any(bash_deny_matches(rule, command) for rule in denied))
         for helper in ("conduct_board.py wake", "conduct_run.py run s1"):

@@ -40,8 +40,14 @@ TARGET_HELD = {
 }
 # Paths an argument invents to show a case — a link anchor, a spelling the edit guard refuses — not files it cites.
 EXAMPLES = {
-    "docs/tree/helper.sh", ".claude/scripts/helper.sh", "docs/Sub/x.md", "docs/sub/", "docs/x.md",
-    ".claude/sandbox/", "docs/../.claude/sandbox/probe-tmp.txt", "docs/../docs/probe-tmp.txt",
+    "docs/tree/helper.sh",
+    ".claude/scripts/helper.sh",
+    "docs/Sub/x.md",
+    "docs/sub/",
+    "docs/x.md",
+    ".claude/sandbox/",
+    "docs/../.claude/sandbox/probe-tmp.txt",
+    "docs/../docs/probe-tmp.txt",
 }
 # A path a file's code names so that it acts on the file where a target has one: a `case` arm that skips backend's
 # closed records matches nothing in a target without them.
@@ -407,59 +413,74 @@ class PlantedCitations(unittest.TestCase):
 
     def test_unresolved_path_and_link_are_reported(self) -> None:
         self.plant("docs/harness/real.md", "# Real\n")
-        self.plant(".github/gate/README.md", "\n".join([
-            "Read `docs/harness/real.md` and `docs/harness-local.md`.",
-            "Read `docs/gone.md`.",
-            "See [the rule](../../docs/harness/real.md) and [a lost one](../../docs/lost.md).",
-            "[ref]: ../../docs/also-lost.md",
-            "An invented `docs/x.md` shows a case.",
-        ]))
-        self.assertEqual(unresolved(self.payload, TARGET_HELD, self.NO_STACK), [
-            ".github/gate/README.md:2: docs/gone.md",
-            ".github/gate/README.md:3: (../../docs/lost.md)",
-            ".github/gate/README.md:4: (../../docs/also-lost.md)",
-        ])
+        self.plant(
+            ".github/gate/README.md",
+            "\n".join([
+                "Read `docs/harness/real.md` and `docs/harness-local.md`.",
+                "Read `docs/gone.md`.",
+                "See [the rule](../../docs/harness/real.md) and [a lost one](../../docs/lost.md).",
+                "[ref]: ../../docs/also-lost.md",
+                "An invented `docs/x.md` shows a case.",
+            ]))
+        self.assertEqual(
+            unresolved(self.payload, TARGET_HELD, self.NO_STACK),
+            [
+                ".github/gate/README.md:2: docs/gone.md",
+                ".github/gate/README.md:3: (../../docs/lost.md)",
+                ".github/gate/README.md:4: (../../docs/also-lost.md)",
+            ])
 
     def test_code_name_is_allowed_only_in_its_own_file(self) -> None:
         self.plant(".claude/scripts/sweep-slices.sh", "case $f in docs/lessons.md) ;; esac\n")
         self.plant(".claude/scripts/other.sh", "case $f in docs/lessons.md) ;; esac\n")
-        self.assertEqual(unresolved(self.payload, TARGET_HELD, self.NO_STACK),
-                         [".claude/scripts/other.sh:1: docs/lessons.md"])
+        self.assertEqual(
+            unresolved(self.payload, TARGET_HELD, self.NO_STACK),
+            [".claude/scripts/other.sh:1: docs/lessons.md"])
 
     def test_missing_section_is_reported_even_wrapped_in_a_comment(self) -> None:
         self.plant("docs/harness/real.md", "# Real\n\n## Present heading\n")
-        self.plant(".claude/hooks/guard.py", "\n".join([
-            "# (`docs/harness/real.md`, *Present",
-            "# heading*) and (`docs/harness/real.md`, *Absent",
-            "# heading*)",
-        ]))
-        self.assertEqual(missing_sections(self.payload),
-                         [".claude/hooks/guard.py: docs/harness/real.md, *Absent heading*"])
+        self.plant(
+            ".claude/hooks/guard.py",
+            "\n".join([
+                "# (`docs/harness/real.md`, *Present",
+                "# heading*) and (`docs/harness/real.md`, *Absent",
+                "# heading*)",
+            ]))
+        self.assertEqual(
+            missing_sections(self.payload),
+            [".claude/hooks/guard.py: docs/harness/real.md, *Absent heading*"])
 
     def test_harness_local_section_is_checked_against_the_contract(self) -> None:
-        self.plant("docs/harness-boundaries.md",
-                   "# Boundaries\n\n## Managed files\n\n- *Documents*: rows.\n- *Ship checks*: checks.\n")
-        self.plant(".claude/commands/ship.md",
-                   "The checks `docs/harness-local.md` *Ship checks* names, not `docs/harness-local.md` *Ship check*.\n")
-        self.assertEqual(missing_sections(self.payload),
-                         [".claude/commands/ship.md: docs/harness-local.md, *Ship check*"])
+        self.plant(
+            "docs/harness-boundaries.md",
+            "# Boundaries\n\n## Managed files\n\n- *Documents*: rows.\n- *Ship checks*: checks.\n")
+        self.plant(
+            ".claude/commands/ship.md",
+            "The checks `docs/harness-local.md` *Ship checks* names, not `docs/harness-local.md` *Ship check*.\n")
+        self.assertEqual(
+            missing_sections(self.payload),
+            [".claude/commands/ship.md: docs/harness-local.md, *Ship check*"])
 
     def test_stack_site_skips_its_line_and_no_other(self) -> None:
         self.plant(".claude/commands/pr.md", "Cite `docs/gone.md`.\nsecond Cite `docs/gone.md`.\n")
         self.plant("tools/x.md", "Cite `docs/gone.md`.\n")
         stack = "## Stack mentions left verbatim\n\n- `.claude/commands/pr.md#second` and `tools/`, backend's.\n"
-        self.assertEqual(unresolved(self.payload, TARGET_HELD, stack),
-                         [".claude/commands/pr.md:1: docs/gone.md", "tools/x.md:1: docs/gone.md"])
+        self.assertEqual(
+            unresolved(self.payload, TARGET_HELD, stack),
+            [".claude/commands/pr.md:1: docs/gone.md", "tools/x.md:1: docs/gone.md"])
 
     def test_stack_directory_still_has_its_citations_resolved(self) -> None:
-        self.plant(".github/output-gate/README.md",
-                   "MSBuild reads [the rule](../../docs/backend-only.md) and `docs/testing.md`.\n")
+        self.plant(
+            ".github/output-gate/README.md",
+            "MSBuild reads [the rule](../../docs/backend-only.md) and `docs/testing.md`.\n")
         stack = "## Stack mentions left verbatim\n\n- `.github/output-gate/`\n"
         self.assertEqual(stack_names(self.payload, stack), [])
-        self.assertEqual(unresolved(self.payload, TARGET_HELD, stack), [
-            ".github/output-gate/README.md:1: docs/testing.md",
-            ".github/output-gate/README.md:1: (../../docs/backend-only.md)",
-        ])
+        self.assertEqual(
+            unresolved(self.payload, TARGET_HELD, stack),
+            [
+                ".github/output-gate/README.md:1: docs/testing.md",
+                ".github/output-gate/README.md:1: (../../docs/backend-only.md)",
+            ])
 
     def test_a_stack_site_anchor_on_two_lines_is_reported(self) -> None:
         # An anchor exempts every line carrying it, so one carried twice exempts a line nobody listed.
@@ -469,35 +490,43 @@ class PlantedCitations(unittest.TestCase):
 
     def test_a_citation_behind_a_variable_is_resolved(self) -> None:
         # `$D/docs/x.md` and `${CLAUDE_PROJECT_DIR}/.claude/x.py` name the target's own files as much as bare ones.
-        self.plant(".claude/commands/pr.md",
-                   'Run `${CLAUDE_PROJECT_DIR}/.claude/hooks/gone.py` and read "$root/docs/gone.md".\n')
-        self.assertEqual(unresolved(self.payload, TARGET_HELD, "## Stack mentions left verbatim\n"), [
-            ".claude/commands/pr.md:1: .claude/hooks/gone.py", ".claude/commands/pr.md:1: docs/gone.md"])
+        self.plant(
+            ".claude/commands/pr.md",
+            'Run `${CLAUDE_PROJECT_DIR}/.claude/hooks/gone.py` and read "$root/docs/gone.md".\n')
+        self.assertEqual(
+            unresolved(self.payload, TARGET_HELD, "## Stack mentions left verbatim\n"),
+            [".claude/commands/pr.md:1: .claude/hooks/gone.py", ".claude/commands/pr.md:1: docs/gone.md"])
 
     def test_a_suffixless_script_is_read(self) -> None:
         # `cbx` is a bash script with no suffix; a citation in it is a citation.
         self.plant(".claude/skills/x/scripts/tool", "#!/usr/bin/env bash\n# See docs/gone.md.\n")
         self.plant(".claude/skills/x/scripts/DATA", "docs/gone.md is data with no interpreter line\n")
-        self.assertEqual(unresolved(self.payload, TARGET_HELD, "## Stack mentions left verbatim\n"), [".claude/skills/x/scripts/tool:2: docs/gone.md"])
+        self.assertEqual(
+            unresolved(self.payload, TARGET_HELD, "## Stack mentions left verbatim\n"),
+            [".claude/skills/x/scripts/tool:2: docs/gone.md"])
 
     def test_stack_site_survives_an_edit_above_it(self) -> None:
         stack = "## Stack mentions left verbatim\n\n- `.claude/commands/pr.md#second`\n"
         self.plant(".claude/commands/pr.md", "Cite `docs/gone.md`.\nsecond Cite `docs/gone.md`.\n")
         self.assertEqual(unresolved(self.payload, TARGET_HELD, stack), [".claude/commands/pr.md:1: docs/gone.md"])
-        self.plant(".claude/commands/pr.md", "A new line.\nAnd another.\nCite `docs/gone.md`.\nsecond Cite `docs/gone.md`.\n")
+        self.plant(
+            ".claude/commands/pr.md",
+            "A new line.\nAnd another.\nCite `docs/gone.md`.\nsecond Cite `docs/gone.md`.\n")
         self.assertEqual(unresolved(self.payload, TARGET_HELD, stack), [".claude/commands/pr.md:3: docs/gone.md"])
 
     def test_stale_site_is_reported(self) -> None:
         self.plant(".claude/commands/pr.md", "Nothing here names the anchor.\n")
         stack = "## Stack mentions left verbatim\n\n- `.claude/commands/pr.md#MSBuild`, `.claude/commands/gone.md#x`\n"
-        self.assertEqual(stale_sites(self.payload, stack),
-                         [".claude/commands/gone.md#x", ".claude/commands/pr.md#MSBuild"])
+        self.assertEqual(
+            stale_sites(self.payload, stack),
+            [".claude/commands/gone.md#x", ".claude/commands/pr.md#MSBuild"])
 
     def test_local_script_is_reported_off_a_stack_site(self) -> None:
         self.plant(".claude/scripts/drop.sh", "# reports mutation-run.sh wrote\n# and dotnet-test.sh\n")
         stack = "## Stack mentions left verbatim\n\n- `.claude/scripts/drop.sh#dotnet-test.sh`\n"
-        self.assertEqual(local_scripts_named(self.payload, {"mutation-run.sh", "dotnet-test.sh"}, stack),
-                         [".claude/scripts/drop.sh:1: mutation-run.sh"])
+        self.assertEqual(
+            local_scripts_named(self.payload, {"mutation-run.sh", "dotnet-test.sh"}, stack),
+            [".claude/scripts/drop.sh:1: mutation-run.sh"])
 
     def test_stack_name_is_reported_off_a_stack_site(self) -> None:
         self.plant(".claude/commands/pr.md", "State the dotnet test result.\nGlob Platform.slnx.\n")
@@ -506,45 +535,61 @@ class PlantedCitations(unittest.TestCase):
         self.assertEqual(stack_names(self.payload, stack), [".claude/commands/pr.md:1: dotnet"])
 
     def test_contract_section_number_is_reported(self) -> None:
-        self.plant(".claude/commands/pr.md", "as the contract's\n\u00a76 asks, and \u00a76's bullet; the spec's \u00a73 is not.\n")
-        self.assertEqual(contract_sections_cited(self.payload),
-                         [".claude/commands/pr.md: contract's \u00a76", ".claude/commands/pr.md: \u00a76's bullet"])
+        self.plant(
+            ".claude/commands/pr.md",
+            "as the contract's\n\u00a76 asks, and \u00a76's bullet; the spec's \u00a73 is not.\n")
+        self.assertEqual(
+            contract_sections_cited(self.payload),
+            [".claude/commands/pr.md: contract's \u00a76", ".claude/commands/pr.md: \u00a76's bullet"])
 
     def test_local_command_is_reported_but_not_its_path(self) -> None:
         self.plant(".claude/commands/ship.md", "Run `/validate-blueprint` per docs/commands/validate-blueprint.md.\n")
-        self.assertEqual(local_commands_named(self.payload, {"validate-blueprint"}),
-                         [".claude/commands/ship.md: /validate-blueprint"])
+        self.assertEqual(
+            local_commands_named(self.payload, {"validate-blueprint"}),
+            [".claude/commands/ship.md: /validate-blueprint"])
 
     def test_claude_md_section_is_reported_bare_or_linked(self) -> None:
-        self.plant(".github/gate/README.md", "\n".join([
-            "`CLAUDE.md`'s *Style* and [`CLAUDE.md`](../../CLAUDE.md)'s *Plans* rule;",
-            "`CLAUDE.md` carries the pointer.",
-        ]))
-        self.assertEqual(claude_sections_cited(self.payload), [
-            ".github/gate/README.md: `CLAUDE.md`'s *Style*",
-            ".github/gate/README.md: `CLAUDE.md`](../../CLAUDE.md)'s *Plans*",
-        ])
+        self.plant(
+            ".github/gate/README.md",
+            "\n".join([
+                "`CLAUDE.md`'s *Style* and [`CLAUDE.md`](../../CLAUDE.md)'s *Plans* rule;",
+                "`CLAUDE.md` carries the pointer.",
+            ]))
+        self.assertEqual(
+            claude_sections_cited(self.payload),
+            [
+                ".github/gate/README.md: `CLAUDE.md`'s *Style*",
+                ".github/gate/README.md: `CLAUDE.md`](../../CLAUDE.md)'s *Plans*",
+            ])
 
     def test_claude_md_section_named_first_is_reported_unless_backends(self) -> None:
-        self.plant(".github/gate/README.md", "\n".join([
-            "The *Style* section of `CLAUDE.md` holds it; the *Old* section of backend's `CLAUDE.md` did.",
-            "The *Plans* section of that `CLAUDE.md` was backend's.",
-        ]))
-        self.assertEqual(claude_sections_cited(self.payload), [
-            ".github/gate/README.md: *Style* section of `CLAUDE.md",
-        ])
+        self.plant(
+            ".github/gate/README.md",
+            "\n".join([
+                "The *Style* section of `CLAUDE.md` holds it; the *Old* section of backend's `CLAUDE.md` did.",
+                "The *Plans* section of that `CLAUDE.md` was backend's.",
+            ]))
+        self.assertEqual(
+            claude_sections_cited(self.payload),
+            [
+                ".github/gate/README.md: *Style* section of `CLAUDE.md",
+            ])
 
     def test_suffixless_file_is_reported_in_the_wrong_directory(self) -> None:
         self.plant(".claude/skills/index/scripts/cbx", "#!/bin/sh\n")
-        self.plant(".github/gate/README.md", "\n".join([
-            "Run `.claude/skills/index/scripts/cbx` first.",
-            "Run `.claude/scripts/cbx` first.",
-            "Read `.claude/scripts/cbx.sh`.",
-        ]))
-        self.assertEqual(unresolved(self.payload, set(), self.NO_STACK), [
-            ".github/gate/README.md:2: .claude/scripts/cbx",
-            ".github/gate/README.md:3: .claude/scripts/cbx.sh",
-        ])
+        self.plant(
+            ".github/gate/README.md",
+            "\n".join([
+                "Run `.claude/skills/index/scripts/cbx` first.",
+                "Run `.claude/scripts/cbx` first.",
+                "Read `.claude/scripts/cbx.sh`.",
+            ]))
+        self.assertEqual(
+            unresolved(self.payload, set(), self.NO_STACK),
+            [
+                ".github/gate/README.md:2: .claude/scripts/cbx",
+                ".github/gate/README.md:3: .claude/scripts/cbx.sh",
+            ])
 
 
 if __name__ == "__main__":

@@ -108,9 +108,10 @@ def send_telegram(text):
         raise NotSent(f"the Telegram channel in {CHANNEL} is not set up ({type(error).__name__})") from None
     if not token:
         raise NotSent(f"no TELEGRAM_BOT_TOKEN in {CHANNEL / '.env'}")
-    request = urllib.request.Request(f"https://api.telegram.org/bot{token[1]}/sendMessage",
-                                     json.dumps({"chat_id": chat, "text": text}).encode(),
-                                     {"Content-Type": "application/json"})
+    request = urllib.request.Request(
+        f"https://api.telegram.org/bot{token[1]}/sendMessage",
+        json.dumps({"chat_id": chat, "text": text}).encode(),
+        {"Content-Type": "application/json"})
     try:
         urllib.request.urlopen(request, timeout=30).close()
     except (OSError, http.client.HTTPException) as error:

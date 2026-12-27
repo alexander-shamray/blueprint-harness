@@ -32,8 +32,12 @@ class ThePayloadsNames(unittest.TestCase):
             name = path.relative_to(PAYLOAD).as_posix()
             read.add(name)
             found += [f"{name}:{line}" for line in assigned(path.read_text(encoding="utf-8"))]
-        self.assertLessEqual({".claude/scripts/gh-checks-actions.sh", ".claude/scripts/test_dispatch_run.py",
-                              ".github/workflows/gates.yml"}, read)
+        self.assertLessEqual(
+            {
+                ".claude/scripts/gh-checks-actions.sh",
+                ".claude/scripts/test_dispatch_run.py",
+                ".github/workflows/gates.yml"},
+            read)
         self.assertEqual([], found, "rename it, or build the value at run time")
 
     def test_the_rule_reads_the_shapes_that_turned_a_sync_red(self):

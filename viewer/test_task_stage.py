@@ -33,12 +33,18 @@ class StageTests(Case):
         begun = self.stage()
         self.assertEqual("write", begun[0])
         checks = ran("bash .claude/scripts/pr-checks.sh 12 --rerun")
-        steps = ((ran("py -3.12 -m unittest"), begun), (REVIEW, ("review", "02")), (ran("git push"), ("review", "02")),
-                 (REVIEW, ("review", "04")), (checks, ("checks", "05")), (checks, ("checks", "05")),
-                 (ran("bash .claude/scripts/main-red-guard.sh 12 abc"), ("merge", "07")),
-                 (ran("bash .claude/scripts/gh-pr-merge.sh 12 abc"), ("merge", "07")), (REVIEW, ("review", "09")),
-                 # Reading a helper is not running it.
-                 (ran("cat .claude/scripts/pr-checks.sh"), ("review", "09")))
+        steps = (
+            (ran("py -3.12 -m unittest"), begun),
+            (REVIEW, ("review", "02")),
+            (ran("git push"), ("review", "02")),
+            (REVIEW, ("review", "04")),
+            (checks, ("checks", "05")),
+            (checks, ("checks", "05")),
+            (ran("bash .claude/scripts/main-red-guard.sh 12 abc"), ("merge", "07")),
+            (ran("bash .claude/scripts/gh-pr-merge.sh 12 abc"), ("merge", "07")),
+            (REVIEW, ("review", "09")),
+            # Reading a helper is not running it.
+            (ran("cat .claude/scripts/pr-checks.sh"), ("review", "09")))
         for minute, (record, stage) in enumerate(steps, 1):
             with open(path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(at(minute, record)) + "\n")
@@ -53,10 +59,16 @@ class StageTests(Case):
 
     def test_writing_after_the_checks_or_the_merge_is_writing_again(self):
         checks, merge = (ran(f"bash .claude/scripts/{name}.sh 12 abc") for name in ("pr-checks", "gh-pr-merge"))
-        edit, note = (called("Edit", file_path=path) for path in ("C:\\shop\\src\\a.py", "C:\\shop\\artifacts\\pr\\body.md"))
+        edit, note = (called("Edit", file_path=path) for path in (
+            "C:\\shop\\src\\a.py",
+            "C:\\shop\\artifacts\\pr\\body.md"))
         for before, stage in ((checks, "checks"), (merge, "merge")):
-            for then, after in ((edit, ("write", "03")), (ran("git commit -F -"), ("write", "03")), (note, (stage, "02")),
-                                (ran("git log -3"), (stage, "02"))):
+            for then, after in (
+                (edit, ("write", "03")),
+                (ran("git commit -F -"), ("write", "03")),
+                (note, (stage, "02")),
+                (ran("git log -3"), (stage, "02"))
+            ):
                 with self.subTest(stage=stage, then=then):
                     self.anew(at(2, before), at(3, then))
                     self.assertEqual(after, self.stage())

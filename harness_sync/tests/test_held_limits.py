@@ -34,8 +34,13 @@ def readable() -> list[dict[str, int]]:
     for _, checkout in targets(ROOT):
         if not (checkout / ".git").exists():
             continue
-        shown = subprocess.run(["git", "-C", str(checkout), "show", f"origin/main:{GATE}"],
-                               capture_output=True, text=True, encoding="utf-8", check=False, timeout=60)
+        shown = subprocess.run(
+            ["git", "-C", str(checkout), "show", f"origin/main:{GATE}"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=60)
         if shown.returncode == 0:
             found.append(limits(shown.stdout))
     return found
@@ -89,13 +94,18 @@ class HeldLimitTests(unittest.TestCase):
     def test_the_payload_passes_under_the_limits_the_targets_hold(self) -> None:
         # Only a comment or a line of code breaks the other limits, so with none of those held lower none is read.
         code = any(value < self.own[name] for name, value in self.held.items() if name != "PROSE_LIMIT")
-        self.assertEqual([], judge(payload_files(code), self.held),
-                         f"a target's own gate, at {self.held}, would refuse the sync that delivers these lines")
+        self.assertEqual(
+            [],
+            judge(payload_files(code), self.held),
+            f"a target's own gate, at {self.held}, would refuse the sync that delivers these lines")
 
     def test_what_is_judged_is_what_a_sync_delivers(self) -> None:
         prose, every = payload_files(code=False), payload_files(code=True)
-        for path in ("payload/docs/commands/ship.md", "payload/docs/harness/working-rules.md",
-                     "payload/.claude/commands/ship.md"):
+        for path in (
+            "payload/docs/commands/ship.md",
+            "payload/docs/harness/working-rules.md",
+            "payload/.claude/commands/ship.md"
+        ):
             self.assertIn(path, prose)
         self.assertIn("payload/.claude/scripts/dispatch_board.py", every)
         self.assertEqual({"BLOCK_LIMIT", "WIDTH_LIMIT", "PROSE_LIMIT"}, set(self.own))
@@ -104,16 +114,19 @@ class HeldLimitTests(unittest.TestCase):
     def test_each_limit_is_what_refuses(self) -> None:
         wide = {"payload/docs/a.md": "x " * 40 + "x\n"}
         block = {"payload/a.py": "# a\n" * 5}
-        self.assertEqual([("payload/docs/a.md", 1, "a prose line runs 81 columns, over 80")],
-                         judge(wide, {"PROSE_LIMIT": 80}))
+        self.assertEqual(
+            [("payload/docs/a.md", 1, "a prose line runs 81 columns, over 80")],
+            judge(wide, {"PROSE_LIMIT": 80}))
         self.assertEqual([], judge(wide, {"PROSE_LIMIT": 81}))
         self.assertTrue(judge(block, {"BLOCK_LIMIT": 4}))
         self.assertEqual([], judge(block, {"BLOCK_LIMIT": 5}))
 
     def test_a_loosened_limit_is_recorded_before_it_is_used(self) -> None:
         rendered = limits((ROOT / GATE).read_text(encoding="utf-8"))
-        self.assertEqual([], unrecorded(self.own, rendered, OLDER),
-                         "the payload's gate loosens this limit: put the value the targets hold in OLDER")
+        self.assertEqual(
+            [],
+            unrecorded(self.own, rendered, OLDER),
+            "the payload's gate loosens this limit: put the value the targets hold in OLDER")
 
     def test_the_lowest_and_the_unrecorded(self) -> None:
         source = "WIDTH_LIMIT = 120\nPROSE_LIMIT = WIDTH_LIMIT\nOTHER = 3\n"

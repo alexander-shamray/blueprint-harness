@@ -159,13 +159,19 @@ cases["the page may read what it is installed by"] = async () => {
 CONTROL = "const CONTROL = 'button, input, select, textarea, summary, a, [tabindex]:not(#log, #hits, #scene, #space)';"
 
 # In parts that share nothing, each with a browser and a server of its own.
-PARTS = ("name => /^nothing of/.test(name)", "name => /^a finger/.test(name)", "name => !/^(nothing of|a finger)/.test(name)")
+PARTS = (
+    "name => /^nothing of/.test(name)",
+    "name => /^a finger/.test(name)",
+    "name => !/^(nothing of|a finger)/.test(name)")
 
 
 @unittest.skipUnless(pages.BROWSER or os.environ.get("CI"), "needs Chrome")
 class PhonePageTests(unittest.TestCase):
     def test_the_page_on_a_phone(self):
-        told = CONTROL + "".join(f"const {name} = {json.dumps(value)};" for name, value in (("ITEM", ITEM), ("REPLY", REPLY), ("DESK", DESK)))
+        told = CONTROL + "".join(f"const {name} = {json.dumps(value)};" for name, value in (
+            ("ITEM", ITEM),
+            ("REPLY", REPLY),
+            ("DESK", DESK)))
         with mock.patch.multiple(pages, handler=handler, CONTROLS=told, CASES=CASES):
             with ThreadPoolExecutor(len(PARTS)) as pool:
                 found = {name: wrong for part in pool.map(pages.browse, PARTS) for name, wrong in part.items()}

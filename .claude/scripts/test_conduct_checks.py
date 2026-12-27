@@ -41,8 +41,11 @@ class Checks(Workspace):
         self.failed(100, "ci", CRASHED)
         self.steps, self.on_main, self.held = (0, f"{CANCELLED}\n", ""), {}, "ahead"
         self.names, self.judged = (0, "", ""), []
-        for where, name, value in ((cc, "_gh", self.gh), (cc, "_child", self.child),
-                                   (cc.issue_sibling, "_bash", self.judge_names)):
+        for where, name, value in (
+            (cc, "_gh", self.gh),
+            (cc, "_child", self.child),
+            (cc.issue_sibling, "_bash", self.judge_names)
+        ):
             patch = mock.patch.object(where, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -55,9 +58,17 @@ class Checks(Workspace):
         return self.names
 
     def failed(self, number, name, *lines, **fields):
-        self.runs.append({"id": number, "name": name, "workflow_id": number, "event": "pull_request", "run_number": 1,
-                          "run_attempt": 1, "status": "completed", "conclusion": "failure",
-                          "path": f".github/workflows/{name}.yml", **fields})
+        self.runs.append({
+            "id": number,
+            "name": name,
+            "workflow_id": number,
+            "event": "pull_request",
+            "run_number": 1,
+            "run_attempt": 1,
+            "status": "completed",
+            "conclusion": "failure",
+            "path": f".github/workflows/{name}.yml",
+            **fields})
         self.logs[number] = log(*lines)
 
     def gh(self, repo, *argv):
@@ -120,8 +131,9 @@ class ARerun(Checks):
     def test_a_red_check_outside_the_change_is_rerun_twice_and_not_a_third_time(self):
         for tried in (1, 2):
             code, said = self.rerun()
-            self.assertEqual((0, [f"rerun 100 ci, try {tried} of 2 at {HEAD}", f"tracker: {BACKEND}#9"]),
-                             (code, said.splitlines()))
+            self.assertEqual(
+                (0, [f"rerun 100 ci, try {tried} of 2 at {HEAD}", f"tracker: {BACKEND}#9"]),
+                (code, said.splitlines()))
         self.assertEqual(["100", "100"], self.reran())
         code, said = self.rerun()
         self.assertEqual(2, code)
@@ -139,9 +151,11 @@ class ARerun(Checks):
         self.refused("run 100 was rerun 2 times already")
 
     def test_a_red_check_inside_the_change_is_never_rerun(self):
-        for named in ("/home/runner/work/r/r/src/Orders/Order.cs(12,5): error CS1002",
-                      r"D:\a\r\src\Orders\Order.cs:line 4",
-                      "docs/old.md is linked and gone"):
+        for named in (
+            "/home/runner/work/r/r/src/Orders/Order.cs(12,5): error CS1002",
+            r"D:\a\r\src\Orders\Order.cs:line 4",
+            "docs/old.md is linked and gone"
+        ):
             with self.subTest(named=named):
                 self.logs[100] = log(CRASHED, named)
                 self.refused("run 100 is a night's to fix: its log names ")
@@ -218,14 +232,18 @@ class ARerun(Checks):
         # GitHub reruns a run cancelled whole, with no failed job, only whole.
         self.writes, self.broken, self.whole_broken = [], {100}, False
         self.assertEqual(0, self.rerun("100 workflow-lint cancelled at `Install the tools`")[0])
-        self.assertEqual([("run", "rerun", "100", "--repo", f"o/{BACKEND}", "--failed"),
-                          ("run", "rerun", "100", "--repo", f"o/{BACKEND}")], self.writes[:2])
+        self.assertEqual(
+            [
+                ("run", "rerun", "100", "--repo", f"o/{BACKEND}", "--failed"),
+                ("run", "rerun", "100", "--repo", f"o/{BACKEND}")],
+            self.writes[:2])
 
     def test_a_job_whose_log_never_reached_github_is_judged_by_its_steps(self):
         self.logs[100] = None
         self.steps = 0, "gates abandoned at `Post the verdict`, https://x/1\n", ""
-        self.assertEqual("run 100 ci, attempt 1: rerun: gates abandoned at `Post the verdict`, https://x/1",
-                         self.helper("read")[1].splitlines()[1])
+        self.assertEqual(
+            "run 100 ci, attempt 1: rerun: gates abandoned at `Post the verdict`, https://x/1",
+            self.helper("read")[1].splitlines()[1])
         self.assertEqual(0, self.rerun("100 gates abandoned at `Post the verdict`")[0])
         self.assertEqual(["100"], self.reran())
         self.writes = []
@@ -269,9 +287,16 @@ class ARerun(Checks):
         night = self.parent / BACKEND / "artifacts" / "dispatch" / "20200101-000000"
         self.tasks(BACKEND, task_row(8, "OWNER"))
         self.put(night / "report.md", "ended")
-        self.put(night / "state.json", json.dumps({"groups": {"A1": {
-            "status": "returned", "closed_from": "handed-back", "keys": ["#8"], "issues": [8], "launched": ago(90),
-            "reason": "checks: ci", "pr": 7}}}))
+        self.put(
+            night / "state.json",
+            json.dumps({"groups": {"A1": {
+                "status": "returned",
+                "closed_from": "handed-back",
+                "keys": ["#8"],
+                "issues": [8],
+                "launched": ago(90),
+                "reason": "checks: ci",
+                "pr": 7}}}))
         self.put(night / "A1.session.json", json.dumps({"ended": ago(50)}))
         github = mock.patch.object(run_viewer.sync_pr, "run", lambda argv, timeout: (0, json.dumps(self.runs[0]), ""))
         github.start()
@@ -284,8 +309,9 @@ class ARerun(Checks):
         self.assertEqual([f"unasked {BACKEND}#8: checks: ci; late, 50 min with no answer"], told())
         self.assertEqual(0, self.rerun()[0])
         self.runs[0]["status"] = "in_progress"
-        self.assertEqual([f"rerun {BACKEND}#8: checks: ci; its checks run again, try 1 of 2: nothing to do until they end"],
-                         told())
+        self.assertEqual(
+            [f"rerun {BACKEND}#8: checks: ci; its checks run again, try 1 of 2: nothing to do until they end"],
+            told())
         for minutes, late in ((5, ""), (31, "; late, 31 min with no answer")):
             self.runs[0].update(status="completed", updated_at=ago(minutes))
             with self.subTest(minutes):
@@ -316,14 +342,20 @@ class ARead(Checks):
         self.failed(200, "gate")
         self.steps = 1, "", "the red is the change's to answer: unit is failure at a step of its own\n"
         lines = self.helper("read")[1].splitlines()
-        self.assertEqual(["run 100 ci, attempt 1: a night's, its log names src/Orders/Order.cs, which the pull request "
-                          "changes", "run 200 gate, attempt 1: a night's, unit is failure at a step of its own"],
-                         [line for line in lines if line.startswith("run ")])
+        self.assertEqual(
+            [
+                "run 100 ci, attempt 1: a night's, its log names src/Orders/Order.cs, which the pull request "
+                "changes",
+                "run 200 gate, attempt 1: a night's, unit is failure at a step of its own"],
+            [line for line in lines if line.startswith("run ")])
 
     def test_a_cancelled_job_says_whether_a_rerun_helps_or_main_is_needed(self):
         self.logs[100] = ""
-        self.runs[0].update(conclusion="cancelled", referenced_workflows=[
-            {"path": f"o/{BACKEND}/.github/workflows/lint.yml@refs/heads/main"}, {"path": "o/other/x.yml@v1"}])
+        self.runs[0].update(
+            conclusion="cancelled",
+            referenced_workflows=[
+                {"path": f"o/{BACKEND}/.github/workflows/lint.yml@refs/heads/main"},
+                {"path": "o/other/x.yml@v1"}])
 
         def said():
             code, text = self.helper("read")
@@ -331,8 +363,10 @@ class ARead(Checks):
             return text.splitlines()[1]
         self.assertEqual(f"run 100 ci, attempt 1: rerun: {CANCELLED}", said())
         self.on_main = {".github/workflows/lint.yml": "ci: cache the tools"}
-        self.assertEqual(f"run 100 ci, attempt 1: needs main: {MOVED[:9]} ci: cache the tools changed "
-                         ".github/workflows/lint.yml", said())
+        self.assertEqual(
+            f"run 100 ci, attempt 1: needs main: {MOVED[:9]} ci: cache the tools changed "
+            ".github/workflows/lint.yml",
+            said())
         self.held = "behind"
         self.assertEqual(f"run 100 ci, attempt 1: rerun: {CANCELLED}", said(), "the head holds that commit")
         self.assertEqual([], self.writes)
@@ -350,10 +384,21 @@ class TheJudge(Reruns):
     """`JUDGE` itself, over a stub `gh`: one run is judged by its own steps, whatever another run of the head did."""
 
     def judge(self, number):
-        env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "STUB_DIR": self.bin.as_posix(),
-               "STUB_CALLS": self.calls.as_posix(), "STUB_SHA": SHA, "STUB_REFUSAL": REFUSAL, "GH_READ_PAUSES": ""}
-        r = subprocess.run([BASH, "-c", cc.JUDGE, "judge", cc.SCRIPTS.as_posix(), "acme/widgets", "7", SHA, str(number)],
-                           capture_output=True, text=True, encoding="utf-8", env=env, cwd=self.repo)
+        env = {
+            **os.environ,
+            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+            "STUB_DIR": self.bin.as_posix(),
+            "STUB_CALLS": self.calls.as_posix(),
+            "STUB_SHA": SHA,
+            "STUB_REFUSAL": REFUSAL,
+            "GH_READ_PAUSES": ""}
+        r = subprocess.run(
+            [BASH, "-c", cc.JUDGE, "judge", cc.SCRIPTS.as_posix(), "acme/widgets", "7", SHA, str(number)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            cwd=self.repo)
         return r.returncode, r.stdout.strip(), r.stderr
 
     def test_a_cancelled_download_is_the_runners_and_a_failed_test_the_changes(self):
@@ -369,12 +414,15 @@ class TheJudge(Reruns):
     def test_a_job_its_runner_abandoned_is_the_runners_and_one_with_a_failed_step_or_an_end_is_not(self):
         # As GitHub records a runner that went to sleep: the step it was at has no end, and what follows never began.
         begun = [{**step(name), "completed_at": "2026-12-25T22:41:35Z"} for name in ("Set up job", "Run the suite")]
-        left = [{**step("Say how it went", None), "status": "in_progress", "completed_at": None},
-                {**step("Post Run actions/checkout@34e1", None), "status": "pending", "completed_at": None}]
+        left = [
+            {**step("Say how it went", None), "status": "in_progress", "completed_at": None},
+            {**step("Post Run actions/checkout@34e1", None), "status": "pending", "completed_at": None}]
         failed = {**begun[1], "conclusion": "failure"}
-        for name, steps, said in (("abandoned", begun + left, "gates abandoned at `Say how it went`, https://"),
-                                  ("a step of its own failed", [begun[0], failed, *left], None),
-                                  ("every step ended", begun, None)):
+        for name, steps, said in (
+            ("abandoned", begun + left, "gates abandoned at `Say how it went`, https://"),
+            ("a step of its own failed", [begun[0], failed, *left], None),
+            ("every step ended", begun, None)
+        ):
             with self.subTest(name):
                 self.rerun([ended("gates", "failure", steps)], flag="--watch")
                 code, out, err = self.judge(1)

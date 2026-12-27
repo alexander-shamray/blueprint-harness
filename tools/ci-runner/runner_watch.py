@@ -34,8 +34,14 @@ class Failed(Exception):
 
 
 def run_gh(args: list[str], token: str, text: str | None = None) -> str:
-    done = subprocess.run(["gh", *args], input=text, capture_output=True, text=True, encoding="utf-8",
-                          env={**os.environ, "GH_TOKEN": token}, check=False)
+    done = subprocess.run(
+        ["gh", *args],
+        input=text,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "GH_TOKEN": token},
+        check=False)
     if done.returncode != 0:
         raise Failed(f"gh {args[0]} exited {done.returncode}")
     return done.stdout
@@ -102,8 +108,19 @@ class Target:
 
 def open_issues(gh, token: str) -> dict[str, tuple[int, float]]:
     """Each open issue this workflow filed, by title. Anyone can file here, so another author's silences nothing."""
-    listed = json.loads(gh(["issue", "list", "--state", "open", "--label", "bug", "--limit", "1000",
-                            "--json", "number,title,author,createdAt"], token))
+    listed = json.loads(gh(
+        [
+            "issue",
+            "list",
+            "--state",
+            "open",
+            "--label",
+            "bug",
+            "--limit",
+            "1000",
+            "--json",
+            "number,title,author,createdAt"],
+        token))
     if len(listed) >= 1000:
         raise Failed("the issue list reached its limit and may be cut")
     return {issue["title"]: (issue["number"], seconds(issue["createdAt"])) for issue in listed
@@ -157,16 +174,40 @@ Filed {SIGNED}
 
 
 def file(gh, token: str, heading: str, severity: str, text: str) -> None:
-    gh(["issue", "create", "--title", heading, "--label", "bug", "--label", "code", "--label", severity,
-        "--label", "agent-skip", "--body-file", "-"], token, text)
+    gh(
+        [
+            "issue",
+            "create",
+            "--title",
+            heading,
+            "--label",
+            "bug",
+            "--label",
+            "code",
+            "--label",
+            severity,
+            "--label",
+            "agent-skip",
+            "--body-file",
+            "-"],
+        token,
+        text)
 
 
 def close(gh, token: str, issue: int, why: str) -> None:
     gh(["issue", "close", str(issue), "--comment", f"{why}\n\nClosed {SIGNED}"], token)
 
 
-def watch(target: Target, number: int, issues: dict[str, tuple[int, float]], gh, token: str, run_url: str, sleep,
-          clock) -> str:
+def watch(
+    target: Target,
+    number: int,
+    issues: dict[str, tuple[int, float]],
+    gh,
+    token: str,
+    run_url: str,
+    sleep,
+    clock
+) -> str:
     issue, opened = issues.get(title(number)), issues.get(opened_title(number))
     if not target.is_private():
         # Its queue is not judged: the answer to an outage is `on`, which this runner is never to get.
@@ -208,8 +249,15 @@ def main(environ=os.environ, gh=run_gh, sleep=time.sleep, clock=lambda: datetime
         if not entry.runner:
             continue
         try:
-            said = watch(Target(entry.repo, reader, gh, sleep), number, issues, gh, writer, environ["RUN_URL"],
-                         sleep, clock)
+            said = watch(
+                Target(entry.repo, reader, gh, sleep),
+                number,
+                issues,
+                gh,
+                writer,
+                environ["RUN_URL"],
+                sleep,
+                clock)
             print(f"{private.label(number)}: {said}")
         except Failed as error:
             print(f"::error::{private.label(number)}: {error}, so its runner was not judged")

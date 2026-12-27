@@ -14,9 +14,14 @@ from pathlib import Path
 import output_gate
 
 
-def tree(root: Path, projects: dict[str, str], restored: list[str] | None = None,
-         built: list[str] | None = None, listed: list[str] | None = None,
-         solution: str = "Platform.slnx") -> None:
+def tree(
+    root: Path,
+    projects: dict[str, str],
+    restored: list[str] | None = None,
+    built: list[str] | None = None,
+    listed: list[str] | None = None,
+    solution: str = "Platform.slnx"
+) -> None:
     """A repository in miniature: some projects, a solution, some output.
 
     `projects` maps a project to its directory; `restored`, `built`, `listed`
@@ -38,8 +43,7 @@ def tree(root: Path, projects: dict[str, str], restored: list[str] | None = None
 
     entries = "".join(
         f'  <Project Path="{projects[name]}/{name}.csproj" />\n' for name in listed)
-    (root / solution).write_text(
-        f"<Solution>\n{entries}</Solution>\n", encoding="utf-8")
+    (root / solution).write_text(f"<Solution>\n{entries}</Solution>\n", encoding="utf-8")
 
 
 def run(root: Path) -> tuple[int, str]:
@@ -64,8 +68,11 @@ class TemporaryRepository(unittest.TestCase):
 class CleanTree(TemporaryRepository):
 
     def test_a_built_tree_with_no_output_beside_the_source_passes(self) -> None:
-        tree(self.root, {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
-                         "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests"})
+        tree(
+            self.root,
+            {
+                "Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
+                "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests"})
 
         code, output = run(self.root)
 
@@ -75,8 +82,7 @@ class CleanTree(TemporaryRepository):
         self.assertIn("2 project(s)", output)
 
     def test_a_project_under_tools_in_the_solution_is_walked(self) -> None:
-        tree(self.root, {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
-                         "BffReplay": "tools/bff-replay"})
+        tree(self.root, {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain", "BffReplay": "tools/bff-replay"})
 
         code, output = run(self.root)
 
@@ -212,10 +218,12 @@ class Subject(TemporaryRepository):
         self.assertIn("no projects found at all", output)
 
     def test_a_project_on_disk_and_not_in_the_solution_fails(self) -> None:
-        tree(self.root,
-             {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
-              "Payments.Domain": "src/Services/Payments/Payments.Domain"},
-             listed=["Catalog.Domain"])
+        tree(
+            self.root,
+            {
+                "Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
+                "Payments.Domain": "src/Services/Payments/Payments.Domain"},
+            listed=["Catalog.Domain"])
 
         code, output = run(self.root)
 
@@ -228,7 +236,8 @@ class Subject(TemporaryRepository):
         (self.root / "Platform.slnx").write_text(
             '<Solution>\n  <Project Path="src/Services/Catalog/Catalog.Domain/'
             'Catalog.Domain.csproj" />\n  <Project Path="src/Gateway/Gateway.Api/'
-            'Gateway.Api.csproj" />\n</Solution>\n', encoding="utf-8")
+            'Gateway.Api.csproj" />\n</Solution>\n',
+            encoding="utf-8")
 
         code, output = run(self.root)
 
@@ -248,7 +257,8 @@ class Subject(TemporaryRepository):
         (self.root / "Platform.slnx").write_text(
             '<Solution>\n  <Project Path="src/Services/Catalog/Catalog.Domain/'
             'Catalog.Domain.csproj" />\n  <Project Path="samples/Catalog.Sample/'
-            'Catalog.Sample.csproj" />\n</Solution>\n', encoding="utf-8")
+            'Catalog.Sample.csproj" />\n</Solution>\n',
+            encoding="utf-8")
 
         code, output = run(self.root)
 
@@ -268,7 +278,8 @@ class Subject(TemporaryRepository):
         tree(self.root, {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain"})
         (self.root / "Platform.slnx").write_text(
             '<Solution>\n  <Project Path="src/Catalog/Catalog.Domain/'
-            'Catalog.Domain.csproj" />\n</Solution>\n', encoding="utf-8")
+            'Catalog.Domain.csproj" />\n</Solution>\n',
+            encoding="utf-8")
 
         code, output = run(self.root)
 
@@ -282,10 +293,14 @@ class Subject(TemporaryRepository):
         With the walk and the solution disagreeing, the missing-output and
         residue checks are about no real repository, so they would be noise.
         """
-        tree(self.root,
-             {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
-              "Payments.Domain": "src/Services/Payments/Payments.Domain"},
-             restored=[], built=[], listed=["Catalog.Domain"])
+        tree(
+            self.root,
+            {
+                "Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
+                "Payments.Domain": "src/Services/Payments/Payments.Domain"},
+            restored=[],
+            built=[],
+            listed=["Catalog.Domain"])
         (self.root / "src/Services/Catalog/Catalog.Domain/obj").mkdir()
 
         code, output = run(self.root)
@@ -299,7 +314,8 @@ class Subject(TemporaryRepository):
         tree(self.root, {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain"})
         (self.root / "Platform.slnx").write_text(
             '<Solution>\n  <Project Path="src\\Services\\Catalog\\Catalog.Domain\\'
-            'Catalog.Domain.csproj" />\n</Solution>\n', encoding="utf-8")
+            'Catalog.Domain.csproj" />\n</Solution>\n',
+            encoding="utf-8")
 
         code, output = run(self.root)
 
@@ -319,20 +335,23 @@ class Solution(TemporaryRepository):
         self.assertIn("1 project(s)", output)
 
     def test_the_found_solution_is_the_one_its_findings_name(self) -> None:
-        tree(self.root,
-             {"Admin.Api": "src/Admin.Api", "Admin.Web": "src/Admin.Web"},
-             listed=["Admin.Api"], solution="BlueprintAdmin.slnx")
+        tree(
+            self.root,
+            {"Admin.Api": "src/Admin.Api", "Admin.Web": "src/Admin.Web"},
+            listed=["Admin.Api"],
+            solution="BlueprintAdmin.slnx")
 
         code, output = run(self.root)
 
         self.assertEqual(code, 1)
-        self.assertIn("src/Admin.Web/Admin.Web.csproj is on disk and absent from "
-                      "BlueprintAdmin.slnx", output)
+        self.assertIn(
+            "src/Admin.Web/Admin.Web.csproj is on disk and absent from "
+            "BlueprintAdmin.slnx",
+            output)
         self.assertNotIn("Platform.slnx", output)
 
     def test_the_build_it_asks_for_is_of_the_found_solution(self) -> None:
-        tree(self.root, {"Admin.Api": "src/Admin.Api"}, restored=[], built=[],
-             solution="BlueprintAdmin.slnx")
+        tree(self.root, {"Admin.Api": "src/Admin.Api"}, restored=[], built=[], solution="BlueprintAdmin.slnx")
 
         code, output = run(self.root)
 
@@ -369,8 +388,10 @@ class Solution(TemporaryRepository):
 
         self.assertEqual(code, 1)
         self.assertIn("1 finding(s)", output)
-        self.assertIn("2 .slnx files at the repository root "
-                      "(BlueprintAdmin.slnx, Other.slnx)", output)
+        self.assertIn(
+            "2 .slnx files at the repository root "
+            "(BlueprintAdmin.slnx, Other.slnx)",
+            output)
 
 
 class DuplicateNames(TemporaryRepository):
@@ -384,7 +405,8 @@ class DuplicateNames(TemporaryRepository):
         (self.root / "Platform.slnx").write_text(
             '<Solution>\n  <Project Path="src/Services/Catalog/Catalog.Domain/'
             'Catalog.Domain.csproj" />\n  <Project Path="src/Services/Payments/'
-            'Catalog.Domain/Catalog.Domain.csproj" />\n</Solution>\n', encoding="utf-8")
+            'Catalog.Domain/Catalog.Domain.csproj" />\n</Solution>\n',
+            encoding="utf-8")
 
         code, output = run(self.root)
 
@@ -405,7 +427,8 @@ class DuplicateNames(TemporaryRepository):
         (self.root / "Platform.slnx").write_text(
             '<Solution>\n  <Project Path="src/Services/Catalog/Catalog.Domain/'
             'Catalog.Domain.csproj" />\n  <Project Path="src/Services/Payments/'
-            'catalog.domain/catalog.domain.csproj" />\n</Solution>\n', encoding="utf-8")
+            'catalog.domain/catalog.domain.csproj" />\n</Solution>\n',
+            encoding="utf-8")
 
         code, output = run(self.root)
 
@@ -428,7 +451,8 @@ class DuplicateNames(TemporaryRepository):
         (self.root / "Platform.slnx").write_text(
             '<Solution>\n  <Project Path="src/Services/Catalog/Catalog.Domain/'
             'Catalog.Domain.csproj" />\n  <Project Path="src/Services/Payments/'
-            'Catalog.Domain/Catalog.Domain.csproj" />\n</Solution>\n', encoding="utf-8")
+            'Catalog.Domain/Catalog.Domain.csproj" />\n</Solution>\n',
+            encoding="utf-8")
 
         code, output = run(self.root)
 
@@ -441,9 +465,13 @@ class BuildRan(TemporaryRepository):
     """The positive half: the output is somewhere, and it is there."""
 
     def test_a_tree_nobody_touched_fails_rather_than_passing_cleanly(self) -> None:
-        tree(self.root, {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
-                         "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests"},
-             restored=[], built=[])
+        tree(
+            self.root,
+            {
+                "Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
+                "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests"},
+            restored=[],
+            built=[])
 
         code, output = run(self.root)
 
@@ -452,9 +480,12 @@ class BuildRan(TemporaryRepository):
 
     def test_a_restored_but_uncompiled_tree_fails(self) -> None:
         """A restore alone creates `artifacts/obj/` and no `artifacts/bin/`."""
-        tree(self.root, {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
-                         "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests"},
-             built=[])
+        tree(
+            self.root,
+            {
+                "Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
+                "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests"},
+            built=[])
 
         code, output = run(self.root)
 
@@ -463,10 +494,14 @@ class BuildRan(TemporaryRepository):
 
     def test_nothing_run_at_all_is_one_finding_and_not_one_per_project(self) -> None:
         """A different defect from a project the build skipped, worded as one."""
-        tree(self.root, {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
-                         "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests",
-                         "Gateway.Api": "src/Gateway/Gateway.Api"},
-             restored=[], built=[])
+        tree(
+            self.root,
+            {
+                "Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
+                "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests",
+                "Gateway.Api": "src/Gateway/Gateway.Api"},
+            restored=[],
+            built=[])
 
         code, output = run(self.root)
 
@@ -474,9 +509,12 @@ class BuildRan(TemporaryRepository):
         self.assertIn("1 finding(s)", output)
 
     def test_a_single_project_the_restore_skipped_is_named(self) -> None:
-        tree(self.root, {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
-                         "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests"},
-             restored=["Catalog.Domain"])
+        tree(
+            self.root,
+            {
+                "Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
+                "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests"},
+            restored=["Catalog.Domain"])
 
         code, output = run(self.root)
 
@@ -484,9 +522,12 @@ class BuildRan(TemporaryRepository):
         self.assertIn("artifacts/obj/Catalog.Domain.Tests/", output)
 
     def test_a_single_project_the_build_skipped_is_named(self) -> None:
-        tree(self.root, {"Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
-                         "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests"},
-             built=["Catalog.Domain"])
+        tree(
+            self.root,
+            {
+                "Catalog.Domain": "src/Services/Catalog/Catalog.Domain",
+                "Catalog.Domain.Tests": "tests/Catalog.Domain.Tests"},
+            built=["Catalog.Domain"])
 
         code, output = run(self.root)
 

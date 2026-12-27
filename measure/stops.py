@@ -25,8 +25,14 @@ _PERMISSION_REFUSAL = re.compile(
 _ACTION_REQUIRED = "⚠️ ACTION REQUIRED"
 # A verdict naming nothing owed, however the line goes on: `— none`, `— none yet; …`, `— run: nothing yet`.
 _NO_HANDOVER = re.compile(re.escape(_ACTION_REQUIRED) + r" — (?:none|run: nothing)\b")
-_NOT_A_TURN = ("<local-command", "<bash-input>", "<bash-stdout>", "<bash-stderr>", "<task-notification>",
-               "<system-reminder>", "[Request interrupted")
+_NOT_A_TURN = (
+    "<local-command",
+    "<bash-input>",
+    "<bash-stdout>",
+    "<bash-stderr>",
+    "<task-notification>",
+    "<system-reminder>",
+    "[Request interrupted")
 _COMMAND_TAG = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>/([^<]*)</command-name>")
 _LOCAL_CAVEAT = "<local-command-caveat"
 
@@ -197,12 +203,17 @@ def require_project(parser, project, root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--project", required=True, help="project directory name or glob under --root")
-    parser.add_argument("--since", required=True, type=datetime.date.fromisoformat,
-                        help="the window's first day, in UTC: a session counts by the day it started")
+    parser.add_argument(
+        "--since",
+        required=True,
+        type=datetime.date.fromisoformat,
+        help="the window's first day, in UTC: a session counts by the day it started")
     parser.add_argument("--until", type=datetime.date.fromisoformat, help="the window's last day, itself included")
-    parser.add_argument("--command", type=_command_name,
-                        help="only sessions whose first user message, past any local command such as "
-                             "/clear or /model, opens with /<command>; the slash is optional")
+    parser.add_argument(
+        "--command",
+        type=_command_name,
+        help="only sessions whose first user message, past any local command such as "
+             "/clear or /model, opens with /<command>; the slash is optional")
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path.home() / ".claude" / "projects")
     args = parser.parse_args(argv)
     if args.until is not None and args.until < args.since:

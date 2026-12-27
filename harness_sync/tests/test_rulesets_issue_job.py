@@ -66,8 +66,12 @@ class TheReadBackCarriesTheReadToken(unittest.TestCase):
 
 
 class TheScriptFilesOneIssue(unittest.TestCase):
-    def run_script(self, rows: list[dict[str, object]], status: str = "",
-                   differences: str = "") -> tuple[subprocess.CompletedProcess[str], str]:
+    def run_script(
+        self,
+        rows: list[dict[str, object]],
+        status: str = "",
+        differences: str = ""
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
         """The issue job's step's result and each `gh` line it ran, `status` and `differences` being the read-back's
         outputs, both empty for a job that ended before its check step wrote them."""
         bash = shutil.which("bash")
@@ -79,11 +83,22 @@ class TheScriptFilesOneIssue(unittest.TestCase):
             log.touch()
             path = root / "step.sh"
             path.write_text(script, encoding="utf-8", newline="\n")
-            env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
-                   "STUB_LOG": log.as_posix(), "STUB_ROWS": json.dumps(rows), "GH_REPO": "a/h",
-                   "STATUS": status, "DIFFERENCES": differences, "RUN_URL": "https://run"}
-            result = subprocess.run([bash, path.as_posix()], capture_output=True, text=True, encoding="utf-8", env=env,
-                                    stdin=subprocess.DEVNULL)
+            env = {
+                **os.environ,
+                "PATH": directory + os.pathsep + os.environ["PATH"],
+                "STUB_LOG": log.as_posix(),
+                "STUB_ROWS": json.dumps(rows),
+                "GH_REPO": "a/h",
+                "STATUS": status,
+                "DIFFERENCES": differences,
+                "RUN_URL": "https://run"}
+            result = subprocess.run(
+                [bash, path.as_posix()],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+                stdin=subprocess.DEVNULL)
             return result, log.read_text(encoding="utf-8")
 
     def test_a_read_back_cut_off_at_its_limit_files_a_failed_read_back(self) -> None:

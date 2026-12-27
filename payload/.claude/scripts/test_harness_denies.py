@@ -35,8 +35,9 @@ class TheBaseDeniesAnEditOfTheGitDirectoryAlone(unittest.TestCase):
     def test_the_base_denies_no_edit_but_the_git_directory(self):
         # The subject is the base's list, so an `Edit` deny restored there is seen whatever path it names.
         base = json.loads(self.BASE.read_text(encoding="utf-8"))["permissions"]["deny"]
-        self.assertEqual({"Edit(.git/**)", "Edit(./.git/**)", "Edit(.git)", "Edit(./.git)"},
-                         {rule for rule in base if rule.startswith("Edit(")})
+        self.assertEqual(
+            {"Edit(.git/**)", "Edit(./.git/**)", "Edit(.git)", "Edit(./.git)"},
+            {rule for rule in base if rule.startswith("Edit(")})
 
     def test_no_one_component_directory_deny_of_the_base_reaches_a_tracked_tree_below_the_root(self):
         # The subject is the tree, so a new rule of this shape meets whatever a checkout holds. A `**/` rule says it
@@ -46,8 +47,12 @@ class TheBaseDeniesAnEditOfTheGitDirectoryAlone(unittest.TestCase):
                  if rule.startswith("Edit(") and rule.endswith("/**)")]
         names = {rule for rule in rules if rule and "/" not in rule and "*" not in rule}
         self.assertTrue(names, "no one-component directory rule was found to judge")
-        tracked = subprocess.run([GIT, "ls-files"], cwd=SCRIPTS.parent.parent, capture_output=True,
-                                 encoding="utf-8", check=True).stdout.splitlines()
+        tracked = subprocess.run(
+            [GIT, "ls-files"],
+            cwd=SCRIPTS.parent.parent,
+            capture_output=True,
+            encoding="utf-8",
+            check=True).stdout.splitlines()
         self.assertTrue(tracked, "the tracked listing went empty")
         for path in tracked:
             with self.subTest(path=path):
@@ -60,10 +65,12 @@ class TheBaseDeniesAnEditOfTheGitDirectoryAlone(unittest.TestCase):
         # unless the settings deny them; the deny is global because the grant is per command.
         deny = self.deny()
         editing = [path.name for path in sorted(COMMANDS.glob("*.md"))
-                   if re.search(r"(^|,\s*)(Edit|Write)(\s*,|\s*$)",
-                                " ".join(re.findall(r"^allowed-tools:\s*(.+)$",
-                                                    path.read_text(encoding="utf-8").split("\n---", 1)[0],
-                                                    re.MULTILINE)))]
+                   if re.search(
+                       r"(^|,\s*)(Edit|Write)(\s*,|\s*$)",
+                       " ".join(re.findall(
+                           r"^allowed-tools:\s*(.+)$",
+                           path.read_text(encoding="utf-8").split("\n---", 1)[0],
+                           re.MULTILINE)))]
         self.assertGreaterEqual(len(editing), 3, "found almost no editing commands")
         for name in editing:
             for path in self.MACHINERY:
@@ -89,9 +96,10 @@ class TheBaseDeniesAnEditOfTheGitDirectoryAlone(unittest.TestCase):
                 self.assertNotEqual("Edit(./.claude/**)", rule)
 
     # The raw forms `--admin` and `-f` come through, and the helpers `/ship` lands and tears down with.
-    RAW = {"git worktree remove -f .claude/worktrees/x": "bash .claude/scripts/git-worktree-remove.sh "
-                                                          ".claude/worktrees/x feature/x",
-           "gh pr merge 7 --rebase --admin": "bash .claude/scripts/gh-pr-merge.sh 7 " + "0" * 40}
+    RAW = {
+        "git worktree remove -f .claude/worktrees/x": "bash .claude/scripts/git-worktree-remove.sh "
+                                                       ".claude/worktrees/x feature/x",
+        "gh pr merge 7 --rebase --admin": "bash .claude/scripts/gh-pr-merge.sh 7 " + "0" * 40}
 
     def test_neither_raw_form_nor_its_helper_is_denied(self):
         # The rescue hook saves a removed worktree first, and the ruleset refuses a merge past its checks, so the
@@ -121,8 +129,11 @@ class TheRepositoryTracksNoSymbolicLink(unittest.TestCase):
         # anywhere. This goes red when one is committed, and `.claude/hooks/guard-edit-target.py` refuses one
         # written through at edit time.
         out = subprocess.run(
-            [GIT, "ls-files", "-s"], cwd=str(SCRIPTS.parent.parent),
-            capture_output=True, text=True, encoding="utf-8",
+            [GIT, "ls-files", "-s"],
+            cwd=str(SCRIPTS.parent.parent),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         )
         if out.returncode != 0:
             raise AssertionError(f"git ls-files failed: {out.stderr}")

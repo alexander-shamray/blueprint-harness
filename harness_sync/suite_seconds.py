@@ -68,8 +68,21 @@ def downloaded(run: int, gh=run_gh) -> list[dict]:
 
 def newest(gh=run_gh, read=downloaded) -> dict[str, Timed]:
     """Each system's last green push run to `main` that timed its whole suite."""
-    runs = json.loads(gh(["run", "list", "--workflow", "ci.yml", "--branch", "main", "--event", "push", "--status",
-                          "success", "--limit", str(RUNS), "--json", "databaseId,headSha"]))
+    runs = json.loads(gh([
+        "run",
+        "list",
+        "--workflow",
+        "ci.yml",
+        "--branch",
+        "main",
+        "--event",
+        "push",
+        "--status",
+        "success",
+        "--limit",
+        str(RUNS),
+        "--json",
+        "databaseId,headSha"]))
     timed = {}
     for run in runs:
         lines = read(run["databaseId"], gh)
@@ -112,8 +125,11 @@ def lopsided(root: Path, timed: dict[str, Timed]) -> list[str]:
         count = len(one.lines)
         if count == 1:
             continue
-        ran, recut = loads(root, one.classes, [[name for name in line["classes"] if name in one.classes]
-                                               for line in one.lines])
+        ran, recut = loads(
+            root,
+            one.classes,
+            [[name for name in line["classes"] if name in one.classes]
+             for line in one.lines])
         gain, wall = max(ran) / max(recut), max(line["wall"] for line in one.lines)
         at = f"`{system}`, {count} slices at `{one.commit}`"
         if gain >= GAIN:

@@ -33,8 +33,24 @@ import gh_limit  # noqa: E402
 import sync_pr  # noqa: E402
 from conduct_board import MERGE_OK, RERUNS, TRIES, later as launched_after  # noqa: E402
 from dispatch_board import DEPENDS, Group, OpenIssues, Refusal, _blocker, _rows, group_claim, parse_tasks  # noqa: E402
-from dispatch_run import (ACTIVE, HANDBACKS, HANDED, MERGED_FROM, NIGHT_RESULT, PRE_LAUNCH, PROJECTS, RUN_NAME,  # noqa: E402
-                          TOKEN_KEYS, HANDOFF_SCRIPT, _created, _held_why, _parts, _sha256, _superseded, alive, project_slug)
+from dispatch_run import (
+    ACTIVE,
+    HANDBACKS,
+    HANDED,
+    MERGED_FROM,
+    NIGHT_RESULT,
+    PRE_LAUNCH,
+    PROJECTS,
+    RUN_NAME,  # noqa: E402
+    TOKEN_KEYS,
+    HANDOFF_SCRIPT,
+    _created,
+    _held_why,
+    _parts,
+    _sha256,
+    _superseded,
+    alive,
+    project_slug)
 from harness_sync import private, weekly_limit  # noqa: E402
 from heavy_work import machine, overload  # noqa: E402
 from viewer import search_index, task_graph  # noqa: E402
@@ -43,11 +59,16 @@ PORT = 5310
 # The key every request shows, as `key_of` makes it, and for how many seconds a browser keeps it: the longest it may.
 KEY = re.compile(r"[\w-]{43}", re.ASCII)
 # One exact name with its port, as a browser sends it in `Host`; its last part begins with a letter, so it is no address.
-PHONE = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?(?::(?!443$)[1-9][0-9]{0,4})?", re.ASCII)
+PHONE = re.compile(
+    r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?(?::(?!443$)[1-9][0-9]{0,4})?",
+    re.ASCII)
 # What the page is installed as an app by, each file at its own address and none beside them.
 APP = {f"/{name}": (HERE / "app" / name, kind) for name, kind in (
-    ("manifest.webmanifest", "application/manifest+json"), ("icon-192.png", "image/png"), ("icon-512.png", "image/png"),
-    ("icon-maskable-512.png", "image/png"), ("apple-touch-icon.png", "image/png"))}
+    ("manifest.webmanifest", "application/manifest+json"),
+    ("icon-192.png", "image/png"),
+    ("icon-512.png", "image/png"),
+    ("icon-maskable-512.png", "image/png"),
+    ("apple-touch-icon.png", "image/png"))}
 KEY_KEPT = 400 * 24 * 60 * 60
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
@@ -138,8 +159,10 @@ def awaited(reason, repo, pr):
 # A command a hand-back's reason owes the owner. A reason is an executor's free text, so none but a helper of the
 # repository's own, with numbers and commits for arguments, is offered from it to be copied; one that goes on with
 # anything else is not offered cut short, so it ends at a closing mark, a sentence's end or the text's.
-COMMAND = re.compile(r"!\s*(bash \.claude/scripts/[\w-]+\.sh(?: (?:[0-9a-f]{40}|\d+)\b)*)"
-                     r"(?=[`'\")](?![\w`'\"])|[.,;]?\s*(?:$|\n)|[.,;]\s)", re.ASCII)
+COMMAND = re.compile(
+    r"!\s*(bash \.claude/scripts/[\w-]+\.sh(?: (?:[0-9a-f]{40}|\d+)\b)*)"
+    r"(?=[`'\")](?![\w`'\"])|[.,;]?\s*(?:$|\n)|[.,;]\s)",
+    re.ASCII)
 
 
 def command(script, digest):
@@ -224,8 +247,15 @@ def behind(root, path):
     try:
         manifest = sync_pr.read(["git", "-C", str(path), "show", f"{sync_pr.MAIN}:{sync_pr.MANIFEST}"])
         commit, _ = sync_pr.parse_manifest(manifest, path.name)
-        return int(sync_pr.read(["git", "-C", str(root), "rev-list", "--count", f"{commit}..{sync_pr.MAIN}", "--",
-                                 "payload"]))
+        return int(sync_pr.read([
+            "git",
+            "-C",
+            str(root),
+            "rev-list",
+            "--count",
+            f"{commit}..{sync_pr.MAIN}",
+            "--",
+            "payload"]))
     except (sync_pr.Refusal, ValueError):
         return None
 
@@ -249,8 +279,13 @@ def moved(slug, start=None):
     utc = lambda at: at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     since = utc(midnight)
     # An issue opened or closed since then has changed since then, so this names them all.
-    lines = sync_pr.read(["gh", "api", "--paginate", f"repos/{slug}/issues?state=all&per_page=100&since={since}", "--jq",
-                          ".[] | select(.pull_request | not) | [.number, .created_at, .closed_at, .title, [.labels[].name]] | @json"]).splitlines()
+    lines = sync_pr.read([
+        "gh",
+        "api",
+        "--paginate",
+        f"repos/{slug}/issues?state=all&per_page=100&since={since}",
+        "--jq",
+        ".[] | select(.pull_request | not) | [.number, .created_at, .closed_at, .title, [.labels[].name]] | @json"]).splitlines()
     try:
         rows = [(int(number), opened, closed, str(title), [str(label) for label in labels])
                 for number, opened, closed, title, labels in map(json.loads, lines)]
@@ -260,12 +295,26 @@ def moved(slug, start=None):
         before = 0
         if start is not None and utc(start) < since:
             # GitHub's search counts the days before in one request, and what it has yet to index is of today, which is above.
-            before = int(sync_pr.read(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{slug} is:issue created:"
-                                       f"{utc(start)}..{utc(midnight - timedelta(seconds=1))}", "-f", "per_page=1", "--jq", ".total_count"]))
+            before = int(sync_pr.read([
+                "gh",
+                "api",
+                "-X",
+                "GET",
+                "search/issues",
+                "-f",
+                f"q=repo:{slug} is:issue created:"
+                f"{utc(start)}..{utc(midnight - timedelta(seconds=1))}",
+                "-f",
+                "per_page=1",
+                "--jq",
+                ".total_count"]))
     except (ValueError, TypeError):
         raise sync_pr.Refusal("gh api returned no list of issues") from None
-    return {"day": day.isoformat(), "filed": filed, "gone": gone,
-            "since": None if start is None else before + sum(each["at"] >= utc(start) for each in filed)}
+    return {
+        "day": day.isoformat(),
+        "filed": filed,
+        "gone": gone,
+        "since": None if start is None else before + sum(each["at"] >= utc(start) for each in filed)}
 
 
 # A repository's pull requests as the links of its tasks tell of them. A check that ends does not touch a pull request's
@@ -287,16 +336,30 @@ def linked_pulls(slug, known):
     newest, found, red, after = max((each["updated"] for each in known.values()), default=""), {}, set(), None
     try:
         while True:
-            read = sync_pr.read_json(["gh", "api", "graphql", "-f", f"query={LINKED}", "-f", f"owner={owner}", "-f",
-                                      f"name={name}", *(["-f", f"after={after}"] if after else [])])["data"]["repository"]
+            read = sync_pr.read_json([
+                "gh",
+                "api",
+                "graphql",
+                "-f",
+                f"query={LINKED}",
+                "-f",
+                f"owner={owner}",
+                "-f",
+                f"name={name}",
+                *(["-f", f"after={after}"] if after else [])])["data"]["repository"]
             red |= {int(pull["number"]) for pull in read["open"]["nodes"] for last in pull["commits"]["nodes"]
                     if (last["commit"]["statusCheckRollup"] or {}).get("state") in ("FAILURE", "ERROR")}
             for pull in read["changed"]["nodes"]:
                 closes = [int(issue["number"]) for issue in pull["closingIssuesReferences"]["nodes"]
                           if issue["repository"]["nameWithOwner"].lower() == slug.lower()]
                 # Pages shift as pull requests change between them, so the first telling is the newer one.
-                found.setdefault(int(pull["number"]), {"title": str(pull["title"]), "state": str(pull["state"]).lower(),
-                                                       "updated": str(pull["updatedAt"]), "issues": closes})
+                found.setdefault(
+                    int(pull["number"]),
+                    {
+                        "title": str(pull["title"]),
+                        "state": str(pull["state"]).lower(),
+                        "updated": str(pull["updatedAt"]),
+                        "issues": closes})
             page, last = read["changed"]["pageInfo"], read["changed"]["nodes"][-1:]
             if not page["hasNextPage"] or not last or last[0]["updatedAt"] < newest:
                 break
@@ -305,8 +368,10 @@ def linked_pulls(slug, known):
         raise sync_pr.Refusal("gh api graphql returned no list of pull requests") from None
     # Only a walk that reached what was known is kept: a gap left by a broken one would never be read again.
     known.update(found)
-    return {number: {"title": pull["title"], "issues": pull["issues"],
-                     "state": "red" if pull["state"] == "open" and number in red else pull["state"]}
+    return {number: {
+        "title": pull["title"],
+        "issues": pull["issues"],
+        "state": "red" if pull["state"] == "open" and number in red else pull["state"]}
             for number, pull in known.items()}
 
 
@@ -315,14 +380,36 @@ def open_pulls(root, path, slug, known=None):
     and how far the repository is behind, or None, "bumps": Dependabot's, "approved": the issues whose pull request the
     owner has approved, by the label that says so, "labels": {open issue: its labels}, "today": `moved`, "pulls":
     `linked_pulls`, whose `known` this repository keeps in `known`}. Raises `sync_pr.Refusal`."""
-    rows = sync_pr.read_json(["gh", "pr", "list", "--repo", slug, "--state", "open", "--base", "main", "--limit",
-                              sync_pr.LIST_LIMIT, "--json", "number,title,headRefName,isCrossRepository,body,author"])
+    rows = sync_pr.read_json([
+        "gh",
+        "pr",
+        "list",
+        "--repo",
+        slug,
+        "--state",
+        "open",
+        "--base",
+        "main",
+        "--limit",
+        sync_pr.LIST_LIMIT,
+        "--json",
+        "number,title,headRefName,isCrossRepository,body,author"])
     if not isinstance(rows, list) or not all(isinstance(row, dict) and type(row.get("number")) is int for row in rows):
         raise sync_pr.Refusal("gh pr list returned no list of pull requests")
     if len(rows) >= int(sync_pr.LIST_LIMIT):
         raise sync_pr.Refusal(f"gh pr list returned {len(rows)} pull requests, its limit, so the list may be cut")
-    issues = sync_pr.read_json(["gh", "issue", "list", "--repo", slug, "--state", "open", "--limit", ISSUES_LIMIT,
-                                "--json", "number,labels"])
+    issues = sync_pr.read_json([
+        "gh",
+        "issue",
+        "list",
+        "--repo",
+        slug,
+        "--state",
+        "open",
+        "--limit",
+        ISSUES_LIMIT,
+        "--json",
+        "number,labels"])
     try:
         labels = {int(row["number"]): [str(label["name"]) for label in row["labels"]] for row in issues}
     except (LookupError, TypeError, ValueError):
@@ -332,12 +419,17 @@ def open_pulls(root, path, slug, known=None):
     syncs = [row for row in rows if row.get("isCrossRepository") is False and sync_pr.is_sync_body(str(row.get("body")))
              and sync_pr.SYNC_HEAD.fullmatch(str(row.get("headRefName")))]
     newest = max(syncs, key=lambda row: row["number"], default=None)
-    return {"sync": newest and {"number": newest["number"], "commit": newest["headRefName"].rpartition("-")[2],
-                                "behind": behind(root, path)},
-            "bumps": [{"number": row["number"], "title": str(row.get("title"))} for row in rows
-                      if isinstance(row.get("author"), dict) and row["author"].get("login") == "app/dependabot"],
-            "approved": [number for number, names in labels.items() if MERGE_OK in names], "labels": labels, "today": moved(slug, begun(root)),
-            "pulls": linked_pulls(slug, {} if known is None else known.setdefault(slug, {}))}
+    return {
+        "sync": newest and {
+            "number": newest["number"],
+            "commit": newest["headRefName"].rpartition("-")[2],
+            "behind": behind(root, path)},
+        "bumps": [{"number": row["number"], "title": str(row.get("title"))} for row in rows
+                  if isinstance(row.get("author"), dict) and row["author"].get("login") == "app/dependabot"],
+        "approved": [number for number, names in labels.items() if MERGE_OK in names],
+        "labels": labels,
+        "today": moved(slug, begun(root)),
+        "pulls": linked_pulls(slug, {} if known is None else known.setdefault(slug, {}))}
 
 
 def rerun_end(_root, _path, asked):
@@ -379,9 +471,13 @@ def api_limit():
     level = "bad" if window.share >= gh_limit.HELD else "wait" if window.share >= gh_limit.SLOW else "ok"
     most = ", ".join(f"{who} {count}" for who, count in gh_limit.askers()[:3])
     detail = f"сброс в {gh_limit.clock(window.reset)}" + (f", больше всех спрашивали: {most}" if most else "")
-    return [{"level": level, "name": "GitHub за час", "left": max(0, 100 - window.share), "detail": detail,
-             "text": f"{weekly_limit.SIGNS[level]} GitHub за час: использовано {window.share} %, {detail}",
-             "at": datetime.fromtimestamp(window.at, timezone.utc).isoformat()}]
+    return [{
+        "level": level,
+        "name": "GitHub за час",
+        "left": max(0, 100 - window.share),
+        "detail": detail,
+        "text": f"{weekly_limit.SIGNS[level]} GitHub за час: использовано {window.share} %, {detail}",
+        "at": datetime.fromtimestamp(window.at, timezone.utc).isoformat()}]
 
 
 class Pulls:
@@ -482,16 +578,28 @@ def entries(record):
             continue
         shape = block.get("type")
         if shape == "text" and str(block.get("text") or "").strip():
-            found.append({"at": at, "kind": "say" if kind == "assistant" else "prompt", "title": "",
-                          "text": cut(str(block["text"]).strip())})
+            found.append({
+                "at": at,
+                "kind": "say" if kind == "assistant" else "prompt",
+                "title": "",
+                "text": cut(str(block["text"]).strip())})
         elif shape == "tool_use":
             given = block.get("input") if isinstance(block.get("input"), dict) else {}
             title, text = headline(block.get("name"), given)
-            found.append({"at": at, "kind": "tool", "tool": str(block.get("name")), "id": block.get("id"),
-                          "title": title, "text": text})
+            found.append({
+                "at": at,
+                "kind": "tool",
+                "tool": str(block.get("name")),
+                "id": block.get("id"),
+                "title": title,
+                "text": text})
         elif shape == "tool_result":
-            found.append({"at": at, "kind": "error" if block.get("is_error") else "result",
-                          "id": block.get("tool_use_id"), "title": "", "text": cut(flat(block.get("content")).strip())})
+            found.append({
+                "at": at,
+                "kind": "error" if block.get("is_error") else "result",
+                "id": block.get("tool_use_id"),
+                "title": "",
+                "text": cut(flat(block.get("content")).strip())})
     return found
 
 
@@ -562,7 +670,9 @@ class Progress:
                 if given.get("subagent_type") == "branch-reviewer":
                     # Each round is counted from its own beginning.
                     entry.update(rounds=entry["rounds"] + 1, stage="review", stage_since=at)
-                command, path = (given[name] if isinstance(given.get(name), str) else "" for name in ("command", "file_path"))
+                command, path = (given[name] if isinstance(given.get(name), str) else "" for name in (
+                    "command",
+                    "file_path"))
                 # A red check or a group's next part takes it back to writing; a file under `artifacts/` is only a note.
                 wrote = COMMIT.search(command) or block.get("name") in ("Edit", "Write") and not NOTES.search(path)
                 if wrote and entry["stage"] in ("checks", "merge"):
@@ -581,8 +691,13 @@ class Progress:
 # Runs
 
 # What a heading takes for a repository that went out of `.harness/conduct.json` while the page was being answered.
-UNSEEN = {"error": "нет в списке", "syncs": 0, "syncing": 0, "unread": "", "today": None,
-          "summary": task_graph.summary("", [], task_graph.Work(), False)}
+UNSEEN = {
+    "error": "нет в списке",
+    "syncs": 0,
+    "syncing": 0,
+    "unread": "",
+    "today": None,
+    "summary": task_graph.summary("", [], task_graph.Work(), False)}
 
 
 class Unasked:
@@ -688,8 +803,10 @@ class Runs:
             return None
         folder = self.projects / project_slug(str(path / entry["worktree"]))
         names = (str(entry.get("session_id")), Path(str(entry.get("transcript"))).stem)
-        recorded = next((folder / f"{name}.jsonl" for name in names
-                         if SESSION.fullmatch(name) and (folder / f"{name}.jsonl").is_file()), None)
+        recorded = next(
+            (folder / f"{name}.jsonl" for name in names
+             if SESSION.fullmatch(name) and (folder / f"{name}.jsonl").is_file()),
+            None)
         pid = modified(directory / f"{gid}.pid")
         ended = read_json(directory / f"{gid}.session.json").get("started")
         if pid is None or recorded and ended and ended == entry.get("absorbed"):
@@ -722,14 +839,25 @@ class Runs:
         if status == "handed-back" and (entry.get("kind") == "sync"
                                         or task_graph.CONDUCTORS.fullmatch(str(entry.get("reason") or ""))):
             status = "conductor"
-        shown = {"id": gid, "status": "running" if working else status, "model": entry.get("model"), "issues": issues,
-                 "title": self._title(gid, entry),
-                 "launched": entry.get("launched"), "ended": session.get("ended"), "reason": entry.get("reason"),
-                 "waits": waits, "sync": entry.get("kind") == "sync",
-                 "tasks": self._graded(entry, issues), "pr": entry.get("pr") or result.get("pr"),
-                 "rounds": count(result.get("rounds")),
-                 "tokens": sum(count(usage.get(k)) for k in TOKEN_KEYS) or None, "last": "", "activity": None,
-                 "stage": "", "stage_since": None}
+        shown = {
+            "id": gid,
+            "status": "running" if working else status,
+            "model": entry.get("model"),
+            "issues": issues,
+            "title": self._title(gid, entry),
+            "launched": entry.get("launched"),
+            "ended": session.get("ended"),
+            "reason": entry.get("reason"),
+            "waits": waits,
+            "sync": entry.get("kind") == "sync",
+            "tasks": self._graded(entry, issues),
+            "pr": entry.get("pr") or result.get("pr"),
+            "rounds": count(result.get("rounds")),
+            "tokens": sum(count(usage.get(k)) for k in TOKEN_KEYS) or None,
+            "last": "",
+            "activity": None,
+            "stage": "",
+            "stage_since": None}
         file = self.transcript(path, directory, gid, entry)
         shown.update(log=file is not None, alive=working)
         if working and file:
@@ -781,8 +909,10 @@ class Runs:
         """({repository: what the graph says of its tasks}, {task: its node}, what waits for the owner): every number of
         the journal and of `status` comes from here."""
         graph = self.graph()
-        return ({repo["name"]: repo for repo in graph["repos"]}, {node["id"]: node for node in graph["nodes"]},
-                graph["yours"])
+        return (
+            {repo["name"]: repo for repo in graph["repos"]},
+            {node["id"]: node for node in graph["nodes"]},
+            graph["yours"])
 
     def _work(self, path, runs):
         """(`task_graph.Work` of these nights of one repository, the oldest first; the issues they left standing). A sync
@@ -818,8 +948,12 @@ class Runs:
                 named = [result[name] for name in ("questions", "left") if isinstance(result.get(name), list)]
                 still = {f"#{i['issue']}" for held in named for i in held if isinstance(i, dict) and type(i.get("issue")) is int}
                 done, claimed, left = done - still, claimed - still, left | still
-        return task_graph.Work(*map(frozenset, (done, done & today, running, closing)), syncing, told,
-                               frozenset(done | claimed), crews), left - done
+        return task_graph.Work(
+            *map(frozenset, (done, done & today, running, closing)),
+            syncing,
+            told,
+            frozenset(done | claimed),
+            crews), left - done
 
     def _began(self, run, until, name, path, state, children):
         """The nights of a repository that a conductor run counts, the oldest first: every one begun from its start to
@@ -858,17 +992,19 @@ class Runs:
         # One GitHub never told of has no such time. `at` is the oldest of theirs, `repos` None where that is all of them, and
         # `held` that the viewer itself did not ask, for the hourly limit, by the reason of the last try and not the limit now.
         late = [repo for repo in repos if repo["unread"] and repo["asked"]]
-        return {**task_graph.total([repo["summary"] for repo in repos]),
-                "syncing": sum(repo["syncing"] for repo in repos) or None,
-                "syncs": sum(repo["syncs"] for repo in repos) or None,
-                "unread": sorted({*absent, *(repo["name"] for repo in repos if repo["error"])}) or None,
-                "stale": {"at": min(repo["asked"] for repo in late),
-                          "repos": None if len(late) == len(repos) else [repo["name"] for repo in late],
-                          "held": all(repo["unread"].startswith(UNASKED) for repo in late)} if late else None,
-                "filed": [f"{name}#{each['number']}" for name, each in filed] if read else None,
-                "filed_paused": sum(task_graph.on_hold(each) for _, each in filed) or None,
-                "filed_since": sum(since) if since else None,
-                "untold": sorted({*absent, *(repo["name"] for repo in repos if not repo["today"])}) or None}
+        return {
+            **task_graph.total([repo["summary"] for repo in repos]),
+            "syncing": sum(repo["syncing"] for repo in repos) or None,
+            "syncs": sum(repo["syncs"] for repo in repos) or None,
+            "unread": sorted({*absent, *(repo["name"] for repo in repos if repo["error"])}) or None,
+            "stale": {
+                "at": min(repo["asked"] for repo in late),
+                "repos": None if len(late) == len(repos) else [repo["name"] for repo in late],
+                "held": all(repo["unread"].startswith(UNASKED) for repo in late)} if late else None,
+            "filed": [f"{name}#{each['number']}" for name, each in filed] if read else None,
+            "filed_paused": sum(task_graph.on_hold(each) for _, each in filed) or None,
+            "filed_since": sum(since) if since else None,
+            "untold": sorted({*absent, *(repo["name"] for repo in repos if not repo["today"])}) or None}
 
     def _night(self, path, run):
         """A night's directory, its state, whether it is open, and its groups as (record, what the page is given)."""
@@ -909,9 +1045,14 @@ class Runs:
             now = nodes.get(f"{name}{task['id']}")
             if now and now["severity"] is not None:
                 task.update({key: now[key] for key in ("severity", "kind")})
-        return {"repo": name, "run": run, "started": state.get("started"), "conducted": state.get("conducted") is True,
-                "open": is_open, "counts": counts,
-                "groups": [shown for _, shown in groups]}
+        return {
+            "repo": name,
+            "run": run,
+            "started": state.get("started"),
+            "conducted": state.get("conducted") is True,
+            "open": is_open,
+            "counts": counts,
+            "groups": [shown for _, shown in groups]}
 
     def totals(self, run, lists=None):
         """The numbers of an open conductor run, of every repository it holds or a night of it ran in, for its heading
@@ -929,7 +1070,10 @@ class Runs:
         """What a closed conductor run says: how many issues it finished, and how many it left standing, by the survey it
         ended on, or, in a run that kept none, by its nights. An issue of two nights is one."""
         directory, done, standing = self.root / "artifacts" / "conduct" / run, 0, 0
-        state, children, survey = (read_json(directory / name) for name in ("state.json", "children.json", "survey.json"))
+        state, children, survey = (read_json(directory / name) for name in (
+            "state.json",
+            "children.json",
+            "survey.json"))
         for name, path in self.repos().items():
             began = self._began(run, until, name, path, state, children)
             if began is None:
@@ -950,12 +1094,15 @@ class Runs:
         if not read:
             return None
         runners = read.get("runners") if isinstance(read.get("runners"), dict) else {}
-        return {**{key: read.get(key) for key in ("at", "left", "included", "reserve", "bound", "ends", "advice", "why")},
-                "runners": [{"name": repo.rpartition("/")[2], "why": q["why"]} if "why" in q else
-                            {"name": repo.rpartition("/")[2], "running": count(q.get("running")),
-                             "queued": count(q.get("queued")),
-                             **{key: q[key] if isinstance(q.get(key), (int, float)) else None for key in ("wait", "busy")}}
-                            for repo, q in runners.items() if isinstance(q, dict)]}
+        return {
+            **{key: read.get(key) for key in ("at", "left", "included", "reserve", "bound", "ends", "advice", "why")},
+            "runners": [{"name": repo.rpartition("/")[2], "why": q["why"]} if "why" in q else
+                        {
+                            "name": repo.rpartition("/")[2],
+                            "running": count(q.get("running")),
+                            "queued": count(q.get("queued")),
+                            **{key: q[key] if isinstance(q.get(key), (int, float)) else None for key in ("wait", "busy")}}
+                        for repo, q in runners.items() if isinstance(q, dict)]}
 
     @staticmethod
     def _machine(directory):
@@ -1001,18 +1148,23 @@ class Runs:
         def step(s):
             child = children.get(str(s.get("id")))
             child = child if isinstance(child, dict) else {}
-            return {**{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond", "after", "blocked_by")},
-                    "night": child.get("run"), "launched": child.get("launched"),
-                    "superseded": str(s.get("id")) in superseded}
-        return {"run": run, "started": state.get("started"), "open": is_open,
-                "activity": last_write(log) if is_open and log else None,
-                "counts": self.totals(run, lists) if is_open else self._closed(run, until) if scoped(state) else None,
-                "minutes": self._minutes(directory) if is_open else None,
-                "pool": self._pool(directory) if is_open else None,
-                "steps": [step(s) for s in steps],
-                "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
-                              for q, v in questions.items() if isinstance(v, dict)],
-                "log": log is not None}
+            return {
+                **{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond", "after", "blocked_by")},
+                "night": child.get("run"),
+                "launched": child.get("launched"),
+                "superseded": str(s.get("id")) in superseded}
+        return {
+            "run": run,
+            "started": state.get("started"),
+            "open": is_open,
+            "activity": last_write(log) if is_open and log else None,
+            "counts": self.totals(run, lists) if is_open else self._closed(run, until) if scoped(state) else None,
+            "minutes": self._minutes(directory) if is_open else None,
+            "pool": self._pool(directory) if is_open else None,
+            "steps": [step(s) for s in steps],
+            "questions": [{"id": q, **{k: v.get(k) for k in ("text", "repo", "issue", "answer")}}
+                          for q, v in questions.items() if isinstance(v, dict)],
+            "log": log is not None}
 
     @staticmethod
     def _recent(directory):
@@ -1040,9 +1192,13 @@ class Runs:
         conducts = [self.conduct(run, until, lists) for run, until in zip(runs, ["~", *runs])]
         # What the parts of the headings name, once however many of them do.
         tasks = {key: about for repo in lists()[0].values() for key, about in repo["told"].items()}
-        tasks |= {key: {"title": node["title"], "url": node["url"], "severity": node["severity"], "kind": node["kind"],
-                       "why": "; ".join(filter(None, (node["why"], node["reason"]))),
-                       **{name: node[name] for name in ("resume", "since", "late", "rerun") if node.get(name)}}
+        tasks |= {key: {
+            "title": node["title"],
+            "url": node["url"],
+            "severity": node["severity"],
+            "kind": node["kind"],
+            "why": "; ".join(filter(None, (node["why"], node["reason"]))),
+            **{name: node[name] for name in ("resume", "since", "late", "rerun") if node.get(name)}}
                  for key, node in lists()[1].items() if node["part"] or node["state"] == "work" and not node.get("sync")}
         # With nothing open, nothing waits on a red `main`.
         red = [each for repo in lists()[0].values() for each in repo["red"]] if any(
@@ -1052,9 +1208,15 @@ class Runs:
             for number in ([group["pr"]] if group["sync"] else group["issues"])})
         weekly_limit.record(self.root)
         limits = weekly_limit.limits(self.root)
-        return {"conducts": conducts, "nights": sorted(nights, key=lambda n: n["run"], reverse=True), "tasks": tasks,
-                "links": links, "yours": lists()[2], "red": red, "limits": [*limits, *api_limit()],
-                "sources": self._sources(lists()[0].values(), next((run for run in conducts if run["open"]), None), limits)}
+        return {
+            "conducts": conducts,
+            "nights": sorted(nights, key=lambda n: n["run"], reverse=True),
+            "tasks": tasks,
+            "links": links,
+            "yours": lists()[2],
+            "red": red,
+            "limits": [*limits, *api_limit()],
+            "sources": self._sources(lists()[0].values(), next((run for run in conducts if run["open"]), None), limits)}
 
     def _scope(self):
         """The repositories the open conductor run holds, None with no open run."""
@@ -1068,29 +1230,45 @@ class Runs:
         found, scope = [], self._scope()
         for repo in repos:
             name = repo["name"]
-            found += [source(f"{name}: список задач", wrong="не читается" if repo["error"] else ""),
-                      source(f"{name}: GitHub", repo["asked"], repo["unread"], OLD)]
+            found += [
+                source(f"{name}: список задач", wrong="не читается" if repo["error"] else ""),
+                source(f"{name}: GitHub", repo["asked"], repo["unread"], OLD)]
             if scope is not None and name in scope:
                 found.append(source(f"{name}: обзор оркестратора", repo["read"], old=SURVEY_OLD))
             else:
-                found.append(source(f"{name}: обзор оркестратора", repo["read"], note="" if repo["read"] else
-                                    "вне открытого запуска: задачи, которых нет в списке, не показаны"))
+                found.append(source(
+                    f"{name}: обзор оркестратора",
+                    repo["read"],
+                    note="" if repo["read"] else
+                    "вне открытого запуска: задачи, которых нет в списке, не показаны"))
         found += [source(name, wrong="репозитория нет в списке") for name in sorted((scope or set()) - self.repos().keys())]
         try:
             read = {weekly_limit.WINDOWS[key][0]: datetime.fromtimestamp(each["at"], timezone.utc).isoformat()
                     for key, each in weekly_limit._newest(self.root, time.time())[0].items()}
         except weekly_limit.NoReading:
             read = {}
-        found += [source(f"Claude: {each['name']}", read.get(each["name"]), each["detail"] if each["left"] is None else "",
-                         weekly_limit.STALE) for each in limits]
+        found += [source(
+            f"Claude: {each['name']}",
+            read.get(each["name"]),
+            each["detail"] if each["left"] is None else "",
+            weekly_limit.STALE) for each in limits]
         minutes, pool = (run or {}).get("minutes"), (run or {}).get("pool")
         if minutes:
-            found.append(source("Минуты GitHub", minutes["at"], "" if minutes["left"] is not None else
-                                str(minutes["why"] or "остаток неизвестен"), OLD))
+            found.append(source(
+                "Минуты GitHub",
+                minutes["at"],
+                "" if minutes["left"] is not None else
+                str(minutes["why"] or "остаток неизвестен"),
+                OLD))
             found += [source(f"Раннер {each['name']}", minutes["at"], str(each.get("why") or ""), OLD) for each in minutes["runners"]]
         if pool:
-            found += [source("Агенты", wrong=str(pool.get("why") or "")),
-                      source("Ноутбук", (pool.get("machine") or {}).get("at"), str((pool.get("machine") or {}).get("why") or ""), OLD)]
+            found += [
+                source("Агенты", wrong=str(pool.get("why") or "")),
+                source(
+                    "Ноутбук",
+                    (pool.get("machine") or {}).get("at"),
+                    str((pool.get("machine") or {}).get("why") or ""),
+                    OLD)]
         return found
 
     def _held(self, path):
@@ -1146,12 +1324,20 @@ class Runs:
                 continue
             number, home = int(number), f"https://github.com/{slug}"
             pulls = {number: False} if number in syncs else made.get(number, {})
-            links[key] = {"url": None if number in syncs else f"{home}/issues/{number}", "pulls": [
-                {"number": pr, "url": f"{home}/pull/{pr}", "title": told.get(pr, {}).get("title", ""),
-                 "state": told[pr]["state"] if pr in told else "merged" if pulls[pr] else "",
-                 # The next part of a group's work has no pull request until it opens one.
-                 **({"now": True} if now.get(number) == pr and told.get(pr, {}).get("state") not in ("merged", "closed")
-                    else {})} for pr in sorted(pulls)], **known}
+            links[key] = {
+                "url": None if number in syncs else f"{home}/issues/{number}",
+                "pulls": [
+                    {
+                        "number": pr,
+                        "url": f"{home}/pull/{pr}",
+                        "title": told.get(pr, {}).get("title", ""),
+                        "state": told[pr]["state"] if pr in told else "merged" if pulls[pr] else "",
+                        # The next part of a group's work has no pull request until it opens one.
+                        **({"now": True} if now.get(number) == pr and told.get(pr, {}).get("state") not in (
+                            "merged",
+                            "closed")
+                           else {})} for pr in sorted(pulls)],
+                **known}
         return links
 
     def _link(self, path, slug, held, made, pulls, sync, unread):
@@ -1201,15 +1387,21 @@ class Runs:
         owed = self._script(path, entry) if failed else ""
         asks = COMMAND.search(str(whole.get("reason") or entry.get("reason") or "")) if failed and not owed else None
         pr = entry.get("pr") or whole.get("pr")
-        return task_graph.End(alive, failed, entry.get("status") in ("returned", "closed"),
-                              cut(str(entry.get("reason") or "")), task_graph.group_cell(entry, key),
-                              {"repo": path.name, "run": directory.name, "group": gid, **past} if log else None,
-                              str(self._ended(entry) or ""), _parts(entry.get("decisions")).get(key),
-                              cut(re.sub(r"^#\d+ left open: *", "", left or "")),
-                              read_json(directory / f"{gid}.session.json").get("ended") or entry.get("absorbed"),
-                              (path.name, directory.name, gid), pr if type(pr) is int and failed else None,
-                              owed or (f"! {asks[1]}" if asks else ""),
-                              task_graph.group_cell(entry, key, DEPENDS))
+        return task_graph.End(
+            alive,
+            failed,
+            entry.get("status") in ("returned", "closed"),
+            cut(str(entry.get("reason") or "")),
+            task_graph.group_cell(entry, key),
+            {"repo": path.name, "run": directory.name, "group": gid, **past} if log else None,
+            str(self._ended(entry) or ""),
+            _parts(entry.get("decisions")).get(key),
+            cut(re.sub(r"^#\d+ left open: *", "", left or "")),
+            read_json(directory / f"{gid}.session.json").get("ended") or entry.get("absorbed"),
+            (path.name, directory.name, gid),
+            pr if type(pr) is int and failed else None,
+            owed or (f"! {asks[1]}" if asks else ""),
+            task_graph.group_cell(entry, key, DEPENDS))
 
     @staticmethod
     def _script(path, entry):
@@ -1314,11 +1506,17 @@ class Runs:
             stood = re.fullmatch(r"([\w.-]+)#(\d+)@.*", str(asked.get("stood") or ""))
             # The conductor's own script is named from the main checkout, and a night's in full.
             owed = command(self.root / str(asked.get("script")), asked.get("sha256")) if asked.get("kind") == "script" else ""
-            found[qid] = {"kind": asked.get("kind"), "text": asked.get("prompt") or asked.get("text") or "",
-                          "repo": stood[1] if stood else asked.get("repo"), "issue": asked.get("issue"),
-                          "pr": int(stood[2]) if stood else asked.get("pr"), "since": asked.get("asked") or asked.get("added"),
-                          "command": owed, "steps": blocks[qid], "until": str(asked.get("until") or ""),
-                          "card": asked.get("card") if isinstance(asked.get("card"), dict) else {}}
+            found[qid] = {
+                "kind": asked.get("kind"),
+                "text": asked.get("prompt") or asked.get("text") or "",
+                "repo": stood[1] if stood else asked.get("repo"),
+                "issue": asked.get("issue"),
+                "pr": int(stood[2]) if stood else asked.get("pr"),
+                "since": asked.get("asked") or asked.get("added"),
+                "command": owed,
+                "steps": blocks[qid],
+                "until": str(asked.get("until") or ""),
+                "card": asked.get("card") if isinstance(asked.get("card"), dict) else {}}
         return found
 
     def _opened(self):
@@ -1349,15 +1547,25 @@ class Runs:
             to = item["question"] or item["id"]
             # An answer sent before the issue had its question is that question's.
             about = f"{asked.get('repo')}#{asked.get('issue')}"
-            sent = next((inbox[key] for key in (to, about) if key in inbox and (key == to or inbox[key]["state"] in (
-                "sent", "refused"))), {})
-            item["reply"] = {"to": to, "issue": about if asked else to, "closed": closed, "card": asked.get("card") or {},
-                             **{name: sent.get(name) or "" for name in ("state", "text", "until", "refused")}}
+            sent = next(
+                (inbox[key] for key in (to, about) if key in inbox and (key == to or inbox[key]["state"] in (
+                    "sent",
+                    "refused"))),
+                {})
+            item["reply"] = {
+                "to": to,
+                "issue": about if asked else to,
+                "closed": closed,
+                "card": asked.get("card") or {},
+                **{name: sent.get(name) or "" for name in ("state", "text", "until", "refused")}}
         put_off = [item for item in yours["now"] if item["day"]]
         yours["now"] = [item for item in yours["now"] if not item["day"]]
         yours["dated"] = sorted([*yours["dated"], *put_off], key=lambda each: (each["day"], -each["holds"], each["id"]))
-        yours["desk"] = directory and {"run": directory.name, "limit": ANSWER_LIMIT, "conductor": self._conducted(directory),
-                                       "given": self._given(directory, inbox)}
+        yours["desk"] = directory and {
+            "run": directory.name,
+            "limit": ANSWER_LIMIT,
+            "conductor": self._conducted(directory),
+            "given": self._given(directory, inbox)}
 
     @staticmethod
     def _conducted(directory):
@@ -1381,7 +1589,11 @@ class Runs:
     def answer(self, given):
         """Put the owner's answer to one thing that waits for them into the run's inbox, where the conductor finds it, or
         say why it is not taken. Nothing else of the run is written."""
-        if not isinstance(given, dict) or not all(isinstance(given.get(name), str) for name in ("run", "to", "text", "until")):
+        if not isinstance(given, dict) or not all(isinstance(given.get(name), str) for name in (
+            "run",
+            "to",
+            "text",
+            "until")):
             raise NotTaken(400, "ответ не той формы")
         text = " ".join("".join(c if c.isprintable() else " " for c in given["text"]).split())
         to, until = given["to"], given["until"]
@@ -1408,8 +1620,10 @@ class Runs:
             if item is None:
                 raise NotTaken(409, "это больше не ждёт вашего ответа")
             if item["reply"]["closed"]:
-                raise NotTaken(409, "одобрение даётся только в запросе Claude Code" if item["reply"]["closed"] == "approve"
-                               else "на это здесь не отвечают")
+                raise NotTaken(
+                    409,
+                    "одобрение даётся только в запросе Claude Code" if item["reply"]["closed"] == "approve"
+                    else "на это здесь не отвечают")
             if item["reply"]["state"] == "sent":
                 raise NotTaken(409, "ответ на это уже отправлен и ждёт оркестратора")
             place = directory / conduct_board.INBOX
@@ -1438,7 +1652,9 @@ class Runs:
         """The newest night's last sync as GitHub would name it, where that night left it for a person: for a reading that
         asks GitHub nothing."""
         base = path / "artifacts" / "dispatch"
-        night = next((base / run for run in self._names(base) if "kind" not in read_json(base / run / "state.json")), None)
+        night = next(
+            (base / run for run in self._names(base) if "kind" not in read_json(base / run / "state.json")),
+            None)
         numbers = [int(key[1:]) for key, (directory, _, entry) in held.items() if entry.get("kind") == "sync"
                    and directory == night and re.fullmatch(r"#\d+", key) and self._ended(entry) in HANDED
                    # Its pull request is closed, so the next sync brings what it did.
@@ -1505,14 +1721,18 @@ class Runs:
             # A row's work can land after the survey that still calls its issue open.
             finished = {number for key, number in said.items() if key in held
                         and self._ended(held[key][2]) in (*FINISHED, "merged-claimed")
-                        and launched_after(read_json(held[key][0] / f"{held[key][1]}.session.json").get("ended"),
-                                           read.get("read"))}
+                        and launched_after(
+                            read_json(held[key][0] / f"{held[key][1]}.session.json").get("ended"),
+                            read.get("read"))}
             shown = said.keys() | {row.key for row in _rows(tasks)} if tasks else set()
             shown |= {f"#{sync.number}"} if sync else set()
             working = {key for key in {f"#{issue}" for issue in repairs.values()} if key in held
                        and self._working(*held[key])}
-            bumps = [{**bump, "url": f"https://github.com/{slug}/pull/{bump['number']}",
-                      "issue": repairs.get(bump["number"]), "work": f"#{repairs.get(bump['number'])}" in working}
+            bumps = [{
+                **bump,
+                "url": f"https://github.com/{slug}/pull/{bump['number']}",
+                "issue": repairs.get(bump["number"]),
+                "work": f"#{repairs.get(bump['number'])}" in working}
                      for bump in pulls.get("bumps", ())]
             asked = {number: self._answers(each, held[f"#{number}"][2] if f"#{number}" in held else {})
                      for (repo, number), each in questions.items() if repo == name}
@@ -1520,13 +1740,25 @@ class Runs:
                 fresh = os.stat(file).st_mtime_ns == read.get("listed")
             except OSError:
                 fresh = False
-            repos.append(task_graph.Repo(name, slug, tasks, read, fresh, frozenset(finished),
-                                         {key: self._end(path, key, *held[key]) for key in shown if key in held},
-                                         self._holds(path, tasks, runner), sync, bumps, unread, asked,
-                                         frozenset(pulls.get("approved", ())),
-                                         # The last reading may be of the day before.
-                                         today if today and today["day"] == date.today().isoformat() else None,
-                                         self._now(name, path), turned.get(name, {}), pulls.get("labels", {})))
+            repos.append(task_graph.Repo(
+                name,
+                slug,
+                tasks,
+                read,
+                fresh,
+                frozenset(finished),
+                {key: self._end(path, key, *held[key]) for key in shown if key in held},
+                self._holds(path, tasks, runner),
+                sync,
+                bumps,
+                unread,
+                asked,
+                frozenset(pulls.get("approved", ())),
+                # The last reading may be of the day before.
+                today if today and today["day"] == date.today().isoformat() else None,
+                self._now(name, path),
+                turned.get(name, {}),
+                pulls.get("labels", {})))
         asked = self._questions()
         graph, scope = task_graph.build(repos, date.today(), asked), self._scope() or ()
         self._answerable(graph["yours"], asked)
@@ -1547,7 +1779,9 @@ class Runs:
         for each in graph["yours"]["conductor"] if records else ():
             repo, node = repos[each["repo"]], nodes[f"{each['repo']}#{each['number']}"]
             end = repo.ends.get(f"#{each['number']}")
-            made = [record for record in records if end and end.pr and (record.get("repo"), record.get("pr")) == (repo.name, end.pr)
+            made = [record for record in records if end and end.pr and (record.get("repo"), record.get("pr")) == (
+                repo.name,
+                end.pr)
                     and launched_after(record.get("at"), end.at)]
             if not made or not repo.slug:
                 continue
@@ -1612,8 +1846,11 @@ class Runs:
             found[file] = search_index.Journal(*names, session=file.stem)
             folder = file.with_suffix("") / "subagents"
             for agent in self._agents(folder):
-                found[folder / f"{agent['id']}.jsonl"] = search_index.Journal(*names, agent["id"], str(agent["title"]),
-                                                                              file.stem)
+                found[folder / f"{agent['id']}.jsonl"] = search_index.Journal(
+                    *names,
+                    agent["id"],
+                    str(agent["title"]),
+                    file.stem)
         for name, path in self.repos().items():
             base = path / "artifacts" / "dispatch"
             for run in reversed(self._names(base)):
@@ -1655,8 +1892,12 @@ class Runs:
             since = int(query.get("since", "0"))
         except ValueError:
             since = 0
-        asked = search_index.Asked(query.get("q", ""), query.get("repo", ""), query.get("run", ""),
-                                   tuple(query.get("kind", "").split()), max(0, min(since, 1 << 42)))
+        asked = search_index.Asked(
+            query.get("q", ""),
+            query.get("repo", ""),
+            query.get("run", ""),
+            tuple(query.get("kind", "").split()),
+            max(0, min(since, 1 << 42)))
         return search_index.search(self._index(), asked, entries)
 
     def log(self, query):
@@ -1684,8 +1925,14 @@ class Runs:
             found, begun, after, size = records(file, start)
         except OSError:
             raise NotFound("журнал не читается") from None
-        return {"session": session, "agent": agent, "agents": agents, "reset": begun == 0, "next": after,
-                "more": begun < after < size, "entries": [e for r in found for e in entries(r)]}
+        return {
+            "session": session,
+            "agent": agent,
+            "agents": agents,
+            "reset": begun == 0,
+            "next": after,
+            "more": begun < after < size,
+            "entries": [e for r in found for e in entries(r)]}
 
 
 # The page
@@ -1780,15 +2027,24 @@ def handler(runs, port, key, phone=""):
         def _send(self, status, kind, body, policy="default-src 'none'", keep=False):
             self.send_response(status)
             kind = kind if kind.startswith("image/") else f"{kind}; charset=utf-8"
-            for name, value in (("Content-Type", kind), ("Content-Length", str(len(body))),
-                                ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
-                                ("Referrer-Policy", "no-referrer"), ("Cross-Origin-Resource-Policy", "same-origin"),
-                                ("Content-Security-Policy", f"{policy}; frame-ancestors 'none'; base-uri 'none'; "
-                                                            "form-action 'none'")):
+            for name, value in (
+                ("Content-Type", kind),
+                ("Content-Length", str(len(body))),
+                ("Cache-Control", "no-store"),
+                ("X-Content-Type-Options", "nosniff"),
+                ("Referrer-Policy", "no-referrer"),
+                ("Cross-Origin-Resource-Policy", "same-origin"),
+                (
+                    "Content-Security-Policy",
+                    f"{policy}; frame-ancestors 'none'; base-uri 'none'; "
+                    "form-action 'none'")
+            ):
                 self.send_header(name, value)
             if keep:
-                self.send_header("Set-Cookie", f"{cookie}={key}; Path=/; Max-Age={KEY_KEPT}; HttpOnly; SameSite=Strict"
-                                               f"{'; Secure' if self._phoned() else ''}")
+                self.send_header(
+                    "Set-Cookie",
+                    f"{cookie}={key}; Path=/; Max-Age={KEY_KEPT}; HttpOnly; SameSite=Strict"
+                    f"{'; Secure' if self._phoned() else ''}")
             self.end_headers()
             self.wfile.write(body)
 
@@ -1813,10 +2069,16 @@ def handler(runs, port, key, phone=""):
                 if url.path == "/":
                     nonce = secrets.token_urlsafe(16)
                     page = (HERE / "page.html").read_text(encoding="utf-8").replace("NONCE", nonce).replace(
-                        "ANSWER-TOKEN", "" if self._phoned() else token)
-                    return self._send(200, "text/html", page.encode(), f"default-src 'none'; connect-src 'self'; "
-                                      f"img-src 'self'; manifest-src 'self'; script-src 'nonce-{nonce}'; "
-                                      f"style-src 'nonce-{nonce}'", keep=True)
+                        "ANSWER-TOKEN",
+                        "" if self._phoned() else token)
+                    return self._send(
+                        200,
+                        "text/html",
+                        page.encode(),
+                        f"default-src 'none'; connect-src 'self'; "
+                        f"img-src 'self'; manifest-src 'self'; script-src 'nonce-{nonce}'; "
+                        f"style-src 'nonce-{nonce}'",
+                        keep=True)
                 if url.path in APP:
                     file, kind = APP[url.path]
                     return self._send(200, kind, file.read_bytes())
@@ -1889,7 +2151,8 @@ class Filler:
             if self.child is None or self.child.poll() is not None:
                 self.child = subprocess.Popen(
                     [sys.executable, str(Path(__file__).resolve()), "--root", str(self.root), "--fill"],
-                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
                     creationflags=subprocess.IDLE_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
 
 
@@ -1911,8 +2174,11 @@ def serve(root, port, projects=PROJECTS, filler=lambda: None):
     except BaseException:
         server.server_close()
         raise
-    server.RequestHandlerClass = handler(Runs(root, projects, filler=filler), server.server_address[1], server.key,
-                                         server.phone)
+    server.RequestHandlerClass = handler(
+        Runs(root, projects, filler=filler),
+        server.server_address[1],
+        server.key,
+        server.phone)
     return server
 
 
@@ -1921,8 +2187,11 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--root", type=Path, default=HERE.parent, help="blueprint-harness's main checkout")
     parser.add_argument("--link", action="store_true", help="print the link that opens the page, and end")
-    parser.add_argument("--fill", action="store_true", help="fill the search's index until the input ends, which the "
-                                                            "viewer starts by itself")
+    parser.add_argument(
+        "--fill",
+        action="store_true",
+        help="fill the search's index until the input ends, which the "
+             "viewer starts by itself")
     args = parser.parse_args(argv)
     if not (args.root / ".harness" / "conduct.json").is_file():
         parser.error(f"{args.root} holds no .harness/conduct.json")

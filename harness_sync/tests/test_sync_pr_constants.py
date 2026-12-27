@@ -68,8 +68,15 @@ class SyncPrConstants(unittest.TestCase):
                 self.assertEqual(defined(conductor, name), defined(SCRIPTS / "dispatch_run.py", name))
 
     def test_the_glob_matcher_is_apply_s(self):
-        cases = [("a.md", "a.md"), ("*.md", "d/a.md"), ("**/*.md", "a.md"), ("d/**", "d/e/f"), ("d/**", "d"),
-                 ("d/?.md", "d/ab.md"), ("(x)+", "(x)+"), ("a.b", "aXb")]
+        cases = [
+            ("a.md", "a.md"),
+            ("*.md", "d/a.md"),
+            ("**/*.md", "a.md"),
+            ("d/**", "d/e/f"),
+            ("d/**", "d"),
+            ("d/?.md", "d/ab.md"),
+            ("(x)+", "(x)+"),
+            ("a.b", "aXb")]
         for glob, path in cases:
             with self.subTest(glob=glob, path=path):
                 self.assertEqual(apply_mod.glob_match(glob, path), self.script.glob_match(glob, path))
@@ -77,14 +84,17 @@ class SyncPrConstants(unittest.TestCase):
     def test_the_pr_body_names_the_diff_the_review_reads(self):
         body = pr.pr_body(COMMIT, [], [], None)
         flat = re.sub(r"\s+", " ", body)
-        self.assertIn("`sync_pr.py review-diff` writes what a round should be given, leaving out managed content "
-                      "but for the settings diff", flat)
+        self.assertIn(
+            "`sync_pr.py review-diff` writes what a round should be given, leaving out managed content "
+            "but for the settings diff",
+            flat)
         self.assertIn("A sync is taken by `/dispatch`, or by `/ship sync #<n>`.", flat)
 
     def test_the_conductor_raises_the_limit_the_dispatch_runbook_names(self):
         script = (SCRIPTS.parents[2] / ".claude/scripts/conduct_run.py").read_text(encoding="utf-8")
-        hours, minutes, seconds, ms = map(int, re.search(
-            r"^BACKGROUND_MS = (\d+) \* (\d+) \* (\d+) \* (\d+)$", script, re.MULTILINE).groups())
+        hours, minutes, seconds, ms = map(
+            int,
+            re.search(r"^BACKGROUND_MS = (\d+) \* (\d+) \* (\d+) \* (\d+)$", script, re.MULTILINE).groups())
         runbook = (SCRIPTS.parent / "commands/dispatch.md").read_text(encoding="utf-8")
         self.assertIn(f"Every background task names `timeout` {hours * minutes * seconds * ms}:", runbook)
 

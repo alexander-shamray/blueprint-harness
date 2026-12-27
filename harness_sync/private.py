@@ -68,8 +68,12 @@ def parse(text: str, source: str) -> list[Target]:
 
 def location(root: Path = ROOT) -> Path:
     """The file beside the main checkout, from a linked worktree too."""
-    done = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                          capture_output=True, text=True, encoding="utf-8", check=False)
+    done = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False)
     main = Path(done.stdout.strip()).parent if done.returncode == 0 else Path(root).resolve()
     return main.parent / FILE
 

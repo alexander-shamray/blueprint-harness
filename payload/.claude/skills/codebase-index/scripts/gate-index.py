@@ -9,8 +9,7 @@ import os
 import subprocess
 import sys
 
-HOOK = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "hooks", "refresh-index.py")
+HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "hooks", "refresh-index.py")
 
 
 class GitUnanswered(Exception):
@@ -29,8 +28,12 @@ def toplevel():
     environment["LANGUAGE"] = "C"
     try:
         done = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"], capture_output=True,
-            encoding="utf-8", errors="replace", timeout=10, env=environment)
+            ["git", "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            env=environment)
     except (OSError, subprocess.SubprocessError) as error:
         raise GitUnanswered(str(error)) from error
     line = done.stdout.strip()
@@ -50,8 +53,10 @@ def main():
     try:
         top = toplevel()
     except GitUnanswered as error:
-        print(f"gate-index: git did not say which checkout {roots[0]} is in ({error}), so the index "
-              "it would open cannot be judged; refusing to start the CLI.", file=sys.stderr)
+        print(
+            f"gate-index: git did not say which checkout {roots[0]} is in ({error}), so the index "
+            "it would open cannot be judged; refusing to start the CLI.",
+            file=sys.stderr)
         return 3
     if top is not None:
         roots.append(top)
@@ -60,10 +65,11 @@ def main():
     spec.loader.exec_module(hook)
     for root in dict.fromkeys(os.path.normpath(root) for root in roots):
         if not hook.index_openable(root):
-            print(f"gate-index: refusing to open the index under {root}: a link on its path, a "
-                  "rollback journal beside it, or a header that is not WAL mode. Remove what the "
-                  "branch tracked under .claude/cache/codebase-index/ and run it again.",
-                  file=sys.stderr)
+            print(
+                f"gate-index: refusing to open the index under {root}: a link on its path, a "
+                "rollback journal beside it, or a header that is not WAL mode. Remove what the "
+                "branch tracked under .claude/cache/codebase-index/ and run it again.",
+                file=sys.stderr)
             return 3
     return 0
 

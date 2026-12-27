@@ -152,7 +152,9 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         pr = collapsed(COMMANDS / "pr.md")
         self.assertIn("`! git push -u origin <branch>`", pr)
         self.assertIn("`autoMode.environment`", pr)
-        self.assertRegex(pr, r"refused push comes back with the harness's \"has been denied\" text.{0,40}\*\*stop\*\*, not a retry")
+        self.assertRegex(
+            pr,
+            r"refused push comes back with the harness's \"has been denied\" text.{0,40}\*\*stop\*\*, not a retry")
 
     def test_the_rebase_helpers_exits_are_each_a_continuation_or_a_stop_in_step_6(self):
         helper = (self.SCRIPTS / "git-rebase-onto-main.sh").read_text(encoding="utf-8")
@@ -201,10 +203,15 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         # A closing keyword would close it over an item another session added while the run worked.
         ship = collapsed(COMMANDS / "ship.md")
         drain = ship[ship.index("- **An issue titled `Low findings batch`**"):ship.index("- **A dispatched issue too large")]
-        for said in ("the PR names it `Refs #<n>`, never closing it", "filed as an issue of its own at its severity",
-                     "at once, as is one found fixed on `main`, with no number",
-                     "those its PR fixes are ticked once step 6's line 1 reads `MERGED`", "gh-issue-batch.sh tick <n> [<issue>]",
-                     "The last tick closes the batch", "`#<n> left open: <why>`"):
+        for said in (
+            "the PR names it `Refs #<n>`, never closing it",
+            "filed as an issue of its own at its severity",
+            "at once, as is one found fixed on `main`, with no number",
+            "those its PR fixes are ticked once step 6's line 1 reads `MERGED`",
+            "gh-issue-batch.sh tick <n> [<issue>]",
+            "The last tick closes the batch",
+            "`#<n> left open: <why>`"
+        ):
             with self.subTest(said=said):
                 self.assertIn(said, drain)
 
@@ -214,8 +221,10 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         ceiling = ship[ship.index("The seventh round is the ceiling"):ship.index("6. **Merge, then tear")]
         self.assertIn("whose fix stays inside the touch set is fixed and committed as in 2", ceiling)
         self.assertIn("a `low` whatever its size, any other at about twenty lines or fewer", ceiling)
-        self.assertIn("A `low` left open, its fix outside the touch set, is a checklist item on the repository's "
-                      "one open `Low findings batch`", ceiling)
+        self.assertIn(
+            "A `low` left open, its fix outside the touch set, is a checklist item on the repository's "
+            "one open `Low findings batch`",
+            ceiling)
         self.assertIn("bash .claude/scripts/gh-issue-batch.sh here <area>", ceiling)
         self.assertNotIn("in one issue for the PR", ceiling)
         # Its exit 4 is no stop, and row one of the stop table, which stops on any other non-zero exit, says so.

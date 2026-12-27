@@ -31,10 +31,12 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(1, len({ws.cell_width(line) for line in out}), out)
 
     def test_a_bash_call_shows_its_description_else_its_command_without_the_cd(self):
-        self.assertEqual("Show working tree status",
-                         ws.tool_summary("Bash", {"command": "git status", "description": "Show working tree status"}))
-        self.assertEqual("dotnet build Platform.slnx",
-                         ws.tool_summary("Bash", {"command": "cd C:/dev/x && dotnet build Platform.slnx"}))
+        self.assertEqual(
+            "Show working tree status",
+            ws.tool_summary("Bash", {"command": "git status", "description": "Show working tree status"}))
+        self.assertEqual(
+            "dotnet build Platform.slnx",
+            ws.tool_summary("Bash", {"command": "cd C:/dev/x && dotnet build Platform.slnx"}))
 
 
 class CleanTests(unittest.TestCase):
@@ -50,10 +52,12 @@ class CleanTests(unittest.TestCase):
         self.assertEqual("fix  the grant now", summary)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            ws.show({"type": "assistant", "message": {"content": [
-                {"type": "tool_use", "name": "Bash\x1b[2J", "input": {"description": self.HOSTILE}},
-                {"type": "text", "text": f"| a | {self.HOSTILE} |\n|---|---|\n| b | c |\n\n{self.HOSTILE}"},
-                {"type": "tool_result", "is_error": True, "content": [{"type": "text", "text": self.HOSTILE}]}]}})
+            ws.show({
+                "type": "assistant",
+                "message": {"content": [
+                    {"type": "tool_use", "name": "Bash\x1b[2J", "input": {"description": self.HOSTILE}},
+                    {"type": "text", "text": f"| a | {self.HOSTILE} |\n|---|---|\n| b | c |\n\n{self.HOSTILE}"},
+                    {"type": "tool_result", "is_error": True, "content": [{"type": "text", "text": self.HOSTILE}]}]}})
         printed = out.getvalue()
         # The follower's own colours are the only escapes left: none of the transcript's reaches the terminal.
         self.assertNotIn("\x1b]", printed)
@@ -65,8 +69,11 @@ class CleanTests(unittest.TestCase):
 
     def test_a_text_part_with_null_text_is_skipped(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            ws.show({"type": "assistant", "message": {"content": [{"type": "text", "text": None},
-                                                                  {"type": "tool_use", "name": "Read", "input": []}]}})
+            ws.show({
+                "type": "assistant",
+                "message": {"content": [
+                    {"type": "text", "text": None},
+                    {"type": "tool_use", "name": "Read", "input": []}]}})
         self.assertIn("Read", out.getvalue())
 
     def test_no_argument_prints_the_usage_and_exits_2(self):

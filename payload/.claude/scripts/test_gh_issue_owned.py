@@ -23,21 +23,26 @@ class OwnedIssues(unittest.TestCase):
         self.addCleanup(shutil.rmtree, stub, ignore_errors=True)
         (stub / "issues.json").write_text(json.dumps(list(issues)), encoding="utf-8")
         gh = stub / "gh"
-        gh.write_text(textwrap.dedent(f"""\
+        gh.write_text(
+            textwrap.dedent(f"""\
             #!/usr/bin/env bash
             [ "$1" != {hang!r} ] || exec sleep 30
             if [ "$1" = repo ]; then echo {owner!r}; exit {owner_code}; fi
             if [ "$1 $2" = "issue list" ]; then cat {(stub / 'issues.json').as_posix()!r}; exit {list_code}; fi
             echo "unexpected: $*" >&2; exit 99
-            """), encoding="utf-8")
+            """),
+            encoding="utf-8")
         gh.chmod(0o755)
         env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}", **(env or {})}
         return subprocess.run([BASH, str(OWNED), *args], capture_output=True, text=True, encoding="utf-8", env=env)
 
     def test_only_the_owners_numbers_come_back(self):
-        issues = [{"number": 1, "author": {"login": "ada"}}, {"number": 2, "author": {"login": "mallory"}},
-                  {"number": 3, "author": {"login": "app/github-actions", "is_bot": True}},
-                  {"number": 4, "author": None}, {"number": 5, "author": {"login": "ada"}}]
+        issues = [
+            {"number": 1, "author": {"login": "ada"}},
+            {"number": 2, "author": {"login": "mallory"}},
+            {"number": 3, "author": {"login": "app/github-actions", "is_bot": True}},
+            {"number": 4, "author": None},
+            {"number": 5, "author": {"login": "ada"}}]
         done = self.run_it(issues)
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertEqual([1, 5], json.loads(done.stdout))
@@ -45,34 +50,43 @@ class OwnedIssues(unittest.TestCase):
 
     def test_a_workflows_issue_comes_back_only_under_an_admitted_title(self):
         bot = {"login": "app/github-actions", "is_bot": True}
-        admitted = ["main is red", "main is red: ci", "main is red: Broker permissions",
-                    "A sync run failed, so a target may be behind the payload",
-                    "drift pin is behind blueprint-backend's main",
-                    "Action pins are behind their newest release",
-                    "The harness suite's slices are out of balance",
-                    "A red main's cause recurs: FAIL: test_x (test_dispatch_sync.Retake.test_x)",
-                    "A red main's cause recurs: ERROR: test_y (m.C)",
-                    "A red main's cause recurs: Failed Blueprint.Api.Tests.Orders+Nested.Creates",
-                    "A red main's cause recurs: failed m.C.Creates"]
-        held = [("NuGet audit is red", bot),
-                ("A repository's main ruleset differs from rulesets/main.json, or its read-back failed", bot),
-                ("main is red:", bot), ("main is redder", bot), ("Main is red", bot),
-                ("drift pin is behind blueprint-backend's main ", bot), (None, bot),
-                # A recurrence's suffix is a test id and nothing else: a subtest's parameters, a word or a line more,
-                # and the bare prefix, are each text the id's pattern does not hold to the code.
-                ("A red main's cause recurs: FAIL: test_x (m.C.test_x) (case='a')", bot),
-                ("A red main's cause recurs: FAIL: test_x (m.C.test_x)\nsee https://x", bot),
-                ("A red main's cause recurs: run https://x", bot), ("A red main's cause recurs: ", bot),
-                ("x A red main's cause recurs: FAIL: test_x (m.C)", bot),
-                # A .NET id the same: a theory's arguments, the runner's time, or a name with no namespace.
-                ("A red main's cause recurs: Failed m.C.Creates(x: \"a\")", bot),
-                ("A red main's cause recurs: Failed m.C.Creates [3 ms]", bot),
-                ("A red main's cause recurs: Failed Creates", bot), ("A red main's cause recurs: Failed!", bot),
-                ("A red main's cause recurs: FAIL: test_x (m.C.test_x)", {"login": "mallory"}),
-                # The login without the bot flag, another app, and an account: each could be someone else's.
-                ("main is red", {"login": "app/github-actions"}), ("main is red", {"login": "app/renovate",
-                                                                                   "is_bot": True}),
-                ("main is red", {"login": "github-actions"})]
+        admitted = [
+            "main is red",
+            "main is red: ci",
+            "main is red: Broker permissions",
+            "A sync run failed, so a target may be behind the payload",
+            "drift pin is behind blueprint-backend's main",
+            "Action pins are behind their newest release",
+            "The harness suite's slices are out of balance",
+            "A red main's cause recurs: FAIL: test_x (test_dispatch_sync.Retake.test_x)",
+            "A red main's cause recurs: ERROR: test_y (m.C)",
+            "A red main's cause recurs: Failed Blueprint.Api.Tests.Orders+Nested.Creates",
+            "A red main's cause recurs: failed m.C.Creates"]
+        held = [
+            ("NuGet audit is red", bot),
+            ("A repository's main ruleset differs from rulesets/main.json, or its read-back failed", bot),
+            ("main is red:", bot),
+            ("main is redder", bot),
+            ("Main is red", bot),
+            ("drift pin is behind blueprint-backend's main ", bot),
+            (None, bot),
+            # A recurrence's suffix is a test id and nothing else: a subtest's parameters, a word or a line more,
+            # and the bare prefix, are each text the id's pattern does not hold to the code.
+            ("A red main's cause recurs: FAIL: test_x (m.C.test_x) (case='a')", bot),
+            ("A red main's cause recurs: FAIL: test_x (m.C.test_x)\nsee https://x", bot),
+            ("A red main's cause recurs: run https://x", bot),
+            ("A red main's cause recurs: ", bot),
+            ("x A red main's cause recurs: FAIL: test_x (m.C)", bot),
+            # A .NET id the same: a theory's arguments, the runner's time, or a name with no namespace.
+            ("A red main's cause recurs: Failed m.C.Creates(x: \"a\")", bot),
+            ("A red main's cause recurs: Failed m.C.Creates [3 ms]", bot),
+            ("A red main's cause recurs: Failed Creates", bot),
+            ("A red main's cause recurs: Failed!", bot),
+            ("A red main's cause recurs: FAIL: test_x (m.C.test_x)", {"login": "mallory"}),
+            # The login without the bot flag, another app, and an account: each could be someone else's.
+            ("main is red", {"login": "app/github-actions"}),
+            ("main is red", {"login": "app/renovate", "is_bot": True}),
+            ("main is red", {"login": "github-actions"})]
         issues = [{"number": n, "title": title, "author": bot} for n, title in enumerate(admitted, 1)]
         issues += [{"number": n, "title": title, "author": author} for n, (title, author) in enumerate(held, 100)]
         done = self.run_it(issues)
@@ -84,18 +98,22 @@ class OwnedIssues(unittest.TestCase):
         # and this list did not would leave the red-main group unlaunchable.
         lines = code_lines(OWNED.read_text(encoding="utf-8"))
         start = lines.index("ADMITTED=(")
-        self.assertEqual(['"A sync run failed, so a target may be behind the payload"',
-                          '"drift pin is behind blueprint-backend\'s main"',
-                          '"Action pins are behind their newest release"',
-                          '"The harness suite\'s slices are out of balance"'],
-                         [entry.strip() for entry in lines[start + 1:lines.index(")", start)]])
+        self.assertEqual(
+            [
+                '"A sync run failed, so a target may be behind the payload"',
+                '"drift pin is behind blueprint-backend\'s main"',
+                '"Action pins are behind their newest release"',
+                '"The harness suite\'s slices are out of balance"'],
+            [entry.strip() for entry in lines[start + 1:lines.index(")", start)]])
         owned = "\n".join(lines)
         self.assertIn('$title == "main is red" or', owned)
         self.assertIn('($title | startswith("main is red: "))', owned)
         red = code_lines((SCRIPTS / "main-red-open.sh").read_text(encoding="utf-8"))
         self.assertIn('TITLE="main is red"', red)
-        self.assertIn("  '.[] | select(.title == $title or (.title | startswith($title + \": \"))) | "
-                      "\"\\(.number) \\(.url)\"' |", red)
+        self.assertIn(
+            "  '.[] | select(.title == $title or (.title | startswith($title + \": \"))) | "
+            "\"\\(.number) \\(.url)\"' |",
+            red)
 
     def test_no_owners_issue_is_an_empty_list_not_a_failure(self):
         self.assertEqual("[]\n", self.run_it([{"number": 2, "author": {"login": "mallory"}}]).stdout)
@@ -120,17 +138,23 @@ class OwnedIssues(unittest.TestCase):
             with self.subTest(dies_on=dies_on):
                 stub = Path(tempfile.mkdtemp(prefix="owned-stub-"))
                 self.addCleanup(shutil.rmtree, stub, ignore_errors=True)
-                (stub / "gh").write_text(textwrap.dedent("""\
+                (stub / "gh").write_text(
+                    textwrap.dedent("""\
                     #!/usr/bin/env bash
                     if [ "$1" = repo ]; then echo ada; exit 0; fi
                     echo '[{"number":1,"author":{"login":"ada"}}]'
-                    """), encoding="utf-8", newline="\n")
-                (stub / "jq").write_text(textwrap.dedent(f"""\
+                    """),
+                    encoding="utf-8",
+                    newline="\n")
+                (stub / "jq").write_text(
+                    textwrap.dedent(f"""\
                     #!/usr/bin/env bash
                     case "$1" in {dies_on}) echo "Child exited" >&2; exit 148 ;; esac
                     PATH=${{PATH#*:}}
                     exec jq "$@"
-                    """), encoding="utf-8", newline="\n")
+                    """),
+                    encoding="utf-8",
+                    newline="\n")
                 for name in ("gh", "jq"):
                     (stub / name).chmod(0o755)
                 env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"}
@@ -146,9 +170,10 @@ class OwnedIssues(unittest.TestCase):
             for program in ("timeout", "no-such-timeout"):
                 with self.subTest(hang=hang, timeout=program):
                     start = time.monotonic()
-                    done = self.run_it([{"number": 1, "author": {"login": "ada"}}], hang=hang,
-                                       env={"GH_READ_BOUND_SECONDS": "1", "GH_READ_PAUSES": "",
-                                            "GH_READ_TIMEOUT": program})
+                    done = self.run_it(
+                        [{"number": 1, "author": {"login": "ada"}}],
+                        hang=hang,
+                        env={"GH_READ_BOUND_SECONDS": "1", "GH_READ_PAUSES": "", "GH_READ_TIMEOUT": program})
                     self.assertLess(time.monotonic() - start, 20)
                     self.assertEqual(124, done.returncode, done.stderr)
                     self.assertIn(f"gh {hang} ", done.stderr)

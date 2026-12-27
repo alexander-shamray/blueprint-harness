@@ -81,16 +81,25 @@ class Sweep:
     def drop(self, case):
         # A drop that fails leaves a worktree the next detach may prune or trip over, so it fails the case; one a
         # case already dropped is gone.
-        dropped = run_bash('[ ! -e "$W" ] || { cd "$R" && bash "$DROP" "$W"; }',
-                           R=self.repo, DROP=str(DROP), W=self.path, **self.env)
+        dropped = run_bash(
+            '[ ! -e "$W" ] || { cd "$R" && bash "$DROP" "$W"; }',
+            R=self.repo,
+            DROP=str(DROP),
+            W=self.path,
+            **self.env)
         case.assertEqual(0, dropped.returncode, dropped.stderr)
         run_bash('rm -rf "$W.slices"', W=self.path)
 
     def slices(self, kind, *extra, **env):
         return run_bash(
             'cd "$R" && bash "$SLICES" "$KIND" "$W" $EXTRA',
-            R=self.repo, SLICES=self.script, KIND=kind, W=self.path, EXTRA=" ".join(extra),
-            **self.env, **env,
+            R=self.repo,
+            SLICES=self.script,
+            KIND=kind,
+            W=self.path,
+            EXTRA=" ".join(extra),
+            **self.env,
+            **env,
         )
 
 
@@ -136,9 +145,17 @@ SMALL_ROWS = (
     "*\t^.*/.*$\t-\ta directory no row names\n"
     "*\t^[^/]+$\tdeploy\tthe root\n"
 )
-SMALL_TREE = {"src/BuildingBlocks/a.cs": "x\n", "src/Services/b.cs": "x\n", "tests/c.cs": "x\n",
-              "tools/d.py": "x\n", ".github/e.yml": "x\n", ".claude/f.md": "x\n", "deploy/g.yaml": "x\n",
-              ".config/h.json": "x\n", "README.md": "x\n", "docs/i.md": "```sh\nx\n```\n"}
+SMALL_TREE = {
+    "src/BuildingBlocks/a.cs": "x\n",
+    "src/Services/b.cs": "x\n",
+    "tests/c.cs": "x\n",
+    "tools/d.py": "x\n",
+    ".github/e.yml": "x\n",
+    ".claude/f.md": "x\n",
+    "deploy/g.yaml": "x\n",
+    ".config/h.json": "x\n",
+    "README.md": "x\n",
+    "docs/i.md": "```sh\nx\n```\n"}
 
 
 def small_repository(top):
@@ -314,9 +331,7 @@ class WhatASweepOfASmallRepositoryLists(ARepositoryOfItsOwn):
     """The lists the plan points at, what a mark narrows, and the clone a sweep reads."""
 
     def mark(self, kind, sha):
-        return run_bash(
-            'cd "$R" && bash "$MARK" "$KIND" "$SHA"', R=self.repo, MARK=str(MARK), KIND=kind, SHA=sha
-        )
+        return run_bash('cd "$R" && bash "$MARK" "$KIND" "$SHA"', R=self.repo, MARK=str(MARK), KIND=kind, SHA=sha)
 
     def test_a_binary_file_is_named_in_a_list_the_plan_points_at(self):
         # A NUL byte still makes a file binary, and a script can hold one, so
@@ -369,8 +384,7 @@ class WhatASweepOfASmallRepositoryLists(ARepositoryOfItsOwn):
         self.assertEqual(0, result.returncode, result.stderr)
         head, slices = parse(result.stdout)
         self.assertEqual(["docs/a.md", "docs/b.md", "docs/c.md"], sorted(listed(slices)))
-        self.assertEqual(len("é\n".encode("utf-8")) + len("ab\r\n") + len("cd\n"),
-                         sum(s[2] for s in slices))
+        self.assertEqual(len("é\n".encode("utf-8")) + len("ab\r\n") + len("cd\n"), sum(s[2] for s in slices))
 
     def test_every_sample_is_read_through_one_cat_file(self):
         # A pipeline per sample is a fork per file, most of a run under MSYS;
@@ -404,9 +418,7 @@ class WhatASweepOfASmallRepositoryLists(ARepositoryOfItsOwn):
 
     def test_mark_takes_a_closed_kind_and_a_full_existing_commit(self):
         sha = git(self.repo, "rev-parse HEAD")
-        for kind, commit, code in (
-            ("other", sha, 2), ("bug", sha[:12], 2), ("bug", "0" * 40, 3), ("bug", "HEAD", 2)
-        ):
+        for kind, commit, code in (("other", sha, 2), ("bug", sha[:12], 2), ("bug", "0" * 40, 3), ("bug", "HEAD", 2)):
             with self.subTest(kind=kind, commit=commit):
                 self.assertEqual(code, self.mark(kind, commit).returncode)
         self.assertEqual(0, self.mark("security", sha).returncode)
@@ -425,8 +437,9 @@ class WhatASweepOfASmallRepositoryLists(ARepositoryOfItsOwn):
         before = git(self.repo, "rev-parse HEAD"), git(self.repo, "status --porcelain")
 
         clone, root = own_clone(self, self.repo)
-        self.assertEqual(sorted({*SMALL_TREE, "unstaged/new.py", "staged.py"} - {"tests/c.cs"}),
-                         sorted(git(clone, "ls-tree -r --name-only HEAD").splitlines()))
+        self.assertEqual(
+            sorted({*SMALL_TREE, "unstaged/new.py", "staged.py"} - {"tests/c.cs"}),
+            sorted(git(clone, "ls-tree -r --name-only HEAD").splitlines()))
         self.assertEqual("edited", git(clone, "show HEAD:README.md"))
         self.assertEqual(before, (git(self.repo, "rev-parse HEAD"), git(self.repo, "status --porcelain")))
 
@@ -446,8 +459,10 @@ class WhatASweepOfASmallRepositoryLists(ARepositoryOfItsOwn):
         git(self.repo, "merge -q --no-edit pull")
         git(self.repo, "config uploadpack.allowFilter true")
         kept = Path(self.repo).parent / "kept"
-        made = run_bash('git clone -q --depth 2 --filter=blob:none "$URL" "$K"',
-                        URL=Path(self.repo).as_uri(), K=str(kept))
+        made = run_bash(
+            'git clone -q --depth 2 --filter=blob:none "$URL" "$K"',
+            URL=Path(self.repo).as_uri(),
+            K=str(kept))
         self.assertEqual(0, made.returncode, made.stderr)
         missing = git(str(kept), "rev-list --objects --missing=print HEAD").splitlines()
         for parent in ("HEAD^1", "HEAD^2"):
@@ -457,8 +472,9 @@ class WhatASweepOfASmallRepositoryLists(ARepositoryOfItsOwn):
 
         (kept / "tools" / "new.py").write_text("x\n")
         clone, root = own_clone(self, str(kept))
-        self.assertEqual(sorted({*SMALL_TREE, "tools/both.py", "tools/new.py"}),
-                         sorted(git(clone, "ls-tree -r --name-only HEAD").splitlines()))
+        self.assertEqual(
+            sorted({*SMALL_TREE, "tools/both.py", "tools/new.py"}),
+            sorted(git(clone, "ls-tree -r --name-only HEAD").splitlines()))
         result = Sweep(self, clone, root, self.script).slices("bug", "full")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("tools/both.py", listed(parse(result.stdout)[1]))
@@ -468,7 +484,10 @@ class WhatASweepOfASmallRepositoryLists(ARepositoryOfItsOwn):
         self.assertEqual(0, sweep.slices("security").returncode)
         dropped = run_bash(
             'cd "$R" && bash "$DROP" "$W" && [ ! -e "$W.slices" ] && echo gone',
-            R=self.repo, DROP=str(DROP), W=sweep.path, TMPDIR=self.root,
+            R=self.repo,
+            DROP=str(DROP),
+            W=sweep.path,
+            TMPDIR=self.root,
         )
         self.assertEqual("gone", dropped.stdout.strip(), dropped.stderr)
 

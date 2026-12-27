@@ -62,11 +62,15 @@ class Runs(Workspace):
             self.addCleanup(glance.stop)
         # What the child does while its waiter sleeps: by default it ends.
         self.meanwhile = lambda: self.table.pop(CHILD, None)
-        for name, value in (("SPAWN", self.spawn), ("SLEEP", self.sleep), ("path_which", lambda name: f"/bin/{name}"),
-                            ("_pull", lambda repo, number: self.pulls.get((repo.name, number), "OPEN")),
-                            ("_sync_open", lambda repo, other=None: repo.name in self.syncs),
-                            ("_sync_opened", lambda repo: self.opened.get(repo.name)),
-                            ("foreign_state", lambda _path, slug, number: self.foreign(slug, number))):
+        for name, value in (
+            ("SPAWN", self.spawn),
+            ("SLEEP", self.sleep),
+            ("path_which", lambda name: f"/bin/{name}"),
+            ("_pull", lambda repo, number: self.pulls.get((repo.name, number), "OPEN")),
+            ("_sync_open", lambda repo, other=None: repo.name in self.syncs),
+            ("_sync_opened", lambda repo: self.opened.get(repo.name)),
+            ("foreign_state", lambda _path, slug, number: self.foreign(slug, number))
+        ):
             patch = mock.patch.object(cr, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -127,8 +131,9 @@ class Runs(Workspace):
         """The /dispatch run a child leaves in its repository; `result` fields go over a whole night's."""
         name = name or dr.now().strftime("%Y%m%d-%H%M%S")
         directory = self.parent / repo / "artifacts" / "dispatch" / name
-        self.put(directory / "state.json", json.dumps({"run": name, "conducted": conducted, "groups": {},
-                                                       "started": dr.now().isoformat()}))
+        self.put(
+            directory / "state.json",
+            json.dumps({"run": name, "conducted": conducted, "groups": {}, "started": dr.now().isoformat()}))
         if report:
             self.put(directory / "report.md", "x\n")
         if result:
@@ -142,8 +147,9 @@ class Runs(Workspace):
         self.meanwhile = meanwhile
 
     def envelope(self, sid="s1", **fields):
-        self.put(self.run_dir / f"{sid}.out", json.dumps({"type": "result", "is_error": False, "result": "done",
-                                                          **fields}))
+        self.put(
+            self.run_dir / f"{sid}.out",
+            json.dumps({"type": "result", "is_error": False, "result": "done", **fields}))
 
 
 class AChangedScope(Runs):
@@ -154,7 +160,9 @@ class AChangedScope(Runs):
         self.main("scope", "add", HARNESS, "--owner", "--run", self.run_name)
         self.planned(wait("s2", HARNESS, "issue-closed", 5))
         self.wake()
-        self.assertEqual((0, f"{HARNESS} is out of the run"), self.main("scope", "drop", HARNESS, "--run", self.run_name))
+        self.assertEqual(
+            (0, f"{HARNESS} is out of the run"),
+            self.main("scope", "drop", HARNESS, "--run", self.run_name))
         named = (0, f"name {ADMIN}, 1 a night could take: #6 Title")
         self.assertEqual(named, self.main("scope", "look", "--run", self.run_name))
         self.assertEqual((0, "rewait s2"), self.helper("resume"))
@@ -186,8 +194,9 @@ class ANight(Runs):
         settings.write_text('{"enabledPlugins": {}}', encoding="utf-8")
         self.launched()
         self.run_step()
-        self.assertEqual(["/bin/claude", "-p", "--output-format", "json", "--settings", str(settings)],
-                         self.spawned[0]["argv"])
+        self.assertEqual(
+            ["/bin/claude", "-p", "--output-format", "json", "--settings", str(settings)],
+            self.spawned[0]["argv"])
 
     def test_run_drops_api_key_and_sets_cwd(self):
         self.launched()
@@ -202,8 +211,9 @@ class ANight(Runs):
         self.assertTrue(Path(child["env"]["TEMP"]).is_dir())
         # A file, since the child goes on after its waiter and a pipe would not.
         self.assertEqual((subprocess.PIPE, "s1.out"), child["streams"])
-        self.assertEqual({"pid": CHILD, "started": 7000.0, "repo": BACKEND, "pairs": 4},
-                         {key: self.entry()[key] for key in ("pid", "started", "repo", "pairs")})
+        self.assertEqual(
+            {"pid": CHILD, "started": 7000.0, "repo": BACKEND, "pairs": 4},
+            {key: self.entry()[key] for key in ("pid", "started", "repo", "pairs")})
 
     def test_a_nights_background_limit_is_the_maximum_alone_once_its_runbook_names_one(self):
         # Ten minutes is a `claude -p` session's own default for a background command, two hours its longest.
@@ -214,8 +224,11 @@ class ANight(Runs):
         with mock.patch.dict(os.environ):
             for name in names:
                 os.environ.pop(name, None)
-            for text, expected in ((None, [limit, limit]), ("names no timeout\n", [limit, limit]),
-                                   (f"names `timeout` {limit}\n", [None, limit])):
+            for text, expected in (
+                (None, [limit, limit]),
+                ("names no timeout\n", [limit, limit]),
+                (f"names `timeout` {limit}\n", [None, limit])
+            ):
                 with self.subTest(runbook=text and text[:20]):
                     if text is not None:
                         self.put(runbook, text)
@@ -251,13 +264,16 @@ class ANight(Runs):
         theirs = self.night(conducted=False, report=False, name="20261201-100000")
         self.run_step()
         self.assertEqual([], self.spawned)
-        self.assertEqual([f"s1 pending: {BACKEND} has night {theirs} open, which no conductor started; s2 waits on it"],
-                         self.absorb())
+        self.assertEqual(
+            [f"s1 pending: {BACKEND} has night {theirs} open, which no conductor started; s2 waits on it"],
+            self.absorb())
         steps = self.steps()
         self.assertEqual(("pending", ["s2"]), (steps["s1"]["status"], steps["s1"]["after"]))
         self.assertEqual("dispatch-run-closed", steps["s2"]["cond"]["type"])
         self.assertEqual(["wait s2 dispatch-run-closed"], self.wake())
-        self.meanwhile = lambda: self.put(self.parent / BACKEND / "artifacts" / "dispatch" / theirs / "report.md", "x\n")
+        self.meanwhile = lambda: self.put(
+            self.parent / BACKEND / "artifacts" / "dispatch" / theirs / "report.md",
+            "x\n")
         self.run_step("s2")
         self.assertEqual(["s2 done: dispatch-run-closed"], self.absorb("s2"))
         self.assertEqual([f"launch s1 {BACKEND} --pairs 4"], self.wake())
@@ -288,8 +304,9 @@ class WhatANightLeft(Runs):
     def test_absorb_reads_result_json_and_marks_done(self):
         self.launched()
         self.pulls[(BACKEND, 50)] = "MERGED"
-        self.ends_with(handbacks=[{"group": "A2", "issues": [8], "script": "/w/x.py", "sha256": "ab", "why": "denied"}],
-                       questions=[{"issue": 9, "text": "x"}])
+        self.ends_with(
+            handbacks=[{"group": "A2", "issues": [8], "script": "/w/x.py", "sha256": "ab", "why": "denied"}],
+            questions=[{"issue": 9, "text": "x"}])
         self.run_step()
         self.envelope(usage={"input_tokens": 5, "output_tokens": 2}, total_cost_usd=0.5)
         scratch, = map(Path, self.entry()["scratches"])
@@ -297,7 +314,9 @@ class WhatANightLeft(Runs):
         (scratch / "object").write_bytes(b"x")
         (scratch / "object").chmod(0o444)
         lines = self.absorb()
-        self.assertRegex(lines[0], rf"^s1 done: {BACKEND}, night \S+ ended night-end, merged PR #50, 1 handed back, 1 filed$")
+        self.assertRegex(
+            lines[0],
+            rf"^s1 done: {BACKEND}, night \S+ ended night-end, merged PR #50, 1 handed back, 1 filed$")
         self.assertEqual(["handed back: #8 with a script denied", "filed: #60", "waits on a human: #9"], lines[1:])
         self.assertEqual("done", self.steps()["s1"]["status"])
         self.assertEqual([5, 2, 0.5], self.entry()["tokens"])
@@ -359,12 +378,16 @@ class WhatANightLeft(Runs):
         ended = "the executor was ended: its commands hung 3 times"
         # Spelt as dispatch_run.py writes it, which its own suite pins, so a rewording of ENDED_HUNG fails here.
         hung = "a second crash: run ended it: its commands hung 3 times"
-        self.ends_with(handbacks=[{"group": "A2", "issues": [8], "script": None, "sha256": None, "why": hung},
-                                  {"group": "A1", "issues": [7], "script": None, "sha256": None, "why": "denied"},
-                                  {"group": ["A3"], "issues": [6], "script": None, "sha256": None, "why": hung}],
-                       hangs=[{"group": "A2", "command": "dotnet test", "seconds": 9180, "followed": ended},
-                              {"group": "A1", "command": "sleep 900", "seconds": 1800, "followed": "went on"},
-                              {"group": ["A3"], "command": "x"}, "garbled"])
+        self.ends_with(
+            handbacks=[
+                {"group": "A2", "issues": [8], "script": None, "sha256": None, "why": hung},
+                {"group": "A1", "issues": [7], "script": None, "sha256": None, "why": "denied"},
+                {"group": ["A3"], "issues": [6], "script": None, "sha256": None, "why": hung}],
+            hangs=[
+                {"group": "A2", "command": "dotnet test", "seconds": 9180, "followed": ended},
+                {"group": "A1", "command": "sleep 900", "seconds": 1800, "followed": "went on"},
+                {"group": ["A3"], "command": "x"},
+                "garbled"])
         self.run_step()
         lines = self.absorb()
         self.assertEqual(f'hung and handed back: #8 hung in A2: "dotnet test" stood 153 min; {ended}', lines[2])
@@ -381,9 +404,13 @@ class WhatANightLeft(Runs):
         """What `absorb` says of `s1`, which ended with two rows ready, beside one that waits."""
         self.launched(step("s1"), *steps)
         self.pulls[(BACKEND, 50)] = "MERGED"
-        self.ends_with(**{"ended": "night-end", "left": [
-            {"issue": 4, "why": cr.LEFT_READY}, {"issue": 5, "why": cr.LEFT_READY},
-            {"issue": 6, "why": "waits until 2099-01-01"}], **result})
+        self.ends_with(**{
+            "ended": "night-end",
+            "left": [
+                {"issue": 4, "why": cr.LEFT_READY},
+                {"issue": 5, "why": cr.LEFT_READY},
+                {"issue": 6, "why": "waits until 2099-01-01"}],
+            **result})
         self.run_step()
         return self.absorb()
 
@@ -396,8 +423,11 @@ class WhatANightLeft(Runs):
         self.assertEqual(f"ready {BACKEND}: 2 rows (#4, #5), its next night s3 waits on s2", lines[-1])
 
     def test_ready_rows_that_no_night_is_to_be_planned_for_are_not_said(self):
-        for name, result in (("a limit", {"ended": "limit", "limit_reset": RESET}), ("a stop file", {"ended": "stopped"}),
-                             ("none ready", {"left": [{"issue": 6, "why": "paused: x"}]})):
+        for name, result in (
+            ("a limit", {"ended": "limit", "limit_reset": RESET}),
+            ("a stop file", {"ended": "stopped"}),
+            ("none ready", {"left": [{"issue": 6, "why": "paused: x"}]})
+        ):
             with self.subTest(name):
                 self.assertNotIn("ready ", "\n".join(self.left_ready(**result)))
                 self.doCleanups()
@@ -418,12 +448,21 @@ class WhatANightLeft(Runs):
 
     def test_a_result_out_of_shape_is_refused_rather_than_read(self):
         self.launched()
-        for bad in ({"merged": [{"pr": "50"}]}, {"ended": "well"}, {"tokens": {}}, {"filed": None},
-                    {"filed": ["60"]}, {"filed": ["o/shop#60"]},
-                    {"handbacks": [{"issues": [1]}]}, {"limit_reset": "soon"}):
+        for bad in (
+            {"merged": [{"pr": "50"}]},
+            {"ended": "well"},
+            {"tokens": {}},
+            {"filed": None},
+            {"filed": ["60"]},
+            {"filed": ["o/shop#60"]},
+            {"handbacks": [{"issues": [1]}]},
+            {"limit_reset": "soon"}
+        ):
             with self.subTest(bad=bad):
-                cb.save(self.run_dir, "children.json", {"s1": {"repo": BACKEND, "launched": "2020-01-01T00:00:00+00:00",
-                                                               "run": self.night(**bad)}})
+                cb.save(
+                    self.run_dir,
+                    "children.json",
+                    {"s1": {"repo": BACKEND, "launched": "2020-01-01T00:00:00+00:00", "run": self.night(**bad)}})
                 self.assertIn("not a night's result", self.helper("absorb", "s1")[1])
 
     def test_absorb_shows_an_issue_filed_in_a_sibling_with_its_repository(self):
@@ -509,8 +548,9 @@ class WhatANightLeft(Runs):
         scratches = self.entry("s2").get("scratches")
         self.planned(self.steps()["s1"])
         self.assertEqual(scratches, self.entry("s2").get("scratches"))
-        self.assertIn("s2's trigger names nothing that changed",
-                      self.plan(self.steps()["s1"], step("s2", trigger="more of it"))[1])
+        self.assertIn(
+            "s2's trigger names nothing that changed",
+            self.plan(self.steps()["s1"], step("s2", trigger="more of it"))[1])
 
     def test_a_dispatcher_the_limit_ended_waits_too(self):
         self.launched()
@@ -616,13 +656,16 @@ class AWait(Runs):
 
     def test_the_sync_a_wait_saw_open_is_dated_by_its_pull_request(self):
         repo = cb.repositories([BACKEND])[0]
-        listed = (0, json.dumps({"take": {"number": 71, "head": "chore/harness-sync-1234567", "oid": "a" * 40},
-                                 "rest": []}), "")
+        listed = (
+            0,
+            json.dumps({"take": {"number": 71, "head": "chore/harness-sync-1234567", "oid": "a" * 40}, "rest": []}),
+            "")
         viewed = (0, json.dumps({"createdAt": "2026-12-10T19:34:00Z"}), "")
         with mock.patch.object(cr, "_child", side_effect=[listed, viewed]) as child:
             self.assertEqual("2026-12-10T19:34:00Z", SYNC_OPENED(repo))
-        self.assertEqual(["pr", "view", "71", "--repo", f"o/{BACKEND}", "--json", "createdAt"],
-                         child.call_args.args[0][1:])
+        self.assertEqual(
+            ["pr", "view", "71", "--repo", f"o/{BACKEND}", "--json", "createdAt"],
+            child.call_args.args[0][1:])
         with mock.patch.object(cr, "_child", return_value=(0, json.dumps({"take": None, "rest": []}), "")):
             self.assertIsNone(SYNC_OPENED(repo))
         with mock.patch.object(cr, "_child", side_effect=[listed, (0, "{}", "")]):
@@ -631,8 +674,10 @@ class AWait(Runs):
     def test_a_wait_with_a_number_waits_for_a_sync_other_than_that_one(self):
         # The sync a night held for a later one stays open until that later one opens, and is no sync to wait for.
         repo = cb.repositories([BACKEND])[0]
-        listed = (0, json.dumps({"take": {"number": 71, "head": "chore/harness-sync-1234567", "oid": "a" * 40},
-                                 "rest": []}), "")
+        listed = (
+            0,
+            json.dumps({"take": {"number": 71, "head": "chore/harness-sync-1234567", "oid": "a" * 40}, "rest": []}),
+            "")
         with mock.patch.object(cr, "_child", return_value=listed):
             self.assertEqual([True, True, False], [SYNC_OPEN(repo), SYNC_OPEN(repo, 70), SYNC_OPEN(repo, 71)])
         with mock.patch.object(cr, "_sync_open", SYNC_OPEN), mock.patch.object(cr, "_sync_take", return_value=None):
@@ -658,8 +703,9 @@ class AWait(Runs):
 
     def test_the_watchdog_sees_a_waiter_and_a_stop_ends_it(self):
         self.launched(wait("s1"))
-        self.meanwhile = lambda: (self.assertEqual(os.getpid(), self.entry()["pid"]),
-                                  self.main("stop", "--run", self.run_name))
+        self.meanwhile = lambda: (
+            self.assertEqual(os.getpid(), self.entry()["pid"]),
+            self.main("stop", "--run", self.run_name))
         self.run_step()
         self.assertEqual(["s1 pending: the run is stopped"], self.absorb())
 
@@ -696,8 +742,9 @@ class AListener(Runs):
         self.assertEqual((0, "news"), self.listen())
         self.assertEqual([cr.POLL, cr.SETTLE], self.slept)
         self.assertEqual({BACKEND, ADMIN}, set(self.probes))
-        self.assertEqual((0, f"new {BACKEND}#2 ready Title\nnew {BACKEND}#3 ready Title"),
-                         self.main("news", "--run", self.run_name))
+        self.assertEqual(
+            (0, f"new {BACKEND}#2 ready Title\nnew {BACKEND}#3 ready Title"),
+            self.main("news", "--run", self.run_name))
         self.assertEqual(os.getpid(), cb.load(self.run_dir, "listener.json")["pid"])
 
     def test_an_answer_from_the_run_viewer_ends_the_listener_within_seconds_and_until_it_is_settled(self):
@@ -802,8 +849,9 @@ class AListener(Runs):
                 self.meanwhile = filed
                 self.assertEqual((0, "ended listen: the run is stopped or closed" if polls else "news"), self.listen())
                 (self.run_dir / "stop").unlink(missing_ok=True)
-        self.assertEqual((0, f"new {BACKEND}#5 ready (s1 runs there) main is red: ci"),
-                         self.main("news", "--run", self.run_name))
+        self.assertEqual(
+            (0, f"new {BACKEND}#5 ready (s1 runs there) main is red: ci"),
+            self.main("news", "--run", self.run_name))
 
     def test_a_red_main_still_open_ends_the_listener_when_it_is_to_be_told_again(self):
         self.running_night()
@@ -834,8 +882,9 @@ class AListener(Runs):
             self.assertEqual((0, "news"), self.listen())
             # Asked once, it is the owner's, and is read for a green run no more.
             self.assertEqual([], cr._stale(self.run_dir))
-        self.assertEqual((0, f"changed {BACKEND}#5 owner (was ready; s1 runs there) main is red: ci"),
-                         self.main("news", "--run", self.run_name))
+        self.assertEqual(
+            (0, f"changed {BACKEND}#5 owner (was ready; s1 runs there) main is red: ci"),
+            self.main("news", "--run", self.run_name))
 
     def test_a_row_a_running_night_moves_to_the_owner_wakes_the_session_with_github_unchanged(self):
         # A night's `tasks back` or `place` writes only its task list, which GitHub's times never show.
@@ -851,8 +900,9 @@ class AListener(Runs):
         with mock.patch.object(cr, "free_change", return_value=None):
             self.assertEqual((0, "news"), self.listen())
             self.assertEqual([cr.POLL], self.slept)
-            self.assertEqual((0, f"changed {BACKEND}#1 owner (was ready; s1 runs there) Title"),
-                             self.main("news", "--run", self.run_name))
+            self.assertEqual(
+                (0, f"changed {BACKEND}#1 owner (was ready; s1 runs there) Title"),
+                self.main("news", "--run", self.run_name))
             # The survey the rewritten list brings next finds what was told, and wakes nobody with it.
             self.quiet(4)
             # Freed and marked again, it is another row to answer.
@@ -889,8 +939,13 @@ class AListener(Runs):
 
     def test_a_hand_back_in_a_running_nights_files_ends_the_listener_in_one_pass_and_not_twice(self):
         self.running_night()
-        group = {"issues": [1], "pr": 7, "status": "handed-back", "absorbed": "2026-12-23T19:31:00+05:00",
-                 "launched": "2026-12-23T18:00:00+05:00", "reason": "CI is not green: tests"}
+        group = {
+            "issues": [1],
+            "pr": 7,
+            "status": "handed-back",
+            "absorbed": "2026-12-23T19:31:00+05:00",
+            "launched": "2026-12-23T18:00:00+05:00",
+            "reason": "CI is not green: tests"}
 
         def handed():
             if len(self.slept) == 1:
@@ -915,9 +970,11 @@ class AListener(Runs):
 
     def test_what_a_night_merged_runs_or_was_told_to_stop_is_no_hand_back(self):
         self.running_night()
-        self.night_with(G1={"issues": [1], "status": "running"}, G2={"issues": [2], "status": "verified", "pr": 3},
-                        G3={"issues": [3], "status": "done", "closed_from": "verified"},
-                        G4={"issues": [4], "status": "stopped", "reason": "stopped mid-run: its issue was paused"})
+        self.night_with(
+            G1={"issues": [1], "status": "running"},
+            G2={"issues": [2], "status": "verified", "pr": 3},
+            G3={"issues": [3], "status": "done", "closed_from": "verified"},
+            G4={"issues": [4], "status": "stopped", "reason": "stopped mid-run: its issue was paused"})
         with mock.patch.object(cr, "free_change", return_value=None):
             self.quiet(2)
 
@@ -998,12 +1055,15 @@ class AListener(Runs):
         self.bodies[BACKEND, 8] = "**Resume when.** Not before 2099-13-30."
         self.issue(BACKEND, 7, "paused")
         cb.survey(self.run_dir, told=False)
-        self.assertEqual(([f"{BACKEND}#7"], []), tuple([each["issue"] for each in found(self.run_dir)] for found in (cb.untold, cb.waking)))
+        self.assertEqual(
+            ([f"{BACKEND}#7"], []),
+            tuple([each["issue"] for each in found(self.run_dir)] for found in (cb.untold, cb.waking)))
         self.meanwhile = lambda: len(self.slept) == 2 and self.issue(BACKEND, 8, "paused")
         self.assertEqual((0, "news"), self.listen())
         self.assertGreater(len(self.slept), 1)
-        self.assertEqual((0, f"new {BACKEND}#7 paused (until 2099-12-30: nothing to ask before) Title\nnew {BACKEND}#8 paused Title"),
-                         self.main("news", "--run", self.run_name))
+        self.assertEqual(
+            (0, f"new {BACKEND}#7 paused (until 2099-12-30: nothing to ask before) Title\nnew {BACKEND}#8 paused Title"),
+            self.main("news", "--run", self.run_name))
 
     def test_an_issue_whose_day_comes_during_the_run_wakes_the_session_once(self):
         today = date.today()
@@ -1020,9 +1080,12 @@ class AListener(Runs):
         self.assertEqual([], cb.untold(self.run_dir))
         with mock.patch.object(cb, "date", mock.Mock(wraps=date, today=lambda: tomorrow)):
             self.assertEqual((0, "news"), self.listen())
-            self.assertEqual((0, f"due {BACKEND}#7 paused (its day, {tomorrow}, has come: lift it where its own text says to, else ask) Title\n"
-                              f"due {BACKEND}#9 paused (its day, {tomorrow}, has come: ask) Title"),
-                             self.main("news", "--run", self.run_name))
+            self.assertEqual(
+                (
+                    0,
+                    f"due {BACKEND}#7 paused (its day, {tomorrow}, has come: lift it where its own text says to, else ask) Title\n"
+                    f"due {BACKEND}#9 paused (its day, {tomorrow}, has come: ask) Title"),
+                self.main("news", "--run", self.run_name))
             cb.owe(self.run_dir)
             self.assertEqual([], cb.untold(self.run_dir))
 
@@ -1117,8 +1180,11 @@ class AListener(Runs):
     def test_each_pass_gives_what_the_survey_found_unplaced_a_row_before_it_moves_the_pool(self):
         passes = []
         with mock.patch.object(cr, "place_new", side_effect=lambda directory: passes.append("rows")), \
-                mock.patch.object(cr, "rebalance", side_effect=lambda directory: passes.append("pool") or (
-                    ["s2"] if "rows" in passes else [])):
+                mock.patch.object(
+                    cr,
+                    "rebalance",
+                    side_effect=lambda directory: passes.append("pool") or (
+                        ["s2"] if "rows" in passes else [])):
             self.assertEqual((0, "start: s2"), self.listen())
         self.assertEqual(["pool", "rows", "pool"], passes)
         with mock.patch.object(cr, "place_new", side_effect=cr.Refusal("tasks sync 5 exited 2")):
@@ -1151,8 +1217,21 @@ class AListener(Runs):
         with mock.patch.object(cr, "_child", return_value=done) as child:
             self.assertEqual({"4": "2026-12-02T00:00:00Z"}, PROBE(repo))
         argv = child.call_args.args[0]
-        self.assertEqual(["issue", "list", "--repo", f"o/{BACKEND}", "--state", "all", "--limit", str(cr.PROBE),
-                          "--search", "sort:updated-desc", "--json", "number,updatedAt"], argv[1:])
+        self.assertEqual(
+            [
+                "issue",
+                "list",
+                "--repo",
+                f"o/{BACKEND}",
+                "--state",
+                "all",
+                "--limit",
+                str(cr.PROBE),
+                "--search",
+                "sort:updated-desc",
+                "--json",
+                "number,updatedAt"],
+            argv[1:])
         with mock.patch.object(cr, "_child", return_value=(0, "{", "")):
             self.assertRaises(cr.Refusal, PROBE, repo)
 
@@ -1169,8 +1248,13 @@ class SeatsWhileTheListenerReads(Runs):
     def setUp(self):
         super().setUp()
         self.probes, self.children, self.takes, self.looked = [], [], 0, lambda waited: None
-        for name, value in (("_probe", self.probe), ("sync_due", lambda directory: None), ("GLANCE", 60), ("HEED", 5),
-                            ("free_change", lambda directory: None)):
+        for name, value in (
+            ("_probe", self.probe),
+            ("sync_due", lambda directory: None),
+            ("GLANCE", 60),
+            ("HEED", 5),
+            ("free_change", lambda directory: None)
+        ):
             self.enterContext(mock.patch.object(cr, name, value))
         self.start(3, "--repos", f"{BACKEND},{ADMIN}")
         self.planned(step("s1"), step("s2", ADMIN))
@@ -1241,8 +1325,7 @@ class SeatsWhileTheListenerReads(Runs):
         self.assertEqual((0, "ended listen: the run is stopped or closed"), self.listen())
         self.assertEqual([65], given)
         self.assertEqual(1, len(self.moves()))
-        self.assertEqual(["2026-12-02T00:00:00Z"],
-                         [cb.load(self.run_dir, "survey.json")[ADMIN]["updated"]["2"]])
+        self.assertEqual(["2026-12-02T00:00:00Z"], [cb.load(self.run_dir, "survey.json")[ADMIN]["updated"]["2"]])
 
     def test_a_night_that_could_start_ends_the_listener_from_the_settle_and_from_the_survey(self):
         for passes, slept, children in (([[], ["s3"]], 60, 0), ([[], [], [], cr.Refusal("a lock"), ["s3"]], 120, 1)):
@@ -1269,8 +1352,12 @@ class SeatsWhileTheListenerReads(Runs):
     def test_a_survey_that_fails_is_a_miss_with_its_own_words(self):
         # The real process, which finds no such run in the checkout this suite is in.
         with mock.patch.object(cr, "SPAWN", subprocess.Popen), mock.patch.object(cr, "GLANCE", 50):
-            self.assertRaisesRegex(cr.Refusal, r"\Athe survey exited 2: refused: .*the run was never started",
-                                   cr._survey, self.run_dir, [ADMIN])
+            self.assertRaisesRegex(
+                cr.Refusal,
+                r"\Athe survey exited 2: refused: .*the run was never started",
+                cr._survey,
+                self.run_dir,
+                [ADMIN])
 
     def test_a_log_that_cannot_be_written_ends_nothing(self):
         (self.run_dir / "listener.log").mkdir()
@@ -1302,17 +1389,23 @@ class TheMachineIsKeptAwake(Runs):
                 self.put(payload / path.name, path.read_text(encoding="utf-8"))
             elif path.parent in (real / ".claude" / "scripts", real / "harness_sync"):
                 self.put(root / path.relative_to(real), path.read_text(encoding="utf-8"))
-        said = subprocess.run([sys.executable, str(bare / "conduct_run.py"), "--help"], capture_output=True, text=True,
-                              timeout=60)
+        said = subprocess.run(
+            [sys.executable, str(bare / "conduct_run.py"), "--help"],
+            capture_output=True,
+            text=True,
+            timeout=60)
         self.assertEqual(0, said.returncode, said.stderr)
 
     def setUp(self):
         super().setUp()
         self.kernel32, self.at = FakeKernel32(), time.time()
         real = awake.Awake
-        for where, name, value in ((awake, "CLOCK", lambda: self.at), (cr, "sync_due", lambda directory: None),
-                                   (cr, "_probe", lambda repo: {}),
-                                   (awake, "Awake", lambda **given: real(self.kernel32, **given))):
+        for where, name, value in (
+            (awake, "CLOCK", lambda: self.at),
+            (cr, "sync_due", lambda directory: None),
+            (cr, "_probe", lambda repo: {}),
+            (awake, "Awake", lambda **given: real(self.kernel32, **given))
+        ):
             self.enterContext(mock.patch.object(where, name, value))
 
     def slept_for(self, minutes):
@@ -1382,23 +1475,32 @@ class TheMachineIsKeptAwake(Runs):
         at = cb.moment("2026-12-26T03:41:00+05:00")
         ago = lambda minutes: (at - timedelta(minutes=minutes)).isoformat()  # noqa: E731
         woken = (at + timedelta(minutes=53)).isoformat(timespec="milliseconds")
-        cb.save(self.run_dir, "stands.json", {
-            "s1 A1": {"since": ago(25), "looked": ago(20), "seen": ago(1), "told": False},
-            "load": {"since": None, "looked": woken, "seen": woken, "told": False}})
+        cb.save(
+            self.run_dir,
+            "stands.json",
+            {
+                "s1 A1": {"since": ago(25), "looked": ago(20), "seen": ago(1), "told": False},
+                "load": {"since": None, "looked": woken, "seen": woken, "told": False}})
         cr._told_slept(self.run_dir, [(at.timestamp(), at.timestamp() + 51 * 60)])
         stands = cb.load(self.run_dir, "stands.json")
         # Twenty minutes looked at before the sleep are twenty after it.
-        self.assertEqual([timedelta(minutes=31), timedelta(minutes=50)],
-                         [cb.moment(stands["s1 A1"][key]) - at for key in ("looked", "seen")])
+        self.assertEqual(
+            [timedelta(minutes=31), timedelta(minutes=50)],
+            [cb.moment(stands["s1 A1"][key]) - at for key in ("looked", "seen")])
         self.assertEqual({"since": None, "looked": woken, "seen": woken, "told": False}, stands["load"])
 
     def test_an_executor_watched_for_hours_is_silent_only_for_what_it_was_awake(self):
         self.start()
         clock = [cb.moment("2026-12-26T03:41:00+05:00")]
         wrote = (clock[0] - timedelta(minutes=5)).isoformat(timespec="milliseconds")
-        cb.save(self.run_dir, "stands.json", {"s1 A1": {
-            "since": wrote, "looked": (clock[0] - timedelta(hours=2)).isoformat(), "seen": clock[0].isoformat(),
-            "told": False}})
+        cb.save(
+            self.run_dir,
+            "stands.json",
+            {"s1 A1": {
+                "since": wrote,
+                "looked": (clock[0] - timedelta(hours=2)).isoformat(),
+                "seen": clock[0].isoformat(),
+                "told": False}})
         cr._told_slept(self.run_dir, [(clock[0].timestamp(), clock[0].timestamp() + 51 * 60)])
         found = {"s1 A1": (wrote, cb.SILENT, "s1 A1 has written nothing")}
         with mock.patch.object(cb, "_standing", return_value=found), mock.patch.object(cb, "now", lambda: clock[0]):
@@ -1480,8 +1582,9 @@ class TheSyncWorkflow(Runs):
             path = self.parent / BACKEND / "artifacts" / "dispatch" / name / "state.json"
             state = json.loads(path.read_text(encoding="utf-8"))
             held = {"kind": "sync", "status": "closed", "closed_from": "handed-back"}
-            state["groups"] = {"sync-71": {**held, "pr": 71, "held": {"until": "superseded", "issues": ["#7"]}},
-                               "sync-72": {**held, "pr": 72, "held": {"until": "closed", "issues": ["#8"]}}}
+            state["groups"] = {
+                "sync-71": {**held, "pr": 71, "held": {"until": "superseded", "issues": ["#7"]}},
+                "sync-72": {**held, "pr": 72, "held": {"until": "closed", "issues": ["#8"]}}}
             self.put(path, json.dumps(state))
             self.table.pop(CHILD, None)
         self.meanwhile = meanwhile
@@ -1490,15 +1593,21 @@ class TheSyncWorkflow(Runs):
 
     def test_a_sync_held_for_a_fix_is_cut_again_once_when_the_fix_closes(self):
         self.held_night()
-        self.assertEqual({f"{BACKEND}#71": {"repo": BACKEND, "pr": 71, "issues": [f"o/{BACKEND}#7"],
-                                            "night": cb.load(self.run_dir, "s1.result.json")["run"],
-                                            "dispatched": None}}, cb.load(self.run_dir, "syncs.json"))
+        self.assertEqual(
+            {f"{BACKEND}#71": {
+                "repo": BACKEND,
+                "pr": 71,
+                "issues": [f"o/{BACKEND}#7"],
+                "night": cb.load(self.run_dir, "s1.result.json")["run"],
+                "dispatched": None}},
+            cb.load(self.run_dir, "syncs.json"))
         self.runs = [{"status": "completed", "createdAt": ago(1), "headSha": OLD}]
         self.issue(BACKEND, 7)
         self.assertIsNone(self.due())
         self.issue(BACKEND, 7, is_open=False)
-        self.assertEqual(f"sync: dispatched sync.yml on main aaaaaaa: {BACKEND}#71 waited on o/{BACKEND}#7, closed",
-                         self.due())
+        self.assertEqual(
+            f"sync: dispatched sync.yml on main aaaaaaa: {BACKEND}#71 waited on o/{BACKEND}#7, closed",
+            self.due())
         self.assertIsNone(self.due())
         # Main moves on while the stale sync is still open: the schedule's run takes it, not another dispatch.
         self.tip = "c" * 40
@@ -1513,8 +1622,9 @@ class TheSyncWorkflow(Runs):
         self.start()
         self.runs = [{"status": "completed", "createdAt": ago(4), "headSha": OLD}]
         self.assertIsNone(self.due())
-        self.runs = [{"status": "completed", "createdAt": ago(6), "headSha": OLD},
-                     {"status": "completed", "createdAt": ago(10), "headSha": OLD}]
+        self.runs = [
+            {"status": "completed", "createdAt": ago(6), "headSha": OLD},
+            {"status": "completed", "createdAt": ago(10), "headSha": OLD}]
         said = self.due()
         self.assertRegex(said, r"^sync: dispatched sync\.yml on main aaaaaaa: main moved and no run started since ")
         # GitHub may list the dispatched run only later: what was sent for the tip is not sent again.
@@ -1525,9 +1635,11 @@ class TheSyncWorkflow(Runs):
     def test_a_run_waiting_running_or_made_for_mains_tip_dispatches_none(self):
         self.held_night()
         self.issue(BACKEND, 7, is_open=False)
-        for runs in ([{"status": "queued", "createdAt": ago(9), "headSha": OLD}],
-                     [{"status": "in_progress", "createdAt": ago(9), "headSha": OLD}],
-                     [{"status": "completed", "createdAt": ago(9), "headSha": TIP}]):
+        for runs in (
+            [{"status": "queued", "createdAt": ago(9), "headSha": OLD}],
+            [{"status": "in_progress", "createdAt": ago(9), "headSha": OLD}],
+            [{"status": "completed", "createdAt": ago(9), "headSha": TIP}]
+        ):
             with self.subTest(runs=runs):
                 self.runs = runs
                 self.assertIsNone(self.due())
@@ -1616,7 +1728,9 @@ class AfterAStop(Runs):
             self.tasks(repo, task_row(1))
         self.night(FRONTEND, ended="night-end", merged=[])
         self.assertEqual(["relaunch s1", "done s2", "done s3"], self.resume())
-        self.assertEqual([f"s2 done: no result, and GitHub shows nothing left for a night in {ADMIN}"], self.absorb("s2"))
+        self.assertEqual(
+            [f"s2 done: no result, and GitHub shows nothing left for a night in {ADMIN}"],
+            self.absorb("s2"))
         self.assertIn("s3 done", self.absorb("s3")[0])
         self.run_step("s1")
         self.assertEqual([self.parent / BACKEND], [child["cwd"] for child in self.spawned])
@@ -1681,9 +1795,11 @@ class NothingNewStartsOnASpentLimit(Limited):
         self.spend(100)
         self.spend(100, "viewer", 9)
         told, held = self.wake()
-        self.assertEqual("limit: tell the owner, once: GitHub's hourly API limit is spent until "
-                         f"{gh_limit.clock(self.reset)}, asked most by viewer 9, pr-checks.sh 3; the run goes on by itself "
-                         "then, and no new sign-in is needed", told)
+        self.assertEqual(
+            "limit: tell the owner, once: GitHub's hourly API limit is spent until "
+            f"{gh_limit.clock(self.reset)}, asked most by viewer 9, pr-checks.sh 3; the run goes on by itself "
+            "then, and no new sign-in is needed",
+            told)
         self.assertEqual(f"none: s1 could start, but {gh_limit.word(self.reset)}", held)
         self.assertEqual([held], self.wake())
         # It passes by itself, so it wakes nobody.
@@ -1721,8 +1837,10 @@ class NothingNewStartsOnASpentLimit(Limited):
         self.start()
         for who, count in (("a", 1), ("b", 4), ("c", 3), ("d", 2)):
             self.spend(20, who, count)
-        self.assertIn(f"github limit: core 1000 of 5000 (20 %) until {gh_limit.clock(self.reset)}; asked most in the "
-                      "last hour: b 4, c 3, d 2", self.main("status", "--run", self.run_name)[1].splitlines())
+        self.assertIn(
+            f"github limit: core 1000 of 5000 (20 %) until {gh_limit.clock(self.reset)}; asked most in the "
+            "last hour: b 4, c 3, d 2",
+            self.main("status", "--run", self.run_name)[1].splitlines())
 
     def test_a_window_that_ends_while_the_owner_is_told_leaves_a_time_and_no_null(self):
         self.start()

@@ -31,14 +31,16 @@ def main():
         guard = body()
     except Exception:  # noqa: BLE001 - the direction is the point
         traceback.print_exc(file=sys.stderr)
-        json.dump({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": (
-                "the body of the guard that judges this command, git_argv_guard.py, did not load, so nothing "
-                "about it has been established; refusing rather than admitting what could not be read. The "
-                "traceback is on stderr."),
-        }}, sys.stdout)
+        json.dump(
+            {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": (
+                    "the body of the guard that judges this command, git_argv_guard.py, did not load, so nothing "
+                    "about it has been established; refusing rather than admitting what could not be read. The "
+                    "traceback is on stderr."),
+            }},
+            sys.stdout)
         return 0
     return guard.main()
 

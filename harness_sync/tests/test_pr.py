@@ -47,8 +47,17 @@ def git(cwd: Path, *args: str) -> str:
 class FakeGh:
     """Answers the `gh pr` calls the sync makes; a created pull request joins the open list, as on GitHub."""
 
-    def __init__(self, origin: Path, open_prs: list[dict] | None = None, number: int = 42, fail_after_create=False,
-                 fail_on_list=False, lost_heads=0, lost_runs=0, runs_refused=False):
+    def __init__(
+        self,
+        origin: Path,
+        open_prs: list[dict] | None = None,
+        number: int = 42,
+        fail_after_create=False,
+        fail_on_list=False,
+        lost_heads=0,
+        lost_runs=0,
+        runs_refused=False
+    ):
         self.origin = origin
         # GitHub's lapses: the first pushed tips it reads that it leaves the pull request's head behind, or runs nothing on.
         self.lost_heads, self.lost_runs, self.runs_refused = lost_heads, lost_runs, runs_refused
@@ -129,8 +138,10 @@ class SyncTestCase(unittest.TestCase):
         self.put(self.target, "README.md", "target\n")
         # No test waits; a wait moves git's clock instead, so a commit made again after one is a new commit.
         self.now = 1_800_000_000
-        for patch in (mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"{self.now} +0000"}),
-                      mock.patch("harness_sync.pr.time.sleep", self.wait)):
+        for patch in (
+            mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"{self.now} +0000"}),
+            mock.patch("harness_sync.pr.time.sleep", self.wait)
+        ):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -180,7 +191,10 @@ class SyncTestCase(unittest.TestCase):
     def trailers(self, sha: str) -> list[str]:
         out = subprocess.run(
             ["git", "interpret-trailers", "--parse"],
-            input=self.message(sha), capture_output=True, encoding="utf-8", check=True,
+            input=self.message(sha),
+            capture_output=True,
+            encoding="utf-8",
+            check=True,
         ).stdout
         return out.splitlines()
 
@@ -228,13 +242,15 @@ class NothingToSyncTests(SyncTestCase):
     def test_current_closes_the_stale_syncs(self) -> None:
         # R31: a target already current makes every open sync stale; a fork's look-alike is not ours to close.
         self.seed()
-        gh = FakeGh(self.origin, open_prs=[
-            {"number": 5, "headRefName": self.branch(self.old), "isCrossRepository": False},
-            {"number": 6, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False},
-            {"number": 8, "headRefName": "chore/harness-sync-1111111", "isCrossRepository": True},
-            {"number": 9, "headRefName": "docs/unrelated", "isCrossRepository": False},
-            {"number": 10, "headRefName": "chore/harness-sync-notes", "isCrossRepository": False},
-        ])
+        gh = FakeGh(
+            self.origin,
+            open_prs=[
+                {"number": 5, "headRefName": self.branch(self.old), "isCrossRepository": False},
+                {"number": 6, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False},
+                {"number": 8, "headRefName": "chore/harness-sync-1111111", "isCrossRepository": True},
+                {"number": 9, "headRefName": "docs/unrelated", "isCrossRepository": False},
+                {"number": 10, "headRefName": "chore/harness-sync-notes", "isCrossRepository": False},
+            ])
         outcome = self.sync(gh)
         self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("current", None, [5, 6]))
         closes = gh.closes()
@@ -363,12 +379,14 @@ class OpenedTests(SyncTestCase):
 
     def test_older_sync_pr_closed(self) -> None:
         # Review Focus 4: the older sync and nothing else; a fork's look-alike branch is not ours to close.
-        gh = FakeGh(self.origin, open_prs=[
-            {"number": 9, "headRefName": "chore/harness-sync-0123456", "isCrossRepository": False},
-            {"number": 5, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False},
-            {"number": 7, "headRefName": "feat(x)/unrelated", "isCrossRepository": False},
-            {"number": 8, "headRefName": "chore/harness-sync-1111111", "isCrossRepository": True},
-        ])
+        gh = FakeGh(
+            self.origin,
+            open_prs=[
+                {"number": 9, "headRefName": "chore/harness-sync-0123456", "isCrossRepository": False},
+                {"number": 5, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False},
+                {"number": 7, "headRefName": "feat(x)/unrelated", "isCrossRepository": False},
+                {"number": 8, "headRefName": "chore/harness-sync-1111111", "isCrossRepository": True},
+            ])
         outcome = self.sync(gh)
         self.assertEqual(outcome.superseded, [5, 9])
         closes = gh.closes()
@@ -402,9 +420,7 @@ class OpenedTests(SyncTestCase):
         self.assertFalse(any(line.startswith("PR:") for line in self.trailers(bare)))
         # A rerun in CI starts from a fresh checkout of main.
         git(self.target, "checkout", "-q", "main")
-        gh = FakeGh(self.origin, open_prs=[
-            {"number": 42, "headRefName": self.branch(), "isCrossRepository": False},
-        ])
+        gh = FakeGh(self.origin, open_prs=[{"number": 42, "headRefName": self.branch(), "isCrossRepository": False},])
         outcome = self.sync(gh)
         self.assertEqual((outcome.state, outcome.pr), ("opened", 42))
         self.assertEqual(self.trailers(self.remote_tip(self.branch()))[-1], "PR: #42")
@@ -433,8 +449,9 @@ class OpenedTests(SyncTestCase):
         first, second = gh.tips
         self.assertEqual(self.remote_tip(self.branch()), second)
         self.assertEqual(self.message(second), self.message(first))
-        self.assertEqual(git(self.origin, "rev-parse", f"{second}^{{tree}}", f"{second}^"),
-                         git(self.origin, "rev-parse", f"{first}^{{tree}}", f"{first}^"))
+        self.assertEqual(
+            git(self.origin, "rev-parse", f"{second}^{{tree}}", f"{second}^"),
+            git(self.origin, "rev-parse", f"{first}^{{tree}}", f"{first}^"))
         self.assert_clean()
         self.assertEqual(git(self.target, "branch", "--show-current").strip(), "main")
 
@@ -448,8 +465,11 @@ class OpenedTests(SyncTestCase):
     def test_a_head_that_never_gets_runs_fails_and_names_the_pull_request(self) -> None:
         for lapse, said in (({"lost_runs": 99}, "no pull_request run"), ({"lost_heads": 99}, "0" * 40)):
             with self.subTest(lapse):
-                gh = FakeGh(self.origin, open_prs=[
-                    {"number": 5, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False}], **lapse)
+                gh = FakeGh(
+                    self.origin,
+                    open_prs=[
+                        {"number": 5, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False}],
+                    **lapse)
                 with self.assertRaises(SyncError) as caught:
                     self.sync(gh)
                 self.assertIn("#42", str(caught.exception))
@@ -508,9 +528,11 @@ class OpenedTests(SyncTestCase):
         git(self.harness, "fetch", "-q", "origin")
         self.assertEqual(git(self.harness, "rev-parse", "refs/remotes/origin/main").strip(), ahead)
         self.assertEqual(git(self.harness, "rev-parse", "refs/heads/main").strip(), self.new)
-        gh = FakeGh(self.origin, open_prs=[
-            {"number": 16, "headRefName": self.branch(ahead), "isCrossRepository": False},
-        ])
+        gh = FakeGh(
+            self.origin,
+            open_prs=[
+                {"number": 16, "headRefName": self.branch(ahead), "isCrossRepository": False},
+            ])
         with self.assertRaisesRegex(SyncError, "#16 already syncs"):
             self.sync(gh)
         self.assert_clean()
@@ -519,12 +541,14 @@ class OpenedTests(SyncTestCase):
         # A person's branch under the prefix is not a sync: never closed, its suffix never read as a revision, even
         # where that suffix names a harness branch ahead of the tip and would otherwise wedge every run.
         self.side_commit("feature")
-        gh = FakeGh(self.origin, open_prs=[
-            {"number": 10, "headRefName": "chore/harness-sync-notes", "isCrossRepository": False},
-            {"number": 11, "headRefName": "chore/harness-sync-feature", "isCrossRepository": False},
-            {"number": 12, "headRefName": "chore/harness-sync-origin/feature", "isCrossRepository": False},
-            {"number": 13, "headRefName": "chore/harness-sync-abc1234x", "isCrossRepository": False},
-        ])
+        gh = FakeGh(
+            self.origin,
+            open_prs=[
+                {"number": 10, "headRefName": "chore/harness-sync-notes", "isCrossRepository": False},
+                {"number": 11, "headRefName": "chore/harness-sync-feature", "isCrossRepository": False},
+                {"number": 12, "headRefName": "chore/harness-sync-origin/feature", "isCrossRepository": False},
+                {"number": 13, "headRefName": "chore/harness-sync-abc1234x", "isCrossRepository": False},
+            ])
         outcome = self.sync(gh)
         self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("opened", 42, []))
         self.assertEqual(gh.closes(), [])
@@ -532,17 +556,21 @@ class OpenedTests(SyncTestCase):
     def test_branch_name_suffix_does_not_wedge(self) -> None:
         # Seven hex characters that name a harness branch ahead of the tip, off main: stale, not newer.
         self.side_commit("abcdef0")
-        gh = FakeGh(self.origin, open_prs=[
-            {"number": 14, "headRefName": "chore/harness-sync-abcdef0", "isCrossRepository": False},
-        ])
+        gh = FakeGh(
+            self.origin,
+            open_prs=[
+                {"number": 14, "headRefName": "chore/harness-sync-abcdef0", "isCrossRepository": False},
+            ])
         outcome = self.sync(gh)
         self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("opened", 42, [14]))
 
     def test_off_main_short_sha_ahead_of_the_tip_is_stale(self) -> None:
         ahead = self.side_commit("side")
-        gh = FakeGh(self.origin, open_prs=[
-            {"number": 15, "headRefName": self.branch(ahead), "isCrossRepository": False},
-        ])
+        gh = FakeGh(
+            self.origin,
+            open_prs=[
+                {"number": 15, "headRefName": self.branch(ahead), "isCrossRepository": False},
+            ])
         outcome = self.sync(gh)
         self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("opened", 42, [15]))
 
@@ -590,8 +618,9 @@ class HeldSyncTests(SyncTestCase):
         outcome = self.sync(self.gh, self.tip)
         self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("held", 42, []))
         self.assertIn("#42 already carries this payload", outcome.reason)
-        self.assertEqual([call[:2] for call in self.gh.calls[calls:]],
-                         [["pr", "list"], ["pr", "view"], ["pr", "view"], ["run", "list"]])
+        self.assertEqual(
+            [call[:2] for call in self.gh.calls[calls:]],
+            [["pr", "list"], ["pr", "view"], ["pr", "view"], ["run", "list"]])
         self.assertEqual(self.remote_branches(), [self.branch(self.old), "main"])
         self.assertEqual(self.remote_tip(self.branch(self.old)), self.held_tip)
         self.assert_clean()
@@ -605,9 +634,11 @@ class HeldSyncTests(SyncTestCase):
         bare = self.remote_tip(self.branch(self.old))
         self.assertFalse(any(line.startswith("PR:") for line in self.trailers(bare)))
         git(self.target, "checkout", "-q", "main")
-        gh = FakeGh(self.origin, open_prs=[
-            {"number": 42, "headRefName": self.branch(self.old), "isCrossRepository": False},
-        ])
+        gh = FakeGh(
+            self.origin,
+            open_prs=[
+                {"number": 42, "headRefName": self.branch(self.old), "isCrossRepository": False},
+            ])
         outcome = self.sync(gh, self.tip)
         self.assertEqual((outcome.state, outcome.pr), ("held", 42))
         self.assertEqual(self.trailers(self.remote_tip(self.branch(self.old)))[-1], "PR: #42")
@@ -634,8 +665,9 @@ class HeldSyncTests(SyncTestCase):
         self.assert_clean()
 
     def test_held_sync_supersedes_the_older_ones(self) -> None:
-        self.gh.open_prs.insert(0, {"number": 3, "headRefName": "chore/harness-sync-0000000",
-                                    "isCrossRepository": False})
+        self.gh.open_prs.insert(
+            0,
+            {"number": 3, "headRefName": "chore/harness-sync-0000000", "isCrossRepository": False})
         outcome = self.sync(self.gh, self.tip)
         self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("held", 42, [3]))
         comment = self.gh.closes()[0][self.gh.closes()[0].index("--comment") + 1]
@@ -664,9 +696,11 @@ class HeldSyncTests(SyncTestCase):
 def landing(age: timedelta = timedelta(minutes=5), oid: str = HEAD, by: str = "OWNER") -> dict:
     """What `gh pr view` answers for a pull request at HEAD that a night marked `age` ago."""
     made = (datetime.now(timezone.utc) - age).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {"headRefOid": HEAD, "comments": [
-        {"body": "Looks fine.", "authorAssociation": "OWNER", "createdAt": made},
-        {"body": f"<!-- harness-landing {oid} -->\nA night.", "authorAssociation": by, "createdAt": made}]}
+    return {
+        "headRefOid": HEAD,
+        "comments": [
+            {"body": "Looks fine.", "authorAssociation": "OWNER", "createdAt": made},
+            {"body": f"<!-- harness-landing {oid} -->\nA night.", "authorAssociation": by, "createdAt": made}]}
 
 
 class LandingTests(SyncTestCase):
@@ -677,8 +711,7 @@ class LandingTests(SyncTestCase):
         self.seed()
 
     def older(self, answer, number: int = 5) -> dict:
-        return {"number": number, "headRefName": self.branch(self.old), "isCrossRepository": False,
-                "landing": answer}
+        return {"number": number, "headRefName": self.branch(self.old), "isCrossRepository": False, "landing": answer}
 
     def assert_left_alone(self, gh: FakeGh, said: str) -> None:
         before = self.remote_branches()
@@ -709,11 +742,16 @@ class LandingTests(SyncTestCase):
 
     def test_a_mark_that_cannot_be_read_supersedes_nothing_and_says_so(self) -> None:
         self.change_payload()
-        for answer in (SyncError("gh pr view failed: HTTP 502"), "not json", {"headRefOid": HEAD},
-                       {"headRefOid": HEAD, "comments": None}):
+        for answer in (
+            SyncError("gh pr view failed: HTTP 502"),
+            "not json",
+            {"headRefOid": HEAD},
+            {"headRefOid": HEAD, "comments": None}
+        ):
             with self.subTest(answer=answer):
-                self.assert_left_alone(FakeGh(self.origin, open_prs=[self.older(answer)]),
-                                       "whether a night is landing #5 cannot be read")
+                self.assert_left_alone(
+                    FakeGh(self.origin, open_prs=[self.older(answer)]),
+                    "whether a night is landing #5 cannot be read")
 
     def test_a_mark_that_counts_for_nothing_is_superseded(self) -> None:
         self.change_payload()
@@ -801,8 +839,7 @@ class CliTests(SyncTestCase):
         return code, out.getvalue(), err.getvalue()
 
     def argv(self, commit: str | None = None) -> list[str]:
-        return ["open-pr", "--payload", str(self.payload), "--target", str(self.target), "--commit",
-                commit or self.new]
+        return ["open-pr", "--payload", str(self.payload), "--target", str(self.target), "--commit", commit or self.new]
 
     def test_not_onboarded_prints_one_line_and_exits_0(self) -> None:
         (self.target / ".harness/config.json").unlink()
@@ -825,8 +862,13 @@ class CliTests(SyncTestCase):
     def test_a_sync_left_to_its_landing_is_said_and_exits_0(self) -> None:
         self.seed()
         self.change_payload()
-        gh = FakeGh(self.origin, open_prs=[{"number": 5, "headRefName": self.branch(self.old),
-                                            "isCrossRepository": False, "landing": landing()}])
+        gh = FakeGh(
+            self.origin,
+            open_prs=[{
+                "number": 5,
+                "headRefName": self.branch(self.old),
+                "isCrossRepository": False,
+                "landing": landing()}])
         code, out, _ = self.run_main(*self.argv(), gh=gh)
         self.assertEqual(code, 0)
         self.assertEqual(len(out.splitlines()), 1)
@@ -835,9 +877,11 @@ class CliTests(SyncTestCase):
     def test_opened_prints_one_line(self) -> None:
         self.seed()
         self.change_payload()
-        gh = FakeGh(self.origin, open_prs=[
-            {"number": 5, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False},
-        ])
+        gh = FakeGh(
+            self.origin,
+            open_prs=[
+                {"number": 5, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False},
+            ])
         code, out, _ = self.run_main(*self.argv(), "--repo", "o/r", "--run-url", RUN_URL, gh=gh)
         self.assertEqual(code, 0)
         self.cli.assert_called_once_with(self.target, "o/r")
@@ -848,9 +892,11 @@ class CliTests(SyncTestCase):
 
     def test_current_reports_the_stale_syncs_it_closed(self) -> None:
         self.seed()
-        gh = FakeGh(self.origin, open_prs=[
-            {"number": 5, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False},
-        ])
+        gh = FakeGh(
+            self.origin,
+            open_prs=[
+                {"number": 5, "headRefName": "chore/harness-sync-fedcba9", "isCrossRepository": False},
+            ])
         code, out, _ = self.run_main(*self.argv(), gh=gh)
         self.assertEqual(code, 0)
         self.assertEqual(len(out.splitlines()), 1)

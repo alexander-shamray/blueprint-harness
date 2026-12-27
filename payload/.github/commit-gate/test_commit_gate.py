@@ -130,8 +130,12 @@ class Subjects(unittest.TestCase):
     def test_a_revert_of_a_revert_is_judged_by_its_innermost_subject(self) -> None:
         # git titles a revert of a revert `Reapply "<subject>"`, an older git `Revert "Revert "<subject>""`; either is
         # what git-revert-pr.sh writes when a reverted pull request is landed again.
-        for subject in ('Reapply "docs: a"', 'Revert "Revert "docs: a""', 'Revert "Reapply "fix(x): a""',
-                        'Reapply "Revert "docs: a""'):
+        for subject in (
+            'Reapply "docs: a"',
+            'Revert "Revert "docs: a""',
+            'Revert "Reapply "fix(x): a""',
+            'Reapply "Revert "docs: a""'
+        ):
             with self.subTest(subject=subject):
                 self.assertIsNone(subject_problem(subject))
         self.assertIsNotNone(subject_problem('Reapply "update: a"'))
@@ -142,7 +146,11 @@ class Subjects(unittest.TestCase):
 def git(root: Path, *args: str, stdin: str | None = None) -> str:
     done = subprocess.run(
         ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-        input=stdin, capture_output=True, text=True, encoding="utf-8", check=True,
+        input=stdin,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
     )
     return done.stdout.strip()
 
@@ -191,8 +199,11 @@ class Reading(unittest.TestCase):
     def test_a_rename_whose_contents_a_partial_clone_left_out_is_read(self) -> None:
         git(self.root, "config", "diff.renames", "true")
         lines = [f"line {number}\n" for number in range(40)]
-        for name, text, subject in (("old.txt", lines, "docs: add"), ("new.txt", [*lines, "more\n"], "docs: rename"),
-                                    ("new.txt", [*lines, "last\n"], "docs: change")):
+        for name, text, subject in (
+            ("old.txt", lines, "docs: add"),
+            ("new.txt", [*lines, "more\n"], "docs: rename"),
+            ("new.txt", [*lines, "last\n"], "docs: change")
+        ):
             (self.root / "old.txt").unlink(missing_ok=True)
             (self.root / name).write_text("".join(text), encoding="utf-8", newline="\n")
             git(self.root, "add", "-A")
@@ -329,17 +340,40 @@ ISOLATED_PROGRAMS = frozenset({'import json, sys; print(json.load(sys.stdin)["ha
 # Deny by default: a command reads as head code unless its first word is one of these, the shell's own words or a
 # tool the workflow hands data to. An interpreter, a build tool or a path is never named here.
 # `printf` is not one: its `-v` writes any variable, under quoting no reader here unpicks, and no step needs it.
-SAFE_COMMANDS = frozenset({":", "[", "[[", "cp", "echo", "exit", "false", "gh", "git", "grep", "jq", "mkdir", "rm",
-                           "set", "sleep", "test", "true"})
+SAFE_COMMANDS = frozenset({
+    ":",
+    "[",
+    "[[",
+    "cp",
+    "echo",
+    "exit",
+    "false",
+    "gh",
+    "git",
+    "grep",
+    "jq",
+    "mkdir",
+    "rm",
+    "set",
+    "sleep",
+    "test",
+    "true"})
 # Three safe words run a program when told to: git through an alias, `-c`, a subcommand such as `submodule foreach`
 # or an option such as `--upload-pack`; jq through a program or module file; gh through an alias or an extension.
 # Their arguments are read as an allow-list of what gates.yml passes, and so are cp's, which could write a program
 # where a later word runs it. The test words run one too: `[[`'s arithmetic operators, and `-v` in any of them,
 # expand an array subscript such as `a[$(npm test)]`.
-GIT_OPTIONS = {"cat-file": {"-e", "-t"}, "checkout": {"-q", "--"}, "diff": {"--quiet", "--"},
-               "fetch": {"-q", "--no-tags", "--depth", "--"}, "init": {"-q"}, "log": {"-1"},
-               "merge-base": {"--is-ancestor", "--"}, "remote": set(), "rev-parse": {"--verify"},
-               "show": set()}
+GIT_OPTIONS = {
+    "cat-file": {"-e", "-t"},
+    "checkout": {"-q", "--"},
+    "diff": {"--quiet", "--"},
+    "fetch": {"-q", "--no-tags", "--depth", "--"},
+    "init": {"-q"},
+    "log": {"-1"},
+    "merge-base": {"--is-ancestor", "--"},
+    "remote": set(),
+    "rev-parse": {"--verify"},
+    "show": set()}
 GIT_VALUED = ("--format=", "--filter=blob:none")
 JQ_OPTIONS = frozenset({"-s", "-r", "-n", "-c", "-e", "-rs", "-sr", "--arg", "--argjson"})
 JQ_LOADS = re.compile(r"\b(?:import|include)\b")
@@ -360,8 +394,11 @@ TEST_WORDS = frozenset({"[", "[[", "test"})
 # The test operators that evaluate an operand, and those that let `[` and `test` read an expanded operand as one.
 TEST_EVALUATES = frozenset({"-v", "-R", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-a", "-o", "(", ")"})
 # The workflow expressions whose value is a number, a SHA or the repository's name, never text the author wrote.
-SAFE_CONTEXTS = frozenset({"github.event.pull_request.number", "steps.base.outputs.sha",
-                           "github.event.pull_request.head.sha", "github.repository"})
+SAFE_CONTEXTS = frozenset({
+    "github.event.pull_request.number",
+    "steps.base.outputs.sha",
+    "github.event.pull_request.head.sha",
+    "github.repository"})
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.S)
 # An env value a step may hand a safe word as an argument: one of those expressions, or a literal no option opens.
 SAFE_VALUE = re.compile(r"\$\{\{ *([\w.]+) *\}\}|[\w./:+@][\w./:+@-]*")
@@ -387,9 +424,11 @@ RUNNER_FILES = re.compile(r"GITHUB_(?:ENV|PATH)\b")
 # token, a pager, an editor or a browser names; bash expands PS4 on each traced command, takes `xtrace` from
 # SHELLOPTS and imports a function from a BASH_FUNC_ key; the loader takes a library from an `LD_*` path, and glibc
 # a converter module from GCONV_PATH; and every word resolves through PATH.
-ENV_HOOKS = re.compile(r"^ +(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN:)\w*|HOME|XDG_\w*|LD_\w*|GCONV_PATH|NODE_OPTIONS"
-                       r"|BROWSER|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|PS4|SHELLOPTS|BASHOPTS|BASH_FUNC_[^:\s]*"
-                       r"|PATH|RUNNER_TEMP|judge):", re.M)
+ENV_HOOKS = re.compile(
+    r"^ +(?:BASH_ENV|ENV|PYTHON\w*|GIT_\w*|GH_(?!TOKEN:)\w*|HOME|XDG_\w*|LD_\w*|GCONV_PATH|NODE_OPTIONS"
+    r"|BROWSER|PAGER|EDITOR|VISUAL|SSH_ASKPASS|LESS\w*|PS4|SHELLOPTS|BASHOPTS|BASH_FUNC_[^:\s]*"
+    r"|PATH|RUNNER_TEMP|judge):",
+    re.M)
 
 
 def run_script(step: str) -> str | None:
@@ -419,17 +458,26 @@ def run_script(step: str) -> str | None:
     return "\n".join(line[width:] for line in lines) + "\n"
 
 
-def commands(script: str, comments: list[tuple[int, int]] | None = None,
-             assignments: list[tuple[str, int]] | None = None,
-             targets: list[list] | None = None) -> list[list[str]]:
+def commands(
+    script: str,
+    comments: list[tuple[int, int]] | None = None,
+    assignments: list[tuple[str, int]] | None = None,
+    targets: list[list] | None = None
+) -> list[list[str]]:
     """Every command in a script, substitutions included, as its words but for assignments, openers and redirection
     targets; a definition is listed as its name and `()`, where it falls. A heredoc, an unclosed quote, a nested
     backtick or a definition off a top-level line start is refused. `comments` takes comment spans; `assignments` each
     name and line assigned outside any compound, quote, substitution or pending list; `targets` each redirection's
     operator, marked target and command words, or None for a redirection with no command, as on a line of its own."""
     found: list[list[str]] = []
-    frames: list[dict] = [{"kind": "code", "closer": "", "word": "", "head": True, "depth": 0, "target": False,
-                            "prefixed": False}]
+    frames: list[dict] = [{
+        "kind": "code",
+        "closer": "",
+        "word": "",
+        "head": True,
+        "depth": 0,
+        "target": False,
+        "prefixed": False}]
 
     def end_word(frame: dict) -> None:
         word, quoted, bare, lead = frame["word"], frame.get("started"), frame.get("bare", False), frame.get("lead")
@@ -542,8 +590,14 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
             if script[at + 2:at + 3] == "(":
                 raise ValueError("arithmetic $(( in a run script")
             word["word"] += "$"
-            frames.append({"kind": "code", "closer": ")", "word": "", "head": True, "depth": 0, "target": False,
-                            "prefixed": False})
+            frames.append({
+                "kind": "code",
+                "closer": ")",
+                "word": "",
+                "head": True,
+                "depth": 0,
+                "target": False,
+                "prefixed": False})
             at += 2
             continue
         if char == "`":
@@ -553,8 +607,14 @@ def commands(script: str, comments: list[tuple[int, int]] | None = None,
             else:
                 frame["bare"] = frame.get("bare", False) or frame["kind"] == "code"
                 word["word"] += "$"
-                frames.append({"kind": "code", "closer": "`", "word": "", "head": True, "depth": 0, "target": False,
-                            "prefixed": False})
+                frames.append({
+                    "kind": "code",
+                    "closer": "`",
+                    "word": "",
+                    "head": True,
+                    "depth": 0,
+                    "target": False,
+                    "prefixed": False})
             at += 1
             continue
         if frame["kind"] == "quote":
@@ -751,8 +811,12 @@ def unbounded(command: list[str]) -> list[str]:
     return command[3:] if bounds and command[3:4] in (["gh"], ["git"]) else command
 
 
-def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged: frozenset[str] = frozenset(),
-                   inputs: frozenset[str] = frozenset()) -> bool:
+def runs_head_code(
+    step: str,
+    outer: dict[str, str | None] | None = None,
+    judged: frozenset[str] = frozenset(),
+    inputs: frozenset[str] = frozenset()
+) -> bool:
     shell, uses = SHELL.search(step), USES.search(step)
     if STEP_HEAD_CODE.search(step) or (shell and shell.group(1).strip() not in SAFE_SHELLS):
         return True
@@ -788,8 +852,15 @@ def runs_head_code(step: str, outer: dict[str, str | None] | None = None, judged
     return not all(safe_target(*target, script, env, judged | inputs, frozenset(defined)) for target in targets)
 
 
-def safe_target(op: str, target: str, command: list[str] | None, script: str, env: dict[str, str | None],
-                written: frozenset[str], defined: frozenset[str] = frozenset()) -> bool:
+def safe_target(
+    op: str,
+    target: str,
+    command: list[str] | None,
+    script: str,
+    env: dict[str, str | None],
+    written: frozenset[str],
+    defined: frozenset[str] = frozenset()
+) -> bool:
     """Whether a redirection writes nothing a later step reads: it reads, duplicates a descriptor, or writes the null
     device, the step's outputs file under a name the step never sets, or a file a judge runs or is handed or a YAML file
     beside one it is handed (`beside_an_input`), from `git show` of a path at the base commit, `git` being no function
@@ -849,8 +920,13 @@ def loop_values(name: str, script: str, env: dict[str, str | None]) -> list[str]
     return loops[0].group(1).split()
 
 
-def safe_arguments(command: list[str], script: str, env: dict[str, str | None] | None = None,
-                   judged: frozenset[str] = frozenset(), inputs: frozenset[str] = frozenset()) -> bool:
+def safe_arguments(
+    command: list[str],
+    script: str,
+    env: dict[str, str | None] | None = None,
+    judged: frozenset[str] = frozenset(),
+    inputs: frozenset[str] = frozenset()
+) -> bool:
     """Whether a safe word's arguments keep it from running a program, read as an allow-list of what gates.yml
     passes: git as its subcommands with their own options, after no global option but a `-C` into the runner's temp
     directory, and a checkout only of paths a judge is handed; jq with its own options and a program that loads
@@ -1019,8 +1095,10 @@ def grants_at(block: str, indent: int) -> str | None:
     """What the `permissions:` key at one column grants: its inline value and the deeper lines under it, comments
     dropped; None where the key is absent."""
     lines = block.split("\n")
-    key = next((at for at, line in enumerate(lines)
-                if not line[:indent].strip() and line[indent:].startswith("permissions:")), None)
+    key = next(
+        (at for at, line in enumerate(lines)
+         if not line[:indent].strip() and line[indent:].startswith("permissions:")),
+        None)
     if key is None:
         return None
     granted = [lines[key][indent + len("permissions:"):]]
@@ -1070,12 +1148,16 @@ class Standing(unittest.TestCase):
     def commit(self, author: str, committer: str) -> None:
         env = {
             **os.environ,
-            "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": author,
-            "GIT_COMMITTER_NAME": "c", "GIT_COMMITTER_EMAIL": committer,
+            "GIT_AUTHOR_NAME": "a",
+            "GIT_AUTHOR_EMAIL": author,
+            "GIT_COMMITTER_NAME": "c",
+            "GIT_COMMITTER_EMAIL": committer,
         }
         subprocess.run(
             ["git", "-C", str(self.root), "commit", "-q", "--allow-empty", "-m", "chore: x"],
-            env=env, check=True, capture_output=True,
+            env=env,
+            check=True,
+            capture_output=True,
         )
 
     def own(self, opener: str) -> str:
@@ -1093,8 +1175,12 @@ class Standing(unittest.TestCase):
         }
         subprocess.run(
             [BASH, "-c", run_block(step)],
-            cwd=self.root, env=env, check=True, capture_output=True,
-            text=True, encoding="utf-8",
+            cwd=self.root,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         )
         return re.search(r"^own=(\w+)$", out.read_text(encoding="utf-8"), re.M).group(1)
 
@@ -1147,11 +1233,13 @@ class WorkflowShape(unittest.TestCase):
                 script = run_script(steps[0])
                 self.assertEqual({"HEAD_SHA": "${{ github.event.pull_request.head.sha }}"}, env_of(steps[0], 8))
                 self.assertEqual(['base=$(git rev-parse --verify "HEAD^1")'], re.findall(r"(?m)^ *base=.*$", script))
-                self.assertEqual(['merged=$(git rev-parse --verify "HEAD^2")'],
-                                 re.findall(r"(?m)^ *merged=.*$", script))
+                self.assertEqual(
+                    ['merged=$(git rev-parse --verify "HEAD^2")'],
+                    re.findall(r"(?m)^ *merged=.*$", script))
                 self.assertIn('if [ "$merged" != "$HEAD_SHA" ]; then', script)
-                self.assertEqual(['echo "sha=$base" >> "$GITHUB_OUTPUT"'],
-                                 re.findall(r"(?m)^.*GITHUB_OUTPUT.*$", script))
+                self.assertEqual(
+                    ['echo "sha=$base" >> "$GITHUB_OUTPUT"'],
+                    re.findall(r"(?m)^.*GITHUB_OUTPUT.*$", script))
 
     def test_every_step_of_the_gate_after_the_decision_stands_down_with_it(self) -> None:
         text = WORKFLOW.read_text(encoding="utf-8")
@@ -1164,7 +1252,9 @@ class WorkflowShape(unittest.TestCase):
             self.assertGreater(steps.index(step), at)
         suite = [(step, SUITE_STANDS_DOWN) for step in steps_of(text, SUITES_JOB) if OWN_STEP.search(step)]
         self.assertEqual(1, len(suite))
-        self.assertRegex(gates_job(text), r"(?m)^    outputs:\n      dependabot: \$\{\{ steps\.dependabot\.outputs\.own \}\}$")
+        self.assertRegex(
+            gates_job(text),
+            r"(?m)^    outputs:\n      dependabot: \$\{\{ steps\.dependabot\.outputs\.own \}\}$")
         for step, stands_down in own + suite:
             with self.subTest(step=name_of(step)):
                 # On the `if:` line, or on the lines a folded `>-` condition continues on.
@@ -1236,9 +1326,12 @@ class TheReader(unittest.TestCase):
         self.assertEqual(["gate: step 0"], head_code_in_a_writing_job(inline))
 
     def test_a_suite_in_a_job_whose_token_only_reads_is_not_named(self) -> None:
-        for workflow_permissions, job_permissions in ((None, "      contents: read"), ("  {}", None),
-                                                      ("  statuses: write", "      contents: read"),
-                                                      (None, "      # statuses: write\n      contents: read")):
+        for workflow_permissions, job_permissions in (
+            (None, "      contents: read"),
+            ("  {}", None),
+            ("  statuses: write", "      contents: read"),
+            (None, "      # statuses: write\n      contents: read")
+        ):
             with self.subTest(workflow=workflow_permissions, job=job_permissions):
                 text = granted(workflow_permissions, job_permissions, JUDGES, self.SUITE)
                 self.assertEqual([], head_code_in_a_writing_job(text))
@@ -1253,266 +1346,268 @@ class TheReader(unittest.TestCase):
         self.assertEqual(["step 0"], head_code_before_the_verdicts(workflow(suite, JUDGES, REPORTS)))
 
     def test_each_spelling_of_head_code_before_the_verdicts_is_named(self) -> None:
-        for spelling in ("        run: python -m unittest",
-                         "        run: python .github/gate/test_gate.py",
-                         "        run: python3 -m pytest",
-                         "        run: python3.12 .github/gate/test_gate.py",
-                         "        run: bash .github/gate/suite.sh",
-                         "        run: sh .github/gate/suite.sh",
-                         "        run: source .github/gate/suite.sh",
-                         "        run: ./.github/gate/suite.sh",
-                         "        run: .github/gate/suite.sh",
-                         "        run: |\n          set -e\n          .github/gate/suite.sh",
-                         "        uses: ./.github/actions/suite",
-                         "        working-directory: .github/gate\n        run: make",
-                         # Deny by default: a tool no list spelled is named for not being one of the safe words.
-                         "        run: npm test",
-                         "        run: node .github/gate/check.mjs",
-                         "        run: dotnet test",
-                         "        run: pwsh .github/gate/suite.ps1",
-                         "        run: make check",
-                         "        run: env CI=1 npm test",
-                         "        run: git log -1 && npm test",
-                         "        run: git log -1 | node",
-                         "        run: out=$(npm test)",
-                         '        run: echo "$(./tool)"',
-                         "        run: echo `make`",
-                         "        run: |\n          if true; then\n            npm ci\n          fi",
-                         "        run: |\n          for gate in a b; do\n            make \"$gate\"\n          done",
-                         "        run: |\n          check() { npm test; }\n          check",
-                         # A safe word told to run a program: git through a subcommand, `-c` or an alias, jq
-                         # through a program or module file.
-                         "        run: git submodule foreach 'npm test'",
-                         "        run: git -c alias.t='!npm test' t",
-                         "        run: git -C . -c core.pager=make log",
-                         "        run: git",
-                         "        run: jq -f .github/x.jq",
-                         "        run: jq -nrf .github/x.jq",
-                         "        run: jq --from-file=.github/x.jq",
-                         "        run: jq -L.github -n 'import \"x\" as x; 1'",
-                         "        run: jq -n 'import \"x\" as x {search: \"./.github\"}; x::f'",
-                         "        run: git fetch --upload-pack='npm test #' .",
-                         "        run: git init --template=.github/t d",
-                         "        run: git log -1 --format=%B --output=.git/config",
-                         "        run: git -C .github/repo diff A B",
-                         '        run: git -C "$d" diff A B',
-                         "        run: |\n          o=--upload-pack=x\n          git fetch $o origin",
-                         "        run: gh alias set --shell t 'npm test'",
-                         "        run: gh extension install .",
-                         # An argument opening with an expansion whose value may open with `-`: set by the script, a
-                         # wrapper's parameters, a substitution, an env key holding text, or one the script writes.
-                         '        run: |\n          o=--upload-pack=x\n          git fetch "$o" origin',
-                         '        run: |\n          o=-f\n          jq "$o" .github/x.jq',
-                         '        run: |\n          take() { git fetch "$@"; }\n          take --upload-pack=x origin',
-                         "        run: |\n          take() { git show \"$1\"; }\n          take HEAD",
-                         '        run: git fetch "$(echo --upload-pack=x)" origin',
-                         '        env:\n          O: --upload-pack=x\n        run: git fetch "$O" origin',
-                         '        env:\n          T: ${{ github.event.pull_request.title }}\n        run: git log "$T"',
-                         '        env:\n          B: ${{ steps.base.outputs.sha }}\n        run: |\n'
-                         '          B=--output=x\n          git log "$B"',
-                         '        run: echo "${{ github.event.pull_request.title }}"',
-                         # A glob, a brace list or a tilde the shell expands into words the reader cannot see.
-                         "        run: git fetch -q origin *",
-                         "        run: git fetch {--upload-pack=x,origin}",
-                         "        run: git -C ~/x log",
-                         # A `-C` directory read before its one assignment, which an env key of its name answers.
-                         '        env:\n          hist: .github/repo\n        run: |\n          git -C "$hist" log\n'
-                         '          hist="$RUNNER_TEMP/h"',
-                         '        run: |\n          git -C "$hist" log\n          hist="$RUNNER_TEMP/h"',
-                         '        env:\n          hist: .github/repo\n        run: |\n          if false; then\n'
-                         '            hist="$RUNNER_TEMP/h"\n          fi\n          git -C "$hist" log',
-                         # A single-quoted `$` names a directory in the checkout, not the runner's temp directory.
-                         "        run: git -C '$RUNNER_TEMP/h' log",
-                         "        run: |\n          hist=\"$RUNNER_TEMP/h\"\n          git -C '$hist' log",
-                         "        run: cp .github/x.py '$RUNNER_TEMP/x.py'",
-                         # A variable git or gh runs a program through, as an env key or the script's own.
-                         "        env:\n          GIT_SSH_COMMAND: make\n        run: git fetch -q origin",
-                         "        env:\n          GH_CONFIG_DIR: .github\n        run: gh pr view 1",
-                         "        run: GIT_EXTERNAL_DIFF=make git diff A B",
-                         "        run: BROWSER=make gh pr view 1",
-                         # cp writing anywhere but one `.py` file under the runner's temp directory.
-                         "        run: cp .github/x /usr/local/bin/git",
-                         '        run: cp -r .github/repo "$RUNNER_TEMP/h"',
-                         '        run: cp .github/repo/config "$RUNNER_TEMP/h/config"',
-                         '        run: cp .github/x.py "$RUNNER_TEMP/../x.py"',
-                         '        run: git -C "$RUNNER_TEMP/../x" log',
-                         '        run: cp .github/json.py "$RUNNER_TEMP/gate/gate.py" "$RUNNER_TEMP/gate/"',
-                         # A name bash sets itself, and a `--arg` that jq takes as the first's value.
-                         '        run: |\n          _="$RUNNER_TEMP/h"\n          echo --upload-pack=make\n'
-                         '          git fetch "$_" .',
-                         '        run: |\n          BASH_REMATCH="$RUNNER_TEMP/h"\n'
-                         '          [[ --upload-pack=make =~ .+ ]]\n          git fetch "$BASH_REMATCH" .',
-                         "        run: |\n          p='import \"x\" as x {search: \"./.github\"}; x::f'\n"
-                         '          jq -n --arg --arg a "$p"',
-                         "        env:\n          PATH: .github/bin:/usr/bin\n        run: git log -1",
-                         '        run: cp .github/x.py "$RUNNER_TEMP/a.py" "$RUNNER_TEMP/b.py"',
-                         # A module beside a judge, which Python imports ahead of the standard library.
-                         '        run: cp .github/x.py "$RUNNER_TEMP/gate/json.py"',
-                         "        run: cp",
-                         # A hook written as a loop variable or a default, and bash's own tracing hooks.
-                         "        run: for PATH in .github/bin; do git log -1; done",
-                         "        run: |\n          : ${GIT_DIR:=.github/repo}\n          git fetch -q origin",
-                         "        run: |\n          PS4='$(npm test)'\n          set -x\n          true",
-                         "        env:\n          PS4: $(npm test)\n        run: set -x; true",
-                         "        env:\n          SHELLOPTS: xtrace\n        run: true",
-                         "        env:\n          BASH_FUNC_git%%: () { npm test; }\n        run: git log -1",
-                         # A library the loader or glibc takes from a path the step names.
-                         "        env:\n          LD_LIBRARY_PATH: .github/lib\n        run: git log -1",
-                         "        run: LD_AUDIT=.github/x.so git log -1",
-                         "        env:\n          GCONV_PATH: .github/gconv\n        run: git log -1",
-                         # A name set where bash may never run the line, or inside a quoted string.
-                         '        run: |\n          if false; then\n            hist="$RUNNER_TEMP/h"\n'
-                         '          fi\n          git -C "$hist/.github/repo" diff A B',
-                         "        run: |\n          echo '\n          hist=\"$RUNNER_TEMP/h\"\n          '\n"
-                         '          git -C "$hist/.github/repo" diff A B',
-                         # A runner variable, which bash or the runner sets, however the script sets it.
-                         '        run: |\n          if false; then\n            GITHUB_WORKSPACE="$RUNNER_TEMP/w"\n'
-                         '          fi\n          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
-                         "        run: |\n          echo '\n          GITHUB_WORKSPACE=\"$RUNNER_TEMP/w\"\n          '\n"
-                         '          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
-                         # `"$@"` past a word's start still splits, and a jq program held in a variable is unread.
-                         "        run: |\n          set -- '' '--upload-pack=npm test #'\n          git fetch \".$@\"",
-                         "        run: |\n          y='import \"x\" as x {search: \"./.github\"}; x::f'\n"
-                         "          jq -n ' '\"$y\"",
-                         '        run: cp ".github/x$@" "$RUNNER_TEMP/gate/gate.py"',
-                         # A test word that evaluates an operand's subscript.
-                         "        run: [[ 'a[$(npm test)]' -eq 0 ]]",
-                         "        run: [ -v 'a[$(npm test)]' ]",
-                         "        run: |\n          o=-v\n          [ \"$o\" 'a[$(npm test)]' ]",
-                         "        run: |\n          o=-v\n          test ! \"$o\" 'a[$(npm test)]'",
-                         "        run: test $o 'a[$(npm test)]'",
-                         "        run: |\n          a='!'\n          b=-v\n          [ \"$a\" \"$b\" 'a[$(npm test)]' ]",
-                         # A backslash-newline joins the lines, so a `#` after it is inside a word.
-                         "        run: |\n          echo a\\\n          #; npm test",
-                         # A `#` line inside a quoted string in a run block is the script's, not a comment.
-                         '        run: |\n          echo "a\n          #" ; npm test ; echo "\n          b"',
-                         # A function stands in for a name only once defined, and a blank line ends a plain run's
-                         # command.
-                         "        run: |\n          npm test\n          npm() { :; }",
-                         '        run: |\n          echo "\n          npm() { :; }"\n          npm test',
-                         "        run: |\n          set +e\n          n\\pm() { :; }\n          npm test",
-                         "        run: true\n\n          npm test",
-                         "        shell: python {0}\n        run: print(1)",
-                         "        shell: pwsh\n        run: true",
-                         "        uses: './.github/actions/suite'",
-                         "        uses: actions/github-script@v7\n        with:\n          script: require('./x.js')()",
-                         '        run: echo ""# ; npm test',
-                         "        run: git log -1 &&\n          npm test",
-                         '        run: cp .github/gate/env "$GITHUB_ENV"',
-                         '        run: echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"',
-                         "        env:\n          NOTE: |\n            run: true\n        run: npm test",
-                         "        env:\n          BASH_ENV: .github/gate/env.sh\n        run: true",
-                         "        env:\n          PYTHONPATH: .\n        run: true",
-                         # A judge path that climbs back into the checkout, or a `$judge` set anywhere but under the
-                         # runner's temp directory, is the head's code; so is an isolated read of a program
-                         # gates.yml does not run.
-                         '        run: python "$RUNNER_TEMP/../x.py"',
-                         '        run: |\n          judge=.github/x.py\n          python "$judge"',
-                         '        run: python "$judge"',
-                         '        run: |\n          judge="$RUNNER_TEMP/../x.py"\n          python "$judge"',
-                         "        run: python -I -c 'exec(open(\".github/x.py\").read())'",
-                         # `$judge` read before its one assignment, written a second time, set in another form, or
-                         # taken from the environment; and the root the judges trust, set by the step.
-                         '        run: |\n          python "$judge"\n          judge="$RUNNER_TEMP/a.py"',
-                         '        run: |\n          judge="$RUNNER_TEMP/a.py"\n          judge=.github/x.py\n'
-                         '          python "$judge"',
-                         '        run: |\n          judge="$RUNNER_TEMP/a.py"\n          true; judge=.github/x.py\n'
-                         '          python "$judge"',
-                         '        run: for judge in .github/x.py; do python "$judge"; done',
-                         '        env:\n          judge: .github/x.py\n        run: |\n          python "$judge"\n'
-                         '          judge="$RUNNER_TEMP/a.py"',
-                         '        run: |\n          RUNNER_TEMP=.github\n          python "$RUNNER_TEMP/x.py"',
-                         '        env:\n          RUNNER_TEMP: .github\n        run: python "$RUNNER_TEMP/x.py"',
-                         # `printf -v` writes `judge` or the root under a spelling no word count sees, and a hook
-                         # variable set in the script reaches a judge or a safe word as its env key would.
-                         '        run: |\n          judge="$RUNNER_TEMP/a.py"\n          printf -vjudge .github/x.py\n'
-                         '          python "$judge"',
-                         '        run: |\n          judge="$RUNNER_TEMP/a.py"\n'
-                         "          printf -v ju''dge .github/x.py\n          python \"$judge\"",
-                         "        run: |\n          printf -v RUNNER''_TEMP .github\n"
-                         '          python "$RUNNER_TEMP/x.py"',
-                         '        run: PYTHONPATH=.github python "$RUNNER_TEMP/gate/gate.py"',
-                         '        run: |\n          PATH=.github/bin:$PATH\n          git log -1',
-                         # A home or git directory the step points into the checkout: Python and git read config there.
-                         '        run: HOME=.github python "$RUNNER_TEMP/gate/gate.py"',
-                         '        run: GIT_DIR=.github/repo git log -1',
-                         '        env:\n          XDG_CONFIG_HOME: .github\n        run: git log -1',
-                         "        run: |\n          judge=\"$RUNNER_TEMP/a.py\"\n"
-                         "          pr''intf '-v' ju''dge .github/x.py\n          python \"$judge\"",
-                         # A redirection writing where a later safe word or judge reads: a config, a `.git` file
-                         # pointing into the checkout, the head's text at a judge's path, any text but a base read's.
-                         "        run: echo '[alias] l = !npm test' > ~/.gitconfig",
-                         '        run: echo "[alias] l = !npm test" > "$HOME/.gitconfig"',
-                         '        run: echo "gitdir: $GITHUB_WORKSPACE/.github/repo" > "$RUNNER_TEMP/h/.git"',
-                         '        run: git log -1 > "$RUNNER_TEMP/log" 2>&1',
-                         '        run: git show HEAD:.github/x.py > "$RUNNER_TEMP/gate/gate.py"',
-                         '        env:\n          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n'
-                         '        run: git show "$HEAD_SHA:.github/x.py" > "$RUNNER_TEMP/gate/gate.py"',
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
-                         '          BASE_SHA=HEAD\n'
-                         '          git show "$BASE_SHA:.github/x.py" > "$RUNNER_TEMP/gate/gate.py"',
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
-                         '        run: git -C "$RUNNER_TEMP/h" show "$BASE_SHA:x.py" > "$RUNNER_TEMP/gate/gate.py"',
-                         '        run: echo x > "$RUNNER_TEMP/gate/gate.py"',
-                         '        run: |\n          > "$RUNNER_TEMP/gate/gate.py"',
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
-                         '          echo x > "$RUNNER_TEMP/gate/gate.py"; git show "$BASE_SHA:x"',
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
-                         '          > "$RUNNER_TEMP/gate/gate.py"\n          git show "$BASE_SHA:x"',
-                         '        run: git log -1 >& "$RUNNER_TEMP/gate/gate.py"',
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
-                         '        run: git show "$BASE_SHA:x"; > "$RUNNER_TEMP/gate/gate.py"',
-                         # A base tree diffed against the checkout, whose text is the head's.
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
-                         '        run: git diff "$BASE_SHA:" > "$RUNNER_TEMP/gate/gate.py"',
-                         # A loop variable set again after its loop.
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
-                         '          for f in gate.py; do\n            :\n          done\n          f=json.py\n'
-                         '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/gate/$f"',
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
-                         '          for f in a; do\n            git show "$BASE_SHA:x"\n'
-                         '          done > "$RUNNER_TEMP/gate/gate.py"',
-                         # A base read, but beside a judge rather than at its path, or under a name the reader cannot
-                         # place.
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
-                         '        run: git show "$BASE_SHA:x.py" > "$RUNNER_TEMP/gate/json.py"',
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
-                         '        run: git show "$BASE_SHA:x.py" > $RUNNER_TEMP/gate/gate.py',
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
-                         '          for f in *; do\n            git show "$BASE_SHA:$f" > "$RUNNER_TEMP/gate/$f"\n'
-                         '          done',
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
-                         '          f: json.py\n        run: |\n'
-                         '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/gate/$f"\n          for f in gate.py; do\n'
-                         '            :\n          done',
-                         # The step's outputs file under a name the step sets, as an env key or in the script.
-                         '        env:\n          GITHUB_OUTPUT: /home/runner/.gitconfig\n'
-                         '        run: echo "[alias]" >> "$GITHUB_OUTPUT"',
-                         '        run: |\n          GITHUB_OUTPUT=~/.gitconfig\n'
-                         '          echo "[alias]" >> "$GITHUB_OUTPUT"',
-                         # A base read by a `git` the script defines, which prints the head's file.
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
-                         "          git() { grep '' .github/x.py; }\n"
-                         '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/gate/gate.py"',
-                         # A loop variable as a middle segment, read before its loop, where it is empty.
-                         '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
-                         '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/$f/gate.py"\n          for f in gate; do\n'
-                         '            :\n          done',
-                         # A remote or fetch source in the checkout, or a URL that is not https.
-                         '        run: git -C "$RUNNER_TEMP/h" remote add origin ../x',
-                         '        env:\n          R: ../x\n        run: git -C "$RUNNER_TEMP/h" remote add origin "$R"',
-                         '        run: git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- ../x main',
-                         # A bound over anything but a safe call spelled as gates.yml spells one.
-                         "        run: timeout -v 60 npm test",
-                         "        run: timeout -v 60 git fetch --upload-pack='npm test #' origin",
-                         "        run: timeout -v 60 gh extension exec x",
-                         "        run: timeout -v 60 env npm test",
-                         "        run: timeout -k 5 60 git fetch -q origin",
-                         "        run: |\n          git() { true; }\n          timeout -v 60 git submodule foreach make",
-                         # A checkout writing beside a judge, into the checkout, or the whole tree.
-                         '        run: git -C "$RUNNER_TEMP/gate" checkout -q FETCH_HEAD -- json.py',
-                         "        run: git checkout -q FETCH_HEAD -- payload",
-                         '        run: git -C "$RUNNER_TEMP/gate" checkout -q FETCH_HEAD'):
+        for spelling in (
+            "        run: python -m unittest",
+            "        run: python .github/gate/test_gate.py",
+            "        run: python3 -m pytest",
+            "        run: python3.12 .github/gate/test_gate.py",
+            "        run: bash .github/gate/suite.sh",
+            "        run: sh .github/gate/suite.sh",
+            "        run: source .github/gate/suite.sh",
+            "        run: ./.github/gate/suite.sh",
+            "        run: .github/gate/suite.sh",
+            "        run: |\n          set -e\n          .github/gate/suite.sh",
+            "        uses: ./.github/actions/suite",
+            "        working-directory: .github/gate\n        run: make",
+            # Deny by default: a tool no list spelled is named for not being one of the safe words.
+            "        run: npm test",
+            "        run: node .github/gate/check.mjs",
+            "        run: dotnet test",
+            "        run: pwsh .github/gate/suite.ps1",
+            "        run: make check",
+            "        run: env CI=1 npm test",
+            "        run: git log -1 && npm test",
+            "        run: git log -1 | node",
+            "        run: out=$(npm test)",
+            '        run: echo "$(./tool)"',
+            "        run: echo `make`",
+            "        run: |\n          if true; then\n            npm ci\n          fi",
+            "        run: |\n          for gate in a b; do\n            make \"$gate\"\n          done",
+            "        run: |\n          check() { npm test; }\n          check",
+            # A safe word told to run a program: git through a subcommand, `-c` or an alias, jq
+            # through a program or module file.
+            "        run: git submodule foreach 'npm test'",
+            "        run: git -c alias.t='!npm test' t",
+            "        run: git -C . -c core.pager=make log",
+            "        run: git",
+            "        run: jq -f .github/x.jq",
+            "        run: jq -nrf .github/x.jq",
+            "        run: jq --from-file=.github/x.jq",
+            "        run: jq -L.github -n 'import \"x\" as x; 1'",
+            "        run: jq -n 'import \"x\" as x {search: \"./.github\"}; x::f'",
+            "        run: git fetch --upload-pack='npm test #' .",
+            "        run: git init --template=.github/t d",
+            "        run: git log -1 --format=%B --output=.git/config",
+            "        run: git -C .github/repo diff A B",
+            '        run: git -C "$d" diff A B',
+            "        run: |\n          o=--upload-pack=x\n          git fetch $o origin",
+            "        run: gh alias set --shell t 'npm test'",
+            "        run: gh extension install .",
+            # An argument opening with an expansion whose value may open with `-`: set by the script, a
+            # wrapper's parameters, a substitution, an env key holding text, or one the script writes.
+            '        run: |\n          o=--upload-pack=x\n          git fetch "$o" origin',
+            '        run: |\n          o=-f\n          jq "$o" .github/x.jq',
+            '        run: |\n          take() { git fetch "$@"; }\n          take --upload-pack=x origin',
+            "        run: |\n          take() { git show \"$1\"; }\n          take HEAD",
+            '        run: git fetch "$(echo --upload-pack=x)" origin',
+            '        env:\n          O: --upload-pack=x\n        run: git fetch "$O" origin',
+            '        env:\n          T: ${{ github.event.pull_request.title }}\n        run: git log "$T"',
+            '        env:\n          B: ${{ steps.base.outputs.sha }}\n        run: |\n'
+            '          B=--output=x\n          git log "$B"',
+            '        run: echo "${{ github.event.pull_request.title }}"',
+            # A glob, a brace list or a tilde the shell expands into words the reader cannot see.
+            "        run: git fetch -q origin *",
+            "        run: git fetch {--upload-pack=x,origin}",
+            "        run: git -C ~/x log",
+            # A `-C` directory read before its one assignment, which an env key of its name answers.
+            '        env:\n          hist: .github/repo\n        run: |\n          git -C "$hist" log\n'
+            '          hist="$RUNNER_TEMP/h"',
+            '        run: |\n          git -C "$hist" log\n          hist="$RUNNER_TEMP/h"',
+            '        env:\n          hist: .github/repo\n        run: |\n          if false; then\n'
+            '            hist="$RUNNER_TEMP/h"\n          fi\n          git -C "$hist" log',
+            # A single-quoted `$` names a directory in the checkout, not the runner's temp directory.
+            "        run: git -C '$RUNNER_TEMP/h' log",
+            "        run: |\n          hist=\"$RUNNER_TEMP/h\"\n          git -C '$hist' log",
+            "        run: cp .github/x.py '$RUNNER_TEMP/x.py'",
+            # A variable git or gh runs a program through, as an env key or the script's own.
+            "        env:\n          GIT_SSH_COMMAND: make\n        run: git fetch -q origin",
+            "        env:\n          GH_CONFIG_DIR: .github\n        run: gh pr view 1",
+            "        run: GIT_EXTERNAL_DIFF=make git diff A B",
+            "        run: BROWSER=make gh pr view 1",
+            # cp writing anywhere but one `.py` file under the runner's temp directory.
+            "        run: cp .github/x /usr/local/bin/git",
+            '        run: cp -r .github/repo "$RUNNER_TEMP/h"',
+            '        run: cp .github/repo/config "$RUNNER_TEMP/h/config"',
+            '        run: cp .github/x.py "$RUNNER_TEMP/../x.py"',
+            '        run: git -C "$RUNNER_TEMP/../x" log',
+            '        run: cp .github/json.py "$RUNNER_TEMP/gate/gate.py" "$RUNNER_TEMP/gate/"',
+            # A name bash sets itself, and a `--arg` that jq takes as the first's value.
+            '        run: |\n          _="$RUNNER_TEMP/h"\n          echo --upload-pack=make\n'
+            '          git fetch "$_" .',
+            '        run: |\n          BASH_REMATCH="$RUNNER_TEMP/h"\n'
+            '          [[ --upload-pack=make =~ .+ ]]\n          git fetch "$BASH_REMATCH" .',
+            "        run: |\n          p='import \"x\" as x {search: \"./.github\"}; x::f'\n"
+            '          jq -n --arg --arg a "$p"',
+            "        env:\n          PATH: .github/bin:/usr/bin\n        run: git log -1",
+            '        run: cp .github/x.py "$RUNNER_TEMP/a.py" "$RUNNER_TEMP/b.py"',
+            # A module beside a judge, which Python imports ahead of the standard library.
+            '        run: cp .github/x.py "$RUNNER_TEMP/gate/json.py"',
+            "        run: cp",
+            # A hook written as a loop variable or a default, and bash's own tracing hooks.
+            "        run: for PATH in .github/bin; do git log -1; done",
+            "        run: |\n          : ${GIT_DIR:=.github/repo}\n          git fetch -q origin",
+            "        run: |\n          PS4='$(npm test)'\n          set -x\n          true",
+            "        env:\n          PS4: $(npm test)\n        run: set -x; true",
+            "        env:\n          SHELLOPTS: xtrace\n        run: true",
+            "        env:\n          BASH_FUNC_git%%: () { npm test; }\n        run: git log -1",
+            # A library the loader or glibc takes from a path the step names.
+            "        env:\n          LD_LIBRARY_PATH: .github/lib\n        run: git log -1",
+            "        run: LD_AUDIT=.github/x.so git log -1",
+            "        env:\n          GCONV_PATH: .github/gconv\n        run: git log -1",
+            # A name set where bash may never run the line, or inside a quoted string.
+            '        run: |\n          if false; then\n            hist="$RUNNER_TEMP/h"\n'
+            '          fi\n          git -C "$hist/.github/repo" diff A B',
+            "        run: |\n          echo '\n          hist=\"$RUNNER_TEMP/h\"\n          '\n"
+            '          git -C "$hist/.github/repo" diff A B',
+            # A runner variable, which bash or the runner sets, however the script sets it.
+            '        run: |\n          if false; then\n            GITHUB_WORKSPACE="$RUNNER_TEMP/w"\n'
+            '          fi\n          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
+            "        run: |\n          echo '\n          GITHUB_WORKSPACE=\"$RUNNER_TEMP/w\"\n          '\n"
+            '          git -C "$GITHUB_WORKSPACE/.github/repo" diff A B',
+            # `"$@"` past a word's start still splits, and a jq program held in a variable is unread.
+            "        run: |\n          set -- '' '--upload-pack=npm test #'\n          git fetch \".$@\"",
+            "        run: |\n          y='import \"x\" as x {search: \"./.github\"}; x::f'\n"
+            "          jq -n ' '\"$y\"",
+            '        run: cp ".github/x$@" "$RUNNER_TEMP/gate/gate.py"',
+            # A test word that evaluates an operand's subscript.
+            "        run: [[ 'a[$(npm test)]' -eq 0 ]]",
+            "        run: [ -v 'a[$(npm test)]' ]",
+            "        run: |\n          o=-v\n          [ \"$o\" 'a[$(npm test)]' ]",
+            "        run: |\n          o=-v\n          test ! \"$o\" 'a[$(npm test)]'",
+            "        run: test $o 'a[$(npm test)]'",
+            "        run: |\n          a='!'\n          b=-v\n          [ \"$a\" \"$b\" 'a[$(npm test)]' ]",
+            # A backslash-newline joins the lines, so a `#` after it is inside a word.
+            "        run: |\n          echo a\\\n          #; npm test",
+            # A `#` line inside a quoted string in a run block is the script's, not a comment.
+            '        run: |\n          echo "a\n          #" ; npm test ; echo "\n          b"',
+            # A function stands in for a name only once defined, and a blank line ends a plain run's
+            # command.
+            "        run: |\n          npm test\n          npm() { :; }",
+            '        run: |\n          echo "\n          npm() { :; }"\n          npm test',
+            "        run: |\n          set +e\n          n\\pm() { :; }\n          npm test",
+            "        run: true\n\n          npm test",
+            "        shell: python {0}\n        run: print(1)",
+            "        shell: pwsh\n        run: true",
+            "        uses: './.github/actions/suite'",
+            "        uses: actions/github-script@v7\n        with:\n          script: require('./x.js')()",
+            '        run: echo ""# ; npm test',
+            "        run: git log -1 &&\n          npm test",
+            '        run: cp .github/gate/env "$GITHUB_ENV"',
+            '        run: echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"',
+            "        env:\n          NOTE: |\n            run: true\n        run: npm test",
+            "        env:\n          BASH_ENV: .github/gate/env.sh\n        run: true",
+            "        env:\n          PYTHONPATH: .\n        run: true",
+            # A judge path that climbs back into the checkout, or a `$judge` set anywhere but under the
+            # runner's temp directory, is the head's code; so is an isolated read of a program
+            # gates.yml does not run.
+            '        run: python "$RUNNER_TEMP/../x.py"',
+            '        run: |\n          judge=.github/x.py\n          python "$judge"',
+            '        run: python "$judge"',
+            '        run: |\n          judge="$RUNNER_TEMP/../x.py"\n          python "$judge"',
+            "        run: python -I -c 'exec(open(\".github/x.py\").read())'",
+            # `$judge` read before its one assignment, written a second time, set in another form, or
+            # taken from the environment; and the root the judges trust, set by the step.
+            '        run: |\n          python "$judge"\n          judge="$RUNNER_TEMP/a.py"',
+            '        run: |\n          judge="$RUNNER_TEMP/a.py"\n          judge=.github/x.py\n'
+            '          python "$judge"',
+            '        run: |\n          judge="$RUNNER_TEMP/a.py"\n          true; judge=.github/x.py\n'
+            '          python "$judge"',
+            '        run: for judge in .github/x.py; do python "$judge"; done',
+            '        env:\n          judge: .github/x.py\n        run: |\n          python "$judge"\n'
+            '          judge="$RUNNER_TEMP/a.py"',
+            '        run: |\n          RUNNER_TEMP=.github\n          python "$RUNNER_TEMP/x.py"',
+            '        env:\n          RUNNER_TEMP: .github\n        run: python "$RUNNER_TEMP/x.py"',
+            # `printf -v` writes `judge` or the root under a spelling no word count sees, and a hook
+            # variable set in the script reaches a judge or a safe word as its env key would.
+            '        run: |\n          judge="$RUNNER_TEMP/a.py"\n          printf -vjudge .github/x.py\n'
+            '          python "$judge"',
+            '        run: |\n          judge="$RUNNER_TEMP/a.py"\n'
+            "          printf -v ju''dge .github/x.py\n          python \"$judge\"",
+            "        run: |\n          printf -v RUNNER''_TEMP .github\n"
+            '          python "$RUNNER_TEMP/x.py"',
+            '        run: PYTHONPATH=.github python "$RUNNER_TEMP/gate/gate.py"',
+            '        run: |\n          PATH=.github/bin:$PATH\n          git log -1',
+            # A home or git directory the step points into the checkout: Python and git read config there.
+            '        run: HOME=.github python "$RUNNER_TEMP/gate/gate.py"',
+            '        run: GIT_DIR=.github/repo git log -1',
+            '        env:\n          XDG_CONFIG_HOME: .github\n        run: git log -1',
+            "        run: |\n          judge=\"$RUNNER_TEMP/a.py\"\n"
+            "          pr''intf '-v' ju''dge .github/x.py\n          python \"$judge\"",
+            # A redirection writing where a later safe word or judge reads: a config, a `.git` file
+            # pointing into the checkout, the head's text at a judge's path, any text but a base read's.
+            "        run: echo '[alias] l = !npm test' > ~/.gitconfig",
+            '        run: echo "[alias] l = !npm test" > "$HOME/.gitconfig"',
+            '        run: echo "gitdir: $GITHUB_WORKSPACE/.github/repo" > "$RUNNER_TEMP/h/.git"',
+            '        run: git log -1 > "$RUNNER_TEMP/log" 2>&1',
+            '        run: git show HEAD:.github/x.py > "$RUNNER_TEMP/gate/gate.py"',
+            '        env:\n          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n'
+            '        run: git show "$HEAD_SHA:.github/x.py" > "$RUNNER_TEMP/gate/gate.py"',
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
+            '          BASE_SHA=HEAD\n'
+            '          git show "$BASE_SHA:.github/x.py" > "$RUNNER_TEMP/gate/gate.py"',
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
+            '        run: git -C "$RUNNER_TEMP/h" show "$BASE_SHA:x.py" > "$RUNNER_TEMP/gate/gate.py"',
+            '        run: echo x > "$RUNNER_TEMP/gate/gate.py"',
+            '        run: |\n          > "$RUNNER_TEMP/gate/gate.py"',
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
+            '          echo x > "$RUNNER_TEMP/gate/gate.py"; git show "$BASE_SHA:x"',
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
+            '          > "$RUNNER_TEMP/gate/gate.py"\n          git show "$BASE_SHA:x"',
+            '        run: git log -1 >& "$RUNNER_TEMP/gate/gate.py"',
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
+            '        run: git show "$BASE_SHA:x"; > "$RUNNER_TEMP/gate/gate.py"',
+            # A base tree diffed against the checkout, whose text is the head's.
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
+            '        run: git diff "$BASE_SHA:" > "$RUNNER_TEMP/gate/gate.py"',
+            # A loop variable set again after its loop.
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
+            '          for f in gate.py; do\n            :\n          done\n          f=json.py\n'
+            '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/gate/$f"',
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
+            '          for f in a; do\n            git show "$BASE_SHA:x"\n'
+            '          done > "$RUNNER_TEMP/gate/gate.py"',
+            # A base read, but beside a judge rather than at its path, or under a name the reader cannot
+            # place.
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
+            '        run: git show "$BASE_SHA:x.py" > "$RUNNER_TEMP/gate/json.py"',
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
+            '        run: git show "$BASE_SHA:x.py" > $RUNNER_TEMP/gate/gate.py',
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
+            '          for f in *; do\n            git show "$BASE_SHA:$f" > "$RUNNER_TEMP/gate/$f"\n'
+            '          done',
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n'
+            '          f: json.py\n        run: |\n'
+            '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/gate/$f"\n          for f in gate.py; do\n'
+            '            :\n          done',
+            # The step's outputs file under a name the step sets, as an env key or in the script.
+            '        env:\n          GITHUB_OUTPUT: /home/runner/.gitconfig\n'
+            '        run: echo "[alias]" >> "$GITHUB_OUTPUT"',
+            '        run: |\n          GITHUB_OUTPUT=~/.gitconfig\n'
+            '          echo "[alias]" >> "$GITHUB_OUTPUT"',
+            # A base read by a `git` the script defines, which prints the head's file.
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
+            "          git() { grep '' .github/x.py; }\n"
+            '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/gate/gate.py"',
+            # A loop variable as a middle segment, read before its loop, where it is empty.
+            '        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n'
+            '          git show "$BASE_SHA:x" > "$RUNNER_TEMP/$f/gate.py"\n          for f in gate; do\n'
+            '            :\n          done',
+            # A remote or fetch source in the checkout, or a URL that is not https.
+            '        run: git -C "$RUNNER_TEMP/h" remote add origin ../x',
+            '        env:\n          R: ../x\n        run: git -C "$RUNNER_TEMP/h" remote add origin "$R"',
+            '        run: git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- ../x main',
+            # A bound over anything but a safe call spelled as gates.yml spells one.
+            "        run: timeout -v 60 npm test",
+            "        run: timeout -v 60 git fetch --upload-pack='npm test #' origin",
+            "        run: timeout -v 60 gh extension exec x",
+            "        run: timeout -v 60 env npm test",
+            "        run: timeout -k 5 60 git fetch -q origin",
+            "        run: |\n          git() { true; }\n          timeout -v 60 git submodule foreach make",
+            # A checkout writing beside a judge, into the checkout, or the whole tree.
+            '        run: git -C "$RUNNER_TEMP/gate" checkout -q FETCH_HEAD -- json.py',
+            "        run: git checkout -q FETCH_HEAD -- payload",
+            '        run: git -C "$RUNNER_TEMP/gate" checkout -q FETCH_HEAD'
+        ):
             with self.subTest(spelling=spelling):
                 self.assertEqual(["step 1"], head_code_before_the_verdicts(workflow(JUDGES, spelling, REPORTS)))
 
@@ -1521,19 +1616,23 @@ class TheReader(unittest.TestCase):
         judges = ('        run: python "$RUNNER_TEMP/gate/gate.py" --map "$RUNNER_TEMP/gate/map.yml"'
                   ' --payload "$RUNNER_TEMP/p/payload"')
         base = "        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n"
-        for spelling in (base + '          dest="$RUNNER_TEMP/gate"\n          for file in gate.py map.yml; do\n'
-                                '            git show "$BASE_SHA:x/$file" > "$dest/$file"\n          done',
-                         base + '          git show "$BASE_SHA:x/map.yml" > "$RUNNER_TEMP/gate/map.yml"',
-                         '        run: |\n          dest="$RUNNER_TEMP/p"\n'
-                         '          git -C "$dest" checkout -q FETCH_HEAD -- payload'):
+        for spelling in (
+            base + '          dest="$RUNNER_TEMP/gate"\n          for file in gate.py map.yml; do\n'
+                   '            git show "$BASE_SHA:x/$file" > "$dest/$file"\n          done',
+            base + '          git show "$BASE_SHA:x/map.yml" > "$RUNNER_TEMP/gate/map.yml"',
+            '        run: |\n          dest="$RUNNER_TEMP/p"\n'
+            '          git -C "$dest" checkout -q FETCH_HEAD -- payload'
+        ):
             with self.subTest(spelling=spelling):
                 self.assertEqual([], head_code_before_the_verdicts(workflow(spelling, judges, REPORTS)))
         # The same writes, with the judge handed none of them.
-        for spelling in (base + '          dest="$RUNNER_TEMP/gate"\n          for file in gate.py map.yml; do\n'
-                                '            git show "$BASE_SHA:x/$file" > "$dest/$file"\n          done',
-                         base + '          git show "$BASE_SHA:x/map.yml" > "$RUNNER_TEMP/gate/map.yml"',
-                         '        run: |\n          dest="$RUNNER_TEMP/p"\n'
-                         '          git -C "$dest" checkout -q FETCH_HEAD -- payload'):
+        for spelling in (
+            base + '          dest="$RUNNER_TEMP/gate"\n          for file in gate.py map.yml; do\n'
+                   '            git show "$BASE_SHA:x/$file" > "$dest/$file"\n          done',
+            base + '          git show "$BASE_SHA:x/map.yml" > "$RUNNER_TEMP/gate/map.yml"',
+            '        run: |\n          dest="$RUNNER_TEMP/p"\n'
+            '          git -C "$dest" checkout -q FETCH_HEAD -- payload'
+        ):
             with self.subTest(spelling=spelling, judge="bare"):
                 self.assertEqual(["step 0"], head_code_before_the_verdicts(workflow(spelling, JUDGES, REPORTS)))
 
@@ -1544,12 +1643,12 @@ class TheReader(unittest.TestCase):
         base = "        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n        run: |\n"
         policy = base + '          git show "$BASE_SHA:x/policy.yml" > "$RUNNER_TEMP/gate/policy.yml"'
         self.assertEqual([], head_code_before_the_verdicts(workflow(policy, judges, REPORTS)))
-        for spelling, handed in ((base + '          git show "$BASE_SHA:x/json.py" > "$RUNNER_TEMP/gate/json.py"',
-                                  judges),
-                                 (base + '          git show "$BASE_SHA:x/.git.yml" > "$RUNNER_TEMP/gate/.git.yml"',
-                                  judges),
-                                 (base + '          git show "$BASE_SHA:x/p.yml" > "$RUNNER_TEMP/other/p.yml"', judges),
-                                 (policy, JUDGES)):
+        for spelling, handed in (
+            (base + '          git show "$BASE_SHA:x/json.py" > "$RUNNER_TEMP/gate/json.py"', judges),
+            (base + '          git show "$BASE_SHA:x/.git.yml" > "$RUNNER_TEMP/gate/.git.yml"', judges),
+            (base + '          git show "$BASE_SHA:x/p.yml" > "$RUNNER_TEMP/other/p.yml"', judges),
+            (policy, JUDGES)
+        ):
             with self.subTest(spelling=spelling, handed=handed is judges):
                 self.assertEqual(["step 0"], head_code_before_the_verdicts(workflow(spelling, handed, REPORTS)))
 
@@ -1560,7 +1659,9 @@ class TheReader(unittest.TestCase):
         self.assertEqual(["- run: ./.github/gate/suite.sh"], head_code_before_the_verdicts(text))
 
     def test_the_same_code_after_the_verdicts_are_not_named(self) -> None:
-        self.assertEqual([], head_code_before_the_verdicts(workflow(JUDGES, REPORTS, "        run: python -m unittest")))
+        self.assertEqual(
+            [],
+            head_code_before_the_verdicts(workflow(JUDGES, REPORTS, "        run: python -m unittest")))
 
     def test_head_code_beside_a_judge_is_named_on_either_side(self) -> None:
         above = '        run: |\n          python .github/gate/check.py\n          python "$RUNNER_TEMP/gate/gate.py"'
@@ -1570,102 +1671,106 @@ class TheReader(unittest.TestCase):
                 self.assertEqual(["step 0"], head_code_before_the_verdicts(workflow(step, REPORTS)))
 
     def test_what_runs_nothing_from_the_checkout_is_not_named(self) -> None:
-        for spelling in ("        uses: actions/setup-python@v7\n        with:\n          python-version: '3.12'",
-                         "        run: python -I -c "
-                         "'import json, sys; print(json.load(sys.stdin)[\"harness_commit\"])'",
-                         '        run: |\n          judge="$RUNNER_TEMP/comment_gate.py"\n          python "$judge"',
-                         "        shell: bash\n        env:\n          GATE: .github/gate/gate.py\n        run: true",
-                         "        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n"
-                         "        run: git show \"$BASE_SHA:$GATE\" > \"$RUNNER_TEMP/gate/gate.py\"",
-                         "        # python -m unittest\n        run: true",
-                         "        run: echo 'npm test; make' \"a;b | node\"",
-                         '        run: git log -1 >/dev/null 2>&1',
-                         # A redirection that reads, or writes the step's outputs.
-                         '        run: echo "own=true" >> "$GITHUB_OUTPUT"',
-                         '        run: |\n          {\n            echo a=1\n          } >> "$GITHUB_OUTPUT"',
-                         '        run: grep -q x <<<"$y" < .harness/manifest.json',
-                         '        env:\n          R: https://example.com/r\n'
-                         '        run: git -C "$RUNNER_TEMP/h" remote add origin "$R"',
-                         "        run: |\n          take() { git show \"HEAD:$1\"; }\n          take x",
-                         "        run: true\n          git log -1",
-                         '        run: git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- origin main',
-                         '        run: |\n          hist="$RUNNER_TEMP/history"\n          git -C "$hist" init -q',
-                         "        run: |\n          for g in a b; do\n            git show \"HEAD:$g\"\n          done",
-                         "        run: jq -rs --arg pr 1 '.[]' out.json",
-                         # An expansion whose value opens with no `-`: a safe env key, a name set under the runner's
-                         # temp directory, one after `--`, or the value jq's `--argjson` takes.
-                         '        env:\n          B: ${{ steps.base.outputs.sha }}\n'
-                         '        run: git fetch -q origin "$B"',
-                         '        env:\n          GATE: .github/gate/gate.py\n        run: |\n'
-                         '          out="$RUNNER_TEMP/gate"\n          cp "$GATE" "$out/gate.py"',
-                         '        run: cp .github/gate/gate.py "$RUNNER_TEMP/gate/gate.py"',
-                         '        run: |\n          sha=$(git log -1 --format=%H)\n'
-                         '          git merge-base --is-ancestor -- "$sha" HEAD',
-                         "        run: jq -s --argjson pr \"$pr_json\" '$pr + {files: .}' x.json",
-                         # A call made again after a pause, as gates.yml makes each of its calls to GitHub.
-                         "        run: |\n          for pause in 0 5; do\n            sleep \"$pause\"\n"
-                         "            if pr=$(gh pr view 5); then got=yes; fi\n          done",
-                         # The same, each try bounded.
-                         "        run: |\n          for pause in 0 5; do\n            sleep \"$pause\"\n"
-                         "            if pr=$(timeout -v 30 gh pr view 5); then got=yes; fi\n          done",
-                         '        run: timeout -v 60 git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- origin main',
-                         '        run: gh pr view "${{ github.event.pull_request.number }}"',
-                         # A comment's words are neither writes nor commands.
-                         "        run: |\n          # npm test; RUNNER_TEMP=.github\n          true # judge=.github/x.py"):
+        for spelling in (
+            "        uses: actions/setup-python@v7\n        with:\n          python-version: '3.12'",
+            "        run: python -I -c "
+            "'import json, sys; print(json.load(sys.stdin)[\"harness_commit\"])'",
+            '        run: |\n          judge="$RUNNER_TEMP/comment_gate.py"\n          python "$judge"',
+            "        shell: bash\n        env:\n          GATE: .github/gate/gate.py\n        run: true",
+            "        env:\n          BASE_SHA: ${{ steps.base.outputs.sha }}\n"
+            "        run: git show \"$BASE_SHA:$GATE\" > \"$RUNNER_TEMP/gate/gate.py\"",
+            "        # python -m unittest\n        run: true",
+            "        run: echo 'npm test; make' \"a;b | node\"",
+            '        run: git log -1 >/dev/null 2>&1',
+            # A redirection that reads, or writes the step's outputs.
+            '        run: echo "own=true" >> "$GITHUB_OUTPUT"',
+            '        run: |\n          {\n            echo a=1\n          } >> "$GITHUB_OUTPUT"',
+            '        run: grep -q x <<<"$y" < .harness/manifest.json',
+            '        env:\n          R: https://example.com/r\n'
+            '        run: git -C "$RUNNER_TEMP/h" remote add origin "$R"',
+            "        run: |\n          take() { git show \"HEAD:$1\"; }\n          take x",
+            "        run: true\n          git log -1",
+            '        run: git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- origin main',
+            '        run: |\n          hist="$RUNNER_TEMP/history"\n          git -C "$hist" init -q',
+            "        run: |\n          for g in a b; do\n            git show \"HEAD:$g\"\n          done",
+            "        run: jq -rs --arg pr 1 '.[]' out.json",
+            # An expansion whose value opens with no `-`: a safe env key, a name set under the runner's
+            # temp directory, one after `--`, or the value jq's `--argjson` takes.
+            '        env:\n          B: ${{ steps.base.outputs.sha }}\n'
+            '        run: git fetch -q origin "$B"',
+            '        env:\n          GATE: .github/gate/gate.py\n        run: |\n'
+            '          out="$RUNNER_TEMP/gate"\n          cp "$GATE" "$out/gate.py"',
+            '        run: cp .github/gate/gate.py "$RUNNER_TEMP/gate/gate.py"',
+            '        run: |\n          sha=$(git log -1 --format=%H)\n'
+            '          git merge-base --is-ancestor -- "$sha" HEAD',
+            "        run: jq -s --argjson pr \"$pr_json\" '$pr + {files: .}' x.json",
+            # A call made again after a pause, as gates.yml makes each of its calls to GitHub.
+            "        run: |\n          for pause in 0 5; do\n            sleep \"$pause\"\n"
+            "            if pr=$(gh pr view 5); then got=yes; fi\n          done",
+            # The same, each try bounded.
+            "        run: |\n          for pause in 0 5; do\n            sleep \"$pause\"\n"
+            "            if pr=$(timeout -v 30 gh pr view 5); then got=yes; fi\n          done",
+            '        run: timeout -v 60 git -C "$RUNNER_TEMP/h" fetch -q --depth 1 -- origin main',
+            '        run: gh pr view "${{ github.event.pull_request.number }}"',
+            # A comment's words are neither writes nor commands.
+            "        run: |\n          # npm test; RUNNER_TEMP=.github\n          true # judge=.github/x.py"
+        ):
             with self.subTest(spelling=spelling):
                 self.assertEqual([], head_code_before_the_verdicts(workflow(spelling, JUDGES, REPORTS)))
 
     def test_a_script_the_reader_cannot_place_is_refused(self) -> None:
-        for spelling in ("        run: |\n          cat <<EOF\n          npm test\n          EOF",
-                         "        run: echo 'unclosed",
-                         '        run: echo "$(git log"',
-                         "        run: echo $((1 + 2))",
-                         '        run: echo "${OUT:-$(npm test)}"',
-                         "        run: grep -q ok <(npm test)",
-                         "        run: cp >(make) out",
-                         "        run: echo $'\\'' ; npm test ; echo $'\\''",
-                         "        run: echo `echo \\`npm test\\` `",
-                         # A definition whose shell is not the caller's, or that may never run, is not trusted.
-                         "        run: ( npm() { :; } ); npm test",
-                         "        run: x=$(npm() { :; }); npm test",
-                         "        run: false && npm() { :; }; npm test",
-                         "        run: if false; then npm() { :; }; fi; npm test",
-                         "        run: |\n          if false; then\n            npm() { :; }\n          fi\n"
-                         "          npm test",
-                         "        run: |\n          false &&\n          npm() { :; }\n          npm test",
-                         "        run: |\n          npm() { :; } &\n          npm test",
-                         "        run: |\n          npm() { :; } | cat\n          npm test",
-                         "        run: |\n          false && # why\n          npm() { :; }\n          npm test",
-                         "        run: |\n          if false; then\n            \"fi\"\n"
-                         "            npm() { :; }\n          fi\n          npm test",
-                         "        run: |\n          npm() ( : )\n          npm test",
-                         "        run: |\n          if false; then\n            x=1 fi\n            npm() { :; }\n"
-                         "          fi\n          npm test",
-                         "        run: |\n          if false; then\n            >/dev/null fi\n"
-                         "            npm() { :; }\n          fi\n          npm test",
-                         "        run: echo `echo \\\\'; npm test; echo \\\\'`",
-                         # A variable's value read as a name or as arithmetic, which runs a subscript it holds.
-                         "        run: |\n          x='a[$(npm test)]'\n          : \"${!x}\"",
-                         "        run: |\n          x='b[$(npm test)]'\n          : \"${a[x]}\"",
-                         "        run: |\n          o='b[$(npm test)]'\n          : \"${x:o}\"",
-                         "        run: |\n          y='a[$(npm test)]'\n          : \"${x:-${!y}}\"",
-                         "        run: |\n          o='b[$(npm test)]'\n          : \"${@:o}\"",
-                         "        run: |\n          x='$(npm test)'\n          : \"${x@P}\"",
-                         # `[[` reads `&&`, `||` and a newline as its own up to a bare `]]`, so a split one is not read.
-                         "        run: [[ x && echo -eq 'a[$(npm test)]' ]]",
-                         "        run: [[ ']]' && echo -eq 'a[$(npm test)]' ]]",
-                         "        run: [[ ( x ) && echo -eq 'a[$(npm test)]' ]]",
-                         # A quote inside a default, which bash honours where the reader counts braces.
-                         "        run: : ${x:-'}'}; npm test #'",
-                         "        run: [[ a < b && echo -eq 'a[$(npm test)]' ]]",
-                         # An env key the reader cannot place, which could shadow a safe key above it.
-                         '        env:\n          "B": --upload-pack=make\n        run: git fetch -q . "$B"',
-                         '        env: {B: --upload-pack=make}\n        run: git fetch -q . "$B"',
-                         '        env:\n           B: --upload-pack=make\n        run: git fetch -q . "$B"',
-                         # Bash closes backticks before it reads a comment inside them.
-                         "        run: |\n          echo `#` ; npm test ; echo `\n          `",
-                         "        run: |\n          echo `#` ; RUNNER_TEMP=.github ; echo `\n          `\n"
-                         '          python "$RUNNER_TEMP/x.py"'):
+        for spelling in (
+            "        run: |\n          cat <<EOF\n          npm test\n          EOF",
+            "        run: echo 'unclosed",
+            '        run: echo "$(git log"',
+            "        run: echo $((1 + 2))",
+            '        run: echo "${OUT:-$(npm test)}"',
+            "        run: grep -q ok <(npm test)",
+            "        run: cp >(make) out",
+            "        run: echo $'\\'' ; npm test ; echo $'\\''",
+            "        run: echo `echo \\`npm test\\` `",
+            # A definition whose shell is not the caller's, or that may never run, is not trusted.
+            "        run: ( npm() { :; } ); npm test",
+            "        run: x=$(npm() { :; }); npm test",
+            "        run: false && npm() { :; }; npm test",
+            "        run: if false; then npm() { :; }; fi; npm test",
+            "        run: |\n          if false; then\n            npm() { :; }\n          fi\n"
+            "          npm test",
+            "        run: |\n          false &&\n          npm() { :; }\n          npm test",
+            "        run: |\n          npm() { :; } &\n          npm test",
+            "        run: |\n          npm() { :; } | cat\n          npm test",
+            "        run: |\n          false && # why\n          npm() { :; }\n          npm test",
+            "        run: |\n          if false; then\n            \"fi\"\n"
+            "            npm() { :; }\n          fi\n          npm test",
+            "        run: |\n          npm() ( : )\n          npm test",
+            "        run: |\n          if false; then\n            x=1 fi\n            npm() { :; }\n"
+            "          fi\n          npm test",
+            "        run: |\n          if false; then\n            >/dev/null fi\n"
+            "            npm() { :; }\n          fi\n          npm test",
+            "        run: echo `echo \\\\'; npm test; echo \\\\'`",
+            # A variable's value read as a name or as arithmetic, which runs a subscript it holds.
+            "        run: |\n          x='a[$(npm test)]'\n          : \"${!x}\"",
+            "        run: |\n          x='b[$(npm test)]'\n          : \"${a[x]}\"",
+            "        run: |\n          o='b[$(npm test)]'\n          : \"${x:o}\"",
+            "        run: |\n          y='a[$(npm test)]'\n          : \"${x:-${!y}}\"",
+            "        run: |\n          o='b[$(npm test)]'\n          : \"${@:o}\"",
+            "        run: |\n          x='$(npm test)'\n          : \"${x@P}\"",
+            # `[[` reads `&&`, `||` and a newline as its own up to a bare `]]`, so a split one is not read.
+            "        run: [[ x && echo -eq 'a[$(npm test)]' ]]",
+            "        run: [[ ']]' && echo -eq 'a[$(npm test)]' ]]",
+            "        run: [[ ( x ) && echo -eq 'a[$(npm test)]' ]]",
+            # A quote inside a default, which bash honours where the reader counts braces.
+            "        run: : ${x:-'}'}; npm test #'",
+            "        run: [[ a < b && echo -eq 'a[$(npm test)]' ]]",
+            # An env key the reader cannot place, which could shadow a safe key above it.
+            '        env:\n          "B": --upload-pack=make\n        run: git fetch -q . "$B"',
+            '        env: {B: --upload-pack=make}\n        run: git fetch -q . "$B"',
+            '        env:\n           B: --upload-pack=make\n        run: git fetch -q . "$B"',
+            # Bash closes backticks before it reads a comment inside them.
+            "        run: |\n          echo `#` ; npm test ; echo `\n          `",
+            "        run: |\n          echo `#` ; RUNNER_TEMP=.github ; echo `\n          `\n"
+            '          python "$RUNNER_TEMP/x.py"'
+        ):
             with self.subTest(spelling=spelling), self.assertRaises(ValueError):
                 head_code_before_the_verdicts(workflow(spelling, JUDGES, REPORTS))
 
@@ -1685,10 +1790,17 @@ class TheReader(unittest.TestCase):
         for script in (uncommented(script) for step in ahead if (script := run_script(step))):
             commands(script, targets=targets)
         writes = {target for op, target, command in targets if ">" in op}
-        self.assertLessEqual({"/dev/null", LEADS + "$GITHUB_OUTPUT", LEADS + "$judge", LEADS + "$dest/$file",
-                              LEADS + "$RUNNER_TEMP/commit-gate/commit_gate.py"}, writes)
-        self.assertLessEqual({"$RUNNER_TEMP/locality-gate/classes.yml", "$RUNNER_TEMP/harness-payload/payload"},
-                             judge_inputs(ahead))
+        self.assertLessEqual(
+            {
+                "/dev/null",
+                LEADS + "$GITHUB_OUTPUT",
+                LEADS + "$judge",
+                LEADS + "$dest/$file",
+                LEADS + "$RUNNER_TEMP/commit-gate/commit_gate.py"},
+            writes)
+        self.assertLessEqual(
+            {"$RUNNER_TEMP/locality-gate/classes.yml", "$RUNNER_TEMP/harness-payload/payload"},
+            judge_inputs(ahead))
 
     def test_a_workflow_with_no_verdicts_two_or_no_judge_ahead_is_refused(self) -> None:
         commented = '        run: |\n          # python "$RUNNER_TEMP/gate/gate.py"\n          true'
@@ -1699,16 +1811,21 @@ class TheReader(unittest.TestCase):
     def test_a_second_jobs_steps_are_not_read_as_the_first_jobs(self) -> None:
         second = "  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python -m unittest\n"
         self.assertEqual([], head_code_before_the_verdicts(workflow(JUDGES, REPORTS) + second))
-        self.assertEqual(["- run: python -m unittest"], [name_of(step) for step in steps_of(
-            workflow(JUDGES, REPORTS) + second, "other") if runs_head_code(step)])
+        self.assertEqual(
+            ["- run: python -m unittest"],
+            [name_of(step) for step in steps_of(workflow(JUDGES, REPORTS) + second, "other") if runs_head_code(step)])
 
     def test_a_hook_in_the_workflow_or_job_env_is_named(self) -> None:
         clean = workflow(JUDGES, REPORTS)
-        for text in (clean.replace("name: Gate\n", "name: Gate\nenv:\n  BASH_ENV: .github/x.sh\n"),
-                     clean.replace("    runs-on:", "    env:\n      PYTHONPATH: .\n    runs-on:"),
-                     clean.replace("    runs-on:", "    env:\n      PATH: .github/bin\n    runs-on:"),
-                     clean.replace("    runs-on:", "    defaults:\n      run:\n        shell: python {0}\n"
-                                   "    runs-on:")):
+        for text in (
+            clean.replace("name: Gate\n", "name: Gate\nenv:\n  BASH_ENV: .github/x.sh\n"),
+            clean.replace("    runs-on:", "    env:\n      PYTHONPATH: .\n    runs-on:"),
+            clean.replace("    runs-on:", "    env:\n      PATH: .github/bin\n    runs-on:"),
+            clean.replace(
+                "    runs-on:",
+                "    defaults:\n      run:\n        shell: python {0}\n"
+                "    runs-on:")
+        ):
             with self.subTest(text=text):
                 self.assertEqual(["the workflow or job env"], head_code_before_the_verdicts(text))
         self.assertEqual([], head_code_before_the_verdicts(clean))

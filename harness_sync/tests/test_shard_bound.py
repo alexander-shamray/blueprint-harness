@@ -66,8 +66,13 @@ class AHungClassIsEndedAndNamed(unittest.TestCase):
             (Path(tmp) / "test_fixture.py").write_text(HANGS, encoding="utf-8")
             stand_in = Path(tmp) / "stand_in.py"
             stand_in.write_text(STAND_IN, encoding="utf-8")
-            return subprocess.run([sys.executable, str(stand_in), str(RUNNER), tmp, serial], capture_output=True,
-                                  text=True, encoding="utf-8", timeout=120, env={**os.environ, **environ})
+            return subprocess.run(
+                [sys.executable, str(stand_in), str(RUNNER), tmp, serial],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=120,
+                env={**os.environ, **environ})
 
     def test_a_queued_class_that_never_ends_fails_the_run_by_name_and_the_rest_still_runs(self):
         done = self.run_over()

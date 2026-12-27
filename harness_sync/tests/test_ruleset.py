@@ -136,8 +136,9 @@ class RulesetTests(unittest.TestCase):
             )
             checks = rule(body, "required_status_checks")["parameters"]["required_status_checks"]
             self.assertEqual([c["context"] for c in checks], list(self.data.checks[repo]))
-            self.assertEqual({(repo, c["context"], c["integration_id"]) for c in checks if c["integration_id"] != 15368},
-                             {(GUIDANCE, "CodeQL", 57789)} if repo == GUIDANCE else set())
+            self.assertEqual(
+                {(repo, c["context"], c["integration_id"]) for c in checks if c["integration_id"] != 15368},
+                {(GUIDANCE, "CodeQL", 57789)} if repo == GUIDANCE else set())
             self.assertEqual((body["name"], body["target"]), ("main", "branch"))
 
     def test_every_repository_has_a_checks_entry(self) -> None:
@@ -265,10 +266,12 @@ class RulesetTests(unittest.TestCase):
         have = copy.deepcopy(want)
         contexts = have["rules"]["required_status_checks"]["contexts"]
         contexts[contexts.index(("CodeQL", 57789))] = ("CodeQL", 15368)
-        self.assertEqual(compare(want, have), [
-            "required check missing: CodeQL (integration 57789)",
-            "required check not in the data: CodeQL (integration 15368)",
-        ])
+        self.assertEqual(
+            compare(want, have),
+            [
+                "required check missing: CodeQL (integration 57789)",
+                "required check not in the data: CodeQL (integration 15368)",
+            ])
 
     def test_floor_breaches_flags_a_check_without_a_known_source(self) -> None:
         """A check bound to a source the code does not list, or to none, is
@@ -459,16 +462,18 @@ class RulesetCommandTests(unittest.TestCase):
 
     def test_check_effective_ignores_bypass(self) -> None:
         flat = [dict(r, ruleset_id=1, ruleset_source=BACKEND) for r in desired(self.data, BACKEND)["rules"]]
-        gh = FakeGh({BACKEND: {1: {**live(self.data, BACKEND), "bypass_actors": [{"actor_id": 5}]}}},
-                    {BACKEND: flat})
+        gh = FakeGh({BACKEND: {1: {**live(self.data, BACKEND), "bypass_actors": [{"actor_id": 5}]}}}, {BACKEND: flat})
         code, out, _ = run(run_check, gh, self.data, [BACKEND], True)
         self.assertEqual((code, out), (0, f"{BACKEND}: matches\n"))
         self.assertEqual([c[1].split("?")[0] for c in gh.calls], [f"repos/{BACKEND}/rules/branches/main"])
 
     def test_check_effective_merges_rules_of_several_rulesets(self) -> None:
         rules = desired(self.data, BACKEND)["rules"]
-        extra = {"type": "required_status_checks", "ruleset_id": 2, "parameters": {
-            "required_status_checks": [{"context": "extra", "integration_id": 15368}]}}
+        extra = {
+            "type": "required_status_checks",
+            "ruleset_id": 2,
+            "parameters": {
+                "required_status_checks": [{"context": "extra", "integration_id": 15368}]}}
         first = [dict(r, ruleset_id=1) for r in rules]
         code, out, _ = run(run_check, FakeGh(effective={BACKEND: first + [extra]}), self.data, [BACKEND], True)
         self.assertEqual(code, 1)
@@ -561,8 +566,11 @@ class PrivateTargetTests(unittest.TestCase):
 
         weak = self.data(True)
         weak.floor["rules"].remove("deletion")
-        for gh, data, repos in ((Failing(), self.data(True), [self.SHOP.repo]), (FakeGh(), self.data(True), ["o/x"]),
-                                (FakeGh(), weak, [self.SHOP.repo])):
+        for gh, data, repos in (
+            (Failing(), self.data(True), [self.SHOP.repo]),
+            (FakeGh(), self.data(True), ["o/x"]),
+            (FakeGh(), weak, [self.SHOP.repo])
+        ):
             code, out, err = run(run_check, gh, data, repos, True)
             self.assertEqual((2, ""), (code, out))
             self.assertIn("private target 1", err)

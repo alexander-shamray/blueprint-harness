@@ -48,8 +48,10 @@ def limits(path: Path) -> Limits:
         raise Unread(f"{path.name}: actions may hold {', '.join(sorted(KEYS))} alone")
     if not all(type(value) is int and value > 0 for value in said.values()):
         raise Unread(f"{path.name}: each value under actions must be a whole number above zero")
-    return Limits(said.get("included_minutes"), said.get("reserve_minutes", RESERVE),
-                  said.get("overflow_wait_minutes", WAIT))
+    return Limits(
+        said.get("included_minutes"),
+        said.get("reserve_minutes", RESERVE),
+        said.get("overflow_wait_minutes", WAIT))
 
 
 def refused(status: int, path: str, text: str = "") -> Unread:
@@ -171,10 +173,14 @@ def runner(get: Get, repo: str, now: datetime) -> dict:
             busy += max(timedelta(), min(end, now) - max(start, since))
             if start >= since:
                 waited.append((start - datetime.fromisoformat(job["created_at"])).total_seconds() / 60)
-        longest = max(((now - datetime.fromisoformat(job["created_at"])).total_seconds() / 60 for job in queued),
-                      default=0)
+        longest = max(
+            ((now - datetime.fromisoformat(job["created_at"])).total_seconds() / 60 for job in queued),
+            default=0)
     except (LookupError, TypeError, ValueError, AttributeError) as error:
         raise Unread(f"GitHub's jobs are out of shape ({type(error).__name__})") from None
-    return {"queued": len(queued), "running": sum(job["status"] == "in_progress" for job in jobs),
-            "busy": min(100, round(100 * busy / WINDOW)), "wait": round(max(0, longest), 1),
-            "waited": round(max(0, sum(waited) / len(waited)), 1) if waited else None}
+    return {
+        "queued": len(queued),
+        "running": sum(job["status"] == "in_progress" for job in jobs),
+        "busy": min(100, round(100 * busy / WINDOW)),
+        "wait": round(max(0, longest), 1),
+        "waited": round(max(0, sum(waited) / len(waited)), 1) if waited else None}

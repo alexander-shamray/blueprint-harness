@@ -53,17 +53,19 @@ SWEEP_LABEL = "comment-sweep"
 # The third field exempts a tree: the harness's helpers are about the
 # reviewers, so a reviewer named there is a subject rather than history.
 PATTERNS = [
-    ("an issue or pull request number",
-     re.compile(r"#[0-9]+\b|\b(?:issues?|PR|pull requests?) [0-9]+\b",
-                re.IGNORECASE),
-     ()),
+    (
+        "an issue or pull request number",
+        re.compile(r"#[0-9]+\b|\b(?:issues?|PR|pull requests?) [0-9]+\b", re.IGNORECASE),
+        ()),
     ("a delivery-plan row", re.compile(r"PR-[0-9]+"), ()),
-    ("a reviewer", re.compile(r"Copilot|Grok|CodeQL|found in review"),
-     (".claude/",)),
-    ("history", re.compile(r"\b(used to|went stale|"
-                           r"this (line|sentence|comment) (said|carried))\b",
-                           re.IGNORECASE),
-     ()),
+    ("a reviewer", re.compile(r"Copilot|Grok|CodeQL|found in review"), (".claude/",)),
+    (
+        "history",
+        re.compile(
+           r"\b(used to|went stale|"
+           r"this (line|sentence|comment) (said|carried))\b",
+           re.IGNORECASE),
+        ()),
     ("emphasis", re.compile(r"\*\*[^*]+\*\*|</?b>"), ()),
 ]
 
@@ -252,8 +254,23 @@ _TS_REGEX = re.compile(r"/(?:[^\\/\[\r\n]|\\[^\r\n]|\[(?:[^\]\\\r\n]|\\[^\r\n])*
 _TS_NUMBER = re.compile(r"\.?[0-9][\w.]*")
 _TS_WORD = re.compile(r"[\w$#\\]+")
 # The words an expression follows, so a `/` after one opens a regular expression.
-_TS_PREFIX = frozenset(("await", "case", "default", "delete", "do", "else", "extends", "in", "instanceof", "new", "of",
-                        "return", "throw", "typeof", "void", "yield"))
+_TS_PREFIX = frozenset((
+    "await",
+    "case",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "extends",
+    "in",
+    "instanceof",
+    "new",
+    "of",
+    "return",
+    "throw",
+    "typeof",
+    "void",
+    "yield"))
 # The words whose parentheses a statement follows, and the tokens a block rather than an object literal follows.
 _TS_HEAD = frozenset(("for", "if", "while", "with"))
 _TS_BLOCK = frozenset(("", ";", "{", "}", ")", ">", "do", "else"))
@@ -401,8 +418,11 @@ def _ts_inline(reader, text, i, end, holes):
 def _moved(comment, where):
     """A comment found in a text cut out of the file, at the file's offsets, which `where` holds for each character."""
     body = where[comment.body_start]
-    return Comment(where[comment.start], where[comment.end - 1] + 1, body,
-                   where[comment.body_end - 1] + 1 if comment.body_end > comment.body_start else body)
+    return Comment(
+        where[comment.start],
+        where[comment.end - 1] + 1,
+        body,
+        where[comment.body_end - 1] + 1 if comment.body_end > comment.body_start else body)
 
 
 def _blank(text):
@@ -533,8 +553,7 @@ def python(text):
             found.append(_comment(offset(token.start), offset(token.end), 1))
     strings = [t for t in tokens if t.type == tokenize.STRING]
     for node in ast.walk(tree):
-        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
-                                 ast.AsyncFunctionDef)):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         body = node.body
         if not (body and isinstance(body[0], ast.Expr)
@@ -553,8 +572,7 @@ def python(text):
         opener = len(head.string) - len(quote) + (3 if quote[:3] in
                                                    ('"""', "'''") else 1)
         closer = 3 if tail.string[-3:] in ('"""', "'''") else 1
-        found.append(_comment(offset(head.start), offset(tail.end),
-                              opener, closer))
+        found.append(_comment(offset(head.start), offset(tail.end), opener, closer))
     return found
 
 
@@ -1012,9 +1030,12 @@ def scan(path, text):
         stop = _line_end(text, start)
         said = "".join(ch if body[k] else " "
                        for k, ch in enumerate(text[start:stop], start))
-        lines.append(Line(number, said,
-                          _comment_only(text, whole, start, stop, end),
-                          not text[start:stop].strip(), stop - start))
+        lines.append(Line(
+            number,
+            said,
+            _comment_only(text, whole, start, stop, end),
+            not text[start:stop].strip(),
+            stop - start))
     return lines
 
 
@@ -1088,16 +1109,21 @@ def findings(path, lines, added):
             run.append(line.number)
             continue
         if len(run) > BLOCK_LIMIT and added.intersection(run):
-            found.append((path, run[0],
-                          f"a comment block runs {len(run)} lines, over "
-                          f"{BLOCK_LIMIT}"))
+            found.append((
+                path,
+                run[0],
+                f"a comment block runs {len(run)} lines, over "
+                f"{BLOCK_LIMIT}"))
         run = []
 
     if path.endswith(".cs"):
         found.extend(_uncited_remarks(path, lines, added))
     if path.endswith(".cs") and not GENERATED.search(path):
-        found.extend((path, line.number, f"a line runs {line.width} columns, "
-                                         f"over {WIDTH_LIMIT}")
+        found.extend((
+            path,
+            line.number,
+            f"a line runs {line.width} columns, "
+            f"over {WIDTH_LIMIT}")
                      for line in lines
                      if line.number in added and line.width > WIDTH_LIMIT)
     return sorted(found, key=lambda finding: finding[1])
@@ -1125,8 +1151,7 @@ def _uncited_remarks(path, lines, added):
     for opened, span, _ in spans:
         cited = any(CITATION.search(line.said) for line in span)
         if not cited and added.intersection(line.number for line in span):
-            found.append((path, opened,
-                          "a <remarks> cites no section, ADR or cref"))
+            found.append((path, opened, "a <remarks> cites no section, ADR or cref"))
     return found
 
 
@@ -1259,8 +1284,7 @@ def tree(roots):
         top = Path(_git("rev-parse", "--show-toplevel").decode().strip())
         paths = set()
         for root in roots:
-            listed = _git("ls-files", "-z", "--full-name", "--",
-                          root).decode("utf-8", errors="strict")
+            listed = _git("ls-files", "-z", "--full-name", "--", root).decode("utf-8", errors="strict")
             read = [p for p in listed.split("\0")
                     if p and (reader_for(p) or is_prose(p))]
             if not read:
@@ -1274,8 +1298,7 @@ def tree(roots):
             except UnicodeDecodeError:
                 raise Unreadable(f"{path} is not UTF-8") from None
             if is_prose(path):
-                found.extend(prose_width(
-                    path, text, set(range(1, text.count("\n") + 2))))
+                found.extend(prose_width(path, text, set(range(1, text.count("\n") + 2))))
                 continue
             try:
                 lines = scan(path, text)
@@ -1313,15 +1336,27 @@ def main(argv):
         if not _git("diff", "--name-only", "-z", span).strip(b"\0"):
             raise Unreadable(f"{span} changes no file, so the base or the "
                              "head is not the pull request's")
-        changed = _git("diff", "--name-only", "-z", *_RENAMES,
-                       "--diff-filter=AMRT", span).decode("utf-8",
-                                                         errors="strict")
+        changed = _git("diff", "--name-only", "-z", *_RENAMES, "--diff-filter=AMRT", span).decode(
+            "utf-8",
+            errors="strict")
         paths = [p for p in changed.split("\0") if p]
-        diff = _git("-c", "core.quotePath=false", "diff", "-U0", "--no-color",
-                    "--no-ext-diff", "--text", "--no-textconv",
-                    "--diff-algorithm=myers", "--no-indent-heuristic",
-                    "--inter-hunk-context=0", "--src-prefix=a/",
-                    "--dst-prefix=b/", *_RENAMES, "--diff-filter=AMRT", span)
+        diff = _git(
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--text",
+            "--no-textconv",
+            "--diff-algorithm=myers",
+            "--no-indent-heuristic",
+            "--inter-hunk-context=0",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            *_RENAMES,
+            "--diff-filter=AMRT",
+            span)
         # A textual patch of an image is not UTF-8, and only its line breaks
         # and the headers around it are read; the file list above has already
         # refused a path that is not.

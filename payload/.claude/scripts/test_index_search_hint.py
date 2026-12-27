@@ -141,8 +141,12 @@ def bash_call(command):
 
 
 def tool_use(call_id, name, given):
-    return {"type": "assistant", "message": {"role": "assistant", "content": [
-        {"type": "tool_use", "id": call_id, "name": name, "input": given}]}}
+    return {
+        "type": "assistant",
+        "message": {
+            "role": "assistant",
+            "content": [
+                {"type": "tool_use", "id": call_id, "name": name, "input": given}]}}
 
 
 def asked_directory() -> str:
@@ -166,9 +170,17 @@ class Session:
                 handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     def event(self, name, given, cwd=None, **extra):
-        return json.dumps({"hook_event_name": EVENT, "session_id": self.id, "transcript_path": str(self.path),
-                           "cwd": str(cwd or CLAUDE.parent), "tool_name": name, "tool_input": given,
-                           "tool_use_id": "toolu_now", **extra}, ensure_ascii=False).encode("utf-8")
+        return json.dumps(
+            {
+                "hook_event_name": EVENT,
+                "session_id": self.id,
+                "transcript_path": str(self.path),
+                "cwd": str(cwd or CLAUDE.parent),
+                "tool_name": name,
+                "tool_input": given,
+                "tool_use_id": "toolu_now",
+                **extra},
+            ensure_ascii=False).encode("utf-8")
 
     def before(self, name, given, cwd=None, project=None, **extra):
         return run(self.event(name, given, cwd, **extra), self.temp, project)
@@ -179,8 +191,7 @@ def environment(temp: Path, project: Path | None = None) -> dict:
     temporary directory, so each case keeps its own record of asks, and
     `project` as the folder the session started in, or none: a session running
     this suite exports its own, which is no checkout a case built."""
-    env = dict(os.environ, PYTHONIOENCODING="cp1252:surrogateescape",
-               TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp))
+    env = dict(os.environ, PYTHONIOENCODING="cp1252:surrogateescape", TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp))
     env.pop("CLAUDE_PROJECT_DIR", None)
     if project is not None:
         env["CLAUDE_PROJECT_DIR"] = str(project)
@@ -189,8 +200,12 @@ def environment(temp: Path, project: Path | None = None) -> dict:
 
 def run(payload: bytes, temp: Path, project: Path | None = None):
     return subprocess.run(
-        [sys.executable, str(HINT)], input=payload, capture_output=True,
-        timeout=30, check=False, env=environment(temp, project))
+        [sys.executable, str(HINT)],
+        input=payload,
+        capture_output=True,
+        timeout=30,
+        check=False,
+        env=environment(temp, project))
 
 
 def reason(done) -> str:
@@ -263,11 +278,19 @@ class TheWiring(unittest.TestCase):
             shutil.copyfile(HINT, quoted / ".claude" / "hooks" / HINT.name)
             shutil.copyfile(HINT.parent / "path_grammar.py", quoted / ".claude" / "hooks" / "path_grammar.py")
             for root, hinted in ((CLAUDE.parent, True), (quoted, True), (Path(scratch), False)):
-                event = json.dumps({"hook_event_name": EVENT, "session_id": uuid.uuid4().hex,
-                                    "transcript_path": str(transcript), "tool_name": "Grep",
-                                    "tool_input": {"pattern": "Money"}, "tool_use_id": "x"}).encode()
+                event = json.dumps({
+                    "hook_event_name": EVENT,
+                    "session_id": uuid.uuid4().hex,
+                    "transcript_path": str(transcript),
+                    "tool_name": "Grep",
+                    "tool_input": {"pattern": "Money"},
+                    "tool_use_id": "x"}).encode()
                 done = subprocess.run(
-                    argv, input=event, capture_output=True, timeout=30, check=False,
+                    argv,
+                    input=event,
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
                     env=python_as_py(dict(environment(Path(scratch)), CLAUDE_PROJECT_DIR=str(root)), scratch))
                 with self.subTest(root=str(root)):
                     self.assertNotEqual(2, done.returncode, done.stderr)
@@ -301,8 +324,13 @@ class WhatCountsAsASearch(Scratch):
         self.assertTrue(self.hinted(*grep_call()))
         self.assertTrue(self.hinted(*grep_call(path="src/Services")))
         self.assertTrue(self.hinted(*grep_call(glob="!*.md")))
-        for extra in ({"path": "docs/backend-architecture"}, {"glob": "*.md"},
-                      {"type": "md"}, {"path": "C:\\repo\\docs"}, {"pattern": "retry.*budget"}):
+        for extra in (
+            {"path": "docs/backend-architecture"},
+            {"glob": "*.md"},
+            {"type": "md"},
+            {"path": "C:\\repo\\docs"},
+            {"pattern": "retry.*budget"}
+        ):
             with self.subTest(extra=extra):
                 self.assertEqual("", self.hinted(*grep_call(**extra)))
 
@@ -313,10 +341,12 @@ class WhatCountsAsASearch(Scratch):
         (repo / ".git").mkdir(parents=True)
         (repo / "src").mkdir()
         (repo / "docs").mkdir()
-        for given, cwd, hinted in ((grep_call(path=str(repo / "src")), repo, True),
-                                    (grep_call(), repo, True),
-                                    (grep_call(), repo / "docs", False),
-                                    (bash_call("grep -rn ClaimAsync ."), repo / "docs", False)):
+        for given, cwd, hinted in (
+            (grep_call(path=str(repo / "src")), repo, True),
+            (grep_call(), repo, True),
+            (grep_call(), repo / "docs", False),
+            (bash_call("grep -rn ClaimAsync ."), repo / "docs", False)
+        ):
             with self.subTest(given=given, cwd=cwd):
                 self.assertEqual(hinted, bool(self.hinted(*given, cwd=cwd)))
 
@@ -355,13 +385,15 @@ class WhatCountsAsASearch(Scratch):
         (repo / "src" / "Money.cs").write_text("class Money {}", encoding="utf-8")
         (repo / "docs").mkdir()
         (self.scratch / "other").mkdir()
-        for command, hinted in (("cd ../other && grep -rn OutboxRelay .", False),
-                                 ("cd src && grep -rn Amount Money.cs", False),
-                                 ("cd docs && grep -rn Saga .", False),
-                                 ("(cd docs && grep -rn Saga .); grep -rn Saga src", True),
-                                 ("cd src; rg Amount", True),
-                                 ("cd src && git -C .. grep Amount", True),
-                                 ("cd src && grep -rn Amount .", True)):
+        for command, hinted in (
+            ("cd ../other && grep -rn OutboxRelay .", False),
+            ("cd src && grep -rn Amount Money.cs", False),
+            ("cd docs && grep -rn Saga .", False),
+            ("(cd docs && grep -rn Saga .); grep -rn Saga src", True),
+            ("cd src; rg Amount", True),
+            ("cd src && git -C .. grep Amount", True),
+            ("cd src && grep -rn Amount .", True)
+        ):
             with self.subTest(command=command):
                 self.assertEqual(hinted, bool(self.hinted(*bash_call(command), cwd=repo)))
 
@@ -373,46 +405,55 @@ class WhatCountsAsASearch(Scratch):
         self.assertIn("`Order.Place`", self.hinted(*grep_call("\\bOrder.Place\\b")))
 
     def test_other_tools_go_through(self):
-        for name, given in (("Read", {"file_path": "src/x.cs"}), ("Glob", {"pattern": "**/*.cs"}),
-                            ("Edit", {"file_path": "x", "old_string": "a", "new_string": "b"})):
+        for name, given in (
+            ("Read", {"file_path": "src/x.cs"}),
+            ("Glob", {"pattern": "**/*.cs"}),
+            ("Edit", {"file_path": "x", "old_string": "a", "new_string": "b"})
+        ):
             with self.subTest(name=name):
                 self.assertEqual("", self.hinted(name, given))
 
 
 class WhenItAsks(Scratch):
     def test_a_session_that_made_a_lookup_is_not_hinted(self):
-        for earlier in ((("mcp__codebase-index__find_refs", {"symbol": "X"}),),
-                        (("mcp__codebase-index__search_code", {"query": "x"}),),
-                        (bash_call('bash .claude/skills/codebase-index/scripts/cbx refs "X" --json'),),
-                        (bash_call("codebase-index search outbox --json"),),
-                        (("mcp__codebase-index__verify_evidence", {}),),
-                        (bash_call("bash .claude/skills/codebase-index/scripts/cbx verify --session t --json"),),
-                        (bash_call("pwsh -NoProfile -ExecutionPolicy Bypass -File "
-                                   ".claude/skills/codebase-index/scripts/cbx.ps1 search outbox --json"),),
-                        (bash_call("py -3.12 -P -m codebase_index refs X --json"),),
-                        (bash_call('pwsh -NoProfile -Command "& ./.claude/skills/codebase-index/scripts/cbx.ps1'
-                                   ' refs X --json"'),),
-                        (bash_call("bash -c 'bash .claude/skills/codebase-index/scripts/cbx refs X --json'"),),
-                        (bash_call("bash -x .claude/skills/codebase-index/scripts/cbx refs X --json"),),
-                        (bash_call("bash -lc 'bash .claude/skills/codebase-index/scripts/cbx refs X --json'"),),
-                        (bash_call("bash -o pipefail -c "
-                                   "'bash .claude/skills/codebase-index/scripts/cbx refs X --json'"),),
-                        (bash_call("git status\nbash .claude/skills/codebase-index/scripts/cbx refs X --json"),),
-                        (bash_call("CBX_NO_SKILL_AUTO_UPDATE=1 bash "
-                                   ".claude/skills/codebase-index/scripts/cbx refs X --json"),),
-                        (("PowerShell", {"command": "& C:\\repo\\.claude\\skills\\codebase-index\\scripts\\cbx.ps1"
-                                                    " refs X --json"}),)):
+        for earlier in (
+            (("mcp__codebase-index__find_refs", {"symbol": "X"}),),
+            (("mcp__codebase-index__search_code", {"query": "x"}),),
+            (bash_call('bash .claude/skills/codebase-index/scripts/cbx refs "X" --json'),),
+            (bash_call("codebase-index search outbox --json"),),
+            (("mcp__codebase-index__verify_evidence", {}),),
+            (bash_call("bash .claude/skills/codebase-index/scripts/cbx verify --session t --json"),),
+            (bash_call("pwsh -NoProfile -ExecutionPolicy Bypass -File "
+                       ".claude/skills/codebase-index/scripts/cbx.ps1 search outbox --json"),),
+            (bash_call("py -3.12 -P -m codebase_index refs X --json"),),
+            (bash_call('pwsh -NoProfile -Command "& ./.claude/skills/codebase-index/scripts/cbx.ps1'
+                       ' refs X --json"'),),
+            (bash_call("bash -c 'bash .claude/skills/codebase-index/scripts/cbx refs X --json'"),),
+            (bash_call("bash -x .claude/skills/codebase-index/scripts/cbx refs X --json"),),
+            (bash_call("bash -lc 'bash .claude/skills/codebase-index/scripts/cbx refs X --json'"),),
+            (bash_call("bash -o pipefail -c "
+                       "'bash .claude/skills/codebase-index/scripts/cbx refs X --json'"),),
+            (bash_call("git status\nbash .claude/skills/codebase-index/scripts/cbx refs X --json"),),
+            (bash_call("CBX_NO_SKILL_AUTO_UPDATE=1 bash "
+                       ".claude/skills/codebase-index/scripts/cbx refs X --json"),),
+            ((
+                "PowerShell",
+                {"command": "& C:\\repo\\.claude\\skills\\codebase-index\\scripts\\cbx.ps1"
+                            " refs X --json"}),)
+        ):
             with self.subTest(earlier=earlier):
                 self.assertEqual("", self.hinted(*grep_call(), earlier=earlier))
 
     def test_a_command_that_only_names_the_cli_is_not_a_lookup(self):
-        for command in ('git log -p | grep "cbx refs"',
-                        'git commit -m "say cbx search first"',
-                        "echo codebase-index search",
-                        'py -3.12 -c "import codebase_index" search',
-                        "bash -c 'echo cbx refs X'",
-                        "git commit -F - <<'EOF'\nbash .claude/skills/codebase-index/scripts/cbx refs X --json\nEOF",
-                        'gh pr create --body "Run:\nbash .claude/skills/codebase-index/scripts/cbx refs X\n"'):
+        for command in (
+            'git log -p | grep "cbx refs"',
+            'git commit -m "say cbx search first"',
+            "echo codebase-index search",
+            'py -3.12 -c "import codebase_index" search',
+            "bash -c 'echo cbx refs X'",
+            "git commit -F - <<'EOF'\nbash .claude/skills/codebase-index/scripts/cbx refs X --json\nEOF",
+            'gh pr create --body "Run:\nbash .claude/skills/codebase-index/scripts/cbx refs X\n"'
+        ):
             with self.subTest(command=command):
                 self.assertTrue(self.hinted(*grep_call(), earlier=[bash_call(command)]))
 
@@ -426,8 +467,12 @@ class WhenItAsks(Scratch):
                 (("mcp__codebase-index__find_refs", {"symbol": "X"}), "<tool_use_error>not loaded", True),
                 (("mcp__codebase-index__find_refs", {"symbol": "X"}), "{}", False),
                 (lookup, [{"type": "text", "text": "Exit code 1\n"}], False)):
-            result = {"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": "toolu_0", "is_error": text != "{}", "content": text}]}}
+            result = {
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": "toolu_0", "is_error": text != "{}", "content": text}]}}
             session = Session(self.scratch, earlier=[earlier])
             with session.path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(result) + "\n")
@@ -435,9 +480,11 @@ class WhenItAsks(Scratch):
                 self.assertEqual(failed, bool(reason(session.before(*grep_call()))))
 
     def test_reading_the_index_without_asking_it_is_not_a_lookup(self):
-        for earlier in ((("mcp__codebase-index__healthcheck", {}),),
-                        (("mcp__codebase-index__index_stats", {}),),
-                        (bash_call("bash .claude/skills/codebase-index/scripts/cbx stats --json"),)):
+        for earlier in (
+            (("mcp__codebase-index__healthcheck", {}),),
+            (("mcp__codebase-index__index_stats", {}),),
+            (bash_call("bash .claude/skills/codebase-index/scripts/cbx stats --json"),)
+        ):
             with self.subTest(earlier=earlier):
                 self.assertTrue(self.hinted(*grep_call(), earlier=earlier))
 
@@ -451,16 +498,23 @@ class WhenItAsks(Scratch):
     def test_a_parallel_batch_is_hinted_once(self):
         session = Session(self.scratch)
         event = session.event(*grep_call())
-        running = [subprocess.Popen([sys.executable, str(HINT)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, env=environment(session.temp)) for _ in range(4)]
+        running = [subprocess.Popen(
+            [sys.executable, str(HINT)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=environment(session.temp)) for _ in range(4)]
         outputs = [process.communicate(event, timeout=30)[0] for process in running]
 
         self.assertEqual(1, sum(bool(output.strip()) for output in outputs), outputs)
 
     def test_a_call_that_is_not_hinted_does_not_spend_the_ask(self):
         session = Session(self.scratch)
-        for given in (bash_call("grep -rn timeout src"), bash_call("grep -n Money src/Money.cs"),
-                      grep_call(path="docs")):
+        for given in (
+            bash_call("grep -rn timeout src"),
+            bash_call("grep -n Money src/Money.cs"),
+            grep_call(path="docs")
+        ):
             self.assertEqual("", reason(session.before(*given)))
         self.assertEqual("", reason(session.before(*grep_call(), agent_id="a1", agent_type="Explore")))
         self.assertTrue(reason(session.before(*grep_call())))
@@ -472,20 +526,30 @@ class WhenItAsks(Scratch):
         self.assertTrue(reason(session.before(*grep_call())))
         hook = module()
         event = json.loads(session.event(*grep_call()))
-        with (mock.patch.object(hook.tempfile, "tempdir", str(session.temp)),
-              mock.patch.object(hook, "looked", side_effect=AssertionError("read the transcript")) as read):
+        with (
+            mock.patch.object(hook.tempfile, "tempdir", str(session.temp)),
+            mock.patch.object(hook, "looked", side_effect=AssertionError("read the transcript")) as read
+        ):
             self.assertIsNone(hook.answer(event))
         read.assert_not_called()
 
     def test_the_transcript_is_read_only_to_the_first_lookup_answered(self):
         """A session that asked the index early is not charged a parse of
         every later line on each search it makes."""
-        answered = {"type": "user", "message": {"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": "toolu_0", "is_error": False, "content": "{}"}]}}
+        answered = {
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": [
+                    {"type": "tool_result", "tool_use_id": "toolu_0", "is_error": False, "content": "{}"}]}}
         earlier = [("mcp__codebase-index__find_refs", {"symbol": "X"})]
         session = Session(self.scratch, earlier=earlier)
-        others = [{"type": "user", "message": {"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": f"toolu_other{index}", "content": "x"}]}} for index in range(50)]
+        others = [{
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": [
+                    {"type": "tool_result", "tool_use_id": f"toolu_other{index}", "content": "x"}]}} for index in range(50)]
         later = [tool_use(f"toolu_late{index}", *bash_call("bash cbx refs Y")) for index in range(50)]
         with session.path.open("a", encoding="utf-8") as handle:
             greps = (tool_use(f"toolu_grep{index}", *grep_call()) for index in range(50))
@@ -516,8 +580,9 @@ class WhenItAsks(Scratch):
         self.assertTrue(reason(session.before(*grep_call())))
         made = session.temp / asked_directory()
         self.assertTrue((made / session.id).is_file())
-        self.assertEqual(["claude-index-ask"] if not hasattr(os, "getuid") else [f"claude-index-ask-{os.getuid()}"],
-                         [entry.name for entry in session.temp.iterdir()])
+        self.assertEqual(
+            ["claude-index-ask"] if not hasattr(os, "getuid") else [f"claude-index-ask-{os.getuid()}"],
+            [entry.name for entry in session.temp.iterdir()])
         if hasattr(os, "getuid"):
             self.assertEqual(0o700, made.stat().st_mode & 0o777)
 
@@ -549,8 +614,12 @@ class WhenItAsks(Scratch):
                 self.assertEqual([], list(made.iterdir()))
 
     def test_text_that_mentions_a_tool_call_is_not_one(self):
-        mention = {"type": "user", "message": {"role": "user", "content": [
-            {"type": "text", "text": '{"type": "tool_use", "name": "mcp__codebase-index__find_refs"}'}]}}
+        mention = {
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": '{"type": "tool_use", "name": "mcp__codebase-index__find_refs"}'}]}}
         session = Session(self.scratch, lines=[mention])
 
         self.assertTrue(reason(session.before(*grep_call())))
@@ -664,11 +733,19 @@ class OneRoute(Scratch):
 
 class WhatItCannotRead(Scratch):
     def test_input_it_cannot_read_goes_through(self):
-        for payload in (b"", b"<html>", b"\xff\xfe\x00", b"[1, 2]",
-                        b'{"tool_name": "Grep", "tool_input": {"pattern": "ClaimAsync"}, "session_id": "s1"}',
-                        json.dumps({"tool_name": "Grep", "tool_input": {"pattern": "ClaimAsync"}, "session_id": "s2",
-                                    "transcript_path": str(self.scratch / "absent.jsonl")}).encode(),
-                        b'{"tool_name": "Grep", "tool_input": "X", "transcript_path": "t", "session_id": "s"}'):
+        for payload in (
+            b"",
+            b"<html>",
+            b"\xff\xfe\x00",
+            b"[1, 2]",
+            b'{"tool_name": "Grep", "tool_input": {"pattern": "ClaimAsync"}, "session_id": "s1"}',
+            json.dumps({
+                "tool_name": "Grep",
+                "tool_input": {"pattern": "ClaimAsync"},
+                "session_id": "s2",
+                "transcript_path": str(self.scratch / "absent.jsonl")}).encode(),
+            b'{"tool_name": "Grep", "tool_input": "X", "transcript_path": "t", "session_id": "s"}'
+        ):
             with self.subTest(payload=payload):
                 done = run(payload, self.scratch)
                 self.assertEqual(0, done.returncode, done.stderr)

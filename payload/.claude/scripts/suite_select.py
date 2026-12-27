@@ -35,7 +35,10 @@ WHOLE = frozenset({
 # the payload's; a suite only a target has is named in that target's module, below.
 PAYLOAD_TREE_READERS = (
     ("*", ("test_git_argv_guard.TheListsTheGuardReads",)),
-    ("**", ("test_harness_denies.TheBaseDeniesAnEditOfTheGitDirectoryAlone",
+    (
+        "**",
+        (
+            "test_harness_denies.TheBaseDeniesAnEditOfTheGitDirectoryAlone",
             "test_harness_denies.TheRepositoryTracksNoSymbolicLink",
             "test_harness_legs.WhatTheDecisionLooksAtTests",
             "test_sweep_slices.TheCheckout",
@@ -45,22 +48,32 @@ PAYLOAD_TREE_READERS = (
     (".github/workflows/*", ("test_ci_suites",)),
     ("**/.gitignore", ("test_root_ignore_covers_nested",)),
     ("**/*.py", ("test_python_hygiene", "test_ship_sync.TheSyncRow")),
-    (".claude/commands/*.md", (
-        "test_command_grants",
-        "test_command_runbooks.EachSplitCommandHasBothHalves",
-        "test_gh_pr_create.TheCommandsOpenThroughTheHelper",
-        "test_grants_name_existing_helpers",
-        "test_harness_denies.TheBaseDeniesAnEditOfTheGitDirectoryAlone",
-        "test_pr_helpers.NoCommandReadsAPullRequestFeedUnfiltered",
-        "test_ship_landing_method.TheGrantAndTheInvocationAgree",
-    )),
+    (
+        ".claude/commands/*.md",
+        (
+            "test_command_grants",
+            "test_command_runbooks.EachSplitCommandHasBothHalves",
+            "test_gh_pr_create.TheCommandsOpenThroughTheHelper",
+            "test_grants_name_existing_helpers",
+            "test_harness_denies.TheBaseDeniesAnEditOfTheGitDirectoryAlone",
+            "test_pr_helpers.NoCommandReadsAPullRequestFeedUnfiltered",
+            "test_ship_landing_method.TheGrantAndTheInvocationAgree",
+        )),
     (".claude/agents/*.md", ("test_command_grants",)),
     ("docs/commands/*.md", ("test_command_runbooks.EachSplitCommandHasBothHalves",)),
-    (".claude/scripts/*.sh", ("test_git_rebase_onto_main.TheArgumentGuardsEachHaveTheirOwnCase",
-                              "test_gh_limit.TheShellReadsTheSame", "test_here_string_band",
-                              "test_private_names.EveryWriterRefusesTheName", "test_step6_reads.EveryHelperOfStep6")),
-    (".claude/scripts/pr-*.sh", ("test_pr_helpers.NoCommandReadsAPullRequestFeedUnfiltered",
-                                 "test_pr_helpers.AStalledGhReadEndsAtTheBound")),
+    (
+        ".claude/scripts/*.sh",
+        (
+            "test_git_rebase_onto_main.TheArgumentGuardsEachHaveTheirOwnCase",
+            "test_gh_limit.TheShellReadsTheSame",
+            "test_here_string_band",
+            "test_private_names.EveryWriterRefusesTheName",
+            "test_step6_reads.EveryHelperOfStep6")),
+    (
+        ".claude/scripts/pr-*.sh",
+        (
+           "test_pr_helpers.NoCommandReadsAPullRequestFeedUnfiltered",
+           "test_pr_helpers.AStalledGhReadEndsAtTheBound")),
     (".claude/hooks/*.sh", ("test_here_string_band",)),
     (".claude/hooks/*", ("test_run_guard",)),
     (".claude/scripts/**", ("test_pr_helpers.NoHelperNeedsBash4",)),
@@ -69,8 +82,9 @@ PAYLOAD_TREE_READERS = (
     (".claude/**/*.sh", ("test_pick_python.NoOtherCopy",)),
     (".claude/**/*.ps1", ("test_pick_python.NoOtherCopy",)),
     (".claude/**/cbx", ("test_pick_python.NoOtherCopy",)),
-    (".claude/skills/codebase-index/**/*.md", ("test_cbx.CbxWrapper", "test_index_query_hint.TheSkillAgrees",
-                                               "test_index_skill_examples")),
+    (
+        ".claude/skills/codebase-index/**/*.md",
+        ("test_cbx.CbxWrapper", "test_index_query_hint.TheSkillAgrees", "test_index_skill_examples")),
 )
 
 
@@ -115,8 +129,14 @@ def matches(pattern, path):
 
 def _git(root, *args):
     try:
-        done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8",
-                              errors="surrogateescape", check=False)
+        done = subprocess.run(
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="surrogateescape",
+            check=False)
     except OSError:
         return None
     return done.stdout if done.returncode == 0 else None
@@ -216,9 +236,11 @@ def outside_suites(root=ROOT):
     if read is None or listed is None:
         return {}
     from sync_pr import folded
-    return sources(root, [path for path in listed.split("\0")
-                          if fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], "test_*.py")
-                          and not path.lower().startswith((".claude/", "payload/")) and folded(read[1], path)])
+    return sources(
+        root,
+        [path for path in listed.split("\0")
+         if fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], "test_*.py")
+         and not path.lower().startswith((".claude/", "payload/")) and folded(read[1], path)])
 
 
 def outside(paths, suites, root=ROOT):

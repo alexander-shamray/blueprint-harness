@@ -19,10 +19,11 @@ CI = ROOT / ".github" / "workflows" / "ci.yml"
 # Where a path a leg suite spells off the rendered tree comes from, when it is not the payload's file of the same name:
 # the base renders `settings.json`, the workflow adds this root's own locals to its copy of backend's config,
 # apply writes the manifest, and `harness-local.md` is this repository's own, which apply leaves in place.
-RENDERED = {".claude/settings.json": ("payload/.harness/settings.base.json",),
-            ".harness/config.json": ("targets/blueprint-backend.config.json", ".harness/config.json"),
-            ".harness/manifest.json": ("harness_sync/apply.py",),
-            "docs/harness-local.md": ("docs/harness-local.md",)}
+RENDERED = {
+    ".claude/settings.json": ("payload/.harness/settings.base.json",),
+    ".harness/config.json": ("targets/blueprint-backend.config.json", ".harness/config.json"),
+    ".harness/manifest.json": ("harness_sync/apply.py",),
+    "docs/harness-local.md": ("docs/harness-local.md",)}
 HELPERS = "payload/.claude/scripts"
 # On a leg for its fixture, so what it reads is not why it runs there: `TheShippedTree` reads the whole tree off its
 # `ROOT`, which `REACH` deliberately does not hold: Linux runs it on every pull request.
@@ -175,11 +176,14 @@ class TheProofStepsTests(unittest.TestCase):
         return found[0]
 
     def test_the_proof_is_looked_for_by_its_exact_key_between_the_two_decisions(self) -> None:
-        (reach_at, reach), (look_at, look), (leg_at, leg) = map(self.named, (
-            "Decide whether this leg tests", "Look for main's proof of this leg", "Skip a leg main has proved"))
+        (reach_at, reach), (look_at, look), (leg_at, leg) = map(
+            self.named,
+            ("Decide whether this leg tests", "Look for main's proof of this leg", "Skip a leg main has proved"))
         self.assertEqual([reach_at, reach_at + 1, reach_at + 2], [reach_at, look_at, leg_at])
-        self.assertIn("LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, "
-                      "matrix.slices) || '' }}\n", reach)
+        self.assertIn(
+            "LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, "
+            "matrix.slices) || '' }}\n",
+            reach)
         self.assertIn("if: steps.reach.outputs.key != ''\n", look)
         # A prefix would restore another key's record, which only an exact key may stand for.
         self.assertNotIn("restore-keys", look)
@@ -193,20 +197,27 @@ class TheProofStepsTests(unittest.TestCase):
                 sample = text.split(f"- name: {name}\n", 1)[1].split("  run: |\n", 1)[1]
                 script = re.match(r"(?:    .*\n)+", sample).group(0)
                 ours = self.named(name)[1].split("        run: |\n", 1)[1]
-                self.assertEqual([line[4:] for line in script.splitlines()],
-                                 [line[10:] for line in ours.splitlines() if line.strip()])
+                self.assertEqual(
+                    [line[4:] for line in script.splitlines()],
+                    [line[10:] for line in ours.splitlines() if line.strip()])
 
     def test_only_a_push_to_main_that_tested_records_and_as_the_last_step(self) -> None:
         (record_at, record), (keep_at, keep) = map(self.named, ("Record that main passed this leg", "Keep the record"))
         self.assertEqual([len(self.steps) - 2, len(self.steps) - 1], [record_at, keep_at])
         condition = " ".join(record.split("if: >-\n", 1)[1].split("continue-on-error", 1)[0].split())
-        self.assertEqual("github.event_name == 'push' && github.ref == 'refs/heads/main' && "
-                         "steps.reach.outputs.key != '' && steps.leg.outputs.test != 'false'", condition)
+        self.assertEqual(
+            "github.event_name == 'push' && github.ref == 'refs/heads/main' && "
+            "steps.reach.outputs.key != '' && steps.leg.outputs.test != 'false'",
+            condition)
         self.assertIn("if: steps.record.outcome == 'success'\n", keep)
 
     def test_a_failed_proof_step_never_fails_the_leg(self) -> None:
-        for name in ("Look for main's proof of this leg", "Skip a leg main has proved",
-                     "Record that main passed this leg", "Keep the record"):
+        for name in (
+            "Look for main's proof of this leg",
+            "Skip a leg main has proved",
+            "Record that main passed this leg",
+            "Keep the record"
+        ):
             with self.subTest(step=name):
                 self.assertIn("continue-on-error: true\n", self.named(name)[1])
 
@@ -241,8 +252,9 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
 
     def test_every_file_the_payload_does_not_hold_is_reached(self) -> None:
         own = _own_files()
-        self.assertLessEqual({".claude/commands/conduct.md", ".claude/scripts/conduct_watch.py",
-                              "docs/commands/conduct.md"}, set(own))
+        self.assertLessEqual(
+            {".claude/commands/conduct.md", ".claude/scripts/conduct_watch.py", "docs/commands/conduct.md"},
+            set(own))
         self.assertEqual([], [rel for rel in own if not reaches([rel])])
 
     def test_every_file_a_leg_suite_reads_beside_it_is_reached(self) -> None:
@@ -250,8 +262,10 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
         # rather than passing on a pull request whose legs skipped. `review_helpers` is read for its suites.
         sources = [s for s in _leg_suites() if s not in FIXTURE_SUITES] + [f"{HELPERS}/review_helpers.py"]
         spelt = {rel for source in sources for rel in _spelt((ROOT / source).read_text(encoding="utf-8"))}
-        self.assertLessEqual({".claude/settings.json", ".harness/config.json", "docs/harness-boundaries.md"}, spelt,
-                             "the pattern stopped finding what the suites read")
+        self.assertLessEqual(
+            {".claude/settings.json", ".harness/config.json", "docs/harness-boundaries.md"},
+            spelt,
+            "the pattern stopped finding what the suites read")
         for rel in sorted(spelt):
             # A file neither rendered nor the payload's is this root's own, which only its own suites spell.
             held = f"payload/{rel}" if (ROOT / "payload" / rel).exists() else rel
@@ -262,14 +276,30 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
 
     def test_the_pattern_reads_each_base_a_suite_spells(self) -> None:
         # The positive control for the case above: each spelling of the rendered root, and `.claude/` off SCRIPTS.
-        text = "\n".join(['SCRIPTS.parent / "settings.json"', 'ROOT / "docs" / "x.md"',
-                          'self.ROOT / ".harness" / "c.json"', 'SCRIPTS.parent.parent / ".github" / "w.yml"',
-                          'SCRIPTS.parents[1] / "a"', 'REPO / "b"',
-                          '(Path(__file__).resolve().parents[2] / ".harness" / "r.py"',
-                          'Path(__file__).resolve().parent.parent / "skills"', 'Path(dr.__file__).parent.parent / "c"',
-                          'Path(__file__).parents[1] / "hooks"'])
-        self.assertEqual([".claude/settings.json", "docs/x.md", ".harness/c.json", ".github/w.yml", "a", "b",
-                          ".harness/r.py", ".claude/skills", ".claude/c", ".claude/hooks"], _spelt(text))
+        text = "\n".join([
+            'SCRIPTS.parent / "settings.json"',
+            'ROOT / "docs" / "x.md"',
+            'self.ROOT / ".harness" / "c.json"',
+            'SCRIPTS.parent.parent / ".github" / "w.yml"',
+            'SCRIPTS.parents[1] / "a"',
+            'REPO / "b"',
+            '(Path(__file__).resolve().parents[2] / ".harness" / "r.py"',
+            'Path(__file__).resolve().parent.parent / "skills"',
+            'Path(dr.__file__).parent.parent / "c"',
+            'Path(__file__).parents[1] / "hooks"'])
+        self.assertEqual(
+            [
+                ".claude/settings.json",
+                "docs/x.md",
+                ".harness/c.json",
+                ".github/w.yml",
+                "a",
+                "b",
+                ".harness/r.py",
+                ".claude/skills",
+                ".claude/c",
+                ".claude/hooks"],
+            _spelt(text))
 
     def test_every_leg_step_obeys_the_decision(self) -> None:
         conditions = [line.strip() for line in _code_lines(CI)
@@ -277,9 +307,11 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
         gated = [line for line in conditions if "steps.leg.outputs.test != 'false'" in line]
         # The positive control: each gated leg-only step is a suite run, the Defender switch or the move of TEMP, so a
         # step the pattern stops reading, or a new kind of step, fails here rather than passing unread.
-        self.assertEqual(len(gated),
-                         len(re.findall(r'-p "test_|Set-MpPreference|"TEMP=', "\n".join(_code_lines(CI)))))
-        self.assertEqual(len(conditions), len(gated) + 2, "only the decision and the proof that may lift it are ungated")
+        self.assertEqual(len(gated), len(re.findall(r'-p "test_|Set-MpPreference|"TEMP=', "\n".join(_code_lines(CI)))))
+        self.assertEqual(
+            len(conditions),
+            len(gated) + 2,
+            "only the decision and the proof that may lift it are ungated")
 
     def test_every_leg_runs_the_suite_through_the_shard_runner(self) -> None:
         # The windows and macos legs once ran it serially, which made them the slowest job in the workflow.
@@ -287,8 +319,9 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
         code = "\n".join(_code_lines(CI))
         step = code.split("- name: Test the review helpers", 1)[1].split("- name:", 1)[0]
         script = [line.strip() for line in step.split("run: |", 1)[1].splitlines() if line.strip()]
-        self.assertEqual(["bash --version | head -n 1",
-                          'python .claude/scripts/shard-harness-suite.py ${SLICE:+--slice "$SLICE"}'], script)
+        self.assertEqual(
+            ["bash --version | head -n 1", 'python .claude/scripts/shard-harness-suite.py ${SLICE:+--slice "$SLICE"}'],
+            script)
         self.assertIn("SLICE: ${{ matrix.slice && format('{0}/{1}', matrix.slice, matrix.slices) || '' }}", step)
 
     def test_the_viewer_suite_runs_against_the_payload(self) -> None:
@@ -346,8 +379,10 @@ class TheSlicesTests(unittest.TestCase):
         # `test_ruleset.py` reads an `os`-only leg as `payload-suites (<os>)`, which this expression is what makes true.
         job = "\n".join(_code_lines(CI)).split("\n  payload-suites:\n", 1)[1]
         name = " ".join(re.search(r"^    name: >-\n((?:      .+\n)+)", job, re.MULTILINE).group(1).split())
-        self.assertEqual("payload-suites (${{ matrix.os }}${{ matrix.slice && format(', slice {0} of {1}', "
-                         "matrix.slice, matrix.slices) || '' }})", name)
+        self.assertEqual(
+            "payload-suites (${{ matrix.os }}${{ matrix.slice && format(', slice {0} of {1}', "
+            "matrix.slice, matrix.slices) || '' }})",
+            name)
 
     def test_a_sliced_systems_context_is_green_only_on_every_leg_green(self) -> None:
         code = "\n".join(_code_lines(CI))
@@ -369,8 +404,10 @@ class TheSlicesTests(unittest.TestCase):
     def test_each_leg_keeps_its_timings_under_a_name_of_its_own(self) -> None:
         # Two legs uploading one artefact name fail the second upload.
         step = "\n".join(_code_lines(CI)).split("- name: Keep the run's timings", 1)[1].split("- name:", 1)[0]
-        self.assertIn("name: harness-timings-${{ matrix.os }}${{ matrix.slice && "
-                      "format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}", step)
+        self.assertIn(
+            "name: harness-timings-${{ matrix.os }}${{ matrix.slice && "
+            "format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}",
+            step)
 
 
 if __name__ == "__main__":
