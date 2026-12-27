@@ -1,0 +1,37 @@
+/* One stroke tells what opens and what is open. */
+:is(.cap .plain, button.num .line, #yours h2 button, #sifts)::after { content: ""; display: inline-block; width: .4em; height: .4em; margin: 0 .15em .2em .45em; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+:is(.cap .plain[aria-expanded="true"], button.num[aria-expanded="true"] .line, #yours h2 button[aria-expanded="true"], #sifts[aria-expanded="true"])::after { margin-bottom: -.05em; rotate: 225deg; }
+.plain:hover { text-decoration: underline; } :where(header, #resources) button { cursor: pointer; }
+/* The head stays over what scrolls under it. */
+header { grid-column: 1 / -1; position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; padding: var(--s3) var(--s4);
+  background: var(--card); box-shadow: var(--lift); } #top, #rest { display: contents; } #themes { order: 1; padding-inline: var(--s2); } #sources { order: 2; }
+#red { order: -1; flex: 1 0 100%; color: var(--bad); font-weight: 600; overflow-wrap: anywhere; } #red a { color: inherit; }
+#sources { flex: 1 0 100%; max-height: 40vh; overflow: auto; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+#view { display: flex; } #view button { border-radius: 0; } #view :first-child { border-radius: var(--round) 0 0 var(--round); } #view :last-child { border-radius: 0 var(--round) var(--round) 0; border-left: 0; }
+#view button:hover { background: var(--pick); } #view button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+#seek { display: flex; align-items: center; gap: var(--s2); flex: 0 1 320px; min-width: 0; } #look { flex: 1; min-width: 0; } #look:hover { border-color: var(--accent); }
+kbd { padding: 0 6px; border-radius: var(--round-s); background: var(--bg); color: var(--dim); font: var(--type-s) ui-monospace, Consolas, monospace; }
+#state { margin-left: auto; font-variant-numeric: tabular-nums; } #pool:not([hidden]) ~ #mine::before { content: "·"; display: inline-block; margin: 0 var(--s2); color: var(--dim); font-weight: normal; }
+/* Its place is put on it as it opens, from the button and this width. */
+#theme { max-height: calc(100dvh - 72px); overflow: auto; position: fixed; inset: auto; width: 240px; margin: 0; padding: var(--s1) var(--s4) var(--s3); border: 1px solid var(--edge); border-radius: var(--round); background: var(--over); box-shadow: var(--shadow); color: var(--text); }
+#theme label { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) 0; cursor: pointer; } #theme h2 { color: var(--dim); font-size: var(--type-s); } #theme input { margin: 0; }
+/* A skin as it is in the theme that is on: its page, its card with a word on it, and its accent. */
+.swatch { display: flex; align-items: center; gap: var(--s1); width: 64px; height: 24px; margin-left: auto; padding: 3px var(--s1); border: 1px solid var(--edge); border-radius: var(--round-s); background: var(--bg); color: var(--text); font-size: 11px; line-height: 16px; }
+.swatch::before { content: "Аа"; flex: 1; border-radius: var(--round-s); background: var(--card); box-shadow: var(--lift); text-align: center; } .swatch::after { content: ""; width: 12px; height: 12px; border-radius: var(--round-s); background: var(--accent); }
+/* A sign is drawn, in one stroke and in the colour of its words. */
+.icon { width: 1.15em; height: 1.15em; vertical-align: -.2em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* The place of what is still being read. */
+.bones { display: grid; gap: var(--s2); padding: var(--s2) 0; } .bones span { height: 44px; border-radius: var(--round); background: var(--line); opacity: .55; } .bones span:last-child { width: 60%; }
+#blank { position: absolute; inset: 0; grid-template-columns: 1fr 1fr; padding: var(--s4); } #blank span { width: auto; height: auto; border-radius: var(--round-l); }
+h1 { font-size: var(--type-l); margin: 0; } h2 { font-size: 13px; margin: var(--s3) 0 var(--s1); } h2 small { font-weight: normal; }
+nav { overflow: auto; padding: 0 var(--s3) var(--s4); }
+#split { cursor: col-resize; touch-action: none; user-select: none; }
+#split:is(:hover, :active, :focus-visible) { background: var(--accent); }
+#archive { margin-top: var(--s4); border-top: 1px solid var(--line); padding-top: var(--s2); }
+nav summary { cursor: pointer; } #archive > summary { font-weight: 600; } #archive > label { display: block; margin-top: var(--s2); }
+main { display: flex; flex-direction: column; min-height: 0; margin: var(--s3) var(--s3) var(--s3) var(--s1); border-radius: var(--round-l); background: var(--card); box-shadow: var(--lift); }
+button, input, select, textarea { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--edge);
+  border-radius: var(--round); padding: var(--s1) var(--s2); }
+button:where(:hover:not(:disabled)) { background: var(--pick); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+#hint { position: fixed; z-index: 3; pointer-events: none; max-width: min(320px, 100vw - 8px); padding: var(--s1) var(--s2); background: var(--over); box-shadow: var(--shadow); border: 1px solid var(--edge); border-radius: var(--round); font-size: var(--type-s); }
