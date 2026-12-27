@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
@@ -3287,10 +3288,15 @@ class ServerTests(ServerCase):
                 self.assertTrue(answer.headers["Content-Security-Policy"].startswith("default-src 'none'; "))
                 self.assertLessEqual({f"/page/{name}.js" for name in IMPORT.findall(text)}, set(rv.PARTS))
 
+    def test_the_files_of_several_pages_opened_at_once_wait_and_are_not_refused(self):
+        with rv.Server(("127.0.0.1", 0), None) as server, contextlib.ExitStack() as asked:
+            for _ in range(60):
+                asked.enter_context(socket.create_connection(server.server_address, timeout=5))
+
     def test_no_part_joins_another_by_a_line_the_suites_cannot_read(self):
         for path, (file, kind) in rv.PARTS.items():
             if kind == "text/javascript":
-                left = re.findall(r"^\s*(?:import|export)\b.*", IMPORT.sub("", part(file.name)), re.M)
+                left = re.findall(r"^[ \t]*(?:import|export)\b.*", IMPORT.sub("", part(file.name)), re.M)
                 with self.subTest(path):
                     self.assertLessEqual(len(left), 1)
                     self.assertTrue(all(line.startswith("export {") for line in left))
