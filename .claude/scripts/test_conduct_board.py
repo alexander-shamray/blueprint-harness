@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -370,6 +370,43 @@ class TheRun(Workspace):
             lines = self.main("status", "--run", self.run_name)[1].splitlines()
         self.assertIn("tasks: not counted: KeyError: 'x'", lines)
         self.assertIn("open questions: none", lines)
+
+    def cancelled(self, repo, worktree, *minutes_ago, **fields):
+        """A transcript of the executor in `worktree` holding a cancelled hook at each of `minutes_ago`."""
+        at = [(cb.now() - timedelta(minutes=ago)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+              for ago in minutes_ago]
+        records = [{"type": "attachment", "timestamp": each, "attachment": {"type": "hook_cancelled", **fields}}
+                   for each in at]
+        self.put(cb.PROJECTS / cb.project_slug(str(self.parent / repo / worktree)) / "s.jsonl",
+                 "".join(f"{json.dumps(record)}\n" for record in ("not a record", *records)))
+
+    def waves(self):
+        return [line for line in self.main("status", "--run", self.run_name)[1].splitlines() if line.startswith("wave: ")]
+
+    def running(self, sid, repo, *gids):
+        """A night of `repo` whose groups `gids` run, each in a worktree of its own name."""
+        path = self.parent / repo / "artifacts" / "dispatch" / self.run_name
+        self.put(path / "state.json", json.dumps({"groups": {
+            gid: {"status": "running", "worktree": f".claude/worktrees/{gid.lower()}"} for gid in gids}}))
+        return cb.Night(sid, repo, path, len(gids), len(gids))
+
+    def test_status_names_a_wave_of_cancelled_hooks_in_several_executors(self):
+        self.start()
+        nights = [self.running("s1", BACKEND, "A1", "A2"), self.running("s2", ADMIN, "B1")]
+        self.enterContext(mock.patch.object(cb, "holding", lambda *_: nights))
+        self.assertEqual([], self.waves())
+        # One executor alone, whatever its number, is that executor's own.
+        self.cancelled(BACKEND, ".claude/worktrees/a1", 9, 8)
+        self.assertEqual([], self.waves())
+        # Another's, but not at the same time; a hook the session itself stopped; and one long past.
+        self.cancelled(BACKEND, ".claude/worktrees/a2", 20)
+        self.cancelled(ADMIN, ".claude/worktrees/b1", 8, timedOut=False)
+        self.assertEqual([], self.waves())
+        self.cancelled(ADMIN, ".claude/worktrees/b1", 7, 300, timedOut=True)
+        said = self.waves()
+        self.assertEqual(1, len(said), said)
+        self.assertRegex(said[0], r"^wave: 3 hooks cancelled at their limits in 2 executors at once, "
+                                  r"\d\d:\d\d to \d\d:\d\d: s1 A1, s2 B1; ")
 
     def test_status_is_fourteen_lines_at_most(self):
         self.start()

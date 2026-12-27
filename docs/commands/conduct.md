@@ -746,6 +746,16 @@ functions: `pairs_facts`, `idle_seats`, `priority_facts` and the last reading.
 A reason an executor is idle has a kind, one of `IDLE_KINDS`, which the page
 words in Russian; a test of each side holds the two to one set.
 
+**A wave of cancelled hooks is said.** On 2026-12-27 hooks died at their
+limits in several executors at once and a simple call took minutes, while each
+executor alone looked merely slow (#1674). So `status` prints `wave: <n> hooks
+cancelled at their limits in <k> executors at once, <from> to <to>: …`, read
+from the running executors' transcripts of the last `WAVE` minutes, where two
+or more had one within `WAVE_APART` minutes of each other. No line is no wave.
+It asks nothing of the session: those executors are slow and not stuck, and
+stopping one mends nothing. What makes such a wave is
+`docs/harness-boundaries.md`'s, *Index hint hooks and hook wiring*.
+
 **The tasks are said in four numbers.** `status` prints `tasks: <n> ready; <n> in
 work; <n> standing (<n> <reason>, …); <n> done`, from `Runs.totals`, the function
 the run viewer leads with (`README.md`, *The run viewer*), so the two count

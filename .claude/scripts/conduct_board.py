@@ -18,7 +18,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -31,6 +31,7 @@ import deps_run
 import dispatch_board
 import dispatch_run
 import gh_limit
+import hang_watch
 import heavy_work
 import issue_decisions
 import issue_filing
@@ -111,6 +112,8 @@ MOST, CLIMB_READINGS, FALL_READINGS, SPELL_SLACK = 0.75, 3, 2, 3
 # For how many minutes a thing stands before the listener wakes the session for it: executors idle over work that could
 # start or a machine overloaded, and an executor that writes nothing.
 STOOD, SILENT = 10, 30
+# How many minutes back `status` looks for cancelled hooks, and how near two executors' are to be one wave.
+WAVE, WAVE_APART = 30, 5
 # For how many minutes a night may hold an executor it does not run before the pool lends it to a night that waits.
 # *Budget*, in docs/commands/conduct.md, has what was measured.
 SEAT_FOR = 5
@@ -4044,6 +4047,44 @@ def slept_lines(directory):
     return [f"the machine slept {'; '.join(f'{at} to {end:%H:%M}' for at, (_, end) in zip(said, kept))}"] if kept else []
 
 
+def _cancelled(path, since):
+    """When each hook the transcript at `path` tells of was cancelled, from `since` on. One whose record says it did not
+    pass its limit was stopped with its session."""
+    found = []
+    for line in hang_watch._tail_lines(path, hang_watch.TAIL):
+        if '"hook_cancelled"' not in line:
+            continue
+        with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            record = json.loads(line)
+            at = moment(record["timestamp"])
+            if (record["attachment"]["type"] == "hook_cancelled" and record["attachment"].get("timedOut") is not False
+                    and at and at >= since):
+                found.append(at)
+    return found
+
+
+def wave_lines(directory, steps, entries):
+    """One line where several executors had hooks cancelled at once: each alone looks merely slow, and what holds them
+    all is the machine's."""
+    since, repos, found = now() - timedelta(minutes=WAVE), scope(directory), []
+    for night in (night for night in holding(directory, steps, entries) if night.path):
+        repo = repos.get(night.repo) or repository(night.repo)
+        with contextlib.suppress(Refusal, OSError):
+            for gid, entry in load_state(night.path).get("groups", {}).items():
+                if not isinstance(entry, dict) or entry.get("status") != "running":
+                    continue
+                for path in _sessions(repo, entry):
+                    if path.suffix == ".jsonl" and path.stat().st_mtime >= since.timestamp():
+                        found += [(at, f"{night.sid} {gid}") for at in _cancelled(path, since)]
+    near = timedelta(minutes=WAVE_APART)
+    wave = sorted((at, who) for at, who in found if any(other != who and abs(at - then) <= near for then, other in found))
+    if not wave:
+        return []
+    who = sorted({each for _, each in wave})
+    return [f"wave: {len(wave)} hooks cancelled at their limits in {len(who)} executors at once, {wave[0][0]:%H:%M} to "
+            f"{wave[-1][0]:%H:%M}: {', '.join(who)}; every shell starts slowly there, so they are slow and not stuck"]
+
+
 def status_lines(directory):
     state, steps = load(directory, "state.json"), plan(directory)
     entries, waiting = load(directory, "children.json"), _open(load(directory, "questions.json"))
@@ -4053,7 +4094,7 @@ def status_lines(directory):
              + (f" ({filed_today()} of {FILINGS_A_DAY} today)" if state.get("autofile") else "")
              + f", {prompts_line(directory)}, {', '.join(state['repos'])}", pairs_line(directory),
              idle_line(directory, steps, entries, load(directory, "questions.json")), machine_line(state.get("machine")),
-             *slept_lines(directory), *priority_lines(directory),
+             *slept_lines(directory), *wave_lines(directory, steps, entries), *priority_lines(directory),
              tasks_line(found, uncounted), *(yours_lines(yours) if yours else []), *heavy_work.lines(),
              weekly_limit.line(ROOT), *([gh_limit.line()] if gh_limit.reading() else []), *minutes_line(directory)]
     if pairs_changes(directory):
