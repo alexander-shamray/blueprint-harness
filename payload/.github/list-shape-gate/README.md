@@ -63,9 +63,10 @@ included, are compared before and after, and in Python its blocks too, and
 where one differs nothing is written. Line ends and a byte order mark stay as
 they were. A second run changes nothing.
 
-Left to a hand, and named with exit 1: several names in one declaration that
-does not fit one line, since taking it apart changes its tokens, and a list
-indented by tabs. In TypeScript run Prettier after it.
+Left to a hand, and named with exit 1: several names in one declaration,
+since taking it apart changes its tokens, in C# where it does not fit one
+line and in TypeScript wherever it runs over several; and a list indented by
+tabs. In TypeScript run Prettier after it.
 
 ## How it runs
 
