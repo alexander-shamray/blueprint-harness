@@ -42,6 +42,7 @@ from conduct_board import (
     open_night,
     opened,
     owe,
+    paused,
     place_new,
     plan,
     reached,
@@ -57,6 +58,7 @@ from conduct_board import (
     stands,
     stopped,
     survey,
+    sync_name,
     unsettled,
     waking)
 from dispatch_board import (
@@ -70,6 +72,7 @@ from dispatch_board import (
     helper,
     one_line,
     path_which)
+from harness_sync.pr import HOLD, SETTLED, SYNC_HEAD
 from dispatch_run import (
     NIGHT_RESULT,
     NO_CWD_SEARCH,
@@ -119,6 +122,9 @@ SEATS_ENV = "HARNESS_SEATS_FILE"
 SYNC_WORKFLOW = "sync.yml"
 OVERDUE = timedelta(hours=5)
 SYNC_RUNS = 20
+# How long the mark that holds a paused target's syncs stands, and what is left of it when the listener sets it again.
+# It is set in the target, so one whose conductor died has to lapse by itself.
+HOLD_FOR, HOLD_LEFT = timedelta(days=2), timedelta(days=1)
 OID = re.compile(r"[0-9a-f]{40}")
 
 
@@ -424,7 +430,7 @@ def _harness():
 
 
 def _sync_runs(harness):
-    """sync.yml's newest runs, newest first, each with its status, start and the commit of main it ran for."""
+    """sync.yml's newest runs, newest first, each with its status, event, start and the commit of main it ran for."""
     out = _gh(
         harness,
         "run",
@@ -436,11 +442,11 @@ def _sync_runs(harness):
         "--limit",
         str(SYNC_RUNS),
         "--json",
-        "status,createdAt,headSha")
+        "status,event,createdAt,headSha")
     try:
         runs = json.loads(out)
         if isinstance(runs, list) and all(isinstance(run, dict) and moment(run["createdAt"])
-                                          and isinstance(run["status"], str) and isinstance(run["headSha"], str)
+                                          and all(isinstance(run[key], str) for key in ("status", "event", "headSha"))
                                           for run in runs):
             return runs
     except (ValueError, LookupError, TypeError):
@@ -512,19 +518,123 @@ def _fixed(directory):
     return [held[key] for key in fixed]
 
 
+def _start_sync(harness, repos=()):
+    """Start sync.yml for `repos` alone, or for every target."""
+    named = ("-f", f"targets={', '.join(sorted(sync_name(repo) for repo in repos))}") if repos else ()
+    _gh(harness, "workflow", "run", SYNC_WORKFLOW, "--repo", harness.slug, "--ref", "main", *named)
+
+
+def _set_hold(repo, end=None):
+    """Leave in the target one mark that holds its syncs until `end`, or none."""
+    refs, mark = f"repos/{repo.slug}/git", end and f"{HOLD}{end}"
+    found = _gh(repo, "api", f"{refs}/matching-refs/{HOLD.removeprefix('refs/')}", "--jq", ".[].ref").split()
+    # The new one first, so that no sync falls between two marks.
+    if mark and mark not in found:
+        _gh(repo, "api", f"{refs}/refs", "-f", f"ref={mark}", "-f", f"sha={_main_tip(repo)}")
+    for old in found:
+        if old != mark:
+            _gh(repo, "api", "-X", "DELETE", f"{refs}/{old}")
+
+
+def _hold_syncs(directory):
+    """Hold the syncs of each repository the plan pauses, and give up the hold of each it no longer does: those, whose
+    one sync is owed now. The marks are kept beside the runs, since the next run takes over what this one left. A mark
+    GitHub refuses is tried again at the next pass and stops nothing."""
+    ends, base = paused(plan(directory)), conduct_board.conduct_dir()
+    kept, over = load(base, "holds.json"), []
+    for name in sorted({*ends, *kept}):
+        end, until = ends.get(name), moment(kept.get(name))
+        if end and until and until <= end and (until == end or until - now() > HOLD_LEFT):
+            continue
+        until = end and min(end, now() + HOLD_FOR).replace(microsecond=0)
+        repo = repository(name)
+        try:
+            if not repo.slug:
+                raise Refusal(repo.held)
+            _set_hold(repo, until and int(until.timestamp()))
+        except Refusal as error:
+            _log(directory, f"hold of {name}'s syncs not {'set' if end else 'ended'}: {error}")
+            continue
+        if end:
+            kept[name] = until.isoformat()
+            save(base, "holds.json", kept)
+        else:
+            over.append(repo)
+    return over
+
+
+def _resumed(directory, harness):
+    """Start the one sync of each target whose pause has ended, and say so."""
+    over = _hold_syncs(directory)
+    if not over:
+        return None
+    _start_sync(harness, over)
+    # Only now: a start that failed is made again at the next pass.
+    base, names = conduct_board.conduct_dir(), [repo.name for repo in over]
+    save(base, "holds.json", {name: until for name, until in load(base, "holds.json").items() if name not in names})
+    return f"sync: dispatched {SYNC_WORKFLOW} for {', '.join(names)}: the pause there ended"
+
+
+def _put_off(directory, harness, whole):
+    """Start the syncs the newest run for every target put off, since it met one opened within the hour before it, and
+    say so. Each such run is looked into once, when that hour is over."""
+    at = whole and moment(whole["createdAt"])
+    if not at or now() - at < SETTLED or load(directory, "sync.json").get("looked") == whole["createdAt"]:
+        return None
+    late, resting = [], paused(plan(directory))
+    for repo in scope(directory).values():
+        if repo.held or repo.name in resting:
+            continue
+        found = _gh(
+            repo,
+            "pr",
+            "list",
+            "--repo",
+            repo.slug,
+            "--state",
+            "open",
+            "--limit",
+            "200",
+            "--json",
+            "headRefName,createdAt")
+        try:
+            if any(SYNC_HEAD.fullmatch(pull["headRefName"]) and not whole["headSha"].startswith(pull["headRefName"][-7:])
+                   and timedelta() <= at - moment(pull["createdAt"]) < SETTLED for pull in json.loads(found)):
+                late.append(repo)
+        except (ValueError, LookupError, TypeError):
+            raise Refusal(f"gh pr list in {repo.slug} did not print a list of pull requests") from None
+    if late:
+        _start_sync(harness, late)
+    with state_lock(directory):
+        save(directory, "sync.json", {**load(directory, "sync.json"), "looked": whole["createdAt"]})
+    return late and (f"sync: dispatched {SYNC_WORKFLOW} for {', '.join(repo.name for repo in late)}: the last run found "
+                     "a sync there under an hour old") or None
+
+
 def sync_due(directory):
-    """Dispatch sync.yml on main where a sync waits on a fix that has closed, or its schedule is overdue, and say why;
-    None where neither, or where a run for main's tip was made, is waiting or another is still running."""
+    """Dispatch sync.yml on main where a target's pause has ended, a sync waits on a fix that has closed, one was put
+    off for the hour, or the schedule is overdue, and say why; None where none is so, or where a run is waiting or still
+    running. A start for the targets it names counts for those alone."""
     harness = _harness()
-    tip = _main_tip(harness)
-    if load(directory, "sync.json").get("tip") == tip:
-        return None
-    runs = _sync_runs(harness)
+    if said := _resumed(directory, harness):
+        return said
+    tip, sent, runs = _main_tip(harness), load(directory, "sync.json"), _sync_runs(harness)
     # A queued run syncs main's tip as its job starts; one already running is let end, and the next pass judges again.
-    if any(run["headSha"] == tip or run["status"] != "completed" for run in runs):
+    if any(run["status"] != "completed" for run in runs):
         return None
-    fixed = _fixed(directory)
-    newest = max((moment(run["createdAt"]) for run in runs), default=None)
+    # A start by hand or by a night may have named its targets, which no list of runs tells, so only the schedule's and
+    # this run's own count for every target.
+    whole = [run for run in runs if run["event"] == "schedule" or run["headSha"] == sent.get("tip")]
+    if said := _put_off(directory, harness, whole[0] if whole else None):
+        return said
+    resting = paused(plan(directory))
+    fixed = [record for record in _fixed(directory) if record["repo"] not in resting]
+    if sent.get("tip") == tip or any(run["headSha"] == tip for run in whole):
+        return None
+    # In a list cut before it reached one, the oldest start stands for it.
+    newest = max(
+        (moment(run["createdAt"]) for run in whole or (runs[-1:] if len(runs) >= SYNC_RUNS else ())),
+        default=None)
     if fixed:
         why = "; ".join(f"{record['repo']}#{record['pr']} waited on {', '.join(record['issues'])}, closed"
                         for record in fixed)
@@ -533,9 +643,10 @@ def sync_due(directory):
                else f"main moved and {SYNC_WORKFLOW} has no run")
     else:
         return None
-    _gh(harness, "workflow", "run", SYNC_WORKFLOW, "--repo", harness.slug, "--ref", "main")
+    _start_sync(harness, [repository(name) for name in {record["repo"] for record in fixed}])
     with state_lock(directory):
-        save(directory, "sync.json", {"tip": tip, "at": stamp(), "why": why})
+        if not fixed:
+            save(directory, "sync.json", {**load(directory, "sync.json"), "tip": tip, "at": stamp(), "why": why})
         held = load(directory, "syncs.json")
         for record in fixed:
             held.get(f"{record['repo']}#{record['pr']}", {})["dispatched"] = tip
