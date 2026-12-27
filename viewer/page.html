@@ -646,7 +646,7 @@ function groupTask(n, g) {
   // Beside the button and not in it, since a button holds no link; the frame round both is as good to press, but for a link.
   const box = el("div", "deal"), told = nodes => { const ways = el("div", "traced led-by"); ways.append(...nodes); return ways; };
   box.append(row, ...many ? [told(linesOf(rows, key)), under, ...led ? pullsOf(ids, key).map(pulls => told([pulls])) : []] : [told(waysOf(ids, key))]);
-  box.onclick = e => { if (!e.target.closest("a, button")) row.click(); };
+  if (g.log) box.onclick = e => { if (!e.target.closest("a, button")) row.click(); };
   return box;
 }
 

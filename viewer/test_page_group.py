@@ -62,6 +62,11 @@ cases["a press anywhere on a card but on a link chooses it, and its colour goes 
   group.querySelector(".line").click(); same(chosen()?.endsWith("/A1"), true, "a line of the group"); same(colours(group), [picked.dark, "rgba(0, 0, 0, 0)"], "its colour");
   $$("#runs .deal")[1].querySelector(".led-by").click(); same(chosen()?.endsWith("/A2"), true, "beside the links");
 };
+cases["a tap on what is told of a card with no journal brings its tooltip out"] = async () => {
+  const known = "2026-01-02T00:00:00+00:00", { runs } = shown({ ...one, log: false }); sized(360); await open("/", null, { runs: { ...runs, links: { ...runs.links, "shop#7": { ...runs.links["shop#7"], known } } } });
+  const age = $("#runs .deal .pulls small"); age.dispatchEvent(new win.PointerEvent("click", { bubbles: true, pointerType: "touch" }));
+  same([$("#hint").hidden, $("#hint").textContent], [false, age.title], "the tooltip");
+};
 cases["no title holds the paths its work needs"] = async () => {
   sized(1400); const { search } = given, group = { ...three, title: [1, 2, 3].map(n => many(n) + PATHS).join("; "), tasks: three.tasks.map(({ title, ...rest }) => rest) }, lone = { ...one, title: `alone${PATHS}` };
   await open("/", null, { ...shown(group, lone), search: { ...search, groups: search.groups.map(g => ({ ...g, title: `found${PATHS}` })) } });
@@ -96,7 +101,7 @@ class GroupPageTests(unittest.TestCase):
         for name, wrong in found.items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertEqual(13, len(found))
+        self.assertEqual(14, len(found))
 
 
 class TitleTests(unittest.TestCase):
