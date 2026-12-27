@@ -559,9 +559,11 @@ alone does not: one near 60 was seen on both sides in the first readings, and
 one of 101 to 117 with the processor half idle in the later ones. So a queue
 over 100 counts only with a second sign in the same reading, a start over 0.2 s
 or the processor over 95 % busy, for threads that pile up before starts slow.
-Alone it counts past 250. That bound comes from the journal of a run, which
-keeps the queue and the start of each reading that crosses a limit but not the
-use. Of its 171 such lines from 2026-12-23 to 2026-12-27, by the queue:
+Alone it counts past 250. That bound comes from the journal of a run, whose
+line on a reading that crosses a limit names each value past its own and no
+other, and never the use. So a line without the queue is counted below as up to
+100, and one without a start as not over 0.3 s. Of its 171 such lines from
+2026-12-23 to 2026-12-27, by the queue:
 
 | Queue | Lines | With a start over 0.3 s |
 |---|---|---|
