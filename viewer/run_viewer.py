@@ -360,11 +360,15 @@ def rerun_end(_root, _path, asked):
     return {"ended": max(ends).isoformat()}
 
 
+# How the reason starts where it is the viewer that asks nothing.
+UNASKED = "GitHub не спрашивают"
+
+
 def unasked():
     """Why GitHub is not asked now, "" where it is: what is left of its hourly limit is a merge's."""
     window = gh_limit.worst()
     return "" if window is None or window.share < gh_limit.HELD else (
-        f"GitHub не спрашивают до {gh_limit.clock(window.reset)}: его часовой лимит использован на {window.share} %")
+        f"{UNASKED} до {gh_limit.clock(window.reset)}: его часовой лимит использован на {window.share} %")
 
 
 def api_limit():
@@ -852,7 +856,7 @@ class Runs:
         filed = [(name, each) for name, today in read for each in today["filed"]]
         since = [today["since"] for _, today in read if today["since"] is not None]
         # One GitHub never told of has no such time. `at` is the oldest of theirs, `repos` None where that is all of them, and
-        # `held` that the viewer itself does not ask, for the hourly limit.
+        # `held` that the viewer itself did not ask, for the hourly limit, by the reason of the last try and not the limit now.
         late = [repo for repo in repos if repo["unread"] and repo["asked"]]
         return {**task_graph.total([repo["summary"] for repo in repos]),
                 "syncing": sum(repo["syncing"] for repo in repos) or None,
@@ -860,7 +864,7 @@ class Runs:
                 "unread": sorted({*absent, *(repo["name"] for repo in repos if repo["error"])}) or None,
                 "stale": {"at": min(repo["asked"] for repo in late),
                           "repos": None if len(late) == len(repos) else [repo["name"] for repo in late],
-                          "held": bool(unasked())} if late else None,
+                          "held": all(repo["unread"].startswith(UNASKED) for repo in late)} if late else None,
                 "filed": [f"{name}#{each['number']}" for name, each in filed] if read else None,
                 "filed_paused": sum(task_graph.on_hold(each) for _, each in filed) or None,
                 "filed_since": sum(since) if since else None,
