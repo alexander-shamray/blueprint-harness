@@ -1,8 +1,8 @@
 // The cards of tasks: a group of a night, its pull requests, its load and what it is at.
 import { el, sketch, TASKS, state, lasting, spent, quiet, plural, comma, number, gigabytes, leads } from "./words.js";
 import { phone, unfolded, opens } from "./record.js";
+import { marksOf } from "./lists.js";
 import { chosen, bring, choose } from "./journal.js";
-import { marksOf } from "./frame.js";
 
 function task(key, query, parts, hasLog) {
   const b = el("button", "task");

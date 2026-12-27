@@ -3,8 +3,9 @@ import { $, el, ICONS, sketch, TASKS, HELD, stateOf, FRESH, SYNC, BUMPS, titled,
 import { mem, phone } from "./record.js";
 import { lexicon, findable, searcher } from "./search.js";
 import { traced, pullsOf, waitedOf } from "./tasks.js";
+import { numbered, lateFor, resumes } from "./lists.js";
 import { bring, seek } from "./journal.js";
-import { go, lose, ask, numbered, lateFor, resumes, GRAPH, breaks, panelled, turnTo } from "./frame.js";
+import { go, lose, ask, GRAPH, breaks, panelled, turnTo } from "./frame.js";
 
 // The graph of tasks.
 // What an island lacks, as a mark at it: why is told by the sign of the data. A repository outside the run is dim there.
