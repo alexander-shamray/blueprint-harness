@@ -104,7 +104,9 @@ class RedMainTests(base.Case):
     def test_a_red_main_whose_row_ends_on_paths_holds_the_rest(self):
         self.tasks(self.row(1, title="main is red; needs `a/b.yml`", group="B1"), self.row(2, group="B2"))
         nodes = self.nodes()
-        self.assertEqual(("main is red", "error", "main"), (nodes["shop#1"]["title"], nodes["shop#1"]["state"], nodes["shop#2"]["part"]))
+        self.assertEqual(
+            ("main is red", "error", "main"),
+            (nodes["shop#1"]["title"], nodes["shop#1"]["state"], nodes["shop#2"]["part"]))
 
 
 class TitleTests(unittest.TestCase):
