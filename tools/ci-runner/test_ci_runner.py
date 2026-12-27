@@ -4,7 +4,9 @@ import base64
 import contextlib
 import importlib.util
 import io
+import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -167,7 +169,7 @@ def run(argv, github=None, environ=None):
             return "carried /root/.npm\n"
         if args[0] == "run":
             return "".join(f"missing {pin} curl: (28) stalled\n" if pin in fake.missing else f"fetched {pin}\n"
-                           for pin in args[args.index("/cache") + 1:])
+                           for pin in args[args.index("fetch") + 2:])
         return ""
 
     out, err = io.StringIO(), io.StringIO()
@@ -266,6 +268,7 @@ class OrderTest(unittest.TestCase):
                 "action_pins",
                 "docker run",
                 "checkout_pins",
+                "docker run",
                 "docker run",
                 "set_variable"],
             kinds(log))
@@ -563,14 +566,17 @@ class ArchiveTest(unittest.TestCase):
     def test_on_fetches_the_archives_before_the_variable_sends_the_runner_a_job(self):
         code, log, text = run(["on", BACKEND])
         self.assertEqual(0, code)
-        self.assertEqual(["action_pins", "docker run", "checkout_pins", "docker run", "set_variable"], kinds(log)[-5:])
+        self.assertEqual(
+            ["action_pins", "docker run", "checkout_pins", "docker run", "docker run", "set_variable"],
+            kinds(log)[-6:])
         self.assertIn("2 fetched", text)
 
     def test_on_goes_on_where_the_pins_cannot_be_read_or_an_archive_does_not_come(self):
         for broken, said in (
             ({"pins": None}, "Contents: read"),
             ({"missing": (PYTHON,)}, PYTHON),
-            ({"missing": (PLATFORM,)}, PLATFORM)
+            ({"missing": (PLATFORM,)}, PLATFORM),
+            ({"missing": ci_runner.PYTHONS}, f"Pythons not fetched: {ci_runner.PYTHONS[0]}")
         ):
             for state in ({}, {"container": "running", "online_after": 0, "started": True}):
                 with self.subTest(said=said, state=state):
@@ -581,7 +587,7 @@ class ArchiveTest(unittest.TestCase):
     def test_cache_touches_no_runner_and_no_variable_and_reads_every_repository_where_none_is_named(self):
         code, log, _ = run(["cache"])
         self.assertEqual(0, code)
-        self.assertEqual(["action_pins", "docker run", "checkout_pins", "docker run"] * 2, kinds(log))
+        self.assertEqual(["action_pins", "docker run", "checkout_pins", "docker run", "docker run"] * 2, kinds(log))
         self.assertEqual([BACKEND, FRONTEND], [entry[1] for entry in log if entry[0] == "action_pins"])
 
     def test_cache_that_misses_an_archive_names_it_and_fails(self):
@@ -599,9 +605,58 @@ class ArchiveTest(unittest.TestCase):
         self.assertIn("Unable to find image", str(raised.exception))
         self.assertNotIn("curl", str(raised.exception))
 
-    def test_a_repository_that_pins_no_action_starts_no_container(self):
+    def test_a_repository_that_pins_no_action_starts_a_container_for_the_python_alone(self):
         code, log, _ = run(["cache", BACKEND], github=lambda log: FakeGitHub(log, pins=()))
-        self.assertEqual((0, ["action_pins", "checkout_pins"]), (code, kinds(log)))
+        self.assertEqual((0, ["action_pins", "checkout_pins", "docker run"]), (code, kinds(log)))
+
+    def test_the_python_goes_to_the_runners_tool_cache_at_the_path_it_runs_from(self):
+        # A build finds its own library by the path it was installed at, so another mount leaves one that never starts.
+        _, log, _ = run(["cache", BACKEND])
+        args = [entry[1] for entry in log if entry[0] == "docker"][-1]
+        mount = args[args.index("--volume") + 1]
+        self.assertIn(f"- {mount}\n", ci_runner.composed(NAMES))
+        self.assertEqual((mount.split(":")[1], *ci_runner.PYTHONS), args[args.index("fetch") + 1:])
+
+    @unittest.skipUnless(sys.platform == "linux", "the script runs in the runner's Linux image")
+    def test_a_python_is_fetched_once_and_only_a_marked_install_counts(self):
+        def fetch(cache, setup, *pins):
+            curl = ("curl() { while [ $# -gt 1 ]; do [ \"$1\" != --output ] || out=$2; shift; done; "
+                    "case $1 in *manifest.json) cat \"$MANIFEST\" ;; "
+                    "*) echo \"$1\" >> \"$ASKED\"; tar -czf \"$out\" -C \"$SETUP\" setup.sh ;; esac; }\n")
+            (setup_dir / "setup.sh").write_text(setup)
+            return subprocess.run(
+                ["bash", "-c", curl + ci_runner.FETCH_PYTHONS, "fetch", str(cache), *pins],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True).stdout.splitlines()
+
+        def build(version, stable=True):
+            files = [{
+                "platform": "linux",
+                "arch": arch,
+                "platform_version": system,
+                "download_url": f"{version}-{arch}"}
+                     for system in ("0.0", here) for arch in ("arm64", "x64")]
+            return {"version": version, "stable": stable, "files": files}
+
+        here = platform.freedesktop_os_release()["VERSION_ID"]
+        with tempfile.TemporaryDirectory() as root:
+            cache, setup_dir, asked = Path(root, "cache"), Path(root, "setup"), Path(root, "asked")
+            setup_dir.mkdir()
+            manifest = Path(root, "manifest.json")
+            manifest.write_text(json.dumps([build("3.15.0", False), build("3.14.2"), build("3.14.1"), build("3.1.4")]))
+            unmarked = 'mkdir -p "$AGENT_TOOLSDIRECTORY/Python/3.14.2/x64"\n'
+            marked = unmarked + 'touch "$AGENT_TOOLSDIRECTORY/Python/3.14.2/x64.complete"\n'
+            env = {"MANIFEST": str(manifest), "ASKED": str(asked), "SETUP": str(setup_dir)}
+            with mock.patch.dict(os.environ, env):
+                self.assertEqual(["missing 3.14 no pip"], fetch(cache, unmarked + "echo no pip >&2; exit 1\n", "3.14"))
+                self.assertEqual(["missing 3.14"], fetch(cache, unmarked, "3.14"))
+                self.assertEqual(
+                    [f"missing 3.15 no stable build for Ubuntu {here}", "fetched 3.14"],
+                    fetch(cache, marked, "3.15", "3.14"))
+                self.assertEqual(["kept 3.14"], fetch(cache, marked, "3.14"))
+            self.assertEqual(["3.14.2-x64"] * 3, asked.read_text().splitlines())
 
     def test_the_archives_are_written_where_the_runner_mounts_them_from_the_image_compose_builds(self):
         _, log, _ = run(["cache", BACKEND])
@@ -665,7 +720,7 @@ services:
 
     def test_the_checkouts_are_written_where_compose_reads_them_in_the_runner(self):
         _, log, _ = run(["cache", BACKEND])
-        args = [entry[1] for entry in log if entry[0] == "docker"][-1]
+        args = [entry[1] for entry in log if entry[0] == "docker"][1]
         host = args[args.index("--volume") + 1].removesuffix(":/cache")
         self.assertIn(f"- {host}:/root/.cache/docker-compose\n", ci_runner.composed(NAMES))
         self.assertEqual(PLATFORM, args[-1])
