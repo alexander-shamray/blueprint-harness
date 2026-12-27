@@ -456,7 +456,7 @@ function write(next) {
     run: chosen?.key ?? "", stand: chosen ? "" : standing?.key ?? mem.stand, kind: $("kind").value, search: $("search").value,
     // Until a journal is open, what was kept of one is still to be used.
     ...reading() ? { agent: $("agent").value || "", session, read: spotted = readAt ?? spot(), follow: $("follow").checked } : { agent: mem.agent, session: mem.session, read: mem.read, follow: mem.follow },
-    all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-200), seen: seenYours, drafts, list: listAt ?? rolls($("list")).scrollTop,
+    all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-200), seen: seenYours, drafts, list: listAt ?? listSpot(),
     ...Object.fromEntries(LOOKS.map(name => [name, $(name).value || mem[name]])) };
   owed = due;
   try { localStorage.setItem("viewer", JSON.stringify(now)); owed = null; for (const key of ["side", "flat", "legend"]) localStorage.removeItem(key); } catch {}
@@ -480,6 +480,16 @@ const rolls = box => !phone.matches ? box : inSight(box) ? document.documentElem
 // entry last read, for a window that changes its width.
 let opened = false, spotted = null;
 const tops = {};
+// Whether the head has gone up from over a list or a journal on a phone, whose reader is then at a place in it and not on the page.
+const headGone = box => rolls(box).scrollTop + $("top").offsetHeight > box.offsetTop;
+// What stands over a list or a journal may grow or shrink: the reader stays at the row they are at, and one at the head at the head.
+function steady(change) {
+  const box = phone.matches && [$("list"), $("log")].find(inSight); if (!box) return change();
+  const roll = rolls(box), top = roll.scrollTop, was = headGone(box) ? box.offsetTop : 0;
+  change(); roll.scrollTop = was ? top + box.offsetTop - was : top;
+}
+// The place in the list: in a phone's from the list's own top, or, with the head in sight, from the page's and below zero.
+const listSpot = () => { const box = $("list"), { scrollTop } = rolls(box); return !phone.matches || !inSight(box) ? scrollTop : headGone(box) ? scrollTop + $("top").offsetHeight - box.offsetTop : -scrollTop; };
 
 // The page, the task and the run stand in the address. What it names wins over the record, an empty name being none, and
 // what it leaves out is as it was.
@@ -501,7 +511,7 @@ function go(how) {
 }
 // What the page had to let go of, said until another is chosen.
 const losses = {};
-const lose = (what, text = "") => { losses[what] = text; $("lost").textContent = Object.values(losses).filter(Boolean).join(" · "); };
+const lose = (what, text = "") => { losses[what] = text; steady(() => { $("lost").textContent = Object.values(losses).filter(Boolean).join(" · "); }); };
 
 const unfolded = new Set(mem.unfolded);
 // What waited for the owner when they last had the list of it open.
@@ -1193,7 +1203,7 @@ function showSources() {
   opens(button, "sources", $("sources"), () => [...bad, ...all.filter(s => !s.wrong)].map(({ name, at, wrong, note }) => { const li = el("li", wrong ? "" : "dim");
     li.append(sketch("span", wrong ? "wait" : "ok", wrong ? "⚠" : "✓"), ` ${name}: ${[wrong || note, at ? `прочитано ${spent(at)} назад` : !wrong && !note && "читается при каждом ответе"].filter(Boolean).join(", ")}`); return li; }));
 }
-const breaks = (name, wrong = "") => { if ((broken[name] ?? "") !== wrong) { broken[name] = wrong; showSources(); } };
+const breaks = (name, wrong = "") => { if ((broken[name] ?? "") !== wrong) { broken[name] = wrong; steady(showSources); } };
 
 // A red `main` stops every launch in its repository, so it is said over both views, first of all.
 function showRed(red = []) {
@@ -1220,15 +1230,15 @@ async function runs() {
       const now = conducts(true), past = [...conducts(false), ...nights(false)], live = [...nights(true), ...starting], repos = el("div", "repos");
       repos.append(...live); if (live.length) now.push(repos);
       if (run) now.push(...queueLines(run));
-      const held = document.activeElement?.dataset?.key, said = hinted?.dataset.key, box = rolls($("list")), top = box.scrollTop;
-      // The page keeps the row the reader is at, though what stands over the list grows; at the head it stays at the head.
-      const over = () => phone.matches && top + $("top").offsetHeight > $("list").offsetTop ? $("list").offsetTop : 0, was = over();
-      showRed(all.red);
-      showResources(all); showYours(all.yours, all.tasks); showSources();
-      $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
-      $("past").replaceChildren(...past);
-      $("pastcount").textContent = String(past.length);
-      box.scrollTop = was ? top + $("list").offsetTop - was : top;
+      const held = document.activeElement?.dataset?.key, said = hinted?.dataset.key, top = $("list").scrollTop;
+      steady(() => {
+        showRed(all.red);
+        showResources(all); showYours(all.yours, all.tasks); showSources();
+        $("runs").replaceChildren(...now.length ? now : [el("p", "dim", "Открытых запусков нет.")]);
+        $("past").replaceChildren(...past);
+        $("pastcount").textContent = String(past.length);
+      });
+      $("list").scrollTop = top;
       if (held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
       // A tooltip outlives neither its chip, which goes without a word, nor its being put away, which the focus given back undoes.
       if (said !== held || hinted?.isConnected === false) hush();
@@ -1237,7 +1247,7 @@ async function runs() {
       if (reveal()) sought = widened = false;
       else if (!$("all").checked) $("all").checked = widened = true;
     }
-    settleList(); showWays();
+    settleList(); steady(showWays);
     // The server answers as if a file were empty when it meets it half-written, so one answer without the task is not enough.
     missed = away() ? missed + 1 : 0;
     if (missed > 1) {
@@ -1597,11 +1607,11 @@ function settleLog() {
   else if (row && readAt.n >= 0) roll.scrollTop = row.offsetTop - brink(box) + readAt.by;
   readAt = null;
 }
-function settleList() { if (listAt == null || !inSight($("list")) || !drawn) return; rolls($("list")).scrollTop = listAt; listAt = null; }
+function settleList() { if (listAt == null || !inSight($("list")) || !drawn) return; rolls($("list")).scrollTop = !phone.matches ? listAt : listAt > 0 ? listAt + $("list").offsetTop - $("top").offsetHeight : -listAt; listAt = null; }
 // The journal comes in place of the list, or the list in its place, each to where it was; one newly chosen has no place yet.
 function bring(journal) {
   if (journal === opened) return;
-  if (place() === "log") { if (journal) listAt ??= rolls($("list")).scrollTop; else readAt ??= spot(); }
+  if (place() === "log") { if (journal) listAt ??= listSpot(); else readAt ??= spot(); }
   opened = journal; document.documentElement.dataset.screen = screenNow(); go("pushState");
   if (place() !== "log") return;
   if (journal) { rolls($("log")).scrollTop = 0; settleLog(); } else settleList();
@@ -2367,7 +2377,7 @@ async function graph() {
 
 function turnTo(to, at) {
   const from = place(), page = document.documentElement;
-  if (to !== "log" && from === "log") { listAt ??= rolls($("list")).scrollTop; readAt ??= spot(); }
+  if (to !== "log" && from === "log") { listAt ??= listSpot(); readAt ??= spot(); }
   if (phone.matches) tops[from] = page.scrollTop;
   $("graph").hidden = to !== "graph"; $("lookup").hidden = to !== "search";
   // Nothing reads the graph while it is not shown, so nothing would take back that it was not read.
