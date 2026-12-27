@@ -3345,7 +3345,7 @@ def main(
                 waiting={**stuck, **dispatch_run.runner_waits(found)},
                 landing=dispatch_run.landing(found),
                 reserved=dispatch_run.reserving(found),
-                red=dispatch_run.awaited_red(found),
+                red=dispatch_run.awaited_red(found) & set(listed),
                 mode=mode_of(dispatch_run.load_state(directory) if directory is not None else {})) + holds
             if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
                 out += dispatch_run.unanswered(root, tasks, bodies)
