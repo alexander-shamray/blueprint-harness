@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from viewer import run_viewer as rv, search_index, test_page_memory as pages
 from viewer.test_page_touch import InParts
 from viewer.test_run_viewer import RUN, SESSION, Case, ScriptCase, called, said
+from viewer.whole_page import whole as whole_page
 
 SUMMARY = "This session is being continued from a previous conversation that ran out of context."
 RELOAD = "(Reload of /ship: nothing was run. Below is the text loaded earlier in this conversation.)\n\nTake the tree"
@@ -180,7 +181,7 @@ class JournalTests(ScriptCase):
                 "asked": asked or [["say prompt pr compact", ""], ["", ""]]})
 
     def test_the_messages_are_what_was_said_and_given_and_a_line_for_each_compaction(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole_page()
         self.assertEqual(2, page.count('<option value="say prompt pr compact">сообщения</option>'))
         whole = self.drawn([JOURNAL])
         self.assertEqual(

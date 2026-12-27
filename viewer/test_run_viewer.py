@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 from viewer import run_viewer as rv, task_graph
+from viewer.whole_page import IMPORT, part, whole
 import dispatch_board  # run_viewer puts its directory on the path
 import dispatch_run
 from dispatch_board import HEADERS, NUMBER_AT, SECTIONS, WAVE, Row
@@ -3267,9 +3268,32 @@ class ServerTests(ServerCase):
         policy = answer.headers["Content-Security-Policy"]
         nonce = policy.split("script-src 'nonce-")[1].split("'")[0]
         self.assertEqual((200, None), (answer.status, answer.headers["Access-Control-Allow-Origin"]))
-        self.assertIn(f'<script nonce="{nonce}">', text)
+        opened = re.findall(r"<(?:script|style|link rel=.stylesheet.)[^>]*>", text)
+        self.assertEqual([], [tag for tag in opened if f' nonce="{nonce}"' not in tag])
         self.assertNotIn("NONCE", text)
         self.assertNotIn("unsafe", policy)
+
+    def test_the_page_is_given_in_the_parts_it_names_and_no_other_file(self):
+        named = re.findall(r'(?:href|src)="(/page/[^"]*)"', self.get("/")[1])
+        self.assertEqual(list(rv.PARTS), named)
+        self.assertEqual({file.name for file, _ in rv.PARTS.values()}, {each.name for each in (rv.HERE / "page").iterdir()})
+        for path, (file, kind) in rv.PARTS.items():
+            with self.subTest(path):
+                answer, text = self.get(path)
+                self.assertEqual((200, file.read_text(encoding="utf-8")), (answer.status, text))
+                self.assertEqual(
+                    (f"{kind}; charset=utf-8", "no-store", "nosniff"),
+                    tuple(answer.headers[name] for name in ("Content-Type", "Cache-Control", "X-Content-Type-Options")))
+                self.assertTrue(answer.headers["Content-Security-Policy"].startswith("default-src 'none'; "))
+                self.assertLessEqual({f"/page/{name}.js" for name in IMPORT.findall(text)}, set(rv.PARTS))
+
+    def test_no_part_joins_another_by_a_line_the_suites_cannot_read(self):
+        for path, (file, kind) in rv.PARTS.items():
+            if kind == "text/javascript":
+                left = re.findall(r"^\s*(?:import|export)\b.*", IMPORT.sub("", part(file.name)), re.M)
+                with self.subTest(path):
+                    self.assertLessEqual(len(left), 1)
+                    self.assertTrue(all(line.startswith("export {") for line in left))
 
     def test_the_api_answers_in_json(self):
         answer, text = self.get("/api/runs")
@@ -3286,7 +3310,7 @@ class ServerTests(ServerCase):
 
 
 class KeyTests(ServerCase):
-    ROUTES = ("/", "/api/runs", "/api/graph", "/api/search?q=a", f"/api/log?repo=shop&run={RUN}&group=A1", "/none")
+    ROUTES = ("/", "/api/runs", "/api/graph", "/api/search?q=a", f"/api/log?repo=shop&run={RUN}&group=A1", "/none", *rv.PARTS)
 
     def setUp(self):
         super().setUp()
@@ -3677,7 +3701,7 @@ def contrast(one, other):
 
 class PageTests(unittest.TestCase):
     def test_no_rule_holds_a_colour_a_radius_or_a_duration_of_its_own(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         self.assertGreater(len(rules(page)), 200)
         self.assertEqual([], own_looks(page))
         # Each of these is seen, in a rule by itself and inside an at-rule.
@@ -3712,7 +3736,7 @@ class PageTests(unittest.TestCase):
             self.assertEqual([], own_looks(page.replace("</style>", f"#a {{ {good} }}</style>")), good)
 
     def test_the_graph_draws_in_the_tokens_alone(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         script = scripts(page)
 
         def drawn(text):
@@ -3729,7 +3753,7 @@ class PageTests(unittest.TestCase):
         self.assertLessEqual(set(json.loads(f"[{read}]")), set(colours(page)))
 
     def test_text_edges_and_signs_stand_out_on_every_surface_in_every_skin_and_both_themes(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         surfaces, states = ("bg", "card", "over", "pick", "panel", "tile"), (
             "run",
             "ok",
@@ -3760,7 +3784,7 @@ class PageTests(unittest.TestCase):
                             7 if skin == "contrast" else 4.5)
 
     def test_a_card_is_a_step_from_its_panel_and_the_panel_from_the_page(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         for skin, theme in itertools.product(SKINS, (0, 1)):
             inks = colours(page, skin)
             with self.subTest(skin=skin, theme=("light", "dark")[theme]):
@@ -3778,7 +3802,7 @@ class PageTests(unittest.TestCase):
                 self.assertEqual(bool(theme) and skin != "contrast", shades[0] > shades[1])
 
     def test_a_skin_is_a_block_of_tokens_and_nothing_else(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         named = [(selector, body) for selector, body in rules(page) if SKIN.search(selector)]
         self.assertEqual([f'[data-skin="{skin}"]' for skin in SKINS[1:]], [selector for selector, _ in named])
         first = tokens(page)
@@ -3794,7 +3818,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual([*SKINS], re.findall(r'class="swatch" data-skin="(\w+)"', menu))
 
     def test_the_density_changes_the_step_of_the_spaces_alone(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         self.assertEqual(
             [[':root[data-density="tight"]', [["--step", "3px"]]]],
             [each for each in rules(page) if "density" in each[0]])
@@ -3804,7 +3828,7 @@ class PageTests(unittest.TestCase):
             {name for name, value in tokens(page).items() if "--step" in value})
 
     def test_nothing_moves_for_a_reader_who_asked_for_no_movement(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         sheet = re.sub(r"/\*.*?\*/", "", re.search(r"<style[^>]*>(.*?)</style>", page, re.S)[1], flags=re.S)
         moving = r"(?<![\w-])(?:animation|transition)[\w-]*\s*:|scroll-behavior"
         begin = sheet.index("@media (prefers-reduced-motion: no-preference) {")
@@ -3819,7 +3843,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(["150ms", "200ms"], [tokens(page)[name] for name in ("--quick", "--slow")])
 
     def test_every_sign_of_a_state_has_an_icon_drawn_in_the_page(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         drawn = set(re.findall(r'"(.)": "M', re.search(r"const ICONS = \{(.*?)\};", page, re.S)[1]))
         # A table has a sign first, whatever it is a table of.
         signs = set(re.findall(r': \["([^"\w\s])", "', page))
@@ -3828,18 +3852,18 @@ class PageTests(unittest.TestCase):
         self.assertEqual({"—"}, signs - drawn)
 
     def test_log_text_never_becomes_markup(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         for way in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
             self.assertNotIn(way, page)
 
     def test_every_dispatch_status_the_runs_hold_has_a_word(self):
         from dispatch_run import ACTIVE, CLOSED, HANDED
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         for status in {*ACTIVE, *CLOSED, *HANDED, "verified", "merged-claimed"}:
             self.assertRegex(page, rf'(\b{status}|"{status}"): \[', status)
 
     def test_every_state_of_a_task_has_a_mark_and_a_word_of_its_own(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         table = re.search(r"const TASKS = \{(.*?)\};", page, re.S)[1]
         found = re.findall(r'(\w+): \["(.)", "(\w+)", "([^"]+)", "([^"]+)", "[^"]+"\]', table)
         waits = {*rv.task_graph.WAITING.values(), "tasks"}
@@ -3864,7 +3888,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(len(others), len({*others} - {"wait", "rest"}))
 
     def test_the_colours_of_the_states_read_as_text_and_are_told_apart_by_a_colour_blind_reader(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         table = re.search(r"const TASKS = \{(.*?)\};", page, re.S)[1]
         states = dict(re.findall(r'(\w+): \[".", "(\w+)"', table))
 
@@ -4391,7 +4415,7 @@ class ScriptCase(unittest.TestCase):
     clock = None
 
     def drive(self, driver, given):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         script = scripts(page)
         if self.clock:
             script = ("globalThis.Date = class extends Date { constructor(...at) { super(...at.length ? at : [%s]); } };\n"
@@ -4674,7 +4698,7 @@ class LayoutTests(ScriptCase):
 
     def test_every_reason_the_board_gives_an_idle_executor_or_a_move_has_words(self):
         board = rv.conduct_board
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         words = re.search(r"const SEATS = \{(.*?)\};\n", page, re.S)[1]
         self.assertEqual(set(board.IDLE_KINDS), set(re.findall(r"(\w+): (?:w|\(\)) =>", words)))
         moved = re.search(r"const MOVED = \{(.*?)\};", page, re.S)[1]
@@ -4867,7 +4891,7 @@ class LayoutTests(ScriptCase):
         self.assertEqual([None, None], [shut["pool"], faulty["pool"]])
 
     def test_the_page_draws_no_chart_of_the_day(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         for name in ("dayChart", "CHART_W", "keyline", "<progress", '"progress"'):
             self.assertNotIn(name, page)
 
@@ -4894,7 +4918,7 @@ class LayoutTests(ScriptCase):
                 [False, mock.ANY, mock.ANY],
                 [True, [], []]],
             shown)
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         # The header is over the journal and the graph alike, and this is the first thing under its bar.
         header = re.search(r"<header>.*?</header>", page, re.S)[0]
         self.assertIn('<div id="rest"><div id="red" role="alert" hidden></div>', header)
@@ -4909,7 +4933,7 @@ class LayoutTests(ScriptCase):
         self.assertEqual(("0", False), (shown["count"], shown["hidden"]))
 
     def test_the_archive_is_closed_until_it_is_opened(self):
-        self.assertIn('<details id="archive">', (rv.HERE / "page.html").read_text(encoding="utf-8"))
+        self.assertIn('<details id="archive">', whole())
 
     def test_an_open_night_shows_what_runs_first_and_folds_what_is_finished(self):
         statuses = {
@@ -5324,7 +5348,7 @@ class LayoutTests(ScriptCase):
             {"id": "#7", "severity": "low", "kind": "enhancement"},
             {"id": "#8", "severity": "high", "kind": "security"},
             {"id": "#9", "severity": None, "kind": None}]
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         for table, known in (("GRADES", task_graph.SEVERITIES), ("SORTS", task_graph.KINDS)):
             names = re.findall(r'"?([\w-]+)"?: \[', re.search(rf"const {table} = \{{(.*?)\}};", page, re.S)[1])
             self.assertEqual([*known], names[:len(known)])
@@ -6104,7 +6128,7 @@ class GraphPageTests(ScriptCase):
         self.assertEqual([True, True, False, False], self.drive(BACK_DRIVER, [few, more]))
 
     def test_what_a_drag_does_stays_in_sight_while_a_task_is_chosen(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         self.assertLess(page.index('<div id="scene">'), page.index('<div id="how"'))
         self.assertLess(page.index('<div id="how"'), page.index('<aside id="card"'))
         self.assertEqual(["двигает", "вращает"], re.findall("двигает|вращает", self.drive(HOW_DRIVER, {})[0]))

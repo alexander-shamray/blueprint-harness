@@ -6,6 +6,7 @@ browser needs no driver.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -215,6 +216,16 @@ WATCH = """onerror = said => { fetch("/done", { method: "POST", body: JSON.strin
 KEY = "k" * 43
 
 
+# What a case needs of the page in the frame. A top-level function of a module is no property of its window, so the part
+# that has one of these puts it there.
+ASKED = ("bring", "findable", "searcher", "snap", "take", "turnTo", "write")
+
+
+def asked(text):
+    here = [name for name in ASKED if re.search(rf"^(?:async )?function {name}\(", text, re.M)]
+    return f"{text}Object.assign(window, {{ {', '.join(here)} }});\n" if here else text
+
+
 def handler(runs, port, script, done):
     class Handler(rv.handler(runs, port, KEY)):
         def send_header(self, name, value):
@@ -222,9 +233,10 @@ def handler(runs, port, script, done):
 
         def _send(self, status, kind, body, policy="default-src 'none'", keep=False):
             if kind == "text/html" and self.path != "/suite":
-                text = body.decode().replace("5000)", f"{POLL})").replace("wait = 5000", f"wait = {POLL}")
-                broken = STORAGE.get(self.path.partition("?")[2])
+                text, broken = body.decode(), STORAGE.get(self.path.partition("?")[2])
                 body = (text.replace('">\n"use strict";', f'">\n"use strict";\n{broken}', 1) if broken else text).encode()
+            elif kind == "text/javascript":
+                body = asked(body.decode().replace("5000)", f"{POLL})").replace("wait = 5000", f"wait = {POLL}")).encode()
             super()._send(status, kind, body, policy, keep)
 
         def do_GET(self):
@@ -245,8 +257,7 @@ def handler(runs, port, script, done):
     return Handler
 
 
-# What a case needs of the page in the frame. A top-level function of the page, as `snap`, is a property of its window; a
-# top-level `let` is not, so the rest is read off what the page shows.
+# What a case works the page with, and reads off what it shows.
 TOOLS = r"""
 const frame = document.querySelector("iframe"), POLL = %d;
 let win, doc;

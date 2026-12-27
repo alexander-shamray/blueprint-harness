@@ -12,6 +12,7 @@ from viewer import run_viewer as rv
 import conduct_run
 from viewer import test_run_viewer as pages
 from viewer.test_run_viewer import RESOURCES_DRIVER, RUN, ScriptCase
+from viewer.whole_page import whole
 
 # Each place that sets a warning, by a piece of its line, with the script that draws ordinary work there. Where the piece
 # itself is the condition, and the canvas or a whole view would have to be drawn, the piece stands alone.
@@ -76,7 +77,7 @@ process.stdout.write(JSON.stringify(given.map(code => { const drawn = eval(code)
 
 class PlaceTests(ScriptCase):
     def lines(self):
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         return [line for line in page.splitlines()
                 if re.search(r'"(wait|bad)"|[⚠✗]', line) and not re.search(r'\.kind === "wait"', line)
                 and not line.lstrip().startswith("//") and not any(table in line for table in TABLES)]
