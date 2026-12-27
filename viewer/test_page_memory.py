@@ -274,7 +274,7 @@ const KEPT = {
 };
 // Each chip of the filters is a control of its own.
 const FILTERS = "#states button, #islands button";
-const PASSED = { "a": "leads out of the page", "#themes": "opens the menu, which closes by itself", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
+const PASSED = { "a": "leads out of the page", "#themes": "opens the menu, which closes by itself", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#back": "leads back a step", "#sifts": "unfolds the journal's selects, which are kept as their own", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
 const CONTROL = "button, input, select, textarea, summary, a, canvas, [tabindex], [contenteditable]";
 const unnamed = () => $$(CONTROL).filter(e => ![...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].some(names => e.matches(names)));
 """
@@ -629,14 +629,17 @@ cases["a record of another version, or none that reads, opens the page as new"] 
 cases["a task's links are worked by the keyboard at any width, and a click on one neither opens nor folds its row"] = async () => {
   try { for (const width of [1400, 380]) {
     frame.style.width = `${width}px`; await open(); await run("A2"); await ready12(); $("#yours h2 button").click(); $("#yours .job .name").click();
-    const rows = () => [chosen(), win.location.hash, ...$$("[aria-expanded]").map(b => b.getAttribute("aria-expanded"))], was = rows();
+    const rows = () => [chosen(), win.location.hash, ...$$("[aria-expanded]").map(b => b.getAttribute("aria-expanded"))], held = chosen();
+    // A phone shows the list or the journal, so each is brought before its links are worked.
     for (const place of ["#runs .led-by", "#runs .job", "#yours .job", "#ways"]) {
+      if (!$(place).checkVisibility()) { if (place === "#ways") await run("A2"); else $("#back").click(); await until(() => $(place).checkVisibility(), `the screen of ${place}`); await pause(60); }
+      const was = rows();
       const all = $$(`${place} .pulls a`).filter(a => a.checkVisibility()), here = `${place} at ${width}`; same(all.length > 0, true, `links in ${here}`);
       for (const a of all) { a.focus(); same([doc.activeElement === a, a.target, a.rel.includes("noreferrer"), a.closest("button")], [true, "_blank", true, null], here);
         same(box(a).right <= doc.documentElement.clientWidth, true, `${here} is in sight`); a.addEventListener("click", event => event.preventDefault()); a.click(); }
       same(rows(), was, `a click in ${here}`); }
     const own = $("#ways .pulls button"), link = () => $("#ways .pulls a"); same(own.textContent, "ещё 2", "the older ones"); own.focus(); own.click();
-    same([$$("#ways .pulls a").filter(a => a.offsetWidth).map(a => a.textContent), chosen()], [["PR #4 ⊘ не слит", "PR #6 ✓ слит", "PR #9 ✗ CI красный"], was[0]], "opened in order");
+    same([$$("#ways .pulls a").filter(a => a.offsetWidth).map(a => a.textContent), chosen()], [["PR #4 ⊘ не слит", "PR #6 ✓ слит", "PR #9 ✗ CI красный"], held], "opened in order");
     // The journal's links are drawn again only when they say something new, and the focus stays on one either way.
     link().focus(); const { links, ...runs } = given.runs, more = { ...links, "shop#7": { ...links["shop#7"], pulls: links["shop#7"].pulls.map(p => ({ ...p, state: "merged" })) } };
     await post("/given", { runs: { ...runs, links: more } }); await until(() => !$("#ways").textContent.includes("CI"), "the refresh"); same($$("#ways .pulls a").length, 3, "still open");
