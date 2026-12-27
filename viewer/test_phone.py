@@ -91,6 +91,25 @@ class PhoneTests(PhoneCase):
         self.assertEqual(200, self.get("/", host=NAME, Cookie=kept)[0].status)
         self.assertNotIn("Secure", self.get("/")[0].headers["Set-Cookie"])
 
+    def test_a_start_without_the_cookie_goes_to_the_page_by_itself_once(self):
+        def step(text):
+            return re.search(r'http-equiv="refresh" content="0;url=([^"]*)"', text)
+        for host in (NAME, None):
+            for path in ("/", "/?key=", f"/?key={'x' * 43}", "/?again="):
+                with self.subTest(path, host=host):
+                    answer, text = self.get(path, host=host, Cookie=None, Sec_Fetch_Site="cross-site")
+                    self.assertEqual((403, None), (answer.status, answer.headers["Set-Cookie"]))
+                    onward = step(text)[1]
+                    # Another address of the site's own: the same one would be a reload, still the other site's request.
+                    self.assertRegex(onward, r"\A/\?")
+                    self.assertNotEqual(path, onward)
+                    answer, page = self.get(onward, host=host, Sec_Fetch_Site="same-origin")
+                    self.assertEqual((200, True, None), (answer.status, "const TOKEN" in page, step(page)))
+                    for cookie in (None, f"viewer-{self.port}={'x' * 43}"):
+                        answer, text = self.get(onward, host=host, Cookie=cookie, Sec_Fetch_Site="same-origin")
+                        self.assertEqual((403, None, None), (answer.status, answer.headers["Set-Cookie"], step(text)))
+                        self.assertIn(rv.NO_KEY, text)
+
     def test_a_near_miss_of_the_name_is_refused(self):
         for host in (f"x{NAME}", f"x.{NAME}", NAME[1:], f"{NAME}.", f"{NAME}.evil.example", f"{NAME}:443", f"{NAME}:8443",
                      f"{NAME}:{self.port}", NAME.upper(), "example.ts.net", "phone.example.ts.net", f"{NAME}, {NAME}"):
