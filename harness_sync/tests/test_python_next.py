@@ -24,7 +24,9 @@ class PythonNextTests(unittest.TestCase):
         # A job left on a literal would report the old version's green under the new one's name.
         set_up = self.ci.count("uses: actions/setup-python@")
         self.assertGreater(set_up, 1)
-        self.assertEqual(set_up, len(re.findall(r"python-version: \$\{\{ inputs\.python \|\| '\d+\.\d+' \}\}", self.ci)))
+        self.assertEqual(
+            set_up,
+            len(re.findall(r"python-version: \$\{\{ inputs\.python \|\| '\d+\.\d+' \}\}", self.ci)))
 
     def test_the_two_runs_of_one_head_are_in_two_groups(self) -> None:
         # Both hold the pull request's `github.ref`, so in one group each would cancel the other's required checks.
