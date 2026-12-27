@@ -2668,6 +2668,11 @@ def reserving(resumed):
             if isinstance(each, Yielded) and each.held and each.lands and _ends_soon(each.waits)}
 
 
+def awaited_red(resumed):
+    """The issues of the red `main` that the groups `reserving` names wait on."""
+    return {n for gid in reserving(resumed) for n in _red_of(resumed[gid].waits) or ()}
+
+
 def resumed_line(gid, resumed):
     if isinstance(resumed, Yielded):
         return f"yielded {gid}: goes on in {resumed.worktree} on {resumed.branch}; it {_waited_text(resumed.waits)}"
