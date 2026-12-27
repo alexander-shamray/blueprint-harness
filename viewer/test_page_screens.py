@@ -77,6 +77,16 @@ cases["the signs of the head stand over each screen, and the count of agents lea
   for (const enters of [() => {}, () => opens("A9"), toSearch]) { await open("/", null, { runs: { ...given.runs, red } }); await enters(); same(signs(), ["red", "data", "pool", "mine"], `over ${screen()}`);
     await tap($("#pool")); const { top, bottom } = $('[data-key="card/agents"]').getBoundingClientRect(); same([screen(), bottom > 0 && top < 800], [["list"], true], "the card"); }
 };
+cases["what grows over the list or the journal moves neither from what is read"] = async () => {
+  sized(390); const { runs } = given, red = ["shop#9", "shed#9"].map(id => ({ id, title: "main is red", url: "https://example.com/9", ready: 2 })), tells = () => until(() => shown($("#red")), "the red line");
+  const over = name => Math.round(row(name).getBoundingClientRect().top);
+  await open(); await opens("A20"); win.history.back(); await until(() => screen()[0] === "list", "the list"); await pause(80); const was = over("A20"); await tap(row("A20")); await whole(); await goes(1200); const read = entryAt();
+  await post("/given", { runs: { ...runs, red } }); await tells(); await pause(80); same(entryAt(), read, "the entry, a red line over it");
+  const real = win.fetch, head = $("#log").offsetTop; win.fetch = async () => { throw new TypeError("Failed to fetch"); }; await until(() => $("#lost").textContent, "the word"); await pause(80);
+  same([$("#log").offsetTop > head, entryAt()], [true, read], "the entry, with no connection"); win.fetch = real; await until(() => !$("#lost").textContent, "the connection"); await pause(80); same(entryAt(), read, "and with one again");
+  await tap($("#back")); await until(() => screen()[0] === "list", "the list"); await pause(80); same(over("A20"), was, "the row Back returns to");
+  await post("/given", { runs }); await until(() => !shown($("#red")), "no red line"); await pause(80); same(over("A20"), was, "the row, the line gone");
+};
 cases["the title in a row of a night has a line of its own"] = async () => {
   for (const width of WIDTHS) { sized(width); await open(); const e = row("A7"), title = e.querySelector(".top b").getBoundingClientRect(), line = e.querySelector(".top").getBoundingClientRect();
     const others = $$(".top > :not(b)", e).filter(shown).map(each => each.getBoundingClientRect().bottom); same([Math.round(title.width - line.width), others.length > 0, others.every(bottom => bottom <= title.top + 0.5)], [0, true, true], `at ${width}`); }
@@ -106,7 +116,7 @@ class ScreensPageTests(unittest.TestCase):
         for name, wrong in found.items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertEqual(12, len(found))
+        self.assertEqual(13, len(found))
 
 
 if __name__ == "__main__":
