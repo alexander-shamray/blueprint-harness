@@ -1,5 +1,5 @@
 {
-  "harness_commit": "1a7503e30d1e8aa5eed7c1eeac73b941358df8b7",
+  "harness_commit": "328b82d807b70e3688136e96456ef38b4ae0a188",
   "files": {
     ".claude/agents/branch-reviewer.md": "34e95769be8ef8585f15763518ef057fb76904eb7bb812ff603f6fd9d99d7ed5",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -39,7 +39,7 @@
     ".claude/scripts/dependabot-own.sh": "510b53460b2f767db8781f882c90d205f83b111ad6b53f5b1e8a62fd68e0f1cb",
     ".claude/scripts/deps_run.py": "0f81a2460470dfa4aff971487ea2f19451562ff668c1e05a2fedd76dae04f946",
     ".claude/scripts/dispatch_board.py": "99db03c7c263d36e0f008e9106d99a6acb026cca02331c3492011e9de7b8176b",
-    ".claude/scripts/dispatch_run.py": "b06bd935a4307fe8588706001372073e248be8dd1518ebd1ba7bcdc9c3dd33a0",
+    ".claude/scripts/dispatch_run.py": "9b12c00990b0112c1c2b9888d602ff11258c9ce720d3af570ee5b7ea0595e999",
     ".claude/scripts/gh-checks-actions.sh": "a0ae20299db159b8db2cb91349ddca82aa7f9002b438ae3a82b1639fd392245c",
     ".claude/scripts/gh-checks-rerun.sh": "bd73e0ef336a82c0df6068856086393981b6c5305fc4613ca713c95e3619c4e9",
     ".claude/scripts/gh-issue-alert.sh": "4fe716a7ad2c3f436e58476b4a60d43766deb6e93ddf4d72249fa4891aeef211",
