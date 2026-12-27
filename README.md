@@ -1010,6 +1010,10 @@ py -3.12 payload/.github/list-shape-gate/list_shape_gate.py --base origin/main
 py -3.12 payload/.github/list-shape-gate/list_shape_gate.py --base origin/main --fix
 ```
 
+`.github/list-shape-gate/config.json` says every file of this repository's own
+is clean, so both judge each one whole, and so does the `sync-tool` job with
+`--tree .`: a pull request that leaves one ragged list anywhere is red.
+
 The payload's suites run in a tree that starts with this repository's own
 rendered root and has backend's config applied over it, this root's own
 files under `.claude/` and `docs/commands/` added to its `local`; the
