@@ -203,8 +203,25 @@ class TheLock(Machine):
         # It waits no more.
         self.assertEqual(1, len(hw.lines()))
 
+    def test_a_queue_past_its_limit_counts_with_a_second_sign_or_far_past_it_alone(self):
+        self.assertLess(hw.START_SLOW, hw.START_LIMIT)
+        self.assertLess(hw.QUEUE_LIMIT, hw.QUEUE_ALONE)
+        for read, queue, limit in (({}, 120, None), ({}, hw.QUEUE_ALONE, None), ({}, hw.QUEUE_ALONE + 1, hw.QUEUE_ALONE),
+                                   ({"start": hw.START_SLOW, "use": hw.USE_FULL}, 120, None),
+                                   ({"start": hw.START_SLOW + 0.01}, 120, hw.QUEUE_LIMIT),
+                                   ({"use": hw.USE_FULL + 1}, 120, hw.QUEUE_LIMIT),
+                                   ({"start": hw.START_SLOW + 0.01, "use": 100}, hw.QUEUE_LIMIT, None)):
+            with self.subTest(read=read, queue=queue):
+                self.assertEqual(limit and f"the machine is overloaded: {queue} threads wait for the processor, over "
+                                           f"{limit}", hw.overload({**EASY, **read, "queue": queue}))
+        # A start past its own limit counts whatever waits, and each value past its limit is named.
+        self.assertEqual("the machine is overloaded: a process takes 0.40 s to start, over 0.3",
+                         hw.overload({**EASY, "start": 0.4}))
+        self.assertEqual("the machine is overloaded: 137 threads wait for the processor, over 100 and a process takes "
+                         "0.40 s to start, over 0.3", hw.overload(FULL))
+
     def test_none_starts_past_the_load_limits_and_the_wait_has_a_limit(self):
-        for self.load in ({**EASY, "queue": 137}, {**EASY, "start": 0.4}):
+        for self.load in ({**EASY, "queue": 137, "use": 100}, {**EASY, "queue": 301}, {**EASY, "start": 0.4}):
             with self.subTest(load=self.load):
                 self.clock = 0.0
                 self.on_sleep = [lambda: self.assertIn("waits since", hw.lines()[0])]

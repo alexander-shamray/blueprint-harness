@@ -47,6 +47,7 @@ BRANCH_VALUED = frozenset({"-u", "--set-upstream-to", "--contains", "--no-contai
 PUSH_VALUED = frozenset({"--repo", "-o", "--push-option", "--receive-pack", "--exec"})
 RESTORE_VALUED = frozenset({"-s", "--source", "--conflict", "--pathspec-from-file", "-U", "--unified"})
 CHECKOUT_VALUED = frozenset({"-b", "-B", "--orphan", "--conflict", "--pathspec-from-file"})
+STASH_VALUED = frozenset({"-m", "--message", "--pathspec-from-file"})
 SWITCH_VALUED = frozenset({"-c", "-C", "--create", "--force-create", "--orphan", "--conflict"})
 # What no branch name holds: a glob, braces the shell expands, or the `:` of pathspec magic.
 PATHSPEC = re.compile(r"[*?\[]|(?<!@)\{|^:")
@@ -54,6 +55,8 @@ PATHSPEC = re.compile(r"[*?\[]|(?<!@)\{|^:")
 RENAMED = re.compile(r"[\s*?\[{]")
 # A word that may leave the checked-out branch before the line deletes it, a helper's name among them.
 LEAVES = re.compile(r"\b(?:switch|checkout|worktree)\b")
+# What may run one drop more than once: a loop, `xargs`, or a function called twice.
+REPEATS = re.compile(r"\b(?:for|while|until|xargs|function)\b|\(\s*\)")
 
 
 class SnapshotError(Exception):
@@ -281,6 +284,16 @@ def subcommand_jobs(guard, words, literals, cwd, extra, command):
     if sub == "stash":
         options, operands, _ = split_arguments(words, literals)
         action = operands[0][1] if operands else None
+        # An option first is a push, whatever follows it. `jobs_of_line` says which of these a line needs.
+        if not literals or (literals[0] or "").startswith("-") or action in ("push", "save"):
+            options, _, _ = split_arguments(words, literals, STASH_VALUED)
+            if long_option(options, "--all") or short_letter(before_value(options, "m"), "a"):
+                return [("clean", "stash-push", (("-ndx",), (":/",)))]
+            return [("tree", "stash-push", cwd)]
+        if action in ("pop", "branch"):
+            return [("stash", "stash-pop", cwd)]
+        if action == "store":
+            return [("stash", "stash-store", cwd)]
         if action == "clear":
             return [("stash", "stash-clear", cwd)]
         if action == "drop":
@@ -377,8 +390,35 @@ def inner_scripts(guard, command, performed, starts):
         yield script, tuple(sorted(directories, key=lambda cwd: (cwd is None, cwd or "")))
 
 
-def read_jobs(guard, command, starts, depth=0):
+def read_jobs(guard, command, starts):
     """Each `(kind, class, what, cwd, extra)` the git commands in `command`, run from `starts`, would lose."""
+    moves = []
+    return jobs_of_line(git_jobs(guard, command, starts, moves), moves, command)
+
+
+def jobs_of_line(jobs, moves, command):
+    """`jobs` as the whole line needs them, `moves` being the class of each run that changes the stash list.
+
+    The list is read before the line runs. So what a push stashes for a drop or a clear is still in the working tree,
+    saved first; an index names another entry once the list has moved, so every entry is saved; and a popped entry,
+    which may be the one the line pushed, is lost where the line then discards the tree it went to."""
+    dropped = "stash-drop" in moves
+    moved = len(moves) > 1 or REPEATS.search(command)
+    discards = any(job[0] in ("tree", "clean", "worktree") and job[1] != "stash-push" for job in jobs)
+    first, rest = [], []
+    for kind, klass, what, cwd, extra in jobs:
+        if klass == "stash-push":
+            if dropped or "stash-clear" in moves or "stash-pop" in moves and discards:
+                first.append((kind, klass, what, cwd, extra))
+        elif klass == "stash-pop" and discards or klass == "stash-drop" and moved:
+            rest.append(("stash", "stash-drop", cwd, cwd, extra))
+        elif klass not in ("stash-pop", "stash-store"):
+            rest.append((kind, klass, what, cwd, extra))
+    return list(dict.fromkeys(first + rest))
+
+
+def git_jobs(guard, command, starts, moves, depth=0):
+    """What each git run in `command` would lose by itself, as `read_jobs` gives it, its stash class put on `moves`."""
     jobs = []
     performed = guard.performed_text(command)
     # A function's body runs where it is called, so a line defining one is read from everywhere it stands.
@@ -394,6 +434,7 @@ def read_jobs(guard, command, starts, depth=0):
         for index, literal in enumerate(literals):
             if literal is None or guard.program_name(literal) != "git":
                 continue
+            stashing = set()
             for cwd in anywhere or directories:
                 for at in range(index):
                     if cwd is not None and literals[at] is not None and guard.program_name(literals[at]) == "env":
@@ -416,10 +457,13 @@ def read_jobs(guard, command, starts, depth=0):
                         paths.append(what)
                     if not any(guard.elsewhere(path) for path in paths):
                         jobs.append((kind, klass, what, here, extra))
+                        stashing.update({klass} if klass.startswith("stash-") else ())
+            # Once for the run, however many directories it may stand in.
+            moves.extend(stashing)
     if depth < MAX_DEPTH:
         for script, directories in inner_scripts(guard, command, performed, starts):
-            jobs.extend(read_jobs(guard, script, directories, depth + 1))
-    return list(dict.fromkeys(jobs))
+            jobs.extend(git_jobs(guard, script, directories, moves, depth + 1))
+    return jobs
 
 
 def git(place, extra, *arguments, env=None, stdin=None, check=True):
