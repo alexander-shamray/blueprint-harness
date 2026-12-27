@@ -33,7 +33,7 @@ import gh_limit  # noqa: E402
 import sync_pr  # noqa: E402
 from conduct_board import MERGE_OK, RERUNS, TRIES, later as launched_after  # noqa: E402
 from dispatch_board import DEPENDS, Group, OpenIssues, Refusal, _blocker, _rows, group_claim, parse_tasks  # noqa: E402
-from dispatch_run import (
+from dispatch_run import (  # noqa: E402
     ACTIVE,
     HANDBACKS,
     HANDED,
@@ -41,7 +41,7 @@ from dispatch_run import (
     NIGHT_RESULT,
     PRE_LAUNCH,
     PROJECTS,
-    RUN_NAME,  # noqa: E402
+    RUN_NAME,
     TOKEN_KEYS,
     HANDOFF_SCRIPT,
     _created,
