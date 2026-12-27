@@ -629,7 +629,9 @@ class Source:
         for after, word, before in zip(["", *head], head, [*head[1:], ""]):
             if word in _CS_TYPES and before != ":" or word == "extension" and not before and after in ("(", "<"):
                 return True
-            if word == "record" and before in _CS_BEFORE_RECORD and _WORD.fullmatch(after):
+            if word != "record" or before not in _CS_BEFORE_RECORD or after in ("with", "is", "as", "switch"):
+                continue
+            if _WORD.fullmatch(after):
                 return True
         return False
 
