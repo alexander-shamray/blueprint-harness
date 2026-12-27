@@ -45,6 +45,7 @@ class GateTests(unittest.TestCase):
             "workflow, unquoted, with a comment": (".github/workflows/ci.yaml", STEP + "{} # pinned\n"),
             "workflow, a patch release": (".github/workflows/ci.yml", STEP + "'{}.4'\n"),
             "composite action": (".github/actions/a/action.yml", STEP + '"{}"\n'),
+            "action outside .github": ("action.yml", STEP + "'{}'\n"),
             "command": (".claude/commands/ship.md", "Run `py -{} tool.py`.\n"),
             "script": (".claude/scripts/a.sh", "#!/bin/sh\npy -{} -m unittest\n"),
             "script's argv": (".claude/scripts/a.py", 'run(["py", "-{}", "x"])\n'),
