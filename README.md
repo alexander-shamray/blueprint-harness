@@ -613,7 +613,9 @@ and the new tasks in one, the repositories in the other. A pressed chip lets its
 tasks through, but for *Только новые*, which pressed leaves the new alone. A
 click with Ctrl, Alt, Shift or Cmd on a state or a repository leaves it alone of
 all the states or repositories, and the same click again brings the others back.
-What a chip means is a tooltip, under the pointer or the keyboard's focus. The
+What a chip means is a tooltip, under the pointer or the keyboard's focus. A
+finger's tap brings one out only on what does nothing else when tapped, and it
+goes at the first scroll, at another view or after five seconds. The
 card's *Только её цепочка* leaves one task's chain. The page says how many tasks
 the filters hide, and beside that *Сбросить*, there only while the filters are
 not as the page first opens with them, returns to those. A filter lays what it
@@ -967,7 +969,7 @@ names. `test_page_answers.py` works the cards that take an answer in one more
 browser, against the server's own handler. `test_page_phone.py` works the page at
 a phone's and a foldable's sizes in three more, by made-up touches, and
 `test_page_screens.py` a phone's screens, their one scroll and the way back in
-two.
+two. `test_page_touch.py` holds in two more which tap brings a tooltip out.
 
 After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run
