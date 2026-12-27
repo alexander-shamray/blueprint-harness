@@ -827,6 +827,18 @@ auditor was denied, so a finding written to steer one is caught by step
 5's verification or not at all, as with `branch-reviewer`. The audit command's
 denies stay on it for a person who invokes it alone.
 
+**The agents run in the foreground, here and in step 5.** The session has
+nothing to do until they answer, so the results of the message that started
+them are its one wake. An executor that started four in the background instead
+wrote a script to watch their transcripts, which stood 25 minutes over agents
+that had ended in 84 seconds (blueprint-harness#1687). Both forms were tried
+under `claude -p` on Claude Code 2.1.358, on 2026-12-27, two `check-auditor`
+agents a run. In the foreground the session's next step came nine seconds after
+the last one ended. In the background it lived through the turns it ended while
+they ran, and its next step came four seconds after the last, but each notice
+was a wake of its own. So the foreground is the form named, and it is named in
+full because an agent runs in the background unless told otherwise.
+
 **One check holds whatever the class: a fix to a script under
 `.claude/` carries its case.** `docs/harness/working-rules.md`'s
 *Tests and gates* owns the rule, and this step reads it because it runs before
