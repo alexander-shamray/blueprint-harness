@@ -1,8 +1,9 @@
 // The page opens where its address and its record say. It comes last, since it puts every part to work.
 import { $ } from "./words.js";
 import { NEW, mem } from "./record.js";
+import { openAt, seek } from "./journal.js";
 import { pickAt } from "./graph.js";
-import { PAGES, named, go, runs, openAt, seek, turnTo } from "./frame.js";
+import { PAGES, named, go, runs, turnTo } from "./frame.js";
 
 {
   const { page, journal, task, run } = named(), log = run ?? mem.run; openAt(journal); go("replaceState");
