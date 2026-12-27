@@ -1,4 +1,4 @@
-"""How the run viewer shows a group that gave its seat up because the runner failed its pull request's checks."""
+"""How the run viewer shows a group that gave its seat up for what is no other group's: the runner, a red `main`, GitHub."""
 
 import unittest
 
@@ -26,8 +26,48 @@ class JournalTests(base.Case):
                 with self.subTest((held, status)):
                     self.assertEqual(("yielded", said), tuple(self.group()[key] for key in ("status", "waits")))
 
+    def test_a_group_that_waits_on_a_red_main_or_on_github_says_so(self):
+        for held, said in (
+            ({"holders": [], "paths": [], "red": [70]}, "зелёного main"),
+            ({"holders": [], "paths": [], "network": True}, "связи с GitHub"),
+            # A record not whole in shape is not read as one.
+            ({"holders": [], "paths": [], "red": []}, None),
+            ({"holders": [], "paths": [], "red": "70"}, None),
+            ({"holders": [], "paths": [], "network": "yes"}, None)
+        ):
+            for status, ended in (("yielded", None), ("returned", "yielded")):
+                self.state(status=status, closed_from=ended, waits=held)
+                with self.subTest((held, status)):
+                    self.assertEqual(("yielded", said), tuple(self.group()[key] for key in ("status", "waits")))
+
+    def test_only_a_reviewed_pull_request_that_waits_for_no_files_is_ready_to_merge(self):
+        read, red = {"pr": 9, "head": "a" * 40}, {"holders": [], "paths": [], "red": [70]}
+        for held, reviewed, landing in (
+            (red, read, True),
+            (waits(), read, True),
+            ({"holders": [], "paths": [], "network": True}, read, True),
+            (red, None, False),
+            (red, {"pr": None, "head": "a" * 40}, False),
+            (red, "9", False),
+            ({"holders": ["X3"], "paths": ["a"]}, read, False),
+            (None, read, False)
+        ):
+            self.state(status="yielded", waits=held, reviewed=reviewed)
+            with self.subTest((held, reviewed)):
+                self.assertIs(landing, self.group()["landing"])
+        # One launched again waits for nothing.
+        self.state(status="returned", waits=red, reviewed=read)
+        self.assertIs(False, self.group()["landing"])
+
 
 class JournalPageTests(base.ScriptCase):
+    def test_the_page_says_that_a_reviewed_pull_request_is_ready_to_merge(self):
+        group = {"id": "B7", "title": "B7", "status": "yielded", "waits": "зелёного main", "activity": None}
+        for landing, said in ((True, "⏳B7готов к слиянию, ждёт зелёного main"), (False, "⏳B7ждёт зелёного main")):
+            night = {"repo": "shop", "run": base.RUN, "open": True, "groups": [{**group, "landing": landing}]}
+            with self.subTest(landing):
+                self.assertIn(said, self.drive(base.LIST_DRIVER, {"conducts": [], "nights": [night]})["open"])
+
     def test_the_page_shows_it_as_a_wait_and_not_as_a_failure(self):
         night = {
             "repo": "shop",

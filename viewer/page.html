@@ -696,7 +696,7 @@ function groupTask(n, g) {
   const over = g.status !== "running", ids = tasksOf(n, g), key = `${n.repo}/${n.run}/${g.id}`, led = ids.length && ids.every(id => traced[id]);
   // A record whose rows cannot be read has no title for each task, and its card is as that of one.
   const rows = ids.length > 1 ? ids.map((id, at) => ({ id, name: id.slice(id.indexOf("#")), title: g.tasks?.[at]?.title, url: traced[id]?.url, waits: g.waited?.each?.[id] })) : [], many = rows.length > 0 && rows.every(each => each.title);
-  const info = [g.waits ? `${word} ${g.waits}` : word,
+  const info = [(g.landing ? "готов к слиянию, " : "") + (g.waits ? `${word} ${g.waits}` : word),
     ...led ? [] : [!many && (g.issues || []).map(i => `#${i}`).join(" "), g.pr && `PR #${g.pr}`], g.rounds && `ревью: ${g.rounds}`, g.tokens && `${(g.tokens / 1e6).toFixed(1)} млн токенов`, g.model]
     .filter(Boolean).join(" · ");
   const under = many ? el("div") : null;

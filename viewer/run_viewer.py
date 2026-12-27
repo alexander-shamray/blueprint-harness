@@ -251,6 +251,15 @@ def awaited_paths(waits):
     return f"{', '.join(map(str, holders))}: {task_graph.plural(len(paths), 'файл', 'файла', 'файлов')}"
 
 
+def seat_wait(waits):
+    """(What a group that gave its seat up waits for, or None where its record does not say; whether that is no other
+    group's files, so that a reviewed pull request of its has only to be merged)."""
+    waits = waits if isinstance(waits, dict) else {}
+    red = "зелёного main" if isinstance(waits.get("red"), list) and waits["red"] else None
+    said = task_graph.on_runner(waits) or red or ("связи с GitHub" if waits.get("network") is True else None)
+    return said or awaited_paths(waits), said is not None
+
+
 # Pull requests
 
 def behind(root, path):
@@ -1009,13 +1018,15 @@ class Runs:
         working, status = self._working(directory, gid, entry), self._ended(entry)
         # A sync handed back over an issue waits for its fix, which asks the owner nothing. One that names none may have
         # left a dirty tree or a refused session, and is theirs to look at.
-        waits = None
+        waits, landing = None, False
         if entry.get("kind") == "sync" and status == "handed-back":
             held = self._held_over(path, entry, str(result.get("reason") or entry.get("reason") or ""))
             waits = ", ".join(issue.rpartition("/")[2] for issue in held) or OPEN_HOLDS.get(open_hold(entry))
             status = "unmerged" if waits else status
         elif status == YIELDED:
-            waits = task_graph.on_runner(entry.get("waits")) or awaited_paths(entry.get("waits"))
+            waits, free = seat_wait(entry.get("waits"))
+            reviewed = entry.get("reviewed")
+            landing = free and isinstance(reviewed, dict) and isinstance(reviewed.get("pr"), int)
         if status == "handed-back" and (entry.get("kind") == "sync"
                                         or task_graph.CONDUCTORS.fullmatch(str(entry.get("reason") or ""))):
             status = "conductor"
@@ -1029,6 +1040,7 @@ class Runs:
             "ended": session.get("ended"),
             "reason": entry.get("reason"),
             "waits": waits,
+            "landing": landing,
             "resets_at": entry.get("resets_at"),
             "sync": entry.get("kind") == "sync",
             "tasks": self._graded(entry, issues),
