@@ -674,7 +674,7 @@ addEventListener("click", e => { const tap = e.pointerType === "touch", of = tap
   if (hinted && (tap || !hinted.contains(e.target))) hush();
   if (of?.title && !legible(of)) { hinted = of; $("hint").textContent = of.title; $("hint").hidden = false; attend(); passing = setTimeout(hush, LINGERS); } });
 function hint(e, text, attribute = "aria-description") {
-  const say = () => { if (touched) return; hinted = e; $("hint").textContent = text; $("hint").hidden = false; attend(); };
+  const say = () => { if (touched) return; hush(); hinted = e; $("hint").textContent = text; $("hint").hidden = false; attend(); };
   e.setAttribute(attribute, text); e.onpointerenter = e.onfocus = say; e.onpointerleave = e.onblur = hush;
   if (hinted === e) say();
   return e;

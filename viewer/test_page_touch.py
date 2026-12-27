@@ -53,6 +53,10 @@ cases["a mouse and the keyboard bring theirs out as before, after a finger too, 
   for (const name of ["pointerover", "pointerenter"]) send(chip, name, "mouse"); same(told(), says, "the mouse");
   const from = win.scrollY; win.scrollTo(0, from + 40); await pause(60); same([win.scrollY !== from, told()], [true, says], "after a scroll"); send(chip, "pointerleave", "mouse"); same(told(), null, "left");
   tap(chip); chip.blur(); key(doc.body, "Tab"); chip.focus(); same(told(), says, "the keyboard"); await pause(5500); same(told(), says, "and it stays");
+  const part = await until(() => $("#runs .shares span"), "a sign"); for (const by of ["the mouse", "the keyboard"]) {
+    chip.blur(); tap(part); same(told(), part.title, `a finger before ${by}`); if (by === "the mouse") for (const name of ["pointerover", "pointerenter"]) send(chip, name, "mouse"); else { key(doc.body, "Tab"); chip.focus(); }
+    same(told(), says, `${by} at once after`); win.scrollTo(0, win.scrollY + (win.scrollY ? -40 : 40)); await pause(60); same(told(), says, `${by}, scrolled`); }
+  await pause(5500); same(told(), says, "a tap's clock is not its own");
 };
 """
 
