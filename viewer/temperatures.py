@@ -26,7 +26,7 @@ PDH_FMT_DOUBLE, PDH_FMT_NOCAP100, PDH_MORE_DATA = 0x200, 0x8000, 0x800007D2
 PDH_GOOD = 0, 1
 # The zones of Linux that are a processor's, by their type; the others are of a battery, a radio or the board.
 OF_PROCESSOR = re.compile(r"x86_pkg_temp|k10temp|coretemp|cpu|soc", re.IGNORECASE)
-NO_DRIVER, NO_CARD = 9, 6
+NO_DRIVER = 9
 
 
 class Unread(Exception):
@@ -134,18 +134,21 @@ class Card:
         if code:
             self.nvml.nvmlErrorString.restype = ctypes.c_char_p
             said = self.nvml.nvmlErrorString(code) or b""
-            raise Unread({NO_DRIVER: "драйвер NVIDIA не загружен", NO_CARD: "нет карты NVIDIA"}.get(
-                code,
-                f"драйвер NVIDIA ответил: {said.decode('utf-8', 'replace') or code}"))
+            raise Unread(
+                "драйвер NVIDIA не загружен" if code == NO_DRIVER
+                else f"драйвер NVIDIA ответил: {said.decode('utf-8', 'replace') or code}")
 
     def _open(self):
         try:
             nvml = self.load()
         except OSError:
             raise Unread("нет драйвера NVIDIA") from None
-        self.nvml, device, name = nvml, ctypes.c_void_p(), ctypes.create_string_buffer(96)
+        self.nvml, cards, device, name = nvml, ctypes.c_uint(), ctypes.c_void_p(), ctypes.create_string_buffer(96)
         self._done(nvml.nvmlInit_v2())
         try:
+            self._done(nvml.nvmlDeviceGetCount_v2(ctypes.byref(cards)))
+            if not cards.value:
+                raise Unread("нет карты NVIDIA")
             self._done(nvml.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(device)))
         except Unread:
             nvml.nvmlShutdown()
