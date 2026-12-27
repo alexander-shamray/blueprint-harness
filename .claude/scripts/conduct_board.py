@@ -849,6 +849,14 @@ def _wrote(repo, entry):
     return at
 
 
+def _ended_unseen(night, gid, entry):
+    """Whether a group's executor is gone and its night has not read its exit; not, where its pid file cannot say."""
+    with contextlib.suppress(Refusal):
+        return (dispatch_run._pid(night.path, gid) is not None and not dispatch_run._running(night.path, gid)
+                and not dispatch_run._read_already(night.path, gid, entry))
+    return False
+
+
 def _standing(directory, steps, entries, questions):
     """{what stands now: (since when where that is known, for how many minutes it may, what to say of it)}"""
     state, held, found = load(directory, "state.json"), holding(directory, steps, entries), {}
@@ -869,10 +877,11 @@ def _standing(directory, steps, entries, questions):
             for gid, entry in load_state(night.path).get("groups", {}).items():
                 since = _wrote(repo, entry) if isinstance(entry, dict) and entry.get("status") == "running" else None
                 if since:
+                    said = "ended unseen" if _ended_unseen(night, gid, entry) else "has written nothing"
                     found[f"{night.sid} {gid}"] = (
                         since.isoformat(timespec="milliseconds"),
                         SILENT,
-                        f"{night.sid} {night.repo} {gid} has written nothing")
+                        f"{night.sid} {night.repo} {gid} {said}")
     return found
 
 
