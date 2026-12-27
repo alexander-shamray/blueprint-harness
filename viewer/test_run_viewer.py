@@ -881,8 +881,14 @@ class TotalTests(ListCase):
         oldest = read("shed", 30, "HTTP 502")
         self.assertEqual({"at": oldest, "repos": None, "held": False}, heads()[0]["stale"])
         # The viewer asks nothing near the end of the hourly limit, which is no silence of GitHub's either.
-        with mock.patch.object(rv, "unasked", lambda: "GitHub не спрашивают до 12:00"):
-            self.assertTrue(heads()[0]["stale"]["held"])
+        with mock.patch.object(rv.gh_limit, "worst", lambda: types.SimpleNamespace(share=100, reset=time.time() + 60, at=time.time())):
+            spent = rv.unasked()
+            self.assertFalse(heads()[0]["stale"]["held"])
+        # What the last try met counts, and not the limit as it is by now.
+        read("shop", 30, spent)
+        self.assertFalse(heads()[0]["stale"]["held"])
+        read("shed", 30, spent)
+        self.assertTrue(heads()[0]["stale"]["held"])
         # A page nobody had open asks anew, and that nobody asked is no silence of GitHub's.
         read("shop", 40)
         read("shed", 1)
