@@ -19,7 +19,7 @@ VERSION_FILE = ".harness/python-version"
 HISTORY = re.compile(r"(?i)(?:^|/)(?:docs/superpowers|adrs?|archive)/|(?:^|/)changelog(?:[^/]*\.(?:md|rst|txt))?$")
 # A suite's literals are its cases, and some name another version on purpose.
 SUITE = re.compile(r"(?:^|/)test_[^/]*\.py$")
-WORKFLOW = re.compile(r"(?:^|/)\.github/.*\.ya?ml$")
+WORKFLOW = re.compile(r"(?:^|/)(?:\.github/.*|action)\.ya?ml$")
 REQUIREMENTS = re.compile(r"(?i)(?:^|/)[^/]*requirements[^/]*\.txt$")
 # The launcher and its version, as a command or as an argv list's two strings, over a line break too.
 _LAUNCHER = re.compile(r"(?<![\w.-])py(?:\.exe)?[\\\"'`\s,]*-(?:V:)?(\d+\.\d+)")
