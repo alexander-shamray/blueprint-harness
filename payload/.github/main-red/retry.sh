@@ -388,15 +388,17 @@ $SIGNED" || return 1
 
   case $conclusion in
   success)
+    # Closed here before and open now, so a person reopened it, whichever run is green.
+    [ -z "$closed" ] || { echo "#$issue: a person reopened it, so the close is theirs"; return 0; }
     if [ "$tries" -gt 0 ]; then
       read -r status try_conclusion try_attempt try_sha try_url < <(gh api "repos/$GH_REPO/actions/runs/$last_run" \
         --jq '"\(.status) \(.conclusion // "none") \(.run_attempt) \(.head_sha) \(.html_url)"') || return 1
       [ "$status" = completed ] || { echo "#$issue: the run tried, $last_run, is $status"; waiting=1; return 0; }
     fi
     # Green by a push or a person's rerun is not a try: a push can skip the job that was red, or be the fix. One this
-    # script closed or left before is a person's too, since somebody reopened it or was told so.
+    # script left before is a person's too, since somebody was told so.
     if [ "$try_conclusion" != success ] || [ "$try_attempt" != "$last_attempt" ]; then
-      [ "$own" = push ] && [ "$run" != "$first" ] && [ -z "$left$closed" ] ||
+      [ "$own" = push ] && [ "$run" != "$first" ] && [ -z "$left" ] ||
         { echo "#$issue: run $run is green, and not by the last try, so its cause is a person's to state"; return 0; }
       newer_green "$issue" "$workflow" "$first" "$run" "$sha" "$url" "$again" || return 1
       return 0
