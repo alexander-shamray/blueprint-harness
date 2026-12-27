@@ -60,6 +60,9 @@ WAITING = {
     "conductor": "conductor"}
 # What keeps a row that is ready by its list from a night with a seat free, and is in no cell of the row.
 RED_HOLD, UNKNOWN_HOLD = "main is red, and only its fix launches", "its paths are unknown, so it runs beside nothing"
+# How the page opens what it says of a group whose reviewed pull request has only to be merged, and how the dispatcher
+# opens its reason where a red `main` alone holds it.
+READY, READY_ON_RED, ON_RED = "готов к слиянию", "ready to merge: waits on the red main", "зелёного main"
 HELD_FOR = {RED_HOLD: "main", UNKNOWN_HOLD: "files"}
 NOT_PLACED = "ещё не размещена: волну и группу ей выберет ночь"
 RED = re.compile(r"main is red(: .*)?")
@@ -126,6 +129,9 @@ REASONS = [(re.compile(pattern), text) for pattern, text in (
     (RED_HOLD, "main красный, и запускается только его починка"),
     (r"main is green again by .*, and a check had failed: .*", "main снова зелёный; назовите причину и закройте"),
     (UNKNOWN_HOLD, "неизвестно, какие файлы она тронет, поэтому идёт только одна"),
+    (f"{READY_ON_RED}, .+", f"{READY}, ждёт {ON_RED}"),
+    (r"ready to merge: waits on the runner for PR (#\d+).*", f"{READY}, ждёт раннера для PR {{}}"),
+    (r"(\S+) goes next, it is ready to merge", "раньше неё пойдёт {}: её PR готов к слиянию"),
     (r"(\S+) goes next, it yielded its seat", "раньше неё пойдёт {}, уступившая своё место"),
     (r"(\S+) goes next, a rest passed over \d+ times", "раньше неё пойдёт {}, которую уже обходили"),
     (
@@ -419,7 +425,7 @@ def held_for(why):
     return Hold(
         russian(why),
         waits=why != "no slot left",
-        kind="conductor" if why.startswith(LOOPS) else HELD_FOR.get(why, ""))
+        kind="conductor" if why.startswith(LOOPS) else "main" if why.startswith(READY_ON_RED) else HELD_FOR.get(why, ""))
 
 
 def on_runner(waits):
@@ -429,17 +435,33 @@ def on_runner(waits):
     return runner and f"раннера для PR #{runner['pr']}" + (f", причина — #{cause}" if cause else "")
 
 
-def runner_wait(entry):
-    """(When the launch a group's record tells of was made, what of the runner it has waited for since, or "")."""
+def on_nobody(waits):
+    """What a recorded wait that is on no other group's files waits for, the runner, a red `main` or GitHub, else None."""
+    waits = waits if isinstance(waits, dict) else {}
+    red = ON_RED if isinstance(waits.get("red"), list) and waits["red"] else None
+    return on_runner(waits) or red or ("связи с GitHub" if waits.get("network") is True else None)
+
+
+def reviewed(entry):
+    """Whether a group's record names a pull request whose review has ended."""
+    read = entry.get("reviewed")
+    return isinstance(read, dict) and isinstance(read.get("pr"), int)
+
+
+def seat_wait(entry):
+    """(When the launch a group's record tells of was made, how the page says what it has waited for since, or "", where
+    that is no other group's files)."""
     sent = _yield_of(entry)
-    return str((sent or entry).get("launched") or ""), (on_runner(sent["waits"]) if sent else None) or ""
+    awaited = on_nobody(sent["waits"]) if sent else None
+    said = f"{f'{READY}, ' if reviewed(sent) else ''}ждёт {awaited}" if awaited else ""
+    return str((sent or entry).get("launched") or ""), said
 
 
 def holds(tasks, state, text, runner):
     """{row key: Hold} of the *Remaining* rows, from the open night's `state` and `text`, its copy of an issue's text by
     number. The last `wake` judged every ready group, by the run's mode, so a conflicts cell counts only where it
     held the group back, and then with no file to name; a group that ended since then holds nothing either. `runner` is
-    the `runner_wait` of each row key's last launch in any night, as such a wait outlives the night it began in."""
+    the `seat_wait` of each row key's last launch in any night, as such a wait outlives the night it began in."""
     entries, back = (state.get(key) if isinstance(state.get(key), dict) else {} for key in ("groups", "held_back"))
     entries = {gid: entry for gid, entry in entries.items() if isinstance(entry, dict)}
     progress, waiting, found = {}, {}, {}
@@ -475,7 +497,7 @@ def holds(tasks, state, text, runner):
         # `wake` gives a group whose wait is over a reason of its own. With none the wait stands, or the last `wake` ended
         # before it judged any group, and then the record is all there is to go by.
         elif not why and (awaited := max((runner[row.key] for row in rows if row.key in runner), default=("", ""))[1]):
-            hold = Hold(f"ждёт {awaited}")
+            hold = Hold(awaited, kind="main" if awaited.endswith(ON_RED) else "")
         else:
             continue
         found.update((row.key, hold) for row in rows)

@@ -113,6 +113,20 @@ class GraphTests(base.Case):
         self.assertEqual(("waits", said), self.shown("state", "why", **moved))
         self.assertEqual("ready", *self.shown("state", **moved, launched=AT))
 
+    def test_a_task_that_waits_on_nobodys_files_says_whether_it_has_only_to_be_merged(self):
+        read, none = {"pr": 9, "head": "a" * 40}, {"holders": [], "paths": []}
+        red = {**none, "red": [70]}
+        for held, reviewed, state, why in (
+            (red, read, "waits", "готов к слиянию, ждёт зелёного main"),
+            (red, None, "waits", "ждёт зелёного main"),
+            ({**none, "network": True}, read, "waits", "готов к слиянию, ждёт связи с GitHub"),
+            ({"holders": ["B2"], "paths": ["a.py"]}, read, "ready", "")
+        ):
+            with self.subTest((held, reviewed)):
+                self.assertEqual(
+                    (state, why),
+                    self.shown("state", "why", **{**self.sent, "waits": held, "reviewed": reviewed}))
+
     def test_the_wait_outlives_its_night_until_a_later_one_launches_the_group(self):
         self.shown(**self.sent)
         (self.night / "report.md").write_text("over", encoding="utf-8")
