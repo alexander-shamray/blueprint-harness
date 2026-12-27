@@ -10,14 +10,14 @@ backend's first sync; since then a managed path changes only in the payload
 
 ## Pin
 
-`2697924713e9d480256e68fe9b3bee51e174260f` — backend `main` on 2026-11-02
+`6ab4273a2d5244e3d729faeb574b60830e07faa6` — backend `main` on 2026-11-02
 18:50 +0500, *docs: ADR-194 keeps auto-merge off on its own argument,
 amending ADR-155*.
 
 ## How it was taken
 
 ```bash
-git -C ../blueprint-backend -c core.autocrlf=false archive 2697924713e9d480256e68fe9b3bee51e174260f <paths> | tar -x -C payload
+git -C ../blueprint-backend -c core.autocrlf=false archive 6ab4273a2d5244e3d729faeb574b60830e07faa6 <paths> | tar -x -C payload
 ```
 
 `core.autocrlf=false`, because `git archive` applies the checkout's line-ending
@@ -35,18 +35,18 @@ list* below says, plus `payload/.harness/`, which backend does not have yet.
 ## Ported after the pin
 
 Task 9 Step 1 brought the payload to backend `main` at
-`ed28e30a1f92587ed6cdffb3ca8f83131bc93407` (2026-11-02 23:01 +0500), whose
-newest change under a payload path is `fa7650984`. Fourteen backend commits
+`53a36914200b6039eeaf16e735333a948cae009c` (2026-11-02 23:01 +0500), whose
+newest change under a payload path is `447f375c2`. Fourteen backend commits
 touched a payload path after the pin, all of them `/dispatch` and `/ship`
 work:
 
 | Commit | Payload paths |
 |---|---|
-| `004482b2a`, `745ceab48`, `d44f664dc`, `a7ccddf4e`, `f989606af`, `f05d0997a` | `docs/commands/dispatch.md` |
-| `73b5ac52f` | `docs/commands/ship.md` |
-| `561c9f812`, `131636564` | `.claude/commands/dispatch.md`, `.claude/scripts/dispatch_run.py` |
-| `0dd6d2a36` | `.claude/commands/ship.md`, `.claude/scripts/dispatch_run.py` |
-| `874fb0695`, `bd94ea3e7`, `7d3584bfa`, `fa7650984` | `.claude/scripts/dispatch_run.py` |
+| `1ac95cd2d`, `da5b5efd7`, `82a297bcf`, `ff948310a`, `e2b1d998f`, `142283910` | `docs/commands/dispatch.md` |
+| `f71154459` | `docs/commands/ship.md` |
+| `fe59c0073`, `131636564` | `.claude/commands/dispatch.md`, `.claude/scripts/dispatch_run.py` |
+| `b43aa7ddc` | `.claude/commands/ship.md`, `.claude/scripts/dispatch_run.py` |
+| `a7d826e98`, `154b96e55`, `f2786e398`, `447f375c2` | `.claude/scripts/dispatch_run.py` |
 
 `git diff --name-status` over the payload's trees from the pin to that commit
 adds no file and deletes none; the one other path it lists,
@@ -61,7 +61,7 @@ change.
 
 Task 9 Step 2's second backend pull request, #1732 (rebased onto backend
 `main`, its last commit landing as
-`73b385d670aff6ab9e9d121aa0b2b33dabf00e20`), added *Managed files* and its
+`521c49b0872d17bd77647a9fdd55119f4e186bb6`), added *Managed files* and its
 index row to `docs/harness-boundaries.md`, a payload path; the payload takes
 that blob whole, and its blob id matches backend's there. The pull request's
 other payload paths, the `tooling` row naming `.harness/` in
@@ -79,9 +79,9 @@ payload is kept aligned with it.
 
 | Target | First sync | Merged | Payload commit |
 |---|---|---|---|
-| backend | blueprint-backend#1735 | 2026-11-03 | `0b03e65` |
-| frontend | blueprint-frontend#382 | 2026-11-08 | `8a00e94` |
-| admin | blueprint-admin#655 | 2026-11-09 | `77fd30f` |
+| backend | blueprint-backend#1735 | 2026-11-03 | `25fbb5f` |
+| frontend | blueprint-frontend#382 | 2026-11-08 | `96292d3` |
+| admin | blueprint-admin#655 | 2026-11-09 | `008fba0` |
 
 The payload commit is the `harness_commit` each target's
 `.harness/manifest.json` names at the sync's merge commit.
@@ -138,7 +138,7 @@ workflow, `ci.yml` included — product and stack, by spec 3 and 8.
 ## Settings split
 
 `payload/.harness/settings.base.json` was backend's `.claude/settings.json` at
-the pin, whole (blob `aeb89a9`, the same blob as at `f61a0932f`). The
+the pin, whole (blob `aeb89a9`, the same blob as at `5f392be5a`). The
 config's `settings` additions were empty. Since then the 2026-12-06 deny lift
 has changed it (`docs/harness-boundaries.md`, *Edit denies and agent
 self-protection* and *The rescue hook*); what follows describes the import.
@@ -283,7 +283,7 @@ config for this repository excluded
 `.harness/config.json` and it did exclude that workflow (ruling R18); JSON
 has no comments, so this is where the reason was recorded.
 
-#5 split them, taken from backend `main` at `332e369`: each mixed module is a
+#5 split them, taken from backend `main` at `31c26e4`: each mixed module is a
 payload module now, and its backend-tree cases are a backend-local sibling
 beside it, `test_<module>_backend.py`, listed under `local` in
 `targets/blueprint-backend.config.json`. Most failing cases did not move:
@@ -338,7 +338,7 @@ them. Backend's CI still runs
 all of them: its `review-helpers` job discovers the local modules beside the
 synced ones.
 
-After #5, at backend `main` `332e369`, the twelve modules' tests (methods, so
+After #5, at backend `main` `31c26e4`, the twelve modules' tests (methods, so
 a case a sibling subclasses for one more command counts once on each side):
 
 | Module | Backend's whole module | Payload | Backend's sibling |
@@ -511,12 +511,12 @@ One row per candidate file at the pin.
 | `docs/commands/validate-blueprint.md` | backend-local | runbook of a backend-local command |
 | `docs/harness-boundaries.md` | payload | harness boundaries document (brief); split later per spec 5.2 |
 
-## Frontend audit, pinned at 41a3f45
+## Frontend audit, pinned at 0399f3a
 
 Spec §7 step 3, plan 5 Task 1: every file `blueprint-frontend` shares with the
 payload was audited for what only frontend's copy holds, before a sync replaces
-it. Frontend is read at `41a3f45`, whose `.claude` and `.github` had no later
-commit on 2026-11-06, and the payload at harness `9f63bd2`. Task 2 takes its
+it. Frontend is read at `0399f3a`, whose `.claude` and `.github` had no later
+commit on 2026-11-06, and the payload at harness `471c189`. Task 2 takes its
 work from the tables below, and marks each row it lands `ported` with its
 pull request, since a rebase landing changes the commit's hash.
 
@@ -907,12 +907,12 @@ which E's row ports.
 | hooks/guard-git-argv.py:3990; also docs/harness-boundaries.md:637 | Tokenisers split on bash's blanks, not on a carriage return | - | out of scope |  | `x=1<CR>echo {git,push} …` is an escape-grade spelling, not ordinary work; *The guards' threat model*. | test_a_substitution_body_is_split_where_bash_splits_it |
 | hooks/guard-git-argv.py:6542 | `SCAN_BUDGET` refuses opener count times length | - | out of scope |  | Input sized to outrun the timeout is named at *The guards' threat model*; payload keeps `LENGTH_BUDGET`. | test_a_scan_past_the_budget_is_refused_in_time |
 
-## Admin audit, pinned at c5ec185c
+## Admin audit, pinned at 38815924
 
 Spec §7 step 3, plan 6 Task 1: every file `blueprint-admin` shares with the
 payload was audited for what only admin's copy holds, before a sync replaces
-it. Admin is read at `c5ec185c`, whose `.claude` had no later commit on
-2026-11-08, and the payload at harness `68fcd83`. Of the payload's 166 files, 3
+it. Admin is read at `38815924`, whose `.claude` had no later commit on
+2026-11-08, and the payload at harness `1eb77d6`. Of the payload's 166 files, 3
 are equal in admin, 64 differ and 99 are absent. Task 2 takes its work from the
 tables below, and marks each row it lands `ported` with its pull request.
 
@@ -1130,7 +1130,7 @@ of 8 there, and the grant admits a search carrying `--limit 5` (D).
 | hooks/refresh-index.sh:98 | A cache directory with no index and no seed source gets no update | .claude/hooks/refresh-index.py:419 | covered | | refreshable requires a written index; frontend row `refresh-index.py:156` ported #154. | test_no_index_means_no_update |
 | skills/codebase-index/SKILL.md:22 | Search carries `--limit 5`, measured on admin's corpus (3 loses 2 of 8); read to rank five before re-asking | .claude/skills/codebase-index/SKILL.md:54 | residual | | Corpus number; the payload's 3 is backend's measurement and the managed file has no seam. Admin keeps a residual noting 5, in place of taking 3 and re-measuring. Same value in commands.md query examples. | test_every_example_passes_the_owned_limit |
 | skills/codebase-index/SKILL.md:32 | A `graph` row runs under a prompt, not auto-approved; wrappers whitelist graph | .claude/hooks/guard-index-argv.py:10 | obsolete | | Payload refuses graph (it writes a file) in cbx, cbx.ps1, the guard and commands.md:46; also admin's commands.md graph paragraph and cbx/cbx.ps1 ALLOWED lists. Same as frontend row. | test_skill_frontmatter_does_not_auto_approve_graph_or_cbx |
-| skills/codebase-index/SKILL.md:2 | allowed-tools grants bare `codebase-index <sub>:*`, never cbx | .claude/skills/codebase-index/SKILL.md:4 | obsolete | | At import the payload granted `bash ...cbx <sub>:*` behind guard-index-argv.py, which refused `$(...)`, redirection, chains. Admin's case asserts no `cbx:*`; the payload's test_cbx and test_index_argv_guard pinned the new grant. `c6cc5a8` has since removed guard-index-argv.py and its suite. | test_skill_frontmatter_does_not_auto_approve_graph_or_cbx |
+| skills/codebase-index/SKILL.md:2 | allowed-tools grants bare `codebase-index <sub>:*`, never cbx | .claude/skills/codebase-index/SKILL.md:4 | obsolete | | At import the payload granted `bash ...cbx <sub>:*` behind guard-index-argv.py, which refused `$(...)`, redirection, chains. Admin's case asserts no `cbx:*`; the payload's test_cbx and test_index_argv_guard pinned the new grant. `248b215` has since removed guard-index-argv.py and its suite. | test_skill_frontmatter_does_not_auto_approve_graph_or_cbx |
 | skills/codebase-index/SKILL.md:105 | Empty refs/impact result is inconclusive, with an admin DI-registration example | .claude/skills/codebase-index/SKILL.md:117 | covered | | The Grep-before-absence rule is the same; the example names a C# registration of another class (wording). | |
 | skills/codebase-index/examples/hooks/settings.json:8 | Shipped example runs `CBX_NO_SKILL_AUTO_UPDATE=1 codebase-index update` backgrounded, timeout 5 | .claude/skills/codebase-index/examples/hooks/settings.json:9 | obsolete | | Payload's example runs refresh-index.py and test_refresh_index.py:28 holds it to the registered hook. | test_the_shipped_example_is_a_self_contained_guarded_refresh, test_the_shipped_example_runs_backgrounded_and_silenced |
 | skills/codebase-index/scripts/cbx:18 | Fallback interpreter is python3/python/py -3.12 with no version floor, no -P, no index gate | .claude/skills/codebase-index/scripts/cbx:18 | covered | | Payload-only: cbx runs gate.sh first (exit 3 refused index, 4 no Python 3.12) and then a 3.12-only fallback with -P. A 3.13-only machine exits 127. Daily admin use refused only on a bad index or non-3.12 host. | |
@@ -1240,7 +1240,7 @@ of 8 there, and the grant admits a search carrying `--limit 5` (D).
 | docs/harness-boundaries.md:512 | find judged by -fprint/-fls/-delete only; rm/rmdir/shred/mv refused on cwd, parent, / or home | docs/harness-boundaries.md:1144 | covered | | Payload refuses a tree-taking verb on a directory holding a denied path (rm -rf .claude) and admits the root itself; a guard difference for cluster A. | |
 | docs/harness-boundaries.md:523 | Git-argv hook refuses what it cannot finish: brace word limit, scan and length budgets, watchdog, UTF-8 decode | docs/harness-boundaries.md:1119 | covered | | Payload decodes UTF-8 and admits non-JSON (1119-1125); budget and watchdog behaviour is cluster A's guard row, not documentation. | |
 | docs/harness-boundaries.md:545 | sed judged by reading its script; -f and any expanding word refused; sed -n 1p "$FILE" refused | docs/harness-boundaries.md:2218 | out of scope | | Refusing sed with a computed operand is a false refusal agents type daily. Payload keeps only the CRLF guard for sed -i. | |
-| docs/harness-boundaries.md:555 | MSBuild and NuGet auto-imported files denied by name at root and by family, in commands and settings | - | local | | .NET toolchain denies; plan keeps the 51 admin denies as config additions (Edit(AGENTS.md), MSBuild set). Residual that a Directory.Build.props above the checkout is not covered stays with them. At c5ec185c the root Directory.Build.props itself has only the family rule `**/Directory.Build.*` (A, git guard, #228). | |
+| docs/harness-boundaries.md:555 | MSBuild and NuGet auto-imported files denied by name at root and by family, in commands and settings | - | local | | .NET toolchain denies; plan keeps the 51 admin denies as config additions (Edit(AGENTS.md), MSBuild set). Residual that a Directory.Build.props above the checkout is not covered stays with them. At 38815924 the root Directory.Build.props itself has only the family rule `**/Directory.Build.*` (A, git guard, #228). | |
 | docs/harness-boundaries.md:571 | Agent(fork) denied beside built-in types; no other type named; suite asserts built-in list | .claude/commands/bug-sweep.md:5 | covered | | Payload frontmatter denies Agent(fork) in sweeps and dispatch; test_command_grants.py asserts the list. | |
 | docs/harness-boundaries.md:578 | /style-pass edits eslint.config.js then runs the linter; other executed configs denied; *.config.ts not a family | - | local | | npm and Angular configs (app.config.ts is a providers file); stay in admin's Residuals, as frontend's :2491 and :2504 rows. | |
 | docs/harness-boundaries.md:585 | Global deny names .claude/rules, output-styles and CLAUDE.local.md, not CLAUDE.md; each editing command denies CLAUDE.md | - | ported #298 | 4 | Payload base denies lack the three loaded-unasked paths. .harness/settings.base.json has none (checked), and the base is not widened: admin's config carries the three Edit denies. CLAUDE.md stays writable globally by design (/style-pass). | |

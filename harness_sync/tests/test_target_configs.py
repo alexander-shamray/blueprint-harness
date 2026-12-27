@@ -28,7 +28,7 @@ OTHERS = (ROOT / "targets" / "blueprint-backend.config.json", ROOT / ".harness" 
 FRONTEND_DENIES = ("Bash(git *--no-index*)",)
 
 ADMIN = ROOT / "targets" / "blueprint-admin.config.json"
-# Admin's settings.json at c5ec185c denies these and the base does not; its `Edit` denies went as frontend's did.
+# Admin's settings.json at 38815924 denies these and the base does not; its `Edit` denies went as frontend's did.
 ADMIN_DENIES = ("Bash(git *--no-index*)",)
 # The forms admin's ship.md grants at the pin, where host-checks.sh takes a mode; the payload's /ship grants none.
 ADMIN_ALLOWS = (

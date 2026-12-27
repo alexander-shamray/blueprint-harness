@@ -147,7 +147,7 @@ session is a `ship` session, so its stops are in those rows, not apart.
 Measured on 2026-11-08, after blueprint-frontend's #382, its first sync,
 merged at 04:42 UTC that day, and its #389, which made its `CLAUDE.md` import
 `.harness/agent-rules.md` and triaged its memories. Frontend's `main` read at
-`bf735c3`.
+`1a63c23`.
 
 ### Stop count
 
@@ -415,7 +415,7 @@ required check was red on `main` in two of them:
 
 | Repository | Runs still red that carry a required check | `main is red` issues opened in the window |
 | --- | --- | --- |
-| harness | `payload-suites` on macOS twice and Windows once, 2026-11-12 and 13; at `acec84e` on 2026-11-09, a `Rulesets` run that started no job and a `CI` run that ran one leg, green | #424, #429, #440, #442, #449, #450, #459, #465, all closed |
+| harness | `payload-suites` on macOS twice and Windows once, 2026-11-12 and 13; at `ff8f7df` on 2026-11-09, a `Rulesets` run that started no job and a `CI` run that ran one leg, green | #424, #429, #440, #442, #449, #450, #459, #465, all closed |
 | frontend | `harness` on Windows and macOS, 2026-11-13 | blueprint-frontend#405, #452, #514 closed, #520 open |
 | backend | none: one `CI` run's `integration` legs and one `CodeQL` run were red, and neither is required | blueprint-backend#1895, #1945, both closed |
 | admin | none | none |

@@ -1,7 +1,7 @@
 """The always-loaded budget: `payload/.harness/agent-rules.md` and every file it imports.
 
 Each target's `CLAUDE.md` imports the rules file, so it and its imports load into every session; the budget is
-backend's `CLAUDE.md` at `b57b12d24` (spec 5.6). Imports resolve as Claude Code's do (code.claude.com/docs/en/memory):
+backend's `CLAUDE.md` at `7c9b0bddf` (spec 5.6). Imports resolve as Claude Code's do (code.claude.com/docs/en/memory):
 against the importer, none inside code, four hops at most, so a file five hops from `CLAUDE.md` is refused."""
 
 import json
