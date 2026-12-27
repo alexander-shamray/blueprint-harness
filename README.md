@@ -544,8 +544,10 @@ adds them; the folded line has that value after the temperatures. With no
 reading for 15 minutes, the line says for how long there has been none. The limit of the
 waiting threads is higher in a reading that shows no other sign of overload.
 
-The bar is the processor's load, or the value past its limit. Where the load
-warns and a temperature is hot as well, the bar, the colour and the line stay
+The bar is the processor's load, or the value past its limit, while the load's
+reading is fresh. Without one the bar is a temperature against its bound, hot or
+not, and it is empty once there has been no reading for 15 minutes. Where the
+load warns and a temperature is hot as well, the bar, the colour and the line stay
 the load's, and the heat's words are in the opened card. Where only the heat is
 past its bound, they are the heat's: the bar is that temperature against its
 bound, of the part nearer to or further past its own where both are hot, and the
