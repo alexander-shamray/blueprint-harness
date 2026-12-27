@@ -2084,18 +2084,18 @@ stays out of the `echo` run.
 **A wait over a subagent's files is refused by the same hook.** `agent_wait`
 refuses a command that names a subagent's `tasks/<id>.output` or a path under a
 session's `subagents` directory and also waits: a `sleep` a shell or a script
-runs, a shell's `while` or `until`, or a followed `tail`
+runs, a shell's `while` or `until`, a followed `tail` or a `Get-Content -Wait`
 (`docs/harness/token-rules.md`, *Waits*). Nothing is lost by such a command but
 time, which is why this is no row under *Destructive classes*. It reads the
 text rather than the argv, because the wait usually stands in a script a
 heredoc writes. A plain read is admitted, and so are a `for` over the files and
 a `while read` over their lines. Over the 64,770 Bash commands sessions ran on
 one machine in the fortnight to 2026-12-27 it refuses the ten that waited so and
-no command that did not, but for one that quoted this check's own cases. Three
-waits pass it: one in a script an earlier call wrote, whose text the command
-does not hold; one over `tasks/*.output`, which may be a shell's as well as an
-agent's; and one over a background shell's output, which the rule on waits
-leaves to the session.
+no command that did not, but for one that quoted this check's own cases. Among
+the waits it does not see are one in a script an earlier call wrote, whose text
+the command does not hold; one over `tasks/*.output`, which may be a shell's as
+well as an agent's; and one over a background shell's output, which the rule on
+waits leaves to the session.
 
 **Cost and failure direction.** Nested readings and extracted substitutions
 each recurse onto a string barely shorter than the one they came from, so a

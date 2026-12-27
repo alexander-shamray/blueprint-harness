@@ -7337,9 +7337,14 @@ class AWaitOverAnAgentsFiles(unittest.TestCase):
             f'tail -f "{self.AGENT}"',
             f'tail -n 5 -F "{self.AGENT}"',
             f'tail --follow=name "{self.AGENT}"',
+            f'bash -c "sleep 60; cat {self.AGENT}"',
+            f'(sleep 60; cat "{self.AGENT}")',
+            f'false || sleep 60; cat "{self.AGENT}"',
         ):
             with self.subTest(command=command):
                 self.assertIn("run_in_background false", self.assertRefused(command))
+        self.assertIn("run_in_background false", self.assertRefused(f"Get-Content {self.AGENT} -Wait", "PowerShell"))
+        self.assertIsNone(self.judge(f"Get-Content {self.AGENT}", "PowerShell"))
 
     def test_a_plain_read_of_an_agents_files_is_admitted(self):
         for command in (
@@ -7348,6 +7353,8 @@ class AWaitOverAnAgentsFiles(unittest.TestCase):
             f'tail -5 "{self.AGENT}" | cut -c1-200',
             f'grep -c "sleep 5" "{self.AGENT}"',
             f'grep -E "a|sleep(" "{self.AGENT}"',
+            f'grep -nE "until|sleep 5" "{self.AGENT}"',
+            f'grep -nE "(sleep 5|until)" "{self.AGENT}"',
             f'ls -la "{self.TRANSCRIPTS}"',
             f'for f in "{self.TRANSCRIPTS}"/*.jsonl; do tail -n 1 "$f"; done',
             f'while read -r line; do echo "$line"; done < "{self.AGENT}"',
