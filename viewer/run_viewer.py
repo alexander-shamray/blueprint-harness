@@ -776,9 +776,10 @@ SKILLS = {
 REVIEWERS = ("branch-reviewer", "check-auditor")
 
 
-def in_words(name, given, started):
+def in_words(name, given, started, review):
     """(what a tool call is, in the words of a card; the command, where those do not tell it) of a command, a skill or an
-    agent, the last with how many that one message has `started`; ("", "") of any other call."""
+    agent, the last with how many that one message has `started` and whether all of them `review`; ("", "") of any other
+    call."""
     command, about, skill = (given.get(key) if isinstance(given.get(key), str) else "" for key in (
         "command",
         "description",
@@ -788,7 +789,7 @@ def in_words(name, given, started):
     if name == "Skill" and skill:
         return SKILLS.get(skill, f"команда /{skill}"), ""
     if name in ("Agent", "Task"):
-        return f"ждёт {'проверяющих' if given.get('subagent_type') in REVIEWERS else 'агентов'}: {started}", ""
+        return f"ждёт {'проверяющих' if review else 'агентов'}: {started}", ""
     return "", ""
 
 
@@ -803,7 +804,7 @@ class Progress:
         "stage": "",
         "stage_since": None,
         "compactions": (),
-        "started": (None, 0)}
+        "started": (None, 0, True)}
 
     def __init__(self):
         self.seen, self.lock = {}, threading.Lock()
@@ -854,9 +855,12 @@ class Progress:
                     entry.update(stage=STAGES[ran[1]], stage_since=at)
                 if block.get("name") in ("Agent", "Task"):
                     # Those of one message were started together, and each is a record of its own.
-                    of, count = entry["started"]
-                    entry["started"] = message.get("id"), count + 1 if of and of == message.get("id") else 1
-                does[block.get("id")] = in_words(block.get("name"), given, entry["started"][1])
+                    of, count, review = entry["started"]
+                    if not of or of != message.get("id"):
+                        count, review = 0, True
+                    review = review and given.get("subagent_type") in REVIEWERS
+                    entry["started"] = message.get("id"), count + 1, review
+                does[block.get("id")] = in_words(block.get("name"), given, *entry["started"][1:])
         for shown in entries(record):
             if shown["kind"] in ("say", "tool"):
                 words, entry["command"] = does.get(shown.get("id"), ("", ""))
