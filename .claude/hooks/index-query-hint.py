@@ -18,17 +18,15 @@ CBX = "bash .claude/skills/codebase-index/scripts/cbx"
 # that asks the most of the index. Each command is a row of SKILL.md's route
 # table.
 ROUTES = (
-    ("change-impact", r"\b(?:what (?:breaks|depends)|impact of)\b",
-     f"{CBX} impact 'X' --json"),
-    ("references", r"\b(?:who calls|what (?:calls|uses))\b",
-     f"{CBX} refs 'X' --json"),
+    ("change-impact", r"\b(?:what (?:breaks|depends)|impact of)\b", f"{CBX} impact 'X' --json"),
+    ("references", r"\b(?:who calls|what (?:calls|uses))\b", f"{CBX} refs 'X' --json"),
     # A sentence end stops `how does … work`; a dot inside a name does not.
-    ("how-it-works", r"\bhow does (?:[^.?!]|\.[^\s.?!])* work(?:s|ing)?\b",
-     f"{CBX} explain 'X' --session <tag> --json"),
-    ("named-symbol", r"\bfind (?:the )?(?:class|method|handler)(?:es|s)?\b",
-     f"{CBX} symbol 'X' --json"),
-    ("locate", r"\bwhere (?:is|are|does)\b",
-     f"{CBX} search 'X' --mode fts --limit 3 --session <tag> --json"),
+    (
+        "how-it-works",
+        r"\bhow does (?:[^.?!]|\.[^\s.?!])* work(?:s|ing)?\b",
+        f"{CBX} explain 'X' --session <tag> --json"),
+    ("named-symbol", r"\bfind (?:the )?(?:class|method|handler)(?:es|s)?\b", f"{CBX} symbol 'X' --json"),
+    ("locate", r"\bwhere (?:is|are|does)\b", f"{CBX} search 'X' --mode fts --limit 3 --session <tag> --json"),
 )
 
 # The term picks the search mode, as SKILL.md measures it: words take `fts`,

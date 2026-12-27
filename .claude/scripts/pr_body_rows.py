@@ -67,9 +67,10 @@ def main(argv):
     live, new = (rows(Path(name).read_bytes().decode("utf-8")) for name in argv)
     if len(live) == len(new) and all(old == now or widens(old, now) for old, now in zip(live, new)):
         return 0
-    print("once the pull request is open the Class row is final and the Touch set row only widens, every earlier token "
-          "kept and each added one after them with its (added: why) reason; the live description has:",
-          file=sys.stderr)
+    print(
+        "once the pull request is open the Class row is final and the Touch set row only widens, every earlier token "
+        "kept and each added one after them with its (added: why) reason; the live description has:",
+        file=sys.stderr)
     for line in live or ["neither row"]:
         print(f"  {line}", file=sys.stderr)
     return 1

@@ -89,15 +89,33 @@ class GuardRun(unittest.TestCase):
         stub.write_text(STUB, encoding="utf-8", newline="\n")
         stub.chmod(0o755)
 
-    def run_helper(self, *args: str, states: tuple[str, ...] = (), lists: tuple[str, ...] = (),
-                   starts: tuple[str, ...] = (), drops: tuple[str, ...] = (), later: tuple[str, ...] = (),
-                   **env_extra: str):
+    def run_helper(
+        self,
+        *args: str,
+        states: tuple[str, ...] = (),
+        lists: tuple[str, ...] = (),
+        starts: tuple[str, ...] = (),
+        drops: tuple[str, ...] = (),
+        later: tuple[str, ...] = (),
+        **env_extra: str
+    ):
         held = env_extra.pop("STUB_JOBS", jobs(*REFUSED))
-        for name, answers in (("states", states), ("lists", lists), ("starts", starts), ("jobs", (held,)),
-                              ("drops", drops), ("later", later)):
+        for name, answers in (
+            ("states", states),
+            ("lists", lists),
+            ("starts", starts),
+            ("jobs", (held,)),
+            ("drops", drops),
+            ("later", later)
+        ):
             (self.dir / name).write_text("".join(f"{a}\n" for a in answers), encoding="utf-8", newline="\n")
-        env = {**os.environ, "PATH": str(self.dir) + os.pathsep + os.environ["PATH"], "STUB_DIR": str(self.dir),
-               "MAIN_RED_GUARD_INTERVAL": "0", "STUB_LOG": "", **env_extra}
+        env = {
+            **os.environ,
+            "PATH": str(self.dir) + os.pathsep + os.environ["PATH"],
+            "STUB_DIR": str(self.dir),
+            "MAIN_RED_GUARD_INTERVAL": "0",
+            "STUB_LOG": "",
+            **env_extra}
         argv = [BASH, str(HELPER), *args]
         try:
             code, out, err = run_bounded(argv, self.dir, LIMIT, env=env)
@@ -155,12 +173,14 @@ class MainRedGuard(GuardRun):
 
     def test_a_red_run_that_tested_the_change_exits_3_whatever_a_log_says(self) -> None:
         # The log is the first job's, so a helper that read any failed job's would answer 5 here.
-        for named in ((("ci / suites", "failure"), ("decide", "success"), ("verdict", "failure")),
-                      (("decide", "failure"), ("legs", "failure"), ("verdict", "failure")),
-                      (("decide", "failure"), ("legs", "cancelled"), ("verdict", "failure")),
-                      (("decide", "timed_out"), ("verdict", "failure")),
-                      (("verdict", "failure"), ("decide", "success")),
-                      ()):
+        for named in (
+            (("ci / suites", "failure"), ("decide", "success"), ("verdict", "failure")),
+            (("decide", "failure"), ("legs", "failure"), ("verdict", "failure")),
+            (("decide", "failure"), ("legs", "cancelled"), ("verdict", "failure")),
+            (("decide", "timed_out"), ("verdict", "failure")),
+            (("verdict", "failure"), ("decide", "success")),
+            ()
+        ):
             with self.subTest(named=named):
                 result = self.run_helper("12", OID, states=RED, STUB_JOBS=jobs(*named), STUB_LOG=ASKS)
                 self.assertEqual(3, result.returncode, result.stderr)
@@ -171,9 +191,12 @@ class MainRedGuard(GuardRun):
 
     def test_a_decide_job_red_for_another_reason_exits_3(self) -> None:
         # The step's own text is printed into the log before it runs, so the words outside an error are no refusal.
-        for log in ("", "2026-12-14T10:05:21Z ##[error]main-red-guard: causes.json: no `causes` list",
-                    "2026-12-14T10:05:21Z   echo \"::error::rebase the branch onto main\"",
-                    "2026-12-14T10:05:21Z ##[notice]rebase the branch onto main"):
+        for log in (
+            "",
+            "2026-12-14T10:05:21Z ##[error]main-red-guard: causes.json: no `causes` list",
+            "2026-12-14T10:05:21Z   echo \"::error::rebase the branch onto main\"",
+            "2026-12-14T10:05:21Z ##[notice]rebase the branch onto main"
+        ):
             with self.subTest(log=log):
                 self.assertEqual(3, self.run_helper("12", OID, states=RED, STUB_LOG=log).returncode)
 
@@ -193,8 +216,13 @@ class MainRedGuard(GuardRun):
 
     def test_a_drop_the_guard_went_on_from_is_not_why_a_later_red_exits(self) -> None:
         # The first read of the jobs drops, the next says the runner failed, and the second run is red by its own step.
-        result = self.run_helper("12", OID, states=RED * 2, drops=("drop",), later=(jobs(("ci", "failure")),),
-                                 STUB_JOBS=jobs(("decide", "cancelled"), steps=()))
+        result = self.run_helper(
+            "12",
+            OID,
+            states=RED * 2,
+            drops=("drop",),
+            later=(jobs(("ci", "failure")),),
+            STUB_JOBS=jobs(("decide", "cancelled"), steps=()))
         self.assertEqual((3, 2), (result.returncode, len(self.dispatched())), result.stderr)
         self.assertNotRegex(result.stderr, "(?m)^network: ")
 
@@ -219,8 +247,12 @@ class ARunnerThatFailedIsStartedOnceMore(GuardRun):
     def test_a_run_whose_runner_failed_before_a_step_of_its_own_is_started_once_more(self) -> None:
         # The run is `failure` where `verdict` is red over the cancelled job, and `cancelled` where the whole run was.
         named = (("decide", "cancelled"), ("verdict", "failure"), ("ci", "skipped"))
-        for steps in ((("Set up job", "cancelled"),), (("Set up job", "failure"), ("Complete job", "success")),
-                      (("Set up job", "cancelled"), ("Decide", "cancelled")), ()):
+        for steps in (
+            (("Set up job", "cancelled"),),
+            (("Set up job", "failure"), ("Complete job", "success")),
+            (("Set up job", "cancelled"), ("Decide", "cancelled")),
+            ()
+        ):
             for ended in (self.CANCELLED, RED):
                 with self.subTest(steps=steps, ended=ended):
                     (self.dir / "calls").unlink(missing_ok=True)
@@ -232,22 +264,37 @@ class ARunnerThatFailedIsStartedOnceMore(GuardRun):
                     self.assertIn(f"-f since={SINCE}", second)
 
     def test_it_is_started_no_third_time(self) -> None:
-        result = self.run_helper("12", OID, STUB_LAST=self.CANCELLED[0],
-                                 STUB_JOBS=jobs(("decide", "cancelled"), steps=(("Set up job", "cancelled"),)))
+        result = self.run_helper(
+            "12",
+            OID,
+            STUB_LAST=self.CANCELLED[0],
+            STUB_JOBS=jobs(("decide", "cancelled"), steps=(("Set up job", "cancelled"),)))
         self.assertEqual((6, 2), (result.returncode, len(self.dispatched())), result.stderr)
         self.assertRegex(result.stderr, "(?m)^runner: main-red-guard's decide ended before a step of its own")
 
     def test_both_runs_share_the_one_limit(self) -> None:
         # The first run is over by the first read, and the search for the second takes longer than the limit leaves.
-        result = self.run_helper("12", OID, states=self.CANCELLED, STUB_LAST="in_progress||u", MAIN_RED_GUARD_LIMIT="2",
-                                 MAIN_RED_GUARD_INTERVAL="1", lists=("found", "none", "none"),
-                                 STUB_JOBS=jobs(("decide", "cancelled"), steps=()))
+        result = self.run_helper(
+            "12",
+            OID,
+            states=self.CANCELLED,
+            STUB_LAST="in_progress||u",
+            MAIN_RED_GUARD_LIMIT="2",
+            MAIN_RED_GUARD_INTERVAL="1",
+            lists=("found", "none", "none"),
+            STUB_JOBS=jobs(("decide", "cancelled"), steps=()))
         self.assertEqual((2, 2), (result.returncode, len(self.dispatched())), result.stderr)
-        self.assertEqual(2, sum("--json status" in call for call in self.calls()), "the second run got a limit of its own")
+        self.assertEqual(
+            2,
+            sum("--json status" in call for call in self.calls()),
+            "the second run got a limit of its own")
 
     def test_a_run_red_or_cancelled_in_a_step_of_its_own_is_not_started_again(self) -> None:
-        for steps in ((("Set up job", "success"), ("Decide", "failure")), (("Set up job", "success"), ("Decide", "cancelled")),
-                      (("Set up job", "success"),)):
+        for steps in (
+            (("Set up job", "success"), ("Decide", "failure")),
+            (("Set up job", "success"), ("Decide", "cancelled")),
+            (("Set up job", "success"),)
+        ):
             for ended in (self.CANCELLED, RED):
                 with self.subTest(steps=steps, ended=ended):
                     (self.dir / "calls").unlink(missing_ok=True)
@@ -255,9 +302,13 @@ class ARunnerThatFailedIsStartedOnceMore(GuardRun):
                     self.assertEqual((3, 1), (result.returncode, len(self.dispatched())), result.stderr)
 
     def test_one_red_job_beside_a_failed_runner_is_red(self) -> None:
-        held = {"jobs": [{"databaseId": 21, "name": "ci / a", "conclusion": "cancelled", "steps": []},
-                         {"databaseId": 22, "name": "ci / b", "conclusion": "failure",
-                          "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "t", "conclusion": "failure"}]}]}
+        held = {"jobs": [
+            {"databaseId": 21, "name": "ci / a", "conclusion": "cancelled", "steps": []},
+            {
+                "databaseId": 22,
+                "name": "ci / b",
+                "conclusion": "failure",
+                "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": "t", "conclusion": "failure"}]}]}
         result = self.run_helper("12", OID, states=RED, STUB_JOBS=json.dumps(held))
         self.assertEqual((3, 1), (result.returncode, len(self.dispatched())), result.stderr)
 
@@ -283,15 +334,21 @@ class AReadOrStartThatFailsIsMadeAgain(GuardRun):
         self.assertEqual(3, sum(call.startswith("run view") for call in self.calls()))
 
     def test_a_guard_past_its_limit_cannot_say(self) -> None:
-        result = self.run_helper("12", OID, states=("in_progress||u",) * 3, MAIN_RED_GUARD_LIMIT="0",
-                                 STUB_LAST="in_progress||u")
+        result = self.run_helper(
+            "12",
+            OID,
+            states=("in_progress||u",) * 3,
+            MAIN_RED_GUARD_LIMIT="0",
+            STUB_LAST="in_progress||u")
         self.assertEqual(2, result.returncode)
         self.assertIn("still in_progress", result.stderr)
 
     def test_a_read_of_the_run_that_fails_is_made_again(self) -> None:
         # The second sequence misses eight reads, so it passes only where the one that answers sets the count back.
-        for states in (("fail", "completed|success|u"),
-                       ("fail",) * 4 + ("in_progress||u",) + ("fail",) * 4 + ("completed|success|u",)):
+        for states in (
+            ("fail", "completed|success|u"),
+            ("fail",) * 4 + ("in_progress||u",) + ("fail",) * 4 + ("completed|success|u",)
+        ):
             with self.subTest(states=states):
                 (self.dir / "calls").unlink(missing_ok=True)
                 result = self.run_helper("12", OID, states=states)
@@ -377,8 +434,14 @@ class AReadOrStartThatFailsIsMadeAgain(GuardRun):
                 self.assertEqual((0, 1), (result.returncode, self.reads("run list")), result.stderr)
 
     def test_a_run_of_another_event_named_for_the_nonce_is_not_the_guards(self) -> None:
-        result = self.run_helper("12", OID, STUB_LAST_LIST="none", STUB_SECOND_LIST="found", STUB_EVENT="pull_request",
-                                 MAIN_RED_GUARD_FIND="2", MAIN_RED_GUARD_LIMIT="0")
+        result = self.run_helper(
+            "12",
+            OID,
+            STUB_LAST_LIST="none",
+            STUB_SECOND_LIST="found",
+            STUB_EVENT="pull_request",
+            MAIN_RED_GUARD_FIND="2",
+            MAIN_RED_GUARD_LIMIT="0")
         self.assertEqual((2, 0), (result.returncode, self.reads("run view")), result.stdout)
         self.assertIn("after 2 passes", result.stderr)
 
@@ -387,15 +450,26 @@ class AReadOrStartThatFailsIsMadeAgain(GuardRun):
         self.assertEqual((0, 9), (result.returncode, self.reads("run list")), result.stderr)
 
     def test_a_run_never_listed_is_looked_for_until_the_limit(self) -> None:
-        result = self.run_helper("12", OID, STUB_LAST_LIST="none", MAIN_RED_GUARD_FIND="1", MAIN_RED_GUARD_INTERVAL="1",
-                                 MAIN_RED_GUARD_LIMIT="20")
+        result = self.run_helper(
+            "12",
+            OID,
+            STUB_LAST_LIST="none",
+            MAIN_RED_GUARD_FIND="1",
+            MAIN_RED_GUARD_INTERVAL="1",
+            MAIN_RED_GUARD_LIMIT="20")
         self.assertEqual((2, 1), (result.returncode, len(self.dispatched())), result.stderr)
         self.assertRegex(result.stderr, "no run of main-red-guard.yml named for [0-9-]+ after ([2-9]|[12][0-9]) passes")
 
     def test_the_search_for_the_run_is_inside_its_limit(self) -> None:
         # Found as the limit ends, a run still going is read once and not waited for again.
-        result = self.run_helper("12", OID, lists=("none",) * 2, STUB_LAST="in_progress||u", MAIN_RED_GUARD_FIND="5",
-                                 MAIN_RED_GUARD_INTERVAL="1", MAIN_RED_GUARD_LIMIT="2")
+        result = self.run_helper(
+            "12",
+            OID,
+            lists=("none",) * 2,
+            STUB_LAST="in_progress||u",
+            MAIN_RED_GUARD_FIND="5",
+            MAIN_RED_GUARD_INTERVAL="1",
+            MAIN_RED_GUARD_LIMIT="2")
         self.assertEqual((2, 1), (result.returncode, self.reads("run view")), result.stderr)
         self.assertIn("still in_progress after 2 s", result.stderr)
 
@@ -421,8 +495,7 @@ class AReadOrStartThatFailsIsMadeAgain(GuardRun):
         self.assertEqual([], self.dispatched())
 
     def test_a_failed_read_or_start_cannot_say(self) -> None:
-        for env in ({"STUB_LIST_FAIL": "1"}, {"STUB_RUN_FAIL": "1"}, {"STUB_REPO_FAIL": "1"},
-                    {"STUB_DEFAULT": ""}):
+        for env in ({"STUB_LIST_FAIL": "1"}, {"STUB_RUN_FAIL": "1"}, {"STUB_REPO_FAIL": "1"}, {"STUB_DEFAULT": ""}):
             with self.subTest(env=env):
                 self.assertEqual(2, self.run_helper("12", OID, **env).returncode)
 

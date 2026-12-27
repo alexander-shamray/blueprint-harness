@@ -20,7 +20,7 @@ its first line.
 | The guard launcher | run-guard.sh starting the three guards and the rescue hook on any host's Python 3.12 or newer, exit 2 on every failure, `onFailure` refusing where a guard gave no verdict, one interpreter for an event's guards, the mark that skips the probe, run-guard.py's proof, pick-python.sh holding the same rule for every other launcher, and the residuals. |
 | Destructive classes | One table of what the harness refuses, the layer that refuses each, and the test that holds the table to the deny list and the hooks. |
 | The rescue hook | rescue-snapshot.py saving what a destructive git command would lose as a refs/rescue ref, failing closed on the snapshot alone, its retention, git-rescue.sh, and what still refuses. |
-| Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals. |
+| Git argv guard hook | How guard-git-argv.py resolves the executed argv, its successive bypasses, git -c and stated residuals, and the wait over a subagent's files it refuses. |
 | The ext transport and pinned grants | Why ext:: cannot be written as a rule, hook coverage, and fetch and pull grant pinning. |
 | Grant inventory and push helpers | Frontmatter grants, the numbered inventory, /ship's closed entries, sweep helpers, the lease-bound force-push helpers, the description helper, the branch-drop and sync-head helpers, the sync-PR reader and the review brief's check. |
 | Pull request reads and the locality verdict | Fixed-field PR helpers, the gh allow-list gate, #150, and pr-locality.sh's contract. |
@@ -688,7 +688,10 @@ into and could not close it: the harness discards the output of a hook it
 times out, so a hint that stalled looked exactly like a hint that did not
 apply. The wrapper runs the hook under `HINT_BOUND_SECONDS`, 10 s and below
 the settings timeout, and on a stall, or any non-zero exit, prints one
-`additionalContext` line naming the hook that did not run. It never leaves
+`additionalContext` line naming the hook that did not run. The harness counts
+its limit from before the shell starts, so the wrapper takes the shell's own
+age, `SECONDS`, off the bound: a start of six seconds leaves the hook seven,
+and the line is still printed inside the 15 (#1674). It never leaves
 with 2, since exit 2 under these events blocks the prompt or the call,
 and it writes the hook's output to a file and not a pipe, so a launcher's
 orphaned child cannot hold it past the bound. Both wrappers find their own
@@ -737,9 +740,10 @@ each run is waited on in the background, so the bound's TERM reaches the
 interpreter at once and ends the shell rather than waiting on it. Two
 residuals are
 accepted, because neither can be reported from inside the hook: the start of
-the shell Claude Code reads the command with, which stalled past the settings
-timeout on 2026-12-23 (#1294), and a machine without Git Bash, where the
-paragraph on a hook's one shell says why the hint is dropped. A `shell` field
+the shell Claude Code reads the command with, where it alone stalls past the
+settings timeout, as on 2026-12-23 (#1294), and a machine without Git Bash,
+where the paragraph on a hook's one shell says why the hint is dropped. A
+`shell` field
 with an invocation that needs no `bash` would close the second, and is not
 taken: it would run a hint hook the wrapper cannot bound.
 `test_hint_bound.py` runs the wrapper against a launcher that never answers,
@@ -794,6 +798,18 @@ every suite. Each part is owed:
   not ask for the host name.
 - A launcher still runs as a script of its own, `sh …/run-guard.sh <guard>`,
   which is how a session started before a sync goes on calling it.
+
+**Lookups nobody answers make such a wave.** With 150 of them pending in
+Windows' DNS client service on 2026-12-27 (#1674), one reading of the adapter
+list took 27.3 s and one bash 3.4 s to start, where 0.02 s and 0.05 s are
+usual. A thousand lookups answered at once, with "no such name", moved
+neither. In a wave of the network's own that day the list took 2 to 6 s and a
+bash 8 to 16 s, and two minutes later each stage of a simple `Bash` call took
+2.5 to 7 s: the guard, the hint, the command's own shell and the hook after
+it. Each bash a call starts pays the wait, and calls of one message queue, so
+a simple one takes minutes. Only a bash pays it: `sleep`, which times a hint's
+bound, never loads `iphlpapi.dll`, which reads the list, and started in under
+0.1 s throughout.
 
 **The one shell left is Claude Code's, and no form drops it in a file every
 host shares.** The exec form, `args` beside `command`, spawns a program with
@@ -2064,6 +2080,22 @@ middle; `DATA_ONLY_COMMANDS` is an allow-list because the converse fails open on
 the first wrapper nobody listed. A token made wholly of punctuation ends a run
 whatever it is glued into, so in `git log -1; (echo ok);git push …` the push
 stays out of the `echo` run.
+
+**A wait over a subagent's files is refused by the same hook.** `agent_wait`
+refuses a command that names a subagent's `tasks/<id>.output` or a path under a
+session's `subagents` directory and also waits: a `sleep` a shell or a script
+runs, a shell's `while` or `until`, a followed `tail` or a `Get-Content -Wait`
+(`docs/harness/token-rules.md`, *Waits*). Nothing is lost by such a command but
+time, which is why this is no row under *Destructive classes*. It reads the
+text rather than the argv, because the wait usually stands in a script a
+heredoc writes. A plain read is admitted, and so are a `for` over the files and
+a `while read` over their lines. Over the 64,770 Bash commands sessions ran on
+one machine in the fortnight to 2026-12-27 it refuses the ten that waited so and
+no command that did not, but for one that quoted this check's own cases. Among
+the waits it does not see are one in a script an earlier call wrote, whose text
+the command does not hold; one over `tasks/*.output`, which may be a shell's as
+well as an agent's; and one over a background shell's output, which the rule on
+waits leaves to the session.
 
 **Cost and failure direction.** Nested readings and extracted substitutions
 each recurse onto a string barely shorter than the one they came from, so a

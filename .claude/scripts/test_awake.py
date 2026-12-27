@@ -102,8 +102,13 @@ class TheFloor(unittest.TestCase):
             path = Path(root) / awake.CONFIG
             self.assertEqual(30, awake.floor(root))
             path.parent.mkdir()
-            for text, floor in (({"battery_floor": 55}, 55), ({"battery_floor": 0}, 0), ({}, 30), ([], 30),
-                                ({"battery_floor": "55"}, 30)):
+            for text, floor in (
+                ({"battery_floor": 55}, 55),
+                ({"battery_floor": 0}, 0),
+                ({}, 30),
+                ([], 30),
+                ({"battery_floor": "55"}, 30)
+            ):
                 with self.subTest(text=text):
                     path.write_text(json.dumps(text), encoding="utf-8")
                     self.assertEqual(floor, awake.floor(root))

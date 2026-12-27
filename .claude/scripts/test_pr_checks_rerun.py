@@ -63,21 +63,35 @@ def stamp(at):
 
 def red_run(attempt=1, conclusion="failure", ago=3600, **more):
     """A run that ended `ago` seconds before now, so a pause measured from its end is over by default."""
-    return {**run(conclusion=conclusion, **more), "run_attempt": attempt, "path": ".github/workflows/ci.yml",
-            "html_url": "https://github.com/acme/widgets/actions/runs/1", "updated_at": stamp(time.time() - ago)}
+    return {
+        **run(conclusion=conclusion, **more),
+        "run_attempt": attempt,
+        "path": ".github/workflows/ci.yml",
+        "html_url": "https://github.com/acme/widgets/actions/runs/1",
+        "updated_at": stamp(time.time() - ago)}
 
 
 # The night's first row: the tools' download stood until the job's limit cancelled it, and what follows never ran.
-DOWNLOAD = ended(steps=[step("Set up job"), step("Install the tools", "cancelled"), step("Lint", "skipped"),
-                        step("Post the verdict", "skipped"), step("Complete job")])
+DOWNLOAD = ended(steps=[
+    step("Set up job"),
+    step("Install the tools", "cancelled"),
+    step("Lint", "skipped"),
+    step("Post the verdict", "skipped"),
+    step("Complete job")])
 RED_TEST = ended("unit", "failure", [step("Set up job"), step("Run the suite", "failure")], job_id=101)
 
 
 def cut_off(*steps):
     """A job whose runner lost GitHub in the middle of the last of `steps`: red, that step still going and the next never begun."""
     *passed, at = steps
-    return ended("gates", "failure", [step("Set up job"), *map(step, passed), {**step(at, None), "status": "in_progress"},
-                                      {**step("Post the verdict", None), "status": "pending"}])
+    return ended(
+        "gates",
+        "failure",
+        [
+            step("Set up job"),
+            *map(step, passed),
+            {**step(at, None), "status": "in_progress"},
+            {**step("Post the verdict", None), "status": "pending"}])
 
 
 GREEN = {**job("workflow-lint"), "steps": [step("Set up job"), step("Lint")]}
@@ -94,8 +108,11 @@ class Reruns(StubbedChecks):
         self.config(runner_steps=NAMED)
 
     def git(self, *argv):
-        subprocess.run([GIT, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=", *argv], cwd=self.repo,
-                       check=True, capture_output=True)
+        subprocess.run(
+            [GIT, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=", *argv],
+            cwd=self.repo,
+            check=True,
+            capture_output=True)
 
     def config(self, **fields):
         """What `main` names; the tree's own copy names every step, which no case may find read."""
@@ -121,14 +138,28 @@ class Reruns(StubbedChecks):
 
     def rerun(self, jobs, runs=None, flag="--rerun", **more):
         jobs = jobs if isinstance(jobs, dict) else {1: jobs}
-        return self.checks(flag, runs=runs or [red_run()], jobs=jobs, cwd=self.repo,
-                           **{"PR_CHECKS_RERUN_PAUSES": "0 0", "HARNESS_DISPATCHED": "1", "STUB_MOVED": OTHER, "PR_CHECKS_WATCH_SECONDS": "600", **more})
+        return self.checks(
+            flag,
+            runs=runs or [red_run()],
+            jobs=jobs,
+            cwd=self.repo,
+            **{
+                "PR_CHECKS_RERUN_PAUSES": "0 0",
+                "HARNESS_DISPATCHED": "1",
+                "STUB_MOVED": OTHER,
+                "PR_CHECKS_WATCH_SECONDS": "600",
+                **more})
 
     def judged(self, shapes):
         """{name: the runner's step each job ended at, or None}, by the helper's own judge and in one call of it."""
-        r = subprocess.run([BASH, "-c", '. "$HELPER"; jq -c --argjson named "$(runner_steps)" "$RERUN_JUDGE"\'map(judged($named))\''],
-                           input=json.dumps(list(shapes.values())), capture_output=True, text=True, encoding="utf-8",
-                           cwd=self.repo, env={**os.environ, "HELPER": (SCRIPTS / "gh-checks-rerun.sh").as_posix()})
+        r = subprocess.run(
+            [BASH, "-c", '. "$HELPER"; jq -c --argjson named "$(runner_steps)" "$RERUN_JUDGE"\'map(judged($named))\''],
+            input=json.dumps(list(shapes.values())),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=self.repo,
+            env={**os.environ, "HELPER": (SCRIPTS / "gh-checks-rerun.sh").as_posix()})
         self.assertEqual(0, r.returncode, r.stderr)
         return dict(zip(shapes, (each["step"] for each in json.loads(r.stdout)), strict=True))
 
@@ -153,9 +184,13 @@ class TheRunnersRedIsRerun(ARerunThatTurnsGreen):
         shapes = {
             "set up": ended(conclusion="failure", steps=[step("Set up job", "failure")]),
             "an image pull": ended(steps=[step("Set up job"), step("Initialize containers", "cancelled")]),
-            "a step named by its opening": ended(steps=[step("Run actions/checkout@34e1", "failure")], conclusion="failure"),
-            "a verdict's post after the checks passed": ended("gates", "failure", [
-                step("Lint"), step("Post the verdict", "failure")]),
+            "a step named by its opening": ended(
+                steps=[step("Run actions/checkout@34e1", "failure")],
+                conclusion="failure"),
+            "a verdict's post after the checks passed": ended(
+                "gates",
+                "failure",
+                [step("Lint"), step("Post the verdict", "failure")]),
             "no runner took it": ended(steps=[]),
             "cut off in a named step": cut_off("Lint", "Install the tools"),
             "timed out": ended(conclusion="timed_out", steps=[step("Install the tools", "timed_out")]),
@@ -212,11 +247,15 @@ class ARerunIsWrittenDownAndHeldToItsOwnRun(ARerunThatTurnsGreen):
         r = self.rerun([DOWNLOAD], STUB_COMMENT_EXIT="1")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("not on the flaky tests tracker, #55", r.stderr)
-        for kept in ("issue comment 55 --repo acme/widgets --body Rerun 1 of 2 for pull request #7 at ccccccc",
-                     "- workflow-lint cancelled at `Install the tools`, https://github.com/acme/widgets/actions/runs/1"):
+        for kept in (
+            "issue comment 55 --repo acme/widgets --body Rerun 1 of 2 for pull request #7 at ccccccc",
+            "- workflow-lint cancelled at `Install the tools`, https://github.com/acme/widgets/actions/runs/1"
+        ):
             self.assertIn(kept, self.called())
-        self.assertIn('(.author.login | ascii_downcase) == ("acme" | ascii_downcase)', self.called(),
-                      "anyone may open an issue of that title")
+        self.assertIn(
+            '(.author.login | ascii_downcase) == ("acme" | ascii_downcase)',
+            self.called(),
+            "anyone may open an issue of that title")
 
     def test_a_run_github_reruns_only_whole_is_rerun_whole_where_it_was_cancelled(self):
         self.green_after_one()
@@ -266,11 +305,14 @@ class WhoseARedIs(Reruns):
         self.assertEqual(0, self.whose([GREEN], runs=[red_run(conclusion="success")])[0])
 
     def test_a_called_workflow_of_this_repository_is_named_and_anothers_is_not(self):
-        called = [{"path": f"acme/widgets/{self.CALLED}@refs/heads/main"}, {"path": "other/repo/.github/workflows/x.yml@v1"}]
+        called = [
+            {"path": f"acme/widgets/{self.CALLED}@refs/heads/main"},
+            {"path": "other/repo/.github/workflows/x.yml@v1"}]
         code, said = self.whose([DOWNLOAD], runs=[{**red_run(), "referenced_workflows": called}])
         self.assertEqual(9, code, said)
-        self.assertEqual([f"workflow: {self.CI}", f"workflow: {self.CALLED}"],
-                         [text for text in said.splitlines() if text.startswith("workflow: ")])
+        self.assertEqual(
+            [f"workflow: {self.CI}", f"workflow: {self.CALLED}"],
+            [text for text in said.splitlines() if text.startswith("workflow: ")])
 
 
 class ACauseThatRecurs(Reruns):
@@ -278,9 +320,14 @@ class ACauseThatRecurs(Reruns):
 
     def met(self, *prs, step="Install the tools", login="acme", ago=600):
         """The day's reruns on the tracker, one for each pull request of `prs`."""
-        self.put("MET", [{"user": {"login": login}, "created_at": stamp(time.time() - ago), "body":
-                          f"Rerun 1 of 2 for pull request #{pr} at ccccccc, by `/ship`: x\n\n"
-                          f"- lint cancelled at `{step}`, https://github.com/acme/widgets/actions/runs/{pr}"} for pr in prs])
+        self.put(
+            "MET",
+            [{
+                "user": {"login": login},
+                "created_at": stamp(time.time() - ago),
+                "body":
+                f"Rerun 1 of 2 for pull request #{pr} at ccccccc, by `/ship`: x\n\n"
+                f"- lint cancelled at `{step}`, https://github.com/acme/widgets/actions/runs/{pr}"} for pr in prs])
 
     def issue(self, login="acme", **fields):
         return {"title": self.TITLE, "author": {"login": login}, **fields}
@@ -296,11 +343,28 @@ class ACauseThatRecurs(Reruns):
         """`cause_issue` alone on the download's red, with no wait around it."""
         self.calls.write_text("", encoding="utf-8")
         red = [{"url": "u", "jobs": [{"name": "lint", "conclusion": "cancelled", "step": "Install the tools"}]}]
-        r = subprocess.run([BASH, "-o", "pipefail", "-c", '. "$HERE/gh-read-bound.sh"; . "$HERE/gh-checks-rerun.sh"; cause_issue acme/widgets "$1"',
-                            "_", json.dumps(red)], capture_output=True, text=True, encoding="utf-8", cwd=self.repo,
-                           env={**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "GH_READ_PAUSES": "",
-                                "HERE": SCRIPTS.as_posix(), "STUB_DIR": self.bin.as_posix(), "HARNESS_DISPATCHED": "1",
-                                "STUB_CALLS": self.calls.as_posix(), **more})
+        r = subprocess.run(
+            [
+                BASH,
+                "-o",
+                "pipefail",
+                "-c",
+                '. "$HERE/gh-read-bound.sh"; . "$HERE/gh-checks-rerun.sh"; cause_issue acme/widgets "$1"',
+                "_",
+                json.dumps(red)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=self.repo,
+            env={
+                **os.environ,
+                "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+                "GH_READ_PAUSES": "",
+                "HERE": SCRIPTS.as_posix(),
+                "STUB_DIR": self.bin.as_posix(),
+                "HARNESS_DISPATCHED": "1",
+                "STUB_CALLS": self.calls.as_posix(),
+                **more})
         self.assertEqual(0, r.returncode, r.stderr)
         return r
 
@@ -322,12 +386,18 @@ class ACauseThatRecurs(Reruns):
             self.assertIn(kept, self.filed()[0])
         body = (self.bin / "filed").read_text(encoding="utf-8")
         for pr in (7, 8, 9):
-            self.assertIn(f"- lint cancelled at `Install the tools`, https://github.com/acme/widgets/actions/runs/{pr}, "
-                          f"for #{pr}", body)
+            self.assertIn(
+                f"- lint cancelled at `Install the tools`, https://github.com/acme/widgets/actions/runs/{pr}, "
+                f"for #{pr}",
+                body)
 
     def test_fewer_another_step_a_strangers_or_those_before_a_close_file_nothing(self):
-        for name, more in {"two": {"prs": (7, 8)}, "another step": {"step": "Set up job"}, "a stranger's": {"login": "x"},
-                           "a day ago": {"ago": 90000}}.items():
+        for name, more in {
+            "two": {"prs": (7, 8)},
+            "another step": {"step": "Set up job"},
+            "a stranger's": {"login": "x"},
+            "a day ago": {"ago": 90000}
+        }.items():
             with self.subTest(name):
                 self.met(*more.pop("prs", (7, 8, 9)), **more)
                 self.asked()
@@ -357,8 +427,10 @@ class ACauseThatRecurs(Reruns):
         import dispatch_board
         text = (SCRIPTS / "gh-checks-rerun.sh").read_text(encoding="utf-8")
         self.assertIn(f'RECURS_TITLE="{dispatch_board.RUNNER_RECURS}"\n', text)
-        self.assertGreater(int(text.split("RECURS_TIMES=")[1].split()[0]), int(text.split("RERUN_TRIES=")[1].split()[0]),
-                           "one head's reruns alone make no issue")
+        self.assertGreater(
+            int(text.split("RECURS_TIMES=")[1].split()[0]),
+            int(text.split("RERUN_TRIES=")[1].split()[0]),
+            "one head's reruns alone make no issue")
 
 
 class TheChangesRedIsNot(Reruns):
@@ -386,8 +458,10 @@ class TheChangesRedIsNot(Reruns):
             "failed": [step("Set up job"), step("Unnamed", "failure")],
             "cancelled at the limit in a test": [step("Install the tools"), step("Run the suite", "cancelled")],
             "a red step after a fetch that failed": [step("Install the tools", "failure"), step("Lint", "failure")],
-            "a service that crashed as a test started it": [step("Set up job"), step("Run the suite", "failure"),
-                                                            step("Post the verdict", "failure")],
+            "a service that crashed as a test started it": [
+                step("Set up job"),
+                step("Run the suite", "failure"),
+                step("Post the verdict", "failure")],
             "red with every step passed": [step("Set up job"), step("Lint")],
         }
         shapes = {name: ended(conclusion="failure", steps=steps) for name, steps in shapes.items()}
@@ -404,12 +478,24 @@ class TheChangesRedIsNot(Reruns):
         self.files("docs/a.md", ".github/workflows/ci.yml")
         self.assertIn("changes its workflow, .github/workflows/ci.yml", self.refused([DOWNLOAD]).stderr)
         self.files(".github/workflows/lint.yml")
-        called = {**red_run(), "referenced_workflows": [{"path": "acme/widgets/.github/workflows/lint.yml@refs/heads/x"}]}
+        called = {
+            **red_run(),
+            "referenced_workflows": [{"path": "acme/widgets/.github/workflows/lint.yml@refs/heads/x"}]}
         self.refused([DOWNLOAD], runs=[called])
 
     def test_a_red_status_and_a_run_that_never_started_are_its_own(self):
-        self.put("CHECKS", page("check_runs", [{"id": 9, "name": "scan", "status": "completed", "conclusion": "failure",
-                                                "started_at": stamp(1), "completed_at": stamp(2), "app": {"slug": "scanner"}}]))
+        self.put(
+            "CHECKS",
+            page(
+                "check_runs",
+                [{
+                    "id": 9,
+                    "name": "scan",
+                    "status": "completed",
+                    "conclusion": "failure",
+                    "started_at": stamp(1),
+                    "completed_at": stamp(2),
+                    "app": {"slug": "scanner"}}]))
         self.assertIn("scan is failure, and no failed job is it", self.refused([DOWNLOAD]).stderr)
         (self.bin / "CHECKS.json").unlink()
         self.refused([], runs=[red_run(conclusion="startup_failure")])
@@ -430,9 +516,10 @@ class TwoAHeadWhoeverAsks(Reruns):
         r = self.rerun([DOWNLOAD])
         self.assertEqual(9, r.returncode, r.stderr)
         self.assertEqual(2, len(self.started()))
-        self.assertEqual(f"runner: workflow-lint cancelled at `Install the tools`, "
-                         f"https://github.com/acme/widgets/actions/runs/1, after 2 reruns of {SHA}",
-                         next(line for line in r.stderr.splitlines() if line.startswith("runner:")))
+        self.assertEqual(
+            f"runner: workflow-lint cancelled at `Install the tools`, "
+            f"https://github.com/acme/widgets/actions/runs/1, after 2 reruns of {SHA}",
+            next(line for line in r.stderr.splitlines() if line.startswith("runner:")))
         self.assertEqual([("workflow-lint", "cancelled")], self.rows(r))
 
     def test_a_try_another_caller_made_counts_and_runs_started_together_are_one(self):
@@ -449,7 +536,11 @@ class TwoAHeadWhoeverAsks(Reruns):
         self.assertIn("try 2 of 2", r.stderr)
 
     def test_the_pause_is_counted_from_the_runs_end_and_no_try_starts_without_time_for_it(self):
-        r = self.rerun([DOWNLOAD], runs=[red_run(ago=0)], PR_CHECKS_RERUN_PAUSES="300 600", PR_CHECKS_WATCH_SECONDS="60")
+        r = self.rerun(
+            [DOWNLOAD],
+            runs=[red_run(ago=0)],
+            PR_CHECKS_RERUN_PAUSES="300 600",
+            PR_CHECKS_WATCH_SECONDS="60")
         self.assertEqual((8, []), (r.returncode, self.started()), r.stderr)
         self.assertIn("no time is left to rerun it", r.stderr)
         self.after(1, [red_run(2, "success")], {1: [GREEN]})

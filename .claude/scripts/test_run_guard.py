@@ -18,7 +18,12 @@ from pathlib import Path
 from unittest import mock
 
 from review_helpers import (  # noqa: F401 - unittest calls setUpModule
-    BASH, SCRIPTS, SETTINGS, hook_arguments, hook_command, setUpModule)
+    BASH,
+    SCRIPTS,
+    SETTINGS,
+    hook_arguments,
+    hook_command,
+    setUpModule)
 
 # The guards, and the rescue hook the launcher runs as it runs them, though it never judges a command.
 GUARD = re.compile(r"(?:guard-[A-Za-z0-9-]+|rescue-snapshot)\.py")
@@ -107,8 +112,11 @@ class ALauncherCheckout:
         for path in self.source.glob("run-guard.*"):
             shutil.copy2(path, self.hooks / path.name)
         if guards:
-            for path in [*self.source.glob("guard-*.py"), self.source / "rescue-snapshot.py",
-                         *(self.source / name for name in BODIES)]:
+            for path in [
+                *self.source.glob("guard-*.py"),
+                self.source / "rescue-snapshot.py",
+                *(self.source / name for name in BODIES)
+            ]:
                 shutil.copy2(path, self.hooks / path.name)
         self.launcher = self.hooks / "run-guard.sh"
         self.cache = self.root / ".claude" / "cache"
@@ -150,29 +158,39 @@ class ALauncherCheckout:
             return f"exit {status}"
 
         wait = 'while [ ! -e "$gate" ]; do sleep 0.05; done; ' if hold else ""
-        self.script(name, (
-            f"log={self.quoted(self.log)}\n"
-            f"gate={self.quoted(self.gate)}\n"
-            "selector=\n"
-            'case "$1" in -3.12|-3) selector="$1"; shift ;; esac\n'
-            f'said="{name}${{selector:+ $selector}}"\n'
-            'site=\n'
-            'case "$1 $2" in "-S -P") site="-S -P"; shift 2 ;; *) echo "$said starts without -S -P" >> "$log" ;; esac\n'
-            'case "$1" in\n'
-            f'  -c) echo "$said probe" >> "$log"; {wait}{leave(probe)} ;;\n'
-            f'  */run-guard.py) echo "$said proves $2" >> "$log"; {leave(proves)} ;;\n'
-            f'  *) echo "$said runs ${{1##*/}}" >> "$log"; {leave(runs)} ;;\n'
-            "esac\n"))
+        self.script(
+            name,
+            (
+                f"log={self.quoted(self.log)}\n"
+                f"gate={self.quoted(self.gate)}\n"
+                "selector=\n"
+                'case "$1" in -3.12|-3) selector="$1"; shift ;; esac\n'
+                f'said="{name}${{selector:+ $selector}}"\n'
+                'site=\n'
+                'case "$1 $2" in "-S -P") site="-S -P"; shift 2 ;; *) echo "$said starts without -S -P" >> "$log" ;; esac\n'
+                'case "$1" in\n'
+                f'  -c) echo "$said probe" >> "$log"; {wait}{leave(probe)} ;;\n'
+                f'  */run-guard.py) echo "$said proves $2" >> "$log"; {leave(proves)} ;;\n'
+                f'  *) echo "$said runs ${{1##*/}}" >> "$log"; {leave(runs)} ;;\n'
+                "esac\n"))
 
     def launch(self, guard="guard-git-argv.py", event="{}", shell=None, timeout=120, env=None):
         return subprocess.run(
-            [shell or self.shell, str(self.launcher), guard], input=event, capture_output=True,
-            encoding="utf-8", errors="replace", env=env or self.env, timeout=timeout)
+            [shell or self.shell, str(self.launcher), guard],
+            input=event,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env or self.env,
+            timeout=timeout)
 
     def start(self, guard="guard-git-argv.py", event="{}"):
         child = subprocess.Popen(
-            [self.shell, str(self.launcher), guard], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env)
+            [self.shell, str(self.launcher), guard],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=self.env)
         child.stdin.write(event.encode("utf-8"))
         child.stdin.close()
         # Closed here, so `communicate` has nothing of its own to flush.
@@ -237,8 +255,9 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         # a guard that never runs.
         wired = {name for command in self.guard_commands() for name in GUARD.findall(command)}
         self.assertEqual(self.admitted(), wired)
-        self.assertEqual({"guard-git-argv.py", "guard-sed-crlf.py", "guard-edit-target.py", "rescue-snapshot.py"},
-                         wired)
+        self.assertEqual(
+            {"guard-git-argv.py", "guard-sed-crlf.py", "guard-edit-target.py", "rescue-snapshot.py"},
+            wired)
         for command in self.commands():
             if "run-guard.sh" in command:
                 with self.subTest(command=command):
@@ -258,8 +277,12 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
             with self.subTest(shell=shell):
                 # In the environment, as `${CLAUDE_PROJECT_DIR}` travels: as an argument MSYS drops the apostrophe.
                 out = subprocess.run(
-                    [shell, "-c", 'sh "$LAUNCHER" guard-git-argv.py'], input=event, capture_output=True,
-                    encoding="utf-8", errors="replace", env={**os.environ, "LAUNCHER": str(hooks / "run-guard.sh")})
+                    [shell, "-c", 'sh "$LAUNCHER" guard-git-argv.py'],
+                    input=event,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env={**os.environ, "LAUNCHER": str(hooks / "run-guard.sh")})
                 self.assertEqual(0, out.returncode, out.stderr)
                 self.assertIn("permissionDecision", out.stdout)
                 self.assertNotIn("Traceback", out.stderr)
@@ -279,14 +302,23 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
             # Twice: the probed call, then the remembered one.
             for call in ("probed", "remembered"):
                 with self.subTest(shell=shell, call=call):
-                    out = subprocess.run([shell, "-c", line], input=json.dumps(REFUSES[0][1]), capture_output=True,
-                                         encoding="utf-8", errors="replace", env={**env, "CLAUDE_PROJECT_DIR": project})
+                    out = subprocess.run(
+                        [shell, "-c", line],
+                        input=json.dumps(REFUSES[0][1]),
+                        capture_output=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        env={**env, "CLAUDE_PROJECT_DIR": project})
                     self.assertEqual(0, out.returncode, out.stderr)
                     self.assertIn("permissionDecision", out.stdout)
             with self.subTest(shell=shell, call="no project"):
-                out = subprocess.run([shell, "-c", 'set -- guard-git-argv.py && . "$LAUNCHER"'], input="{}",
-                                     capture_output=True, encoding="utf-8", errors="replace",
-                                     env={**env, "LAUNCHER": (hooks / "run-guard.sh").as_posix()})
+                out = subprocess.run(
+                    [shell, "-c", 'set -- guard-git-argv.py && . "$LAUNCHER"'],
+                    input="{}",
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env={**env, "LAUNCHER": (hooks / "run-guard.sh").as_posix()})
                 self.assertEqual((2, ""), (out.returncode, out.stdout), out.stderr)
                 self.assertIn("no CLAUDE_PROJECT_DIR", out.stderr)
 
@@ -351,15 +383,20 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
                 'if [ "$1 $2" = "-S -P" ]; then shift 2; else exit 3; fi\n'
                 f'if [ "$1" = -c ]; then exit {0 if probe_ok else 1}; fi\n'
                 f'echo "ran {name} $(basename "$1")"\n',
-                encoding="utf-8", newline="\n")
+                encoding="utf-8",
+                newline="\n")
             script.chmod(0o755)
 
         tools = {os.path.dirname(shutil.which(t)) for t in ("dirname", "sh")}
         path = os.pathsep.join([str(bin_dir), *sorted(tools)])
 
         def launch():
-            return subprocess.run([BASH, str(launcher), "guard-git-argv.py"], capture_output=True,
-                                  encoding="utf-8", errors="replace", env={**os.environ, "PATH": path})
+            return subprocess.run(
+                [BASH, str(launcher), "guard-git-argv.py"],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                env={**os.environ, "PATH": path})
 
         for broken in ("py", "python3"):
             for name in ("py", "python3", "python"):
@@ -395,7 +432,8 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
             'if [ "$1 $2" = "-S -P" ]; then shift 2; else exit 3; fi\n'
             'if [ "$1" = -c ]; then exit 0; fi\n'
             'echo "ran py -3 $(basename "$1")"\n',
-            encoding="utf-8", newline="\n")
+            encoding="utf-8",
+            newline="\n")
         (bin_dir / "py").chmod(0o755)
         with self.subTest(broken="py -3.12 only"):
             out = launch()
@@ -418,8 +456,16 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         for command in ([sys.executable], ["py", "-3.12"], ["python3"], ["python"]):
             if shutil.which(command[0]) is None:
                 continue
-            found = subprocess.run([*command, "-P", "-c", "import site, sys; sys.version_info >= (3, 12) and print("
-                                    "site.getusersitepackages())"], capture_output=True, encoding="utf-8", env=env)
+            found = subprocess.run(
+                [
+                    *command,
+                    "-P",
+                    "-c",
+                    "import site, sys; sys.version_info >= (3, 12) and print("
+                    "site.getusersitepackages())"],
+                capture_output=True,
+                encoding="utf-8",
+                env=env)
             if found.returncode == 0 and found.stdout.strip():
                 sites.add(found.stdout.strip())
         self.assertTrue(sites, "no interpreter here names a user site")
@@ -433,9 +479,13 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         for shell in self.shells():
             for call in ("probed", "remembered"):
                 with self.subTest(shell=shell, call=call):
-                    out = subprocess.run([shell, str(hooks / "run-guard.sh"), "guard-git-argv.py"],
-                                         input=json.dumps(REFUSES[0][1]), capture_output=True, encoding="utf-8",
-                                         errors="replace", env=env)
+                    out = subprocess.run(
+                        [shell, str(hooks / "run-guard.sh"), "guard-git-argv.py"],
+                        input=json.dumps(REFUSES[0][1]),
+                        capture_output=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        env=env)
                     self.assertEqual(0, out.returncode, out.stderr)
                     self.assertIn("permissionDecision", out.stdout)
                     self.assertFalse(canary.exists(), "the planted .pth ran inside the launcher or the guard")
@@ -458,8 +508,11 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         venv = box.root / "venv"
         subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True, capture_output=True)
         python = next(path for path in (venv / "Scripts" / "python.exe", venv / "bin" / "python") if path.exists())
-        site = subprocess.run([str(python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
-                              capture_output=True, encoding="utf-8", check=True).stdout.strip()
+        site = subprocess.run(
+            [str(python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+            capture_output=True,
+            encoding="utf-8",
+            check=True).stdout.strip()
         canary = box.root / "canary"
         Path(site, "planted.pth").write_text(f"import os; open({str(canary)!r}, 'a').close()\n", encoding="utf-8")
         subprocess.run([str(python), "-c", "pass"], check=True, env={**box.env, "PYTHONNOUSERSITE": "1"})
@@ -467,8 +520,9 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         canary.unlink()
         box.stand_in("python3", real=python)
         self.judges_twice_without(box, canary)
-        self.assertEqual(["python3 probe", "python3 runs guard-git-argv.py", "python3 proves guard-git-argv.py"],
-                         box.ran())
+        self.assertEqual(
+            ["python3 probe", "python3 runs guard-git-argv.py", "python3 proves guard-git-argv.py"],
+            box.ran())
 
     def test_a_module_planted_beside_the_guards_shadows_none_of_the_standard_library(self):
         # Python puts a script's own directory first on its path, so a `json.py` there would be every guard's.
@@ -504,8 +558,11 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
             for guard, event in ALLOWS + REFUSES:
                 denies = (guard, event) in REFUSES
                 with self.subTest(shell=shell, guard=guard, denies=denies):
-                    out = box.launch(guard, json.dumps({**event, "cwd": str(box.root)}), shell=shell,
-                                     env=dict(os.environ))
+                    out = box.launch(
+                        guard,
+                        json.dumps({**event, "cwd": str(box.root)}),
+                        shell=shell,
+                        env=dict(os.environ))
                     self.assertEqual(0, out.returncode, out.stderr)
                     self.assertNotIn("Traceback", out.stderr)
                     if denies:
@@ -536,18 +593,32 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
             scripts.mkdir()
             (scripts / "x.sh").write_text(f"echo 'x.sh ran' >> {box.quoted(box.log)}\n", encoding="utf-8")
             box.stand_in("python3")
-            for bad in ("index-refresh.py", "refresh-index.py", "index-query-hint.py", "../scripts/x.sh",
-                        "/etc/passwd", "", "guard-git-argv.py extra"):
+            for bad in (
+                "index-refresh.py",
+                "refresh-index.py",
+                "index-query-hint.py",
+                "../scripts/x.sh",
+                "/etc/passwd",
+                "",
+                "guard-git-argv.py extra"
+            ):
                 with self.subTest(shell=shell, argument=bad):
                     out = box.launch(bad, shell=shell)
                     self.assertEqual(2, out.returncode, out.stderr)
                     self.assertEqual("", out.stdout)
                     self.assertIn("not a guard this launcher runs", out.stderr)
-            for arguments, said in (((), "usage: run-guard.sh"),
-                                    (("guard-git-argv.py", "extra"), "not a guard this launcher runs: extra")):
+            for arguments, said in (
+                ((), "usage: run-guard.sh"),
+                (("guard-git-argv.py", "extra"), "not a guard this launcher runs: extra")
+            ):
                 with self.subTest(shell=shell, arguments=arguments):
-                    out = subprocess.run([shell, str(box.launcher), *arguments], input="{}", capture_output=True,
-                                         encoding="utf-8", errors="replace", env=box.env)
+                    out = subprocess.run(
+                        [shell, str(box.launcher), *arguments],
+                        input="{}",
+                        capture_output=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        env=box.env)
                     self.assertEqual(2, out.returncode, out.stderr)
                     self.assertIn(said, out.stderr)
             self.assertEqual([], box.ran())
@@ -571,13 +642,21 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
         for shell in self.shells():
             with self.subTest(shell=shell):
                 box = self.checkout()
-                found = subprocess.run([shell, "-c", look], capture_output=True, encoding="utf-8",
-                                       env=box.env, check=True)
+                found = subprocess.run(
+                    [shell, "-c", look],
+                    capture_output=True,
+                    encoding="utf-8",
+                    env=box.env,
+                    check=True)
                 self.assertEqual("", found.stdout)
                 # The control: the same question finds a stand-in.
                 box.stand_in("python3")
-                found = subprocess.run([shell, "-c", look], capture_output=True, encoding="utf-8",
-                                       env=box.env, check=True)
+                found = subprocess.run(
+                    [shell, "-c", look],
+                    capture_output=True,
+                    encoding="utf-8",
+                    env=box.env,
+                    check=True)
                 self.assertEqual(1, len(found.stdout.splitlines()), found.stdout)
 
     def test_the_second_call_starts_one_interpreter(self):
@@ -626,8 +705,7 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
             for _ in range(2):
                 before = box.ran()
                 self.assertEqual(0, box.launch().returncode)
-                self.assertEqual(["py -3.12 probe", "py -3 probe", "py -3 runs guard-git-argv.py"],
-                                 box.since(before))
+                self.assertEqual(["py -3.12 probe", "py -3 probe", "py -3 runs guard-git-argv.py"], box.since(before))
             self.assertEqual([], box.marks())
 
         with self.subTest(chosen="python", first="python3"):
@@ -637,8 +715,7 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
             for _ in range(2):
                 before = box.ran()
                 self.assertEqual(0, box.launch().returncode)
-                self.assertEqual(["python3 probe", "python probe", "python runs guard-git-argv.py"],
-                                 box.since(before))
+                self.assertEqual(["python3 probe", "python probe", "python runs guard-git-argv.py"], box.since(before))
             self.assertEqual([], box.marks())
 
     def test_a_remembered_interpreter_that_does_not_prove_itself_refuses_the_call(self):
@@ -720,10 +797,12 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
         for shell in self.shells():
             with self.subTest(shell=shell):
                 box = self.checkout()
-                box.script("python3", (
-                    f"echo 'python3 alias' >> {box.quoted(box.log)}\n"
-                    "echo 'Python was not found; run without arguments to install from the Microsoft Store' >&2\n"
-                    "exit 49\n"))
+                box.script(
+                    "python3",
+                    (
+                        f"echo 'python3 alias' >> {box.quoted(box.log)}\n"
+                        "echo 'Python was not found; run without arguments to install from the Microsoft Store' >&2\n"
+                        "exit 49\n"))
                 box.stand_in("python")
                 box.forge()
 
@@ -737,8 +816,7 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
                 before = box.ran()
                 out = box.launch(shell=shell)
                 self.assertEqual(0, out.returncode, out.stderr)
-                self.assertEqual(["python3 alias", "python probe", "python runs guard-git-argv.py"],
-                                 box.since(before))
+                self.assertEqual(["python3 alias", "python probe", "python runs guard-git-argv.py"], box.since(before))
 
     def test_a_mark_with_something_inside_cannot_be_forgotten_and_keeps_refusing(self):
         # `rmdir` removes an empty directory and nothing else, so a mark with a file in it stays and keeps
@@ -770,8 +848,7 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
                 before = box.ran()
                 out = box.launch()
                 self.assertEqual(0, out.returncode, out.stderr)
-                self.assertEqual(["python3 probe", "python probe", "python runs guard-git-argv.py"],
-                                 box.since(before))
+                self.assertEqual(["python3 probe", "python probe", "python runs guard-git-argv.py"], box.since(before))
                 self.assertTrue(box.mark(spelling).is_dir())
         self.assertNotIn("run-guard.python3", box.marks())
 
@@ -859,8 +936,9 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
                     outs.append(child.communicate())
         for child, (_, stderr) in zip(children, outs):
             self.assertEqual(0, child.returncode, stderr)
-        self.assertEqual(sorted(["python3 probe"] * racers + ["python3 runs guard-git-argv.py"] * racers),
-                         sorted(box.ran()))
+        self.assertEqual(
+            sorted(["python3 probe"] * racers + ["python3 runs guard-git-argv.py"] * racers),
+            sorted(box.ran()))
         self.assertEqual(["run-guard.python3"], sorted(p.name for p in box.cache.iterdir()))
         self.assertEqual([], list(box.mark().iterdir()))
 
@@ -876,9 +954,17 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
                 box = self.checkout()
                 box.stand_in("python3")
                 out = subprocess.run(
-                    [shell, "-c", f". {box.quoted(box.launcher)}", "/no/such/directory/run-guard.sh",
-                     "guard-git-argv.py"],
-                    input="{}", capture_output=True, encoding="utf-8", errors="replace", env=box.env)
+                    [
+                        shell,
+                        "-c",
+                        f". {box.quoted(box.launcher)}",
+                        "/no/such/directory/run-guard.sh",
+                        "guard-git-argv.py"],
+                    input="{}",
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=box.env)
                 self.assertEqual(2, out.returncode, out.stderr)
                 self.assertIn("/no/such/directory", out.stderr)
                 self.assertEqual([], box.ran())
@@ -896,8 +982,11 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
                     # A pipe of the case's own, its reading end closed, so no reader thread meets a closed file.
                     unread, stderr = os.pipe()
                     child = subprocess.Popen(
-                        [shell, str(box.launcher), "guard-git-argv.py"], stdin=subprocess.DEVNULL,
-                        stdout=subprocess.PIPE, stderr=stderr, env=box.env)
+                        [shell, str(box.launcher), "guard-git-argv.py"],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=stderr,
+                        env=box.env)
                     os.close(stderr)
                     os.close(unread)
                     stdout, _ = child.communicate(timeout=120)
@@ -912,7 +1001,11 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
                     before = box.ran()
                     out = subprocess.run(
                         [shell, "-c", '"$0" "$1" "$2" 2>&-', shell, str(box.launcher), "guard-git-argv.py"],
-                        input="{}", capture_output=True, encoding="utf-8", errors="replace", env=box.env)
+                        input="{}",
+                        capture_output=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        env=box.env)
                     self.assertEqual(2, out.returncode, out.stdout)
                     self.assertEqual(self.PROVED if remembered else ["python3 probe"], box.since(before))
 
@@ -1007,8 +1100,9 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
                 event = json.dumps({**event, "cwd": str(box.root)})
             with self.subTest(guard=guard, event=event):
                 probed, remembered = self.both(box, guard, event)
-                self.assertEqual((probed.returncode, probed.stdout, probed.stderr),
-                                 (remembered.returncode, remembered.stdout, remembered.stderr))
+                self.assertEqual(
+                    (probed.returncode, probed.stdout, probed.stderr),
+                    (remembered.returncode, remembered.stdout, remembered.stderr))
                 seen.add((remembered.returncode, "permissionDecision" in remembered.stdout))
         # The control: the comparison passes on two paths that both answer nothing, so both shapes were seen.
         self.assertEqual({(0, False), (0, True)}, seen)
@@ -1031,7 +1125,8 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
             "len(sys.argv), "
             "sys.modules['__main__'].__dict__ is globals(), "
             "[p for p in sys.path if os.path.isdir(p) and os.path.samefile(p, os.path.dirname(__file__))]]))\n",
-            encoding="utf-8", newline="\n")
+            encoding="utf-8",
+            newline="\n")
         probed, remembered = self.both(box)
         self.assertEqual((0, 0), (probed.returncode, remembered.returncode))
         self.assertEqual(probed.stdout, remembered.stdout)
@@ -1049,8 +1144,7 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
         # both paths as 2. A guard that ran and failed still ran: the mark is kept.
         bodies = {
             "raises": ("raise RuntimeError('boom')\n", 1, "RuntimeError: boom"),
-            "raises outside Exception": (
-                "class Stop(BaseException):\n    pass\nraise Stop('halt')\n", 1, "Stop: halt"),
+            "raises outside Exception": ("class Stop(BaseException):\n    pass\nraise Stop('halt')\n", 1, "Stop: halt"),
             "exits with words": ("import sys\nsys.exit('in words')\n", 1, "in words"),
             "exits with nothing": ("import sys\nsys.exit()\n", 0, ""),
             "does not compile": ("def (:\n", 1, "SyntaxError"),
@@ -1091,7 +1185,9 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
             "    def write(self, text):\n        return len(text)\n"
             "    def flush(self):\n        raise OSError(28, 'full')\n"
             "sys.stdout = Full()\n"
-            "sys.exit(0)\n", encoding="utf-8", newline="\n")
+            "sys.exit(0)\n",
+            encoding="utf-8",
+            newline="\n")
         probed, remembered = self.both(box)
         self.assertEqual(2, probed.returncode, probed.stderr)
         self.assertEqual(2, remembered.returncode, remembered.stderr)
@@ -1113,18 +1209,31 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
                 # What the interpreter itself leaves with, which the launcher's 2 no longer shows.
                 coped = subprocess.run(
                     [box.shell, "-c", f'"$0" "$1" {closed}', Path(sys.executable).as_posix(), guard.as_posix()],
-                    input="not json", capture_output=True, encoding="utf-8", errors="replace").returncode
+                    input="not json",
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace").returncode
                 self.assertIn(coped, (2, 120))
                 statuses = []
                 for _ in range(2):
                     out = subprocess.run(
-                        [box.shell, "-c", f'"$0" "$1" "$2" {closed}', box.shell, str(box.launcher),
-                         "guard-git-argv.py"],
-                        input="not json", capture_output=True, encoding="utf-8", errors="replace", env=box.env)
+                        [
+                            box.shell,
+                            "-c",
+                            f'"$0" "$1" "$2" {closed}',
+                            box.shell,
+                            str(box.launcher),
+                            "guard-git-argv.py"],
+                        input="not json",
+                        capture_output=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        env=box.env)
                     statuses.append(out.returncode)
                 self.assertEqual([2, 2], statuses)
-                self.assertEqual(["python3 probe", "python3 runs guard-git-argv.py",
-                                  "python3 proves guard-git-argv.py"], box.ran()[-3:])
+                self.assertEqual(
+                    ["python3 probe", "python3 runs guard-git-argv.py", "python3 proves guard-git-argv.py"],
+                    box.ran()[-3:])
                 # Where the interpreter coped, the 2 is the guard's own and the mark stays; after a 120 the
                 # remembered path forgot it, and the next call probes.
                 self.assertEqual(["run-guard.python3"] if coped == 2 else [], box.marks())
@@ -1143,11 +1252,19 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
             f"sys.version_info = {version!r} or sys.version_info\n"
             f"sys.argv = {[prover, *arguments]!r}\n"
             "exec(code, {'__name__': '__main__', '__file__': path})\n",
-            encoding="utf-8", newline="\n")
+            encoding="utf-8",
+            newline="\n")
         return subprocess.run(
-            [BASH, "-c", '"$0" "$1"; status=$?; echo; echo "--stdin--"; cat; exit $status',
-             sys.executable, program.as_posix()],
-            input=event, capture_output=True, encoding="utf-8", errors="replace")
+            [
+                BASH,
+                "-c",
+                '"$0" "$1"; status=$?; echo; echo "--stdin--"; cat; exit $status',
+                sys.executable,
+                program.as_posix()],
+            input=event,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace")
 
     @staticmethod
     def split(out):
@@ -1184,8 +1301,14 @@ class ARememberedGuardAnswersAsAProbedOne(LauncherMarkCases, unittest.TestCase):
     def test_the_prover_runs_a_bare_name_beside_itself_and_nothing_else(self):
         prover = self.prover()
         proven = {prover.ALLOWED, prover.REFUSED, prover.ERRORED}
-        for arguments in ((), ("guard-git-argv.py", "extra"), ("",), ("../hooks/guard-git-argv.py",),
-                          (str(self.HOOKS / "guard-git-argv.py"),), ("no-such-guard.py",)):
+        for arguments in (
+            (),
+            ("guard-git-argv.py", "extra"),
+            ("",),
+            ("../hooks/guard-git-argv.py",),
+            (str(self.HOOKS / "guard-git-argv.py"),),
+            ("no-such-guard.py",)
+        ):
             with self.subTest(arguments=arguments):
                 out = self.run_prover(*arguments)
                 own, _ = self.split(out)
@@ -1217,12 +1340,19 @@ class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
                 "import os, sys\n"
                 "with open(__file__ + '.saw', 'a', encoding='utf-8') as saw:\n"
                 "    saw.write(sys.stdin.buffer.read().decode('utf-8') + '\\n')\n" + body,
-                encoding="utf-8", newline="\n")
+                encoding="utf-8",
+                newline="\n")
         return box
 
     def launch(self, box, *guards, event='{"n": 1}'):
-        return subprocess.run([box.shell, str(box.launcher), *(guards or self.NAMES)], input=event,
-                              capture_output=True, encoding="utf-8", errors="replace", env=box.env, timeout=120)
+        return subprocess.run(
+            [box.shell, str(box.launcher), *(guards or self.NAMES)],
+            input=event,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            env=box.env,
+            timeout=120)
 
     def saw(self, box):
         return {name: (box.hooks / (name + ".saw")).read_text(encoding="utf-8").splitlines()
@@ -1265,8 +1395,11 @@ class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
                 self.assertEqual(set(self.NAMES), set(self.saw(box)))
 
     def test_a_guard_that_fails_refuses_the_call_whatever_the_others_said(self):
-        bodies = {"exits 2": "sys.exit(2)\n", "exits 3": "sys.exit(3)\n", "raises": "raise RuntimeError('boom')\n",
-                  "does not compile": "def (:\n"}
+        bodies = {
+            "exits 2": "sys.exit(2)\n",
+            "exits 3": "sys.exit(3)\n",
+            "raises": "raise RuntimeError('boom')\n",
+            "does not compile": "def (:\n"}
         for failing in ("guard_git_argv", "guard_sed_crlf"):
             for name, body in bodies.items():
                 with self.subTest(failing=failing, how=name):
@@ -1293,8 +1426,14 @@ class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
                 "print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', 'permissionDecisionReason': "
                 "[os.getcwd(), os.environ.get('SPOILED'), 'spoiled' in sys.path, sys.argv, __name__]}}))\n")
         box = self.box_of(guard_git_argv=spoil, guard_sed_crlf=tell)
-        out = subprocess.run([box.shell, str(box.launcher), *self.NAMES], input="{}", capture_output=True,
-                             encoding="utf-8", env=box.env, cwd=str(box.root), timeout=120)
+        out = subprocess.run(
+            [box.shell, str(box.launcher), *self.NAMES],
+            input="{}",
+            capture_output=True,
+            encoding="utf-8",
+            env=box.env,
+            cwd=str(box.root),
+            timeout=120)
         self.assertEqual(0, out.returncode, out.stderr)
         cwd, spoiled, on_path, argv, name = json.loads(out.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertTrue(os.path.samefile(cwd, box.root), cwd)
@@ -1313,8 +1452,12 @@ class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
 
     def test_a_name_outside_the_set_refuses_every_guard_named_beside_it(self):
         box = self.box_of()
-        for guards in (("guard-git-argv.py", "extra"), ("../hooks/guard-git-argv.py", "guard-sed-crlf.py"),
-                       ("guard-git-argv.py", ""), ("guard-git-argv.py", "refresh-index.py")):
+        for guards in (
+            ("guard-git-argv.py", "extra"),
+            ("../hooks/guard-git-argv.py", "guard-sed-crlf.py"),
+            ("guard-git-argv.py", ""),
+            ("guard-git-argv.py", "refresh-index.py")
+        ):
             with self.subTest(guards=guards):
                 out = self.launch(box, *guards)
                 self.assertEqual((2, ""), (out.returncode, out.stdout), out.stderr)
@@ -1364,8 +1507,13 @@ class SeveralGuardsShareOneInterpreter(LauncherMarkCases, unittest.TestCase):
     def test_a_verdict_that_cannot_be_written_refuses(self):
         box = self.box_of(guard_sed_crlf=self.DENY % "unwritten")
         self.launch(box)
-        out = subprocess.run([box.shell, "-c", '"$0" "$@" 1>&-', box.shell, str(box.launcher), *self.NAMES],
-                             input="{}", capture_output=True, encoding="utf-8", errors="replace", env=box.env)
+        out = subprocess.run(
+            [box.shell, "-c", '"$0" "$@" 1>&-', box.shell, str(box.launcher), *self.NAMES],
+            input="{}",
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            env=box.env)
         self.assertEqual(2, out.returncode, out.stderr)
 
 

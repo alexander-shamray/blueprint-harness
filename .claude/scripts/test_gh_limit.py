@@ -59,14 +59,19 @@ class AnAnswerIsRead(Logged):
         return gh_limit.answered(code, out, err.encode(), "case.py")
 
     def test_the_headers_are_noted_and_only_ghs_own_words_are_left(self):
-        said = "[git.exe remote -v]\n" + debug(76, self.reset) + debug(77, self.reset) + debug(9, self.reset + 5,
-                                                                                              resource="graphql")
+        said = "[git.exe remote -v]\n" + debug(76, self.reset) + debug(77, self.reset) + debug(
+            9,
+            self.reset + 5,
+            resource="graphql")
         self.assertEqual((0, b"out", b""), self.answered(0, said))
-        self.assertEqual([["case.py", "2", "core", "77", "5000", str(self.reset)],
-                          ["case.py", "1", "graphql", "9", "5000", str(self.reset + 5)]],
-                         [line[1:] for line in self.lines()])
-        self.assertEqual((1, b"out", b"gh: Not Found (HTTP 404)\n"),
-                         self.answered(1, debug(78, self.reset, "404 Not Found") + "gh: Not Found (HTTP 404)\n"))
+        self.assertEqual(
+            [
+                ["case.py", "2", "core", "77", "5000", str(self.reset)],
+                ["case.py", "1", "graphql", "9", "5000", str(self.reset + 5)]],
+            [line[1:] for line in self.lines()])
+        self.assertEqual(
+            (1, b"out", b"gh: Not Found (HTTP 404)\n"),
+            self.answered(1, debug(78, self.reset, "404 Not Found") + "gh: Not Found (HTTP 404)\n"))
 
     def test_a_refusal_by_the_limit_has_a_code_and_a_word_of_its_own(self):
         for said in (LIMITED, "X Failed to log in to github.com\n- The token in keyring is invalid."):
@@ -79,8 +84,9 @@ class AnAnswerIsRead(Logged):
 
     def test_a_plain_403_is_the_failure_it_was(self):
         for used in (77, 4999):
-            self.assertEqual((1, b"out", f"{PLAIN}\n".encode()),
-                             self.answered(1, debug(used, self.reset, "403 Forbidden") + PLAIN))
+            self.assertEqual(
+                (1, b"out", f"{PLAIN}\n".encode()),
+                self.answered(1, debug(used, self.reset, "403 Forbidden") + PLAIN))
         self.assertEqual((1, b"out", f"{PLAIN}\n".encode()), self.answered(1, PLAIN))
 
     def test_an_answers_text_is_no_header_and_no_word_of_ghs(self):
@@ -115,12 +121,18 @@ class TheReading(Logged):
 
     def test_the_thresholds(self):
         self.assertEqual((1, None, None), (gh_limit.pace(), gh_limit.held(), gh_limit.met()))
-        for share, pace, held, met in ((79, 1, False, False), (80, 2, False, False), (94, 2, False, False),
-                                       (95, 2, True, False), (100, 2, True, True)):
+        for share, pace, held, met in (
+            (79, 1, False, False),
+            (80, 2, False, False),
+            (94, 2, False, False),
+            (95, 2, True, False),
+            (100, 2, True, True)
+        ):
             self.spend(share)
             with self.subTest(share=share):
-                self.assertEqual((pace, held, met), (gh_limit.pace(), gh_limit.held() is not None,
-                                                     gh_limit.met() is not None))
+                self.assertEqual(
+                    (pace, held, met),
+                    (gh_limit.pace(), gh_limit.held() is not None, gh_limit.met() is not None))
 
     def test_the_log_names_who_asked_and_a_torn_line_costs_nothing(self):
         self.spend(10, who="a", count=3)
@@ -144,10 +156,12 @@ class TheReading(Logged):
                 if half == "python":
                     self.spend(1)
                 else:
-                    subprocess.run([BASH, "-c", '. "$0"; limit_note 1 core 1 5000 9', str(SCRIPTS / "gh-read-bound.sh")],
-                                   check=True)
-                self.assertEqual({f"{hour - 1}.log", f"{hour}.log", "notes.log"},
-                                 {path.name for path in self.home.iterdir()} - {f"{hour + 1}.log"})
+                    subprocess.run(
+                        [BASH, "-c", '. "$0"; limit_note 1 core 1 5000 9', str(SCRIPTS / "gh-read-bound.sh")],
+                        check=True)
+                self.assertEqual(
+                    {f"{hour - 1}.log", f"{hour}.log", "notes.log"},
+                    {path.name for path in self.home.iterdir()} - {f"{hour + 1}.log"})
 
     def test_the_wait_sleeps_to_the_reset_and_a_moment_more(self):
         clock, slept = [float(self.now)], []
@@ -179,19 +193,30 @@ class Shell(Logged):
         super().setUp()
         self.bin = Path(temp_root(self))
         stub = self.bin / "gh"
-        stub.write_text(GH_STUB + 'echo "$*" >> "$STUB/calls"\n[ "${GH_DEBUG-}" != api ] || cat "$STUB/said" >&2\n'
-                        '[ -z "$ERR" ] || echo "$ERR" >&2\nprintf "%s" "$OUT"\nexit "$CODE"\n', encoding="utf-8",
-                        newline="\n")
+        stub.write_text(
+            GH_STUB + 'echo "$*" >> "$STUB/calls"\n[ "${GH_DEBUG-}" != api ] || cat "$STUB/said" >&2\n'
+            '[ -z "$ERR" ] || echo "$ERR" >&2\nprintf "%s" "$OUT"\nexit "$CODE"\n',
+            encoding="utf-8",
+            newline="\n")
         stub.chmod(0o755)
 
     def shell(self, script, said="", err="", code=0, out="out", name="helper.sh", **more):
         (self.bin / "said").write_text(said, encoding="utf-8", newline="\n")
         (self.bin / "calls").unlink(missing_ok=True)
         helper = self.bin / name
-        helper.write_text(f'set -euo pipefail\n. "{(SCRIPTS / "gh-read-bound.sh").as_posix()}"\n{script}\n',
-                          encoding="utf-8", newline="\n")
-        env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "STUB": self.bin.as_posix(),
-               "ERR": err, "CODE": str(code), "OUT": out, "GH_READ_PAUSES": "", **more}
+        helper.write_text(
+            f'set -euo pipefail\n. "{(SCRIPTS / "gh-read-bound.sh").as_posix()}"\n{script}\n',
+            encoding="utf-8",
+            newline="\n")
+        env = {
+            **os.environ,
+            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+            "STUB": self.bin.as_posix(),
+            "ERR": err,
+            "CODE": str(code),
+            "OUT": out,
+            "GH_READ_PAUSES": "",
+            **more}
         return subprocess.run([BASH, helper.as_posix()], capture_output=True, text=True, encoding="utf-8", env=env)
 
     def called(self):
@@ -222,11 +247,17 @@ class TheShellReadsTheSame(Shell):
                 self.assertEqual(["api x"], self.called())
 
     def test_both_halves_read_one_share_of_one_log(self):
-        for share, reset, resource in ((30, self.reset, "core"), (96, self.reset - 60, "graphql"),
-                                       (2, self.reset + 900, "graphql"), (100, self.now - 9, "core")):
+        for share, reset, resource in (
+            (30, self.reset, "core"),
+            (96, self.reset - 60, "graphql"),
+            (2, self.reset + 900, "graphql"),
+            (100, self.now - 9, "core")
+        ):
             self.spend(share, reset, resource=resource)
             window = gh_limit.worst()
-            self.assertEqual(f"{window.share} {window.reset}" if window else "", self.shell("limit_reading").stdout.strip())
+            self.assertEqual(
+                f"{window.share} {window.reset}" if window else "",
+                self.shell("limit_reading").stdout.strip())
         self.assertEqual("120\n0.5", self.shell('limit_pace 60; limit_pace 0.5').stdout.strip())
 
     def test_a_helpers_own_code_gives_way_to_the_limits_and_to_nothing_else(self):
@@ -243,8 +274,11 @@ class TheShellReadsTheSame(Shell):
     def test_the_limit_is_asked_once_and_never_as_a_dropped_read(self):
         r = self.shell("gh_read api x", debug(5000, self.reset, "403 Forbidden"), LIMITED, 1, GH_READ_PAUSES="0 0 0")
         self.assertEqual((gh_limit.CODE, ["api x"]), (r.returncode, self.called()))
-        r = self.shell('gh_write api x || echo "dropped $NETWORK_DROPPED"', debug(5000, self.reset, "403 Forbidden"),
-                       LIMITED, 1)
+        r = self.shell(
+            'gh_write api x || echo "dropped $NETWORK_DROPPED"',
+            debug(5000, self.reset, "403 Forbidden"),
+            LIMITED,
+            1)
         self.assertEqual("outdropped 0", r.stdout.strip())
 
     def test_a_mark_that_is_no_time_is_dropped_and_never_run(self):
@@ -295,24 +329,33 @@ class AWatchWaitsForTheReset(StubbedChecks):
         self.home = self.bin / "limit"
         stub = self.bin / "gh"
         # LIMITED.<read> holds how many of that read's next calls the limit refuses.
-        text = stub.read_text(encoding="utf-8").replace("dropped() {\n", """dropped() {
+        text = stub.read_text(encoding="utf-8").replace(
+            "dropped() {\n",
+            """dropped() {
   if [ -e "$STUB_DIR/LIMITED.$1" ] && read -r left < "$STUB_DIR/LIMITED.$1" && [ "$left" -gt 0 ]; then
     echo $((left - 1)) > "$STUB_DIR/LIMITED.$1"
     [ "${GH_DEBUG-}" != api ] || sed "s/RESET/$(($(date +%s) + ${STUB_RESET_IN:-1}))/" "$STUB_DIR/refusal" >&2
     echo "$STUB_LIMITED" >&2; exit 1
   fi
-""", 1)
+""",
+            1)
         stub.write_text(text, encoding="utf-8", newline="\n")
         (self.bin / "refusal").write_text(debug(5000, "RESET", "403 Forbidden"), encoding="utf-8", newline="\n")
 
     def watch(self, *args, limited=(), times=1, **more):
         for read in limited:
             (self.bin / f"LIMITED.{read}").write_text(f"{times}\n", encoding="utf-8", newline="\n")
-        return self.checks(*(args or ("--watch",)), GH_LIMIT_DIR=self.home.as_posix(), GH_LIMIT_SPREAD="0",
-                           STUB_LIMITED=LIMITED, **more)
+        return self.checks(
+            *(args or ("--watch",)),
+            GH_LIMIT_DIR=self.home.as_posix(),
+            GH_LIMIT_SPREAD="0",
+            STUB_LIMITED=LIMITED,
+            **more)
 
     def test_a_wait_that_meets_the_limit_goes_on_after_the_reset(self):
-        r = self.watch(limited=("repo", "head", "merge", "runs", "jobs", "status", "checks"), PR_CHECKS_FAILED_READS="1")
+        r = self.watch(
+            limited=("repo", "head", "merge", "runs", "jobs", "status", "checks"),
+            PR_CHECKS_FAILED_READS="1")
         # With one failed read allowed, a refusal counted as one would have ended it.
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual([("harness-drift", "success")], self.rows(r))
@@ -341,18 +384,25 @@ class AWatchWaitsForTheReset(StubbedChecks):
 class ARerunTheLimitRefuses(test_pr_checks_rerun.ARerunThatTurnsGreen):
     def test_it_is_asked_again_after_the_reset_and_is_no_red_of_the_changes(self):
         stub = self.bin / "gh"
-        text = stub.read_text(encoding="utf-8").replace('  "run rerun") echo "$*" >> "$STUB_CALLS"\n', """  "run rerun")
+        text = stub.read_text(encoding="utf-8").replace(
+            '  "run rerun") echo "$*" >> "$STUB_CALLS"\n',
+            """  "run rerun")
     echo "$*" >> "$STUB_CALLS"
     if [ -e "$STUB_DIR/refusal" ]; then
       sed "s/RESET/$(($(date +%s) + 1))/" "$STUB_DIR/refusal" >&2; rm "$STUB_DIR/refusal"; exit 1
     fi
-""", 1)
+""",
+            1)
         stub.write_text(text, encoding="utf-8", newline="\n")
-        (self.bin / "refusal").write_text(debug(5000, "RESET", "403 Forbidden") + f"{LIMITED}\n", encoding="utf-8",
-                                          newline="\n")
+        (self.bin / "refusal").write_text(
+            debug(5000, "RESET", "403 Forbidden") + f"{LIMITED}\n",
+            encoding="utf-8",
+            newline="\n")
         self.green_after_one()
-        r = self.rerun([test_pr_checks_rerun.DOWNLOAD], GH_LIMIT_DIR=(self.bin / "limit").as_posix(),
-                       GH_LIMIT_SPREAD="0")
+        r = self.rerun(
+            [test_pr_checks_rerun.DOWNLOAD],
+            GH_LIMIT_DIR=(self.bin / "limit").as_posix(),
+            GH_LIMIT_SPREAD="0")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual(2, len(self.started()))
         self.assertIn("past the limit's reset, and goes on", r.stderr)
@@ -388,8 +438,10 @@ class PythonsCallersReadTheSame(Logged):
     def test_an_issues_decisions_are_read_through_it_too(self):
         spent = debug(5000, self.reset, "403 Forbidden") + LIMITED
         with mock.patch.object(issue_decisions, "path_which", lambda name: f"/bin/{name}"), \
-                mock.patch.object(issue_decisions.subprocess, "run",
-                                  return_value=subprocess.CompletedProcess([], 1, b"", spent.encode())) as ran:
+                mock.patch.object(
+                    issue_decisions.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess([], 1, b"", spent.encode())) as ran:
             with self.assertRaisesRegex(issue_decisions.GhFailure, "limit until "):
                 issue_decisions.gh("issue", "view", "7")
         self.assertEqual("api", ran.call_args.kwargs["env"]["GH_DEBUG"])
@@ -423,8 +475,12 @@ class PythonsCallersReadTheSame(Logged):
 class TheCommand(Logged):
     def test_it_takes_two_words_and_asks_github_nothing(self):
         for argv, code in ((["status"], 0), (["wait"], 0), ([], 2), (["wait", "x"], 2)):
-            r = subprocess.run([sys.executable, str(SCRIPTS / "gh_limit.py"), *argv], capture_output=True, text=True,
-                               encoding="utf-8", env={**os.environ, "PATH": ""})
+            r = subprocess.run(
+                [sys.executable, str(SCRIPTS / "gh_limit.py"), *argv],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env={**os.environ, "PATH": ""})
             self.assertEqual(code, r.returncode, r.stderr)
 
 

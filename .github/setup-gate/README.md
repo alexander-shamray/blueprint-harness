@@ -66,7 +66,8 @@ to warnings, so `mkdocs build --strict` fails on each.
 
 `site-requirements.txt` pins MkDocs and the Material theme and hash-locks
 every package they pull in. To move a pin, change it and compile the file
-again with pip-tools, keeping its comment header:
+again with pip-tools, keeping its comment header, whose last line names the
+Python it was compiled under, as `.github/python-version-gate/README.md` asks:
 
 ```bash
 artifacts/site-venv/Scripts/python -m pip install pip-tools

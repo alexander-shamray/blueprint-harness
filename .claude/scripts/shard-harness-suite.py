@@ -117,8 +117,10 @@ def recorded(system=sys.platform, path=SECONDS):
         rows = json.loads(path.read_text(encoding="utf-8"))["seconds"]
         return {name: float(row[system]) for name, row in rows.items() if system in row}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        print(f"shard-harness-suite.py: {path.name} gives no times, so every class is dealt by its test count: "
-              f"{error!r}", file=sys.stderr)
+        print(
+            f"shard-harness-suite.py: {path.name} gives no times, so every class is dealt by its test count: "
+            f"{error!r}",
+            file=sys.stderr)
         return {}
 
 
@@ -196,8 +198,7 @@ def discovered():
     found = []
     for start, pattern in ROOTS:
         where = str(ROOT / start)
-        suite = unittest.TestLoader().discover(where, pattern=pattern,
-                                               top_level_dir=where)
+        suite = unittest.TestLoader().discover(where, pattern=pattern, top_level_dir=where)
         ids = [test.id() for test in walk(suite)]
         if not ids:
             raise NothingDiscovered(
@@ -302,8 +303,7 @@ def loaded():
     tests = {}
     for start, pattern in ROOTS:
         where = str(ROOT / start)
-        suite = unittest.TestLoader().discover(where, pattern=pattern,
-                                               top_level_dir=where)
+        suite = unittest.TestLoader().discover(where, pattern=pattern, top_level_dir=where)
         for test in walk(suite):
             tests[test.id()] = test
     return tests
@@ -361,16 +361,17 @@ def run_listed(listing):
     settle_streams()
     wanted = listing.read_text(encoding="utf-8").split()
     if not wanted:
-        print("shard-harness-suite.py: this worker was given no ids to run",
-              file=sys.stderr)
+        print("shard-harness-suite.py: this worker was given no ids to run", file=sys.stderr)
         return 2
     with bounded(CLASS_BOUND):
         tests = loaded()
     outstanding = sorted(set(wanted) - set(tests))
     if outstanding:
-        print("shard-harness-suite.py: discovery does not hold "
-              f"{len(outstanding)} of the ids this worker was given: "
-              f"{outstanding[:5]}", file=sys.stderr)
+        print(
+            "shard-harness-suite.py: discovery does not hold "
+            f"{len(outstanding)} of the ids this worker was given: "
+            f"{outstanding[:5]}",
+            file=sys.stderr)
         return 2
     return 0 if run_classes(tests, wanted, listing.with_name(f"{listing.name}.times"), CLASS_BOUND) else 1
 
@@ -383,8 +384,7 @@ def claims(work):
     """
     for name in sorted(path.name for path in (work / "units").glob("*.ids")):
         try:
-            os.close(os.open(work / "taken" / name,
-                             os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            os.close(os.open(work / "taken" / name, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
         except FileExistsError:
             continue
         yield name
@@ -404,17 +404,17 @@ def run_queue(work):
         ids = (work / "units" / name).read_text(encoding="utf-8").split()
         outstanding = sorted(set(ids) - set(tests))
         if not ids or outstanding:
-            print(f"shard-harness-suite.py: unit {name}: discovery does not "
-                  f"hold {len(outstanding)} of its ids: {outstanding[:5]}",
-                  file=sys.stderr)
+            print(
+                f"shard-harness-suite.py: unit {name}: discovery does not "
+                f"hold {len(outstanding)} of its ids: {outstanding[:5]}",
+                file=sys.stderr)
             status = 2
             continue
         if not run_classes(tests, ids, work / "done" / f"{name}.times", CLASS_BOUND):
             status = max(status, 1)
         # Exclusively, like the claim: a unit finished twice is a unit run
         # twice, and that fails this worker loudly rather than passing.
-        os.close(os.open(work / "done" / name,
-                         os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        os.close(os.open(work / "done" / name, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
     return status
 
 
@@ -424,10 +424,13 @@ def spawn(args, log, temp):
     The environment is this process's but for the temp directory, `temp`: a killed class runs no cleanup, so what it made
     has to lie where the run removes it. Its input is empty: a child that reads stdin for an answer reads end of file.
     """
-    return subprocess.Popen([sys.executable, str(HERE), *args],
-                            env={**os.environ, **dict.fromkeys(TEMP_NAMES, str(temp))},
-                            cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=log,
-                            stderr=subprocess.STDOUT)
+    return subprocess.Popen(
+        [sys.executable, str(HERE), *args],
+        env={**os.environ, **dict.fromkeys(TEMP_NAMES, str(temp))},
+        cwd=str(ROOT),
+        stdin=subprocess.DEVNULL,
+        stdout=log,
+        stderr=subprocess.STDOUT)
 
 
 def tell_left(temp):
@@ -435,8 +438,10 @@ def tell_left(temp):
     in the user's own temp directory when it is run by hand."""
     left = sorted(entry.name for entry in os.scandir(temp))
     if left:
-        print(f"\nshard-harness-suite.py: the suites left {len(left)} in their temp directory, removed with it: "
-              f"{', '.join(left[:20])}{', …' if len(left) > 20 else ''}", flush=True)
+        print(
+            f"\nshard-harness-suite.py: the suites left {len(left)} in their temp directory, removed with it: "
+            f"{', '.join(left[:20])}{', …' if len(left) > 20 else ''}",
+            flush=True)
 
 
 def classes_of(work, name):
@@ -461,8 +466,10 @@ def announce(work, names, seen, began):
         except OSError:
             rows = []
         times = ", ".join(f"{cls} {float(seconds):.1f}s" for seconds, cls in (row.split("\t") for row in rows))
-        print(f"shard-harness-suite.py: [{len(seen)}/{len(names)}] unit {name} finished at "
-              f"{time.monotonic() - began:.0f}s: {times or ', '.join(classes_of(work, name))}", flush=True)
+        print(
+            f"shard-harness-suite.py: [{len(seen)}/{len(names)}] unit {name} finished at "
+            f"{time.monotonic() - began:.0f}s: {times or ', '.join(classes_of(work, name))}",
+            flush=True)
     return bool(fresh)
 
 
@@ -477,9 +484,10 @@ def still_running(work, names, quiet, told):
         return
     held = fresh
     told.update(held or [""])
-    print(f"shard-harness-suite.py: no unit finished in {quiet:.0f}s; claimed and not finished: "
-          + ("; ".join(f"unit {name} ({', '.join(classes_of(work, name))})" for name in held) or "none claimed"),
-          flush=True)
+    print(
+        f"shard-harness-suite.py: no unit finished in {quiet:.0f}s; claimed and not finished: "
+        + ("; ".join(f"unit {name} ({', '.join(classes_of(work, name))})" for name in held) or "none claimed"),
+        flush=True)
 
 
 def drain(work, names, running, began, poll=None, quiet=None, stall=None):
@@ -636,16 +644,20 @@ def host_lock(path=None, poll=5.0, bound=LOCK_WAIT):
     with handle:
         began = time.monotonic()
         if not try_lock(handle):
-            print(f"shard-harness-suite.py: another harness run of yours "
-                  f"holds {path}; waiting for it rather than running beside "
-                  f"it", flush=True)
+            print(
+                f"shard-harness-suite.py: another harness run of yours "
+                f"holds {path}; waiting for it rather than running beside "
+                f"it",
+                flush=True)
             while not try_lock(handle):
                 if time.monotonic() - began >= bound:
                     raise LockUnavailable(f"another run still holds {path} after {bound:.0f}s")
                 time.sleep(poll)
-            print(f"shard-harness-suite.py: the lock came free after "
-                  f"{time.monotonic() - began:.0f}s, which no time below "
-                  f"includes", flush=True)
+            print(
+                f"shard-harness-suite.py: the lock came free after "
+                f"{time.monotonic() - began:.0f}s, which no time below "
+                f"includes",
+                flush=True)
         try:
             yield round(time.monotonic() - began, 1)
         finally:
@@ -659,9 +671,10 @@ def main(argv):
         return run_queue(Path(argv[2]))
     part = slice_of(argv[2]) if len(argv) == 3 and argv[1] == "--slice" else None
     if argv[1:] not in ([], ["--selective"]) and part is None:
-        print("usage: shard-harness-suite.py [--selective]        (the whole suite, or what the change reaches)\n"
-              "       shard-harness-suite.py --slice <i>/<N>      (slice i of the whole suite cut N ways, 1 <= i <= N)",
-              file=sys.stderr)
+        print(
+            "usage: shard-harness-suite.py [--selective]        (the whole suite, or what the change reaches)\n"
+            "       shard-harness-suite.py --slice <i>/<N>      (slice i of the whole suite cut N ways, 1 <= i <= N)",
+            file=sys.stderr)
         return 2
 
     # The lock before discovery, not after it: a run that waits out another
@@ -675,12 +688,18 @@ def main(argv):
             began = time.monotonic()
             code = discover_and_run(selective=selective, facts=facts, part=part)
             # Inside the lock, so two runs' lines never interleave.
-            harness_timings.record({**facts, **harness_timings.checkout(ROOT), "lock_wait": waited,
-                                    "wall": round(time.monotonic() - began, 1), "exit": code})
+            harness_timings.record({
+                **facts,
+                **harness_timings.checkout(ROOT),
+                "lock_wait": waited,
+                "wall": round(time.monotonic() - began, 1),
+                "exit": code})
             return code
     except LockUnavailable as refused:
-        print(f"shard-harness-suite.py: {refused}. Refusing the run rather "
-              f"than running beside one it cannot see.", file=sys.stderr)
+        print(
+            f"shard-harness-suite.py: {refused}. Refusing the run rather "
+            f"than running beside one it cannot see.",
+            file=sys.stderr)
         return 2
 
 
@@ -727,10 +746,11 @@ def selection(found):
     costs = {suite: UNMEASURED * len(re.findall(r"(?m)^\s+def test_", suites[suite])) for suite in beside}
     total = seconds_of(kept) + sum(costs.values())
     if total <= BOUND:
-        print(f"shard-harness-suite.py: --selective: {len(paths)} changed path(s) reach {reached}, {len(kept)} of "
-              f"{len(found)} tests; CI runs them all: "
-              f"{', '.join([*(sorted(selectors) if selectors is not None else modules), *beside]) or 'none'}",
-              flush=True)
+        print(
+            f"shard-harness-suite.py: --selective: {len(paths)} changed path(s) reach {reached}, {len(kept)} of "
+            f"{len(found)} tests; CI runs them all: "
+            f"{', '.join([*(sorted(selectors) if selectors is not None else modules), *beside]) or 'none'}",
+            flush=True)
         return kept, beside
 
     own, closest, groups = suite_select.own(paths), suite_select.near(paths, modules, keys), {}
@@ -743,11 +763,13 @@ def selection(found):
     names = within_bound(tiers)
     run = {test_id for name in names for test_id in groups.get(name, ())}
     left = [*dict.fromkeys(i.partition(".")[0] for i in kept if i not in run), *(s for s in beside if s not in names)]
-    print(f"shard-harness-suite.py: --selective: {len(paths)} changed path(s) reach {reached}, {len(kept)} of "
-          f"{len(found)} tests and {len(beside)} suite(s) outside, {total:.0f} recorded seconds, past the {BOUND:.0f} "
-          f"a local run takes. It runs what is nearest the change, {len(run)} tests: "
-          f"{', '.join(sorted(names)) or 'none'}\n"
-          f"shard-harness-suite.py: left to CI, which runs them all, whole or in part: {', '.join(left)}", flush=True)
+    print(
+        f"shard-harness-suite.py: --selective: {len(paths)} changed path(s) reach {reached}, {len(kept)} of "
+        f"{len(found)} tests and {len(beside)} suite(s) outside, {total:.0f} recorded seconds, past the {BOUND:.0f} "
+        f"a local run takes. It runs what is nearest the change, {len(run)} tests: "
+        f"{', '.join(sorted(names)) or 'none'}\n"
+        f"shard-harness-suite.py: left to CI, which runs them all, whole or in part: {', '.join(left)}",
+        flush=True)
     return [test_id for test_id in kept if test_id in run], [suite for suite in beside if suite in names]
 
 
@@ -761,16 +783,22 @@ def sliced(found, part):
     slices = partition(found, count)
     missing, extra = unplaced(found, [("slice", ids) for ids in slices])
     if missing or extra:
-        print(f"shard-harness-suite.py: the {count} slices do not cover discovery — {len(missing)} test(s) in none "
-              f"{missing[:5]}, {len(extra)} in more than one {extra[:5]}", file=sys.stderr)
+        print(
+            f"shard-harness-suite.py: the {count} slices do not cover discovery — {len(missing)} test(s) in none "
+            f"{missing[:5]}, {len(extra)} in more than one {extra[:5]}",
+            file=sys.stderr)
         return None
     mine = slices[index - 1]
     if not mine:
-        print(f"shard-harness-suite.py: slice {index}/{count} holds no test, since the suite has fewer units than "
-              f"{count}. Refusing the run rather than reporting a pass over nothing.", file=sys.stderr)
+        print(
+            f"shard-harness-suite.py: slice {index}/{count} holds no test, since the suite has fewer units than "
+            f"{count}. Refusing the run rather than reporting a pass over nothing.",
+            file=sys.stderr)
         return None
-    print(f"shard-harness-suite.py: slice {index}/{count}: {len(mine)} of {len(found)} tests; the other "
-          f"{count - 1} slice(s) run the rest", flush=True)
+    print(
+        f"shard-harness-suite.py: slice {index}/{count}: {len(mine)} of {len(found)} tests; the other "
+        f"{count - 1} slice(s) run the rest",
+        flush=True)
     return mine
 
 
@@ -780,8 +808,10 @@ def discover_and_run(selective=False, facts=None, part=None):
     try:
         found = discovered()
     except NothingDiscovered as empty:
-        print(f"shard-harness-suite.py: {empty}. Refusing the run rather than "
-              f"reporting a pass over nothing.", file=sys.stderr)
+        print(
+            f"shard-harness-suite.py: {empty}. Refusing the run rather than "
+            f"reporting a pass over nothing.",
+            file=sys.stderr)
         return 2
     facts["discovered"] = len(found)
     outside = []
@@ -811,8 +841,10 @@ def run_outside(suites):
     except sync_pr.Refusal as refused:
         print(f"shard-harness-suite.py: {refused}, so {', '.join(suites)} did not run", file=sys.stderr)
         return 2
-    print(f"shard-harness-suite.py: {len(suites)} suite(s) outside {ROOTS[0][0]}: "
-          f"{', '.join(failed) + ' failed' if failed else 'all green'}", flush=True)
+    print(
+        f"shard-harness-suite.py: {len(suites)} suite(s) outside {ROOTS[0][0]}: "
+        f"{', '.join(failed) + ' failed' if failed else 'all green'}",
+        flush=True)
     return 1 if failed else 0
 
 
@@ -839,16 +871,19 @@ def run_found(found, facts):
 
     missing, extra = unplaced(found, phases)
     if missing or extra:
-        print("shard-harness-suite.py: the runs do not cover discovery — "
-              f"{len(missing)} test(s) would never run {missing[:5]}, "
-              f"{len(extra)} unaccounted for {extra[:5]}", file=sys.stderr)
+        print(
+            "shard-harness-suite.py: the runs do not cover discovery — "
+            f"{len(missing)} test(s) would never run {missing[:5]}, "
+            f"{len(extra)} unaccounted for {extra[:5]}",
+            file=sys.stderr)
         return 2
 
     with heavy(max(1, min(workers(), len(units)))) as count:
         facts["workers"] = count
-        print(f"shard-harness-suite.py: {len(found)} tests in {len(units)} units "
-              f"over {count} parallel workers, then {len(tail)} serial",
-              flush=True)
+        print(
+            f"shard-harness-suite.py: {len(found)} tests in {len(units)} units "
+            f"over {count} parallel workers, then {len(tail)} serial",
+            flush=True)
         return run_all(units, tail, count, facts)
 
 
@@ -886,8 +921,10 @@ def run_all(units, tail, count, facts=None):
         if tail and codes:
             listing = work / "serial.ids"
             listing.write_text("\n".join(tail), encoding="utf-8")
-            print(f"shard-harness-suite.py: serial: {len(tail)} tests of "
-                  f"{', '.join(dict.fromkeys(owner(test_id) for test_id in tail))}", flush=True)
+            print(
+                f"shard-harness-suite.py: serial: {len(tail)} tests of "
+                f"{', '.join(dict.fromkeys(owner(test_id) for test_id in tail))}",
+                flush=True)
             with logs[-1][1].open("wb") as log:
                 serial = spawn(["--ids", str(listing)], log, temp)
                 running.append(serial)
@@ -897,8 +934,10 @@ def run_all(units, tail, count, facts=None):
                     print(f"shard-harness-suite.py: serial did not finish in {STALL:.0f}s; ending it", flush=True)
                     serial.kill()
                     codes.append(serial.wait() or 1)
-            print(f"shard-harness-suite.py: serial finished at {time.monotonic() - began:.0f}s, "
-                  f"exit {codes[-1]}", flush=True)
+            print(
+                f"shard-harness-suite.py: serial finished at {time.monotonic() - began:.0f}s, "
+                f"exit {codes[-1]}",
+                flush=True)
         left = [f"{name} ({', '.join(classes_of(work, name))})" for name in unfinished(work, names)]
         times = slowest(work)
         facts["classes"] = {cls: seconds for seconds, cls in times}
@@ -921,13 +960,16 @@ def run_all(units, tail, count, facts=None):
         print(f"  {seconds:7.1f}  {cls}")
     bad = [title for (title, _), code in zip(logs, codes) if code != 0]
     if len(codes) != len(logs):
-        print(f"\nshard-harness-suite.py: {len(codes)} of {len(logs)} runs "
-              f"reported at all", file=sys.stderr)
+        print(
+            f"\nshard-harness-suite.py: {len(codes)} of {len(logs)} runs "
+            f"reported at all",
+            file=sys.stderr)
         return 1
     if left:
-        print(f"\nshard-harness-suite.py: {len(left)} of {len(names)} units "
-              f"never finished, so their tests did not run: {left[:5]}",
-              file=sys.stderr)
+        print(
+            f"\nshard-harness-suite.py: {len(left)} of {len(names)} units "
+            f"never finished, so their tests did not run: {left[:5]}",
+            file=sys.stderr)
         return 1
     print(f"\nshard-harness-suite.py: {len(units)} units and "
           f"{1 if tail else 0} serial run in "

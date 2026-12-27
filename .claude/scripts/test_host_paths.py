@@ -103,8 +103,16 @@ class TheGrammar(unittest.TestCase):
 
     def test_the_whole_family_is_the_other_grammar_on_windows(self):
         with mock.patch.object(self.grammar, "WINDOWS", True):
-            for spelling in (SHARE, "\\\\host\\share", "/\\host\\share", "\\/host/share",
-                             "\\\\?\\C:\\x", "\\\\.\\C:\\x", "//?/UNC/host/share", NT_SHARE):
+            for spelling in (
+                SHARE,
+                "\\\\host\\share",
+                "/\\host\\share",
+                "\\/host/share",
+                "\\\\?\\C:\\x",
+                "\\\\.\\C:\\x",
+                "//?/UNC/host/share",
+                NT_SHARE
+            ):
                 with self.subTest(spelling=spelling):
                     self.assertTrue(self.grammar.other_grammar(spelling))
             for spelling in ("/c/dev/x", "C:\\dev\\x", "C:/dev/x", "/x", "\\x", "x", ""):
@@ -123,8 +131,13 @@ class TheGrammar(unittest.TestCase):
             for path in (own, own + "\\docs\\x.md", "//NAS/projects/main/.git/worktrees/x", own + "\\..\\..\\..\\.."):
                 with self.subTest(path=path):
                     self.assertFalse(self.grammar.foreign(path, own))
-            for path in ("\\\\nas\\other\\x", "\\\\?\\UNC\\nas\\projects\\main\\x", "\\??\\UNC\\nas\\projects\\x",
-                         "\\\\?\\C:\\x", SHARE + "/x"):
+            for path in (
+                "\\\\nas\\other\\x",
+                "\\\\?\\UNC\\nas\\projects\\main\\x",
+                "\\??\\UNC\\nas\\projects\\x",
+                "\\\\?\\C:\\x",
+                SHARE + "/x"
+            ):
                 with self.subTest(path=path):
                     self.assertTrue(self.grammar.foreign(path, own))
 
@@ -146,13 +159,22 @@ class TheGitArgvGuard(unittest.TestCase):
         self.guard.EVENT_CWD = self.root
 
     def test_a_write_to_a_share_is_refused_without_opening_it(self):
-        for command in (f"echo x > {SHARE}/x.txt", f"cp notes.txt {SHARE}/", f"cp notes.txt {SHARE}/drop",
-                        f"rm -f {SHARE}/x.txt", f"cd {SHARE} && rm -rf build",
-                        f"git -C {SHARE} rm x.txt", f"git -C {SHARE} checkout other -- x.txt",
-                        f"git -C {SHARE} checkout other x.txt",
-                        f"cd {SHARE} && echo x > out.txt", f"echo x | tee {SHARE}/x.txt",
-                        f"echo x > '{NT_SHARE}\\x.txt'", f"cd '{NT_SHARE}' && echo x > out.txt",
-                        f"git -C '{NT_SHARE}' rm x.txt", f"cd '{NT_SHARE}' && rm -rf build"):
+        for command in (
+            f"echo x > {SHARE}/x.txt",
+            f"cp notes.txt {SHARE}/",
+            f"cp notes.txt {SHARE}/drop",
+            f"rm -f {SHARE}/x.txt",
+            f"cd {SHARE} && rm -rf build",
+            f"git -C {SHARE} rm x.txt",
+            f"git -C {SHARE} checkout other -- x.txt",
+            f"git -C {SHARE} checkout other x.txt",
+            f"cd {SHARE} && echo x > out.txt",
+            f"echo x | tee {SHARE}/x.txt",
+            f"echo x > '{NT_SHARE}\\x.txt'",
+            f"cd '{NT_SHARE}' && echo x > out.txt",
+            f"git -C '{NT_SHARE}' rm x.txt",
+            f"cd '{NT_SHARE}' && rm -rf build"
+        ):
             with self.subTest(command=command), grammar_on(self.guard), nothing_leaves(self):
                 reason = self.guard.offence(command)
                 self.assertIsNotNone(reason)
@@ -160,8 +182,12 @@ class TheGitArgvGuard(unittest.TestCase):
 
     def test_what_the_guard_judges_as_no_write_is_admitted_unopened(self):
         # An index checkout writes the file, but this guard judges only `rm`, `mv` and a checkout from another source.
-        for command in (f"ls {SHARE}", f"git -C {SHARE} status", f"cd {SHARE} && git log",
-                        f"git checkout {SHARE}/x.txt"):
+        for command in (
+            f"ls {SHARE}",
+            f"git -C {SHARE} status",
+            f"cd {SHARE} && git log",
+            f"git checkout {SHARE}/x.txt"
+        ):
             with self.subTest(command=command), grammar_on(self.guard), nothing_leaves(self):
                 self.assertIsNone(self.guard.offence(command))
 
@@ -188,10 +214,15 @@ class TheSedGuard(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
 
     def test_an_operand_or_a_directory_on_a_share_is_never_opened(self):
-        for command in (f"sed -i s/a/b/ {SHARE}/x.cs", f"sed -i s/a/b/ {SHARE}/*.cs",
-                        f"sed -i s/a/b/ {SHARE}/{{a,b}}.cs", f"cd {SHARE} && sed -i s/a/b/ x.cs",
-                        f"pushd {SHARE} && sed -i s/a/b/ x.cs", f"sed -i s/a/b/ '{NT_SHARE}\\x.cs'",
-                        f"cd '{NT_SHARE}' && sed -i s/a/b/ x.cs"):
+        for command in (
+            f"sed -i s/a/b/ {SHARE}/x.cs",
+            f"sed -i s/a/b/ {SHARE}/*.cs",
+            f"sed -i s/a/b/ {SHARE}/{{a,b}}.cs",
+            f"cd {SHARE} && sed -i s/a/b/ x.cs",
+            f"pushd {SHARE} && sed -i s/a/b/ x.cs",
+            f"sed -i s/a/b/ '{NT_SHARE}\\x.cs'",
+            f"cd '{NT_SHARE}' && sed -i s/a/b/ x.cs"
+        ):
             event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.root}
             with self.subTest(command=command), grammar_on(self.guard), nothing_leaves(self):
                 self.assertIsNone(self.guard.offence(event, strips_cr=True))
@@ -225,12 +256,19 @@ class TheSearchHint(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
 
     def test_a_search_of_a_share_is_not_hinted(self):
-        cases = [("Grep", {"pattern": "needle", "path": SHARE}),
-                 ("Grep", {"pattern": "needle", "path": SHARE + "/src"}),
-                 ("Grep", {"pattern": "needle", "path": NT_SHARE})]
-        for command in (f"grep -rn needle {SHARE}", f"rg needle {SHARE}/src", f"cd {SHARE} && rg needle",
-                        f"git -C {SHARE} grep needle", f"cd {SHARE} && grep -rn needle .",
-                        f"cd '{NT_SHARE}' && rg needle", f"git -C '{NT_SHARE}' grep needle"):
+        cases = [
+            ("Grep", {"pattern": "needle", "path": SHARE}),
+            ("Grep", {"pattern": "needle", "path": SHARE + "/src"}),
+            ("Grep", {"pattern": "needle", "path": NT_SHARE})]
+        for command in (
+            f"grep -rn needle {SHARE}",
+            f"rg needle {SHARE}/src",
+            f"cd {SHARE} && rg needle",
+            f"git -C {SHARE} grep needle",
+            f"cd {SHARE} && grep -rn needle .",
+            f"cd '{NT_SHARE}' && rg needle",
+            f"git -C '{NT_SHARE}' grep needle"
+        ):
             cases.append(("Bash", {"command": command}))
         for name, given in cases:
             with self.subTest(tool=name, given=given), grammar_on(self.hint), nothing_leaves(self):
@@ -331,11 +369,12 @@ class TheRefreshHook(unittest.TestCase):
                 self.assertFalse(self.hook.registered(checkout))
 
     def test_an_event_on_a_share_is_not_placed(self):
-        events = [{"tool_name": "Edit", "tool_input": {"file_path": SHARE + "/x.cs"}, "cwd": self.root},
-                  {"tool_name": "Edit", "tool_input": {"file_path": NT_SHARE + r"\x.cs"}, "cwd": self.root},
-                  {"tool_name": "Edit", "tool_input": {"file_path": "x.cs"}, "cwd": SHARE},
-                  {"tool_name": "Bash", "tool_input": {"command": "true"}, "cwd": SHARE},
-                  {"tool_name": "Bash", "tool_input": {"command": "true"}, "cwd": NT_SHARE}]
+        events = [
+            {"tool_name": "Edit", "tool_input": {"file_path": SHARE + "/x.cs"}, "cwd": self.root},
+            {"tool_name": "Edit", "tool_input": {"file_path": NT_SHARE + r"\x.cs"}, "cwd": self.root},
+            {"tool_name": "Edit", "tool_input": {"file_path": "x.cs"}, "cwd": SHARE},
+            {"tool_name": "Bash", "tool_input": {"command": "true"}, "cwd": SHARE},
+            {"tool_name": "Bash", "tool_input": {"command": "true"}, "cwd": NT_SHARE}]
         for event in events:
             with self.subTest(event=event), grammar_on(self.hook), nothing_leaves(self):
                 self.assertIsNone(self.hook.target(event))

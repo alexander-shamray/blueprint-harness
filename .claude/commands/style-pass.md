@@ -71,8 +71,7 @@ here does.
 **Confirm each hit by reading it.** The recurring false positives are real and
 they repeat: `})` closing a lambda mid-chain is a continuation, not a chain
 head; `(await fetch(` opens two brackets on one line legitimately;
-a one-line function body is not a lambda; commas inside a generic argument
-list are not list elements.
+a one-line function body is not a lambda.
 
 ## 3. Record it in the style guide
 
@@ -121,7 +120,10 @@ this file: the width, the indent unit and the line ending are the target's.
 - no line over the guide's width inside a code fence
 - no leading `&&`, `||`, `??` or `=>` on a continuation line
 - every continuation indent a multiple of the guide's indent unit
-- no ragged list — one line, or one element per line
+- no ragged list, by `docs/harness/list-shape.md`: in source files
+  `.github/list-shape-gate/`'s `--tree` names each and `--fix` rewrites it;
+  one inside a code fence is found by reading, since the gate reads no
+  Markdown
 - fences balanced, the target's line ending intact, no trailing whitespace
 
 ## Report

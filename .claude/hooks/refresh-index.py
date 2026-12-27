@@ -430,8 +430,11 @@ def index_ignored(root: Path) -> bool:
     try:
         child = subprocess.Popen(
             [git, "-c", "core.fsmonitor=false", "check-ignore", "-q", "--", INDEX.as_posix()],
-            cwd=str(root), env=environment, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            cwd=str(root),
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
     except OSError:
         return False
     try:
@@ -747,8 +750,7 @@ def refresh(root: Path, handle=None) -> bool:
     The script by its full path, then, where `-P` exists, the module through this interpreter:
     `docs/harness-boundaries.md`, *Index refresh and worktree seeding*. The
     indexer's pid goes in the lock's `handle` and is cleared once it is gone."""
-    environment = dict(os.environ, CBX_NO_SKILL_AUTO_UPDATE="1", PYTHONSAFEPATH="1",
-                       **{NO_CWD_SEARCH: "1"})
+    environment = dict(os.environ, CBX_NO_SKILL_AUTO_UPDATE="1", PYTHONSAFEPATH="1", **{NO_CWD_SEARCH: "1"})
     script = console_script(root)
     for command in (
         *([[script, "update"]] if script else []),
@@ -758,8 +760,11 @@ def refresh(root: Path, handle=None) -> bool:
         note(handle, str(os.getpid()))
         try:
             child = subprocess.Popen(
-                command, cwd=str(root), env=environment,
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                command,
+                cwd=str(root),
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL)
         except OSError:
             continue

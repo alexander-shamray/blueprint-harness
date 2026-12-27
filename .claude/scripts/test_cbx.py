@@ -35,7 +35,8 @@ def _without_wrapper_vars():
 # matches, and the path `skills/codebase-index/` and a hyphenated name do not.
 UNPINNED_CLI = re.compile(
     r"(?<![\w/.-])codebase-index\s+(search|explain|architecture|symbol|refs|impact|diff-impact|path|describe|verify"
-    r"|stats|doctor|update|index|graph|mcp|clean|init|watch)\b", re.M)
+    r"|stats|doctor|update|index|graph|mcp|clean|init|watch)\b",
+    re.M)
 
 
 def _bash():
@@ -63,9 +64,12 @@ def _powershell():
 
 def _ps_invoke(script, *args, env=None, cwd=None):
     return subprocess.run(
-        [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass",
-         "-File", str(script), *args],
-        capture_output=True, text=True, encoding="utf-8", env=env, cwd=cwd,
+        [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        cwd=cwd,
     )
 
 
@@ -112,7 +116,10 @@ def _ps_in_the_callers_process(subcommand, env):
                'auto=[$env:CBX_NO_SKILL_AUTO_UPDATE] nocwd=[$env:NoDefaultCurrentDirectoryInExePath]"')
     return subprocess.run(
         [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
-        capture_output=True, text=True, encoding="utf-8", env=env)
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env)
 
 
 _PS_HIDDEN = ("python", "python3", "py", "codebase-index")
@@ -244,10 +251,8 @@ class CbxWrapper(unittest.TestCase):
         self.assertRegex(self.uncommented(CBX), r"(?m)^set -euo pipefail$")
 
     def test_both_wrappers_disable_skill_auto_update(self):
-        self.assertIn(
-            "export CBX_NO_SKILL_AUTO_UPDATE=1", self.uncommented(CBX))
-        self.assertIn(
-            '$env:CBX_NO_SKILL_AUTO_UPDATE = "1"', self.uncommented(CBX_PS1))
+        self.assertIn("export CBX_NO_SKILL_AUTO_UPDATE=1", self.uncommented(CBX))
+        self.assertIn('$env:CBX_NO_SKILL_AUTO_UPDATE = "1"', self.uncommented(CBX_PS1))
 
     def test_the_session_disables_it_for_a_cli_run_without_the_wrapper(self):
         """A bare `codebase-index` run rewrites the tracked skill, wrappers
@@ -273,16 +278,16 @@ class CbxWrapper(unittest.TestCase):
         self.assertIn("$savedSafePath = $env:PYTHONSAFEPATH", body)
         self.assertIn("$savedAutoUpdate = $env:CBX_NO_SKILL_AUTO_UPDATE", body)
         self.assertIn('try {\n    $env:CBX_NO_SKILL_AUTO_UPDATE = "1"', body)
-        self.assertIn("} finally {\n    $env:PYTHONSAFEPATH = $savedSafePath\n"
-                      "    $env:CBX_NO_SKILL_AUTO_UPDATE = $savedAutoUpdate", body)
+        self.assertIn(
+            "} finally {\n    $env:PYTHONSAFEPATH = $savedSafePath\n"
+            "    $env:CBX_NO_SKILL_AUTO_UPDATE = $savedAutoUpdate",
+            body)
         self.assertEqual(["exit 2", "exit $code"], re.findall(r"exit \S+", body))
 
     def test_destructive_subcommands_are_refused(self):
         for sub in ("clean", "init", "watch", "graph"):
             with self.subTest(sub=sub):
-                out = subprocess.run(
-                    [_bash(), str(CBX), sub],
-                    capture_output=True, text=True, encoding="utf-8")
+                out = subprocess.run([_bash(), str(CBX), sub], capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual(2, out.returncode, out.stderr)
                 self.assertIn("refusing subcommand", out.stderr)
 
@@ -297,7 +302,11 @@ class CbxWrapper(unittest.TestCase):
             }
             out = subprocess.run(
                 [_bash(), str(CBX), "search", "X"],
-                capture_output=True, text=True, encoding="utf-8", env=env, cwd=fake)
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+                cwd=fake)
             self.assertEqual(0, out.returncode, out.stderr)
             self.assertIn("PATH_CLI search X", out.stdout)
 
@@ -326,7 +335,10 @@ class CbxWrapper(unittest.TestCase):
             env = {**os.environ, "PATH": fake}
             out = subprocess.run(
                 [_bash(), str(CBX), "search", "X"],
-                capture_output=True, text=True, encoding="utf-8", env=env)
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env)
             self.assertEqual(0, out.returncode, out.stderr)
             self.assertIn("MODULE search X", out.stdout)
 
@@ -346,7 +358,10 @@ class CbxWrapper(unittest.TestCase):
             env = {**os.environ, "PATH": fake}
             out = subprocess.run(
                 [_bash(), str(CBX), "search", "X"],
-                capture_output=True, text=True, encoding="utf-8", env=env)
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env)
             self.assertEqual(4, out.returncode, out.stderr)
             self.assertIn("no Python 3.12", out.stderr)
             self.assertNotIn("MODULE", out.stdout)
@@ -375,7 +390,10 @@ class CbxWrapper(unittest.TestCase):
             env = {**os.environ, "PATH": fake}
             out = subprocess.run(
                 [_bash(), str(CBX), "search", "X"],
-                capture_output=True, text=True, encoding="utf-8", env=env)
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env)
             self.assertEqual(127, out.returncode, out.stderr)
             self.assertIn("not on PATH", out.stderr)
             self.assertNotIn("MODULE", out.stdout)
@@ -418,7 +436,10 @@ class CbxWrapper(unittest.TestCase):
             env = {**os.environ, "PATH": fake}
             out = subprocess.run(
                 [_bash(), str(CBX), "search", "X"],
-                capture_output=True, text=True, encoding="utf-8", env=env)
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env)
             self.assertEqual(127, out.returncode, out.stderr)
             self.assertIn("not on PATH", out.stderr)
             self.assertNotIn("MODULE", out.stdout)
@@ -427,14 +448,16 @@ class CbxWrapper(unittest.TestCase):
         """The gate once asked for exactly 3.12, so a host whose only
         Python is 3.13, behind `py -3` or as `python3`, refused every call
         with exit 4 while its guards ran."""
-        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"),
-                                  ({"python3": (3, 13, 0)}, "python3")):
+        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"), ({"python3": (3, 13, 0)}, "python3")):
             with self.subTest(chosen=chosen), tempfile.TemporaryDirectory(prefix="cbx-313-") as fake:
                 log = interpreter_stand_ins(fake, modules=("codebase_index",), **stand_ins)
                 env = {**os.environ, "PATH": fake}
                 out = subprocess.run(
                     [_bash(), str(CBX), "search", "X"],
-                    capture_output=True, text=True, encoding="utf-8", env=env)
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=env)
                 self.assertEqual(0, out.returncode, out.stderr)
                 runs = log.read_text(encoding="utf-8").splitlines()
                 self.assertEqual(2, len(runs), runs)
@@ -442,13 +465,10 @@ class CbxWrapper(unittest.TestCase):
                 self.assertEqual(f"{chosen} -P -m codebase_index search X", runs[1])
 
     def test_wrappers_and_skill_share_one_allow_list(self):
-        bash = re.search(
-            r'(?m)^ALLOWED="([^"]+)"', self.uncommented(CBX))
+        bash = re.search(r'(?m)^ALLOWED="([^"]+)"', self.uncommented(CBX))
         self.assertIsNotNone(bash)
         bash_set = frozenset(bash.group(1).split())
-        ps = re.search(
-            r"\$allowed\s*=\s*@\((.*?)\)",
-            self.uncommented(CBX_PS1), re.S)
+        ps = re.search(r"\$allowed\s*=\s*@\((.*?)\)", self.uncommented(CBX_PS1), re.S)
         self.assertIsNotNone(ps)
         ps_set = frozenset(re.findall(r'"([^"]+)"', ps.group(1)))
         skill = (SCRIPTS.parent / "skills" / "codebase-index" / "SKILL.md"
@@ -468,8 +488,7 @@ class CbxWrapper(unittest.TestCase):
         fm = text.split("---")[1]
         self.assertNotIn("Bash(codebase-index", fm)
         self.assertNotIn("graph:*", fm)
-        self.assertNotIn(
-            "Bash(bash .claude/skills/codebase-index/scripts/cbx:*)", fm)
+        self.assertNotIn("Bash(bash .claude/skills/codebase-index/scripts/cbx:*)", fm)
         self.assertIn(
             "Bash(bash .claude/skills/codebase-index/scripts/cbx search:*)",
             fm)
@@ -524,15 +543,32 @@ class CbxWrapper(unittest.TestCase):
 
     def test_the_scan_sees_each_way_the_unpinned_cli_is_spelled(self):
         # The scan's subject is the scan: a pattern that matched nothing would pass every file above.
-        for text in ("codebase-index verify --json", "Run `codebase-index search X`", "| `codebase-index impact X` |",
-                     "x codebase-index  graph", "$ codebase-index doctor", "codebase-index mcp",
-                     "`codebase-index clean`", "codebase-index init .", "run codebase-index watch",
-                     '"codebase-index search X"', "'codebase-index verify'", "(codebase-index refs X)",
-                     "$(codebase-index impact X)", "allowed-tools: Bash(codebase-index diff-impact:*)"):
+        for text in (
+            "codebase-index verify --json",
+            "Run `codebase-index search X`",
+            "| `codebase-index impact X` |",
+            "x codebase-index  graph",
+            "$ codebase-index doctor",
+            "codebase-index mcp",
+            "`codebase-index clean`",
+            "codebase-index init .",
+            "run codebase-index watch",
+            '"codebase-index search X"',
+            "'codebase-index verify'",
+            "(codebase-index refs X)",
+            "$(codebase-index impact X)",
+            "allowed-tools: Bash(codebase-index diff-impact:*)"
+        ):
             with self.subTest(text=text):
                 self.assertIsNotNone(UNPINNED_CLI.search(text))
-        for text in ("the `codebase-index` package", "pip install codebase-index", "skills/codebase-index/scripts/cbx",
-                     "codebase-index is a package", "x-codebase-index search", "skills/codebase-index search"):
+        for text in (
+            "the `codebase-index` package",
+            "pip install codebase-index",
+            "skills/codebase-index/scripts/cbx",
+            "codebase-index is a package",
+            "x-codebase-index search",
+            "skills/codebase-index search"
+        ):
             with self.subTest(text=text):
                 self.assertIsNone(UNPINNED_CLI.search(text))
 
@@ -547,12 +583,10 @@ class CbxWrapper(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="cbx-ps-path-") as fake:
             if os.name == "nt":
                 stub = Path(fake) / "codebase-index.cmd"
-                stub.write_text(
-                    "@echo off\r\necho PATH_CLI %*\r\n", encoding="utf-8")
+                stub.write_text("@echo off\r\necho PATH_CLI %*\r\n", encoding="utf-8")
             else:
                 stub = Path(fake) / "codebase-index"
-                stub.write_text(
-                    "#!/bin/sh\necho PATH_CLI \"$@\"\n", encoding="utf-8")
+                stub.write_text("#!/bin/sh\necho PATH_CLI \"$@\"\n", encoding="utf-8")
                 stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
             # A passing gate stub first on PATH, so the host's own Python and the
             # working directory's index are not what the case depends on.
@@ -659,8 +693,7 @@ class CbxWrapper(unittest.TestCase):
 
     def test_powershell_a_newer_python_judges_the_index_and_runs_the_cli(self):
         """cbx.ps1 restates pick-python.sh's rule, so it takes the same 3.13."""
-        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"),
-                                  ({"python3": {"": (3, 13, 0)}}, "python3")):
+        for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"), ({"python3": {"": (3, 13, 0)}}, "python3")):
             with self.subTest(chosen=chosen), tempfile.TemporaryDirectory(prefix="cbx-ps-313-") as fake:
                 log = Path(fake) / "interpreters.log"
                 for name, versions in stand_ins.items():
@@ -682,17 +715,21 @@ class CbxWrapper(unittest.TestCase):
             py_dir = str(Path(sys.executable).resolve().parent)
             env = {
                 **os.environ,
-                "PATH": _keeping_git(self, py_dir + os.pathsep + _path_without_launchers(
-                    "codebase-index", "py", "python3")),
+                "PATH": _keeping_git(
+                    self,
+                    py_dir + os.pathsep + _path_without_launchers("codebase-index", "py", "python3")),
             }
             out = subprocess.run(
                 [_bash(), str(CBX), "search", "X"],
-                capture_output=True, text=True, encoding="utf-8", env=env, cwd=fake)
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+                cwd=fake)
             # Past the gate, or the negatives below hold of a run that never reached an import: 4 is no
             # interpreter, 3 a refused index. The CLI itself may be absent, as on CI, so its own exit is not read.
             self.assertNotIn(out.returncode, (3, 4), out.stderr)
-            self.assertFalse(
-                (Path(fake) / "TOUCHED").exists(), out.stdout + out.stderr)
+            self.assertFalse((Path(fake) / "TOUCHED").exists(), out.stdout + out.stderr)
             self.assertNotIn("CHECKOUT", out.stdout)
             self.assertNotIn("CHECKOUT", out.stderr)
 
@@ -702,15 +739,15 @@ class CbxWrapper(unittest.TestCase):
             py_dir = str(Path(sys.executable).resolve().parent)
             env = {
                 **os.environ,
-                "PATH": _keeping_git(self, py_dir + os.pathsep + _path_without_launchers(
-                    "codebase-index", "py", "python3")),
+                "PATH": _keeping_git(
+                    self,
+                    py_dir + os.pathsep + _path_without_launchers("codebase-index", "py", "python3")),
             }
             out = _ps_invoke(CBX_PS1, "search", "X", env=env, cwd=fake)
             # Past the gate, or the negatives below hold of a run that never reached an import: 4 is no
             # interpreter, 3 a refused index. The CLI itself may be absent, as on CI, so its own exit is not read.
             self.assertNotIn(out.returncode, (3, 4), out.stderr)
-            self.assertFalse(
-                (Path(fake) / "TOUCHED").exists(), out.stdout + out.stderr)
+            self.assertFalse((Path(fake) / "TOUCHED").exists(), out.stdout + out.stderr)
             self.assertNotIn("CHECKOUT", out.stdout)
             self.assertNotIn("CHECKOUT", out.stderr)
 
@@ -744,8 +781,10 @@ class CbxWrapper(unittest.TestCase):
                         tempfile.TemporaryDirectory(prefix="cbx-ps-gate-") as fake:
                     _write_ps_stub(fake, launcher, stub)
                     _write_ps_stub(fake, "codebase-index", "print('PATH_CLI', *__import__('sys').argv[1:])\n")
-                    env = {**os.environ, "CBX_STUB_GATE_EXIT": str(gate_exit),
-                           "PATH": fake + os.pathsep + _path_without_launchers(*_PS_HIDDEN)}
+                    env = {
+                        **os.environ,
+                        "CBX_STUB_GATE_EXIT": str(gate_exit),
+                        "PATH": fake + os.pathsep + _path_without_launchers(*_PS_HIDDEN)}
                     out = _ps_invoke(CBX_PS1, "search", "X", env=env)
                     self.assertIn("GATE", out.stdout, out.stdout + out.stderr)
                     self.assertEqual(gate_exit, out.returncode, out.stderr)
@@ -771,7 +810,11 @@ class CbxWrapper(unittest.TestCase):
             env = {**_without_wrapper_vars(), "PATH": fake + os.pathsep + os.environ.get("PATH", "")}
             out = subprocess.run(
                 [_bash(), str(CBX), "search", "X"],
-                capture_output=True, text=True, encoding="utf-8", env=env, cwd=fake)
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+                cwd=fake)
             self.assertEqual(0, out.returncode, out.stderr)
             self.assertIn("NOCWD=[1]", out.stdout)
 
