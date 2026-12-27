@@ -472,9 +472,11 @@ Between the header and either view stands one panel, *Ресурсы*: a card fo
 resource, in the order of what limits the work, the agents, the laptop, the
 Claude week and the checks on GitHub. A card is its name, one figure in words, a
 bar and one line under it, and its name opens the rest. Every bar is how much of
-a limit is used up, so a fuller one is always nearer to it. Only what is past a
-bound has a sign and a colour: amber, which need be no fault, or red over a
-limit, or with under 10 % of Claude's left. A reading over 15 minutes old fades its figure and says
+a limit is used up, so a fuller one is always nearer to it, and has the colour
+of the line under it. All over the page amber, red and their signs `⚠` and `✗`
+are for what is wrong or asks somebody to act, and work that goes as it is meant
+to has none, a machine with every place taken included:
+`viewer/test_page_warnings.py` lists each place that sets one. A reading over 15 minutes old fades its figure and says
 its age beside the name. Folded, the panel is the same names and figures, with
 their ages, in one line.
 
@@ -485,27 +487,31 @@ waits for: a line for each reason a night holds idle executors, and one for
 those free in the pool. Where the readings cover the last day, a line says for
 how long at least one stood idle in it and what that was for the longest. The
 name opens the range the limit moves in, the mode, the day's moves of the limit
-with their time and reason, and how the owner changes it. *Ноутбук* gives the
-last reading: how busy the processor is while all is well, and otherwise the
-value that is past its bound: its use, the threads that wait for it or the time
-a program takes to start. One over its limit comes before one that only leaves
-no room for a further executor, and of two alike the one further past is told.
-The bar is of the value told against its own limit,
-and the line under it says what follows: amber, that there is no room for one
-more executor, which is no fault, or red, that no new ones start while those at
-work go on. Red comes with the second reading in a row over a limit, and one
-alone is amber and says so: no night starts, and the running ones keep their
-numbers and go on replacing what ends. The limit of the waiting threads is
-higher in a reading that shows no other sign of overload. The
-tooltip of the figure, in the folded line too, says the same with any other
-value in that state. Opened, the card has each value with its bounds; the
-processor's use has no limit that lowers the executors' number, so it is never
-red.
+with their time and reason, and how the owner changes it. *Ноутбук* says how
+busy the processor is, and in grey whether there is room for one more executor,
+or that the last reading alone is over a limit, which holds back a new night. It
+warns by the last five minutes and not by one reading: amber where in most of
+their readings too many threads wait for the processor or a program takes too
+long to start, or where there has been no reading for 15 minutes, and red where
+every start for a minute has taken over 2 s. The figure and the bar are then of
+that value, and the line says what is wrong and that no executors are added. A
+temperature is amber from the one bound past which it is hot, 88 °C for the
+processor and 78 °C for the graphics card, and never red. The limit of the
+waiting threads is higher in a reading that shows no other sign of overload. The
+tooltip of the figure, in the folded line too, says the same as the line.
+Opened, the card has each value with its bounds.
 
 *Неделя Claude* says how much of the week's limit is used, whether what is left
 lasts until the window resets or when it runs out, at the last day's pace, or at
 the week's mean where the readings of that day span less than six hours, and
-when it resets. The five hours' window is a line under its name, and takes
+when it resets. A night that meets a limit waits for its reset and goes on by
+itself, so the colour is by the hours lost before that reset and not by the
+percent used: grey with none, grey with a pause sign `‖` up to six hours, and
+amber with a longer pause. Red is for an open run that does not go on by itself:
+the account refused, a reset whose time is unknown, or one that passed over 15
+minutes ago with its night still waiting. A mark on the bar is where an even use
+over the window would stand by now. The five hours' window and GitHub's hour go
+by the same rule. The five hours' window is a line under its name, and takes
 the card, name and all, while its state is the worse of the two; each says its
 own age. The page asks no service for it: the
 owner's status line writes the readings to the file that `usage_file` in
@@ -594,12 +600,13 @@ and meaning are in one table, `TASKS` in `viewer/page.html`, which the marks,
 the filters, the islands, the card and the journal all read. An island says
 beside its name how many open tasks it has, and only where its marks are too
 small to hold their signs, how many are ready, in work, standing and tracked in
-place of that. What waits has one colour and seven signs: for an answer the
+place of that. What waits is hollow and grey, but amber and filled where
+somebody has to end the wait, and has seven signs: for an answer the
 conductor owes, for one the next night takes, for a date, for files, for a green
 `main`, for a night to place it, and for a task or anything else. In the first
 view the tasks in work, failed, ready or waiting on the owner are named, as far
 as a small window has room; the rest are by the pointer, by a click, and once
-the view is near. Paused and tracked ones are small and hollow. The ties between
+the view is near. Paused and tracked ones are hollow too, and small. The ties between
 two repositories are one faint line led between the islands, until the pointer
 or a click is on a task at an end of one. A dotted line leads from each task of
 a group to a task that group holds, over files both need, a conflict the list

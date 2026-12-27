@@ -378,7 +378,7 @@ class PageTests(ScriptCase):
             ("ЦП 70° · 82 % · ГП 51° · 0 %", "", [["warm", "ЦП 70° · 82 %"], ["warm", "ГП 51° · 0 %"]], True, None),
             tuple(both[key] for key in ("strip", "state", "parts", "same", "sign")))
         self.assertEqual(
-            ("есть место ещё одному агенту", ["fill run", "82%"], 1),
+            ("есть место ещё одному агенту", ["fill dim", "82%"], 1),
             (both["line"], both["bar"], both["chart"]))
         self.assertEqual(
             [
@@ -394,13 +394,13 @@ class PageTests(ScriptCase):
 
     def test_each_colour_begins_at_its_bound_with_a_sign_and_a_word(self):
         cases = (
-            (77, 64, "", ""),
-            (78, 64, "wait", ""),
-            (87, 65, "wait", "wait"),
-            (88, 77, "bad", "wait"),
-            (60, 78, "", "bad"))
-        words = {"": "", "wait": " горячо", "bad": " очень горячо"}
-        signs = {"": "", "wait": "⚠", "bad": "✗"}
+            (78, 65, "", ""),
+            (87, 77, "", ""),
+            (88, 77, "wait", ""),
+            (60, 78, "", "wait"),
+            (100, 95, "wait", "wait"))
+        words = {"": "", "wait": " горячо"}
+        signs = {"": "", "wait": "⚠"}
         for (cpu, gpu, one, other), shown in zip(
             cases,
             self.shown(*((heat(cpu, gpu), self.load()) for cpu, gpu, *_ in cases))
@@ -411,40 +411,44 @@ class PageTests(ScriptCase):
                         [f"warm {one}".strip(), f"{signs[one]}ЦП {cpu}°{words[one]} · 82 %"],
                         [f"warm {other}".strip(), f"{signs[other]}ГП {gpu}°{words[other]} · 0 %"]],
                     shown["parts"])
-                worst = max(one, other, key=["", "wait", "bad"].index)
+                worst = one or other
                 self.assertEqual(
-                    (f"sign {worst}" if worst else None, f"fill {worst or 'run'}"),
+                    (f"sign {worst}" if worst else None, f"fill {worst or 'dim'}"),
                     (shown["sign"], shown["bar"][0]))
                 self.assertEqual("горячо" in shown["line"], bool(worst))
                 # The state of the load is well, so the whole line is not coloured for a hot part.
                 self.assertEqual("", shown["state"])
 
-    def test_what_the_load_says_past_a_bound_is_not_lost(self):
-        near, over, hot, slow, even = self.shown(
+    def test_trouble_of_the_load_is_told_beside_the_heat(self):
+        slow = {"level": "wait", "by": "queue", "value": 120}
+        stands = {"level": "bad", "by": "start", "value": 2.4}
+        busy, wait, bad, both, cooler = self.shown(
             (heat(), self.load(queue=42)),
-            (heat(), self.load(queue=120, again=True)),
-            (heat(90), self.load(queue=42)),
-            (heat(80), self.load(queue=120, again=True)),
-            (heat(80), self.load(queue=42)))
+            (heat(), self.load(queue=120, trouble=slow)),
+            (heat(90), self.load(start=2.4, trouble=stands)),
+            (heat(90), self.load(queue=120, trouble=slow)),
+            (heat(90), self.load(queue=42)))
+        # A machine at work, with no room for one more, has neither sign nor colour.
+        self.assertEqual(
+            ("", None, "ЦП 70° · 82 % · ГП 51° · 0 %", "загружен работой, все места заняты", ["fill dim", "82%"]),
+            tuple(busy[key] for key in ("state", "sign", "strip", "line", "bar")))
+        said = "120 потоков ждут процессора, процессора подолгу ждут, в очереди 120 потоков; новых агентов не добавляю"
         self.assertEqual(
             (
                 "wait",
-                "⚠ЦП 70° · 82 % · ГП 51° · 0 %, 42 потока ждут процессора",
-                "42 потока ждут процессора, ещё одному агенту места нет, это не сбой"),
-            tuple(near[key] for key in ("state", "strip", "line")))
-        self.assertEqual(
-            ("bad", "sign bad", ["fill bad", "100%"]),
-            tuple(over[key] for key in ("state", "sign", "bar")))
-        self.assertTrue(over["strip"].endswith(", тормозит: 120 потоков ждут процессора"), over["strip"])
+                "sign wait",
+                "⚠ЦП 70° · 82 % · ГП 51° · 0 %, 120 потоков ждут процессора",
+                said,
+                ["fill wait", "100%"]),
+            tuple(wait[key] for key in ("state", "sign", "strip", "line", "bar")))
         # The graver of the two has the bar and the line, and the other is told under it.
-        self.assertEqual(
-            ("wait", "sign bad", ["fill bad", "100%"], "ЦП очень горячо: 90 °C, предел 88 °C"),
-            tuple(hot[key] for key in ("state", "sign", "bar", "line")))
-        self.assertIn("42 потока ждут процессора, ещё одному агенту места нет, это не сбой", hot["rest"])
-        self.assertTrue(slow["line"].startswith("тормозит: 120 потоков ждут процессора, новые агенты не"), slow["line"])
-        self.assertEqual(near["line"], even["line"])
-        for cooler in (slow, even):
-            self.assertIn("ЦП горячо: 80 °C, предел 88 °C", cooler["rest"])
+        self.assertEqual(("bad", "sign bad", ["fill bad", "100%"]), tuple(bad[key] for key in ("state", "sign", "bar")))
+        self.assertIn("работа стоит, программы запускаются по 2,4 с уже минуту; новых агентов", bad["line"])
+        self.assertEqual(said, both["line"])
+        self.assertEqual("ЦП горячо: 90 °C, предел 88 °C", cooler["line"])
+        self.assertIn("загружен работой, все места заняты", cooler["rest"])
+        for shown in (bad, both):
+            self.assertIn("ЦП горячо: 90 °C, предел 88 °C", shown["rest"])
 
     def test_what_cannot_be_read_is_left_out_and_said_with_its_reason(self):
         no_card, no_zone, neither, some = self.shown(
@@ -473,10 +477,10 @@ class PageTests(ScriptCase):
             (heat(), ""),
             (heat(minutes=17), self.load()))
         self.assertEqual(
-            ("ЦП 70° · ГП 51° · 0 %", "за 10 минут: ЦП 62–70°, ГП 50–51°", ["fill run", "79.5%"]),
+            ("ЦП 70° · ГП 51° · 0 %", "за 10 минут: ЦП 62–70°, ГП 50–51°", ["fill dim", "79.5%"]),
             tuple(alone[key] for key in ("strip", "line", "bar")))
         self.assertEqual(
-            ("ЦП 70° · ГП 51° · 0 %", "есть место ещё одному агенту, данные 17 минут назад"),
+            ("⚠ЦП 70° · ГП 51° · 0 %", "замера нет 17 мин, число агентов не увеличиваю"),
             (late["strip"], late["line"]))
         self.assertIn(["ЦП, загрузка, данные 17 минут назад", "82 %", "82%"], late["gauges"])
         self.assertEqual("замера нет: no counter", unread["line"])
@@ -509,11 +513,11 @@ cases["a new reading changes the card alone, and keeps its focus, its fold and t
   await open("/", null, warmed()); name().click(); name().focus(); const row = $("#runs .task"), agents = $('[data-row="agents"]'), was = machine(), told = () => $(".heat").nextElementSibling.textContent;
   const send = type => { const { left, top, width } = box($(".heat")); $(".heat").dispatchEvent(new win.PointerEvent(type, { clientX: left + width * 100 / 320, clientY: top + 20, bubbles: true })); };
   same(told(), "за 10 минут: ЦП 62–70°, ГП 50–51°", "the range"); send("pointermove"); const point = told(); same([/^\d\d:\d\d:\d\d: ЦП \d\d°, ГП 50°$/.test(point), $(".probe").getAttribute("d") !== ""], [true, true], `the point: ${point}`);
-  await post("/given", warmed({ cpu: { temp: 79 } })); await until(() => machine() !== was && machine().textContent.includes("горячо"), "the new reading");
+  await post("/given", warmed({ cpu: { temp: 89 } })); await until(() => machine() !== was && machine().textContent.includes("горячо"), "the new reading");
   // The minute turning draws the whole page anew, which is no fault of the reading.
   same([name().getAttribute("aria-expanded"), doc.activeElement === name(), told()], ["true", true, point], "as it was");
   if (new Date().getSeconds() > 5) same([$("#runs .task") === row, $('[data-row="agents"]') === agents], [true, true], "the rest of the page");
-  same($("#strip").textContent.includes("79°"), true, "the line of the folded panel"); $(".heat").dispatchEvent(new win.PointerEvent("pointerleave")); same(told().startsWith("за 10 минут"), true, "left");
+  same($("#strip").textContent.includes("89°"), true, "the line of the folded panel"); $(".heat").dispatchEvent(new win.PointerEvent("pointerleave")); same(told().startsWith("за 10 минут"), true, "left");
 };
 cases["a line is broken where a reading is missing, and one with no card is one line"] = async () => {
   const line = HEAT.line.map(([at, cpu], n) => [at, n > 40 && n < 60 ? null : cpu, null]);

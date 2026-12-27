@@ -106,8 +106,8 @@ for (const width of [360, 1400]) cases[`a card with no figure, a small one, one 
   frame.style.width = `${width}px`;
   await open("/", null, shown([task(1), task(2, { threads: 0.34, memory: 0.4 * GB }), task(3, {}), task(4, { threads: 11.4, memory: 9 * GB, heavy: ["threads", "memory"] })]));
   same(loadOn("A1"), null, "no figure"); const texts = ["A2", "A3", "A4"].map(id => loadOn(id).textContent.replaceAll("\u00a0", " "));
-  same(texts, ["0,3 из 24 потоков · 0,4 ГБ", "6 из 24 потоков · 3,1 ГБ", "11 из 24 потоков · 9 ГБ⚠ тяжёлая"], "the words");
-  same(["A2", "A3", "A4"].map(id => win.getComputedStyle(loadOn(id)).color), [colour("dim"), win.getComputedStyle(cardOf("A3")).color, colour("wait")], "the colours");
+  same(texts, ["0,3 из 24 потоков · 0,4 ГБ", "6 из 24 потоков · 3,1 ГБ", "11 из 24 потоков · 9 ГБтяжёлая"], "the words");
+  same(["A2", "A3", "A4"].map(id => win.getComputedStyle(loadOn(id)).color), [colour("dim"), ...["A3", "A4"].map(id => win.getComputedStyle(cardOf(id)).color)], "the colours, a heavy one's no warning");
   same(["A2", "A3", "A4"].map(id => loadOn(id).querySelector(".fill span").style.width), ["1.4%", "25.5%", "47.5%"], "the bars");
   for (const id of ["A2", "A3", "A4"]) { const bar = loadOn(id).querySelector(".fill").getBoundingClientRect(), all = loadOn(id).getBoundingClientRect(), card = cardOf(id).getBoundingClientRect();
     same([bar.width > 20, bar.height > 3, all.right <= card.right, all.bottom <= card.bottom], [true, true, true, true], `${id} is in its card`); }
@@ -128,9 +128,9 @@ cases["the head names the heaviest of the heavy, whichever repository it is of"]
   await open("/", null, shown([task(1, { heavy: ["threads"] })], [], null)); same(line().startsWith("замера ещё не было; больше всех: #1"), true, "with no reading of the laptop");
 };
 cases["with the temperatures on the laptop's card both lines stand where they do without them"] = async () => {
-  const heat = temp => ({ at: new Date().toISOString(), cpu: { temp }, gpu: { why: "нет карты NVIDIA" }, limits: { cpu: [75, 90], gpu: [75, 85] }, line: [[1000, temp, null], [1005, temp, null]] });
+  const heat = temp => ({ at: new Date().toISOString(), cpu: { temp }, gpu: { why: "нет карты NVIDIA" }, limits: { cpu: 88, gpu: 78 }, line: [[1000, temp, null], [1005, temp, null]] });
   const all = shown([task(1, { threads: 10, heavy: ["threads"], machine: { busy: 20, docker: 7, docker_memory: 12 * GB } })]), said = "больше всех: #1, 10 потоков";
-  for (const [temp, first] of [[60, "есть место ещё одному агенту"], [95, "ЦП очень горячо: 95 °C, предел 90 °C"]]) {
+  for (const [temp, first] of [[60, "есть место ещё одному агенту"], [95, "ЦП горячо: 95 °C, предел 88 °C"]]) {
     await open("/", null, { runs: { ...all.runs, heat: heat(temp) } }); same(line().replaceAll("\u00a0", " "), `${first}; ${said}`, `the line at ${temp}`);
     same(rest()[0].replaceAll("\u00a0", " ").startsWith("вне задач: 10 потоков"), true, `the rest at ${temp}`); }
 };

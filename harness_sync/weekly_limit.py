@@ -22,12 +22,13 @@ MINUTE, HOUR, DAY = 60, 3600, 86400
 STALE = 15 * MINUTE
 # The history takes a reading an hour and keeps two weeks; the pace is the last day's, once that day holds six hours.
 EVERY, KEPT, PACE, ENOUGH = HOUR, 14 * DAY, DAY, 6 * HOUR
-LOW = 10
+# A night that meets a limit waits for its reset and goes on by itself, so a pause up to this long loses little.
+SHORT = 6 * HOUR
 # Two answers of one session that come out of order differ by a point or so; an early reset gives back more.
 RISE = 5
 WINDOWS = {"seven_day": ("неделя", 7 * DAY), "five_hour": ("5 часов", 5 * HOUR)}
 WEEK = "seven_day"
-SIGNS = {"ok": "✓", "wait": "⚠", "bad": "✗", "dim": "?"}
+SIGNS = {"ok": "✓", "pause": "‖", "wait": "⚠", "bad": "✗", "dim": "?"}
 # `record` holds it over `_newest`, which takes it too.
 LOCK = threading.RLock()
 READ = {}
@@ -177,16 +178,16 @@ def record(root, now=None):
         _save(root, {**_history(root)[0], **found}, [*points, {key: week[key] for key in ("at", "left", "resets_at")}])
 
 
-def _ends(kept, at, left, reset, first=None):
-    """(when the week runs out at the last day's pace, None where that pace never spends it; whether the pace is the
-    week's mean instead, for want of history). `first` is the first reading after an early reset, and nothing before it
-    counts."""
+def _ends(kept, at, left, reset, span, first=None):
+    """(when a window of `span` seconds runs out at the last day's pace, None where that pace never spends it; whether
+    the pace is the window's mean instead, for want of history). `first` is the first reading after an early reset, and
+    nothing before it counts."""
     week = [each for each in kept if each["at"] < at and abs(each["resets_at"] - reset) < HOUR]
     if first:
         week = [first, *(each for each in week if each["at"] > first["at"])]
     day = [each for each in week if at - PACE <= each["at"]]
     mean = not day or at - day[0]["at"] < ENOUGH
-    since, had = ((first["at"], first["left"]) if first else (reset - WINDOWS[WEEK][1], 100)) if mean else (
+    since, had = ((first["at"], first["left"]) if first else (reset - span, 100)) if mean else (
         day[0]["at"],
         min(each["left"] for each in week if each["at"] <= day[0]["at"]))
     spent = had - left
@@ -203,42 +204,63 @@ def _age(seconds):
     return f"{days} д {hours % 24} ч" if days else f"{hours} ч {minutes % 60} мин" if hours else f"{minutes} мин"
 
 
-def _shown(level, name, said, left=None, at=None):
+def _lasting(seconds):
+    hours = round(seconds / HOUR)
+    if hours < 1:
+        return f"{max(1, round(seconds / MINUTE))} мин"
+    return " ".join(f"{n} {unit}" for n, unit in ((hours // 24, "д"), (hours % 24, "ч")) if n)
+
+
+def pause(ends, reset, now):
+    """(the level of a window whose tokens end at `ends`, None where they do not; what to say of it). What is lost is the
+    time from there to the reset, and it alone gives the colour."""
+    if ends is None or ends >= reset:
+        return "ok", f"хватит до сброса {_clock(reset)}"
+    near = reset - now < DAY and now - ends < DAY
+    since, until = (datetime.fromtimestamp(each).strftime("%H:%M") if near else _clock(each) for each in (ends, reset))
+    return "pause" if reset - ends <= SHORT else "wait", (
+        f"пауза около {_lasting(reset - ends)}: с {since} до сброса {'в ' if near else ''}{until}, дальше продолжит само")
+
+
+def even(start, reset, at):
+    """The percent that would be used by `at` if the window's use were spread evenly."""
+    return round(min(100, max(0, 100 * (at - start) / (reset - start))), 1)
+
+
+def _shown(level, name, said, left=None, at=None, evenly=None):
     """`name`, `at` and `detail` are for a card that shows what is used and the reading's age by itself, so the detail
-    leaves both out, and says first until when the rest lasts."""
+    leaves both out. `even` is where the card's bar has its mark."""
     return {
         "level": level,
         "left": left,
         "text": f"{SIGNS[level]} {name}: {', '.join(said)}",
         "name": name,
-        "detail": ", ".join(said if left is None else [*said[2:3], said[1]]),
+        "detail": ", ".join(said if left is None else said[1:]),
+        "even": evenly,
         "at": at and datetime.fromtimestamp(at).astimezone().isoformat()}
 
 
 def _window(key, newest, kept, now):
-    name, at, left, reset, first = WINDOWS[key][0], *(newest.get(each) for each in ("at", "left", "resets_at", "from"))
+    (name, span), at, left, reset, first = WINDOWS[key], *(
+        newest.get(each) for each in ("at", "left", "resets_at", "from"))
     if reset <= now:
         return _shown("dim", name, [f"нет данных: сброс {_clock(reset)} прошёл, а замера после него нет"])
-    level = "bad" if left < LOW else "ok"
-    said = [
-        f"осталось {'всего ' if level == 'bad' else ''}{f'{left:.4g}'.replace('.', ',')} %",
-        f"сброс {_clock(reset)}"]
-    # Within the hour after an early reset there is no pace to go by.
-    if key == WEEK and left > 0 and not (first and at - first["at"] < HOUR):
-        ends, mean = _ends(kept, at, left, reset, first)
-        if ends is None or ends >= reset:
-            said.append("хватит до сброса")
-        else:
-            level = "bad" if level == "bad" else "wait"
-            said.append(f"{'хватит' if ends > now else 'хватало'} до {_clock(ends)}")
+    level, start = "ok", first["at"] if first else reset - span
+    said = [f"осталось {f'{left:.4g}'.replace('.', ',')} %", f"сброс {_clock(reset)}"]
+    if left <= 0:
+        level, said[1] = pause(newest.get("since", at), reset, now)
+    # Within a window's first hour there is no pace to go by.
+    elif at - start >= HOUR:
+        ends, mean = _ends(kept if key == WEEK else [], at, left, reset, span, first)
+        level, said[1] = pause(ends, reset, now)
         if mean:
-            said[-1] += " (по среднему с досрочного сброса)" if first else " (по среднему за неделю)"
-    shown = _shown(level, name, said, left, at)
+            said[1] += f" (по среднему {'с досрочного сброса' if first else 'за неделю' if key == WEEK else f'за {name}'})"
+    shown = _shown(level, name, said, left, at, even(start, reset, at))
     return {**shown, "text": f"{shown['text']}, замер {_age(now - at)} назад"} if now - at > STALE else shown
 
 
 def limits(root, now=None):
-    """What to show, a part per window, the week first: `level`, a colour's class; `text`, its sign and words; `left`,
+    """What to show, a part per window, the week first: `level`, a key of `SIGNS`; `text`, its sign and words; `left`,
     the percent, None where there is no reading of it; the window's `name` with the `detail` beside it; and `at`, when
     it was read."""
     now = time.time() if now is None else now

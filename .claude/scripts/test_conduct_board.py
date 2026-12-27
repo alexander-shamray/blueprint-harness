@@ -336,7 +336,7 @@ class TheRun(Workspace):
                     "five_hour": {"percent_left": 8, "resets_at": at + 3600}}}))
         said = " · ".join(part["text"] for part in limits.limits(self.root))
         self.assertIn("осталось 41,5 %", said)
-        self.assertIn("осталось всего 8 %", said)
+        self.assertIn("5 часов: осталось 8 %", said)
         self.assertIn(said, self.main("status", "--run", self.run_name)[1].splitlines())
 
     def test_status_tells_the_sleeps_kept_in_one_line_and_the_day_of_one_before_today(self):
