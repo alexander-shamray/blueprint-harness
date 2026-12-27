@@ -4,6 +4,7 @@ The payload's copy, not the rendered root's, which is a sync behind this commit.
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import sys
 import unittest
@@ -15,7 +16,6 @@ sys.path.insert(0, str(ROOT / "payload/.github/setup-gate"))
 import setup_coverage  # noqa: E402  (the payload's copy, put on the path above)
 import setup_docs  # noqa: E402
 
-WRAP = 80
 GENERATE = "run `py -3.12 payload/.github/setup-gate/setup_docs.py generate`"
 
 
@@ -64,7 +64,17 @@ class ThisRepositoryTests(unittest.TestCase):
                 if fenced or unwrappable.match(line):
                     continue
                 width = len(re.sub(r"https?://\S+", "u", line))
-                self.assertLessEqual(width, WRAP, f"{rel}:{number}")
+                self.assertLessEqual(width, setup_docs.WRAP, f"{rel}:{number}")
+
+    def test_the_generators_wrap_is_the_comment_gates_prose_limit(self) -> None:
+        gate = ROOT / "payload/.github/comment-gate/comment_gate.py"
+        spec = importlib.util.spec_from_file_location("setup_comment_gate", gate)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.PROSE_LIMIT, setup_docs.WRAP)
+        for columns, refused in ((120, False), (121, True)):
+            with self.subTest(columns=columns):
+                self.assertEqual(refused, bool(module.prose_width("a.md", "x " * 59 + "x" * (columns - 118), {1})))
 
 
 if __name__ == "__main__":

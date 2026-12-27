@@ -163,7 +163,19 @@ class GenerateTests(Tree):
         for key in ("omitted_files", "not_found", "anchors", "absolute_links", "unrecognized_links"):
             with self.subTest(key=key):
                 self.assertIn(f"    {key}: warn\n", site)
-        self.assertTrue(all(len(line) <= 80 for line in site.splitlines()))
+        self.assertTrue(all(len(line) <= 120 for line in site.splitlines()))
+
+    def test_a_line_of_120_columns_stays_whole_and_one_of_121_is_wrapped(self) -> None:
+        fits, over = "x" * 60 + " " + "y" * 59, "x" * 60 + " " + "y" * 60
+        self.assertEqual((len(fits), len(over)), (120, 121))
+        self.assertEqual(setup_docs.wrap(fits), [fits])
+        self.assertEqual(setup_docs.wrap(over), over.split())
+        self.assertEqual(setup_docs.wrap("- " + over[2:], "  "), ["- " + "x" * 58, "  " + "y" * 60])
+        # The site's banner is a comment, whose marker counts in its width.
+        for banner, lines in ((fits[2:], [f"# {fits[2:]}"]), (over[2:], ["# " + "x" * 58, "# " + "y" * 60])):
+            with self.subTest(columns=len(banner) + 2), mock.patch.object(setup_docs, "BANNER", banner):
+                site = setup_docs.site_document(manifest(), "Home")
+                self.assertEqual(site.split("\n\n")[0].splitlines(), lines)
 
     def test_a_title_holding_a_quote_stays_one_yaml_scalar(self) -> None:
         body = manifest()
