@@ -10,8 +10,8 @@ is* hold their reasons and detail and cite this file for the rule.
 
 ## Hard rules
 
-- **`py -3.12`, not `python`**: CI pins 3.12 and the local default is
-  newer.
+- **`py -3.12`, not `python`**: `.harness/python-version` names what CI
+  pins, and the local default is newer.
 - **File permission rules take `Edit(...)`, never `Write(...)`**: a
   `Write(path)` rule matches nothing and stops Claude Code from starting
   (`docs/harness-boundaries.md`, *Edit denies and agent self-protection*).
