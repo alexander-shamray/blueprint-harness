@@ -142,14 +142,41 @@ class OverviewTests(Case):
         self.state(status="running", session_id=None)
         path, _ = self.working()
         for given, last in (
-            ({"command": "py -3.12 x.py", "description": "Run the suite"}, "Run the suite"),
-            ({"command": "ls -la"}, "ls -la"),
-            ({"command": "ls", "description": " "}, "ls"),
-            ({"file_path": "a.py", "description": "not a command"}, "a.py")
+            ({"command": "py -3.12 x.py", "description": "Run the suite"}, ("Run the suite", "")),
+            ({"command": "sed -i s/a/b/ x\nls"}, ("выполняет команду", "sed -i s/a/b/ x\nls")),
+            ({"command": "ls", "description": " "}, ("выполняет команду", "ls")),
+            ({"file_path": "a.py", "description": "not a command"}, ("a.py", ""))
         ):
             with open(path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(called("Bash", **given)) + "\n")
+            self.assertEqual(last, tuple(self.group()[k] for k in ("last", "command")))
+
+    def test_a_skill_and_the_agents_started_are_told_in_words(self):
+        self.put(self.night / "A1.pid", f"{os.getpid()}\n")
+        self.state(status="running", session_id=None)
+        path, _ = self.working()
+
+        def agent(message, kind="branch-reviewer"):
+            record = called("Agent", subagent_type=kind, description="Review the diff")
+            return {**record, "message": {**record["message"], "id": message}}
+        for record, last in (
+            (called("Skill", skill="pr", args="--draft"), "открывает pull request"),
+            (called("Skill", skill="commit"), "записывает изменения"),
+            (called("Skill", skill="superpowers:writing-plans"), "команда /superpowers:writing-plans"),
+            (agent("m1"), "ждёт проверяющих: 1"),
+            (agent("m1"), "ждёт проверяющих: 2"),
+            (agent("m2"), "ждёт проверяющих: 1"),
+            (agent("m3", "Explore"), "ждёт агентов: 1"),
+            (said("Now"), "Now")
+        ):
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record) + "\n")
             self.assertEqual(last, self.group()["last"])
+
+    def test_a_groups_title_is_without_the_paths_its_work_needs(self):
+        rows = [f"| {n} | A1 | {n} | Mend {n}; needs `a/b.yml`, `c/d.py` | bug | none | Opus | none |" for n in (7, 8)]
+        self.state(rows=rows)
+        self.assertEqual("Mend 7; Mend 8", self.group()["title"])
 
     def test_a_relaunched_group_shows_its_new_session(self):
         self.put(self.night / "A1.pid", f"{os.getpid()}\n")
