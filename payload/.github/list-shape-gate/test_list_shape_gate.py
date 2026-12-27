@@ -170,6 +170,14 @@ class CSharp(Shapes):
             with self.subTest(before=before):
                 self.fixes("cs", f"{before}\n[A,\n    B]\nvoid F() {{ }}\n", f"{before}\n[A, B]\nvoid F() {{ }}\n")
 
+    def test_a_variable_named_as_a_kind_of_type_declares_none(self):
+        for head in ("return record with", "var record = new P", "x = extension with"):
+            with self.subTest(head=head):
+                self.fixes("cs", f"{head} {{ A = 1,\n    B = 2 }};\n", f"{head} {{ A = 1, B = 2 }};\n")
+        for head in ("record A", "record struct A", "public sealed record A<T>", "extension(A a)"):
+            with self.subTest(head=head):
+                self.keeps("cs", f"{head}\n{{\n    int a = 1,\n        b = 2, c;\n}}\n".replace("\n        b", " b"))
+
     def test_an_initialiser_after_a_constraint_is_a_list(self):
         self.fixes(
             "cs",
