@@ -253,7 +253,7 @@ the next in both themes, so a card is told from its panel without its frame.
 The dark theme of the skin Контраст alone has the panel as black as the page,
 with an edge between them. The rows of *Ждёт вас* are such cards too. The
 chosen card is the most marked, the one under the pointer has a firmer frame
-alone, and a keyboard's focus draws one frame round the whole card.
+alone, and a keyboard's focus on a task's card draws one frame round all of it.
 
 A running night is told once, by its repository's card, with the id of the
 conductor's step that launched it and since when; one that has written nothing
