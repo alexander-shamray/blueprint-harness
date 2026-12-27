@@ -73,10 +73,10 @@ tabs. In TypeScript run Prettier after it.
 The `gates` job in [`gates.yml`](../workflows/gates.yml) posts its verdict on
 the head as the `list-shape-gate` commit status. The gate that judges is read
 out of the base commit, so a pull request cannot loosen the rule it is judged
-by; a base with no gate directory is judged by the head copy under a warning,
-the bootstrap. The config is the head's, so the pull request that declares a
-tree clean is judged by it. The suite runs in a job holding no write grant,
-once every verdict is posted.
+by; a base with no file of the gate's, the config aside, is judged by the head
+copy under a warning, the bootstrap. The config is the head's, so the pull
+request that declares a tree clean is judged by it. The suite runs in a job
+holding no write grant, once every verdict is posted.
 
 Locally, over a branch as it is committed:
 
