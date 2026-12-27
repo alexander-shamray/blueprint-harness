@@ -10,9 +10,10 @@ import unittest
 
 from viewer import run_viewer as rv
 from viewer.test_run_viewer import RUN, Case, ServerCase
+from viewer.whole_page import whole
 
 NAME = "laptop.example.ts.net"
-READS = ("/", "/api/runs", "/api/graph", "/api/search?q=a", f"/api/log?repo=shop&run={RUN}&group=A1", *rv.APP)
+READS = ("/", "/api/runs", "/api/graph", "/api/search?q=a", f"/api/log?repo=shop&run={RUN}&group=A1", *rv.APP, *rv.PARTS)
 
 
 class PhoneCase(ServerCase):
@@ -180,7 +181,7 @@ class AppTests(PhoneCase):
         self.assertEqual(("/", "/", "standalone"), (told["start_url"], told["scope"], told["display"]))
         self.assertTrue(told["name"] and told["short_name"])
         # The first screen and the bar over it are of the first skin by night, as the page that follows them.
-        page = (rv.HERE / "page.html").read_text(encoding="utf-8")
+        page = whole()
         self.assertEqual(
             [re.search(rf"--{name}: light-dark\(#\w+, (#\w+)\)", page)[1] for name in ("bg", "card")],
             [told["background_color"], told["theme_color"]])
@@ -206,6 +207,10 @@ class AppTests(PhoneCase):
             "/icon-192",
             "/../page.html",
             "/page.html",
+            "/page/",
+            "/page/none.js",
+            "/page/../run_viewer.py",
+            "/page/look.css/",
             "/icon-192.png%00",
             "/%2e%2e/run_viewer.py",
             "/run_viewer.py"

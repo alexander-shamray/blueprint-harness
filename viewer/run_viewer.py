@@ -70,6 +70,10 @@ APP = {f"/{name}": (HERE / "app" / name, kind) for name, kind in (
     ("icon-512.png", "image/png"),
     ("icon-maskable-512.png", "image/png"),
     ("apple-touch-icon.png", "image/png"))}
+# The parts of the page by what they show, each at its own address and none beside them, in the order the page names them.
+PARTS = {f"/page/{name}{suffix}": (HERE / "page" / f"{name}{suffix}", kind) for suffix, kind, names in (
+    (".css", "text/css", ("look",)),
+    (".js", "text/javascript", ("frame",))) for name in names}
 KEY_KEPT = 400 * 24 * 60 * 60
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
@@ -2290,8 +2294,8 @@ def handler(runs, port, key, phone=""):
                         f"img-src 'self'; manifest-src 'self'; script-src 'nonce-{nonce}'; "
                         f"style-src 'nonce-{nonce}'",
                         keep=True)
-                if url.path in APP:
-                    file, kind = APP[url.path]
+                if served := {**APP, **PARTS}.get(url.path):
+                    file, kind = served
                     return self._send(200, kind, file.read_bytes())
                 if url.path == "/api/runs":
                     return self._json(200, runs.overview(*(50, True) if query.get("all") else (5,)))
