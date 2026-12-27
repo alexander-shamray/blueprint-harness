@@ -939,10 +939,11 @@ class Runs:
         shown.update(log=file is not None, alive=working)
         if working and file:
             live = self.progress.of(file)
+            times = live.pop("compactions")
             shown.update(
                 {**live, "pr": shown["pr"] or live["pr"]},
                 activity=last_write(file),
-                squeezed=squeezed(live.pop("compactions")))
+                squeezed=squeezed(times))
         return shown
 
     @staticmethod
