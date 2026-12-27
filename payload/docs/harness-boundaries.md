@@ -1559,6 +1559,15 @@ config when it chooses, and `test_render.py` holds the list off the base.
   left out, since git refuses to delete it, unless the line names `switch`,
   `checkout` or `worktree` and so may leave it first. A stash entry it cannot
   read saves every entry the same way.
+- **A stash made or uncovered on the line** (#1570). The hook reads the list
+  once, before the line runs. So where a line both stashes, by `git stash`,
+  `push` or `save`, and drops or clears, the working tree is saved first, as
+  `stash-push`, with its ignored files where the stash takes them by `-a`.
+  Where a drop stands beside another command that changes the list, a second
+  drop, a push, a `pop` or a `git stash branch`, or in a line with a loop or a
+  function, its index may mean another entry by then, so every entry is saved,
+  as for a clear. So is it where a line pops an entry and then discards a
+  working tree. A line that only stashes or pops saves nothing.
 - **A worktree the line does not spell.** Where the path `git worktree
   remove` is given is unread, as from a loop's variable or `xargs`, or is no
   linked worktree's, as with a glob or the last components git also takes,
