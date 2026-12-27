@@ -4709,8 +4709,12 @@ class LayoutTests(ScriptCase):
                     for key in calm["room"]}
                 [shown] = self.resources({"pool": self.pool(machine=read)})
                 card, level = shown["cards"]["machine"], trouble[0] if trouble else "dim"
-                self.assertEqual((figure, [f"fill {level}", width], line), tuple(card[key] for key in ("figure", "bar", "line")))
-                self.assertEqual({"dim": None, "wait": ["sign wait", "⚠"], "bad": ["sign bad", "✗"]}[level], card["sign"])
+                self.assertEqual(
+                    (figure, [f"fill {level}", width], line),
+                    tuple(card[key] for key in ("figure", "bar", "line")))
+                self.assertEqual(
+                    {"dim": None, "wait": ["sign wait", "⚠"], "bad": ["sign bad", "✗"]}[level],
+                    card["sign"])
                 self.assertEqual((line, [line]), (card["hint"], shown["hints"]))
                 name = "Ноутбук:" if level == "wait" else "Ноутбук"
                 self.assertTrue(shown["strip"].endswith(f"{name} {figure}"), shown["strip"])
