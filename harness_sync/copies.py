@@ -197,7 +197,7 @@ def _waiting(gh: GhRunner, pr: dict, now: datetime, held: bool) -> list[str]:
     """What makes an open pull request a red run's. One this run wrote again has no verdict yet on its new head."""
     number, problems = pr["number"], []
     checks = json.loads(gh.run(["pr", "checks", str(number), "--json", "name,bucket"])) if held else []
-    if red := sorted({check["name"] for check in checks if check["bucket"] == "fail"}):
+    if red := sorted({check["name"] for check in checks if check["bucket"] in ("fail", "cancel")}):
         problems.append(f"#{number}, which refreshes the copies under targets/, is red: {', '.join(red)}")
     if now - datetime.fromisoformat(pr["createdAt"]) > PATIENCE:
         problems.append(f"#{number}, which refreshes the copies under targets/, has been open for over a day: land it")

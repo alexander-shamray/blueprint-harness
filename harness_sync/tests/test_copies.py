@@ -33,6 +33,7 @@ class FakeGh:
     def __init__(self, origin: Path) -> None:
         self.origin, self.live, self.prs = origin, {}, []
         self.red: list[str] = []
+        self.bucket = "fail"
         self.calls: list[list[str]] = []
 
     def run(self, args: list[str]) -> str:
@@ -59,7 +60,7 @@ class FakeGh:
         if args[:2] == ["pr", "checks"]:
             return json.dumps([
                 {"name": "rulesets", "bucket": "pass"},
-                *({"name": n, "bucket": "fail"} for n in self.red)])
+                *({"name": n, "bucket": self.bucket} for n in self.red)])
         if args[:2] == ["pr", "close"]:
             self.prs = []
             return ""
@@ -199,7 +200,9 @@ class ASecondRunWhileItIsOpen(CopiesCase):
 
     def test_it_is_red_once_its_checks_are_or_a_day_has_passed(self) -> None:
         self.gh.red = ["sync-tool"]
-        self.assertRegex(self.refresh().problems[0], "#42.* is red: sync-tool")
+        for self.gh.bucket in ("fail", "cancel"):
+            with self.subTest(bucket=self.gh.bucket):
+                self.assertRegex(self.refresh().problems[0], "#42.* is red: sync-tool")
         self.gh.red = []
         self.assertEqual([], self.refresh(now=NOW + timedelta(hours=22)).problems)
         self.assertRegex(self.refresh(now=NOW + timedelta(hours=24)).problems[0], "#42.* over a day")

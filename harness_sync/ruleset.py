@@ -133,7 +133,7 @@ def desired(data: Rulesets, repo: str) -> dict:
                 "require_code_owner_review": False,
                 "require_last_push_approval": False,
                 "required_review_thread_resolution": False,
-                **entry["parameters"],
+                **(entry.get("parameters") or {}),
             }
         rules.append(entry)
     rules.append(
