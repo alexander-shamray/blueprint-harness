@@ -258,6 +258,9 @@ class WhatItNames(Checkouts):
         ("impact_of_diff", {}, "cbx diff-impact --json"),
         ("path_between", {"source": "A", "target": "B"}, "cbx path A B --json"),
         ("describe_symbol", {"symbol": "Order"}, "cbx describe Order --json"),
+        # A term that starts with a dash would be read as an option before a `--`.
+        ("search_code", {"query": "--force", "limit": 3}, "cbx search --limit 3 --json -- --force"),
+        ("path_between", {"source": "A", "target": "-b"}, "cbx path --json -- A -b"),
         ("verify_evidence", {"session": "r1"}, "cbx verify --session r1 --json"),
         ("architecture_overview", {}, "cbx architecture --json"),
         ("index_stats", {}, "cbx stats --json"),
