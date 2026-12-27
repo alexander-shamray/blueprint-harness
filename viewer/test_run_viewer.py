@@ -6515,8 +6515,8 @@ class LinksPageTests(ScriptCase):
         self.assertEqual(["PR #5"], [each["text"] for each in seen["one"]])
         self.assertEqual(
             [
-                "PR #30 ✗ проверки не прошли, исправляет ◂ текущий ещё 2",
-                "PR #5 ⊘ закрыт без слияния · PR #12 ✓ слит · PR #30 ✗ проверки не прошли, исправляет ◂ текущий ещё 2"],
+                "PR #30 ● проверки не прошли, исправляет ◂ текущий ещё 2",
+                "PR #5 ⊘ закрыт без слияния · PR #12 ✓ слит · PR #30 ● проверки не прошли, исправляет ◂ текущий ещё 2"],
             [each["text"] for each in seen["three"]])
         self.assertEqual([f"{self.HOME}/pull/{n}" for n in (5, 12, 30)], seen["three"][1]["links"])
         # A pull request of two tasks of one row is there once.
@@ -6529,7 +6529,7 @@ class LinksPageTests(ScriptCase):
             "green": ((5, "green"), "PR #5 ⏳ ждёт слияния"),
             "at work": ((5, "green", "now"), "PR #5"),
             "red": ((5, "red"), "PR #5 ✗ проверки не прошли"),
-            "mending": ((5, "red", "now"), "PR #5 ✗ проверки не прошли, исправляет")}
+            "mending": ((5, "red", "now"), "PR #5 ● проверки не прошли, исправляет")}
         seen = self.drive(
             LINKS_DRIVER,
             {

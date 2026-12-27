@@ -600,7 +600,7 @@ function task(key, query, parts, hasLog) {
 const traced = {};
 // How each state of a pull request is told: a sign, a colour, a word and its tooltip. One that is open says nothing, unless its checks do.
 const PULLS = { open: ["", "dim", "", "Открыт"], checks: ["⟳", "run", "проверки идут", "Открыт, проверки идут"], green: ["⏳", "wait", "ждёт слияния", "Открыт, проверки прошли"],
-  red: ["✗", "bad", "проверки не прошли", "Открыт, проверки не прошли"], mending: ["✗", "dim", "проверки не прошли, исправляет", "Открыт, проверки не прошли, и агент исправляет это"],
+  red: ["✗", "bad", "проверки не прошли", "Открыт, проверки не прошли"], mending: ["●", "dim", "проверки не прошли, исправляет", "Открыт, проверки не прошли, и агент исправляет это"],
   merged: ["✓", "ok", "слит", "Слит в main"], closed: ["⊘", "dim", "закрыт без слияния", "Закрыт без слияния"], "": ["…", "dim", "неизвестен", "GitHub ещё не сказал, что с ним"] };
 // Red checks are the ordinary work of an executor that is at them, and one it still works on does not wait for its merge.
 const pullState = p => PULLS[p.now ? { red: "mending", green: "open" }[p.state] ?? p.state : p.state] ?? PULLS[""];
