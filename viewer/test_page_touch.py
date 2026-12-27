@@ -70,20 +70,24 @@ cases["a mouse and the keyboard bring theirs out as before, after a finger too, 
 """
 
 
-# In parts that share nothing, each with a browser and a server of its own.
+class InParts:
+    def hold(self, count, cases, parts, **patched):
+        """Work the cases in parts that share nothing, each with a browser and a server of its own."""
+        with mock.patch.multiple(pages, CONTROLS="", CASES=cases, **patched), ThreadPoolExecutor(len(parts)) as pool:
+            found = {name: wrong for part in pool.map(pages.browse, parts) for name, wrong in part.items()}
+        for name, wrong in found.items():
+            with self.subTest(name):
+                self.assertEqual("", wrong)
+        self.assertEqual(count, len(found))
+
+
 PARTS = ("name => /^(it goes|a mouse)/.test(name)", "name => !/^(it goes|a mouse)/.test(name)")
 
 
 @unittest.skipUnless(pages.BROWSER or os.environ.get("CI"), "needs Chrome")
-class TouchPageTests(unittest.TestCase):
+class TouchPageTests(InParts, unittest.TestCase):
     def test_what_a_tap_brings_out(self):
-        with mock.patch.multiple(pages, handler=phone.handler, CONTROLS="", CASES=CASES):
-            with ThreadPoolExecutor(len(PARTS)) as pool:
-                found = {name: wrong for part in pool.map(pages.browse, PARTS) for name, wrong in part.items()}
-        for name, wrong in found.items():
-            with self.subTest(name):
-                self.assertEqual("", wrong)
-        self.assertEqual(8, len(found))
+        self.hold(8, CASES, PARTS, handler=phone.handler)
 
 
 if __name__ == "__main__":

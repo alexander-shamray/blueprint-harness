@@ -2,12 +2,11 @@
 
 import os
 import unittest
-from concurrent.futures import ThreadPoolExecutor
-from unittest import mock
 
 from viewer import test_page_memory as pages
 from viewer import test_run_viewer as base
 from viewer.run_viewer import task_graph
+from viewer.test_page_touch import InParts
 
 CASES = r"""
 const cases = {};
@@ -90,19 +89,13 @@ cases["a card in the graph has the server's count"] = async () => {
 };
 """
 
-# In parts that share nothing, each with a browser and a server of its own.
 PARTS = ("name => name.includes('at 360')", "name => !name.includes('at 360')")
 
 
 @unittest.skipUnless(pages.BROWSER or os.environ.get("CI"), "needs Chrome")
-class GroupPageTests(unittest.TestCase):
+class GroupPageTests(InParts, unittest.TestCase):
     def test_the_card_of_a_group(self):
-        with mock.patch.multiple(pages, CONTROLS="", CASES=CASES), ThreadPoolExecutor(len(PARTS)) as pool:
-            found = {name: wrong for part in pool.map(pages.browse, PARTS) for name, wrong in part.items()}
-        for name, wrong in found.items():
-            with self.subTest(name):
-                self.assertEqual("", wrong)
-        self.assertEqual(14, len(found))
+        self.hold(14, CASES, PARTS)
 
 
 class RedMainTests(base.Case):
