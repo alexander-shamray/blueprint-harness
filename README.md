@@ -505,8 +505,9 @@ of the line under it. All over the page amber, red and their signs `⚠` and `�
 are for what is wrong or asks somebody to act, and work that goes as it is meant
 to has none, a machine with every place taken included:
 `viewer/test_page_warnings.py` lists each place that sets one. A reading over 15 minutes old fades its figure and says
-its age beside the name. Folded, the panel is the same names and figures, with
-their ages, in one line.
+its age beside the name. Folded, the panel is one line of each card's name and
+figure, with its age; the laptop's temperatures and loads stand there without
+its name.
 
 ![The header and the panel of a made-up run](docs/images/resources-light.png)
 
@@ -515,20 +516,56 @@ waits for: a line for each reason a night holds idle executors, and one for
 those free in the pool. Where the readings cover the last day, a line says for
 how long at least one stood idle in it and what that was for the longest. The
 name opens the range the limit moves in, the mode, the day's moves of the limit
-with their time and reason, and how the owner changes it. *Ноутбук* says how
-busy the processor is, and in grey whether there is room for one more executor,
-or that the last reading alone is over a limit, which holds back a new night. It
-warns by the last five minutes and not by one reading: amber where in most of
-their readings too many threads wait for the processor or a program takes too
-long to start, or where there has been no reading for 15 minutes, and red where
-every start for a minute has taken over 2 s. The figure and the bar are then of
-that value, and the line says what is wrong, and that no executors are added or
-that the last reading is within the limits again, which adds them. A
-temperature is amber from the one bound past which it is hot, 88 °C for the
-processor and 78 °C for the graphics card, and never red. The limit of the
-waiting threads is higher in a reading that shows no other sign of overload. The
-tooltip of the figure, in the folded line too, says the same as the line.
-Opened, the card has each value with its bounds.
+with their time and reason, and how the owner changes it.
+
+*Ноутбук*'s figure is the temperature of the processor, *ЦП*, and of the first
+NVIDIA card, *ГП*, each beside its load: `ЦП 70° · 82 % · ГП 51° · 34 %`. A
+temperature has one bound past which it is hot, 88 °C for the processor and
+78 °C for the graphics card, by whole degrees: from it the number is amber,
+never red, with its sign and the word *горячо*. The processor's number is the
+hottest zone Windows or Linux reports, not its hottest core, and the card says
+so. What cannot be read is told in the opened card as *не прочитано* with why,
+and its row is left out; with no temperature and no load read, the figure is
+*нет данных*. `viewer/temperatures.py` reads both in the server's own process,
+each 5 s with a page open and each 30 s otherwise, and starts no other.
+
+The line under the bar says, in grey, whether there is room for one more
+executor, or that the last reading alone is over a limit, which holds back a new
+night. The load warns by the last five minutes and not by one reading: amber
+where in most of their readings too many threads wait for the processor or a
+program takes too long to start, or where there has been no reading for 15
+minutes, and red where every start for a minute has taken over 2 s. The line
+then opens with the value past its limit, *тормозит* included, and says that no
+executors are added, or that the last reading is within the limits again, which
+adds them; the folded line has that value after the temperatures. With no
+reading, the line says for how long there has been none. The limit of the
+waiting threads is higher in a reading that shows no other sign of overload.
+
+The bar is the processor's load, or the value past its limit. Where the load
+warns and a temperature is hot as well, the bar, the colour and the line stay
+the load's, and the heat's words are in the opened card. Where only the heat is
+past its bound, they are the heat's: the bar is that temperature against its
+bound, of the part nearer to or further past its own where both are hot, and the
+line reads like `ЦП горячо: 91 °C, предел 88 °C`. The tooltip of the figure, in
+the folded line too, says what is said of the load, what was not read and what
+the processor's number is.
+
+Opened, the card has a row with a bar for each temperature, against its bound,
+for each load, and for the graphics card's memory, power and clock, against the
+most of each. Under the rows a chart draws both temperatures over the last ten
+minutes, from 40 to 100 °C, broken where a reading is missing, with the least
+and the most of each in words, or, under a pointer or a finger, the time and
+the readings there. Then each value of the load has its bounds. Made-up
+readings: [both well](docs/images/viewer-temperatures-light.png) and
+[both hot](docs/images/viewer-temperatures-dark.png).
+
+A running task's card has a bar of the processor threads it kept busy over the
+last minute, with their number and its memory, dim while they are under a tenth
+of the machine's, and the word *тяжёлая* once it is heavy; its tooltip names the
+largest programs. *Ноутбук* ends its line with the heaviest of the heavy tasks,
+and the opened card first says what no task holds, Docker's share of it too.
+`docs/commands/dispatch.md`, *What a task takes of the machine*, owns these
+figures.
 
 *Неделя Claude* says how much of the week's limit is used, whether what is left
 lasts until the window resets or when it runs out, at the last day's pace, or at
@@ -565,9 +602,13 @@ no runner read, the bar is the minutes used. A repository the plan has on pause
 has its line only while something runs there, dim and ending in *на паузе*, and
 neither the figure nor the bar counts it.
 
-All but the week are there while a conductor run is open. The executors and the
-machine are counted by the function `conduct_board.py status` prints from, asked
-again every 15 seconds; what it cannot count is said in that card alone.
+The cards of the agents and of the checks are there only while a conductor run
+is open. The laptop's stands with none open too, with no load of the processor:
+its bar is then a temperature against its bound, and its line, while neither is
+hot, the least and the most of each over the ten minutes. The executors and the
+laptop's load are counted by the function `conduct_board.py status` prints
+from, asked again every 15 seconds; what it cannot count is said in that card
+alone.
 
 Both views open as the reader left them, after a reload and after a switch
 between them: the filters, the searches, the chosen task and run, the camera,
@@ -1011,7 +1052,9 @@ names. `test_page_answers.py` works the cards that take an answer in one more
 browser, against the server's own handler. `test_page_phone.py` works the page at
 a phone's and a foldable's sizes in three more, by made-up touches, and
 `test_page_screens.py` a phone's screens, their one scroll and the way back in
-two. `test_page_touch.py` holds in two more which tap brings a tooltip out.
+two. `test_page_touch.py` holds in two more which tap brings a tooltip out,
+`test_temperatures.py` the laptop's temperatures, as read and as shown, and
+`test_page_load.py` what a task takes of the machine.
 
 After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run
