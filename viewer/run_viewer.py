@@ -339,12 +339,16 @@ LINKED = """query($owner: String!, $name: String!, $after: String) { repository(
       closingIssuesReferences(first: 20) { nodes { number repository { nameWithOwner } } } } } } }"""
 
 
+# What the checks of an open pull request make of its state, by GitHub's word for them all.
+CHECKED = {"FAILURE": "red", "ERROR": "red", "PENDING": "checks", "EXPECTED": "checks", "SUCCESS": "green"}
+
+
 def linked_pulls(slug, known):
-    """{number: {"title", "state", "issues"}} of every pull request of a repository: `state` is "open", "red" for an open
-    one whose checks failed, "merged" or "closed", `issues` those of the repository it closes. `known` keeps each as last
-    read, so that only the first reading takes them all. Raises `sync_pr.Refusal`."""
+    """{number: {"title", "state", "issues"}} of every pull request of a repository: `state` is "merged", "closed" or
+    "open", and of an open one with checks what `CHECKED` calls them; `issues` those of the repository it closes. `known`
+    keeps each as last read, so that only the first reading takes them all. Raises `sync_pr.Refusal`."""
     owner, name = slug.split("/")
-    newest, found, red, after = max((each["updated"] for each in known.values()), default=""), {}, set(), None
+    newest, found, checks, after = max((each["updated"] for each in known.values()), default=""), {}, {}, None
     try:
         while True:
             read = sync_pr.read_json([
@@ -358,8 +362,8 @@ def linked_pulls(slug, known):
                 "-f",
                 f"name={name}",
                 *(["-f", f"after={after}"] if after else [])])["data"]["repository"]
-            red |= {int(pull["number"]) for pull in read["open"]["nodes"] for last in pull["commits"]["nodes"]
-                    if (last["commit"]["statusCheckRollup"] or {}).get("state") in ("FAILURE", "ERROR")}
+            checks |= {int(pull["number"]): CHECKED.get((last["commit"]["statusCheckRollup"] or {}).get("state"), "open")
+                       for pull in read["open"]["nodes"] for last in pull["commits"]["nodes"]}
             for pull in read["changed"]["nodes"]:
                 closes = [int(issue["number"]) for issue in pull["closingIssuesReferences"]["nodes"]
                           if issue["repository"]["nameWithOwner"].lower() == slug.lower()]
@@ -382,7 +386,7 @@ def linked_pulls(slug, known):
     return {number: {
         "title": pull["title"],
         "issues": pull["issues"],
-        "state": "red" if pull["state"] == "open" and number in red else pull["state"]}
+        "state": checks.get(number, "open") if pull["state"] == "open" else pull["state"]}
             for number, pull in known.items()}
 
 
@@ -1516,12 +1520,11 @@ class Runs:
     def _links(self, ids):
         """{task: {"url": its issue's, None for a sync, "pulls": its pull requests in the order they were opened, "now" on
         the one a live executor works on}} of each task of `ids` whose repository on GitHub is known. An address is made
-        of that repository and a number alone, a state is "" where neither GitHub nor a group's record tells it, and "known" is
-        when GitHub last told, where it does not now."""
+        of that repository and a number alone, and a state is "" where neither GitHub nor a group's record tells it."""
         links = {}
         for key in ids:
             name, _, number = key.rpartition("#")
-            slug, made, told, now, syncs, known = self.linked.get(name, (None, {}, {}, {}, (), {}))
+            slug, made, told, now, syncs = self.linked.get(name, (None, {}, {}, {}, ()))
             if slug is None or not re.fullmatch(r"[1-9][0-9]*", number, re.ASCII):
                 continue
             number, home = int(number), f"https://github.com/{slug}"
@@ -1538,16 +1541,14 @@ class Runs:
                         **({"now": True} if now.get(number) == pr and told.get(pr, {}).get("state") not in (
                             "merged",
                             "closed")
-                           else {})} for pr in sorted(pulls)],
-                **known}
+                           else {})} for pr in sorted(pulls)]}
         return links
 
-    def _link(self, path, slug, held, made, pulls, sync, unread):
+    def _link(self, path, slug, held, made, pulls, sync):
         """What `_links` makes one repository's links of: its place on GitHub, {issue: {pull request: whether a record has
         it merged}} by the groups' records and by GitHub, what GitHub tells of each, {issue: the pull request worked on
-        now} and the syncs, the open one `sync` among them, whose number is their pull request's own; {"known": when
-        GitHub last told} where it does not now, `unread`."""
-        told, known = pulls.get("pulls", {}), {"known": pulls["at"]} if unread and pulls.get("at") else {}
+        now} and the syncs, the open one `sync` among them, whose number is their pull request's own."""
+        told = pulls.get("pulls", {})
         pulls, now, syncs = {}, {}, held_syncs(held) | ({sync.number} if sync else set())
         for key, each in made.items():
             if re.fullmatch(r"#[1-9][0-9]*", key, re.ASCII):
@@ -1564,7 +1565,7 @@ class Runs:
             if type(pr) is int:
                 now[int(key[1:])] = pr
                 pulls.setdefault(int(key[1:]), {}).setdefault(pr, False)
-        return slug, pulls, told, now, syncs, known
+        return slug, pulls, told, now, syncs
 
     @staticmethod
     def _repairs(state):
@@ -1918,7 +1919,7 @@ class Runs:
             unread = "" if age is not None and age <= OLD else unread
             today = pulls.get("today")
             sync = self._sync(path, self._left_sync(path, held) if self.pulls is Unasked else pulls.get("sync"), held)
-            linked[name] = self._link(path, slug, held, made, pulls, sync, unread)
+            linked[name] = self._link(path, slug, held, made, pulls, sync)
             tasks, said = self._tasks(path), {f"#{issue['number']}": issue["number"] for issue in read.get("issues", ())}
             # A row's work can land after the survey that still calls its issue open.
             finished = {number for key, number in said.items() if key in held

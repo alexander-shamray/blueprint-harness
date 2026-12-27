@@ -27,7 +27,7 @@ for (const width of [360, 1400]) {
     same(lines.map(line => line.querySelector("a").href), [1, 2, 3].map(n => `${home}/${n}`), "the links");
     same(lines.map(line => [uncut(line), line.getBoundingClientRect().right <= doc.documentElement.clientWidth]), lines.map(() => [true, true]), "no title is cut");
     same(new Set(lines.map(line => Math.round(line.getBoundingClientRect().top))).size, 3, "one under the other");
-    same([...card.parentElement.querySelectorAll("a")].map(a => a.textContent.trim().replace(/ .$/, "").slice(0, 5)).filter(text => text.startsWith("PR")), ["PR #6"], "the pull request, once");
+    same(card.parentElement.querySelector(".led-by .way").innerText.replace(/\s+/g, " ").trim(), "#1 · #2 · #3 → PR #6 слит ещё 1", "the pull request, once, after its tasks");
     same(doc.documentElement.scrollWidth, doc.documentElement.clientWidth, "nothing goes sideways");
   };
   cases[`what waits is on the card and is told in words at ${width}`] = async () => {
@@ -40,7 +40,7 @@ for (const width of [360, 1400]) {
       same(told.getBoundingClientRect().right <= doc.documentElement.clientWidth, true, "in sight"); }
   };
 }
-const edge = e => e.getBoundingClientRect(), PATHS = "; needs `a/b.yml`, `c/d.py`";
+const edge = e => e.getBoundingClientRect();
 const picked = { light: "rgb(234, 240, 254)", dark: "rgb(26, 42, 68)" };
 for (const width of [360, 1400]) for (const theme of ["light", "dark"]) cases[`one frame holds a card and stands off from the next at ${width} in ${theme}`] = async () => {
   sized(width); await open("/", null, shown({ ...three, last: "what it does now" }, { ...one, title: many(1), last: "now" }, { ...one, id: "A3", log: false })); wears(theme);
@@ -63,15 +63,37 @@ cases["a press anywhere on a card but on a link chooses it, and its colour goes 
   $$("#runs .deal")[1].querySelector(".led-by").click(); same(chosen()?.endsWith("/A2"), true, "beside the links");
 };
 cases["a tap on what is told of a card with no journal brings its tooltip out"] = async () => {
-  const known = "2026-01-02T00:00:00+00:00", { runs } = shown({ ...one, log: false }); sized(360); await open("/", null, { runs: { ...runs, links: { ...runs.links, "shop#7": { ...runs.links["shop#7"], known } } } });
-  const age = $("#runs .deal .pulls small"); age.dispatchEvent(new win.PointerEvent("click", { bubbles: true, pointerType: "touch" }));
+  sized(360); await open("/", null, shown({ ...three, log: false }));
+  const age = $$("#runs .deal span[title]").find(e => /^ждут/.test(e.textContent)); age.dispatchEvent(new win.PointerEvent("click", { bubbles: true, pointerType: "touch" }));
   same([$("#hint").hidden, $("#hint").textContent], [false, age.title], "the tooltip");
 };
-cases["no title holds the paths its work needs"] = async () => {
-  sized(1400); const { search } = given, group = { ...three, title: [1, 2, 3].map(n => many(n) + PATHS).join("; "), tasks: three.tasks.map(({ title, ...rest }) => rest) }, lone = { ...one, title: `alone${PATHS}` };
-  await open("/", null, { ...shown(group, lone), search: { ...search, groups: search.groups.map(g => ({ ...g, title: `found${PATHS}` })) } });
-  same([cardOf("A1"), cardOf("A2")].map(card => card.querySelector("b").title), [[1, 2, 3].map(many).join("; "), "alone"], "the cards'"); await run("A2"); same($("#whose").textContent, "alone", "over the journal");
-  await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); same([$("#hits h2").textContent.includes("found"), $("#hits").textContent.includes("; needs")], [true, false], "what was found");
+const ratio = (one, other) => { const [low, high] = [one, other].map(ink => { const [r, g, b] = ink.match(/[\d.]+/g).map(n => n / 255).map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }).sort((a, b) => a - b); return (high + 0.05) / (low + 0.05); };
+// The ground an element is drawn on: its own, or the nearest one behind it that has any.
+const ground = e => { for (let at = e; at; at = at.parentElement) { const ink = win.getComputedStyle(at).backgroundColor; if (!/, 0\)$/.test(ink)) return ink; } };
+for (const theme of ["light", "dark"]) cases[`each kind of card stands out from its panel, and its text from it, in ${theme}`] = async () => {
+  sized(1400); await open("/", null, shown(three, one, { id: "S1", title: "sync", status: "running", sync: true, pr: 90, issues: [], log: true }, { ...one, id: "D1", status: "done" })); wears(theme);
+  $("#yours h2 button").click(); $('#runs .repo details > summary').click(); await until(() => cardOf("D1").checkVisibility() && $("#yours .job"), "the cards");
+  const box = id => cardOf(id).closest(".deal") ?? cardOf(id), all = { group: box("A1"), one: box("A2"), sync: box("S1"), finished: box("D1"), conductor: $('#runs .total .task'), row: $("#yours .job") };
+  for (const [name, e] of Object.entries(all)) { const [card, panel, page] = [e, e.parentElement, doc.body].map(ground), far = ratio(card, panel);
+    same([far >= 1.15, panel !== page], [true, true], `${name}: ${card} on ${panel} is ${far}`);
+    for (const part of [e, ...e.querySelectorAll(".dim, small, a, b, .run, .ok, .bad, .wait")].filter(part => part.textContent && !part.closest(".grade"))) { const seen = ratio(win.getComputedStyle(part).color, ground(part)); same(seen >= 4.5, true, `${name}: ${part.outerHTML.slice(0, 80)} is ${seen}`); } }
+  await run("A2"); same([ground(box("A2")), new Set([box("A1"), box("A2"), $("#runs .repo")].map(ground)).size], [picked[theme], 3], "the chosen one");
+};
+cases["a chosen card with the focus has one frame, the card's own"] = async () => {
+  sized(1400); await open("/", null, shown(three, one)); await run("A2"); const button = cardOf("A2"), card = button.closest(".deal"), outlined = () => [card, ...card.querySelectorAll("*")].filter(e => win.getComputedStyle(e).outlineStyle !== "none");
+  button.blur(); same(outlined().length, 0, "with no focus"); button.focus({ focusVisible: true }); same([outlined().length, outlined()[0] === card, win.getComputedStyle(card).outlineOffset], [1, true, "-1px"], "with it");
+  const link = card.querySelector("a"); link.focus({ focusVisible: true }); same([outlined().length, outlined()[0] === link], [1, true], "a link has its own");
+};
+cases["a command with no description is in the tooltip of what the card is at"] = async () => {
+  sized(1400); await open("/", null, shown({ ...one, last: "выполняет команду", command: "sed -i x" }, { ...one, id: "A3", last: "Run the suite", command: "" }));
+  same(["A2", "A3"].map(id => cardOf(id).querySelector(".last")).map(e => [e.textContent, e.title]), [["выполняет команду", "sed -i x"], ["Run the suite", ""]], "the lines");
+};
+cases["the tooltip of the graph tells a task's pull request in the same words"] = async () => {
+  sized(1400); const { graph } = given, pull = { number: 9, title: "nine", url: "https://example.com/pull/9", state: "red" };
+  await open("/", null, { graph: { ...graph, links: Object.fromEntries(graph.nodes.map(t => [t.id, { url: null, pulls: [{ ...pull, number: 8, url: "https://example.com/pull/8" }, pull] }])) } }); await toGraph(); await until(() => $("#blank").hidden, "the islands");
+  const space = $("#space"), at = space.getBoundingClientRect(), over = (x, y) => { space.dispatchEvent(new win.PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true })); return !$("#tip").hidden; };
+  let met = false; for (let y = at.top + 4; y < at.bottom && !met; y += 6) for (let x = at.left + 4; x < at.right && !met; x += 6) met = over(x, y);
+  same([met, $("#tip .pulls").innerText.replace(/\s+/g, " ").trim(), $$("#tip button").length], [true, "PR #9 проверки не прошли", 0], "the tooltip");
 };
 cases["one task is as it was, and nothing that waits is not told"] = async () => {
   sized(1400); await open("/", null, shown({ ...one, waited: { near: [], all: 0 } }, { ...one, id: "A3", waited: undefined }));
@@ -95,7 +117,7 @@ PARTS = ("name => name.includes('at 360')", "name => !name.includes('at 360')")
 @unittest.skipUnless(pages.BROWSER or os.environ.get("CI"), "needs Chrome")
 class GroupPageTests(InParts, unittest.TestCase):
     def test_the_card_of_a_group(self):
-        self.hold(14, CASES, PARTS)
+        self.hold(18, CASES, PARTS)
 
 
 class RedMainTests(base.Case):
