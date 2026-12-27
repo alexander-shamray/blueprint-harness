@@ -624,7 +624,7 @@ resolve, and any new head has its recheck there. It still takes a free pair.
 issue closes, and for the runner only for the timed half hour, or a runner that
 stays broken would stop the night. The fix of a red `main` is never held so. Nor
 does a group keep files where they are not known, or where its row waits on
-something else too.
+something else too, or where with nothing running the night would end over them.
 
 **`wake` and `board` say it**, as `ready to merge: waits on the red main, #<n>,
 until it closes`, and the viewer shows the same.
