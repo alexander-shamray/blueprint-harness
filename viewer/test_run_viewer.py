@@ -3343,7 +3343,7 @@ class LayoutTests(ScriptCase):
         self.assertEqual(("4 из 5 работают", ["fill run", "80%"], "за сутки простаивали 3 ч 10 мин, дольше всего ждали: ноутбук перегружен"),
                          tuple(full[key] for key in ("figure", "bar", "line")))
         self.assertEqual("предел меняется сам, от 4 до 8, быстрый режим", full["rest"][0])
-        self.assertEqual("1 без дела: ноутбук перегружен, новое не начинается, уже 7 мин", stands["line"])
+        self.assertEqual("1 без дела: ноутбук перегружен, новые ночи не запускаются, уже 7 мин", stands["line"])
         self.assertNotIn("за сутки", "".join([stands["line"], *stands["rest"]]))
         self.assertEqual(("за сутки простаивали 40 мин", "предел постоянный, экономный режим"), (fixed["line"], fixed["rest"][0]))
         # Lowered under what ran: the bar is full, and the words say what becomes of the one over it.
