@@ -526,8 +526,9 @@ never red, with its sign and the word *горячо*. The processor's number is 
 hottest zone Windows or Linux reports, not its hottest core, and the card says
 so. What cannot be read is told in the opened card as *не прочитано* with why,
 and its row is left out; with no temperature and no load read, the figure is
-*нет данных*. `viewer/temperatures.py` reads both in the server's own process,
-each 5 s with a page open and each 30 s otherwise, and starts no other.
+*нет данных*. `viewer/temperatures.py` reads the two temperatures and the
+card's load in the server's own process, each 5 s with a page open and each
+30 s otherwise, and starts no other.
 
 The line under the bar says, in grey, whether there is room for one more
 executor, or that the last reading alone is over a limit, which holds back a new
@@ -606,9 +607,9 @@ The cards of the agents and of the checks are there only while a conductor run
 is open. The laptop's stands with none open too, with no load of the processor:
 its bar is then a temperature against its bound, and its line, while neither is
 hot, the least and the most of each over the ten minutes. The executors and the
-laptop's load are counted by the function `conduct_board.py status` prints
+processor's load are counted by the function `conduct_board.py status` prints
 from, asked again every 15 seconds; what it cannot count is said in that card
-alone.
+alone. The graphics card's load comes with its temperature, above.
 
 Both views open as the reader left them, after a reload and after a switch
 between them: the filters, the searches, the chosen task and run, the camera,
