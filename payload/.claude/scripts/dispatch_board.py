@@ -1241,8 +1241,12 @@ def held_back(
                 and meets(claim, group.id, issues, other, oid, oissues)]
     holders = {g.id: met(held, g, claim, issues) for g, claim, issues in waiting}
     kept = _reserved(candidates, claims, reserved)
-    due = [(claim, g.id, issues) for g, claim, issues in waiting
-           if _reserves(g, claim, holders[g.id], {*running, *chosen}, rests or {})]
+    due = [(claim, g.id, issues) for g, claim, issues in waiting if _reserves(
+        g,
+        claim,
+        holders[g.id] + met(kept, g, claim, issues),
+        {*running, *chosen, *reserved},
+        rests or {})]
     out = {}
     for group, claim, issues in waiting:
         by = [oid or "an In progress row" for oid in holders[group.id]]

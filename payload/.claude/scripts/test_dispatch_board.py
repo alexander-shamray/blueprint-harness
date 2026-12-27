@@ -1139,6 +1139,19 @@ class PathTests(unittest.TestCase):
                 self.assertEqual(chosen, picked)
                 self.assertEqual(held, db.held_back(groups, waits, known, [], [], picked, reserved={"A2"}))
 
+    def test_a_rest_that_only_a_reserved_group_holds_still_goes_next(self):
+        groups = db.groups(db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}") for n in range(1, 4)))))
+        claims = {"A1": self.claim({"a.cs"}), "A2": self.claim({"a.cs", "b.cs"}), "A3": self.claim({"b.cs"})}
+        ok = {"A1": (False, "it waits"), "A2": (True, ""), "A3": (True, "")}
+        rests = {"A2": db.REST_PASSES}
+        picked = db.pick(groups, ok, claims, [], [], 4, rests=rests, reserved={"A1"})
+        self.assertEqual([], picked)
+        self.assertEqual(
+            {
+                "A2": "A1 goes next, it is ready to merge",
+                "A3": f"A2 goes next, a rest passed over {db.REST_PASSES} times"},
+            db.held_back(groups, ok, claims, [], [], picked, rests, reserved={"A1"}))
+
     def test_a_later_wave_runs_beside_an_earlier_one_when_free(self):
         groups = db.groups(db.parse_tasks(tasks_of(
             line(number=1, gid="A1", wave=1),
