@@ -153,7 +153,8 @@ it, the residuals the owner accepted included.
 Each gate's `README.md` under
 [`payload/.github/`](../payload/.github/) opens with its claim, and
 [`gates.yml`](../payload/.github/workflows/gates.yml) runs the commit,
-closure, comment, list-shape, drift, locality, duplication and setup gates.
+closure, comment, list-shape, drift, locality, duplication, setup and
+Python version gates.
 The first six are judged by the base commit's copy, so a pull request's own
 code does not steer its verdict by accident; the workflow's header states what
 that leaves.
@@ -183,7 +184,7 @@ that leaves.
 - **python-version-gate**: one file, `.harness/python-version`, names the
   Python version, and a workflow, command, script, permission rule, document or
   pinned requirement set that names another is refused
-  ([`python_version_gate.py`](../payload/.github/python-version-gate/python_version_gate.py),
+  ([`python-version-gate/README.md`](../payload/.github/python-version-gate/README.md),
   [`test_python_version.py`](../harness_sync/tests/test_python_version.py)).
 - **CodeQL** scans this repository and the payload, so an alert is seen before
   a sync carries its cause ([`codeql.yml`](../.github/workflows/codeql.yml)).

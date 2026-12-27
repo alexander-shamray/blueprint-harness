@@ -31,10 +31,16 @@ class ThisRepositoryTests(unittest.TestCase):
         # Its subject, not its findings: a kind that dropped out of the scan would pass every run.
         read = {place.path for place in self.places}
         for path in (
-            ".github/workflows/ci.yml", "payload/.github/workflows/gates.yml", "payload/.claude/commands/ship.md",
-            "payload/.claude/scripts/pick-python.sh", "payload/.claude/skills/codebase-index/scripts/cbx.ps1",
-            "payload/.harness/settings.base.json", "payload/.harness/agent-rules.md", "README.md",
-            "setup/manifest.json", "payload/.github/setup-gate/site-requirements.txt",
+            ".github/workflows/ci.yml",
+            "payload/.github/workflows/gates.yml",
+            "payload/.claude/commands/ship.md",
+            "payload/.claude/scripts/pick-python.sh",
+            "payload/.claude/skills/codebase-index/scripts/cbx.ps1",
+            "payload/.harness/settings.base.json",
+            "payload/.harness/agent-rules.md",
+            "README.md",
+            "setup/manifest.json",
+            "payload/.github/setup-gate/site-requirements.txt",
         ):
             with self.subTest(path=path):
                 self.assertIn(path, read)

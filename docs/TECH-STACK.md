@@ -203,7 +203,7 @@ What each gate claims is [`FEATURES.md`](FEATURES.md)'s, *Gates*.
 - **Judged from the base commit**: the commit, closure, comment, drift, locality
   and duplication gates are taken from the base, so a pull request's own code
   does not judge it there, and the workflow's header says what that leaves
-  open. The setup gate runs the head's copy
+  open. The setup and Python version gates run the head's copy
   ([`gates.yml`](../payload/.github/workflows/gates.yml)).
 - **One Python version, held by a gate**: `.harness/python-version` names it, so
   moving it lists every file still on the old one

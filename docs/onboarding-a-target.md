@@ -176,6 +176,12 @@ The jobs of step 7 are the target's own too.
   generated files go under `except`. `.github/list-shape-gate/README.md`
   gives the form, and the target's style guide cites
   `docs/harness/list-shape.md` for the rule.
+- **One Python version, in the target's own files too.** `gates.yml` runs the
+  Python version gate over the whole tree from the first sync, so a workflow,
+  script or document of the target's that names another version than
+  `.harness/python-version` is red, and so is a pinned requirement set that
+  does not say which Python it was locked for.
+  `.github/python-version-gate/README.md` says what it reads.
 - **The output gate, where the target does not exclude it.** It runs after
   the target's own build, as `.github/output-gate/README.md` says.
 - **The labels come before the issue-form gate.** A new repository has only

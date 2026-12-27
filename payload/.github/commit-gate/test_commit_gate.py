@@ -316,6 +316,7 @@ SUITES = {
     "harness-drift",
     "list-shape-gate",
     "locality-gate",
+    "python-version-gate",
     "setup-gate",
 }
 # A judge sits outside the checkout; the comment gate holds its path in `$judge`, assigned under the same root.

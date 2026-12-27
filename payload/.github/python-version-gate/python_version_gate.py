@@ -56,8 +56,10 @@ def expected(root: Path) -> str:
 
 def files(root: Path) -> list[str]:
     """Every file git tracks or would add, so a new one is judged before its first commit."""
-    done = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                          capture_output=True, check=False)
+    done = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        capture_output=True,
+        check=False)
     if done.returncode:
         raise GateError(f"git listed no files: {done.stderr.decode(errors='replace').strip()}")
     return sorted(set(done.stdout.decode("utf-8", "surrogateescape").split("\0")) - {""})
@@ -115,8 +117,11 @@ def places(root: Path, skip: Collection[str] = ()) -> list[Place]:
             found += _workflow(path, text)
         if "--hash=" in text and path.endswith(".txt") or REQUIREMENTS.search(path) and _PINNED.search(text):
             locked = _LOCKED_FOR.search(text)
-            found.append(Place(path, _line(text, locked.start()) if locked else 1, locked[1] if locked else None,
-                               locked[0] if locked else "a pinned set with no `# ... Python <version>` line"))
+            found.append(Place(
+                path,
+                _line(text, locked.start()) if locked else 1,
+                locked[1] if locked else None,
+                locked[0] if locked else "a pinned set with no `# ... Python <version>` line"))
     return found
 
 
