@@ -451,7 +451,7 @@ cases["a log begun anew is read from its newest entry"] = async () => {
 };
 cases["back returns to the task, the run and the page"] = async () => {
   await open(); const start = history.length; await run("A1"); await run("A2"); await toGraph(); pick("shop#1"); await pause(60); pick("shed#1"); await pause(60);
-  same(history.length - start, 5, "the steps"); const step = async n => { win.history.go(n); await pause(150); };
+  same(history.length - start, 5, "the steps"); const step = async n => { const gone = new Promise(done => win.addEventListener("popstate", done, { once: true })); win.history.go(n); await gone; await pause(60); };
   await step(-1); same([part("task"), showing()], ["shop#1", true], "one back"); if (!$("#card").textContent.includes("shop#1")) throw new Error("the card is another's");
   await step(-1); same([part("task"), showing()], ["", true], "two back"); await step(-1); same([chosen(), showing()], [`shop/${RUN}/A2`, false], "three back");
   await step(-1); same(chosen(), `shop/${RUN}/A1`, "four back"); await step(4); same([part("task"), chosen(), showing()], ["shed#1", `shop/${RUN}/A2`, true], "forward");
