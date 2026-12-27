@@ -1251,6 +1251,11 @@ class GraphTests(Case):
         self.tasks(self.row(1), self.row(2, "#1"), self.row(3, "#1"), self.row(4, "#2, #3"), self.row(5, "#4, #1"))
         self.assertEqual((["shop#2", "shop#3", "shop#5"], 4), self.waited("shop#1"))
 
+    def test_rows_not_filed_yet_are_counted_after_those_with_a_number(self):
+        self.tasks(self.row(1), self.row("owed (not filed)", "#1", group="B9"), self.row(2, "#1"))
+        near, count = self.waited("shop#1")
+        self.assertEqual(("shop#2", 2, 2), (near[0], len(near), count))
+
     def test_a_circle_ends_the_count(self):
         self.tasks(self.row(1, "#3"), self.row(2, "#1"), self.row(3, "#2"), self.row(4, "#4"))
         self.assertEqual([(["shop#2"], 2), ([], 0)], [self.waited("shop#1"), self.waited("shop#4")])
