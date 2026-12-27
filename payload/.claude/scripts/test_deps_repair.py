@@ -688,6 +688,16 @@ class TheLaunchSequence(Repairing):
         self.assertEqual(1, len(tools.children))
         self.assertEqual("limit", dr.load_state(self.directory)["deps"]["repairs"][CAUSE]["state"])
 
+    def test_an_executor_that_ends_after_three_unread_passes_is_not_launched_again(self):
+        unread = deps.Unread("gh did not answer within 30 s")
+        tools = RepairTools([red(7)], unread, unread, unread)
+        tools.result("D1: relaunch")
+        late = NOW + timedelta(minutes=30)
+        self.ticks = [lambda: self.now >= late and setattr(tools.children[0], "code", 1)]
+        self.assertEqual("three passes in a row could not be read", self.loop(tools))
+        self.assertEqual(1, len(tools.children))
+        self.assertEqual("limit", dr.load_state(self.directory)["deps"]["repairs"][CAUSE]["state"])
+
     def test_a_window_wait_the_cutoff_found_is_ended_and_left_for_the_next_night(self):
         tools = RepairTools([red(7)])
         tools.result("D1: window - resets 2026-12-04T09:00:00+00:00")
