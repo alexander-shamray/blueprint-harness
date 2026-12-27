@@ -24,13 +24,25 @@ def workflow_files(directory: Path = WORKFLOWS) -> list[Path]:
 GATES_YML = WORKFLOWS / "gates.yml"
 # The check name each gate posts, its directory under .github/; each public target's checks in rulesets/main.json say
 # which it requires, locality-gate only where there is a change contract, whose own the gate directory is.
-CHECKS = {"closure-gate", "comment-gate", "commit-gate", "harness-drift", "locality-gate"}
+CHECKS = {"closure-gate", "comment-gate", "commit-gate", "harness-drift", "list-shape-gate", "locality-gate"}
 # Each check's key among the verdicts step's outputs, and the variable holding its line where the verdicts are fixed
 # and where they are posted.
-KEY_OF = {"closure-gate": "closure", "commit-gate": "commit", "harness-drift": "drift", "comment-gate": "comment",
-          "locality-gate": "locality"}
-LINE_OF = {"closure-gate": "CLOSURE_GATE", "commit-gate": "COMMIT_GATE", "harness-drift": "HARNESS_DRIFT",
-           "comment-gate": "COMMENT_GATE", "locality-gate": "LOCALITY_GATE"}
+KEY_OF = {
+    "closure-gate": "closure",
+    "commit-gate": "commit",
+    "harness-drift": "drift",
+    "comment-gate": "comment",
+    "list-shape-gate": "list_shape",
+    "locality-gate": "locality",
+}
+LINE_OF = {
+    "closure-gate": "CLOSURE_GATE",
+    "commit-gate": "COMMIT_GATE",
+    "harness-drift": "HARNESS_DRIFT",
+    "comment-gate": "COMMENT_GATE",
+    "list-shape-gate": "LIST_SHAPE_GATE",
+    "locality-gate": "LOCALITY_GATE",
+}
 # What `pull_request` with no `types` starts on, GitHub's default.
 DEFAULT_TYPES = ("opened", "synchronize", "reopened")
 
@@ -491,7 +503,8 @@ class TheBase(unittest.TestCase):
             if "steps.base.outputs.sha" in step and found.group(1) != "decide":
                 with self.subTest(step=name_of(step)):
                     self.assertTrue(after & held, condition and condition.group(1))
-        self.assertLessEqual({"closure_take", "dependabot", "commit", "drift_commit", "comment", "locality_take"}, held)
+        judges = {"closure_take", "dependabot", "commit", "drift_commit", "comment", "list_shape", "locality_take"}
+        self.assertLessEqual(judges, held)
         for step in steps_of(text, "duplication-gate"):
             # No condition is success(), so a base not named ends the job's judging.
             if "steps.base.outputs.sha" in step:
@@ -545,11 +558,14 @@ class TheDecision(unittest.TestCase):
         self.assertEqual({"locality": "true"}, decided)
         self.assertIn("::warning::", out)
 
-    def test_a_base_missing_from_the_checkout_fails_the_commit_and_comment_gates(self) -> None:
+    def test_a_base_missing_from_the_checkout_fails_the_gates_that_bootstrap(self) -> None:
         # Their probe for the base's gate also fails on a missing base, which they would read as the bootstrap and
         # judge with the head's own copy under a notice; the drift gate already fails here.
-        for step, gate in (("commit_take", ".github/commit-gate/commit_gate.py"),
-                           ("comment", ".github/comment-gate/comment_gate.py")):
+        for step, gate in (
+            ("commit_take", ".github/commit-gate/commit_gate.py"),
+            ("comment", ".github/comment-gate/comment_gate.py"),
+            ("list_shape", ".github/list-shape-gate/list_shape_gate.py"),
+        ):
             with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
                 repo = Path(directory)
                 git(repo, "init", "-q", "-b", "main")
@@ -683,13 +699,19 @@ class TheVerdicts(unittest.TestCase):
         env = {name: f"true {name.lower()}" for name in LINE_OF.values()}
         rc, out, output = run_step(step_script("verdicts"), env)
         self.assertEqual(0, rc, out)
-        self.assertEqual({"closure": "true closure_gate", "commit": "true commit_gate", "drift": "true harness_drift",
-                          "comment": "true comment_gate", "locality": "true locality_gate"},
-                         dict(line.split("=", 1) for line in output.splitlines()))
+        fixed = {
+            "closure": "true closure_gate",
+            "commit": "true commit_gate",
+            "drift": "true harness_drift",
+            "comment": "true comment_gate",
+            "list_shape": "true list_shape_gate",
+            "locality": "true locality_gate",
+        }
+        self.assertEqual(fixed, dict(line.split("=", 1) for line in output.splitlines()))
 
     def test_every_gate_but_the_locality_gate_always_judges(self) -> None:
         verdicts = step_of("verdicts")
-        for env in ("CLOSURE_GATE", "COMMIT_GATE", "HARNESS_DRIFT", "COMMENT_GATE"):
+        for env in ("CLOSURE_GATE", "COMMIT_GATE", "HARNESS_DRIFT", "COMMENT_GATE", "LIST_SHAPE_GATE"):
             with self.subTest(gate=env):
                 self.assertRegex(verdicts, rf"(?m)^          {env}: (?:>-\n            )?true ")
 
