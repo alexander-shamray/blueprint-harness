@@ -1127,7 +1127,7 @@ function machineCard(read) {
   const names = Object.keys(VALUES), worst = ["bad", "wait"].find(mark => names.some(name => read.marks[name] === mark)), shown = mark => mark === "bad" && !read.again ? "wait" : mark;
   const past = name => read[name] / ((worst === "bad" ? read.limits : read.room)?.[name] ?? 100), tell = name => VALUES[name][2](read[name]);
   const [told, ...others] = worst ? names.filter(name => read.marks[name] === worst).sort((a, b) => past(b) - past(a)) : ["use"], level = shown(worst) ?? "";
-  const follows = worst === "bad" ? comma(level === "wait" && "пока один такой замер", "новые агенты не запускаются, а те, что работают, продолжают")
+  const follows = worst === "bad" ? level === "wait" ? "пока один такой замер, новые ночи не запускаются" : "новые агенты не запускаются, а те, что работают, продолжают"
     : worst ? "ещё одному агенту места нет, это не сбой" : "есть место ещё одному агенту";
   return resource({ key: "machine", name: "Ноутбук", level, figure: `${level === "bad" ? "тормозит: " : ""}${tell(told)}`, used: read[told], of: read.limits[told] ?? 100, at: read.at,
     // The processor's share and `тормозит` are said of the laptop, and the threads and the programs of themselves.
