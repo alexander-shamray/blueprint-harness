@@ -444,8 +444,8 @@ those closed again included, so that a card says whether its repository's work
 grows or shrinks; the run's is the sum of its repositories'. Where a repository's
 issues have not been read today its card says *н/д*, and the run's number counts
 the other repositories alone. Either is followed by *ещё читается*, unless a line
-under the numbers already names the repository, and the tooltip names it. The
-tooltip also says how many were filed since the open
+under the numbers already speaks for the repository, by name or for all of them,
+and the tooltip names it. The tooltip also says how many were filed since the open
 conductor run began, how many of today's are paused, and by how many the day made
 the work more or less. The button opens what was finished, and under it what was
 filed today. An agent takes a whole group, so where the agents are not as many as
