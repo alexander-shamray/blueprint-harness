@@ -16,7 +16,7 @@ from typing import NamedTuple
 
 VERSION_FILE = ".harness/python-version"
 # History says what was true when it was written: decision records, changelogs, archived plans.
-HISTORY = re.compile(r"(?i)(?:^|/)(?:docs/superpowers|adrs?|archive)/|(?:^|/)changelog[^/]*$")
+HISTORY = re.compile(r"(?i)(?:^|/)(?:docs/superpowers|adrs?|archive)/|(?:^|/)changelog(?:[^/]*\.(?:md|rst|txt))?$")
 # A suite's literals are its cases, and some name another version on purpose.
 SUITE = re.compile(r"(?:^|/)test_[^/]*\.py$")
 WORKFLOW = re.compile(r"(?:^|/)\.github/.*\.ya?ml$")
