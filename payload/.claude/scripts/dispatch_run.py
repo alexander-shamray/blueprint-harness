@@ -5589,8 +5589,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
                           if isinstance(e, dict) and e.get("status") in ACTIVE)
             refused_at = (waited if refused_at is None else refused_at) if state.get("woke_refused") is True else None
             # An exit whose wake was lost, as to the limit that ended the executor, wakes nobody a second time. Any wake
-            # before the reset would be lost to the same limit, whichever group met it, so nothing ends the watch till
-            # then, its own limit included.
+            # before the reset would be lost to the same limit, whichever group met it, so no news and no WATCH_LIMIT
+            # ends the watch till then; the background task's own timeout still can.
             unseen = _ended_unseen(root, directory, state)
             gone = {gid: gone.get(gid, waited) for gid in sorted(unseen)}
             if any(resets and resets >= now() for resets in unseen.values()):
