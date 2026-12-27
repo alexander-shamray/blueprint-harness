@@ -201,6 +201,10 @@ class JournalTests(ScriptCase):
             shown = self.drawn(parts, ["say prompt pr compact", "continued"])
             self.assertEqual([LINE] * 3, shown["seen"]["say prompt pr compact/continued"])
 
+    def test_a_command_given_nothing_is_its_name_alone(self):
+        shown = self.drawn([[wrote("<command-name>/clear</command-name>"), wrote("<bash-input>ls</bash-input>")]])
+        self.assertEqual(["/clear", "! ls"], [line.strip() for line in shown["seen"]["say prompt pr compact/"]])
+
     def test_a_reload_with_no_compaction_before_it_is_a_line_of_its_own(self):
         shown = self.drawn([[SQUEEZE[-1], said("on")]])
         self.assertEqual(

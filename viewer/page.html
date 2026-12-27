@@ -1545,7 +1545,7 @@ function entryRow(e) {
       body = el("details"); const s = el("summary");
       s.append(sketch("span", cls, `${name} `), first); body.append(s, e.kind === "prompt" ? shown("say", e.text) : el("pre", "", e.text));
       body.open = e.kind === "error";
-    } else { body = el("div"); body.append(sketch("span", cls, `${name} `), first || "пусто"); }
+    } else { body = el("div"); body.append(sketch("span", cls, `${name} `), first || (e.kind === "prompt" ? "" : "пусто")); }
   }
   row.append(el("span", "dim", clock(e.at)), body);
   drawnRows.set(row, findable(text, spoken));
