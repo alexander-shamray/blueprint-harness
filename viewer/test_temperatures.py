@@ -415,10 +415,12 @@ class PageTests(ScriptCase):
                 self.assertEqual("", shown["state"])
 
     def test_what_the_load_says_past_a_bound_is_not_lost(self):
-        near, over, hot = self.shown(
+        near, over, hot, slow, even = self.shown(
             (heat(), self.load(queue=42)),
             (heat(), self.load(queue=120, again=True)),
-            (heat(90), self.load(queue=42)))
+            (heat(90), self.load(queue=42)),
+            (heat(80), self.load(queue=120, again=True)),
+            (heat(80), self.load(queue=42)))
         self.assertEqual(
             (
                 "wait",
@@ -434,6 +436,10 @@ class PageTests(ScriptCase):
             ("wait", "sign bad", ["fill bad", "100%"], "ЦП очень горячо: 90 °C, предел 88 °C"),
             tuple(hot[key] for key in ("state", "sign", "bar", "line")))
         self.assertIn("42 потока ждут процессора, ещё одному агенту места нет, это не сбой", hot["rest"])
+        self.assertTrue(slow["line"].startswith("тормозит: 120 потоков ждут процессора, новые агенты не"), slow["line"])
+        self.assertEqual(near["line"], even["line"])
+        for cooler in (slow, even):
+            self.assertIn("ЦП горячо: 80 °C, предел 88 °C", cooler["rest"])
 
     def test_what_cannot_be_read_is_left_out_and_said_with_its_reason(self):
         no_card, no_zone, neither, some = self.shown(
