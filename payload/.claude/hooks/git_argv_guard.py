@@ -6305,12 +6305,15 @@ AGENT_FILE = re.compile(
     r"\ba[0-9a-f]{16}\.output\b"
     r"|(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\*|\$\w+|\$\{\w+\})[\"']*[\\/]+subagents\b")
 # What waits: a `sleep` run by a shell or a script, a shell's `while` or `until` that reads no lines, a followed `tail`.
-# Read as text, since the wait may stand in a script a heredoc writes. A `for` over the files alone is a read.
+# Read as text, since the wait may stand in a script a heredoc writes. A `for` over the files alone is a read. A single
+# `|` opens no `sleep` here: nobody pipes into one, and in a reader's pattern it is an alternation.
 WAITING = re.compile(
-    r"(?:^|(?<!\\)[;&|({]|\b(?:do|then|else)\b)[ \t]*sleep[ \t]"
+    r"(?:^|(?<![\\\"'])[;&({]|\|\||\b(?:do|then|else)\b|\b(?:ba|da|k|z)?sh(?:\.exe)?[ \t]+-\w*c[ \t]+[\"'])"
+    r"[ \t]*sleep[ \t]"
     r"|\bsleep\([ \t]*[\w.]"
     r"|\b(?:while|until)[ \t]+(?!(?:IFS=\S*[ \t]+)?read\b)[^\n]*?[;\n][ \t]*do\b"
-    r"|\btail[ \t](?:[^|;&\n]*[ \t])?(?:-[a-z0-9]*[fF]|--follow)(?![\w-])",
+    r"|\btail[ \t](?:[^|;&\n]*[ \t])?(?:-[a-z0-9]*[fF]|--follow)(?![\w-])"
+    r"|(?i:\bget-content[ \t][^|;&\n]*-wait\b)",
     re.MULTILINE)
 
 
@@ -6414,7 +6417,7 @@ def main():
             raise RuntimeError(f"path_grammar.py did not load:\n{GRAMMAR_FAILURE}")
         reason = main_checkout_reason(command) or (
             powershell_git(command) if tool == "PowerShell"
-            else scan_budget(command) or offence(command) or agent_wait(command))
+            else scan_budget(command) or offence(command)) or agent_wait(command)
     except Exception:  # noqa: BLE001 - the direction is the point
         # A crash is empty stdout, which `PreToolUse` reads as non-blocking, so it
         # refuses this command; an unreadable event above says nothing about any
