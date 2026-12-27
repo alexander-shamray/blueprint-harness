@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from viewer import test_page_memory as pages
+from viewer import test_run_viewer as base
 from viewer.run_viewer import task_graph
 
 CASES = r"""
@@ -102,6 +103,15 @@ class GroupPageTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual("", wrong)
         self.assertEqual(14, len(found))
+
+
+class RedMainTests(base.Case):
+    row, tasks, nodes = staticmethod(base.GraphTests.row), base.GraphTests.tasks, base.GraphTests.nodes
+
+    def test_a_red_main_whose_row_ends_on_paths_holds_the_rest(self):
+        self.tasks(self.row(1, title="main is red; needs `a/b.yml`", group="B1"), self.row(2, group="B2"))
+        nodes = self.nodes()
+        self.assertEqual(("main is red", "error", "main"), (nodes["shop#1"]["title"], nodes["shop#1"]["state"], nodes["shop#2"]["part"]))
 
 
 class TitleTests(unittest.TestCase):
