@@ -145,7 +145,10 @@ def prepared(command, substitutions=None):
     Each body is lifted out and its opener replaced by `<< <BODY><n>`, so a shell reading it can still be handed it.
     Each `$(…)`, in double quotes or outside quotes and arithmetic, goes by number into `substitutions` where one is
     given, leaving `SUBSTITUTION`'s placeholder: bash reads it as a context whose quotes close none around it."""
-    scanned = without_bodies(command) if substitutions is not None and "$(" in command else command
+    expands = "${" in command and "#" in command
+    scanned = without_bodies(command) if expands or substitutions is not None and "$(" in command else command
+    # A `#` in a `${…}` opens no comment, and only the guard's reader follows one, so there it says where comments stand.
+    states = shell_reader().quote_states(scanned) if expands else None
     out = []
     bodies = []
     pending = []
@@ -195,8 +198,8 @@ def prepared(command, substitutions=None):
         if character in "'\"":
             quote = character
             word_start = False
-        elif character == "#" and word_start:
-            while index < len(command) and command[index] != "\n":
+        elif character == "#" and word_start and (states is None or states[index] == "comment"):
+            while index < len(command) and command[index] != "\n" and (states is None or states[index] == "comment"):
                 index += 1
             continue
         elif command.startswith("((", index) or (arithmetic and command.startswith("))", index)):
@@ -404,6 +407,16 @@ def option_width(option, valued):
     return 1
 
 
+def expansion_width(words):
+    """The words the first one spans: a blank in its `${…}` split it, up to the one that closes it, or 1 where none does."""
+    opened = 0
+    for width, word in enumerate(words, 1):
+        opened += word.count("${") - word.count("}")
+        if opened <= 0:
+            return width
+    return 1
+
+
 def command_word(words):
     """The index of the word this simple command runs, past assignments, prefix words and wrappers' options."""
     index, assigns = 0, False
@@ -413,7 +426,7 @@ def command_word(words):
         # but behind `env` that word may be an assignment.
         if (ASSIGNMENT.match(word) or word in PREFIXES
                 or (assigns or word[2:3] == "S") and SUBSTITUTION.fullmatch(word)):
-            index += 1
+            index += expansion_width(words[index:]) if ASSIGNMENT.match(word) else 1
         elif word in WRAPPERS:
             assigns = word == "env"
             index += 1

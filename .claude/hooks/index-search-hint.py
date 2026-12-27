@@ -77,6 +77,9 @@ REDIRECTS = set("<>")
 # A heredoc's opening, `<<TAG`, `<<-TAG` or a quoted tag; not `<<<`.
 HEREDOC = re.compile(r"(?<!<)<<(-?)[ \t]*(['\"]?)([A-Za-z_][\w.-]*)\2")
 
+# A parameter expansion's opening; Bash 5.3's `${ cmd; }` and `${| cmd; }` hold a command.
+EXPANSION = re.compile(r"\$\{(?![ \t\n|])")
+
 # The options of grep, rg and git grep that consume the next word.
 VALUED = {"-e", "-f", "-A", "-B", "-C", "-m", "-g", "-t", "-T", "-M",
           "--glob", "--iglob", "--type", "--type-not", "--max-count", "--max-depth",
@@ -112,10 +115,10 @@ def bodies_end(text: str, start: int, waiting: list[tuple[str, str]]) -> int:
 
 def cleaned(text: str, escape: str) -> str:
     """`text` without what is data and not command: heredoc bodies, and
-    comments, an unquoted `#` starting a word, to the end of its line. A
-    `<<` or a `#` inside quotes is text, and inside a `$(…)` within double
-    quotes is command again, so one scan keeps a stack of both for both;
-    the split cannot drop a comment without the newline after it."""
+    comments, an unquoted `#` starting a word, to the end of its line. Either
+    is text inside quotes, a `#` in a `${…}` too, and command again in a
+    `$(…)` there, so one scan keeps a stack of all three; the split cannot
+    drop a comment without the newline after it."""
     kept, frames, waiting, index = [], [], [], 0
     while index < len(text):
         char = text[index]
@@ -130,21 +133,27 @@ def cleaned(text: str, escape: str) -> str:
             kept.append("$(")
             index += 2
             continue
+        if quote != "'" and EXPANSION.match(text, index):
+            frames.append("{")
+            kept.append("${")
+            index += 2
+            continue
+        braced = bool(frames) and frames[-1] == "{"
         if quote:
             if char == quote:
                 frames.pop()
         elif char in "'\"":
             frames.append(char)
-        elif char == "(" and frames:
+        elif char == "(" and frames and (not braced or kept[-1][-1] in "$<>"):
             frames.append("(")
-        elif char == ")" and frames:
+        elif frames and char == ("}" if braced else ")"):
             frames.pop()
         elif opener:
             waiting.append((opener.group(1), opener.group(3)))
             kept.append(opener.group(0))
             index = opener.end()
             continue
-        elif char == "#" and (not kept or kept[-1][-1] in " \t\n;|&()"):
+        elif char == "#" and not braced and (not kept or kept[-1][-1] in " \t\n;|&()"):
             end = text.find("\n", index)
             index = len(text) if end < 0 else end
             continue
