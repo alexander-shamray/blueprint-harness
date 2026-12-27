@@ -73,7 +73,7 @@ APP = {f"/{name}": (HERE / "app" / name, kind) for name, kind in (
 # The parts of the page by what they show, each at its own address and none beside them, in the order the page names them.
 PARTS = {f"/page/{name}{suffix}": (HERE / "page" / f"{name}{suffix}", kind) for suffix, kind, names in (
     (".css", "text/css", ("look",)),
-    (".js", "text/javascript", ("words", "frame"))) for name in names}
+    (".js", "text/javascript", ("words", "record", "frame"))) for name in names}
 KEY_KEPT = 400 * 24 * 60 * 60
 SESSION = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
