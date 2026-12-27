@@ -322,7 +322,7 @@ look() {
   local issue=$1 body first own red_jobs red_steps red_rows elsewhere='' withdrawn='' beside workflow newest run status conclusion attempt sha url ended comments tries last_run last_at
   local jobs_tried due failed try_conclusion='' try_attempt='' try_sha try_url kind at tried number jobs last_attempt
   local again='' left='' closed='' other='' event
-  local spent='' total=${#WAITS[@]}
+  local spent='' reason='' total=${#WAITS[@]}
   body=$(gh issue view "$issue" --json body,state --jq 'select(.state == "OPEN") | .body') || return 1
   [[ $body =~ github\.com/"$GH_REPO"/actions/runs/([0-9]+) ]] ||
     { echo "#$issue: closed since it was listed, or it names no run"; return 0; }
@@ -388,8 +388,12 @@ $SIGNED" || return 1
 
   case $conclusion in
   success)
-    # Closed here before and open now, so a person reopened it, whichever run is green.
-    [ -z "$closed" ] || { echo "#$issue: a person reopened it, so the close is theirs"; return 0; }
+    # Closed here before and reopened, whichever run is green. GitHub's own word is asked, since `gh` posts the closing
+    # comment first and the close behind it may have failed.
+    if [ -n "$closed" ]; then
+      reason=$(gh issue view "$issue" --json stateReason --jq '.stateReason // ""') || return 1
+      [ "$reason" != REOPENED ] || { echo "#$issue: a person reopened it, so the close is theirs"; return 0; }
+    fi
     if [ "$tries" -gt 0 ]; then
       read -r status try_conclusion try_attempt try_sha try_url < <(gh api "repos/$GH_REPO/actions/runs/$last_run" \
         --jq '"\(.status) \(.conclusion // "none") \(.run_attempt) \(.head_sha) \(.html_url)"') || return 1

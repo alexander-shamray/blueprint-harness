@@ -79,7 +79,10 @@ else:
     if args[:2] == ["issue", "list"]:
         answer([] if state["closed"] and not state["stale"] else state["issues"])
     elif args[:2] == ["issue", "view"]:
-        answer({"body": state["body"], "state": "CLOSED" if state["closed"] or state["stale"] else "OPEN"})
+        answer({
+            "body": state["body"],
+            "state": "CLOSED" if state["closed"] or state["stale"] else "OPEN",
+            "stateReason": state["reason"]})
     elif args[:2] == ["issue", "comment"]:
         state["comments"].append({"user": state["bot"], "created_at": stamp(now), "body": comment})
         save()
@@ -174,6 +177,7 @@ class Simulated(unittest.TestCase):
             "comments": [],
             "runs": [run()],
             "closed": "",
+            "reason": "",
             "stale": False,
             "fail": [],
             "bot": BOT,
@@ -354,10 +358,10 @@ class AGreenTryCloses(Simulated):
         closed = self.start(state=tried, now=tried["now"] + 30 * MINUTE)
         self.assertTrue(closed["closed"])
         said = {"user": BOT, "created_at": "2026-12-15T00:00:00Z", "body": closed["closed"]}
-        self.assert_nothing_done(self.start(
-            state=tried,
-            now=tried["now"] + 60 * MINUTE,
-            comments=[*tried["comments"], said]))
+        again = {"now": tried["now"] + 60 * MINUTE, "comments": [*tried["comments"], said]}
+        self.assert_nothing_done(self.start(state=tried, reason="REOPENED", **again))
+        # The comment without a reopen is a close that failed behind it, so it is made again.
+        self.assertTrue(self.start(state=tried, **again)["closed"])
 
     def green_try(self, *others: dict, comments: tuple = ()) -> dict:
         """The state after a look that finds the one try green, beside the runs and comments given."""
@@ -470,9 +474,11 @@ class ANewerGreenPushRunCloses(Simulated):
                 "runs": [run(45, sha="bbb222", workflow=8)],
                 "comments": [self.AGAIN],
                 "jobs": {"45": [self.PULL]}},
-            "one it closed so before": {
+            "one it closed so before and a person reopened": {
+                "reason": "REOPENED",
                 "comments": ["Cause: x\n\nCommented by .github/main-red/retry.sh."]},
-            "one a green try closed before": {
+            "one a green try closed before and a person reopened": {
+                "reason": "REOPENED",
                 "comments": ["The failed jobs passed on the same commit after 1 of 3 tries: x\n\n"
                              "Commented by .github/main-red/retry.sh."]}
         }.items():
