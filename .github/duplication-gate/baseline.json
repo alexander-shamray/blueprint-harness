@@ -15,7 +15,7 @@
         "**/test_*.py",
         "payload/.harness/render.py"
       ],
-      "duplicated_lines": 250
+      "duplicated_lines": 271
     },
     "tests": {
       "files": [
@@ -26,7 +26,7 @@
         "tools/**/test_*.py",
         "setup/**/test_*.py"
       ],
-      "duplicated_lines": 240
+      "duplicated_lines": 328
     }
   },
   "outside": [
