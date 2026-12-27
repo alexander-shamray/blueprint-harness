@@ -729,6 +729,18 @@ laptop.
    tailscale serve --bg 5310
    ```
 
+   This takes port 443. Where another program holds it, the link gives that
+   program's answer, on Windows often a bare `404`, and nothing says why. In
+   PowerShell, `Get-NetTCPConnection -LocalPort 443 -State Listen` shows who
+   listens there; `OwningProcess` 4 is Windows' own HTTP server, which serves
+   other programs. Then choose another port, 8444 here: write it after the name
+   in `artifacts/viewer/host`, as in `laptop.example.ts.net:8444`, start the
+   viewer again, and run this instead:
+
+   ```bash
+   tailscale serve --bg --https=8444 5310
+   ```
+
    Never `tailscale funnel`, which opens the page to the whole internet, and
    never `--tcp`, which hides from the server that a request was passed on.
 4. Open the phone's link there once: it holds the key, and the browser keeps a
@@ -736,7 +748,8 @@ laptop.
 5. Install it. Android: Chrome's menu, *Add to home screen*, then *Install*.
    iOS: Safari's *Share*, *Add to Home Screen*.
 
-To take the access away, run `tailscale serve --bg 5310 off`, or `tailscale serve
+To take the access away, run `tailscale serve --bg 5310 off`, with
+`--https=8444` before `5310` where that port was chosen, or `tailscale serve
 reset` for everything the laptop serves, delete `artifacts/viewer/host` and start
 the viewer again. To shut out a lost phone, delete `artifacts/viewer/key` as well:
 every browser then needs the new link.
