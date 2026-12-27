@@ -349,6 +349,16 @@ class AGreenTryCloses(Simulated):
         self.assertIn("red at abc123 until attempt 3 passed", left["closed"])
 
 
+    def test_an_issue_the_retry_closed_and_a_person_reopened_is_not_closed_again(self) -> None:
+        tried = self.start(now=RED_AT + 15 * MINUTE, outage_ends=RED_AT)
+        closed = self.start(state=tried, now=tried["now"] + 30 * MINUTE)
+        self.assertTrue(closed["closed"])
+        said = {"user": BOT, "created_at": "2026-12-15T00:00:00Z", "body": closed["closed"]}
+        self.assert_nothing_done(self.start(
+            state=tried,
+            now=tried["now"] + 60 * MINUTE,
+            comments=[*tried["comments"], said]))
+
     def green_try(self, *others: dict, comments: tuple = ()) -> dict:
         """The state after a look that finds the one try green, beside the runs and comments given."""
         tried = self.start(now=RED_AT + 15 * MINUTE, outage_ends=RED_AT)
