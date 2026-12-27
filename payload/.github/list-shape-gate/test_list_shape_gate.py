@@ -182,7 +182,10 @@ class CSharp(Shapes):
                 self.fixes("cs", f"{head} {{ A = 1,\n    B = 2 }};\n", f"{head} {{ A = 1, B = 2 }};\n")
         for word in ("with", "switch", "is", "as"):
             with self.subTest(word=word):
-                self.fixes("cs", f"F(record {word} {{ A = 1,\n    B = 2 }});\n", f"F(record {word} {{ A = 1, B = 2 }});\n")
+                self.fixes(
+                    "cs",
+                    f"F(record {word} {{ A = 1,\n    B = 2 }});\n",
+                    f"F(record {word} {{ A = 1, B = 2 }});\n")
         for head in ("record A", "[B] record struct A", "public sealed record A<T>", "extension(A a)"):
             with self.subTest(head=head):
                 self.keeps("cs", f"{head}\n{{\n    int a = 1,\n        b = 2, c;\n}}\n".replace("\n        b", " b"))
