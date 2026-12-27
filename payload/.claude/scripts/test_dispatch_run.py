@@ -8664,7 +8664,8 @@ class ReadyToMergeTests(TwoAtWork):
         self.assertIn("C1 | wave 1 | ready | taken by B1 | 1 paths", said)
         self.assertIn(f"yield held {self.TREE}: B1 is not ready: {self.WAITS}", said)
         state = dr.load_state(state_dir())
-        state["groups"]["B1"]["waits"]["red"] = [1713]
+        # The first red it met has closed since, and only the second is left to fix.
+        state["groups"]["B1"]["waits"]["red"] = [70, 1713]
         dr.save_state(state_dir(), state)
         self.assertIn("C1 | wave 1 | ready | free | 1 paths", board(1713), "the fix of that red")
         state["groups"]["B1"]["waits"]["red"] = [70]
