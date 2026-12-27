@@ -45,6 +45,24 @@ class StageTests(Case):
             with self.subTest(minute=minute):
                 self.assertEqual(stage, self.stage())
 
+    def anew(self, *records):
+        """The transcript from its beginning, which the viewer goes back to only once it has seen it shorter."""
+        self.working()
+        self.stage()
+        self.working(*records)
+
+    def test_writing_after_the_checks_or_the_merge_is_writing_again(self):
+        checks, merge = (ran(f"bash .claude/scripts/{name}.sh 12 abc") for name in ("pr-checks", "gh-pr-merge"))
+        edit, note = (called("Edit", file_path=path) for path in ("C:\\shop\\src\\a.py", "C:\\shop\\artifacts\\pr\\body.md"))
+        for before, stage in ((checks, "checks"), (merge, "merge")):
+            for then, after in ((edit, ("write", "03")), (ran("git commit -F -"), ("write", "03")), (note, (stage, "02")),
+                                (ran("git log -3"), (stage, "02"))):
+                with self.subTest(stage=stage, then=then):
+                    self.anew(at(2, before), at(3, then))
+                    self.assertEqual(after, self.stage())
+        self.anew(at(2, REVIEW), at(3, edit))
+        self.assertEqual(("review", "02"), self.stage())
+
     def test_a_transcript_begun_anew_begins_the_stage_anew(self):
         self.working(at(2, REVIEW))
         self.assertEqual(("review", "02"), self.stage())
