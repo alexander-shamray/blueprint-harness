@@ -2045,7 +2045,9 @@ the word, an unbalanced opener stops it, and a word never begins at `(`,
 since `echo <(git push …)` is a process substitution that runs. An unquoted
 newline becomes `;` before tokenising, because `shlex` reads it as whitespace
 and every line of a script would join the run before it, so a push after an
-`echo` would be exempt as data.
+`echo` would be exempt as data. One after `|`, `|&`, `&&`, `||`, `(` or a `{`
+where a command stands becomes a space instead (`carry_lines`), past the blank
+lines, comments and heredoc bodies between, since bash reads the command on.
 
 **Readings of an expansion are bounded by what is written.** The special
 parameters `$@`, `$*` and `$!` are empty in the shell the commands run in, so
@@ -2240,7 +2242,10 @@ resolves outside `artifacts/`: an ignored file is untracked, so the branch
 under review never writes its own pull request, and every target already
 ignores `artifacts/`. It also runs the closure gate over the body and opens
 nothing the gate refuses, so a `Closes` row and closing lines that name
-different issues are found before anybody can read them. Nor does it open one
+different issues are found before anybody can read them. The target's locality
+gate, where it has one, judges the body next, through `pr_locality_check.py`:
+the gate, the map and the policy come from `origin/main`, a refusal is exit 4,
+and a gate that could not judge is exit 3. Nor does it open one
 whose title or body names a private target, which `private-names.sh` judges as
 it does for the issue helpers below: exit 4, or 3 where nothing could be judged.
 
