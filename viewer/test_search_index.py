@@ -225,7 +225,7 @@ class PassTests(IndexCase):
                                  for name in ("page_count", "freelist_count", "page_size"))
         self.assertLessEqual((pages - free) * size, 1_200_000)
         self.assertEqual(([], True), (self.found("day5"), bool(self.found("day1"))))
-        self.assertGreater(self.look("")["state"]["floor"], (time.time() - 5 * 86400) * 1000)
+        self.assertGreater(self.look("")["state"]["floor"], (NOW - timedelta(days=5)).timestamp() * 1000)
 
     def test_a_file_that_is_no_index_or_another_versions_is_made_again(self):
         journals = self.journal("a", said("the red panel"))
