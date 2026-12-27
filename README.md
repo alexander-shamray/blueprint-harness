@@ -1002,6 +1002,14 @@ To run the comment gate over a branch, which it reads as committed:
 py -3.12 .github/comment-gate/comment_gate.py --base origin/main --head HEAD
 ```
 
+To run the list-shape gate over it, and to fix the lists it names in the
+working tree:
+
+```bash
+py -3.12 payload/.github/list-shape-gate/list_shape_gate.py --base origin/main
+py -3.12 payload/.github/list-shape-gate/list_shape_gate.py --base origin/main --fix
+```
+
 The payload's suites run in a tree that starts with this repository's own
 rendered root and has backend's config applied over it, this root's own
 files under `.claude/` and `docs/commands/` added to its `local`; the
@@ -1367,8 +1375,9 @@ reported over their slices by `payload-windows` and `payload-macos`, and
 `closure-gate` and `harness-drift` from the workflows the root renders, and
 `rulesets` from `rulesets.yml`.
 
-`comment-gate` and `duplication-gate` run on every pull request too and are
-not among them; backend does not require `comment-gate` either.
+`comment-gate`, `list-shape-gate` and `duplication-gate` run on every pull
+request too and are not among them; backend does not require `comment-gate`
+either.
 
 `codeql.yml` is not among them either: a pull request touching no Python,
 workflow or action file does not start it, and a required check that never
