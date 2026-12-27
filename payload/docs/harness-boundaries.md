@@ -741,8 +741,9 @@ interpreter at once and ends the shell rather than waiting on it. Two
 residuals are
 accepted, because neither can be reported from inside the hook: the start of
 the shell Claude Code reads the command with, where it alone stalls past the
-settings timeout, as on 2026-12-23 (#1294), and a machine without Git Bash, where the
-paragraph on a hook's one shell says why the hint is dropped. A `shell` field
+settings timeout, as on 2026-12-23 (#1294), and a machine without Git Bash,
+where the paragraph on a hook's one shell says why the hint is dropped. A
+`shell` field
 with an invocation that needs no `bash` would close the second, and is not
 taken: it would run a hint hook the wrapper cannot bound.
 `test_hint_bound.py` runs the wrapper against a launcher that never answers,
