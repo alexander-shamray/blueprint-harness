@@ -11,8 +11,9 @@ Every text file git tracks or would add, for a version named in one of these:
 
 - **A workflow's `python-version`**, a composite action's included. One the
   gate cannot read as a version, such as an expression, is refused, and so is
-  a `setup-python` step that names none. `python-version-file` is accepted
-  where it names `.harness/python-version`.
+  a `setup-python` step that names none on a line of its own, a flow mapping
+  included. `python-version-file` is accepted where it names
+  `.harness/python-version`.
 - **The launcher or the interpreter with its version**, `py -3.12` or
   `python3.12`, as a command, as the strings of an argument list, or as a
   package or image name. Commands, scripts, permission rules and documents
