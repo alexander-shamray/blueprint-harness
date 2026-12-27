@@ -315,7 +315,7 @@ class OnlyTheOwnersOrTheBotsIssueIsTheOpenOne(Stubbed):
         scripts = [path for top in (ROOT / "payload" / ".github", ROOT / "harness_sync", ROOT / "tools")
                    for path in sorted(top.rglob("*.py")) if not path.name.startswith("test_")]
         listings += [(path.name, fields) for path in scripts
-                     for fields in re.findall(r'"issue", "list",.*?"--json",\s*"([\w,]+)"', _code(path), re.DOTALL)]
+                     for fields in re.findall(r'"issue",\s*"list",.*?"--json",\s*"([\w,]+)"', _code(path), re.DOTALL)]
         self.assertLessEqual({"ci.yml", "main-red-rerun.yml", "sync.yml", "rulesets.yml", "record.sh", "retry.sh",
                               "setup_docs.py", "action_pins.py", "runner_watch.py"}, {name for name, _ in listings})
         self.assertEqual([], [row for row in listings if "author" not in row[1].split(",")])
