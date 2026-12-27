@@ -55,6 +55,20 @@ for (const [name, enters] of Object.entries(PAGES)) {
       same(small.map(e => `${known(e)} ${Math.round(e.offsetWidth)}x${Math.round(e.offsetHeight)}`), [], `at ${width}`); }
   };
 }
+cases["a task's row has its signs and number on one line, its whole title, and what it is at"] = async () => {
+  for (const width of [360, 412, 720]) for (const theme of ["light", "dark"]) {
+    sized(width); await open("/", { theme }, atWork()); const rows = await rowsAtWork(); same(worn(), dressed(theme), "the theme");
+    same(rows.map(row => row.querySelector(".doing").textContent), ["в ревью, круг 2 · 1 ч 15 мин", "в работе · 5 мин"], `what they are at, at ${width}`);
+    const lefts = new Set(), size = e => parseFloat(win.getComputedStyle(e).fontSize);
+    for (const row of rows) { const [name, doing, pulls, where] = [".name", ".doing", ".pulls", ".where"].map(part => row.querySelector(part)), box = e => e.getBoundingClientRect();
+      same(spread(row) <= 1, true, `one line at ${width}`);
+      same([name.scrollHeight <= name.clientHeight + 1, name.scrollWidth <= name.clientWidth + 1], [true, true], `the whole title at ${width}`);
+      const words = doc.createRange(); words.selectNodeContents(name); same(new Set([...words.getClientRects()].map(r => Math.round(r.top))).size <= 3, true, `three lines at ${width}`);
+      same([box(where).bottom <= box(name).top + 1, box(name).bottom <= box(doing).top + 1, box(name).bottom <= box(pulls).top + 1, size(doing) < size(name)], [true, true, true, true], `the parts under each other at ${width}`);
+      lefts.add([".grade", ".kind", ".where", ".name", ".doing"].map(part => Math.round(box(row.querySelector(part)).left)).join()); }
+    same(lefts.size, 1, `each part in one place at ${width}`); same(doc.documentElement.scrollWidth, doc.documentElement.clientWidth, `sideways at ${width}`);
+  }
+};
 cases["an opened foldable has the list beside the journal"] = async () => {
   for (const width of [600, 700, 760, 820, 900]) { sized(width); await open(); await run(); const list = $("nav").getBoundingClientRect(), log = $("main").getBoundingClientRect();
     same([doc.documentElement.scrollWidth, list.right <= log.left, list.width >= 240, log.width >= 280, log.right <= width && log.right > width - 20], [width, true, true, true, true], `at ${width}`); }
@@ -152,7 +166,7 @@ class PhonePageTests(unittest.TestCase):
         for name, wrong in found.items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertEqual(23, len(found))
+        self.assertEqual(24, len(found))
 
 
 if __name__ == "__main__":
