@@ -162,15 +162,6 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
 .grade { flex: none; padding: 0 6px; border: 1px solid; border-radius: var(--round-s); font-size: 11px; font-weight: 600; line-height: 1.4; text-align: center; white-space: nowrap; color: var(--dim); }
 .grade.critical { background: var(--critical); border-color: var(--critical); color: var(--bg); } .grade.high { background: var(--high); border-color: var(--high); color: var(--bg); }
 .grade.medium { color: var(--medium); } .grade.low { color: var(--low); } .kind { flex: none; width: 1.2em; color: var(--dim); text-align: center; } .top .kind:empty { display: none; }
-/* What waits for the owner is one line over the runs until it is opened, and what is asked now stands under it. */
-#mine { font-weight: 600; } #yours { margin-top: var(--s3); padding: var(--s2) var(--s3); border-left: 3px solid var(--own); border-radius: var(--round); background: var(--panel); box-shadow: var(--lift); } #yours:focus { outline: none; }
-#yours h2 { margin: 0; } #yours h2 button { width: 100%; } #yours .tasks { margin: var(--s1) 0 0; } #yours .asked .name { color: var(--own); font-weight: 600; }
-#yours .jobs { row-gap: var(--s2); } #yours .job { padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--round); background: var(--tile); } #yours .job:hover { border-color: var(--edge); }
-/* A last column says how long a row has waited; where it is narrow it stays beside the number. */
-.age { color: var(--dim); font-size: var(--type-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.owed { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s1); } .owed code { flex: 1; min-width: 0; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--round-s); background: var(--bg); font: var(--type-s) ui-monospace, Consolas, monospace; user-select: all; }
-.reply { display: grid; gap: var(--s2); margin-top: var(--s2); } .reply :is(.choice, .act) { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; } .reply .choice small { flex: 1 1 160px; } .reply :is(button, label) { cursor: pointer; } .reply button:disabled { cursor: default; opacity: .6; }
-.reply textarea { box-sizing: border-box; width: 100%; min-height: 4.5em; resize: vertical; } .given { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: baseline; margin-top: var(--s2); } .given > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 nav { overflow: auto; padding: 0 var(--s3) var(--s4); }
 #split { cursor: col-resize; touch-action: none; user-select: none; }
 #split:is(:hover, :active, :focus-visible) { background: var(--accent); }
