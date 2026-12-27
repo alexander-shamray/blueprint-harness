@@ -1599,6 +1599,15 @@ class GraphTests(Case):
         for why, state, said in (
             ("no slot left", "ready", "ждёт свободного исполнителя"),
             ("D1 goes next, it yielded its seat", "waits", "раньше неё пойдёт D1, уступившая своё место"),
+            ("D1 goes next, it is ready to merge", "waits", "раньше неё пойдёт D1: её PR готов к слиянию"),
+            (
+                "ready to merge: waits on the red main, #70, until it closes",
+                "waits",
+                "готов к слиянию, ждёт зелёного main"),
+            (
+                "ready to merge: waits on the runner for PR #9 and its cause, #70, until 22:10 at least",
+                "waits",
+                "готов к слиянию, ждёт раннера для PR #9"),
             (
                 "loops: answered 2 times, still PR #9 is red",
                 "waits",
@@ -2018,6 +2027,7 @@ class GraphTests(Case):
             ("overlaps A1", {}, "files"),
             (task_graph.UNKNOWN_HOLD, {}, "files"),
             (task_graph.RED_HOLD, {}, "main"),
+            ("ready to merge: waits on the red main, #70, until it closes", {}, "main"),
             ("D1 goes next, it yielded its seat", {}, "tasks"),
             ("overlaps A1", {"status": "done"}, None)
         ):

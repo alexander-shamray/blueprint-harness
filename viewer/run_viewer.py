@@ -251,15 +251,6 @@ def awaited_paths(waits):
     return f"{', '.join(map(str, holders))}: {task_graph.plural(len(paths), 'файл', 'файла', 'файлов')}"
 
 
-def seat_wait(waits):
-    """(What a group that gave its seat up waits for, or None where its record does not say; whether that is no other
-    group's files, so that a reviewed pull request of its has only to be merged)."""
-    waits = waits if isinstance(waits, dict) else {}
-    red = "зелёного main" if isinstance(waits.get("red"), list) and waits["red"] else None
-    said = task_graph.on_runner(waits) or red or ("связи с GitHub" if waits.get("network") is True else None)
-    return said or awaited_paths(waits), said is not None
-
-
 # Pull requests
 
 def behind(root, path):
@@ -1024,9 +1015,8 @@ class Runs:
             waits = ", ".join(issue.rpartition("/")[2] for issue in held) or OPEN_HOLDS.get(open_hold(entry))
             status = "unmerged" if waits else status
         elif status == YIELDED:
-            waits, free = seat_wait(entry.get("waits"))
-            reviewed = entry.get("reviewed")
-            landing = free and isinstance(reviewed, dict) and isinstance(reviewed.get("pr"), int)
+            free = task_graph.on_nobody(entry.get("waits"))
+            waits, landing = free or awaited_paths(entry.get("waits")), free is not None and task_graph.reviewed(entry)
         if status == "handed-back" and (entry.get("kind") == "sync"
                                         or task_graph.CONDUCTORS.fullmatch(str(entry.get("reason") or ""))):
             status = "conductor"
@@ -1498,7 +1488,7 @@ class Runs:
     def _held(self, path):
         """({issue key: (night's directory, group, record)} of the newest night that held each issue in a group, a sync
         by its pull request's number; {pull request: the issue the newest /deps night repairs or holds it under}; {issue
-        key: `task_graph.runner_wait` of its last launch}; {issue key: {pull request a group of any night made for it:
+        key: `task_graph.seat_wait` of its last launch}; {issue key: {pull request a group of any night made for it:
         whether the group's record has it merged}})."""
         base, held, repairs, runner, made = path / "artifacts" / "dispatch", {}, {}, {}, {}
         for run in reversed(self._names(base)):
@@ -1513,7 +1503,7 @@ class Runs:
                     keys = entry.get("keys") if isinstance(entry.get("keys"), list) else []
                     keys = [f"#{entry.get('pr')}"] if entry.get("kind") == "sync" else keys
                     found.update((key, (base / run, gid, entry)) for key in keys if isinstance(key, str))
-                    waits += [(task_graph.runner_wait(entry), key) for key in keys if isinstance(key, str)]
+                    waits += [(task_graph.seat_wait(entry), key) for key in keys if isinstance(key, str)]
                     for key in keys if entry.get("kind") != "sync" else ():
                         if isinstance(key, str):
                             pulls.setdefault(key, {}).update(self._made(base / run, gid, entry))
