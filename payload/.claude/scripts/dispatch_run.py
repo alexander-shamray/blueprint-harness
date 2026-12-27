@@ -114,6 +114,7 @@ from dispatch_board import (
 import awake
 import gh_limit
 import hang_watch
+import task_load
 from issue_decisions import PART_LIMIT, entries, holds
 from sync_pr import HARNESS_REPO, SYNC_HEAD
 
@@ -173,7 +174,7 @@ WAITING_ON_GITHUB = "waiting on GitHub"
 # not as a crash, and no relaunch, window wait or resume takes it again; only a fresh launch of the group clears it.
 STOPPED_MARK = ".stopped"
 # The group's files under the run beside state.json, the stop mark among them, which a fresh launch clears.
-LAUNCH_FILES = (".refused.json", ".json", ".session.json", ".pid", STOPPED_MARK)
+LAUNCH_FILES = (".refused.json", ".json", ".session.json", ".pid", task_load.SUFFIX, STOPPED_MARK)
 WINDOW = timedelta(hours=5, minutes=10)
 # A limit is read from fields the CLI writes, never from text the executor writes: a limit with a reset is a window
 # or a week, which the crash cap never counts, so a forged one would relaunch a session all night.
@@ -3596,8 +3597,8 @@ def share_environment(state):
 def run_session(root, run, gid, open_source=None):
     """The dispatcher's background task for one executor, ending with its session; a relaunch reads `open_source`.
 
-    It writes only its own <group>.pid and <group>.session.json, a <group>.hang-notice.<id> for a hung command it ends,
-    or <group>.refused.json when it launches nothing, never state.json, which only the dispatcher writes, so parallel executors never race one record.
+    It writes only its own <group>.pid, <group>.load.json and <group>.session.json, a <group>.hang-notice.<id> for a
+    hung command it ends, or <group>.refused.json when it launches nothing, never state.json, the dispatcher's alone.
     """
     directory = run_dir(root, run)
     state = load_state(directory)
@@ -3648,10 +3649,12 @@ def run_session(root, run, gid, open_source=None):
         _notice(directory, gid),
         done=result.is_file,
         over=lambda pr, by: _runs_over(root, pr, by))
+    load = task_load.Load(child.pid, directory / f"{gid}{task_load.SUFFIX}", watch.account)
     try:
         with awake.Awake() as held:
-            out, err = _wait_watching(child, text.encode("utf-8"), watch, held, _landing_follower(root, entry))
+            out, err = _wait_watching(child, text.encode("utf-8"), watch, held, _landing_follower(root, entry), load)
     finally:
+        load.close()
         _end_heavy(lambda work: work.ended(result.resolve().as_posix()))
         _remove_temp(scratch)
         _prune_worktrees(root)
@@ -3726,7 +3729,7 @@ def _notice(directory, gid):
     return (Path(directory) / f"{gid}.hang-notice").resolve()
 
 
-def _wait_watching(child, given, watch, held, landing=None):
+def _wait_watching(child, given, watch, held, landing=None, load=None):
     """The executor's output once it exits, its commands watched for a hang meanwhile (*A hung command*). The pipes
     are read on a thread of their own, as `communicate` reads them; a watch step that fails judges nothing."""
     done = []
@@ -3744,6 +3747,8 @@ def _wait_watching(child, given, watch, held, landing=None):
         except Exception as error:
             # The watch is best effort; the session record it would hold up is not.
             print(f"hang watch: {type(error).__name__}: {error}", file=sys.stderr)
+        if load is not None:
+            load.look(time.time())
         _follow_landing(landing)
     if not done:
         raise Refusal("the executor's output could not be read")
@@ -3763,6 +3768,7 @@ def _launch(root, directory, run, gid, entry, flag=False, open_source=None):
         directory / f"{gid}.json",
         directory / f"{gid}.session.json",
         directory / f"{gid}.pid",
+        directory / f"{gid}{task_load.SUFFIX}",
         *notice.parent.glob(f"{notice.name}*"))
     # Until the executor's pid replaces it, the file names this process, which is alive while it launches: with no
     # file a `resume` in that window would read no executor and relaunch beside this one. A refusal removes it, so
