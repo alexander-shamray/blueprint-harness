@@ -627,6 +627,22 @@ class KeepTests(unittest.TestCase):
                     mock.patch.object(Path, "home", lambda: self.home):
                 self.assertEqual(doctor.profile(), self.home / name)
 
+    def test_on_macos_bash_keeps_the_login_file_it_reads_already(self) -> None:
+        with mock.patch.dict(os.environ, {"SHELL": "/bin/bash"}), \
+                mock.patch.object(Path, "home", lambda: self.home), mock.patch.object(sys, "platform", "darwin"):
+            self.assertEqual(doctor.profile(), self.home / ".bash_profile")
+            for name in (".profile", ".bash_login", ".bash_profile"):
+                (self.home / name).touch()
+                with self.subTest(name=name):
+                    self.assertEqual(doctor.profile(), self.home / name)
+
+    def test_a_dotnet_tool_just_installed_is_on_the_path(self) -> None:
+        for system in ("macos", "linux"):
+            with self.subTest(system=system), mock.patch.dict(os.environ, {"PATH": "/usr/bin"}), \
+                    mock.patch.object(Path, "home", lambda: self.home):
+                doctor.refresh_path(system)
+                self.assertIn(str(self.home / ".dotnet/tools"), os.environ["PATH"].split(os.pathsep))
+
     def test_a_shell_that_reads_another_file_is_told_of_and_nothing_is_stored(self) -> None:
         environ = {}
         with mock.patch.dict(os.environ, {"SHELL": "/usr/bin/fish"}), \

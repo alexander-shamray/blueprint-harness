@@ -359,7 +359,7 @@ def refresh_path(system: str) -> None:
             except OSError:
                 continue
     else:
-        found = [str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+        found = [str(Path.home() / ".local/bin"), str(Path.home() / ".dotnet/tools"), "/opt/homebrew/bin", "/usr/local/bin"]
     have = os.environ.get("PATH", "").split(os.pathsep)
     os.environ["PATH"] = os.pathsep.join(have + [path for path in found if path and path not in have])
 
@@ -576,8 +576,12 @@ def profile() -> Path | None:
     shell = Path(os.environ.get("SHELL", "")).name
     if shell == "zsh":
         return Path.home() / ".zshrc"
+    if shell == "bash" and sys.platform == "darwin":
+        # A login shell reads the first of these that exists, so a new `.bash_profile` would hide either of the others.
+        logins = [Path.home() / name for name in (".bash_profile", ".bash_login", ".profile")]
+        return next((path for path in logins if path.exists()), logins[0])
     if shell == "bash":
-        return Path.home() / (".bash_profile" if sys.platform == "darwin" else ".bashrc")
+        return Path.home() / ".bashrc"
     return Path.home() / ".profile" if shell in ("", "sh", "dash", "ksh") else None
 
 
