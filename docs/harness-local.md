@@ -70,7 +70,7 @@ Beyond `docs/harness-boundaries.md`'s own, three:
   `.github/workflows/` and `payload/.github/workflows/` name
   `actions/checkout`, `actions/setup-python`, `actions/upload-artifact` and
   `actions/cache` by commit SHA, `.github/workflows/codeql.yml` names `github/codeql-action`'s
-  `init` and `analyze` so too, and `payload/.github/workflows/setup-site.yml`
+  `init`, `analyze` and `upload-sarif` so too, and `payload/.github/workflows/setup-site.yml`
   names `actions/upload-pages-artifact` and `actions/deploy-pages`, each
   with its tag in a trailing comment (#715). `.github/workflows/action-pins.yml`
   compares each with its action's newest release every Monday, by `py -3.12 -m
