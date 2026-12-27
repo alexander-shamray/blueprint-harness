@@ -81,8 +81,8 @@ loads*).
   not the tree.
 - **A wait wakes once.** CI or a scheduled check-in is waited for in one
   background task whose exit is the only wake; a headless session names
-  its `timeout`. Agents take none: start them in one message, in the
-  foreground, or in the background beside other work, where their notices
+  its `timeout`. Agents take none: start a batch in one message, in the
+  foreground, or in the background beside other work, where notices
   wake. Never poll an agent's transcript, nor hand a wait to a subagent,
   whose background task wakes nobody (`docs/harness/token-rules.md`,
   *Waits*).
