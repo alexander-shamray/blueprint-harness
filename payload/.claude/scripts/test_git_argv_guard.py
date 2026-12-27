@@ -7302,6 +7302,73 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
         self.assertAdmitted("git commit --allow-empty -m x", cwd=self.lost(live=True))
 
 
+class AWaitOverAnAgentsFiles(unittest.TestCase):
+    """A loop or a sleep over a subagent's files is refused and a read of them is not (`docs/harness/token-rules.md`,
+    *Waits*), in the shapes sessions wrote."""
+
+    judge = TheGitArgvGuard.judge
+    assertRefused = TheGitArgvGuard.assertRefused
+    assertAdmitted = TheGitArgvGuard.assertAdmitted
+
+    TASKS = "D:/tmp/claude/3bc371cbe64795c5/81f2a309-2456-4250-a945-2fac75240846/tasks"
+    AGENT = f"{TASKS}/ab9e794fbfc6cb912.output"
+    SHELL = f"{TASKS}/bqyfxr395.output"
+    TRANSCRIPTS = "C:/Users/x/.claude/projects/C--dev-x/81f2a309-2456-4250-a945-2fac75240846/subagents"
+
+    def test_a_wait_over_an_agents_files_is_refused_and_names_the_right_form(self):
+        idle = '[ $(( $(date +%s) - $(stat -c %Y "$F") )) -gt 90 ]'
+        for command in (
+            "cat > artifacts/scratch/wait.py <<'E'\n"
+            "import sys,time,pathlib\n"
+            "fs=[pathlib.Path(a) for a in sys.argv[1:]]\n"
+            "end=time.time()+1500\n"
+            "while time.time()<end and not all(done(p) for p in fs): time.sleep(5)\n"
+            "E\n"
+            f'T="{self.TASKS}"\n'
+            "py -3.12 artifacts/scratch/wait.py $T/ab9e794fbfc6cb912.output $T/a4eee13b5570e714f.output",
+            f'while ! grep -q SubagentHandback "{self.AGENT}"; do sleep 5; done',
+            f'F="{self.AGENT}"; until {idle}; do sleep 10; done; date',
+            f'F="{self.AGENT}"\nuntil {idle}\ndo :\ndone',
+            f'F="{self.AGENT}"; for i in $(seq 60); do {idle} && break; sleep 5; done',
+            f'sleep 90; cat "{self.AGENT}"',
+            f'D="{self.TRANSCRIPTS}"; until F=$(ls -t "$D"/*.jsonl | head -1); {idle}; do sleep 5; done',
+            'until grep -q done "$D"/subagents/agent-ab9e794fbfc6cb912.jsonl; do sleep 5; done',
+            "sleep 60 && tail -3 ~/.claude/projects/*/*/subagents/*.jsonl",
+            f'tail -f "{self.AGENT}"',
+            f'tail -n 5 -F "{self.AGENT}"',
+            f'tail --follow=name "{self.AGENT}"',
+        ):
+            with self.subTest(command=command):
+                self.assertIn("run_in_background false", self.assertRefused(command))
+
+    def test_a_plain_read_of_an_agents_files_is_admitted(self):
+        for command in (
+            f'cat "{self.AGENT}"',
+            f'tail -n 5 "{self.AGENT}"',
+            f'tail -5 "{self.AGENT}" | cut -c1-200',
+            f'grep -c "sleep 5" "{self.AGENT}"',
+            f'grep -E "a|sleep(" "{self.AGENT}"',
+            f'ls -la "{self.TRANSCRIPTS}"',
+            f'for f in "{self.TRANSCRIPTS}"/*.jsonl; do tail -n 1 "$f"; done',
+            f'while read -r line; do echo "$line"; done < "{self.AGENT}"',
+            f'while IFS= read -r line; do echo "$line"; done < "{self.AGENT}"',
+            f"py -3.12 - <<'E'\nfor line in open('{self.AGENT}'):\n    print(line)\nE",
+        ):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+
+    def test_a_wait_over_anything_else_is_admitted(self):
+        # A background shell's output is not an agent's, and a word that only names the directory is no path in one.
+        for command in (
+            f'until grep -q total: "{self.SHELL}"; do sleep 2; done',
+            f'tail -f "{self.SHELL}"',
+            "sleep 5; ls docs/subagents",
+            "sleep 5; curl -s http://localhost/v1/tasks/1.output",
+        ):
+            with self.subTest(command=command):
+                self.assertAdmitted(command)
+
+
 class TheListsTheGuardReads(unittest.TestCase):
     """What the write check and the push guard are looking at, not what they found."""
 

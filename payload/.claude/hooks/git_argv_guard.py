@@ -6299,6 +6299,35 @@ def powershell_git(command):
     )
 
 
+# A subagent's own files: its `tasks/<id>.output`, whose id is an `a` and sixteen hex digits where a shell's is not, and
+# its transcript under a session's `subagents` directory. A script handed `$T/<id>.output` holds the first alone.
+AGENT_FILE = re.compile(
+    r"\ba[0-9a-f]{16}\.output\b"
+    r"|(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\*|\$\w+|\$\{\w+\})[\"']*[\\/]+subagents\b")
+# What waits: a `sleep` run by a shell or a script, a shell's `while` or `until` that reads no lines, a followed `tail`.
+# Read as text, since the wait may stand in a script a heredoc writes. A `for` over the files alone is a read.
+WAITING = re.compile(
+    r"(?:^|(?<!\\)[;&|({]|\b(?:do|then|else)\b)[ \t]*sleep[ \t]"
+    r"|\bsleep\([ \t]*[\w.]"
+    r"|\b(?:while|until)[ \t]+(?!(?:IFS=\S*[ \t]+)?read\b)[^\n]*?[;\n][ \t]*do\b"
+    r"|\btail[ \t](?:[^|;&\n]*[ \t])?(?:-[a-z0-9]*[fF]|--follow)(?![\w-])",
+    re.MULTILINE)
+
+
+def agent_wait(command):
+    """The refusal for a command that waits over a subagent's output file or transcript, or None."""
+    if not AGENT_FILE.search(command) or not WAITING.search(command):
+        return None
+    return (
+        "this command waits over a subagent's output file or transcript, which "
+        "need not show that the agent has ended, and the agent's own notice "
+        "cannot reach the session while the command stands. Take the wait out: "
+        "an agent started with run_in_background false answers in the results of "
+        "the message that started it, and one already in the background wakes the "
+        "session by its notice, so do other work or end the turn. A plain read of "
+        "the file is admitted (docs/harness/token-rules.md, Waits).")
+
+
 GIT_WORD = re.compile(r"(?i)(?<![\w.])git(?:\.(?:exe|cmd|bat|com))?(?![\w.])")
 
 
@@ -6385,7 +6414,7 @@ def main():
             raise RuntimeError(f"path_grammar.py did not load:\n{GRAMMAR_FAILURE}")
         reason = main_checkout_reason(command) or (
             powershell_git(command) if tool == "PowerShell"
-            else scan_budget(command) or offence(command))
+            else scan_budget(command) or offence(command) or agent_wait(command))
     except Exception:  # noqa: BLE001 - the direction is the point
         # A crash is empty stdout, which `PreToolUse` reads as non-blocking, so it
         # refuses this command; an unreadable event above says nothing about any
