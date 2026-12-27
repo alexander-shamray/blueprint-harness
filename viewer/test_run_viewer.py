@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from viewer import run_viewer as rv, search_index, shared, task_graph
+from viewer import read_pulls, run_viewer as rv, search_index, shared, task_graph
 from viewer.whole_page import IMPORT, part, whole
 import conduct_board
 import gh_limit
@@ -62,7 +62,9 @@ def brief(counts):
 @contextlib.contextmanager
 def fixed_day():
     day = date.today()
-    with mock.patch.object(rv, "date", mock.Mock(wraps=date, today=lambda: day)):
+    with contextlib.ExitStack() as held:
+        for each in (read_pulls, rv):
+            held.enter_context(mock.patch.object(each, "date", mock.Mock(wraps=date, today=lambda: day)))
         yield day
 
 
@@ -1207,7 +1209,7 @@ class TotalTests(ListCase):
             "worst",
             lambda: types.SimpleNamespace(share=100, reset=time.time() + 60, at=time.time())
         ):
-            spent = rv.unasked()
+            spent = read_pulls.unasked()
             self.assertFalse(heads()[0]["stale"]["held"])
         # What the last try met counts, and not the limit as it is by now.
         read("shop", 30, spent)
@@ -2934,8 +2936,8 @@ class PullsTests(unittest.TestCase):
     TODAY = {"day": "2026-01-01", "since": None, "filed": [], "gone": [4]}
 
     def setUp(self):
-        self.moved = rv.moved
-        held = mock.patch.object(rv, "moved", return_value=self.TODAY)
+        self.moved = read_pulls.moved
+        held = mock.patch.object(read_pulls, "moved", return_value=self.TODAY)
         held.start()
         self.addCleanup(held.stop)
         self.enterContext(mock.patch.dict(
@@ -2993,7 +2995,7 @@ class PullsTests(unittest.TestCase):
     def test_the_run_began_when_its_state_says_and_with_none_open_never(self):
         with tempfile.TemporaryDirectory() as held:
             root, state = Path(held), Path(held) / "artifacts" / "conduct" / RUN / "state.json"
-            self.assertIsNone(rv.begun(root))
+            self.assertIsNone(read_pulls.begun(root))
             state.parent.mkdir(parents=True)
             (state.parent.parent / "open").write_text(RUN, encoding="utf-8")
             for text, at in (
@@ -3003,16 +3005,16 @@ class PullsTests(unittest.TestCase):
             ):
                 state.write_text(text, encoding="utf-8")
                 with self.subTest(text):
-                    self.assertEqual(at, rv.begun(root))
+                    self.assertEqual(at, read_pulls.begun(root))
 
     def rows(self, *rows, issues=()):
         with mock.patch.object(sync_pr, "read_json", side_effect=[list(rows), issues]), mock.patch.object(
-            rv,
+            read_pulls,
             "behind",
             return_value=4
         ), \
-                mock.patch.object(rv, "linked_pulls", return_value={}):
-            return rv.open_pulls(Path("harness"), Path("shop"), "own/shop")
+                mock.patch.object(read_pulls, "linked_pulls", return_value={}):
+            return read_pulls.open_pulls(Path("harness"), Path("shop"), "own/shop")
 
     def pull(self, number, head="chore/harness-sync-abc1234", **fields):
         return {
@@ -3077,7 +3079,7 @@ class PullsTests(unittest.TestCase):
 
     @staticmethod
     def page(*changed, red=(), after=None):
-        """An answer to `rv.LINKED`: each changed one as (number, state, when, what it closes)."""
+        """An answer to `read_pulls.LINKED`: each changed one as (number, state, when, what it closes)."""
         return {"data": {"repository": {
             "open": {"nodes": [{
                 "number": number,
@@ -3097,7 +3099,7 @@ class PullsTests(unittest.TestCase):
 
     def linked(self, known, *pages):
         with mock.patch.object(sync_pr, "read_json", side_effect=list(pages)) as read:
-            found = rv.linked_pulls("own/shop", known)
+            found = read_pulls.linked_pulls("own/shop", known)
         self.assertEqual(len(pages), read.call_count)
         return found, [call.args[0] for call in read.call_args_list]
 
@@ -3155,9 +3157,12 @@ class PullsTests(unittest.TestCase):
 
     def test_what_is_known_of_one_repository_is_kept_from_one_reading_to_the_next_apart_from_anothers(self):
         seen = []
-        with mock.patch.object(sync_pr, "read_json", return_value=[]), \
-                mock.patch.object(rv, "linked_pulls", side_effect=lambda slug, known: seen.append((slug, known)) or {}):
-            read = rv.Pulls().read
+        linked = mock.patch.object(
+            read_pulls,
+            "linked_pulls",
+            side_effect=lambda slug, known: seen.append((slug, known)) or {})
+        with mock.patch.object(sync_pr, "read_json", return_value=[]), linked:
+            read = read_pulls.Pulls().read
             for name in ("shop", "shop", "shed"):
                 read(Path("harness"), Path(name), f"own/{name}")
         self.assertIs(seen[0][1], seen[1][1])
@@ -3191,14 +3196,14 @@ class PullsTests(unittest.TestCase):
                 (root / name).write_text(name, encoding="utf-8")
                 git("add", name)
                 git("commit", "-q", "-m", name)
-            self.assertIsNone(rv.behind(root, root))
+            self.assertIsNone(read_pulls.behind(root, root))
             (root / ".harness" / "manifest.json").write_text(
                 json.dumps({"harness_commit": first, "files": {}}),
                 encoding="utf-8")
             git("add", ".")
             git("commit", "-q", "-m", "manifest")
             git("update-ref", sync_pr.MAIN, "HEAD")
-            self.assertEqual(2, rv.behind(root, root))
+            self.assertEqual(2, read_pulls.behind(root, root))
 
     def test_a_reading_goes_on_behind_the_page_and_a_failed_one_keeps_the_last(self):
         answers, clock = [{"sync": None, "bumps": [1]}, sync_pr.Refusal("no network"), {"sync": None, "bumps": []}], [0.0]
@@ -3211,7 +3216,7 @@ class PullsTests(unittest.TestCase):
             if isinstance(answer, Exception):
                 raise answer
             return answer
-        pulls = rv.Pulls(read)
+        pulls = read_pulls.Pulls(read)
 
         def settled():
             for thread in threading.enumerate():
@@ -3228,7 +3233,7 @@ class PullsTests(unittest.TestCase):
             self.assertEqual((first, ""), settled())
             self.assertEqual(1, len(asked))
             for expected in ((first, "no network"), ({"sync": None, "bumps": []}, "")):
-                clock[0] += rv.PULLS_EVERY
+                clock[0] += read_pulls.PULLS_EVERY
                 pulls.of("harness", "shop", "own/shop")
                 self.assertEqual(expected, settled())
         self.assertEqual([("harness", "shop", "own/shop")] * 3, asked)

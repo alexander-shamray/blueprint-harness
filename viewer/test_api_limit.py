@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest import mock
 
-from viewer import run_viewer as rv
+from viewer import read_pulls, run_viewer as rv
 import conduct_board
 from harness_sync import weekly_limit
 import gh_limit
@@ -26,7 +26,7 @@ class TheLimit(unittest.TestCase):
 
     def pulls(self, read=None):
         """(what one reading left, in how many seconds the next is due)."""
-        pulls = rv.Pulls(read or (lambda *args: self.asked.append(args) or {"labels": {}}))
+        pulls = read_pulls.Pulls(read or (lambda *args: self.asked.append(args) or {"labels": {}}))
         entry = {"due": 0, "found": {}, "why": ""}
         pulls._ask(entry, "root", "path", "o/r")
         return entry, round(entry["due"] - time.monotonic())
@@ -53,9 +53,9 @@ class TheLimit(unittest.TestCase):
             row["detail"])
 
     def test_the_page_asks_less_and_then_nothing(self):
-        self.assertEqual(rv.PULLS_EVERY, self.pulls()[1])
+        self.assertEqual(read_pulls.PULLS_EVERY, self.pulls()[1])
         self.spend(80)
-        self.assertEqual(rv.PULLS_EVERY * rv.PULLS_SLOWER, self.pulls()[1])
+        self.assertEqual(read_pulls.PULLS_EVERY * read_pulls.PULLS_SLOWER, self.pulls()[1])
         self.assertEqual(2, len(self.asked))
         self.spend(95)
         entry, _ = self.pulls()
@@ -70,7 +70,7 @@ class TheLimit(unittest.TestCase):
         runs = rv.Runs("root", "projects")
         with mock.patch.object(board, "pool_facts", return_value={"idle": idle}):
             words = [why["text"] for why in runs._pool("run")["idle"][0]["why"]]
-        self.assertEqual([rv.unasked(), "as it is"], words)
+        self.assertEqual([read_pulls.unasked(), "as it is"], words)
 
     def test_a_reading_the_limit_refused_says_so_in_the_pages_words(self):
         def refused(*_):
