@@ -560,6 +560,76 @@ def headline(name, given):
     return first[:300], cut(whole) if more or len(first) > 300 else ""
 
 
+# So many compactions of an executor's context within so many minutes are said on its card.
+SQUEEZED, SQUEEZE = 3, timedelta(minutes=30)
+# What Claude Code writes as a user's message: measure/transcript-shapes.md.
+COMMAND_NAME = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>([^<]*)</command-name>")
+COMMAND_ARGS = re.compile(r"<command-args>(.*)</command-args>", re.DOTALL)
+NOTICE = "<task-notification>"
+NOT_SAID = ("<local-command", "<bash-stdout>", "<bash-stderr>", "<system-reminder>", "[Request interrupted")
+RELOADED = "(Reload of "
+ENDINGS = {"completed": "закончена", "failed": "с ошибкой", "killed": "остановлена", "stopped": "остановлена"}
+
+
+def is_compaction(record):
+    return record.get("type") == "system" and record.get("subtype") == "compact_boundary"
+
+
+def compaction(record):
+    """The line of one compaction, without the numbers its record lacks."""
+    about = record.get("compactMetadata") if isinstance(record.get("compactMetadata"), dict) else {}
+    before, after, took = (count(about.get(key)) for key in ("preTokens", "postTokens", "durationMs"))
+    minutes, seconds = divmod(round(took / 1000), 60)
+    said = [f"{round(before / 1000)} → {round(after / 1000)} тыс. токенов"] if before and after else []
+    said += [f"{minutes} мин {seconds} с" if minutes else f"{seconds} с"] if took else []
+    return ": ".join(["Память сжата", *([", ".join(said)] if said else [])])
+
+
+def squeezed(times):
+    """How many of these compactions are of the last SQUEEZE, 0 where they are fewer than SQUEEZED."""
+    since = datetime.now(timezone.utc) - SQUEEZE
+    late = sum(at >= since for at in filter(None, map(conduct_board.moment, times)))
+    return late if late >= SQUEEZED else 0
+
+
+def ending(text):
+    """What a background task's notification says: its name and how it ended."""
+    summary, status = (found[1].strip() if (found := re.search(rf"<{tag}>(.*?)</{tag}>", text, re.DOTALL)) else ""
+                       for tag in ("summary", "status"))
+    name, code = re.search(r'"(.*)"', summary, re.DOTALL), re.search(r"exit code (\d+)\W*$", summary)
+    if not name or not status:
+        return " ".join(summary.split())
+    return (f"«{' '.join(name[1].split())}» — {ENDINGS.get(status, status)}" + (f", код {code[1]}" if code else ""))
+
+
+def received(record, text):
+    """What a text on the user's side is: a task or a word somebody gave, or what Claude Code wrote there itself."""
+    origin = record.get("origin").get("kind") if isinstance(record.get("origin"), dict) else None
+    if record.get("isCompactSummary"):
+        return {"kind": "fold", "tool": "Сводка", "title": "", "text": cut(text)}
+    if origin == "task-notification" or text.startswith(NOTICE):
+        return {"kind": "service", "tool": "Фоновая задача", "title": ending(text), "text": cut(text)}
+    # A channel brings what a person wrote elsewhere, though its record is marked as Claude Code's own.
+    if record.get("isMeta") and origin not in ("human", "channel"):
+        return {
+            "kind": "fold" if text.startswith(RELOADED) else "service",
+            "tool": "Служебное",
+            "title": "",
+            "text": cut(text)}
+    if text.startswith(NOT_SAID):
+        return {"kind": "service", "tool": "Служебное", "title": "", "text": cut(text)}
+    called = COMMAND_NAME.match(text)
+    if called:
+        given = COMMAND_ARGS.search(text)
+        first, *rest = given[1].strip().splitlines() if given and given[1].strip() else [""]
+        return {
+            "kind": "prompt",
+            "tool": called[1].strip(),
+            "title": first[:300],
+            "text": cut(given[1].strip()) if rest or len(first) > 300 else ""}
+    return {"kind": "prompt", "title": "", "text": cut(text)}
+
+
 def entries(record):
     """What one transcript line shows on the page: nothing for the bookkeeping lines."""
     if not isinstance(record, dict):
@@ -567,6 +637,8 @@ def entries(record):
     kind, at = record.get("type"), record.get("timestamp")
     if kind == "pr-link":
         return [{"at": at, "kind": "pr", "title": f"PR #{record.get('prNumber')}", "text": ""}]
+    if is_compaction(record):
+        return [{"at": at, "kind": "compact", "title": compaction(record), "text": ""}]
     message = record.get("message")
     if kind not in ("user", "assistant") or not isinstance(message, dict):
         return []
@@ -578,14 +650,16 @@ def entries(record):
             continue
         shape = block.get("type")
         if shape == "text" and str(block.get("text") or "").strip():
+            text = str(block["text"]).strip()
             found.append({
                 "at": at,
-                "kind": "say" if kind == "assistant" else "prompt",
-                "title": "",
-                "text": cut(str(block["text"]).strip())})
+                **({"kind": "say", "title": "", "text": cut(text)} if kind == "assistant"
+                   else received(record, text))})
         elif shape == "tool_use":
             given = block.get("input") if isinstance(block.get("input"), dict) else {}
             title, text = headline(block.get("name"), given)
+            if block.get("name") == "Skill" and title:
+                title = f"/{title} {given.get('args') or ''}".strip().splitlines()[0][:300]
             found.append({
                 "at": at,
                 "kind": "tool",
@@ -633,7 +707,7 @@ NOTES = re.compile(r"(^|[\\/])artifacts[\\/]")
 class Progress:
     """What a running session's transcript says so far, read on from where the last poll stopped."""
 
-    NEW = {"rounds": 0, "pr": None, "last": "", "stage": "", "stage_since": None}
+    NEW = {"rounds": 0, "pr": None, "last": "", "stage": "", "stage_since": None, "compactions": ()}
 
     def __init__(self):
         self.seen, self.lock = {}, threading.Lock()
@@ -659,6 +733,8 @@ class Progress:
     def _take(entry, record):
         if isinstance(record, dict) and record.get("type") == "pr-link":
             entry["pr"] = record.get("prNumber")
+        if isinstance(record, dict) and is_compaction(record):
+            entry["compactions"] += (record.get("timestamp"),)
         message = record.get("message") if isinstance(record, dict) else None
         content = message.get("content") if isinstance(message, dict) else None
         does, at = {}, record.get("timestamp") if isinstance(record, dict) else None
@@ -857,12 +933,16 @@ class Runs:
             "last": "",
             "activity": None,
             "stage": "",
-            "stage_since": None}
+            "stage_since": None,
+            "squeezed": 0}
         file = self.transcript(path, directory, gid, entry)
         shown.update(log=file is not None, alive=working)
         if working and file:
             live = self.progress.of(file)
-            shown.update({**live, "pr": shown["pr"] or live["pr"]}, activity=last_write(file))
+            shown.update(
+                {**live, "pr": shown["pr"] or live["pr"]},
+                activity=last_write(file),
+                squeezed=squeezed(live.pop("compactions")))
         return shown
 
     @staticmethod

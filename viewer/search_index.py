@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 # What the file holds: another number is another shape, and the index is made again.
-VERSION = 1
+VERSION = 2
 KEPT_DAYS = 30
 # Bytes of the index, which with its write-ahead log stay under a gigabyte.
 BOUND = 950_000_000

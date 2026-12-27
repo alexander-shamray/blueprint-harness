@@ -320,7 +320,7 @@ mark { background: var(--hit); color: var(--text); }
     <h2 id="whose"></h2><button id="sifts" class="plain" type="button" aria-expanded="false" aria-controls="bar"><span></span></button>
     <select id="agent" aria-label="Чей журнал"></select>
     <select id="kind" aria-label="Что показывать">
-      <option value="">всё</option><option value="say prompt pr">сообщения</option>
+      <option value="">всё</option><option value="say prompt pr compact">сообщения</option>
       <option value="tool">команды</option><option value="error">ошибки</option></select>
     <input id="search" type="search" placeholder="Поиск в журнале" aria-label="Поиск в журнале">
     <label><input type="checkbox" id="follow" checked> следить за новым</label><span id="count" class="dim"></span><small id="alike" role="status"></small>
@@ -332,7 +332,7 @@ mark { background: var(--hit); color: var(--text); }
   <div id="where">
     <select id="lookrepo" aria-label="Репозиторий"></select><select id="lookrun" aria-label="Запуск"></select>
     <select id="lookkind" aria-label="Что искать">
-      <option value="">всё</option><option value="say prompt pr">сообщения</option>
+      <option value="">всё</option><option value="say prompt pr compact">сообщения</option>
       <option value="tool">команды</option><option value="error">ошибки</option></select>
     <select id="lookdays" aria-label="За какое время">
       <option value="1">за сутки</option><option value="7">за 7 дней</option><option value="30">за 30 дней</option></select>
@@ -567,7 +567,7 @@ function task(key, query, parts, hasLog) {
   if (parts.quiet) top.append(parts.quiet);
   const info = el("span", "dim", parts.info);
   for (const count of parts.waited ?? []) info.append(" · ", count);
-  const state = [info, ...parts.last ? [el("span", "dim last", parts.last)] : []];
+  const state = [info, ...parts.warn ? [sketch("small", "wait last", parts.warn)] : [], ...parts.last ? [el("span", "dim last", parts.last)] : []];
   b.append(top);
   // What a card is at stands in `under` where its tasks come between, and the button is still described by it.
   if (parts.under) { parts.under.append(...state); b.setAttribute("aria-description", state.map(e => e.textContent).join(" · ")); } else b.append(...state);
@@ -642,6 +642,7 @@ function groupTask(n, g) {
   const under = many ? el("div") : null;
   const row = task(key, { repo: n.repo, run: n.run, group: g.id }, { icon, cls, info, under,
     title: many ? `${ids.length} ${plural(ids.length, "задача", "задачи", "задач")} в одной работе` : g.title, waited: waitedOf(g.waited), time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason, marks: marksOf(g.tasks),
+    warn: g.squeezed ? `⚠ память сжимается часто: ${g.squeezed} ${plural(g.squeezed, "раз", "раза", "раз")} за 30 минут` : "",
     quiet: quiet(g.activity) }, g.log);
   if (!led && !many) return row;
   // Beside the button and not in it, since a button holds no link; the frame round both is as good to press, but for a link.
@@ -1535,8 +1536,9 @@ function entryRow(e) {
   const shown = (cls, written) => { const box = markdown(el("div", cls), written.split("\n")); text += `\n${pieces(box).text}`; return box; };
   let body;
   if (e.kind === "say" || e.kind === "pr") body = shown(`say ${e.kind === "pr" ? "ok" : ""}`, e.text || e.title);
+  else if (e.kind === "compact") { body = el("details"); body.append(el("summary", "dim", e.title)); squeeze = { row, text }; }
   else {
-    const name = { tool: e.tool, prompt: "Задание", error: "✗ Ошибка", result: "Вывод" }[e.kind];
+    const name = e.tool || { prompt: "Задание", error: "✗ Ошибка", result: "Вывод" }[e.kind];
     const first = e.title || e.text.split("\n", 1)[0].slice(0, 200);
     const cls = { tool: "run", error: "bad" }[e.kind] || "dim";
     if (e.text && (e.title || e.text !== first)) {
@@ -1547,6 +1549,16 @@ function entryRow(e) {
   }
   row.append(el("span", "dim", clock(e.at)), body);
   drawnRows.set(row, findable(text, spoken));
+  return row;
+}
+// The newest compaction drawn, with all its row says, and the row of each entry that stands folded in one, by its number.
+let squeeze = null;
+const within = new Map();
+// The summary a compaction leaves and the skill loaded again after it go under its line. Gives that line's row.
+function foldIn(e) {
+  const written = markdown(el("div", "say"), e.text.split("\n")), { row } = squeeze;
+  row.lastChild.append(el("p", "dim", e.tool), written); within.set(e.nth, row);
+  squeeze.text += `\n${e.text}\n${pieces(written).text}`; drawnRows.set(row, findable(squeeze.text, spoken));
   return row;
 }
 
@@ -1562,7 +1574,7 @@ function tell() {
   light(rows);
 }
 // The log is another's: what is typed is looked for in it from the start.
-function anew() { hunt.stop(); spoken = lexicon(); quest = searchFor($("search").value); $("alike").textContent = ""; light([]); tellSifts(); }
+function anew() { hunt.stop(); squeeze = null; within.clear(); spoken = lexicon(); quest = searchFor($("search").value); $("alike").textContent = ""; light([]); tellSifts(); }
 // What the journal is sifted by, in the one line a phone folds that into.
 function tellSifts() { $("sifts").firstChild.textContent = [...["agent", "kind"].map(name => $(name).selectedOptions[0]?.text), $("search").value.trim() && `«${$("search").value.trim()}»`].filter(Boolean).join(" · "); }
 $("sifts").onclick = () => $("sifts").setAttribute("aria-expanded", String($("sifts").ariaExpanded !== "true"));
@@ -1610,11 +1622,15 @@ async function log() {
     guest = ""; full = !got.more;
     [cursor, session] = [got.next, got.session];
     agents(got.agents, got.agent);
-    // A session records its pull request again at every push.
-    const rows = got.entries.map(e => ({ ...e, nth: met++ })).filter(e => e.kind !== "pr" || pull !== (pull = e.title)).map(entryRow);
-    const tall = $("log").scrollHeight, box = rolls($("log")), top = box.scrollTop;
+    const tall = $("log").scrollHeight, box = rolls($("log")), top = box.scrollTop, rows = [], changed = new Set();
+    for (const e of got.entries.map(e => ({ ...e, nth: met++ }))) {
+      // A session records its pull request again at every push.
+      if (e.kind === "pr" && pull === (pull = e.title)) continue;
+      if (e.kind === "fold" && squeeze) { changed.add(foldIn(e)); continue; }
+      rows.push(entryRow(e)); changed.add(rows.at(-1));
+    }
     $("log").prepend(...rows.toReversed());
-    if (rows.length || got.reset) sift(rows);
+    if (changed.size || got.reset) sift(changed);
     // What is being read stays where it is while newer entries come in above it.
     if (readAt) settleLog();
     else if (rows.length) box.scrollTop = $("follow").checked ? 0 : top + $("log").scrollHeight - tall;
@@ -1645,7 +1661,7 @@ function spot() {
 function settleLog() {
   if (!inSight($("log")) || !full) return;
   const box = $("log"), roll = rolls(box), rows = [...box.querySelectorAll(".entry")], row = readAt && rows.at(-1 - readAt.n);
-  const led = readAt?.nth != null && rows.find(each => each.dataset.nth === String(readAt.nth));
+  const led = readAt?.nth != null && (within.get(readAt.nth) ?? rows.find(each => each.dataset.nth === String(readAt.nth)));
   if (led) {
     const fold = led.querySelector("details"); if (fold) fold.open = true;
     led.className = "entry at"; roll.scrollTop = led.offsetTop - brink(box) - 40;
@@ -2491,7 +2507,8 @@ async function stay() {
   catch (e) { if (mine === looked) $("fresh").textContent = e.told ? e.message : "Сервер не отвечает"; }
   if (mine === looked) lookLater = setTimeout(stay, 5000);
 }
-const ENTRY = { say: ["dim", ""], prompt: ["dim", "Задание"], pr: ["ok", ""], tool: ["run", "Команда"], error: ["bad", "✗ Ошибка"], result: ["dim", "Вывод"] };
+const ENTRY = { say: ["dim", ""], prompt: ["dim", "Задание"], pr: ["ok", ""], tool: ["run", "Команда"], error: ["bad", "✗ Ошибка"], result: ["dim", "Вывод"],
+  compact: ["dim", ""], service: ["dim", ""], fold: ["dim", ""] };
 function showHits({ groups, cut, full }, text) {
   const quest = searchFor(text), known = lexicon(), hits = groups.flatMap(g => g.hits);
   for (const _ of quest.over(hits.map(h => findable(h.text, known))));
