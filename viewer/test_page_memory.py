@@ -743,10 +743,10 @@ cases["a task's links are worked by the keyboard at any width, and a click on on
         same(box(a).right <= doc.documentElement.clientWidth, true, `${here} is in sight`); a.addEventListener("click", event => event.preventDefault()); a.click(); }
       same(rows(), was, `a click in ${here}`); }
     const own = $("#ways .pulls button"), link = () => $("#ways .pulls a"); same(own.textContent, "ещё 2", "the older ones"); own.focus(); own.click();
-    same([$$("#ways .pulls a").filter(a => a.offsetWidth).map(a => a.textContent), chosen()], [["PR #4 ⊘ не слит", "PR #6 ✓ слит", "PR #9 ✗ CI красный"], held], "opened in order");
+    same([$$("#ways .pulls a").filter(a => a.offsetWidth).map(a => a.textContent), chosen()], [["PR #4", "PR #6", "PR #9"], held], "opened in order");
     // The journal's links are drawn again only when they say something new, and the focus stays on one either way.
     link().focus(); const { links, ...runs } = given.runs, more = { ...links, "shop#7": { ...links["shop#7"], pulls: links["shop#7"].pulls.map(p => ({ ...p, state: "merged" })) } };
-    await post("/given", { runs: { ...runs, links: more } }); await until(() => !$("#ways").textContent.includes("CI"), "the refresh"); same($$("#ways .pulls a").length, 3, "still open");
+    await post("/given", { runs: { ...runs, links: more } }); await until(() => !$("#ways").textContent.includes("не прошли"), "the refresh"); same($$("#ways .pulls a").length, 3, "still open");
     same(doc.activeElement.dataset.key, link().dataset.key, "the focus");
     await toGraph(); type($("#find"), "PR 4"); await until(() => $$("#finds li").length === 1, "the task"); key($("#find"), "Enter"); await until(() => part("task") === "shop#3", "found by its pull request");
     const card = $("#card .pulls a"); card.focus(); await post("/given", { graph: { ...given.graph, nodes: given.graph.nodes.map(t => ({ ...t, title: `${t.title} again` })) } });

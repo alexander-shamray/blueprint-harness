@@ -1826,25 +1826,16 @@ class GraphTests(Case):
         self.held("#1", run="20250102-010101", status="returned", pr=6, decisions=["merged #5 from fix/a", 7])
         self.held("#1", run="20250103-010101", status="returned", pr=None)
         self.put(self.night.parent / "20250103-010101" / "A1.json", {"pr": 8})
-        for why, known in (("HTTP 502", {}), ("", {})):
+        for why in ("HTTP 502", ""):
             self.pulls["own/shop"] = {}, why
             with self.subTest(why):
                 self.assertEqual(
                     [(4, "merged", False), (5, "merged", False), (6, "", False), (8, "", False)],
                     self.links()["shop#1"][1])
                 self.assertEqual([(4, "merged", False)], self.links()["shop#2"][1])
-                self.assertEqual(known, {k: v for k, v in self.runs.graph()["links"]["shop#1"].items() if k == "known"})
         # One that a night has merged and GitHub does not know so is as GitHub says.
         self.told(p4=("closed",))
         self.assertEqual((4, "closed", False), self.links()["shop#1"][1][0])
-
-    def test_when_github_last_told_is_with_the_links_only_while_it_does_not(self):
-        self.tasks(self.row(1))
-        for why, known in (("", None), ("HTTP 502", "2026-01-02T00:00:00+00:00")):
-            self.told(why=why, p5=("open", 1))
-            with self.subTest(why):
-                link = self.runs.graph()["links"]["shop#1"]
-                self.assertEqual((known, 5), (link.get("known"), link["pulls"][0]["number"]))
 
     def test_the_pull_request_a_live_executor_works_on_is_marked(self):
         self.held("#1", status="running", session_id=None, pr=None)
@@ -3074,15 +3065,17 @@ class PullsTests(unittest.TestCase):
                 (4, "OPEN", "4", []),
                 (6, "OPEN", "4", []),
                 (7, "OPEN", "4", []),
+                (8, "OPEN", "4", []),
                 (3, "MERGED", "3", [("own/shop", 1), ("own/shop", 2)]),
                 (2, "CLOSED", "2", []),
-                red=((5, "FAILURE"), (4, "PENDING"), (6, "ERROR"), (7, None))))
+                red=((5, "FAILURE"), (4, "PENDING"), (6, "ERROR"), (7, None), (8, "SUCCESS"))))
         self.assertEqual(
             {
                 5: ("red", [1]),
-                4: ("open", []),
+                4: ("checks", []),
                 6: ("red", []),
                 7: ("open", []),
+                8: ("green", []),
                 3: ("merged", [1, 2]),
                 2: ("closed", [])},
             {number: (each["state"], each["issues"]) for number, each in found.items()})
@@ -6430,13 +6423,14 @@ class SearchTests(ScriptCase):
 LINKS_DRIVER = r"""
 const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))];
 const text = node => typeof node === "string" ? node : node.hidden ? "" : (node.kids || []).map(text).join("");
-const look = box => ({ text: text(box).replace(/\s+/g, " ").trim(), links: all(box, node => node.href).map(a => a.href), titles: all(box, node => node.href).map(a => a.title),
+const look = box => ({ text: text(box).replace(/\s+/g, " ").trim(), links: all(box, node => node.href).map(a => a.href), titles: all(box, node => node.href).map(a => a.title), names: all(box, node => node.href).map(text),
   buttons: all(box, node => node.tag === "button").map(text), inside: all(box, node => node.tag === "button").flatMap(b => all(b, node => node.href)).length });
 Object.assign(traced, given.links); const seen = {}, wrap = parts => { const box = el("div"); box.append(...parts); return box; };
 for (const [name, ids] of Object.entries(given.pulls ?? {})) {
   const box = wrap(pullsOf(ids, name)), more = all(box, node => node.tag === "button")[0]; seen[name] = [look(box)];
   if (more) { more.onclick(); seen[name].push(look(box)); unfolded.clear(); } }
 if (given.group) seen.group = look(groupTask(given.night, given.group));
+if (given.ways) seen.ways = look(wrap(waysOf(given.ways, "k")));
 if (given.item) seen.item = look(wrap(askedOf(given.item)));
 if (given.rows) seen.rows = look(taskList("k", Object.keys(given.rows), given.rows));
 if (given.graph) {
@@ -6451,7 +6445,7 @@ process.stdout.write(JSON.stringify(seen));
 class LinksPageTests(ScriptCase):
     HOME = "https://github.com/own/shop"
 
-    def link(self, number, *pulls, sync=False, **fields):
+    def link(self, number, *pulls, sync=False):
         return {
             "url": None if sync else f"{self.HOME}/issues/{number}",
             "pulls": [
@@ -6461,8 +6455,7 @@ class LinksPageTests(ScriptCase):
                     "title": f"T{n}",
                     "state": state,
                     **dict.fromkeys(more, True)}
-                for n, state, *more in pulls],
-            **fields}
+                for n, state, *more in pulls]}
 
     def test_the_newest_is_shown_and_the_rest_open_beside_it_in_order(self):
         seen = self.drive(
@@ -6478,25 +6471,59 @@ class LinksPageTests(ScriptCase):
                     "three": ["shop#3"],
                     "both": ["shop#2", "shop#3"]}})
         self.assertEqual([""], [each["text"] for each in seen["none"]])
-        self.assertEqual(["PR #5 ○ открыт"], [each["text"] for each in seen["one"]])
+        self.assertEqual(["PR #5"], [each["text"] for each in seen["one"]])
         self.assertEqual(
             [
-                "PR #30 ✗ CI красный ◂ текущий ещё 2",
-                "PR #5 ⊘ не слит · PR #12 ✓ слит · PR #30 ✗ CI красный ◂ текущий ещё 2"],
+                "PR #30 ✗ проверки не прошли, исправляет ◂ текущий ещё 2",
+                "PR #5 ⊘ закрыт без слияния · PR #12 ✓ слит · PR #30 ✗ проверки не прошли, исправляет ◂ текущий ещё 2"],
             [each["text"] for each in seen["three"]])
         self.assertEqual([f"{self.HOME}/pull/{n}" for n in (5, 12, 30)], seen["three"][1]["links"])
         # A pull request of two tasks of one row is there once.
         self.assertEqual(3, len(seen["both"][1]["links"]))
 
-    def test_a_state_not_known_and_an_age_are_told_in_words(self):
+    def test_a_state_is_told_where_it_is_acted_on_or_waited_for(self):
+        given = {
+            "open": ((5, "open"), "PR #5"),
+            "checks": ((5, "checks", "now"), "PR #5 ⟳ проверки идут"),
+            "green": ((5, "green"), "PR #5 ⏳ ждёт слияния"),
+            "at work": ((5, "green", "now"), "PR #5"),
+            "red": ((5, "red"), "PR #5 ✗ проверки не прошли"),
+            "mending": ((5, "red", "now"), "PR #5 ✗ проверки не прошли, исправляет")}
+        seen = self.drive(
+            LINKS_DRIVER,
+            {
+                "links": {f"shop#{n}": self.link(n, pull) for n, (pull, _) in enumerate(given.values())},
+                "pulls": {name: [f"shop#{n}"] for n, name in enumerate(given)}})
+        self.assertEqual({name: text for name, (_, text) in given.items()}, {name: each[0]["text"] for name, each in seen.items()})
+        self.assertEqual({"PR #5"}, {text for each in seen.values() for text in each[0]["names"]})
+
+    def test_a_pull_request_is_shown_once_after_the_tasks_it_carries(self):
+        links = {
+            "shop#1": self.link(1, (5, "red")),
+            "shop#2": self.link(2, (5, "red")),
+            "shop#3": self.link(3, (4, "merged"), (6, "checks")),
+            "shop#4": self.link(4)}
+        red = "PR #5 ✗ проверки не прошли"
+        for ids, text in (
+            ((1, 2), f"#1 · #2 → {red}"),
+            ((1, 3), f"#1 → {red} #3 → PR #6 ⟳ проверки идут ещё 1"),
+            ((1, 4, 2), f"#1 · #2 → {red} #4"),
+            ((4,), "#4"),
+            ((9,), "")
+        ):
+            with self.subTest(ids):
+                shown = self.drive(LINKS_DRIVER, {"links": links, "ways": [f"shop#{n}" for n in ids]})["ways"]
+                self.assertEqual(text, shown["text"])
+
+    def test_a_state_not_known_is_told_in_words(self):
         seen = self.drive(
             LINKS_DRIVER,
             {
                 "links": {
-                    "shop#1": self.link(1, (5, ""), known="2026-01-02T00:00:00+00:00"),
+                    "shop#1": self.link(1, (5, "")),
                     "shop#2": self.link(2, (6, "new kind"))},
                 "pulls": {"old": ["shop#1"], "odd": ["shop#2"]}})
-        self.assertRegex(seen["old"][0]["text"], r"^PR #5 … неизвестен на \S")
+        self.assertEqual("PR #5 … неизвестен", seen["old"][0]["text"])
         self.assertEqual("PR #6 … неизвестен", seen["odd"][0]["text"])
 
     def test_a_title_with_markup_is_text(self):
@@ -6504,16 +6531,16 @@ class LinksPageTests(ScriptCase):
         link["pulls"][0]["title"] = "<img src=x onerror=alert(1)>"
         shown, = self.drive(LINKS_DRIVER, {"links": {"shop#1": link}, "pulls": {"one": ["shop#1"]}})["one"]
         self.assertIn("<img src=x onerror=alert(1)>", shown["titles"][0])
-        self.assertEqual("PR #5 ○ открыт", shown["text"])
+        self.assertEqual("PR #5", shown["text"])
 
     def test_a_group_has_its_links_beside_its_button_and_not_in_it(self):
         night = {"repo": "shop", "run": RUN, "open": True, "groups": []}
         group = {"id": "A1", "title": "Title", "status": "done", "log": True, "issues": [1, 2], "pr": 5}
         links = {"shop#1": self.link(1, (5, "merged")), "shop#2": self.link(2, (5, "merged"))}
         shown = self.drive(LINKS_DRIVER, {"links": links, "night": night, "group": group})["group"]
-        self.assertTrue(shown["text"].endswith("#1 PR #5 ✓ слит · #2 PR #5 ✓ слит"), shown["text"])
+        self.assertTrue(shown["text"].endswith("#1 · #2 → PR #5 ✓ слит"), shown["text"])
         self.assertEqual(
-            (0, [f"{self.HOME}/issues/1", f"{self.HOME}/pull/5", f"{self.HOME}/issues/2", f"{self.HOME}/pull/5"]),
+            (0, [f"{self.HOME}/issues/1", f"{self.HOME}/issues/2", f"{self.HOME}/pull/5"]),
             (shown["inside"], shown["links"]))
         # A server that has no links, and a sync, which has no issue.
         self.assertIn(
@@ -6556,7 +6583,7 @@ class LinksPageTests(ScriptCase):
             "by_hand": False,
             "tasks": [{"id": key, "title": "T"} for key in links]}
         shown = self.drive(LINKS_DRIVER, {"links": links, "item": item})["item"]
-        self.assertIn("#1 PR #5 ○ открыт · #2 PR #6 ✓ слит", shown["text"])
+        self.assertIn("#1 → PR #5 #2 → PR #6 ✓ слит", shown["text"])
 
     def test_the_graphs_card_shows_them_and_its_search_finds_a_task_by_their_numbers(self):
         graph = sent(
@@ -6569,7 +6596,7 @@ class LinksPageTests(ScriptCase):
         seen = self.drive(
             LINKS_DRIVER,
             {"links": {}, "graph": {**graph, "links": links}, "finds": ["PR 1511", "1511", "pr #1520", "PR 90", "1512"]})
-        self.assertIn("PR #1520 ○ открыт ещё 1", seen["cards"]["shop#1"]["text"])
+        self.assertIn("PR #1520 ещё 1", seen["cards"]["shop#1"]["text"])
         self.assertNotIn("PR #", seen["cards"]["shop#2"]["text"])
         self.assertEqual([f"{self.HOME}/pull/90"], seen["cards"]["shop#90"]["links"])
         self.assertEqual(
