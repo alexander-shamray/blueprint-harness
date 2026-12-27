@@ -1554,19 +1554,35 @@ class TheSyncWorkflow(Runs):
 
     def setUp(self):
         super().setUp()
-        self.tip, self.runs, self.sent = TIP, [], []
+        self.tip, self.runs, self.sent, self.named, self.refs, self.prs = TIP, [], [], [], {}, {}
+        self.put(self.root / "targets.json", json.dumps([{"repo": f"o/{name}"} for name in (HARNESS, BACKEND, ADMIN)]))
+        self.put(
+            self.parent / ".private" / "harness-targets.json",
+            json.dumps([{"repo": f"o/{FRONTEND}", "checks": ["build"], "config": {"repo": f"o/{FRONTEND}"}}]))
         patch = mock.patch.object(cr, "_gh", self.gh)
         patch.start()
         self.addCleanup(patch.stop)
 
     def gh(self, repo, *argv):
-        if argv[0] == "api":
-            self.assertEqual(("api", f"repos/o/{HARNESS}/commits/main", "--jq", ".sha"), argv)
+        refs = self.refs.setdefault(repo.name, [])
+        if argv[1:] == (f"repos/{repo.slug}/commits/main", "--jq", ".sha"):
             return self.tip + "\n"
+        if argv[:2] == ("api", f"repos/{repo.slug}/git/matching-refs/harness/sync-hold/"):
+            return "".join(f"{ref}\n" for ref in refs)
+        if argv[:2] == ("api", f"repos/{repo.slug}/git/refs"):
+            refs.append(argv[3].removeprefix("ref="))
+            return ""
+        if argv[:3] == ("api", "-X", "DELETE"):
+            refs.remove(argv[3].removeprefix(f"repos/{repo.slug}/git/"))
+            return ""
+        if argv[:2] == ("pr", "list"):
+            return json.dumps(self.prs.get(repo.name, []))
         if argv[:2] == ("run", "list"):
-            return json.dumps(self.runs)
-        self.assertEqual(("workflow", "run", "sync.yml", "--repo", f"o/{HARNESS}", "--ref", "main"), argv)
+            listed = isinstance(self.runs, list)
+            return json.dumps([{"event": "schedule", **run} for run in self.runs] if listed else self.runs)
+        self.assertEqual(("workflow", "run", "sync.yml", "--repo", f"o/{HARNESS}", "--ref", "main"), argv[:7])
         self.sent.append(self.tip)
+        self.named.append(argv[7:])
         return ""
 
     def due(self):
@@ -1652,6 +1668,88 @@ class TheSyncWorkflow(Runs):
             self.assertRegex(self.due(), r"^sync: dispatched sync\.yml on main aaaaaaa: main moved and no run started")
         # Kept, and judged again at a later pass.
         self.assertEqual([f"{BACKEND}#71"], list(cb.load(self.run_dir, "syncs.json")))
+
+    def paused_until(self, days, *repos):
+        until = (cb.now() + timedelta(days=days)).isoformat()
+        self.planned(
+            wait("s1", None, "date", until=until, status="pending"),
+            *(step(f"s{at}", repo, after=["s1"]) for at, repo in enumerate(repos, 2)))
+        self.wake()
+
+    def kept(self):
+        return cb.load(cb.conduct_dir(), "holds.json")
+
+    def test_a_pause_marks_its_targets_and_its_end_starts_one_sync_for_them_by_name(self):
+        self.start()
+        self.runs = [{"status": "completed", "createdAt": ago(1), "headSha": TIP}]
+        self.paused_until(10, BACKEND, FRONTEND)
+        self.assertIsNone(self.due())
+        [mark] = self.refs[BACKEND]
+        self.assertRegex(mark, r"\Arefs/harness/sync-hold/\d+\Z")
+        self.assertEqual([], self.refs[HARNESS])
+        self.assertIsNone(self.due())
+        self.assertEqual([mark], self.refs[BACKEND])
+        self.assertEqual([], self.sent)
+        self.planned({**cb.plan(self.run_dir)[0]}, step("s2", BACKEND), step("s3", FRONTEND))
+        # A mark GitHub does not take away starts nothing yet, and its target is tried again.
+        with mock.patch.object(cr, "_set_hold", side_effect=cr.Refusal("HTTP 502")):
+            self.assertIsNone(self.due())
+        self.assertEqual(
+            f"sync: dispatched sync.yml for {BACKEND}, {FRONTEND}: the pause there ended",
+            self.due())
+        # The run is public: a private target is its place in the list.
+        self.assertEqual([("-f", f"targets=o/{BACKEND}, private target 1")], self.named)
+        self.assertEqual(([], [], {}), (self.refs[BACKEND], self.refs[FRONTEND], self.kept()))
+        self.assertIsNone(self.due())
+
+    def test_a_mark_ends_with_the_pause_or_within_two_days_and_is_set_again_in_time(self):
+        self.start()
+        self.paused_until(10, BACKEND)
+        self.runs = [{"status": "completed", "createdAt": ago(1), "headSha": TIP}]
+        self.due()
+        [first] = self.refs[BACKEND]
+        self.assertLessEqual(int(first.rpartition("/")[2]), (cb.now() + cr.HOLD_FOR).timestamp())
+        cb.save(cb.conduct_dir(), "holds.json", {BACKEND: (cb.now() + timedelta(hours=23)).isoformat()})
+        with mock.patch.object(cr, "HOLD_FOR", timedelta(days=3)):
+            self.due()
+        [again] = self.refs[BACKEND]
+        self.assertGreater(again, first)
+
+    def test_a_pause_that_starts_no_run_there_beside_it_and_one_that_is_over_are_none(self):
+        until = lambda days: (cb.now() + timedelta(days=days)).isoformat()  # noqa: E731
+        late, past = wait("s1", None, "date", until=until(3), status="running"), wait(
+            "s2",
+            None,
+            "date",
+            until=until(-1))
+        nights = [step("s3", after=["s1"]), step("s4", FRONTEND, after=["s2"]), step("s5", ADMIN)]
+        self.assertEqual([BACKEND], list(cb.paused([late, past, *nights])))
+        self.assertEqual({}, cb.paused([late, past, *nights, step("s6", status="running")]))
+        self.assertEqual({}, cb.paused([{**late, "status": "done"}, *nights[:1]]))
+
+    def test_a_sync_put_off_for_the_hour_is_started_once_the_hour_is_over(self):
+        self.start(6, "--repos", f"{BACKEND},{ADMIN}")
+        self.runs = [{"status": "completed", "createdAt": ago(0.5), "headSha": TIP}]
+        opened = lambda hours, sha: [{"headRefName": f"chore/harness-sync-{sha[:7]}", "createdAt": ago(hours)}]  # noqa: E731
+        self.prs = {BACKEND: opened(1, OLD), ADMIN: opened(5, OLD)}
+        self.assertIsNone(self.due())
+        self.runs = [{"status": "completed", "createdAt": ago(1.2), "headSha": TIP}]
+        self.prs = {BACKEND: opened(1.5, OLD), ADMIN: opened(5, OLD)}
+        self.assertIn(f"for {BACKEND}: the last run found a sync there under an hour old", self.due())
+        self.assertEqual([("-f", f"targets=o/{BACKEND}")], self.named)
+        self.assertIsNone(self.due())
+
+    def test_a_start_for_named_targets_does_not_stand_for_the_overdue_schedule(self):
+        self.start()
+        self.runs = [
+            {"status": "completed", "createdAt": ago(1), "headSha": TIP, "event": "workflow_dispatch"},
+            {"status": "completed", "createdAt": ago(6), "headSha": OLD}]
+        self.assertIn("main moved and no run started since", self.due())
+        self.assertEqual([()], self.named)
+
+    def test_a_target_of_neither_list_is_not_named(self):
+        with self.assertRaisesRegex(cb.Refusal, "is no target of the sync"):
+            cb.sync_name(cb.Repo("example-backend", self.parent, "o/example-backend"))
 
     def test_a_read_that_fails_dispatches_nothing(self):
         self.start()

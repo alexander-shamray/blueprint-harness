@@ -1030,6 +1030,11 @@ dispatched sync.yml on main <sha7>: <why>` when either holds:
 - the newest run started more than five hours ago, one schedule period and
   an hour.
 
+The first of the two names its target, so the others get no sync from it. A run
+that was given names covers those alone, and no list of runs tells which had
+any, so only a scheduled run and the conductor's own start for every target
+count as made for a commit or as the newest.
+
 A kept sync whose pull request is no longer open was superseded or settled,
 and is forgotten. The session plans, in each target with no night ahead, a
 `sync-pr-open` wait and a `run` after it whose trigger names the wait, then
@@ -1038,6 +1043,30 @@ is that pull request: it stays open until the new sync's opening closes it,
 and would otherwise meet the wait at once. A sync handed back `taken again
 once closed` needs no new cut: its issue's close is news, and a night takes
 the same head again.
+
+**A paused repository's syncs are held** (#1705). Each night's request for a
+sync used to open one in every target, those with no night to take it too, and
+the next replaced it unread, each time at the cost of that target's checks. A
+repository is on pause while every `run` step the plan still has there stands
+behind a `date` wait that is not over, directly or through other steps, and
+none is running; the pause ends with the earliest day one of them may start.
+Each pass of the listener leaves in such a target a ref,
+`refs/harness/sync-hold/<second>`, and the sync tool opens nothing there until
+that second. The ref lies in the target itself, so the public workflow reads it
+and no log names a private repository. It reaches two days ahead at most and is
+set again when less than one is left, so the mark of a conductor that died
+lapses by itself. `holds.json`, beside the runs, keeps which are set, for the
+next run too. When a pause ends, by its day or by a changed plan, the pass takes
+the mark away and starts one sync for that target by name, with all that came
+meanwhile: `sync: dispatched sync.yml for <repositories>: the pause there
+ended`.
+
+**A sync does not replace one opened within the hour**, unless the start named
+its target, as a night's and the conductor's do. An hour after a run for every
+target the listener looks once for the syncs that run left standing for this,
+and starts those targets by name: `… : the last run found a sync there under an
+hour old`. With no conductor the next scheduled run opens it. A job that slept
+out the hour on a runner was rejected, since it would hold a runner to wait.
 
 **A night outlives its waiter.** The child runs in a process group and a
 console of its own, it writes to files rather than to a pipe its waiter holds,
@@ -1901,7 +1930,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `readings.json`, `stands.json` | The machine's readings since the last move of the pairs (*Budget*); what stands, since when and whether it was told (*Waking*) |
 | `slept.json` | Each sleep of the machine a process of the run found, from when to when (*Sleep*) |
 | `day.json` | The number of executors less heavy work's seats, those at work and why most of the idle ones are, over the last day, a record at each change and every ten minutes, for the run viewer's line on how long they stood idle |
-| `syncs.json`, `sync.json` | The syncs nights handed back to wait on a fix, and the last `sync.yml` dispatch: the commit, when and why (*Waking*) |
+| `syncs.json`, `sync.json` | The syncs nights handed back to wait on a fix, and the last `sync.yml` dispatch: the commit, when and why, and the last run looked into for syncs it put off (*Waking*) |
 | `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
 | `<step>.out`, `<step>.err`, `<step>.result.json` | What a night printed and returned |
 | `journal.md`, `report.md`, `stop` | One line per wake; the report; the owner's stop |

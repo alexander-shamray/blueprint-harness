@@ -2156,6 +2156,33 @@ def ancestors(step_id, by_id, seen=()):
     return found
 
 
+def paused(steps):
+    """{repository: when its pause ends} for each whose every night to come waits for a day, itself or through a step
+    before it, while none runs there: the owner's nights elsewhere alone, which no sync there would be landed in."""
+    by_id, found = {step["id"]: step for step in steps}, {}
+    for step in steps:
+        if step["kind"] != "run" or step["status"] not in ("pending", "running"):
+            continue
+        days = [moment(before["cond"]["until"]) for before in map(by_id.get, ancestors(step["id"], by_id))
+                if before["kind"] == "wait" and before["status"] in ("pending", "running")
+                and before["cond"]["type"] == "date"]
+        found.setdefault(step["repo"], []).append(max(days, default=None))
+    ends = {name: min(days) for name, days in found.items() if all(days)}
+    return {name: end for name, end in ends.items() if end > now()}
+
+
+def sync_name(repo):
+    """What a start of the sync workflow calls the repository: its run is public, so a private target is its place in
+    the owner's list, and one neither list holds is refused rather than named."""
+    try:
+        if repo.slug in [target["repo"] for target in json.loads(_read(ROOT / "targets.json"))]:
+            return repo.slug
+        listed = [target.repo for target in private.read(ROOT.parent / private.FILE)]
+        return private.label(listed.index(repo.slug) + 1)
+    except (OSError, ValueError, LookupError, TypeError, private.PrivateError) as error:
+        raise Refusal(f"{repo.name} is no target of the sync: {one_line(error, 200)}") from None
+
+
 def _texts(value, pattern):
     return isinstance(value, list) and all(isinstance(item, str) and pattern.fullmatch(item) for item in value)
 
