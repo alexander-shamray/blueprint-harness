@@ -407,6 +407,16 @@ def option_width(option, valued):
     return 1
 
 
+def expansion_width(words):
+    """The words the first one spans: a blank in its `${…}` split it, up to the one that closes it, or 1 where none does."""
+    opened = 0
+    for width, word in enumerate(words, 1):
+        opened += word.count("${") - word.count("}")
+        if opened <= 0:
+            return width
+    return 1
+
+
 def command_word(words):
     """The index of the word this simple command runs, past assignments, prefix words and wrappers' options."""
     index, assigns = 0, False
@@ -416,7 +426,7 @@ def command_word(words):
         # but behind `env` that word may be an assignment.
         if (ASSIGNMENT.match(word) or word in PREFIXES
                 or (assigns or word[2:3] == "S") and SUBSTITUTION.fullmatch(word)):
-            index += 1
+            index += expansion_width(words[index:]) if ASSIGNMENT.match(word) else 1
         elif word in WRAPPERS:
             assigns = word == "env"
             index += 1

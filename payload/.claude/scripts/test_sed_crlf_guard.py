@@ -157,6 +157,17 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
                 self.assertRefused(command, "crlf.txt")
         self.assertAdmitted("echo ${x%% #*} # ; sed -i s/one/uno/ crlf.txt")
 
+    def test_a_blank_in_an_assignments_expansion_does_not_hide_the_command(self):
+        # It split the assignment in two, and the second half was read as the command word.
+        for command in (
+            "x=${x%% *} sed -i s/one/uno/ crlf.txt",
+            "x=${x%% #*} sed -i s/one/uno/ crlf.txt",
+            "env x=${x:-a ${y:-b c} d} sed -i s/one/uno/ crlf.txt",
+            "x='${' sed -i s/one/uno/ crlf.txt",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, "crlf.txt")
+
     def test_a_substitution_leaves_the_operands_after_it_judged(self):
         # The parentheses of an unquoted `$(…)` were read as a subshell, so the `sed` lost every word after it and its
         # literal file operand went unjudged.
