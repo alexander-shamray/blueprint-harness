@@ -182,6 +182,12 @@ class WhatAChangeSelects(unittest.TestCase):
             | ANYWHERE,
             chosen)
 
+    def test_a_changed_suite_selects_the_suites_that_import_it(self):
+        self.modules["test_borrower"] = "from test_leaf import Fixture\n"
+        chosen, _ = self.select([".claude/scripts/test_leaf.py"])
+        self.assertLessEqual({"test_leaf", "test_borrower"}, chosen)
+        self.assertNotIn("test_caller", chosen)
+
     def test_a_path_outside_the_reach_selects_only_what_reads_every_path(self):
         self.assertEqual((ANYWHERE, None), self.select(["src/Product/Thing.cs"], reach=nowhere))
 

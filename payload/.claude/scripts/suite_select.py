@@ -316,7 +316,8 @@ def select(paths, modules, root=ROOT, reach=None, code=None, keys=None, placed=(
     for path in paths:
         listed = _listers(path)
         if suite := _suite(path, modules):
-            selectors |= listed | {suite}
+            # A suite may be another's helper, so the modules that import it are reached too.
+            selectors |= listed | {suite} | {module for module, text in modules.items() if _names(text, path)}
             continue
         if path == CONFIG and keys is not None:
             for key in sorted(keys):
