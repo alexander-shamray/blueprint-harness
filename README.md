@@ -443,8 +443,9 @@ human. One whose claimed merge could not be confirmed, which may have landed,
 and one handed back naming no issue, which the conductor settles, stay. A
 running task and an open run's conductor say how long their session, its
 subagents included, has written nothing. An executor quiet for 15 minutes is
-marked as one that may hang, as dispatch's hang watch counts silence; a CI wait
-is as silent, and only that watch, which sees the commands, judges a hang. The
+marked as one that may hang, as dispatch's hang watch counts silence; a long
+build is as silent, and only that watch, which sees the commands, judges a hang.
+One that waits for CI or a merge says its age and is never marked. The
 conductor waits on its steps and on the owner in silence, so its time is never
 marked. A task that gave its seat up until another group lets its files go says
 whom it waits for and over how many files, and runs nothing to mark. The list's
