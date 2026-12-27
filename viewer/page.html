@@ -172,16 +172,16 @@ button.num[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 
    the number, the title and what the task is at are under each other. */
 .tasks { container-type: inline-size; margin: 0 0 var(--s2); font-size: 13px; overflow-wrap: anywhere; } .tasks a { color: var(--accent); }
 .tally { display: flex; flex-wrap: wrap; gap: 0 var(--s1); color: var(--dim); font-size: var(--type-s); } .tally button { color: inherit; } .tally button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; }
-.jobs { display: grid; grid-template-columns: repeat(3, max-content) minmax(80px, 1fr) minmax(0, max-content) repeat(2, max-content); gap: 3px 0; margin: var(--s1) 0; padding: 0; list-style: none; }
+.jobs { display: grid; grid-template-columns: repeat(3, max-content) minmax(88px, 1fr) minmax(0, max-content) repeat(2, max-content); gap: 3px 0; margin: var(--s1) 0; padding: 0; list-style: none; }
 .jobs > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; } .jobs > .cause { display: block; margin-top: var(--s1); color: var(--dim); font-size: var(--type-s); }
 .job { cursor: pointer; } .job > * + * { margin-left: var(--s2); } .where { display: inline-flex; gap: var(--s1); align-items: center; } .where small { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .doing { grid-column: 5; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .job > .pulls { grid-column: 6; } .job > .age { grid-column: 7; }
 .pulls { white-space: nowrap; font-size: var(--type-s); } .pulls .plain { color: var(--dim); } .pulls:has([aria-expanded="true"]), .traced .pulls { white-space: normal; } .traced, .job > .pulls:has([aria-expanded="true"]) { overflow-wrap: anywhere; } .job > .pulls:has([aria-expanded="true"]) { grid-column: 4 / -1; }
 .traced { font-size: var(--type-s); } .traced a { color: var(--accent); } .traced a, .pulls a { white-space: nowrap; } .way + .way { margin-left: var(--s3); } .led-by { margin: var(--s1) 0 0; } .led-by > .line { margin: 2px 0; padding-left: var(--s3); } #ways:empty, #ways > .waited { display: none; }
 .job > .more { grid-column: 4 / -1; } .job > .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .job > .name[aria-expanded="true"] { white-space: normal; }
 /* A repository's card is some 500 pixels in a common window: one line, whose pull request keeps its signs alone. */
-@container (min-width: 480.02px) and (max-width: 640px) { .job > .pulls:not(:has([aria-expanded="true"])) .says { display: none; } .where small { max-width: 155px; } }
+@container (min-width: 480.02px) and (max-width: 640px) { .job > .pulls:not(:has([aria-expanded="true"])) .says { display: none; } .where small { max-width: min(155px, 100cqi - 390px); } }
 @container (max-width: 480px) { .job { display: flex !important; flex-wrap: wrap; gap: 2px var(--s2); padding: var(--s1) 0; } .job > * { margin-left: 0 !important; } .job > .grade { box-sizing: border-box; min-width: 5.4em; } .where { min-width: 0; }
-  .job > :is(.name, .doing, .pulls, .more) { order: 1; } .job > :is(.name, .more) { flex: 0 0 100%; } .job > .more { order: 2; } .job > .age { margin-left: auto !important; }
+  .job > :is(.name, .doing, .pulls, .more) { order: 1; } .job > :is(.name, .more) { flex: 0 0 100%; } .job > .more { order: 2; } .job > .age { margin-left: auto !important; } .job > .pulls { white-space: normal; }
   .job > .name:not([aria-expanded="true"]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; } }
 /* Beside the journal of an opened foldable a wide typeface needs one line more for a title of 120 characters. */
 @container (max-width: 310px) { .job > .name:not([aria-expanded="true"]) { -webkit-line-clamp: 4; } }
