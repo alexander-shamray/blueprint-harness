@@ -393,7 +393,7 @@ alone. The first reading takes every pull request of a repository, a later one t
 changed since. Where GitHub does not answer, what was last read stays; the
 line of the page's sources says how old that reading is.
 
-![The links of made-up tasks in the lists and over a journal](docs/images/viewer-pulls-list-light.png)
+![The links of made-up tasks on their cards and over a journal](docs/images/viewer-pulls-list-light.png)
 
 The whole run and a repository's card show the same numbers, from one function
 on the server, which `conduct_board.py status` prints its `tasks:` line from
