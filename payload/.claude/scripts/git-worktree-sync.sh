@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Open /ship's worktree on a sync pull request's branch, and nothing else:
-# `git fetch origin <branch>` into origin/<branch>, then `git worktree add
-# --track -b <branch> <path> origin/<branch>`. A prefix grant on `git worktree add` buys `-B`, which
+# `git fetch origin <branch>` into origin/<branch>, then `git branch --track
+# <branch> origin/<branch>` and `git worktree add <path> <branch>`. A prefix grant on `git worktree add` buys `-B`, which
 # resets a branch with no rescue snapshot of its tip; the branch is a sync head.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
@@ -45,4 +45,20 @@ git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" ||
   { echo "origin has no such branch: $branch" >&2; exit 4; }
 # `--track` sets the upstream, which a sync run reads only as `git status -sb`'s
 # ahead/behind; the start point is origin's tip, not the local `main` a bare name is.
-git -c core.longpaths=true worktree add --track -b "$branch" "$path" "refs/remotes/origin/$branch"
+# The branch is made apart from the add, and taken back where the add fails, as git-worktree-fork.sh does and argues:
+# left behind, it makes every retry exit 3 above. The exit stays git's.
+start=$(git rev-parse "refs/remotes/origin/$branch")
+git branch --quiet --track "$branch" "refs/remotes/origin/$branch"
+added=0
+git -c core.longpaths=true worktree add "$path" "$branch" || added=$?
+[ "$added" -ne 0 ] || exit 0
+if ! worktrees=$(git worktree list --porcelain) ||
+  [[ $'\n'"${worktrees//$'\r'/}"$'\n' == *$'\n'"branch refs/heads/$branch"$'\n'* ]]; then
+  echo "$branch is kept: a worktree holds it, or the worktrees cannot be read" >&2
+elif git update-ref --no-deref -d "refs/heads/$branch" "$start" 2>/dev/null; then
+  git config --remove-section "branch.$branch" 2>/dev/null || :
+  echo "removed $branch, which this failed run created" >&2
+else
+  echo "$branch is kept: it is not at $start, or could not be deleted" >&2
+fi
+exit "$added"
