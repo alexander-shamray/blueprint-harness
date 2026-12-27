@@ -112,7 +112,10 @@ class LaptopTests(ScriptCase):
 
     def test_trouble_is_amber_a_stall_red_and_both_say_what_the_run_does(self):
         slow, stall = self.laptop(
-            {"start": 0.4, "trouble": {"level": "wait", "by": "start", "value": 0.4}},
+            {
+                "start": 0.4,
+                "marks": {"use": "ok", "queue": "ok", "start": "bad"},
+                "trouble": {"level": "wait", "by": "start", "value": 0.4}},
             {"start": 2.5, "trouble": {"level": "bad", "by": "start", "value": 2.5}})
         self.assertEqual((["sign wait", "⚠"], "fill wait"), (slow[0], slow[2][0]))
         self.assertEqual("программы запускаются медленно, 0,40 с; новых агентов не добавляю", slow[3])

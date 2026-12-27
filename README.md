@@ -494,7 +494,8 @@ warns by the last five minutes and not by one reading: amber where in most of
 their readings too many threads wait for the processor or a program takes too
 long to start, or where there has been no reading for 15 minutes, and red where
 every start for a minute has taken over 2 s. The figure and the bar are then of
-that value, and the line says what is wrong and that no executors are added. A
+that value, and the line says what is wrong, and that no executors are added or
+that the last reading is within the limits again, which adds them. A
 temperature is amber from the one bound past which it is hot, 88 °C for the
 processor and 78 °C for the graphics card, and never red. The limit of the
 waiting threads is higher in a reading that shows no other sign of overload. The
