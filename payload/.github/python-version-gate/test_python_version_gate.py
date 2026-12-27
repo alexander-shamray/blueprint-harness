@@ -90,6 +90,12 @@ class GateTests(unittest.TestCase):
                 line, = self.refused(".github/workflows/ci.yml", text)
                 self.assertIn("setup-python with no python-version", line)
 
+    def test_a_pin_in_a_flow_mapping_is_refused_by_the_line_it_wants(self) -> None:
+        line, = self.refused(
+            ".github/workflows/ci.yml",
+            "    steps:\n" + SETUP + "        with: {python-version: '3.12'}\n")
+        self.assertIn("no python-version on a line of its own", line)
+
     def test_a_pin_before_the_action_is_the_steps_own(self) -> None:
         text = ("    steps:\n      - with:\n          python-version: '3.12'\n"
                 "        uses: actions/setup-python@0123\n")

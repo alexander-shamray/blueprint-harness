@@ -93,7 +93,7 @@ def _workflow(path: str, text: str) -> list[Place]:
         while last < len(lines) and (not lines[last].strip() or lines[last].startswith(" " * column)):
             last += 1
         if not _KEY.search("\n".join(lines[first:last])):
-            places.append(Place(path, at + 1, None, "setup-python with no python-version"))
+            places.append(Place(path, at + 1, None, "setup-python with no python-version on a line of its own"))
     return places
 
 
