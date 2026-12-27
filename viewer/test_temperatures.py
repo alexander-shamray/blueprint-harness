@@ -113,7 +113,7 @@ class Nvml:
 
 class SensorTests(unittest.TestCase):
     def test_the_processor_is_the_hottest_zone_that_works_in_whole_degrees(self):
-        pdh = Pdh((3231.5, 0), (3442.0, 0), (3999.0, 0xC0000BC6), (0, 0))
+        pdh = Pdh((3231.5, 0), (3442.0, 1), (3999.0, 0xC0000BC6), (0, 0))
         zones = temperatures.WindowsZones(lambda: pdh)
         self.assertEqual([71, 71], [zones(), zones()])
         # One query serves every reading: the first of a process takes about a second.
@@ -130,7 +130,7 @@ class SensorTests(unittest.TestCase):
                 self.assertEqual((70, 2, 1), (zones(), pdh.opened, pdh.closed))
 
     def test_no_zone_or_one_at_zero_kelvin_is_no_temperature(self):
-        for zones in ((), ((0, 0),), ((3431.5, 1),)):
+        for zones in ((), ((0, 0),), ((3431.5, 0xC0000BC6),)):
             with self.subTest(zones), self.assertRaisesRegex(temperatures.Unread, "ни одной зоны"):
                 temperatures.WindowsZones(lambda zones=zones: Pdh(*zones))()
 
