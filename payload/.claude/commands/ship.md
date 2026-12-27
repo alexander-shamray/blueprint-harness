@@ -634,8 +634,8 @@ target*)
       run no locality read, write no `.locality` file, and tell the reviewer
       there is none.
 
-      **The brief carries no index file.** (why: docs/commands/ship.md,
-      *Step 5: the local review*)
+      **The brief carries no index file** (why: docs/commands/ship.md,
+      *Step 5: the local review*).
 
       **The bar comes from `origin/main`, never the branch.** **A diff
       touching `.claude/agents/branch-reviewer.md`** runs under the profile
