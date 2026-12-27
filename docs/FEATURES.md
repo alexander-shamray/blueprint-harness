@@ -180,6 +180,11 @@ that leaves.
   **setup-gate** and **output-gate**: workflows, issue forms, plan files,
   setup documents and a .NET build's output, each held to its own claim where
   its `README.md` says it runs.
+- **python-version-gate**: one file, `.harness/python-version`, names the
+  Python version, and a workflow, command, script, permission rule, document or
+  pinned requirement set that names another is refused
+  ([`python_version_gate.py`](../payload/.github/python-version-gate/python_version_gate.py),
+  [`test_python_version.py`](../harness_sync/tests/test_python_version.py)).
 - **CodeQL** scans this repository and the payload, so an alert is seen before
   a sync carries its cause ([`codeql.yml`](../.github/workflows/codeql.yml)).
 - **Payload references**: a payload line that cites a document or command only
