@@ -51,7 +51,7 @@ DEAD = "Dead link in the setup documents: {url}"
 LABELS = "bug,low,documentation"
 # The open issues read for one already filed; a page this long may be cut, so it is refused rather than trusted.
 LIMIT = 1000
-# The columns every line written here is wrapped to, the comment gate's PROSE_LIMIT.
+# The columns the prose and the site's banner are wrapped to, the comment gate's PROSE_LIMIT.
 WRAP = 120
 # A tool check's columns, and its JSON's keys for each tool.
 TOOL_FIELDS = ("tool", "found", "wanted", "status", "fix")
