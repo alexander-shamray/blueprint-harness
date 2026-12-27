@@ -218,7 +218,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    Skip the helper where that worktree already exists on that branch: a
    hand-back leaves both, and `sync-ready` says whether this run takes its own
    again. A refusal ends it and goes in *Syncs*; one naming a
-   running group, an open issue or a red `main` only
+   running group, an open issue, a red `main` or a group ready to merge,
+   which the `wake` below launches first, only
    waits for a later exit: a sync opening mid-night, or found by a resumed run
    with a group active, waits for the running groups, new launches can
    overtake it, and the morning's list shows it.
