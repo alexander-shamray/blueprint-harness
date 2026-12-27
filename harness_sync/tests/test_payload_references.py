@@ -17,7 +17,11 @@ PAYLOAD = ROOT / "payload"
 IMPORT = ROOT / "IMPORT.md"
 TEXT_SUFFIXES = {".md", ".py", ".sh", ".ps1", ".yml", ".yaml", ".json", ".txt"}
 TARGET_HELD = {
-    "CLAUDE.md", "docs/harness-local.md", ".harness/config.json", ".harness/manifest.json", ".claude/settings.json",
+    "CLAUDE.md",
+    "docs/harness-local.md",
+    ".harness/config.json",
+    ".harness/manifest.json",
+    ".claude/settings.json",
     ".claude/settings.local.json",
     # The class map `pr-locality.sh` reads: a target with a change contract holds it as its own, and the helper
     # exits 3 where there is none.
@@ -27,6 +31,8 @@ TARGET_HELD = {
     ".github/locality-gate/policy.yml",
     # The duplication gate's slices and counts: the gate judges nothing in a target that has none.
     ".github/duplication-gate/baseline.json",
+    # The list-shape gate's clean and excepted globs: with none, a target is judged on the lines it touches.
+    ".github/list-shape-gate/config.json",
     # The rows `sweep-slices.sh` cuts a sweep into: every target holds its own, and the helper exits 3 without it.
     ".harness/sweep-rows.tsv",
     # `actionlint`'s config: it reads one where a target holds it, and lints with its defaults where none does.
