@@ -9,13 +9,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from review_helpers import (
+from review_helpers import (  # noqa: F401
     SCRIPTS,
     code_lines,
     copy_template,
     fixture_template,
     git_commands,
-    run_bash,  # noqa: F401
+    run_bash,
     setUpModule)
 
 TRAILER = SCRIPTS / "git-trailer-pr.sh"
