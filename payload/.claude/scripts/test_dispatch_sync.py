@@ -1440,7 +1440,10 @@ class Runbook(unittest.TestCase):
                        "--oid <oid>"))
         self.assertLess(loop.index("sync-launch"), loop.index("dispatch_board.py wake <run>"))
         self.assertIn("run <run> sync-<n>, the same on a relaunch", loop)
-        self.assertIn("one naming a running group, an open issue or a red main only waits for a later exit", loop)
+        self.assertIn(
+            "one naming a running group, an open issue, a red main or a group ready to merge, which the wake below "
+            "launches first, only waits for a later exit",
+            loop)
         # What keeps a night whose only work is that sync from ending between the fix and the re-take.
         self.assertIn("Before each wake", loop)
         self.assertIn("sync-ready says whether this run takes its own again", loop)
