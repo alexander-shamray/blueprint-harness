@@ -1152,7 +1152,8 @@ commit, so a change to the target's own `.harness/config.json` still opens a
 sync. A payload change merged after the open sync's commit is synced by the
 next scheduled run, normally no more than four hours on: GitHub may delay or
 drop a scheduled run under load, and a leg that fails before its sync is open
-syncs nothing until it is rerun.
+syncs nothing until it is rerun. A target on hold, and one whose sync is under
+an hour old, wait longer (*A start covers the targets it names*, below).
 
 **A sync a night is landing is left alone (#1612).** `/dispatch` proves and
 reviews one head, and a run that closed that pull request for a newer commit
