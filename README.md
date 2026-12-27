@@ -134,6 +134,9 @@ with and why, each line with its owner.
   that turns either red is seen in that run and is reverted as any other. A
   `ci.yml` GitHub cannot start reports no required check, so its pull request
   cannot land.
+- `.github/workflows/python-next.yml` — the whole of `ci.yml` again on each
+  pull request, on the Python every repository moves to
+  (`docs/harness-local.md`, *Ship checks*).
 - `.github/workflows/codeql.yml` — CodeQL's default suite over this
   repository's Python and workflows, the payload's included (*Changes*).
 - `.github/workflows/sync.yml` — the sync pull request `main`'s payload opens
