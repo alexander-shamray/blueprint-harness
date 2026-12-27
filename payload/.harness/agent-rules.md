@@ -79,11 +79,13 @@ loads*).
   Small tasks run with `executing-plans`; under
   `subagent-driven-development`, each reviewer is handed its task's diff,
   not the tree.
-- **A wait wakes once.** A session about to wait on CI, a background agent
-  or a scheduled check-in runs it as one background task whose exit is
-  the only wake; a headless session names its `timeout`. Never hand a
-  wait to a subagent: its Bash is cut at 180 seconds and its own
-  background task wakes nobody (`docs/harness/token-rules.md`, *Waits*).
+- **A wait wakes once.** CI or a scheduled check-in is waited for in one
+  background task whose exit is the only wake; a headless session names
+  its `timeout`. Agents take none: start them in one message, in the
+  foreground, or in the background beside other work, where their notices
+  wake. Never poll an agent's transcript, nor hand a wait to a subagent,
+  whose background task wakes nobody (`docs/harness/token-rules.md`,
+  *Waits*).
 - **A comment sweep** hands each agent what `.github/comment-gate/` finds
   in its files with `--tree`, not whole suites to read.
 - **One task per session**: `/clear` between tasks.
