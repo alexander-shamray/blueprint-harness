@@ -45,9 +45,10 @@ Send(
 ## The width and the brackets
 
 The width is 120 columns. TypeScript's is Prettier's to decide, with the
-rest of its layout, so three shapes Prettier writes keep the rule: a call
-whose first or last argument alone runs over several lines, an array of
-numbers filled to the width, and a line Prettier leaves long.
+rest of its layout, so four shapes Prettier writes keep the rule: a list
+whose first or last element alone runs over several lines, a test whose body
+stands between its name and its time limit, an array of numbers filled to
+the width, and a line Prettier leaves long.
 
 Elements are indented one step from the line the list opens on: four
 columns, two in TypeScript.

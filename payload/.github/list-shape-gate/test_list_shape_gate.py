@@ -207,11 +207,15 @@ class TypeScript(Shapes):
         for text in (
             "it('adds, and says so', () => {\n  run();\n});\n",
             "setTimeout(() => {\n  run();\n}, 100);\n",
+            "it('adds', () => {\n  run();\n}, 100);\n",
             "const x = [\n  1, 2, 3,\n  4, 5, 6,\n];\n",
             f"const x = send('{LONG}', '{LONG}', b);\n",
         ):
             with self.subTest(text=text):
                 self.keeps("ts", text)
+
+    def test_an_element_in_the_middle_that_runs_on_is_no_shape_of_prettiers(self):
+        self.fixes("ts", "send(a, () => {\n  run();\n}, c);\n", "send(\n  a,\n  () => {\n    run();\n  },\n  c\n);\n")
 
     def test_a_line_break_that_ends_a_statement_or_a_member_is_kept(self):
         self.fixes(
