@@ -688,7 +688,10 @@ into and could not close it: the harness discards the output of a hook it
 times out, so a hint that stalled looked exactly like a hint that did not
 apply. The wrapper runs the hook under `HINT_BOUND_SECONDS`, 10 s and below
 the settings timeout, and on a stall, or any non-zero exit, prints one
-`additionalContext` line naming the hook that did not run. It never leaves
+`additionalContext` line naming the hook that did not run. The harness counts
+its limit from before the shell starts, so the wrapper takes the shell's own
+age, `SECONDS`, off the bound: a start of six seconds leaves the hook seven,
+and the line is still printed inside the 15 (#1674). It never leaves
 with 2, since exit 2 under these events blocks the prompt or the call,
 and it writes the hook's output to a file and not a pipe, so a launcher's
 orphaned child cannot hold it past the bound. Both wrappers find their own
@@ -737,8 +740,8 @@ each run is waited on in the background, so the bound's TERM reaches the
 interpreter at once and ends the shell rather than waiting on it. Two
 residuals are
 accepted, because neither can be reported from inside the hook: the start of
-the shell Claude Code reads the command with, which stalled past the settings
-timeout on 2026-12-23 (#1294), and a machine without Git Bash, where the
+the shell Claude Code reads the command with, where it alone stalls past the
+settings timeout, as on 2026-12-23 (#1294), and a machine without Git Bash, where the
 paragraph on a hook's one shell says why the hint is dropped. A `shell` field
 with an invocation that needs no `bash` would close the second, and is not
 taken: it would run a hint hook the wrapper cannot bound.
@@ -794,6 +797,14 @@ every suite. Each part is owed:
   not ask for the host name.
 - A launcher still runs as a script of its own, `sh …/run-guard.sh <guard>`,
   which is how a session started before a sync goes on calling it.
+
+**Lookups nobody answers make such a wave.** With 150 of them pending in
+Windows' DNS client service on 2026-12-27 (#1674), one reading of the adapter
+list took 27.3 s and one bash 3.4 s to start, where 0.02 s and 0.05 s are
+usual. A thousand lookups answered at once, with "no such name", moved
+neither. A call pays the wait at each shell and each msys program it starts,
+the guard's and its own command's among them, and no limit of a hint ends
+those, so a simple one takes minutes.
 
 **The one shell left is Claude Code's, and no form drops it in a file every
 host shares.** The exec form, `args` beside `command`, spawns a program with
