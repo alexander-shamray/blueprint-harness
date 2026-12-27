@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
@@ -18,7 +19,7 @@ from unittest import mock
 from harness_sync.__main__ import main
 from harness_sync.apply import apply
 from harness_sync.manifest import Manifest
-from harness_sync.pr import SyncError, _ensure_trailer, open_sync_pr
+from harness_sync.pr import HOLD, SyncError, _ensure_trailer, open_sync_pr
 
 PAYLOAD_GATES = Path(__file__).resolve().parents[2] / "payload/.github"
 RUN_URL = "https://github.com/alexander-shamray/blueprint-harness/actions/runs/123"
@@ -94,6 +95,9 @@ class FakeGh:
             if isinstance(answer, Exception):
                 raise answer
             return answer if isinstance(answer, str) else json.dumps(answer)
+        if args[:2] == ["pr", "view"] and args[-1] == "createdAt":
+            pr = [pr for pr in self.open_prs if str(pr["number"]) == args[2]][-1]
+            return json.dumps({"createdAt": pr.get("createdAt", "2026-01-01T00:00:00Z")})
         if args[:2] == ["pr", "view"]:
             tip = self._tip([pr["headRefName"] for pr in self.open_prs if str(pr["number"]) == args[2]][-1])
             if tip not in self.tips:
@@ -790,6 +794,70 @@ class LandingTests(SyncTestCase):
         unmarked = FakeGh(other_origin, open_prs=[self.older({"headRefOid": HEAD, "comments": []})])
         self.assertEqual(self.sync(marked).state, "held")
         outcome = open_sync_pr(other, self.new, unmarked, payload=self.payload, run_url=RUN_URL)
+        self.assertEqual((outcome.state, outcome.superseded), ("opened", [5]))
+
+
+class PutOffTests(SyncTestCase):
+    """A target on hold gets no sync, and one opened within the hour is replaced only for a start that named it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.seed()
+        self.change_payload()
+
+    def hold(self, seconds: int) -> None:
+        git(self.origin, "update-ref", f"{HOLD}{int(time.time()) + seconds}", "refs/heads/main")
+
+    def older(self, minutes: int) -> dict:
+        opened = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+        return {
+            "number": 5,
+            "headRefName": self.branch(self.old),
+            "isCrossRepository": False,
+            "createdAt": opened.isoformat()}
+
+    def asked(self, gh: FakeGh):
+        return open_sync_pr(self.target, self.new, gh, payload=self.payload, asked=True)
+
+    def test_a_held_target_gets_nothing_until_the_mark_is_gone_and_then_one_sync(self) -> None:
+        self.hold(3600)
+        gh = FakeGh(self.origin, open_prs=[self.older(300)])
+        outcome = self.sync(gh)
+        self.assertEqual((outcome.state, outcome.pr), ("held", None))
+        self.assertEqual(gh.calls, [])
+        self.assertEqual(self.remote_branches(), ["main"])
+        # What came meanwhile is in the one sync that follows.
+        self.put(self.payload, "docs/a.md", "a, revised\n")
+        self.new = self.harness_commit("harness: newer")
+        git(self.origin, "update-ref", "-d", git(self.origin, "for-each-ref", "--format=%(refname)", HOLD).strip())
+        outcome = self.sync(gh)
+        self.assertEqual((outcome.state, outcome.superseded), ("opened", [5]))
+        self.assertIn("- `docs/a.md`\n- `docs/b.md`", gh.created["--body"])
+
+    def test_a_start_that_names_a_held_target_opens_its_sync(self) -> None:
+        self.hold(3600)
+        self.assertEqual(self.asked(FakeGh(self.origin)).state, "opened")
+
+    def test_a_mark_past_its_end_or_out_of_shape_holds_nothing(self) -> None:
+        self.hold(-1)
+        git(self.origin, "update-ref", f"{HOLD}soon", "refs/heads/main")
+        self.assertEqual(self.sync(FakeGh(self.origin)).state, "opened")
+
+    def test_a_sync_opened_within_the_hour_is_replaced_once_the_hour_is_over(self) -> None:
+        gh = FakeGh(self.origin, open_prs=[self.older(10)])
+        outcome = self.sync(gh)
+        self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("held", 5, []))
+        self.assertIn("#5 was opened within the hour", outcome.reason)
+        self.assertEqual((gh.created, gh.closes()), ({}, []))
+        self.assert_clean()
+        self.new = self.harness_commit("harness: newest")
+        gh.open_prs = [self.older(61)]
+        outcome = self.sync(gh)
+        self.assertEqual((outcome.state, outcome.superseded), ("opened", [5]))
+        self.assertEqual(gh.created["--head"], self.branch())
+
+    def test_a_start_that_names_the_target_does_not_wait_for_the_hour(self) -> None:
+        outcome = self.asked(FakeGh(self.origin, open_prs=[self.older(10)]))
         self.assertEqual((outcome.state, outcome.superseded), ("opened", [5]))
 
 
