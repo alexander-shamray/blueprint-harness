@@ -167,6 +167,8 @@ class OverviewTests(Case):
             (agent("m1"), "ждёт проверяющих: 2"),
             (agent("m2"), "ждёт проверяющих: 1"),
             (agent("m3", "Explore"), "ждёт агентов: 1"),
+            (agent("m3"), "ждёт агентов: 2"),
+            (agent("m4"), "ждёт проверяющих: 1"),
             (said("Now"), "Now")
         ):
             with open(path, "a", encoding="utf-8") as handle:
