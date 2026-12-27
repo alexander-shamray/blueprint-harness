@@ -18,8 +18,8 @@ half.
 - **Each file as the head commit holds it**: `.cs`, `.ts`, `.mts`, `.cts` and
   `.py`, read as tokens, so that a comma in a string, a comment or an
   interpolation parts nothing and a `<` that compares opens nothing. A file
-  that is not UTF-8, or whose strings or brackets do not close, refuses the
-  run with exit 2 rather than passing it.
+  that is not UTF-8, or whose strings, comments or brackets do not close,
+  refuses the run with exit 2 rather than passing it.
 
 Not read: a file `.harness/manifest.json` names, which is judged where it is
 changed, in the harness, so no sync turns a target red; EF Core's
