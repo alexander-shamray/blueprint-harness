@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -311,6 +312,10 @@ class TheChain(unittest.TestCase):
         self.assertEqual(["admin: exit 0", "frontend: exit 3", "backend: exit 1"], out.getvalue().splitlines())
         self.assertEqual([0x80000001, 0x80000000], kernel32.asked)
 
+    def test_a_night_a_signal_ended_is_no_success(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(137, deps.chain(["killed", "here"], {"killed": -9, "here": 0}.get, FakeKernel32()))
+
     def test_a_child_that_cannot_start_is_an_exit_and_the_chain_goes_on(self):
         def run_child(checkout):
             if checkout == "gone":
@@ -429,6 +434,14 @@ class TheCommandLine(InRoot):
         self.assertEqual(datetime(2026, 12, 4, 6, 0), deps.cutoff_after(start, "06:00"))
         self.assertEqual(datetime(2026, 12, 5, 0, 30), deps.cutoff_after(start, "00:30"))
         self.assertEqual(datetime(2026, 12, 5, 1, 0), deps.cutoff_after(start, "01:00"))
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "Windows takes its zone from the system alone")
+    def test_a_cutoff_past_a_clock_change_is_that_time_by_the_new_offset(self):
+        self.addCleanup(time.tzset)
+        with mock.patch.dict(os.environ, {"TZ": "CET-1CEST,M3.5.0,M10.5.0/3"}):
+            time.tzset()
+            end = deps.cutoff_after(datetime(2026, 10, 24, 23, 0).astimezone(), "06:00")
+        self.assertEqual("2026-10-25T06:00:00+01:00", end.isoformat())
 
 
 class FakeTools:
@@ -1252,6 +1265,12 @@ class TheHelpersBehindTools(InRoot):
         self.assertEqual(
             {"build": "failure", "lint": "success"},
             self.printing("pr-main-checks.sh", rows[::-1]).main_checks())
+
+    def test_main_s_checks_keep_a_run_still_going_over_a_green_one_of_that_name(self):
+        rows = [{"name": "build", "state": "success"}, {"name": "build", "state": "pending"}]
+        for order in (rows, rows[::-1]):
+            with self.subTest(first=order[0]["state"]):
+                self.assertEqual({"build": "pending"}, self.printing("pr-main-checks.sh", order).main_checks())
 
     def test_main_red_is_its_lines_and_a_read_that_cannot_say_is_unread(self):
         self.assertEqual([], self.helper("main-red-open.sh", "exit 0\n").main_red())
