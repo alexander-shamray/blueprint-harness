@@ -2555,8 +2555,9 @@ other argument. It starts nothing, asks GitHub nothing and writes nothing.
 and nothing else. A prefix grant on `git worktree add` also buys `-B`, which
 resets an existing branch, a form the rescue hook does not read, so the helper
 spells the fetch of `<branch>` into `origin/<branch>`, by an explicit refspec,
-and `git worktree add --track -b <branch> <path> origin/<branch>` itself. The
-branch must match `SYNC_HEAD` in full,
+`git branch --track <branch> origin/<branch>` and `git worktree add <path>
+<branch>` itself, and where that add fails deletes the branch it made, at the
+oid it made it at, and its upstream. The branch must match `SYNC_HEAD` in full,
 `main` included, and a harness test holds the helper's pattern to `pr.py`'s;
 the path and root checks are `git-worktree-fork.sh`'s; a branch that exists
 locally, or that origin lacks, is refused. A name that matches is not a proved
@@ -2567,7 +2568,7 @@ neither the MCP approval nor the code index that `git-worktree-fork.sh` does,
 and that is left so: a sync run reads a diff and runs suites, which need no
 index, and a session an owner opens there sees `codebase-index` pending until
 they approve it. Seeding would add a read of the main checkout's `.mcp.json`
-and settings to a grant that is meant to do two git commands and nothing else.
+and settings to a grant that is meant to open one worktree and nothing else.
 
 **No command grants `unittest discover`, because a prefix grant cannot pin
 `-s`.** `Bash(py -3.12 -m unittest discover:*)` admitted any `-s <dir> -p
