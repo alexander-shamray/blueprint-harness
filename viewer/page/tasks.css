@@ -1,0 +1,18 @@
+.task, .hit { display: block; width: 100%; text-align: left; margin: var(--s1) 0; padding: var(--s2) var(--s3); border-color: transparent; cursor: pointer; } .hit { box-shadow: var(--lift); }
+/* One frame holds a card with all that is told of it, and is chosen with it; from the next one it stands further off than its own lines from each other. */
+.task, .deal { margin: var(--s2) 0; border: 1px solid var(--line); background: var(--tile); } .deal { padding: var(--s2) var(--s3); border-radius: var(--round); }
+/* Under the pointer its frame alone is a step stronger, so that the chosen one, of a ground of its own, stays the most marked. */
+:where(.task:enabled, .deal:has(> .task:enabled)):hover { border-color: var(--edge); }
+.task[aria-current="true"], .deal:has(> .task[aria-current="true"]) { background: var(--pick); border-color: var(--accent); }
+.deal:has(> .task:enabled) { cursor: pointer; } .deal > .task { margin: 0; padding: 0; border: 0; background: none; }
+/* The keyboard's focus is one frame, the card's own, and never one within the other. */
+:is(.task:focus-visible, .deal:has(> .task:focus-visible)) { outline: 2px solid var(--focus); outline-offset: -1px; } .deal > .task:focus-visible { outline: none; }
+.task:disabled { cursor: default; }
+.top { display: flex; align-items: flex-start; gap: var(--s2); } .top b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+/* A long title is whole in its tooltip and in the open task. */
+.task:not([aria-current="true"]) .top b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.dim, small { color: var(--dim); font-size: var(--type-s); } .last { display: block; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; } .last.wait { white-space: normal; }
+.load { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); font-size: var(--type-s); } .load .fill { flex: none; width: 4em; height: 6px; }
+.run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
+.own { color: var(--own); } .rest { color: var(--rest); } .track { color: var(--track); }

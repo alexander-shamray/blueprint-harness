@@ -2,9 +2,8 @@
 import { $, el, sketch, bones, clock, lapse } from "./words.js";
 import { mem, phone, inSight, rolls, listSpot } from "./record.js";
 import { lexicon, findable, searchFor, searcher } from "./search.js";
-import {
-  save, place, screenNow, spotted, go, lose, ask, traced, waysOf, waitedWords, tasksOf, drawn, latest
-} from "./frame.js";
+import { traced, waysOf, waitedWords, tasksOf } from "./tasks.js";
+import { save, place, screenNow, spotted, go, lose, ask, drawn, latest } from "./frame.js";
 
 // The journal on the right is the chosen one's, and with nothing chosen the one that is `standing` in: `standby` says which,
 // by the newest answer about the runs, once `drift` answers in a row have named another.
