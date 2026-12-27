@@ -681,7 +681,7 @@ class ARedMainsCause(unittest.TestCase):
         self.assertEqual(1, len(self.judge("| Cause | a flake |\n")))
 
     def test_a_cause_row_naming_a_commit_passes(self):
-        self.assertEqual([], self.judge("| Cause | `test_dispatch_sync` reused a pid on Windows, at 5681a028 |\n"))
+        self.assertEqual([], self.judge("| Cause | `test_dispatch_sync` reused a pid on Windows, at 1f98246eb |\n"))
 
     def test_a_cause_row_holding_a_whole_oid_in_backticks_passes(self):
         self.assertEqual([], self.judge(f"| Cause | the runner image, at `{oid(3)}` |\n"))
