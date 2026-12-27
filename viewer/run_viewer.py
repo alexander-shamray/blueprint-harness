@@ -508,6 +508,8 @@ def records(path, start):
 # What an executor of `/ship` is at, by the helper it last ran with a pull request's number.
 STAGE = re.compile(r"\bbash \S*\b(pr-checks|main-red-guard|gh-pr-merge)\.sh \d")
 STAGES = {"pr-checks": "checks", "main-red-guard": "merge", "gh-pr-merge": "merge"}
+COMMIT = re.compile(r"\bgit commit\b")
+NOTES = re.compile(r"(^|[\\/])artifacts[\\/]")
 
 
 class Progress:
@@ -550,7 +552,12 @@ class Progress:
                 if given.get("subagent_type") == "branch-reviewer":
                     # Each round is counted from its own beginning.
                     entry.update(rounds=entry["rounds"] + 1, stage="review", stage_since=at)
-                ran = STAGE.search(given["command"]) if isinstance(given.get("command"), str) else None
+                command, path = (given[name] if isinstance(given.get(name), str) else "" for name in ("command", "file_path"))
+                # A red check or a group's next part takes it back to writing; a file under `artifacts/` is only a note.
+                wrote = COMMIT.search(command) or block.get("name") in ("Edit", "Write") and not NOTES.search(path)
+                if wrote and entry["stage"] in ("checks", "merge"):
+                    entry.update(stage="write", stage_since=at)
+                ran = STAGE.search(command)
                 if ran and STAGES[ran[1]] != entry["stage"]:
                     entry.update(stage=STAGES[ran[1]], stage_since=at)
                 if "command" in given and isinstance(given.get("description"), str):
