@@ -490,7 +490,14 @@ class Repository(unittest.TestCase):
     def git(self, *args):
         env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         who = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false")
-        done = subprocess.run(["git", *who, *args], cwd=self.top, env=env, capture_output=True, text=True, check=True)
+        done = subprocess.run(
+            ["git", *who, *args],
+            cwd=self.top,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True)
         return done.stdout
 
     def commit(self, files):
@@ -502,7 +509,12 @@ class Repository(unittest.TestCase):
         self.git("commit", "-qm", "a change")
 
     def run_gate(self, *args):
-        done = subprocess.run([sys.executable, str(GATE), *args], cwd=self.top, capture_output=True, text=True)
+        done = subprocess.run(
+            [sys.executable, str(GATE), *args],
+            cwd=self.top,
+            capture_output=True,
+            text=True,
+            encoding="utf-8")
         return done.returncode, done.stdout + done.stderr
 
     def test_a_touched_list_is_refused_with_its_file_and_line_and_an_untouched_one_is_not(self):
