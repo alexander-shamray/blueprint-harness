@@ -113,6 +113,55 @@ class TheRange(Later):
             took[mode] = self.skew - began
         self.assertEqual({"economy": 12, "speed": 8}, took)
 
+    def test_one_reading_past_a_limit_starts_nothing_and_lowers_no_night_and_a_second_in_a_row_does(self):
+        self.opened("4")
+        numbers = lambda: [self.ceiling(path) for path in self.nights.values()]  # noqa: E731
+        self.passes(self.ROOMY)
+        before = numbers()
+        self.assertGreater(max(before), 1)
+        # Under the owner's number again, so a pass within the limits would raise a night.
+        self.main("pairs", "8", "--by", "terminal", "--run", self.run_name)
+        for _ in range(2):
+            self.passes(self.OVER, fill=False)
+            self.assertEqual(before, numbers())
+            kept = cb.load(self.run_dir, "state.json")["machine"]
+            self.assertIn("overloaded in this one reading", cb.machine_line(kept))
+            # A second pass by the same reading is no second reading.
+            with mock.patch.object(cb, "FRESH", 120):
+                cb.rebalance(self.run_dir)
+            self.assertEqual(before, numbers())
+            # One between that is within the limits, or that fails, begins the count again.
+            self.passes({"why": "no counter"}, fill=False)
+            before = numbers()
+        self.passes(self.OVER, self.OVER, fill=False)
+        self.assertEqual([1, 1], numbers())
+        self.assertIn("nothing more is started", cb.machine_line(cb.load(self.run_dir, "state.json")["machine"]))
+
+    def test_githubs_limit_lowers_the_nights_at_once_beside_a_first_reading_past_one(self):
+        self.opened("4")
+        self.passes(self.ROOMY)
+        self.assertGreater(max(self.ceiling(path) for path in self.nights.values()), 1)
+        with mock.patch.object(cb.gh_limit, "held", lambda: "GitHub's hourly limit is nearly spent"):
+            self.passes(self.OVER, fill=False)
+        self.assertEqual([1, 1], [self.ceiling(path) for path in self.nights.values()])
+
+    @unittest.skipUnless(hasattr(heavy_work, "queue_limit"), "the rendered heavy_work.py is a sync behind")
+    def test_a_queue_past_its_limit_with_no_second_sign_holds_nothing_and_is_marked_by_the_higher_one(self):
+        calm = {"use": 71, "queue": 120, "start": 0.17}
+        for read, limit, mark in ((calm, heavy_work.QUEUE_ALONE, "wait"),
+                                  ({**calm, "start": 0.25}, heavy_work.QUEUE_LIMIT, "bad"),
+                                  ({**calm, "queue": 301}, heavy_work.QUEUE_ALONE, "bad")):
+            with self.subTest(read=read):
+                facts = cb.machine_facts({"machine": read})
+                self.assertEqual((limit, mark), (facts["limits"]["queue"], facts["marks"]["queue"]))
+                self.assertEqual(mark == "bad", bool(cb.overload(read)))
+        self.opened("4")
+        self.passes(self.ROOMY)
+        before = [self.ceiling(path) for path in self.nights.values()]
+        self.passes(*[calm] * 4, fill=False)
+        self.assertEqual(before, [self.ceiling(path) for path in self.nights.values()])
+        self.assertNotIn("overloaded", (self.run_dir / "journal.md").read_text(encoding="utf-8"))
+
     def test_an_overload_takes_one_seat_sooner_than_room_gives_one_and_stops_no_executor(self):
         self.opened("1-4")
         cb.save(self.run_dir, "state.json", {**cb.load(self.run_dir, "state.json"), "pairs": 4})

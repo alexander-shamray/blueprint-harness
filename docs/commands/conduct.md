@@ -512,14 +512,19 @@ its work, as after any other. A span no pass looked at counts for nothing.
 **The machine's load.** The most executors are not the most work: on
 2026-12-23, with eight held, the processor's queue stood at 90 to 137 threads
 and each process start took 0.5 to 4 s, against 0.05. So `wake` and the
-listener's pass first take a reading, some 2.5 s, and past either limit
-nothing more is started:
+listener's pass first take a reading, some 2.5 s, and past a limit less is
+started:
 
-- No night starts, and `wake` prints `none: <steps> could start, but the
-  machine is overloaded: …`, never `end`.
-- Each running night's number falls to one, under what it runs too, so no group
-  takes the place of one that ends. No executor is stopped, and the pool still
-  counts each. One, since a night with none ends at its next wake: a night that
+- No night starts, from the first such reading on, and `wake` prints
+  `none: <steps> could start, but the machine is overloaded: …`, never `end`.
+- From the second such reading in a row, as the run's own number waits for
+  more than one (*A range*), each running night's number falls to one, under
+  what it runs too, so no group takes the place of one that ends. One reading
+  alone, which may be of one bad moment, moves no number, and `status` calls it
+  `overloaded in this one reading`. A pass that goes by the reading the last one
+  kept has no second one, and one within the limits, or a failed one, between
+  two begins the count again. No executor is stopped, and the pool still counts
+  each. One, since a night with none ends at its next wake: a night that
   runs none may therefore still launch one group. So may a night launched
   before the overload, up to its share, until its run opens and a pass can
   lower it.
@@ -538,19 +543,37 @@ A reading is the processor's use over its span and the medians of five samples
 of its queue and of a start of Git's `dash`, which hooks and helpers start all
 day. Measured on the owner's laptop, 24 logical processors held to 3 GHz, on
 2026-12-23 with six executors reserved and this change's own test suites beside
-them for part of it, in 59 readings over ten minutes, 7 of them past a limit:
+them for part of it, in 59 readings over ten minutes, 7 of them past a limit,
+and again on 2026-12-27 from 06:00 to 06:20 with four or five executors at work
+and this change's suites beside them for part of it, in 111 readings (#1658):
 
-| | 52 within, median and range | 7 past, range | Eight held (#1290, #1306) | Limit |
-|---|---|---|---|---|
-| Processor's use | 91 %, 67 to 100 | 99 to 100 % | not kept | none |
-| Threads waiting for it | 18, 1 to 88 | 37 to 105 | 90 to 137 | over 100 |
-| A process start | 0.07 s, 0.06 to 0.22 | 0.35 to 0.64 s | 0.5 to 4 s | over 0.3 s |
+| | 2026-12-23: 52 within, median and range | 7 past, range | Eight held (#1290, #1306) | 2026-12-27: 111, median and range | 6 of them with a queue over 100 | Limit until #1658 | Limit |
+|---|---|---|---|---|---|---|---|
+| Processor's use | 91 %, 67 to 100 | 99 to 100 % | not kept | 49 %, 39 to 69 | 46 to 68 % | none | none; over 95 % is a second sign |
+| Threads waiting for it | 18, 1 to 88 | 37 to 105 | 90 to 137 | 49, 0 to 117 | 101 to 117 | over 100 | over 100 with a second sign, over 250 without |
+| A process start | 0.07 s, 0.06 to 0.22 | 0.35 to 0.64 s | 0.5 to 4 s | 0.08 s, 0.05 to 1.15 | 0.16 to 0.23 s | over 0.3 s | over 0.3 s; over 0.2 s is a second sign |
 
-The use has no limit, since at 100 % a start still took a tenth of a second.
-The start tells a working machine from an overloaded one, and the queue alone
-does not: one near 60 was seen on both sides. It has its limit all the same,
-past every reading of a machine working well, for threads that pile up before
-starts slow. The limits are this machine's. Only Windows is read; elsewhere, or
+The use has no limit of its own, since at 100 % a start still took a tenth of a
+second. The start tells a working machine from an overloaded one, and the queue
+alone does not: one near 60 was seen on both sides in the first readings, and
+one of 101 to 117 with the processor half idle in the later ones. So a queue
+over 100 counts only with a second sign in the same reading, a start over 0.2 s
+or the processor over 95 % busy, for threads that pile up before starts slow.
+Alone it counts past 250. That bound comes from the journal of a run, which
+keeps the queue and the start of each reading that crosses a limit but not the
+use. Of its 171 such lines from 2026-12-23 to 2026-12-27, by the queue:
+
+| Queue | Lines | With a start over 0.3 s |
+|---|---|---|
+| up to 100 | 13 | 13 |
+| 101 to 120 | 65 | 9 |
+| 121 to 150 | 48 | 10 |
+| 151 to 200 | 20 | 5 |
+| 201 to 250 | 10 | 1 |
+| over 250 | 15 | 11 |
+
+Up to 250 threads most came with no slow start, and past it most came with one.
+The limits are this machine's. Only Windows is read; elsewhere, or
 where a read fails, `status` says `machine: no reading, so no limit holds a
 start: <why>`, and the pool goes on by the run's number alone, which in a range
 is its lower end.
@@ -660,7 +683,7 @@ median, 0 to 248, a process start 0.05 s at the median, 0.03 s to 0.13 s.
 | | Room, under | Overload, over |
 |---|---|---|
 | Processor's use | 60 % | none |
-| Threads waiting for it | 20 | 100 |
+| Threads waiting for it | 20 | 100 with a second sign, 250 without |
 | A process start | 0.15 s | 0.3 s |
 
 The bound of the use was looked at again for the counter (#1512) and stays at
