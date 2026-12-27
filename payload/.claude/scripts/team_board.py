@@ -176,6 +176,7 @@ def merge(root, name, number):
         except ValueError as error:  # a JSONDecodeError, or a UnicodeDecodeError for bytes that are not UTF-8
             raise Refusal(f"{path.name} is not JSON: {error}") from None
         parsed.append((peer, *reply_shape(reply, peer)))
+    # The ids the board held as the round began: one this merge gives out was on no board a peer could read.
     by_id = {c["id"]: c for c in board["claims"]}
     added = changed = refused = 0
     records = {}
@@ -206,7 +207,6 @@ def merge(root, name, number):
                 "status": "open",
                 "history": []}
             board["claims"].append(entry)
-            by_id[entry["id"]] = entry
             accepted.append(f"{entry['id']} new: {entry['text']}")
             added += 1
         for status in statuses:
