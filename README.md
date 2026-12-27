@@ -564,7 +564,7 @@ readings: [both well](docs/images/viewer-temperatures-light.png) and
 
 A running task's card has a bar of the processor threads it kept busy over the
 last minute, with their number and its memory, dim while they are under a tenth
-of the machine's, and the word *тяжёлая* once it is heavy; its tooltip names the
+of the machine's and it is not heavy, and the word *тяжёлая* once it is; its tooltip names the
 largest programs. *Ноутбук* ends its line with the heaviest of the heavy tasks,
 and the opened card first says what no task holds, Docker's share of it too.
 `docs/commands/dispatch.md`, *What a task takes of the machine*, owns these
