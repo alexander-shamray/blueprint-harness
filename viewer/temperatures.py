@@ -22,6 +22,8 @@ LIMITS = {"cpu": (78, 88), "gpu": (65, 78)}
 SANE = range(1, 150)
 ZONES = r"\Thermal Zone Information(*)\High Precision Temperature"
 PDH_FMT_DOUBLE, PDH_FMT_NOCAP100, PDH_MORE_DATA = 0x200, 0x8000, 0x800007D2
+# A value is good as it was and good as a new one; any other status is an error.
+PDH_GOOD = 0, 1
 # The zones of Linux that are a processor's, by their type; the others are of a battery, a radio or the board.
 OF_PROCESSOR = re.compile(r"x86_pkg_temp|k10temp|coretemp|cpu|soc", re.IGNORECASE)
 NO_DRIVER, NO_CARD = 9, 6
@@ -84,7 +86,8 @@ class WindowsZones:
             held = (_Item * (size.value // ctypes.sizeof(_Item) + 1))()
             self._done(self.pdh.PdhGetFormattedCounterArrayW(*asked, held))
             # The counter is in tenths of a kelvin.
-            return hottest(held[n].value.double / 10 - 273.15 for n in range(count.value) if not held[n].value.status)
+            values = [held[n].value for n in range(count.value)]
+            return hottest(value.double / 10 - 273.15 for value in values if value.status in PDH_GOOD)
         except BaseException:
             self.close()
             raise
