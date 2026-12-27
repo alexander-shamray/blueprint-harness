@@ -842,6 +842,20 @@ jobs:
         working-directory: .github/list-shape-gate
         run: python -m unittest
 
+      - name: Test the proposed Python version gate
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: .github/python-version-gate
+        run: python -m unittest
+
+      # The Python version gate: .github/python-version-gate/README.md. The
+      # head's copy, as the suites above. Not in the harness, whose own suite
+      # runs the payload's copy, a sync ahead of this one.
+      - name: Every file names the one Python version
+        if: >-
+          ${{ !cancelled() && steps.setup.outcome == 'success'
+          && hashFiles('payload/.github/python-version-gate/python_version_gate.py') == '' }}
+        run: python .github/python-version-gate/python_version_gate.py
+
       # Wherever the head carries the gate: one that introduces it, to a base
       # whose locality decision stood down, is tested too. One removing it
       # leaves nothing; one deleting the suite is red.

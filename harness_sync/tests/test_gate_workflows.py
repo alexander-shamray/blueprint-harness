@@ -234,6 +234,19 @@ class TheJobs(unittest.TestCase):
                 pull_request_types(unread)
         self.assertEqual((), pull_request_types("on:\n  push:\njobs:\n"))
 
+    def test_every_target_runs_the_python_version_gate_over_its_tree_and_the_harness_does_not(self) -> None:
+        # No target would hold its files to `.harness/python-version` without the step, and the harness's rendered
+        # root is a sync behind the payload, so there test_python_version.py judges.
+        gate = ".github/python-version-gate/python_version_gate.py"
+        steps = steps_of(GATES_YML.read_text(encoding="utf-8"), "gate-suites")
+        step, = [step for step in steps if f"run: python {gate}" in step]
+        condition = re.search(r"(?ms)^        if: >-\n(.*?)(?=^        \S)", step)
+        self.assertIsNotNone(condition)
+        self.assertEqual(
+            "${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('payload/" + gate + "') == '' }}",
+            " ".join(condition.group(1).split()))
+        self.assertTrue((ROOT / "payload" / gate).is_file())
+
     def test_one_gate_failing_does_not_skip_the_next(self) -> None:
         # A step's default condition is success(), so one red gate would leave every later verdict unposted.
         steps = steps_of(GATES_YML.read_text(encoding="utf-8"))

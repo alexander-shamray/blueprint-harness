@@ -978,7 +978,12 @@ documents and the `mkdocs.yml` it writes: the payload's copy, since the
 rendered root's is a sync behind it. A script that starts a program the
 manifest does not name fails the `setup` suite until the manifest names it.
 
-Use `py -3.12`, not `python`: CI pins 3.12 and a local default may be newer.
+Use `py -3.12`, not `python`: CI pins the version
+`payload/.harness/python-version` names, and a local default may be newer.
+`harness_sync/tests/test_python_version.py` runs the payload's Python version
+gate over this repository, so a file that names another version is red. It
+leaves out the rendered files, which are a sync behind, and two records of the
+past, `IMPORT.md` and `docs/baseline-2026-11.md`.
 
 The game day, `py -3.12 -m harness_sync.game_day`, applies the payload to a
 scratch target and causes, for real, each condition a guard or gate claims to
