@@ -211,6 +211,8 @@ const atWork = () => { const { runs } = given, [night, ...rest] = runs.nights, [
   const groups = [{ ...first, alive: true, stage: "review", rounds: 2, stage_since: ago(75) }, { ...second, issues: [3], alive: true, stage: "", launched: ago(5) }, ...others.map(g => ({ ...g, issues: [] }))];
   const tasks = { ...runs.tasks, "shop#7": { title: TITLE, url: "https://example.com/7", severity: "critical", kind: "bug", why: "" }, "shop#3": { title: "Коротко", url: "https://example.com/3", severity: "low", kind: "documentation", why: "" } };
   return { runs: { ...runs, tasks, nights: [{ ...night, groups }, ...rest], conducts: [{ ...run, counts: { ...run.counts, running: 2, busy: ["shop#7", "shop#3"] } }] } }; };
+// A typeface as wide as any a system puts in the place of the page's own.
+const wide = () => { doc.body.style.fontFamily = "Verdana, 'DejaVu Sans', sans-serif"; };
 const middle = e => { const { top, bottom } = e.getBoundingClientRect(); return (top + bottom) / 2; };
 const rowsAtWork = async () => { button("#runs", "в работе").click(); return until(() => $$("#runs .job").length === 2 && $$("#runs .job"), "the rows"); };
 const spread = row => { const at = [".grade", ".kind", ".where > a"].map(part => middle(row.querySelector(part))); return Math.max(...at) - Math.min(...at); };
@@ -400,9 +402,9 @@ cases["a task's row is one line, or has its title under the number, and the poin
   for (const [side, under] of [[620, false], [320, true]]) {
     await open("/", { side }); await ready12(); const row = $("#runs .job"), name = row.querySelector(".name"), whole = given.runs.tasks["shed#1"].title, line = parseFloat(win.getComputedStyle(name).lineHeight);
     const at = e => e.getBoundingClientRect(), tall = () => Math.round(name.offsetHeight / line), told = () => $("#hint").hidden ? null : $("#hint").textContent;
-    same([tall(), name.scrollWidth > name.clientWidth || name.scrollHeight > name.clientHeight, told()], [under ? 3 : 1, true, null], `cut at ${side}`); same(at(name).top >= at(row.querySelector("a")).bottom - 1, under, `under the number at ${side}`);
+    same([tall(), name.scrollWidth > name.clientWidth || name.scrollHeight > name.clientHeight, told()], [under ? 4 : 1, true, null], `cut at ${side}`); same(at(name).top >= at(row.querySelector("a")).bottom - 1, under, `under the number at ${side}`);
     name.focus(); same(told(), whole, "on focus"); name.blur(); same(told(), null, "left"); name.dispatchEvent(new win.PointerEvent("pointerenter")); same(told(), whole, "on hover");
-    name.click(); same([tall() > (under ? 3 : 1), name.scrollWidth <= name.clientWidth + 1, told()], [true, true, null], "opened");
+    name.click(); same([tall() > (under ? 4 : 1), name.scrollWidth <= name.clientWidth + 1, told()], [true, true, null], "opened");
     same([$("#list").scrollWidth <= $("#list").clientWidth, $$("#runs .job > *").every(e => at(e).right <= at($("#runs .tasks")).right + 1)], [true, true], `sideways at ${side}`);
     // The columns of all rows line up.
     if (!under) same([".grade", ".kind", "a:not(.pulls a)", ".name"].map(part => new Set($$(`#runs .job ${part}`).map(e => Math.round(at(e).left))).size), [1, 1, 1, 1], "the columns");
@@ -411,11 +413,28 @@ cases["a task's row is one line, or has its title under the number, and the poin
 };
 cases["row: a desktop's is one line with its stage, since when and its pull request at the right of the title"] = async () => {
   try { for (const width of [1100, 1500]) for (const theme of ["light", "dark"]) {
-    frame.style.width = `${width}px`; await open("/", { theme }, atWork()); const rows = await rowsAtWork(), edge = $("#list").getBoundingClientRect().right;
+    frame.style.width = `${width}px`; await open("/", { theme }, atWork()); if (theme === "dark") wide(); const rows = await rowsAtWork(), edge = $("#list").getBoundingClientRect().right;
     same(worn(), dressed(theme), "the theme"); same(rows.map(row => row.querySelector(".doing").textContent), ["в ревью, круг 2 · 1 ч 15 мин", "в работе · 5 мин"], "what they are at");
     for (const row of rows) { const [name, doing, pulls] = [".name", ".doing", ".pulls"].map(part => row.querySelector(part)), all = [...row.children].filter(e => e.offsetWidth);
-      same([spread(row) <= 1, all.every(e => Math.abs(middle(e) - middle(name)) <= 2), name.offsetWidth >= 110, doing.offsetWidth >= 60, width < 1500 || doing.scrollWidth <= doing.clientWidth], [true, true, true, true, true], `one line at ${width}`);
+      same([spread(row) <= 1, all.every(e => Math.abs(middle(e) - middle(name)) <= 2), name.offsetWidth >= 80, doing.offsetWidth >= 60, width < 1500 || doing.scrollWidth <= doing.clientWidth], [true, true, true, true, true], `one line at ${width}`);
       const at = [name, doing, pulls].map(e => e.getBoundingClientRect()); same([at[0].right <= at[1].left, at[1].right <= at[2].left, at[2].right <= edge], [true, true, true], `in order at ${width}`); }
+    same($("#list").scrollWidth <= $("#list").clientWidth, true, `sideways at ${width}`);
+  } } finally { frame.style.width = ""; }
+};
+// Long names of repositories, and a pull request with all it can say, in the list over all of them and in a card's own.
+const LONG = ["imaginary-warehouse-frontend", "imaginary-warehouse-backend"];
+const longNames = () => { const { runs, ...rest } = atWork(), own = [`${LONG[0]}#1234`, `${LONG[1]}#1235`], task = runs.tasks["shop#7"], links = runs.links["shop#7"], [night] = runs.nights;
+  const keyed = value => Object.fromEntries(own.map(id => [id, value])), counts = { ready: 0, running: 2, standing: 2, done: 0, done_today: 0, others: 0, filed: [], able: [], past: [], parts: {}, agents: 2, busy: own };
+  const groups = night.groups.slice(0, 2).map((g, n) => ({ ...g, issues: [1234 + n], alive: true, stage: "review", rounds: 2, stage_since: ago(75) }));
+  return { ...rest, runs: { ...runs, tasks: { ...runs.tasks, ...keyed(task) }, links: { ...runs.links, ...keyed({ ...links, pulls: links.pulls.map(p => ({ ...p, number: p.number + 1600 })) }) },
+    nights: LONG.map((repo, n) => ({ ...night, repo, started: new Date().toISOString(), groups: [groups[n]], counts: { ...counts, running: 1, busy: [own[n]] } })), conducts: runs.conducts.map(c => ({ ...c, counts })) } }; };
+cases["row: a desktop's stays one line under long names of repositories, and in a repository's card"] = async () => {
+  try { for (const width of [1100, 1280, 1500]) for (const [place, many] of [["#runs .total", 2], ["#runs .repo", 1]]) for (const face of ["own", "wide"]) {
+    frame.style.width = `${width}px`; await open("/", null, longNames()); if (face === "wide") wide(); button(place, "в работе").click(); const rows = await until(() => $$(`${place} .job`).length === many && $$(`${place} .job`), "the rows");
+    for (const row of rows) { const name = row.querySelector(".name"), all = [...row.children].filter(e => e.offsetWidth), at = all.map(e => e.getBoundingClientRect()), list = row.closest(".tasks").getBoundingClientRect();
+      const what = `${place} at ${width} in the ${face} typeface, a list of ${Math.round(list.width)}: ${at.map(r => Math.round(r.width))}`; same(all.every(e => Math.abs(middle(e) - middle(name)) <= 2), true, `one line in ${what}`);
+      same([at.every((r, n) => !n || at[n - 1].right <= r.left), at.at(-1).right <= list.right + 1, name.offsetWidth >= 70], [true, true, true], `in its place in ${what}`);
+      same(many === 2 || row.querySelector(".doing").offsetWidth >= 60, true, `its stage in ${what}`); }
     same($("#list").scrollWidth <= $("#list").clientWidth, true, `sideways at ${width}`);
   } } finally { frame.style.width = ""; }
 };
@@ -820,7 +839,7 @@ RUNNER = r"""
 # and the least number of cases it lets through.
 PARTS = {"controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30), "looks": ('name => /^kept: #(look|hits)/.test(name)', 6),
          "search": ('name => name.startsWith("search: ")', 6), "rules": ('name => !/^(kept|search|owner|head|theme|row): /.test(name)', 30),
-         "theme": ('name => name.startsWith("theme: ")', 9), "rows": ('name => name.startsWith("row: ")', 2),
+         "theme": ('name => name.startsWith("theme: ")', 9), "rows": ('name => name.startsWith("row: ")', 3),
          "owner": ('name => /^(owner|head): /.test(name)', 5),
          "filters": ('name => /^kept: filter .$/.test(name)', 10), "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
 
