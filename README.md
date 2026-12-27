@@ -541,7 +541,7 @@ minutes, and red where every start for a minute has taken over 2 s. The line
 then opens with the value past its limit, *тормозит* included, and says that no
 executors are added, or that the last reading is within the limits again, which
 adds them; the folded line has that value after the temperatures. With no
-reading, the line says for how long there has been none. The limit of the
+reading for 15 minutes, the line says for how long there has been none. The limit of the
 waiting threads is higher in a reading that shows no other sign of overload.
 
 The bar is the processor's load, or the value past its limit. Where the load
