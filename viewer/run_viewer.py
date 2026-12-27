@@ -53,7 +53,7 @@ from dispatch_run import (  # noqa: E402
     project_slug)
 from harness_sync import private, weekly_limit  # noqa: E402
 from heavy_work import machine, overload  # noqa: E402
-from viewer import search_index, task_graph  # noqa: E402
+from viewer import search_index, task_graph, temperatures  # noqa: E402
 
 PORT = 5310
 # The key every request shows, as `key_of` makes it, and for how many seconds a browser keeps it: the longest it may.
@@ -825,9 +825,9 @@ def ended_today(at):
 
 
 class Runs:
-    def __init__(self, root, projects=PROJECTS, pulls=None, filler=lambda: None, reruns=None):
+    def __init__(self, root, projects=PROJECTS, pulls=None, filler=lambda: None, reruns=None, heat=lambda: None):
         self.root, self.projects, self.progress = Path(root).resolve(), Path(projects), Progress()
-        self.filler = filler
+        self.filler, self.heat = filler, heat
         self.pulls, self.reruns = pulls or Pulls(), reruns or Pulls(rerun_end)
         self.nights, self.pooled, self.claims, self.linked = {}, {}, {}, {}
         self.answering = threading.Lock()
@@ -1299,6 +1299,7 @@ class Runs:
             "yours": lists()[2],
             "red": red,
             "limits": [*limits, *api_limit()],
+            "heat": self.heat(),
             "sources": self._sources(lists()[0].values(), next((run for run in conducts if run["open"]), None), limits)}
 
     def _scope(self):
@@ -2250,7 +2251,7 @@ def fill(root):
     Runs(root).fill()
 
 
-def serve(root, port, projects=PROJECTS, filler=lambda: None):
+def serve(root, port, projects=PROJECTS, filler=lambda: None, heat=lambda: None):
     server = Server(("127.0.0.1", port), None)
     try:
         server.key, server.phone = key_of(root), phone_of(root)
@@ -2258,7 +2259,7 @@ def serve(root, port, projects=PROJECTS, filler=lambda: None):
         server.server_close()
         raise
     server.RequestHandlerClass = handler(
-        Runs(root, projects, filler=filler),
+        Runs(root, projects, filler=filler, heat=heat),
         server.server_address[1],
         server.key,
         server.phone)
@@ -2287,14 +2288,15 @@ def main(argv=None):
             parser.error(f"the key cannot be kept: {error}")
         except ValueError as error:
             parser.error(str(error))
-    filler = Filler(args.root)
+    filler, heat = Filler(args.root), temperatures.Temperatures()
     try:
-        server = serve(args.root, args.port, filler=filler)
+        server = serve(args.root, args.port, filler=filler, heat=heat.now)
     except OSError as error:
         parser.error(f"port {args.port} is not free, or its key cannot be kept: {error}")
     except ValueError as error:
         parser.error(str(error))
     filler()
+    heat.start()
     print(link(server.server_address[1], server.key, server.phone), flush=True)
     try:
         server.serve_forever()
