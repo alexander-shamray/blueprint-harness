@@ -137,6 +137,26 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
             with self.subTest(command=command):
                 self.assertRefused(command, "crlf.txt")
 
+    def test_a_hash_in_a_parameter_expansion_opens_no_comment(self):
+        # The `#` opened one, so the rest of the line went unread.
+        for command in (
+            "x=${x%% #*}; sed -i s/one/uno/ crlf.txt",
+            'x="${x%% #*}"; sed -i s/one/uno/ crlf.txt',
+            'x="${x%" #"*}"; sed -i s/one/uno/ crlf.txt',
+            "x=${x:-${y%% #*}}; sed -i s/one/uno/ crlf.txt",
+            "x=$(echo ${x%% #*}); sed -i s/one/uno/ crlf.txt",
+            "echo $(echo ${x%% #*}; sed -i s/one/uno/ crlf.txt)",
+            "bash -c 'x=${x%% #*}; sed -i s/one/uno/ crlf.txt'",
+            "cat <<'EOF'\nit's ${x\nEOF\nx=${x%% #*}; sed -i s/one/uno/ crlf.txt",
+            # A comment is still one behind the expansion and in a substitution it holds.
+            "echo ${x%% #*} # it's\nsed -i s/one/uno/ crlf.txt",
+            "x=${x:-$(date # it's\n)}; sed -i s/one/uno/ crlf.txt",
+            "echo ${x:-`date # it's`}; sed -i s/one/uno/ crlf.txt",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, "crlf.txt")
+        self.assertAdmitted("echo ${x%% #*} # ; sed -i s/one/uno/ crlf.txt")
+
     def test_a_substitution_leaves_the_operands_after_it_judged(self):
         # The parentheses of an unquoted `$(…)` were read as a subshell, so the `sed` lost every word after it and its
         # literal file operand went unjudged.
@@ -898,7 +918,7 @@ class ACrashWhileJudgingRefuses(ACheckout):
         self.assertIn(b"did not load", result.stderr)
 
     def test_a_shell_reader_that_will_not_load_refuses_a_substitution(self):
-        # It loads only where a `$(` is read, so a line with none is judged without it.
+        # It loads only where a `$(`, or a `${` beside a `#`, is read, so a line with none is judged without it.
         hooks = os.path.join(self.root, "copy")
         os.makedirs(hooks)
         shutil.copy(HOOK, hooks)
