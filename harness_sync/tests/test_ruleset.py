@@ -527,6 +527,16 @@ class RulesetCommandTests(unittest.TestCase):
         self.assertIn("deletion", err)
         self.assertEqual((out, gh.calls), ("", []))
 
+    def test_a_pull_request_rule_with_no_parameters_is_below_the_floor_and_no_crash(self) -> None:
+        weak = copy.deepcopy(self.data)
+        weak.floor["rules"] = [
+            "pull_request" if isinstance(rule, dict) and rule["type"] == "pull_request" else rule
+            for rule in weak.floor["rules"]]
+        self.assertIn("pull_request", weak.floor["rules"])
+        code, _, err = run(run_check, FakeGh(), weak, [BACKEND], False)
+        self.assertEqual(code, 2)
+        self.assertIn("required approving review count is None", err)
+
 
 class PrivateTargetTests(unittest.TestCase):
     """A public run's output, which its log and the issue it files carry, names no private target and no check of one."""
