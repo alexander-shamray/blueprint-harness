@@ -135,6 +135,10 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(("prompt", "/clear", "", ""), tuple(bare[key] for key in ("kind", "tool", "title", "text")))
         long = self.one(wrote("<command-name>/x</command-name><command-args>one\ntwo</command-args>"))
         self.assertEqual(("one", "one\ntwo"), (long["title"], long["text"]))
+        typed = self.one(wrote("<bash-input> git status</bash-input>"))
+        self.assertEqual(
+            ("prompt", "!", "git status", ""),
+            tuple(typed[key] for key in ("kind", "tool", "title", "text")))
         for given, title in (
             ({"skill": "ship"}, "/ship"),
             ({"skill": "branch", "args": "#7 the panel\nmore"}, "/branch #7 the panel")
