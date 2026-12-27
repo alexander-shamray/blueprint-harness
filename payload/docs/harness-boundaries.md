@@ -1564,7 +1564,7 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `push` or `save`, and drops or clears, the working tree is saved first, as
   `stash-push`, with its ignored files where the stash takes them by `-a`.
   Where a drop stands beside another command that changes the list, a second
-  drop, a push, a `pop` or a `git stash branch`, or in a line with a loop or a
+  drop, a push, a `pop`, a `store` or a `git stash branch`, or in a line with a loop or a
   function, its index may mean another entry by then, so every entry is saved,
   as for a clear. So is it where a line pops an entry and then discards a
   working tree, and there what the line stashed is saved too, since it may be
