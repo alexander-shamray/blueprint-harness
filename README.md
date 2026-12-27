@@ -534,7 +534,9 @@ line for each runner says how many jobs it runs, how many wait and for how long,
 its tooltip how busy it was in the last hour, and one line tells the included
 Actions minutes: how many are used and when the next ones come. Minutes that are
 spent while the runners do the work are the plan, so they are never marked. With
-no runner read, the bar is the minutes used.
+no runner read, the bar is the minutes used. A repository the plan has on pause
+has its line only while something runs there, dim and ending in *на паузе*, and
+neither the figure nor the bar counts it.
 
 All but the week are there while a conductor run is open. The executors and the
 machine are counted by the function `conduct_board.py status` prints from, asked
@@ -1107,7 +1109,8 @@ Two things the jobs do not cover or cannot promise:
 
 `.github/workflows/sync.yml` runs every four hours, at 17 minutes past, and on
 dispatch from `main`; dispatch it by hand for an urgent sync, such as a fix to
-a red target. For each repository in `targets.json`, this one included, and
+a red target. A dispatch may name its targets, by commas, in the `targets`
+input, and with none it covers all. For each repository in `targets.json`, this one included, and
 each private target, it checks the target out and runs `python -m harness_sync
 open-pr`. That applies the payload at `main`'s tip as the run starts, so a
 queued or rerun old run cannot sync an older payload. It opens one pull
@@ -1174,14 +1177,34 @@ a private target it prints `held` alone, whatever the reason.
 - **The next sync.** `sync-close` starts this workflow where the harness's
   `main` is no longer the commit the ended sync carried, with the login the
   night runs under. Where that login may not, it says so and the schedule
-  carries the newer commit. The run covers every target; naming one as an input
-  would print a private target's name in a public run.
+  carries the newer commit. The run covers that target alone, named as below;
+  one whose name cannot be read starts it for every target and says so.
 - **A sync that must come first** needs no way over the mark: the older one's
   hand-back, `held until superseded` included, ends in `sync-close`, and the
   run that starts then supersedes it.
 - **Why a comment.** The sync's token has no Commit statuses permission, and a
   label holds neither a head nor a time. Pull requests read-write, which both
   sides hold already, covers a pull request's comments.
+
+**A start covers the targets it names (#1705).** Every start once opened a sync
+in every target, so a night that wanted one for its own repository made one for
+each repository on pause too, and their checks ran for nobody.
+
+- **The names.** The `targets` input takes `owner/name` for a public target and
+  `private target <n>`, its place in the list, for a private one. A private
+  name typed there is refused and printed nowhere: the workflow reads the input
+  from the event's file, since a step's `env:` prints in the log. A name no
+  list holds fails the run before any leg starts.
+- **A held target gets nothing**, by the schedule or by a start without names.
+  `/conduct` holds one while its plan pauses that repository, with a ref in the
+  target, `refs/harness/sync-hold/<second>`, which lapses at that second, and
+  starts one sync there by name as the pause ends (`docs/commands/conduct.md`,
+  *Waking*). A secret here cannot be read back, and a variable here would hold a
+  private name in public.
+- **A sync under an hour old is not replaced.** The next start after the hour
+  opens the newest alone, and `/conduct` makes that start where it runs.
+- **A start that names its target passes both**, since somebody is there to
+  take the sync, but never a mark of a night that is landing one.
 
 **Why a schedule, not every merge.** Spec 5.3 first had the trigger as the
 builder's call, automatic on merge. On 2026-11-09 that opened 29 syncs in

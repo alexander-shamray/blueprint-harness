@@ -114,23 +114,43 @@ def _step(workflow: str, job: str, name: str) -> str:
 class APublicRunNamesNoneTests(unittest.TestCase):
     """The steps of `sync.yml` that read the list, cut from the workflow and run."""
 
-    def run_step(self, job: str, name: str, env: dict[str, str]) -> tuple[subprocess.CompletedProcess[str], str]:
+    def run_step(
+        self,
+        job: str,
+        name: str,
+        env: dict[str, str],
+        inputs: dict | None = None
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
         with tempfile.TemporaryDirectory() as scratch:
+            event = Path(scratch) / "event.json"
+            event.write_text(json.dumps({"inputs": inputs} if inputs else {}), encoding="utf-8")
             (Path(scratch) / "targets.json").write_text('[{"repo": "o/a"}, {"repo": "o/b"}]', encoding="utf-8")
             output = Path(scratch) / "output"
             output.touch()
             done = subprocess.run(
                 [shutil.which("bash"), "-e", "-c", _step("sync.yml", job, name)],
                 cwd=scratch,
-                env={**os.environ, "GITHUB_OUTPUT": output.as_posix(), **env},
+                env={
+                    **os.environ,
+                    "GITHUB_OUTPUT": output.as_posix(),
+                    "GITHUB_EVENT_PATH": event.as_posix(),
+                    **env},
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
                 check=False)
             return done, output.read_text(encoding="utf-8")
 
-    def matrix(self, value: str) -> list[dict]:
-        done, output = self.run_step("targets", "Read targets.json and count the private targets", {private.ENV: value})
+    def read(self, value: str, asked: str | None = None) -> tuple[subprocess.CompletedProcess[str], str]:
+        inputs = None if asked is None else {"targets": asked}
+        return self.run_step(
+            "targets",
+            "Read targets.json and count the private targets",
+            {private.ENV: value},
+            inputs)
+
+    def matrix(self, value: str, asked: str | None = None) -> list[dict]:
+        done, output = self.read(value, asked)
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertNotIn("secret-shop", done.stdout + done.stderr + output)
         return json.loads(output.removeprefix("matrix="))
@@ -141,6 +161,27 @@ class APublicRunNamesNoneTests(unittest.TestCase):
             [*public, {"label": private.label(1), "index": 0}, {"label": private.label(2), "index": 1}],
             self.matrix(json.dumps([SHOP, TILL])))
         self.assertEqual(public, self.matrix("[]"))
+
+    def test_a_start_with_names_covers_those_alone(self) -> None:
+        both = json.dumps([SHOP, TILL])
+        self.assertEqual([{"label": "o/b"}], self.matrix(both, "o/b"))
+        self.assertEqual(
+            [{"label": "o/a"}, {"label": private.label(2), "index": 1}],
+            self.matrix(both, f" {private.label(2)},o/a "))
+        self.assertEqual(4, len(self.matrix(both, "")))
+
+    def test_a_name_no_list_has_starts_nothing_and_is_not_printed(self) -> None:
+        for asked in ("acme/secret-shop", "o/a, acme/secret-shop", private.label(3), "o/a,", " "):
+            with self.subTest(asked=asked):
+                done, output = self.read(json.dumps([SHOP, TILL]), asked)
+                self.assertEqual((1, ""), (done.returncode, output))
+                self.assertIn("::error::the targets input names one no list has", done.stdout)
+                self.assertNotIn("secret-shop", done.stdout + done.stderr)
+
+    def test_no_expression_prints_what_a_start_asked_for(self) -> None:
+        # A step's `env:` and script are printed in the public log, and a private name may be typed by mistake.
+        text = (WORKFLOWS / "sync.yml").read_text(encoding="utf-8")
+        self.assertEqual(["${{ inputs.targets != '' }}"], re.findall(r"\$\{\{[^}]*inputs[^}]*\}\}", text))
 
     def test_an_unreadable_secret_still_gets_a_leg_and_the_leg_is_red(self) -> None:
         for value in ("", "not json secret-shop", '{"repo": "acme/secret-shop"}'):
@@ -386,10 +427,10 @@ class ThePrivateLabelTests(unittest.TestCase):
                 self.assertIn(f"private target 2: {wanted}", said)
                 self.assertNotRegex(said, r"secret|#\d")
 
-    def test_the_workflow_passes_it_for_a_private_target_alone(self) -> None:
+    def test_the_workflow_passes_it_for_a_private_target_alone_and_asked_for_a_named_start_alone(self) -> None:
         script = _step("sync.yml", "sync", "Open the sync pull request")
-        for index, shown in (("0", True), ("", False)):
-            with self.subTest(index=index), tempfile.TemporaryDirectory() as stubs:
+        for index, asked in (("0", "true"), ("0", "false"), ("", "true"), ("", "false")):
+            with self.subTest(index=index, asked=asked), tempfile.TemporaryDirectory() as stubs:
                 for name, text in (("python", 'printf "%s\\n" "$@"'), ("git", "echo abc")):
                     stub = Path(stubs) / name
                     stub.write_text(f"#!/usr/bin/env bash\n{text}\n", encoding="utf-8", newline="\n")
@@ -401,6 +442,7 @@ class ThePrivateLabelTests(unittest.TestCase):
                     "TARGET": "o/r",
                     "LABEL": "private target 1",
                     "INDEX": index,
+                    "ASKED": asked,
                     "RUN_URL": "u"}
                 done = subprocess.run(
                     [shutil.which("bash"), "-e", "-c", script],
@@ -410,7 +452,8 @@ class ThePrivateLabelTests(unittest.TestCase):
                     encoding="utf-8",
                     check=False)
                 self.assertEqual(0, done.returncode, done.stderr)
-                self.assertEqual(shown, "--private-label\nprivate target 1\n" in done.stdout)
+                self.assertEqual(index == "0", "--private-label\nprivate target 1\n" in done.stdout)
+                self.assertEqual(asked == "true", "\n--asked\n" in done.stdout)
 
 
 class TheSuitesOverPrivateConfigsTests(unittest.TestCase):
