@@ -975,6 +975,10 @@ class OnePass(unittest.TestCase):
         with mock.patch.object(deps._Pass, "only_managed", return_value=True):
             self.assertEqual("young", self.go(tools)[0]["state"])
         self.assertEqual([], tools.writes)
+        for opened, state in ((young, "young"), (old, "held")):
+            tools, self.state = FakeTools([pr(7, opened=opened)], hold=("left-pad",)), night_state()
+            with mock.patch.object(deps, "held_by", return_value="left-pad"):
+                self.assertEqual(state, self.go(tools)[0]["state"])
         tools, self.state = FakeTools([pr(7, opened=old)]), night_state()
         self.go(tools)
         self.assertEqual([("merge", 7, OID)], tools.writes)
