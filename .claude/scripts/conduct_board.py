@@ -3936,7 +3936,8 @@ def note_limit(directory, held):
 
 
 def wake(directory):
-    """What to start now, each marked as started. With nothing to start, why, or `end`."""
+    """What to start now, each marked as started. With nothing to start, why, or `end`. Once the starts are on record
+    no read that fails keeps them back, since no later wake prints them again: it is said as `not read: …`."""
     limited = None if stopped(directory) else gh_limit.held()
     told = [] if stopped(directory) else note_limit(directory, limited)
     # First, so a merge answered now is not asked, and its night is among those that start. A merge's reads are the only
@@ -3993,28 +3994,51 @@ def wake(directory):
                 save(directory, name, value)
     # A ceiling moved or a night ended is no start: what runs is said beside it.
     started = [line for line in lines if not line.startswith(("pool ", "stop ", "mode ", "pairs "))]
+    unread, open_run = [], not stopped(directory)
+
+    def said(what, read, *args, otherwise=()):
+        try:
+            return read(*args)
+        except (Refusal, OSError, ValueError, LookupError, TypeError) as error:
+            unread.append(f"not read: {what}: {one_line(error, 200)}")
+            return otherwise
     # `_idle` reads GitHub where nothing runs, and what it would find to end or to plan can wait for the limit.
     waits = held_up or (limited and not _ids(steps, "running") and f"none: {limited}")
-    tail = [] if started else [waits] if waits else _idle(directory, steps, questions)
+    tail = [] if started else [waits] if waits else said("what is left to do", _idle, directory, steps, questions)
     # Read after `_idle`'s survey, and said before the lines that end the turn or the run, so each is asked first.
-    yours = None if stopped(directory) else viewed(directory)[1]
-    ask = [] if stopped(directory) else owner_lines(directory, steps, entries, yours["conductor"] if yours else ())
-    ready = [] if stopped(directory) else ready_lines(directory, steps, questions)
-    red = [] if stopped(directory) else red_lines(directory)
-    loops = [] if stopped(directory) else loop_lines(directory, steps, entries)
+    yours = said("the owner's list", viewed, directory, otherwise=(None, None))[1] if open_run else None
+    conductors = yours["conductor"] if yours else ()
+    ask = said("the rows that wait on the owner", owner_lines, directory, steps, entries, conductors) if open_run else []
+    ready = said("the ready rows", ready_lines, directory, steps, questions) if open_run else []
+    red = said("the red mains", red_lines, directory) if open_run else []
+    loops = said("the review loops", loop_lines, directory, steps, entries) if open_run else []
     if ask:
-        with state_lock(directory):
-            # What it says here of a row is no news to the session again.
-            owed, said = _owed(directory), {line.split(" ")[1].rstrip(":") for line in ask}
-            _keep_owed(directory, {**owed, "rows": owed["rows"] | said})
-    lines = [*told, *merges, *sent_lines(directory), *red, *idle, *lines, *loops, *ask, *ready, *tail]
+        said("the rows told of", _told_rows, directory, ask)
+    sent = said("the run viewer's answers", sent_lines, directory)
+    said("the count of wakes", _count_wake, directory)
+    # A run ends only on what was read: a line that could not be may have been one that keeps it open.
+    tail = [line for line in tail if line != "end"] if unread else tail
+    lines = [*told, *merges, *sent, *red, *idle, *lines, *loops, *ask, *ready, *unread, *tail]
+    try:
+        _journal(directory, lines)
+    except OSError as error:
+        lines.append(f"not written: the journal: {one_line(error, 200)}")
+    return [advice_line(spent), *lines] if spent else lines
+
+
+def _told_rows(directory, ask):
+    """What a wake says of a row is no news to the session again."""
+    with state_lock(directory):
+        owed, said = _owed(directory), {line.split(" ")[1].rstrip(":") for line in ask}
+        _keep_owed(directory, {**owed, "rows": owed["rows"] | said})
+
+
+def _count_wake(directory):
     with state_lock(directory):
         state = load(directory, "state.json")
         # A run begun before this was counted has no number, and its journal holds the listener's lines too.
         if "wakes" in state:
             save(directory, "state.json", {**state, "wakes": state["wakes"] + 1})
-    _journal(directory, lines)
-    return [advice_line(spent), *lines] if spent else lines
 
 
 def _started(step, entries, **fields):

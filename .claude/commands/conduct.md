@@ -142,13 +142,14 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    | `news: <issues> waits on the owner` | `news`, as step 5 reads it |
    | `red <repo>#<n>: …` | Only its repair starts: with no night there, plan one first; tell Telegram once. `green again`: `unasked` alone |
    | `Q<k> answered yes by automerge: …`, `Q<k>, asked: …` | A merge GitHub had not answered for, tried again: the first asks nothing; a question sent, tell Telegram it is closed; the second stays the owner's |
-   | `held <repo>#<n>: <why>` | A night held the rest at its part limit: `question add` it at once, or, where the issue's last comment says the rest waits on nothing, add it and `question answer` it yourself, named in step 6's summary |
+   | `not read: <what>: <why>`, `not written: …` | The other lines stand, so do them; then `wake` again once, and tell Telegram if it says so again |
+   | `held <repo>#<n>: <why>` | A night held the rest at its part limit: `question add` it at once, or, where the issue's last comment says the rest waits on nothing, add it and `question answer` it `--by conductor`, named in step 6's summary |
    | `loops <repo>#<n>: …` | Yours: read its checks, as step 5 says |
    | `approved <repo>#<n>: stands, <why>` | Where it waits only on other work, the night's own next step, GitHub or time: nothing. Else mend it or tell Telegram |
    | `ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` | Plan a night for them: `plan rewrite` with a `run` in `<repo>` ahead of `<step>`, its `trigger` the issue whose close freed them, named in their *Depends on*; then `wake` again, in place of a `none:`, `plan:` or `end` beside it. Where they need what the wait brings, nothing |
-   | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing. With `: <why>` it is yours: mend it as step 5 says and answer it yourself |
+   | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing. With `: <why>` it is yours: mend it as step 5 says and answer it `--by conductor` |
    | `rerun <repo>#<n>: …` | Nothing until the rerun ends |
-   | `unsaid <repo>#<n>: …` | `question add` what the owner is to decide; if nothing, answer it yourself |
+   | `unsaid <repo>#<n>: …` | `question add` what the owner is to decide; if nothing, answer it `--by conductor` |
    | `end` | Step 6 |
 
    Unless it printed `end`, and where `status` said `listening: no`, start

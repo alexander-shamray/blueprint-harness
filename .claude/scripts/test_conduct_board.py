@@ -1127,6 +1127,30 @@ class ThePlan(Workspace):
 
 
 class TheWake(Workspace):
+    def test_a_read_that_fails_after_the_starts_are_kept_holds_none_of_them_back(self):
+        self.start(pairs=2)
+        self.planned(step("s1"))
+        reads = ("owner_lines", "ready_lines", "red_lines", "loop_lines", "sent_lines", "_count_wake")
+        with contextlib.ExitStack() as patches:
+            for name in reads:
+                patches.enter_context(mock.patch.object(cb, name, side_effect=cb.Refusal(f"{name} broke")))
+            said = self.wake()
+        self.assertEqual(f"launch s1 {BACKEND} --pairs 2", said[0])
+        self.assertEqual(sorted(reads), sorted(line.rsplit(": ", 1)[1].removesuffix(" broke") for line in said[1:]))
+        self.assertTrue(all(line.startswith("not read: ") for line in said[1:]), said)
+        journal = (self.run_dir / "journal.md").read_text(encoding="utf-8")
+        self.assertIn(f"launch s1 {BACKEND} --pairs 2; not read: ", journal)
+
+    def test_a_wake_with_a_read_that_failed_never_ends_the_run(self):
+        self.start()
+        self.assertEqual("end", self.wake()[-1])
+        with mock.patch.object(cb, "red_lines", side_effect=OSError("no disk")):
+            self.assertEqual(["not read: the red mains: no disk"], self.wake())
+        with mock.patch.object(cb, "_idle", side_effect=cb.Refusal("no GitHub")):
+            self.assertEqual(["not read: what is left to do: no GitHub"], self.wake())
+        with mock.patch.object(cb, "_journal", side_effect=OSError("no disk")):
+            self.assertEqual("not written: the journal: no disk", self.wake()[-1])
+
     def test_wake_shares_budget(self):
         for pairs, ready, expected in (
             (6, 2, [3, 3]),

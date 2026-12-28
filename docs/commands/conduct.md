@@ -917,6 +917,13 @@ polls, sleeps or reads a transcript: each wake re-sends its context
 when it prints it, and the share with it, so two wakes in a row start nothing
 twice and a line lost with its session is found by `resume`.
 
+What `wake` reads once those marks are kept, GitHub, the task lists, the red
+`main`s, holds no start back when it fails: the starts are printed and journaled,
+and each such read is a `not read: <what>: <why>` line beside them. It used to
+end the call, and the steps marked started were launched by nobody, since the
+next `wake` found them running. No `end` is printed beside such a line, as what
+was not read may be what keeps the run open.
+
 **The listener sees a freed executor.** An executor's exit wakes its night and
 not the conductor, so the listener, between its reads of GitHub, reads each
 running night's `state.json` and the survey and moves the nights' numbers as
