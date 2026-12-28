@@ -182,7 +182,7 @@ refused then.
 | Work starts with no issue | `tasks start owed --branch <b> --worktree <w> --what <text>` |
 | A pull request opens | `tasks state <n> 'PR #<p> open'`, or `state owed … --branch <b>` |
 | A pull request merges | `tasks done <n>`, or `done owed --branch <b>` |
-| Work ends with its issue open | `tasks back <n>`; a row `tasks start` saved no line for goes where its labels put it, unplaced, or placed by `--wave`, `--group` and the other cells |
+| Work ends with its issue open | `tasks back <n>`; a row `tasks start` saved no line for goes where its labels put it, unplaced, or placed by `--wave`, `--group` and the other cells; a saved row whose group a re-cut moved takes that group's wave and model |
 | An issue is filed | The filing helper calls `tasks place <n>`; a session placing it itself adds `--wave`, `--group` and the other cells |
 | An issue is closed, reopened, paused or unpaused, or its `tracking` label changes | `tasks sync <n>`; `issue_decisions.py` runs it after `close` and `unblock` |
 | Any doubt about the whole list | `tasks reconcile` |
@@ -204,7 +204,8 @@ refused then.
   rows moved by label, a low findings batch's items counted, and open issues
   with no row added unplaced. It names
   each change, and each row it leaves for a person: one naming no issue
-  here; an *In progress* row whose issue closed or whose owed work merged,
+  here, as a deleted issue's does, which stops a night until `tasks sync <n>`
+  deletes it; an *In progress* row whose issue closed or whose owed work merged,
   with the `done` that ends it; and an open issue whose pull request merged
   without closing it. Of the rows a `/dispatch` or `/deps` run moved it
   names only one whose issue closed and whose executor is not running:
