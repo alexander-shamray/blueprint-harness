@@ -253,7 +253,9 @@ def handler(runs, port, key, phone=""):
                 return self._json(404, {"error": "нет такой страницы"})
             except NotFound as missing:
                 return self._json(404, {"error": str(missing)})
-            except (BrokenPipeError, ConnectionError):
+            except (BrokenPipeError, ConnectionError, TimeoutError):
+                # A client that stalled may have part of an answer, which nothing may follow.
+                self.close_connection = True
                 return None
             except Exception as error:
                 # The page says what failed, where a dropped connection would read as a server that is gone.
