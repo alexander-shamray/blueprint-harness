@@ -3730,26 +3730,63 @@ def foreign_script(name, argv):
     return ""
 
 
+def comment_end(script, index):
+    """Where the PowerShell comment opening at `index`, a `#` or a `<#`, ends."""
+    if script[index] == "#":
+        line = re.compile(r"[\r\n]").search(script, index)
+        return line.start() if line else len(script)
+    end = script.find("#>", index + 2)
+    return len(script) if end < 0 else end + 2
+
+
+def subexpression_end(script, index):
+    """The `)` that closes the PowerShell `$(` whose body starts at `index`, or `None`: a backtick escapes there, and a
+    backslash does not."""
+    opened, opens_word = [")"], True
+    while index < len(script):
+        char, inner = script[index], opened[-1]
+        if inner == ")" and opens_word and (char == "#" or script.startswith("<#", index)):
+            index = comment_end(script, index)
+            continue
+        opens_word = inner == ")" and (char.isspace() or char in ";&|(){}")
+        if char == "`" and inner != "'":
+            index += 1
+        elif char == inner:
+            opened.pop()
+            if not opened:
+                return index
+        elif inner == ")" and char in "'\"(":
+            opened.append(")" if char == "(" else char)
+        elif inner == '"' and script.startswith("$(", index):
+            opened.append(")")
+            opens_word = True
+            index += 1
+        index += 1
+    return None
+
+
 def foreign_git(name, script):
     """`script`, in the grammar of `name`, cut to its runs of git and its directory changes and respelled for bash; an
     empty string where it runs no git."""
     cmd = name == "cmd"
-    quotes, ends, escape = ('"', "&|()\n", "^") if cmd else ("'\"", ";&|(){}\n", "`")
-    pieces, piece, quote, joined, index, nested = [], "", "", ";", 0, []
+    quotes, ends, escape = ('"', "&|()\n", "^") if cmd else ("'\"", ";&|(){}\r\n", "`")
+    pieces, piece, quote, joined, index, nested, boundary = [], "", "", ";", 0, [], True
     while index < len(script):
         char, following = script[index], script[index + 1:index + 2]
         index += 1
-        opens_word = not quote and piece[-1:].strip() == ""
+        # Kept beside `piece`, whose last character may be a space that was escaped.
+        opens_word, boundary = boundary and not quote, not quote and (char.isspace() or char in ends)
         if not cmd and opens_word and (char == "#" or char + following == "<#"):
             # A comment, whose apostrophe opens no quote.
-            end = script.find("\n" if char == "#" else "#>", index)
-            index = len(script) if end < 0 else end + 2 * (char == "<")
+            index, boundary = comment_end(script, index - 1), True
         elif not cmd and quote == '"' and char + following == "$(":
             # A string's subexpression runs whatever the string is for.
-            end = _closing_paren(script, index + 1)
-            end = len(script) if end is None else end
+            end = subexpression_end(script, index + 1)
+            if end is None:
+                # An open quote, which the judge refuses: nothing here can say what runs.
+                return "git '"
             nested.append(foreign_git(name, script[index + 1:end]))
-            piece += script[index - 1:end + 1]
+            piece += "$subexpression"
             index = end + 1
         elif not cmd and opens_word and char + following == "*>":
             # Every stream at once, which bash spells with no `*`.
