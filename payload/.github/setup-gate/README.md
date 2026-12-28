@@ -35,7 +35,8 @@ the program its check runs and each program it lists under `provides`, such
 as the utilities Git for Windows' Bash brings; the documents' install table
 names those beside the tool. A word the scan misreads as a program goes under
 the manifest's top-level `not_programs`, keyed by the word, with the reason
-as its value. Builtins, reserved words, assignments, quoted text, comments,
+as its value. Builtins, reserved words, assignments, quoted text but for a
+command substitution in it, comments,
 heredoc bodies and the functions the scripts define start nothing.
 
 ## The site
