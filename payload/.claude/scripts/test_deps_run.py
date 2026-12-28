@@ -34,13 +34,15 @@ def pr(
     checks=(("build", "success"),),
     state="CLEAN",
     mergeable="MERGEABLE",
-    cross=False
+    cross=False,
+    opened="2020-01-01T00:00:00Z"
 ):
     return {
         "number": number,
         "title": title,
         "headRefName": f"dependabot/x-{number}",
         "headRefOid": oid,
+        "createdAt": opened,
         "isCrossRepository": cross,
         "mergeable": mergeable,
         "mergeStateStatus": state,
@@ -150,7 +152,8 @@ class EachStateHasOneAction(unittest.TestCase):
             "foreign": "report",
             "held": "prepare",
             "managed": "hand",
-            "untold": "wait"}
+            "untold": "wait",
+            "young": "later"}
         for state, action in table.items():
             with self.subTest(state=state):
                 self.assertEqual(action, deps.action_for(state, pr(), set()))
@@ -822,11 +825,14 @@ class OnePass(unittest.TestCase):
             facts(self.state["deps"]["events"]))
 
     def test_a_rerun_that_failed_or_was_refused_is_no_rerun(self):
-        for code, why in ((1, "rerun failed (exit 1): HTTP 502"), (3, "rerun refused: HTTP 502")):
+        for code, action, why in (
+            (1, "wait", "rerun failed (exit 1): HTTP 502"),
+            (3, "report", "rerun refused: HTTP 502")
+        ):
             with self.subTest(code=code):
                 tools, self.state = FakeTools([red()]), night_state()
                 tools.results[("rerun", 7)] = (code, "HTTP 502")
-                self.assertEqual([(7, "report", why)], facts(self.go(tools)))
+                self.assertEqual([(7, action, why)], facts(self.go(tools)))
                 self.assertEqual([], self.state["deps"]["rerun"])
 
     def test_the_runs_a_rerun_left_are_named_in_its_event(self):
@@ -930,11 +936,44 @@ class OnePass(unittest.TestCase):
         self.go(tools)
         self.assertEqual("list", tools.log[0])
 
-    def test_a_merge_gh_failed_is_reported_with_its_exit(self):
+    def test_a_write_that_failed_waits_and_is_reported_at_the_last_pass_a_head_gets(self):
+        for row, action in ((pr(7), "merge"), (stale(), "rebase"), (red(), "rerun")):
+            with self.subTest(action=action):
+                tools, self.state = FakeTools([row]), night_state()
+                tools.results[(action, 7)] = (1, "HTTP 502")
+                why = f"{action} failed (exit 1): HTTP 502"
+                for _ in range(deps.WRITE_PASSES - 1):
+                    self.assertEqual([(7, "wait", why)], facts(self.go(tools)))
+                    self.assertFalse(self.changed)
+                    self.assertIn("wait", self.state["deps"]["pass"])
+                self.assertEqual((7, "report", why), facts(self.go(tools))[-1])
+
+    def test_a_write_the_hourly_limit_refused_waits_however_many_passes(self):
         tools = FakeTools([pr(7)])
-        tools.results[("merge", 7)] = (1, "HTTP 502")
-        self.assertEqual([(7, "report", "merge failed (exit 1): HTTP 502")], facts(self.go(tools)))
-        self.assertFalse(self.changed)
+        tools.results[("merge", 7)] = (deps.gh_limit.CODE, "limit until 02:00")
+        for _ in range(deps.WRITE_PASSES + 1):
+            self.go(tools)
+        self.assertEqual("wait", self.state["deps"]["events"][-1]["action"])
+
+    def test_a_version_too_new_is_neither_merged_nor_repaired_and_holds_no_night(self):
+        now = datetime.now(timezone.utc)
+        young, old = ((now - deps.VERSION_AGE + timedelta(hours=h)).isoformat() for h in (1, -1))
+        red_row = {**red(oid=OTHER), "number": 8, "createdAt": young}
+        repaired = []
+        tools, self.state = FakeTools([pr(7, opened=young), red_row]), night_state()
+        self.state["deps"]["rerun"] = [OTHER]
+        deps.one_pass(self.state, tools, lambda run_pass, reds: repaired.extend(reds), False)
+        self.assertEqual(([], []), (tools.writes, repaired))
+        events = self.state["deps"]["events"]
+        self.assertEqual(
+            [(7, "young", "later"), (8, "young", "later")],
+            [(event["pr"], event["state"], event["action"]) for event in events])
+        self.assertIn("the owner's to merge", events[0]["outcome"])
+        self.assertEqual("Still waiting", deps.section_of(events[:1]))
+        self.assertFalse({"wait", "rebase", "rerun"} & set(self.state["deps"]["pass"]))
+        tools, self.state = FakeTools([pr(7, opened=old)]), night_state()
+        self.go(tools)
+        self.assertEqual([("merge", 7, OID)], tools.writes)
 
     def test_an_unread_list_ends_the_pass_and_is_reported(self):
         tools = FakeTools(deps.Unread("pr-dependabot-list.sh exited 3: cannot list the open pull requests"))
@@ -1228,7 +1267,10 @@ class TheHelpersBehindTools(InRoot):
             [short],
             [{**pr(7), "checks": [{"name": None, "state": "success"}]}],
             [{**pr(7), "number": True}],
-            [{**pr(7), "isCrossRepository": "false"}]
+            [{**pr(7), "isCrossRepository": "false"}],
+            [{**pr(7), "createdAt": None}],
+            [pr(7, opened="lately")],
+            [pr(7, opened="2026-12-01T00:00:00")]
         ):
             with self.subTest(printed=printed):
                 with self.assertRaises(deps.Unread):
