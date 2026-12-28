@@ -1841,14 +1841,16 @@ def red_unsettled(issue):
 def _check_failed(jobs, named):
     """Whether a red job of the run is not the runner's, by the rule `RERUN_JUDGE` of
     `.claude/scripts/gh-checks-rerun.sh` owns: the first step of a runner's job that did not end well, a cancelled one
-    included, is GitHub's own or one the target's `runner_steps` name, one ending in `*` by its beginning, and no other
-    step failed; or it has no step, as no runner took it."""
+    included, or where none did the first with no conclusion, at which a lost runner left it, is GitHub's own or one the
+    target's `runner_steps` name, one ending in `*` by its beginning, and no other step failed; or it has no step, as no
+    runner took it."""
     def runners(step):
         return any(step["name"].startswith(name[:-1]) if name.endswith("*") else step["name"] == name for name in named)
 
     def own(steps):
         bad = [step for step in steps if step["conclusion"] in ("failure", "timed_out", "cancelled")]
-        return bool(steps) and not (bad and runners(bad[0]) and all(
+        ended = next(iter(bad or [step for step in steps if step["conclusion"] is None]), None)
+        return bool(steps) and not (ended and runners(ended) and all(
             runners(step) for step in bad if step["conclusion"] != "cancelled"))
     return any(own(job.get("steps") or ()) for job in jobs if job["conclusion"] in ("failure", "timed_out", "cancelled"))
 
@@ -1869,7 +1871,11 @@ def green_since(repo, number):
             return ""
         named = json.loads(_read(repo.path / ".harness" / "config.json")).get("runner_steps") or []
         # Of every attempt: a rerun that passed is not what the issue was filed for.
-        jobs = _github(f"{api}/actions/runs/{run[1]}/jobs?filter=all&per_page=100")["jobs"]
+        jobs, page = [], 0
+        while not page or len(jobs) < read["total_count"] and read["jobs"]:
+            page += 1
+            read = _github(f"{api}/actions/runs/{run[1]}/jobs?filter=all&per_page=100&page={page}")
+            jobs += read["jobs"]
         return newest["html_url"] if _check_failed(jobs, (*RUNNER_STEPS, *(n for n in named if n not in ("", "*")))) else ""
     except actions_minutes.Unread:
         return None

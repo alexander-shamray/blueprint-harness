@@ -1762,8 +1762,19 @@ class TheNews(Workspace):
 
     RED_RUN = {"workflow_id": 5, "event": "push", "run_number": 10}
 
-    def github(self, step="Test", conclusion="failure", newest="success", number=11, body=None, more=()):
-        """GitHub's answers of a red run 77, whose one job ended at `step`, and of the newest run beside it."""
+    def github(
+        self,
+        step="Test",
+        conclusion="failure",
+        ended=None,
+        newest="success",
+        number=11,
+        body=None,
+        more=(),
+        later=()
+    ):
+        """GitHub's answers of a red run 77, whose one job of the first page ended at `step`, and of the newest run beside
+        it."""
         api = f"repos/o/{BACKEND}"
         body = f"Red: https://github.com/o/{BACKEND}/actions/runs/77" if body is None else body
         answers = {
@@ -1771,16 +1782,20 @@ class TheNews(Workspace):
             f"{api}/actions/runs/77": self.RED_RUN,
             f"{api}/actions/workflows/5/runs?branch=main&event=push&status=completed&per_page=1":
                 {"workflow_runs": [{"conclusion": newest, "run_number": number, "html_url": "https://run/11"}]},
-            f"{api}/actions/runs/77/jobs?filter=all&per_page=100":
-                {"jobs": [
-                    {
-                        "conclusion": conclusion,
-                        "steps": [
-                            {"name": "Set up job", "conclusion": "success"},
-                            {"name": step, "conclusion": conclusion},
-                            *more]},
-                    {"conclusion": "cancelled", "steps": None},
-                    {"conclusion": "success", "steps": [{"name": "Test", "conclusion": "failure"}]}]}}
+            f"{api}/actions/runs/77/jobs?filter=all&per_page=100&page=1":
+                {
+                    "total_count": 3 + len(later),
+                    "jobs": [
+                       {
+                           "conclusion": ended or conclusion,
+                           "steps": [
+                               {"name": "Set up job", "conclusion": "success"},
+                               {"name": step, "conclusion": conclusion},
+                               *more]},
+                       {"conclusion": "cancelled", "steps": None},
+                       {"conclusion": "success", "steps": [{"name": "Test", "conclusion": "failure"}]}]},
+            f"{api}/actions/runs/77/jobs?filter=all&per_page=100&page=2":
+                {"total_count": 3 + len(later), "jobs": list(later)}}
         return mock.patch.object(cb, "_github", answers.__getitem__)
 
     def test_a_check_that_failed_and_a_newer_green_run_ask_the_owner_at_once(self):
@@ -1828,6 +1843,15 @@ class TheNews(Workspace):
             ({"step": "Pull", "conclusion": "cancelled"}, False),
             ({"step": "Pull", "more": [{"name": "Test", "conclusion": "cancelled"}]}, False),
             ({"step": "Pull", "more": [{"name": "Test", "conclusion": "failure"}]}, True),
+            # A lost runner leaves the step it was at with no conclusion.
+            ({"step": "Pull", "conclusion": None, "ended": "failure"}, False),
+            ({"step": "Test", "conclusion": None, "ended": "failure"}, True),
+            # The jobs of a second page count too.
+            (
+                {
+                    "step": "Pull",
+                    "later": [{"conclusion": "failure", "steps": [{"name": "Test", "conclusion": "failure"}]}]},
+                True),
             ({"newest": "failure"}, False),
             ({"number": 10}, False),
             ({"body": "no run"}, False),
