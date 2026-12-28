@@ -657,7 +657,7 @@ class _Pass:
             return "young" if young else "managed"
         # Before any check is read: a held pull request is a person's whatever its checks say, so nothing is written.
         if held_by(pr["title"], self.hold):
-            return "held"
+            return "young" if young else "held"
         rerun = set(self.deps["rerun"])
         # A rerun still going counts, since it may fail just after a merge, with no reading from before it to go by.
         unsettled = any(check["state"] not in GREEN_STATES for check in pr["checks"])
@@ -666,7 +666,7 @@ class _Pass:
             # One `main` showed before a merge and not after it is one the new commit's run has not listed yet.
             self.main = {**dict.fromkeys(self.shown, "pending"), **self.main}
         state = classify_pr(pr, self.main or {}, rerun, set(self.deps["asked"]), bool(self.red_lines))
-        # Only what would land it, by a merge, a repair or the harness's own bump, waits for its age.
+        # Only what lands the version or runs it on this machine waits for its age: a rebase and a rerun do neither.
         return "young" if young and state in ("green", "red") else state
 
     def only_managed(self, pr):
@@ -880,7 +880,7 @@ class _Pass:
         if state == "green":
             return "green"
         if state == "young":
-            return (f"its version may be new: opened {pr['createdAt'][:10]}, landed once {VERSION_AGE.days} days old; "
+            return (f"its version may be new: opened {pr['createdAt'][:10]}, taken up once {VERSION_AGE.days} days old; "
                     "a security fix that cannot wait is the owner's to merge")
         if pr["mergeStateStatus"] == "CLEAN":
             return "blocked: no check succeeded"
