@@ -1138,6 +1138,7 @@ class GraphTests(Case):
             shown = listed()
             self.assertEqual([wrong] * 2, [shown[name]["wrong"] for name in ("Минуты GitHub", "Раннер shop")])
         # Nobody surveys a repository on pause, so the age of its survey is told and is no fault.
+        self.put(self.night / "report.md", "x")
         self.planned(self.wait("s1"), self.run_of("s2", "shop", "s1"))
         read = datetime.now().astimezone() - timedelta(days=3)
         self.survey((9, "ready", ""), read=read.isoformat())
@@ -1174,6 +1175,11 @@ class GraphTests(Case):
             self.row(1, title="main is red: ci", group="B1"),
             self.row(2, group="B2"))
         red()
+        # A night with no report is open, and takes what is ready though no executor works in it now and no plan holds it.
+        self.planned(self.run_of("s3", "shed"))
+        seen = self.runs.overview(5)
+        self.assertEqual((["shop#1"], "soon"), ([each["id"] for each in seen["red"]], seen["places"]["shop"]["place"]))
+        self.put(self.night / "report.md", "x")
         night, behind = self.run_of("s2", "shop"), self.run_of("s2", "shop", "s1")
         for name, steps, place, head in (
             ("a night runs", [{**night, "status": "running"}], "soon", True),

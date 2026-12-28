@@ -327,7 +327,7 @@ class Graph:
                 pulls.get("labels", {})))
         asked = self._questions()
         graph, scope = task_graph.build(repos, date.today(), asked), self._scope() or ()
-        starts = self._starts({repo.name for repo in repos if repo.work.crews})
+        starts = self._starts()
         self._answerable(graph["yours"], asked)
         for repo in graph["repos"]:
             repo.update(asked=read_at[repo["name"]], outside=repo["name"] not in scope, start=starts.get(repo["name"]))
