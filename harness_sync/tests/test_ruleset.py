@@ -73,6 +73,10 @@ def reported_checks(directory: Path) -> set[str]:
             if pairs:
                 legs.update(re.findall(r"([a-z-]+)=", pairs.group(1)))
                 continue
+            if line.startswith("    name: ") and "${{" in line:
+                # The job reports what its matrix spells, and never its bare id.
+                legs.discard(job)
+                continue
             named = re.fullmatch(r"    name: ([^$>|]+?)\s*", line)
             if named and job:
                 legs.discard(job)
@@ -152,6 +156,7 @@ class RulesetTests(unittest.TestCase):
         legs = reported_checks(ROOT / ".github" / "workflows")
         missing = set(self.data.checks[HARNESS]) - legs
         self.assertEqual(missing, set(), f"not a job id or matrix leg: {sorted(missing)}")
+        self.assertNotIn("payload-suites", legs, "its slices report the names its matrix spells")
 
     def test_the_payload_gates_report_every_gate_a_ruleset_requires(self) -> None:
         """The root's workflows are the payload's once a sync renders them, so
