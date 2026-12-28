@@ -800,7 +800,8 @@ def required_contexts():
 
 
 def reported_checks(number, pin):
-    """The names of the checks pr-checks.sh reads on the pull request's head, which must be `pin`.
+    """(names, pending): the checks pr-checks.sh reads on the pull request's head, which must be `pin`, and those of
+    them still pending beside a failed one.
 
     Its read is the Actions jobs and the commit statuses, which a fine-grained token can read where check runs are
     refused, and other apps' check runs where they are not. A head whose checks are still pending is refused: a check not yet started is not yet listed."""
@@ -813,7 +814,8 @@ def reported_checks(number, pin):
     if code == 8:
         raise Refusal(f"#{number}: the checks of {pin} are pending or none has reported yet; read again once they "
                       "settle")
-    return {line.split("\t", 1)[0] for line in out.splitlines() if line.strip()}
+    rows = [line.split("\t") for line in out.splitlines() if line.strip()]
+    return {row[0] for row in rows}, sorted({row[0] for row in rows if row[1:2] == ["pending"]})
 
 
 def required_checks(number, pin):
@@ -824,8 +826,12 @@ def required_checks(number, pin):
     onto main is what would bring the job in."""
     oid = fetch_head(number, pin)
     required = required_contexts()
-    reported = reported_checks(number, oid)
+    reported, pending = reported_checks(number, oid)
     missing = sorted(required - reported)
+    # A failed check ends the read as failed whatever still runs, and what one of those starts is not listed yet.
+    if missing and pending:
+        raise Refusal(f"#{number}: {', '.join(missing)} not reported on {oid} while {', '.join(pending)} still pending; "
+                      "read again once they settle")
     code, _, err = run(["git", "merge-base", "--is-ancestor", MAIN, oid])
     if code not in (0, 1):
         raise Refusal(f"git merge-base --is-ancestor failed: {_line(err)}")
