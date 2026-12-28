@@ -539,6 +539,59 @@ class TheAutomerge(Workspace):
     def labelled(self):
         return [call for call in self.calls if call[:2] == ["issue", "edit"]]
 
+    def failing(self, name):
+        """The disk refusing every write of the run's file `name` once a label is on."""
+        kept = cb.save
+
+        def save(directory, file, value):
+            if file == name and self.labelled():
+                raise OSError("disk full")
+            return kept(directory, file, value)
+        return mock.patch.object(cb, "save", save)
+
+    def test_a_label_whose_bookkeeping_failed_is_taken_off_and_the_owner_is_asked(self):
+        self.automerge()
+        self.planned(step("s1"))
+        self.wake()
+        self.ended("s1")
+        with self.failing("plan.json"):
+            said = self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")[1]
+        again = mock.patch.object(cb, "answer", side_effect=cb.Refusal("disk full"))
+        for step_failed in ("the plan", "the answer"):
+            with self.subTest(step_failed=step_failed):
+                if step_failed == "the answer":
+                    self.calls.clear()
+                    with again:
+                        said = cb.automerge(self.run_dir, "Q1")
+                self.assertIn("automerge leaves it to the owner, disk full; the label was taken off", said)
+                self.assertEqual(["--add-label", "--remove-label"], [call[-2] for call in self.labelled()])
+                asked = cb.load(self.run_dir, "questions.json")["Q1"]
+                self.assertIsNone(asked["answer"])
+                self.assertFalse({"labelled", "night", "approved"} & {key for key, value in asked.items() if value})
+
+    def test_a_no_takes_off_a_label_that_could_not_be_taken_off_before(self):
+        self.automerge()
+        self.planned(step("s1"))
+        self.wake()
+        self.ended("s1")
+        kept = self.child
+
+        def child(argv, *rest, **options):
+            if "--remove-label" in argv:
+                self.calls.append(argv[1:])
+                return self.stuck, "", "HTTP 502"
+            return kept(argv, *rest, **options)
+        self.stuck = 1
+        with mock.patch.object(cb, "_child", child):
+            with self.failing("plan.json"):
+                said = self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")[1]
+            self.assertIn(f"may stand on {BACKEND}#7", said)
+            self.assertIn("Q1 stays open until it is off", self.answer("Q1", "no")[1])
+            self.stuck = 0
+            self.assertEqual(0, self.answer("Q1", "no")[0])
+        self.assertEqual("--remove-label", self.labelled()[-1][-2])
+        self.assertEqual("no", cb.load(self.run_dir, "questions.json")["Q1"]["answer"])
+
     def test_the_night_an_automerged_answer_plans_starts_where_the_last_merged_nothing(self):
         self.automerge()
         with mock.patch.object(cb, "BARREN", 1):
