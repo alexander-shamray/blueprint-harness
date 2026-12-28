@@ -460,7 +460,12 @@ class PythonsCallersReadTheSame(Logged):
 
     def test_a_checks_wait_that_slept_out_the_limit_has_not_outlived_its_runs(self):
         oid, by = "a" * 40, self.now - 900
-        done = {"status": "completed", "updated_at": "2020-01-01T00:00:00Z"}
+        ours = {"full_name": "o/r"}
+        done = {
+            "status": "completed",
+            "updated_at": "2020-01-01T00:00:00Z",
+            "head_repository": ours,
+            "repository": ours}
         answers = {"pr": oid, "api": json.dumps({"total_count": 1, "workflow_runs": [done]})}
         with mock.patch.object(dispatch_run, "path_which", lambda name: name), \
                 mock.patch.object(dispatch_run, "run_bounded", lambda argv, *_: (0, answers[argv[1]].encode(), b"")):
