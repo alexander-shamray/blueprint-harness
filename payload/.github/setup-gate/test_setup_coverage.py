@@ -102,6 +102,8 @@ class ShellTests(unittest.TestCase):
             "xargs 2>/dev/null git x",
             "sudo -u bob -E git x",
             "env -u HOME -C dir A=b git x",
+            "env -P /usr/bin git x",
+            "env --argv0 other git x",
             "nohup git x",
             "exec 2>&1 git x"
         ):
