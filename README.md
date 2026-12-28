@@ -259,7 +259,7 @@ process:` of `conduct_board.py status` go by it:
 | Shown | When |
 |---|---|
 | *запускается* | it was launched less than 2 minutes ago |
-| *процесса ещё нет*, grey | the same for 2 to 5 minutes |
+| *процесса ещё нет*, grey | the same for 2 to 5 minutes, or its last end is read and it waits to be launched again |
 | *завершает: проверяет слияние* | its executor ended, or its process went less than 5 minutes ago, and the night has not read how |
 | *слит, закрывается* | the same with its pull request merged on GitHub |
 | *ночь не забрала результат, 15 мин*, red | nobody has read its end for 15 minutes |

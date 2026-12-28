@@ -101,6 +101,12 @@ class GroupStateTests(unittest.TestCase):
             self.entry["absorbed"] = iso(BEGAN - MINUTE)
             self.assertEqual("closing", self.at(2), status)
 
+    def test_a_running_group_whose_end_is_read_waits_for_its_relaunch(self):
+        self.pid(BEGAN)
+        self.ended(BEGAN + MINUTE)
+        self.entry["absorbed"] = iso(BEGAN)
+        self.assertEqual(["absent", "absent"], [self.at(minutes) for minutes in (3, 60)])
+
     def test_an_ordinary_life_read_every_five_seconds_has_no_red_in_it(self):
         """Its process comes 90 seconds after the launch and goes at 60 minutes, its runner writes the record 20 seconds
         later, and the dispatcher closes the group three minutes after that."""
