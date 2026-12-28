@@ -261,8 +261,11 @@ alone, and a keyboard's focus on a task's card draws one frame round all of it.
 A running night is told once, by its repository's card, with the id of the
 conductor's step that launched it and since when; one that has written nothing
 yet has a card that says so. Under the cards stand a line for the nights in the
-queue, one for the waits for a date and one for the other waits, each with what
-holds it in its tooltip. The conductor's own steps are in one fold, *Шаги
+queue, one for the repositories on pause, *на паузе по вашему слову*, one,
+*ночей нет*, for a red `main` in a repository the plan has no night for, one for
+the waits for a date and one for the other waits, each with what
+holds it in its tooltip. A wait that does nothing but hold a repository on pause
+is told by that repository alone. The conductor's own steps are in one fold, *Шаги
 запуска*, and the heading of an open run does not count them. The failed ones come after those that run,
 and the finished last, with them a failed night or wait, once a night of the
 same repository is done that was launched after the failed night was, or after
@@ -358,6 +361,19 @@ the issues of the merged groups, less those a night's `result.json` names as
 still open or the list holds again, with those whose executor ended since the
 local midnight beside it. The tracked issues and the syncs are in none of the
 four and stand in one small line under the name.
+
+Where an open run holds several repositories and its nights will not take every
+ready task, the first number is of those that start *скоро*, by a night that
+runs, with the number of all the ready ones under it, *21 доступно*. It opens
+three parts: *скоро начнутся*, which holds the tasks that wait for a running
+group's files too, counted apart; *в плане*, of the repositories whose night is
+still to come, each row with what that night comes after; and *без плана*, of
+those in no night. A switch over them leaves the first part alone, *в работе
+ближайшее*, or shows the three, *все доступные*, and the browser keeps the
+choice. A repository on pause is among the planned, its rows dim whatever their
+severity and under one reason, *на паузе по решению от 27.12*, or *на паузе до*
+its day where the plan names no day of a decision. The conductor's `status` counts
+by the same rule (`docs/commands/conduct.md`).
 
 Each number is a button that opens the issues it counts, and *standing* opens a bar
 of shares and a button for each reason, the most first: another task or anything
@@ -491,8 +507,10 @@ edge is dragged to set its width.
 read from, with the age of each and what is wrong with it: every repository's
 task list, its reading from GitHub and its place in the conductor's survey, the
 limits, the minutes, the runners, the executors, the machine, and the page's own
-server where it is silent. A reading is old after 15 minutes, and the survey,
-which the conductor makes as its nights go on, after an hour. What is not read
+server where it is silent. While a run is open, the unread list of a repository
+it does not hold is left out. A reading is old after 15 minutes, the survey,
+which the conductor makes as its nights go on, after an hour, but never in a
+repository on pause, and the minutes and the runners after two hours. What is not read
 is amber there and turns nothing red. A failed reading from GitHub turns amber
 there only once the last good one is old, or at once where none ever worked. A
 task list, a reading from GitHub and a resource have a mark at their own place
@@ -500,7 +518,10 @@ too.
 
 While a run is open, a repository whose `main` is red is named first of all, at
 the top of the page over either view, with its issue and the number of tasks
-held for it, since only its repair starts there. One of them may share files
+held for it, since only its repair starts there. That is where a night is open or
+still to come in the plan, or, in a repository the run does not hold, where one
+is open: a red `main` on pause or in no night holds nothing that would start, and
+is told under the cards and beside its ready tasks alone. One of them may share files
 with a running group too: a night under a red `main` records the red alone. The
 line goes, and the tasks are free of it, once the issue is closed: the
 conductor's survey says when, and without one the task list, at the night's next
@@ -774,8 +795,9 @@ last reading gave stays, and a mark on the island says so once that reading is
 over 15 minutes old, or at once where there has been none. A list that cannot
 be read is marked under the scene, or on its island where the page has drawn it
 before. In a repository outside the open run the marks are dim, and with no
-list its island's name is too. An island is outlined in red for a red `main` or
-a harness sync that failed, and for nothing else.
+list its island's name is too. An island is outlined in red for a red `main`,
+but not in a repository on pause, or a harness sync that failed, and for nothing
+else.
 
 From the main checkout:
 
