@@ -5,7 +5,7 @@ import os
 import unittest
 from unittest import mock
 
-from viewer import run_viewer as rv, test_page_memory as pages
+from viewer import read_answers, test_page_memory as pages
 from viewer.test_run_viewer import RUN
 
 ITEM = {
@@ -48,7 +48,7 @@ class Runs(pages.Runs):
 
     def answer(self, given):
         if given["text"] == "refuse me":
-            raise rv.NotTaken(409, "on purpose")
+            raise read_answers.NotTaken(409, "on purpose")
         self.given.setdefault("sent", []).append(given)
         for item in self.given["runs"]["yours"]["now"]:
             if item["reply"]["to"] == given["to"]:

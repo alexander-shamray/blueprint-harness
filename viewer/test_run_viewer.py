@@ -20,6 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 from viewer import (
+    read_answers,
     read_graph,
     read_journal,
     read_nights,
@@ -72,7 +73,7 @@ def brief(counts):
 def fixed_day():
     day = date.today()
     with contextlib.ExitStack() as held:
-        for each in (read_graph, read_nights, read_pulls, rv):
+        for each in (read_answers, read_graph, read_nights, read_pulls):
             held.enter_context(mock.patch.object(each, "date", mock.Mock(wraps=date, today=lambda: day)))
         yield day
 
