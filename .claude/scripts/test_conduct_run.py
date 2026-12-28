@@ -138,6 +138,9 @@ class Runs(Workspace):
             self.put(directory / "report.md", "x\n")
         if result:
             self.put(directory / "result.json", json.dumps({**NIGHT, "run": name, **result}))
+            # Windows stamps a file by a clock that can lag Python's, which would put this result before its launch.
+            at = dr.now().timestamp()
+            os.utime(directory / "result.json", (at, at))
         return name
 
     def ends_with(self, **result):
