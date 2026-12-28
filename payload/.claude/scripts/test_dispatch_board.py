@@ -4002,6 +4002,11 @@ class BoardTests(unittest.TestCase):
                 group_of(line(task="Batch", conflicts="`a/b.cs`")),
                 {1700: self.batch_text("the wording drifts")})
             self.assertEqual({"a/b.cs"}, bare.paths)
+            # Nor does what a yield needs say it for the part.
+            bare = db.group_claim(
+                group_of(line(task="Batch; needs `c/d.cs`", conflicts="`a/b.cs`")),
+                {1700: self.batch_text("the wording drifts")})
+            self.assertEqual({"a/b.cs", "c/d.cs"}, bare.paths)
             # An edit while it runs adds the new text's part to the one it started on, and nothing more.
             later = self.batch_text(*(f"`src/Late/Late.cs:{n}` x" for n in range(30)))
             both = db.group_claim(group_of(line(task=db.BATCH_TITLE)), {1700: text + db.TEXT_BREAK + later})
