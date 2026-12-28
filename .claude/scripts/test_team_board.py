@@ -166,6 +166,14 @@ class AStatusMovesOnlyOnAnotherPeersEvidence(Checkout):
             with self.subTest(reason=reason):
                 self.assertIn(reason, record)
 
+    def test_a_status_on_an_id_this_round_gave_out_is_refused(self):
+        self.reply(2, "p1", claims=[{"text": "one is read", "evidence": ["src/a.cs:1"]}])
+        self.reply(2, "p2", statuses=[{"id": "C2", "status": "refuted", "evidence": ["src/a.cs:3"]}])
+        result = self.merge(2)
+        self.assertEqual((1, 0, 1), (result["added"], result["changed"], result["refused"]))
+        self.assertIn("no claim C2", self.refused_lines(2, "p2"))
+        self.assertEqual("open", self.board()["claims"][1]["status"])
+
     def test_an_owner_may_withdraw_its_own_claim(self):
         self.reply(2, "p1", statuses=[{"id": "C1", "status": "refuted", "evidence": ["src/a.cs:3"]}])
         self.assertEqual(1, self.merge(2)["changed"])

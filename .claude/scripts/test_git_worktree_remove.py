@@ -142,7 +142,7 @@ class RemoveShape(AWorktreeToRemove):
         # removal is tested, with long paths set off above every config file, which only the helper's -c outranks. Only
         # a Windows run can fail on the removal itself, so the helper's spelling is held on every platform too.
         self.assertIn(
-            "git -c core.longpaths=true worktree remove",
+            "-c core.longpaths=true worktree remove",
             "\n".join(code_lines(REMOVE.read_text(encoding="utf-8"))))
         root, _ = self.fixture()
         deep = "/".join(["d" * 60] * 5) + "/deep.txt"
@@ -163,10 +163,13 @@ class RemoveShape(AWorktreeToRemove):
     def test_untracked_work_is_refused_and_kept(self):
         root, _ = self.fixture()
         run_bash('printf x > "$W/notes.txt"', W=f"{root}/checkout/.claude/worktrees/probe")
-        result = self.remove(f"{root}/checkout")
-        self.assertNotEqual(0, result.returncode)
-        self.assertTrue(self.present(root))
-        self.assertTrue(self.registered(root))
+        for shown in ("normal", "no"):
+            with self.subTest(shown=shown):
+                run_bash('git -C "$C" config status.showUntrackedFiles "$S"', C=f"{root}/checkout", S=shown)
+                result = self.remove(f"{root}/checkout")
+                self.assertNotEqual(0, result.returncode)
+                self.assertTrue(self.present(root))
+                self.assertTrue(self.registered(root))
 
     def test_any_other_shape_is_refused_before_git_is_asked(self):
         root, _ = self.fixture()
@@ -298,8 +301,8 @@ class RemoveShape(AWorktreeToRemove):
         (shim / "git").write_bytes((
             "#!/usr/bin/env bash" + chr(10)
             + f'"{real}" "$@" || exit' + chr(10)
-            + 'if [ "$3" = worktree ] && [ "$4" = remove ]; then' + chr(10)
-            + '  mkdir -p "$5"; [ -z "$SHIM_FILE" ] || : > "$5/held"; exit "${SHIM_EXIT:-0}"' + chr(10)
+            + 'if [ "$5" = worktree ] && [ "$6" = remove ]; then' + chr(10)
+            + '  mkdir -p "$7"; [ -z "$SHIM_FILE" ] || : > "$7/held"; exit "${SHIM_EXIT:-0}"' + chr(10)
             + "fi" + chr(10)
         ).encode("utf-8"))
         os.chmod(shim / "git", 0o755)
@@ -572,7 +575,7 @@ class ARefreshIsWaitedForBeforeTheRemoval(AWorktreeToRemove):
         real = Path(shutil.which("git")).as_posix()
         (shim / "git").write_bytes((
             "#!/usr/bin/env bash" + chr(10)
-            + 'if [ "$3" = worktree ] && [ "$4" = remove ]; then' + chr(10)
+            + 'if [ "$5" = worktree ] && [ "$6" = remove ]; then' + chr(10)
             + '  : > "$SHIM_PENDING" && : > "$SHIM_SAW"' + chr(10)
             + "fi" + chr(10)
             + f'exec "{real}" "$@"' + chr(10)

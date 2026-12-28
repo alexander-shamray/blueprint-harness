@@ -178,6 +178,18 @@ class TrailerHelper(TwoCommitBranch):
             "Co-Authored-By: C <c@example.invalid>\nPR: #7",
             "\n".join(message.splitlines()[-2:]))
 
+    def test_a_message_with_a_divider_takes_the_trailer_where_it_is_read(self):
+        # Dependabot's shape: git reads no trailer below the `---`, where `git commit --trailer` writes it.
+        self.branch()
+        self.commit("one", "chore(deps): bump", trailer="\n---\nupdated-dependencies:\n- dependency-name: x\n...\n")
+        out = self.run_helper(TRAILER)
+        self.assertEqual(0, out.returncode, out.stderr)
+        message = self.git("log", "-1", "--format=%B")
+        self.assertIn("- dependency-name: x", message)
+        self.assertLess(message.index("PR: #7"), message.index("\n---\n"))
+        again = self.run_helper(TRAILER)
+        self.assertIn("every commit already carries", again.stdout, again.stderr)
+
     def test_a_rerun_after_a_failed_push_publishes_the_rewrite(self):
         self.two_commit_branch()
         # The remote refuses a non-fast-forward, as a setting of its own: a `pre-receive` hook there would be
@@ -528,6 +540,14 @@ class RevertHelper(Fixture):
         self.assertEqual(["#5", "#5"], trailers)
         self.assertEqual("", self.git("ls-files", "c.txt"))
         self.assertEqual("b", self.git("show", "HEAD:b.txt"))
+
+    def test_a_trailer_spelled_with_other_blanks_is_picked_too(self):
+        for name, trailer in (("a", "PR: #5"), ("b", "PR:#5"), ("c", "PR : #5")):
+            self.commit(name, f"docs: {name}", trailer=f"{trailer}\n")
+        self.git("checkout", "-q", "-b", "chore/undo")
+        out = self.run_helper(REVERT, pr="5")
+        self.assertEqual(0, out.returncode, out.stderr)
+        self.assertIn("reverted 3 commit(s) of #5", out.stdout)
 
     def test_a_narrowed_fetch_refspec_still_reads_main_as_origin_holds_it(self):
         # Under a refspec that maps no main, a bare fetch writes FETCH_HEAD alone and leaves origin/main where it was.

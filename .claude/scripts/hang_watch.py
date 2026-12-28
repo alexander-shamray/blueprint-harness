@@ -477,7 +477,8 @@ def _tail_lines(path, tail):
             data = handle.read()
     except OSError:
         return []
-    lines = data.decode("utf-8", errors="replace").splitlines()
+    # Not `splitlines`, which also cuts at U+0085, U+2028 and U+2029: a JSON string may hold them raw.
+    lines = data.decode("utf-8", errors="replace").split("\n")
     return lines[1:] if size > tail else lines
 
 

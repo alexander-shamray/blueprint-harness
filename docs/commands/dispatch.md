@@ -328,15 +328,24 @@ executor's group*).
 **The row waits on the owner all the same** in four cases, the cautious side of
 each:
 
-- a group of the run merged with the issue and its result names no part of it,
-  or names it as left open too;
-- the result was lost, or kept no such line, and the merge read from GitHub
-  (*Waking*), so nothing says what landed;
+- the last group of the run to merge with the issue names no part of it in its
+  result, or names it as left open too, and the issue holds no answer the run
+  had not read by that merge;
+- the result of that last merge was lost, or kept no such line, and the merge
+  read from GitHub (*Waking*), so nothing says what landed, with no such answer
+  either;
 - the cell the dispatcher gave is missing or holds `OWNER`, until a decision the
   merged group did not have is recorded (*The conducted token*);
 - a part left no less to do than the part before it, counted in the words of
   each `left:`, or `PARTS_A_NIGHT` merges of the run, six, have left the issue
   open.
+
+The first two ask once. A later part with a record says what is left, and an
+answer says that the rest goes on, so neither leaves the earlier merge anything
+to ask: backend's run 20261227-160903 asked about one merge again after both
+(blueprint-harness#1727). `tasks place` reads the issue for that answer, and one
+it cannot read leaves the row waiting. A record the reader cannot match is
+stopped where it is written (*A turn ended with no result*).
 
 The last is what keeps an issue from going round for ever, with the rule that a
 part which merges nothing is a hand-back and goes `tasks back`. It judges
@@ -557,7 +566,8 @@ commit its branch lacks, so that the rebase its prompt asks for gives it a new
 head with reruns of its own, or `pr-checks.sh` no longer reads its checks as
 red, since somebody reran them. In a repository where nothing else merges it
 therefore waits for the next merge or for that rerun. Held so, it claims
-nothing, since nobody can say how long a runner stays broken.
+nothing, since nobody can say how long a runner stays broken, but for the half
+hour of one that is ready to merge (*Ready to merge*).
 
 **Where the cause has an issue of its own, it waits on that issue.** `/ship`'s
 line names one it filed or found for a step that failed three times in a day,
@@ -586,7 +596,8 @@ and the first `wake` past the last close launches it on its own branch, by which
 time a later red is that `wake`'s own read to hold it on (*A red main*). A
 night's `watch` ends on the close while a pair is free (*When the night ends*),
 and a night that ended first leaves it to the next. Held so, it claims nothing,
-or it could keep the fix of the red from launching.
+unless it is ready to merge, and then never against the fix of the red (*Ready
+to merge*).
 
 **The answer to a red never waits for it.** A result naming an issue of its own
 group is a plain hand-back: two fixes that each met the other's issue would wait
@@ -596,6 +607,44 @@ Every other condition and bound of a yield holds. An approved launch's hand-back
 stays the owner's, its one yes being spent, and a fourth yield in a row is a
 hand-back, whatever each was for. A sync's is recorded as waiting on those
 issues, so it is taken again once they close.
+
+## Ready to merge
+
+A group whose review had ended, and which waited only for `main`, was held again
+once `main` was green, since by then another group had its files
+(blueprint-harness#1712). Its merge takes minutes and no edit, while the other's
+work takes hours, so it no longer waits for anybody's files.
+
+**A group is ready to merge** when the last launch of its issues left a pull
+request whose review ended, and its worktree is still at the head that round
+read. `result` keeps that head as the group's `reviewed`, from `review_end`,
+`rounds` and the `reviewed <oid>` line, or from a green launch, which runs no
+round. Its session then ended over the red `main`, the runner or the network, or
+its checks have turned green (*A stop for a check alone*), or the owner approved
+that head. One that yielded over files has edits to make, one whose review did
+not end has a round to run, and neither is ready: both wait as any yield does.
+
+**It is launched first at the `wake` after its wait ends, whatever files another
+group holds.** A rebase that meets another group's merge is its own session's to
+resolve, and any new head has its recheck there. It still takes a free pair.
+
+**Nothing new starts on its files while it waits**: `wake` holds such a group as
+`<g> goes next, it is ready to merge`. That holds for a red `main` until its
+issue closes, and for the runner only for the timed half hour, or a runner that
+stays broken would stop the night. The fix of a red `main` is never held so. Nor
+does a group keep files where they are not known, or where its row waits on
+something else too, or where with nothing running the night would end over them.
+
+**`wake` and `board` say it**, as `ready to merge: waits on the red main, #<n>,
+until it closes`, and the viewer shows the same.
+
+**It goes before a sync.** `sync-ready` and `sync-launch` refuse with `<g> is
+ready to merge and goes before a sync` while the next `wake` could launch it,
+since a sync first would hold a finished merge for its own review and checks.
+They read GitHub for it only where a record says a review ended, and pass over a
+group whose launch this run refused, which would hold the sync all night. No
+pair is kept free for the sync while that merge runs, so other groups may
+overtake it, as *Sync pull requests* already accepts.
 
 ## An answered stop goes on red
 
@@ -878,7 +927,9 @@ resumed (*Resume*), or whose pull request the owner approved (*An approved pull
 request*), or that yielded its seat (*When a held group yields*), goes before
 every other, whatever its wave: its work is all but done, and its worktree holds
 that work, with the script's uncommitted edit where it made one there, which
-only its own executor can carry to a merge. After it, and before the heaviest,
+only its own executor can carry to a merge. Before even these goes one that is
+ready to merge, which waits for no other group's files (*Ready to merge*). After
+them, and before the heaviest,
 goes a group holding a cause that has turned `main` red again (*A recurring
 cause*), and then a rest passed over twice.
 
@@ -1375,7 +1426,8 @@ launch of fewer groups than `free slots`, starts one `watch`, a script that
 reads the task list every minute and exits only on an unplaced row it did not
 start beside, a conductor's raised `pairs` (*The conducted token*), a row made
 ready by an issue's close, an answer or an approval while a pair is free, a
-claim narrowed then (*When a session goes on to another part*), the stop file,
+claim narrowed then (*When a session goes on to another part*), an executor
+that ended unseen (below), the stop file,
 ten minutes passed since a refused wake (below), no executor left running where
 none was refused, or its limit of 110 minutes, under the two hours a background
 task gets unless something raises the maximum. It reads nothing into the
@@ -1411,6 +1463,27 @@ waiting with the group or *In progress* row its paths overlap, its own paths
 unknown, no slot left, a red `main`, a rest that goes next (*When a session goes
 on to another part*), or a small low findings batch other work goes ahead of,
 and a conductor's `status` names it beside the night's ready count.
+
+**An executor that ended unseen ends the watch.** An exit wakes the dispatcher
+once, and a turn the usage limit refuses loses that wake: on 2026-12-28 a
+night's one executor ended on the limit five minutes before its reset, the turn
+its exit began was refused, and the night stood for 48 minutes, its group
+`running` with no process behind it, until the conductor ended the watch by
+hand (blueprint-harness#1725). So the watch looks at each active group too: one
+whose process is gone and whose session record no `result` has read, or whose
+`run` died before it wrote one, ends it on `ended unseen: <g>, …`, two minutes
+after it was first found so, which leaves the exit's own wake to come first.
+The dispatcher asks `resume <run> <g>`, as after a stopped task, so a group a
+late wake did read is not read twice. Where such a session's limit resets
+later, nothing ends the watch until just past that, neither other news nor its
+own 110 minutes, since a wake before it would be refused again; only its task's
+own `timeout` still stops it, two hours in a headless session where nothing
+raised the maximum and twelve on a conducted night. Where an unread session
+names no reset, as when the limit met the dispatcher alone, the two minutes
+stand: no file says when that limit resets. A stop file waits for it too: `stop
+file: yes` starts no wake, and the exit that was to follow has passed. A group
+whose pid file cannot be read or whose worktree is gone ends no watch, since
+`resume` could only refuse it and the next watch would end on it again.
 
 **A refused wake is woken from again.** A `wake` records what it was woken by,
 as `woke_pairs`, before its reads, so one GitHub refused used up a raise it had
@@ -1936,6 +2009,14 @@ with the next step, with no table and no apply line, or, where no step is
 left that the session may take, to write the result as `/ship`'s table of
 endings says, since a run that merged can end on a report too, and end.
 
+**It holds a written result too, where a line of its `decisions` names a part
+that landed and the dispatcher cannot read it** (blueprint-harness#1727). The
+form is *An issue landed in parts*'s, and `; left, by the count: …` is not it,
+so the rest of a verified merge waited on the owner. The session that wrote the
+line can still put it right. The dispatcher refusing the result would cost the
+record of its rounds and decisions, or a relaunch, so it does not. Nothing else
+in the result is checked here.
+
 **It acts only in the executor itself.** `run` starts each one with a
 `--session-id` of its own and names that id in `HARNESS_EXECUTOR_SESSION` and
 the result's path in `HARNESS_RESULT`. `HARNESS_DISPATCHED` would not do: it
@@ -1986,8 +2067,8 @@ is a refusal, which launches nothing, as a failed read of the open issues is.
 A held launch records no release, since *Decided without the owner* names what
 the flag released from the one read that launched it. `sync-ready` and
 `sync-launch` read it too: a sync's executor takes the same stop after its
-round, so its refusal waits for a later exit, as one naming a running group
-does.
+round, so its refusal waits for a later exit, as one naming a running group or
+one ready to merge does.
 
 It holds and does not end the night. A running executor is left to its own step
 6, and each exit reads again, so a `main` turned green launches what was held.
@@ -2168,7 +2249,8 @@ groups and new launches can overtake it, perhaps to the end of the night. The
 cost is that those groups run under the settings the sync would replace.
 Holding a slot for it would stall the backlog for a change nobody is waiting
 on, so nothing reserves one: the morning's list shows it, and the next
-`/dispatch` that starts with no group active takes it first.
+`/dispatch` that starts with no group active takes it first, after a group that
+is ready to merge (*Ready to merge*).
 
 **A wait leaves nothing behind.** A `blueprint-harness` sync run, every four
 hours or on dispatch, opens a new sync where the payload moved and closes the
@@ -2552,7 +2634,8 @@ label already gone:
 **An approved pull request goes before new work**, whatever either weighs: it
 needs a short session and frees what waits on it. It is launched as a resumed
 group is, first among those that can start, and still only beside what its
-claim does not meet.
+claim does not meet, unless the head approved is one a review read (*Ready to
+merge*).
 
 **One that stands is said.** `wake` prints `approval held #<n>: <why>` for each
 labelled issue it launches nothing for: the misses above, no free slot, what it

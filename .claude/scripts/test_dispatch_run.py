@@ -4158,6 +4158,7 @@ class WakeTests(InRoot):
             "dispatch_board.py to-place --tasks <list> --run <run>",
             "but a `held` one",
             "`to place: ",
+            "`ended unseen: <g>, …`",
             "`running: none`",
             "`stop file: yes`",
             "`watched ",
@@ -5795,6 +5796,78 @@ class WatchTests(InRoot):
         # Back to 2 beside two running is no free executor; 3 is.
         self.assertEqual("pairs: 1 to 3", self.watch(moved))
         self.assertEqual(3, len(self.slept))
+
+    def ended(self, gid="S9", envelope=SUCCESS, **fields):
+        """`gid`'s executor gone, with the session record its `run` wrote and no `result` has read."""
+        started = NOW.isoformat()
+        record(RUN, gid, pid=finished_pid(), status="running", **fields)
+        (state_dir() / f"{gid}.session.json").write_text(
+            json.dumps({"exit": 1, "started": started, "ended": started, "stdout": json.dumps(envelope), "stderr": ""}),
+            encoding="utf-8")
+        return started
+
+    def test_an_executor_gone_with_its_exit_unread_ends_it_after_a_grace(self):
+        # Run 20261227-160859 stood 48 minutes: the limit that ended its one executor refused the wake its exit made.
+        self.ended()
+        self.assertEqual("ended unseen: S9", self.watch())
+        self.assertEqual(dr.UNSEEN_GRACE, sum(self.slept))
+
+    def test_an_executor_whose_run_died_with_it_ends_it_too(self):
+        record(RUN, "S9", pid=finished_pid(), status="running")
+        self.assertEqual("ended unseen: S9", self.watch())
+
+    def test_an_executor_at_work_or_one_with_nothing_to_read_ends_no_watch(self):
+        quiet = f"watched {2 * dr.UNSEEN_GRACE:.0f} s: nothing new to place"
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.UNSEEN_GRACE):
+            record(RUN, "S9", pid=os.getpid(), status="running")
+            self.assertEqual(quiet, self.watch(), "alive")
+            for status in ("window", "relaunch"):
+                record(RUN, "S9", status=status, absorbed=self.ended())
+                self.assertEqual(quiet, self.watch(), status)
+            (state_dir() / "S9.pid").write_text("no pid\n", encoding="utf-8")
+            self.assertEqual(quiet, self.watch(), "a pid file nobody can read")
+            self.ended(worktree=".claude/worktrees/gone")
+            os.rmdir(".claude/worktrees/gone")
+            self.assertEqual(quiet, self.watch(), "no worktree, so `resume` could only refuse it")
+
+    def test_an_exit_read_within_the_grace_ends_no_watch(self):
+        started = self.ended()
+
+        def read(step):
+            if step == 1:
+                record(RUN, "S9", status="relaunch", absorbed=started)
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.UNSEEN_GRACE):
+            self.assertEqual(
+                f"watched {2 * dr.UNSEEN_GRACE:.0f} s: nothing new to place",
+                self.watch(read))
+
+    def test_a_reset_ahead_holds_the_end_until_just_after_it(self):
+        # The other executor met no limit, but the wake its end asks for would be refused by the same one.
+        self.ended(envelope={**LIMIT_429, "resetsAt": (NOW + timedelta(minutes=30)).isoformat()})
+        self.ended("S8")
+
+        def passes(_step):
+            self.clock += timedelta(seconds=dr.WATCH_STEP)
+        self.assertEqual("ended unseen: S8, S9", self.watch(passes))
+        self.assertEqual(NOW + timedelta(minutes=31), self.clock)
+
+    def test_a_reset_past_the_watchs_own_limit_is_waited_for_and_no_other_news_ends_it_first(self):
+        # A window is five hours: a wake at the watch's own limit, or on a raise, would be the last one, and refused.
+        reset = NOW + timedelta(seconds=2 * dr.WATCH_LIMIT)
+        self.ended(envelope={**LIMIT_429, "resetsAt": reset.isoformat()})
+
+        def passes(step):
+            self.clock += timedelta(seconds=dr.WATCH_STEP)
+            if step == 5:
+                dr.save_state(state_dir(), {**dr.load_state(state_dir()), "pairs": 3})
+        self.assertEqual("ended unseen: S9", self.watch(passes))
+        self.assertEqual(reset + timedelta(seconds=dr.WATCH_STEP), self.clock)
+
+    def test_a_stop_file_beside_an_exit_nobody_read_still_brings_the_wake(self):
+        # `stop file: yes` starts nothing, since an executor's exit follows it; here that exit has passed.
+        self.ended()
+        (state_dir() / "STOP").write_text("", encoding="utf-8")
+        self.assertEqual("ended unseen: S9", self.watch())
 
     def test_a_second_watch_is_refused_while_one_runs(self):
         pid = state_dir() / dr.WATCH_PID
@@ -8138,12 +8211,13 @@ class TwoAtWork(InRoot):
         dr.save_state(state_dir(), state)
         self.tasks("done", gid)
 
-    def wake(self, run=RUN):
+    def wake(self, run=RUN, open_source=frozenset, **sources):
         with mock.patch.object(dr, "PROJECTS", self.root / "projects"):
             return run_cli(
                 ["wake", run, "--tasks", "todo.md", "--today", "2026-11-01"],
                 body_source=lambda n: "",
-                open_source=frozenset).splitlines()
+                open_source=open_source,
+                **sources).splitlines()
 
     def row(self, gid="B1"):
         return next(r for r in db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining if r.group == gid)
@@ -8549,6 +8623,192 @@ class YieldTests(TwoAtWork):
         self.assertNotIn(said, lines())
 
 
+class ReadyToMergeTests(TwoAtWork):
+    """B1's pull request is reviewed and waits only to be merged, and C1's files are B1's too."""
+    TREE = ".claude/worktrees/b1"
+    RED = YieldTests.RED
+    WAITS = "ready to merge: waits on the red main, #70, until it closes"
+    ROUND = {"kind": "full", "raised": 0, "fixed": 0, "refused": 0}
+
+    def setUp(self):
+        super().setUp()
+        self.commit("src/c/one.cs")
+        self.head = self.git("rev-parse", "HEAD", tree=self.TREE).strip()
+
+    def came_back(self, reason=RED, reviewed=True, **fields):
+        """B1 goes back over `reason`, its review ended or not, and A1 lands."""
+        read = {"rounds": [self.ROUND], "review_end": "clean"} if reviewed else {}
+        said = self.ends(
+            *([f"reviewed {self.head}"] if reviewed else []),
+            **{"reason": reason, "pr": 9, **read, **fields})
+        self.assertIn("B1: yielded pr #9", said)
+        self.assertEqual("", self.tasks("back", "B1"))
+        self.frees()
+
+    def beside(self, gid="C1"):
+        self.fork(gid)
+        self.begin(gid)
+
+    def held(self):
+        return dr.load_state(state_dir())["held_back"]
+
+    def test_it_is_launched_at_the_wake_after_the_red_main_whatever_files_a_running_group_holds(self):
+        self.came_back()
+        self.assertEqual({"pr": 9, "head": self.head}, group_state(RUN, "B1")["reviewed"])
+        self.beside()
+        self.assertEqual("launch: B1", self.wake()[-1], "one seat, and B1 is of a later wave than D1")
+        self.begin("B1")
+        self.assertEqual("running", group_state(RUN, "B1")["status"])
+
+    def test_one_whose_review_is_not_done_waits_for_those_files_as_before(self):
+        self.came_back(reviewed=False)
+        self.assertIsNone(group_state(RUN, "B1")["reviewed"])
+        self.beside()
+        self.assertEqual("launch: D1", self.wake()[-1])
+        self.assertEqual({"B1": "overlaps C1"}, self.held())
+
+    def test_work_past_the_reviewed_head_is_not_ready_to_merge(self):
+        self.came_back()
+        self.beside()
+        self.commit("src/b/two.cs")
+        self.assertEqual("launch: D1", self.wake()[-1])
+
+    def test_no_new_group_takes_its_files_while_it_waits_on_the_red_main(self):
+        for reviewed, launched, held in (
+            (True, "launch: D1", {"B1": self.WAITS, "C1": "B1 goes next, it is ready to merge"}),
+            (False, "launch: C1 D1", {})
+        ):
+            with self.subTest(reviewed):
+                self.came_back(reviewed=reviewed)
+                # Its issue is read open still, though the read of `main` no longer lists it.
+                self.assertEqual(launched, self.wake(open_source=lambda: {70})[-1])
+                self.assertEqual(held, self.held())
+                Path("todo.md").write_text(tasks_of(*self.rows.values()), encoding="utf-8", newline="")
+                dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+                self.begin("A1")
+                self.begin("B1")
+
+    def test_the_fix_of_the_red_main_launches_though_it_takes_those_files(self):
+        self.came_back(reason=self.RED.replace("#70", "#1713"))
+        woke = self.wake(open_source=lambda: {1713}, red_source=lambda: ["main is red: #1713 u"])
+        self.assertEqual("launch: C1", woke[-1])
+        self.assertEqual(self.WAITS.replace("#70", "#1713"), self.held()["B1"], "it says so under a red main too")
+
+    def test_its_files_are_kept_over_the_runner_for_the_half_hour_alone(self):
+        self.came_back(reason=YieldTests.RUNNER)
+        self.assertEqual("launch: D1", self.wake()[-1])
+        self.assertTrue(self.held()["B1"].startswith("ready to merge: waits on the runner for PR #9, until"))
+        self.clock += dr.RUNNER_WAIT
+        with mock.patch.object(dr, "_read_github", return_value=(1, "", "")):
+            self.assertEqual("launch: C1 D1", self.wake()[-1])
+        self.beside()
+        with mock.patch.object(dr, "_read_github", return_value=(0, "", "")):
+            self.assertEqual("launch: B1", self.wake()[-1], "rerun and green")
+
+    def test_a_night_with_nothing_else_to_do_takes_its_files_and_does_not_end(self):
+        self.came_back(reason=YieldTests.RUNNER)
+        todo = Path("todo.md")
+        todo.write_text(tasks_of(self.rows["B1"], self.rows["C1"]), encoding="utf-8", newline="")
+        self.assertEqual("launch: C1", self.wake()[-1])
+
+    def test_one_github_ended_goes_first_at_the_next_wake(self):
+        self.came_back(reason=YieldTests.NETWORK)
+        self.beside()
+        self.assertEqual("launch: B1", self.wake()[-1])
+
+    def test_one_that_waits_on_a_person_keeps_no_files(self):
+        self.came_back()
+        todo = Path("todo.md")
+        todo.write_text(
+            tasks_of(self.rows["B1"].replace("| none | Opus", "| OWNER | Opus"), self.rows["C1"]),
+            encoding="utf-8",
+            newline="")
+        self.assertEqual("launch: C1", self.wake(open_source=lambda: {70})[-1])
+
+    def test_board_shows_it_free_and_what_it_keeps_taken(self):
+        def board(*open_issues):
+            return run_cli(
+                ["board", "--tasks", "todo.md", "--today", "2026-11-01", "--run", RUN],
+                body_source=lambda n: "",
+                open_source=lambda: set(open_issues)).splitlines()
+        self.came_back()
+        said = board(70)
+        self.assertIn(f"B1 | wave 2 | not ready: {self.WAITS} | free | 2 paths", said)
+        self.assertIn("C1 | wave 1 | ready | taken by B1 | 1 paths", said)
+        self.assertIn(f"yield held {self.TREE}: B1 is not ready: {self.WAITS}", said)
+        state = dr.load_state(state_dir())
+        # The first red it met has closed since, and only the second is left to fix.
+        state["groups"]["B1"]["waits"]["red"] = [70, 1713]
+        dr.save_state(state_dir(), state)
+        self.assertIn("C1 | wave 1 | ready | free | 1 paths", board(1713), "the fix of that red")
+        state["groups"]["B1"]["waits"]["red"] = [70]
+        dr.save_state(state_dir(), state)
+        self.beside()
+        self.assertIn("B1 | wave 2 | yielded | free | 2 paths", board())
+
+    def test_a_refused_launch_leaves_it_ready_to_merge(self):
+        self.came_back()
+
+        def down():
+            raise db.GitHubDown("HTTP 502")
+        for _ in range(2):
+            self.begin("B1", expected="waiting on GitHub", red_source=down)
+            self.assertEqual("", self.tasks("back", "B1"))
+        self.beside()
+        self.assertEqual("launch: B1", self.wake()[-1])
+
+    def test_a_sync_waits_for_its_merge_and_reads_nothing_where_no_review_ended(self):
+        def sync(*open_issues, **sources):
+            sources = {"open_source": lambda: set(open_issues), "body_source": lambda n: "", **sources}
+            with mock.patch.object(dr, "task_list", lambda root: "todo.md"):
+                first = run_cli(["sync-ready", RUN, "5"], **sources)
+                then = run_cli(
+                    ["sync-launch", RUN, "5", "--branch", "x", "--worktree", "y", "--oid", OID],
+                    **sources)
+            return first, then
+        first = "refused: B1 is ready to merge and goes before a sync\n"
+        self.came_back()
+        self.assertEqual((first, first), sync())
+        # What its launch would not do now holds no sync: the red main stands, or the conductor left the night no seat.
+        past = ("", "refused: 'x' is not a sync head\n")
+        self.assertEqual(past, sync(70))
+        state = dr.load_state(state_dir())
+        for left in ({"pairs": 0}, {"groups": {"B1": {**state["groups"]["B1"], "launch_refused": "no"}}}):
+            dr.save_state(state_dir(), {**state, **left})
+            with self.subTest(left):
+                self.assertEqual(past, sync())
+        state["groups"]["B1"]["reviewed"] = None
+        dr.save_state(state_dir(), state)
+
+        def unread():
+            raise AssertionError("GitHub was read")
+        self.assertEqual(past, sync(open_source=unread))
+
+    def test_only_a_review_that_ended_makes_a_pull_request_ready(self):
+        def result(*decisions, **fields):
+            return mock.Mock(**{
+                "outcome": "handed-back",
+                "pr": 9,
+                "rounds": (self.ROUND,),
+                "review_end": "ceiling",
+                "decisions": decisions or (f"reviewed {OID}",),
+                **fields})
+        read, green = {"pr": 9, "head": OID}, {"green": {"pr": 9, "head": OID}}
+        for name, entry, ended, said in (
+            ("any end of a review", {}, result(), read),
+            ("a review cut short", {}, result(review_end=None), None),
+            ("no head", {}, result("kept the name"), None),
+            ("no pull request", {}, result(pr=None), None),
+            ("a merge", {}, result(outcome="merged"), None),
+            ("a sync", {"kind": "sync"}, result(), None),
+            ("no round", {}, result(rounds=()), None),
+            ("a green launch with no round", green, result("kept the name", rounds=(), review_end=None), read),
+            ("a green launch of another", {"green": {"pr": 8, "head": OID}}, result(rounds=()), None)
+        ):
+            with self.subTest(name):
+                self.assertEqual(said, dr._reviewed_by(entry, ended))
+
+
 class StoppedByACheck(TwoAtWork):
     """B1 stops at the merge gates over a red check alone, its review clean; `checks` is what they read since."""
     TREE = ".claude/worktrees/b1"
@@ -8647,6 +8907,21 @@ class GreenTests(StoppedByACheck):
             "B1: merged-claimed pr #9",
             self.ends(run=NEXT, outcome="merged", pr=9, merge_oid=OID, review_end="clean", reason=None))
         self.assertFalse(group_state(NEXT, "B1")["unreviewed"])
+
+    def test_it_goes_first_whatever_files_a_running_group_holds(self):
+        self.commit("src/c/one.cs")
+        self.head = self.git("rev-parse", "HEAD", tree=self.TREE).strip()
+        self.pull.update(headRefOid=self.head)
+        self.stops()
+        todo = Path("todo.md")
+        todo.write_text(
+            todo.read_text(encoding="utf-8").replace("Fix `src/b/one.cs`", "Fix `src/c/one.cs`"),
+            encoding="utf-8",
+            newline="")
+        self.frees()
+        self.fork("C1")
+        self.begin("C1")
+        self.assertEqual("launch: B1", self.woke(RUN)[-1])
 
     def test_the_same_night_takes_it_up_too_and_a_merge_of_another_head_with_no_round_is_unreviewed(self):
         self.stops()

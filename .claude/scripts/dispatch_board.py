@@ -1136,23 +1136,27 @@ def pick(
     urgent=(),
     rests=None,
     waited=None,
-    mode="economy"
+    mode="economy",
+    landing=(),
+    reserved=()
 ):
-    """Up to `slots` group ids to launch, of `candidates`, running ones included: one in `first`, which the owner's
-    script or approval resumed; then one in `urgent`, whose cause turns `main` red and so holds every launch; then the
-    heaviest by `weights`, {group id: Weight}; then the earliest wave, within it a group in `lifted` last, so a limit
-    ends the night on the riskier work, then what overlaps fewest of the free ones, then table order. `rests` and
-    `waited` are docs/commands/dispatch.md's, *When a session goes on to another part*, and `mode`, *The mode*."""
+    """Up to `slots` group ids to launch, of `candidates`, running ones included, in this order: `landing`, which has
+    only to be merged and waits for no claim; `first`; `urgent`, whose cause turns `main` red; the heaviest by
+    `weights`, {group id: Weight}; the earliest wave, in it one in `lifted` last; what overlaps fewest of the free
+    ones. `rests` and `waited` are docs/commands/dispatch.md's, *When a session goes on to another part*, and `mode`,
+    *The mode*. What overlaps one in `reserved`, which waits for its merge, is not launched."""
     meets = MODES[mode]
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates if g.id in running and g.id in claims]
     held += [(claim, claim.ident, set(claim.issues)) for claim in taken]
+    held += _reserved(candidates, claims, reserved)
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
     chosen = []
     weights, rests, waited = weights or {}, rests or {}, waited or {}
 
     def rank(i):
         gid = candidates[i].id
-        return gid not in first, gid not in urgent, rests.get(gid, 0) < REST_PASSES, weights.get(gid, Weight()).rank
+        ahead = tuple(gid not in group for group in (landing, first, urgent))
+        return *ahead, rests.get(gid, 0) < REST_PASSES, weights.get(gid, Weight()).rank
 
     def meet(i, j):
         a, b = candidates[i], candidates[j]
@@ -1160,7 +1164,7 @@ def pick(
 
     waiting = {i for i, g in enumerate(candidates) if g.id not in running and ready_map.get(g.id, (False, ""))[0]}
     # What a running group or an In progress row holds waits whichever of the others launches, so it counts for none.
-    free = [i for i in waiting if not any(meets(
+    free = [i for i in waiting if candidates[i].id in landing or not any(meets(
         claims.get(candidates[i].id, unknown),
         candidates[i].id,
         _own_issues(candidates[i]),
@@ -1185,14 +1189,22 @@ def pick(
         if group.id in running or not ready_map.get(group.id, (False, ""))[0]:
             continue
         claim, issues = claims.get(group.id, unknown), _own_issues(group)
-        by = [oid for other, oid, oissues in held if meets(claim, group.id, issues, other, oid, oissues)]
+        by = [oid for other, oid, oissues in held
+              if group.id not in landing and meets(claim, group.id, issues, other, oid, oissues)]
         if by:
-            if _reserves(group, claim, by, {*running, *chosen}, rests):
+            if _reserves(group, claim, by, {*running, *chosen, *reserved}, rests):
                 held.append((claim, group.id, issues))
             continue
         chosen.append(group.id)
         held.append((claim, group.id, issues))
     return chosen
+
+
+def _reserved(candidates, claims, reserved):
+    """The claims `pick` keeps for the groups in `reserved`. One whose paths are unknown would hold every other, so it
+    keeps none."""
+    return [(claims[g.id], g.id, _own_issues(g)) for g in candidates
+            if g.id in reserved and g.id in claims and not claims[g.id].unknown]
 
 
 def _reserves(group, claim, by, ours, rests):
@@ -1201,10 +1213,21 @@ def _reserves(group, claim, by, ours, rests):
     return rests.get(group.id, 0) >= REST_PASSES and not claim.unknown and bool(by) and set(by) <= ours
 
 
-def held_back(candidates, ready_map, claims, running, taken, chosen, rests=None, mode="economy"):
+def held_back(
+    candidates,
+    ready_map,
+    claims,
+    running,
+    taken,
+    chosen,
+    rests=None,
+    mode="economy",
+    landing=(),
+    reserved=()
+):
     """{group id: why} for each ready group `pick` left out of `chosen`, as `pick`'s arguments read: the running group,
-    In progress row or chosen group whose claim its own overlaps, its own paths unknown, a rest in `rests` it overlaps
-    that goes next, or no slot left."""
+    In progress row or chosen group whose claim its own overlaps, its own paths unknown, a group in `reserved` or a rest
+    in `rests` it overlaps that goes next, or no slot left, the one thing one in `landing` waits for."""
     meets = MODES[mode]
     held = [(claims[g.id], g.id, _own_issues(g)) for g in candidates
             if (g.id in running or g.id in chosen) and g.id in claims]
@@ -1212,18 +1235,26 @@ def held_back(candidates, ready_map, claims, running, taken, chosen, rests=None,
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
     waiting = [(g, claims.get(g.id, unknown), _own_issues(g)) for g in candidates
                if g.id not in running and g.id not in chosen and ready_map.get(g.id, (False, ""))[0]]
-    holders = {g.id: [oid for other, oid, oissues in held if meets(claim, g.id, issues, other, oid, oissues)]
-               for g, claim, issues in waiting}
-    due = [(claim, g.id, issues) for g, claim, issues in waiting
-           if _reserves(g, claim, holders[g.id], {*running, *chosen}, rests or {})]
+
+    def met(others, group, claim, issues):
+        return [oid for other, oid, oissues in others if group.id not in landing and oid != group.id
+                and meets(claim, group.id, issues, other, oid, oissues)]
+    holders = {g.id: met(held, g, claim, issues) for g, claim, issues in waiting}
+    kept = _reserved(candidates, claims, reserved)
+    due = [(claim, g.id, issues) for g, claim, issues in waiting if _reserves(
+        g,
+        claim,
+        holders[g.id] + met(kept, g, claim, issues),
+        {*running, *chosen, *reserved},
+        rests or {})]
     out = {}
     for group, claim, issues in waiting:
         by = [oid or "an In progress row" for oid in holders[group.id]]
-        after = [oid for other, oid, oissues in due
-                 if oid != group.id and meets(claim, group.id, issues, other, oid, oissues)]
+        merges, after = met(kept, group, claim, issues), met(due, group, claim, issues)
         yielded = after and rests[after[0]] == YIELD_DUE
         turn = "it yielded its seat" if yielded else f"a rest passed over {REST_PASSES} times"
-        out[group.id] = (f"{after[0]} goes next, {turn}" if after and not by
+        out[group.id] = (f"{merges[0]} goes next, it is ready to merge" if merges and not by
+                         else f"{after[0]} goes next, {turn}" if after and not by
                          else "no slot left" if not by else "its paths are unknown, so it runs beside nothing"
                          if claim.unknown else f"overlaps {', '.join(dict.fromkeys(by))}")
     return out
@@ -2459,17 +2490,23 @@ def board(
     running=None,
     yielded=None,
     mode="economy",
-    waiting=None
+    waiting=None,
+    landing=(),
+    reserved=None,
+    red=frozenset()
 ):
-    """One line per Remaining group, then a `low batch` line per wave and model where two or more groups of one, each
-    ready, free and labelled `low`, may share a group, a `Low findings batch` never among them, then, from `resumed` (group id to its line and its worktree), a
-    `resumed`, `approved` or `green` line for each such group that is ready and a `resume held` or like line for each
-    that is not: one a restored question still holds is the interview's, as any row waiting on a human is. `narrow`
-    is `_held`'s and `running` `dispatch_run.running_holds`', so a group holds here what `wake` holds it to by `mode`."""
+    """One line per Remaining group, then a `low batch` line per wave and model where two or more groups, each ready,
+    free and labelled `low`, may share one, a `Low findings batch` never among them, then, from `resumed` (group id to
+    its line and its worktree), that line for each such group that is ready and a `resume held` or like one for each
+    that is not. `narrow` is `_held`'s and `running` `dispatch_run.running_holds`', so a group holds here what `wake`
+    holds it to by `mode`, as do `pick`'s `landing` and `reserved`, {group id: paths}, which bar all but the fix of `red`."""
     tasks = parse_tasks(text)
     held = _held(tasks, bodies if held_bodies is None else held_bodies, branch_source, narrow, bodies)
-    out, resumed, ready_resumed, lows = [], resumed or {}, [], {}
+    out, resumed, ready_resumed, lows, reserved = [], resumed or {}, [], {}, reserved or {}
     ready_map = ready_groups(groups(tasks), owned, open_issues, today, berserk, kept, restored, resumed, mode, waiting)
+    gone_on = {**reserved, **(yielded or {})}
+    kept = [(group_claim(g, bodies, reserved[g.id], True), g.id, _own_issues(g)) for g in groups(tasks)
+            if g.id in reserved and ready_map[g.id] == (False, (waiting or {}).get(g.id))]
     for group in groups(tasks):
         # A stranger's group never launches, so nothing is read from the text of its issues.
         if strangers(group, owned):
@@ -2478,14 +2515,19 @@ def board(
                 ready_resumed.append(_resume_held(group.id, resumed[group.id], ready_map[group.id][1]))
             continue
         # `yielded`: the paths a group that gave its seat up claims beside its texts, as `wake` reads it.
-        claim = group_claim(group, bodies, (yielded or {}).get(group.id, frozenset()), group.id in (yielded or {}))
+        claim = group_claim(group, bodies, gone_on.get(group.id, frozenset()), group.id in gone_on)
         ok, why = ready_map[group.id]
         lifted = released([group], {group.id: (ok, why)}, open_issues, today, restored).get(group.id)
         own = _own_issues(group)
         # A running group's recorded rows hold first, as `wake` reads them, then each In progress row.
         holders = [(c, gid, issues) for gid, (c, issues) in (running or {}).items()]
         holders += [(c, c.ident or r.key, set(c.issues)) for c, r in held]
-        by = next((who for c, who, issues in holders if MODES[mode](claim, group.id, own, c, who, issues)), None)
+        fixes = len(red) == 1 and own == red
+        holders += [each for each in kept if each[1] != group.id and not each[0].unknown and not fixes]
+        by = next(
+            (who for c, who, issues in holders
+             if group.id not in landing and MODES[mode](claim, group.id, own, c, who, issues)),
+            None)
         # The line opens on which of the four it is, `resumed`, `approved`, `green` or `yielded`.
         lifting = resumed[group.id][0].split()[0] if group.id in resumed else None
         readiness = (f"released: {lifted}" if lifted else lifting if ok and lifting
@@ -2563,6 +2605,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         _split_records,
         _texts,
         answered,
+        bare_answered,
         berserk,
         cut_short,
         left_open,
@@ -2595,6 +2638,11 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         owned_from,
         branch_from) if args.action == "split" else [])
     settled, notes = {}, []
+    # Read before the list is, as every GitHub read is.
+    answered_since = args.action == "place" and bare_answered(
+        left_open(state.get("groups", {}), args.issue),
+        args.issue,
+        bodies_from)
     if args.action == "lift":
         # Step 0.5's release, made here so a dispatcher that skips reading an answer cannot leave its row held.
         if state.get("conducted") is not True:
@@ -2632,7 +2680,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
             cells = _placement(directory, args.issue)
             merges = left_open(state.get("groups", {}), args.issue)
             if merges:
-                why = rest_held(merges, args.issue)
+                why = rest_held(merges, args.issue, answered_since)
                 if why:
                     after.append(lambda: print(f"#{args.issue} waits on the owner: {why}"))
                     # Only the part limit: a merge that named no part left nothing for the conductor to read.
@@ -3301,6 +3349,9 @@ def main(
                 running=running,
                 yielded=dispatch_run.yielded_claims(found),
                 waiting={**stuck, **dispatch_run.runner_waits(found)},
+                landing=dispatch_run.landing(found),
+                reserved=dispatch_run.reserving(found),
+                red=dispatch_run.awaited_red(found) & set(listed),
                 mode=mode_of(dispatch_run.load_state(directory) if directory is not None else {})) + holds
             if directory is not None and dispatch_run.load_state(directory).get("conducted") is True:
                 out += dispatch_run.unanswered(root, tasks, bodies)
