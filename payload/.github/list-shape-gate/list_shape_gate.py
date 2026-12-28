@@ -1010,20 +1010,31 @@ class Source:
     def _heads_block(self, k):
         """Whether the statement a closer outside every other bracket belongs to ends in a colon."""
         depth = 0
-        while k + 1 < len(self.tokens) and (depth or "\n" not in self.gap(k)) and self.tokens[k + 1].kind != "comment":
+        while k + 1 < len(self.tokens):
+            if not depth and ("\n" in self.gap(k) or self.tokens[k + 1].kind == "comment"):
+                break
             k += 1
             depth += (self.tokens[k].text in _CLOSERS) - (self.tokens[k].text in (")", "]", "}"))
         return self.tokens[k].text == ":"
 
     def _ends_in_block(self, shape, last):
-        """Whether a C# tuple's last element ends in a lambda's block, whose brace `dotnet format` lets no `)` follow."""
+        """Whether a C# tuple's last element ends in a lambda's block, whose brace the formatter lets no `)` follow."""
         if shape.kind != "the elements of a tuple" or self.tokens[last].text != "}":
             return False
-        depth, k = 1, last
+        k = self._opener(last)
+        if self.before(k).text == ")":
+            # An anonymous method's parameters, or the arguments of a constructor.
+            return self.before(self._opener(self.significant(k - 1, -1))).text == "delegate"
+        return self.before(k).text in ("=>", "delegate")
+
+    def _opener(self, k):
+        """The brace or parenthesis the closer at `k` closes."""
+        closer, opener = self.tokens[k].text, {"}": "{", ")": "("}[self.tokens[k].text]
+        depth = 1
         while depth:
             k -= 1
-            depth += (self.tokens[k].text == "}") - (self.tokens[k].text == "{")
-        return self.before(k).text in ("=>", "delegate")
+            depth += (self.tokens[k].text == closer) - (self.tokens[k].text == opener)
+        return k
 
     def _own_lines(self, k, stop, indent, closer=None):
         """The blanks from token `k` to `stop`, each comment between them kept beside what it follows or leads."""

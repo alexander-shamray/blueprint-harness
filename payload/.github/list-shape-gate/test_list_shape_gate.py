@@ -245,7 +245,7 @@ class CSharp(Shapes):
         self.assertEqual((split, []), gate.fix("cs", wide))
 
     def test_a_tuple_that_ends_in_a_lambdas_block_has_its_closer_on_a_line_of_its_own(self):
-        for opens in ("() =>", "delegate"):
+        for opens in ("() =>", "delegate", "delegate (int x)"):
             with self.subTest(opens=opens):
                 self.fixes(
                     "cs",
@@ -256,6 +256,11 @@ class CSharp(Shapes):
             "cs",
             f"Run(({LONG}, new P {{ A = {LONG},\n    B = 2 }}));\n",
             f"Run((\n    {LONG},\n    new P {{ A = {LONG}, B = 2 }}));\n",
+        )
+        self.fixes(
+            "cs",
+            f"Run(({LONG}, new P(1) {{ A = {LONG},\n    B = 2 }}));\n",
+            f"Run((\n    {LONG},\n    new P(1) {{ A = {LONG}, B = 2 }}));\n",
         )
 
     def test_a_line_one_step_in_moves_by_whole_steps(self):
@@ -425,6 +430,11 @@ class Python(Shapes):
             "py",
             f"match a:\n    case A({LONG}, {LONG},\n        c) if d[1]:  # why\n        pass\n",
             f"match a:\n    case A({deeper}\n    ) if d[1]:  # why\n        pass\n",
+        )
+        self.fixes(
+            "py",
+            f"match a:\n    case A({LONG}, {LONG},\n        c) if any(  # why\n            d):\n        pass\n",
+            f"match a:\n    case A({deeper}\n    ) if any(  # why\n            d):\n        pass\n",
         )
 
     def test_the_entries_of_a_dict_that_opens_mid_line_stand_a_step_past_it(self):
