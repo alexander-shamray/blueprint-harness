@@ -221,7 +221,7 @@ def later(path, start):
 
 
 # The marks of the Markdown a session writes, and a link's address: what `inline` of `journal.js` does not show.
-MARKS = re.compile(r"\*\*|~~|`+|(?<!\w)\*(?=\S)|(?<=\S)\*(?!\w)|\[(?=[^\[\]\n]+\]\()|(?<=\w)\]\(https?://[^\s()]*\)")
+MARKS = re.compile(r"\*\*|~~|`+|(?<!\w)\*(?=\S)|(?<=\S)\*(?!\w)|\[(?=[^\[\]\n]+\]\()|(?<=\S)\]\(https?://[^\s()]*\)")
 
 
 def both(entry):
