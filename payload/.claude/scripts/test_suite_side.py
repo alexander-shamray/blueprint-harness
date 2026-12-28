@@ -135,6 +135,16 @@ class TheCopyIsTheWorktree(ACopy):
             with self.subTest(asked=asked):
                 self.assertEqual(git(self.tree, *asked), git(self.copy(), *asked))
 
+    def test_an_edit_of_the_same_size_in_the_tick_of_the_index_is_there(self):
+        path, tick = self.tree / "kept.txt", (1_600_000_000, 1_600_000_000)
+        os.utime(path, tick)
+        git(self.tree, "add", "kept.txt")
+        os.utime(self.tree / ".git" / "index", tick)
+        self.write("kept.txt", "KEPT.txt\n")
+        os.utime(path, tick)
+        self.assertIsNotNone(self.copied()[0])
+        self.assertEqual("KEPT.txt\n", (self.copy() / "kept.txt").read_text(encoding="utf-8"))
+
     def test_a_second_copy_sends_and_writes_only_what_changed(self):
         self.copied()
         before = {name: (self.copy() / name).stat().st_mtime_ns for name in ("kept.txt", "edited.txt")}
