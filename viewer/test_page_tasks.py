@@ -12,6 +12,16 @@ fetch = async () => ({ ok: true, json: async () => given });
 runs().then(() => process.stdout.write(JSON.stringify(marks($("runs")))));
 """
 
+SIZES_DRIVER = r"""
+{ const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))];
+const idle = node => node.className === "idle", card = node => node.className === "task", key = node => node.dataset.key.split("/").at(-1);
+fetch = async () => ({ ok: true, json: async () => given });
+runs().then(() => {
+  const both = { kids: [$("runs"), $("past")] }, lines = all(both, idle), under = lines.flatMap(line => all(line, card));
+  process.stdout.write(JSON.stringify({ cards: all(both, card).filter(each => !under.includes(each)).map(key), lines: lines.map(line => line.kids[0].kids.slice(0, -1).map(kid => kid.textContent).filter(Boolean)) }));
+}); }
+"""
+
 
 class TasksPageTests(RunsCase):
     def test_a_wait_for_a_claim_is_told_from_a_silence_and_asks_nothing_of_the_owner(self):
@@ -58,7 +68,36 @@ class TasksPageTests(RunsCase):
                 {"id": "sync-1", "title": "S1", "status": "unmerged", "waits": "blueprint-harness#958"},
                 {"id": "sync-2", "title": "S2", "status": "conductor", "waits": None}]}
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})
-        self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958◆S2решает оркестратор", shown["open"])
+        for line in ("⏳S1ждёт исправления blueprint-harness#958", "◆S2решает оркестратор"):
+            self.assertIn(line, shown["open"])
+
+    def test_what_nobody_works_on_is_a_line_and_the_order_is_work_the_owner_the_rest(self):
+        def group(gid, status, launched, **more):
+            return {"id": gid, "title": gid, "status": status, "launched": f"2026-01-01T0{launched}:00:00Z", **more}
+        at = {"state": "absent", "since": 0}
+        groups = [
+            group("A1", "stopped", 9, reason="CI is red"),
+            group("A2", "handed-back", 1, reason="which key"),
+            group("A3", "running", 2),
+            group("A4", "superseded", 8, replaced=3159, sync=True, reason="Sync #3156 is not merged"),
+            group("A5", "yielded", 7, waits="X3: 5 файлов"),
+            group("A6", "running", 3, at=at),
+            group("A7", "account", 4),
+            group("A8", "running", 5, at={**at, "state": "lost"}),
+            group("A9", "done", 6)]
+        for is_open in (True, False):
+            with self.subTest(is_open):
+                night = {**self.night("shop", is_open), "groups": groups}
+                shown = self.drive(SIZES_DRIVER, {"conducts": [], "nights": [night]})
+                self.assertEqual(["A6", "A3", "A7", "A2"], shown["cards"])
+                lines = [
+                    ["✗", "A1", "остановлено · CI is red"],
+                    ["↷", "A4", "заменён PR #3159"],
+                    ["⏳", "A5", "ждёт X3: 5 файлов"],
+                    ["✓", "A9", "готово"],
+                    ["✗", "A8", "процесс не найден"]]
+                # An open night has what is finished, a replaced sync with it, in a fold after the rest.
+                self.assertEqual([lines[n] for n in ((0, 2, 4, 1, 3) if is_open else range(5))], shown["lines"])
 
     def test_a_group_handed_back_is_told_by_what_became_of_it(self):
         two = [{"id": "#4", "title": "Four", "closed": True}, {"id": "#5", "title": "Five"}]

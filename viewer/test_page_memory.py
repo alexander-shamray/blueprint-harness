@@ -349,6 +349,7 @@ const KEPT = {
   "#view button": { set: toGraph, read: () => [showing(), pressed()] },
   "#runs .task, #past .task": { set: () => run("A2"), read: () => [chosen(), part("run")] },
   "#runs details > summary": { set: () => $("#runs details > summary").click(), read: () => $$("#runs details").map(d => d.open) },
+  "#past details > summary": { set: () => { $("#archive > summary").click(); $("#past .idle > summary").click(); }, read: () => $$("#past .idle").map(d => d.open) },
   "#theme input": { set: () => { $("#themes").click(); wears("dark"); }, read: worn },
   "#data": { set: () => $("#data").click(), read: () => [$("#data").getAttribute("aria-expanded"), $("#sources").offsetHeight > 0] },
   "#yours h2 button": { set: () => $("#yours h2 button").click(), read: () => [$("#yours h2 button").getAttribute("aria-expanded"), $("#yours h2").textContent, $$("#yours .job").length] },

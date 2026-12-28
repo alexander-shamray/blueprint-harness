@@ -118,8 +118,20 @@ function weigh(nights) { doing = doingOf(nights); }
 const tasksOf = (n, g) => (g.sync ? [g.pr] : g.issues || []).map(number => `${n.repo}#${number}`);
 
 const groupState = g => g.at ? BETWEEN[g.at.state] : state(g.status);
-// Its name on a card, with for how long nobody has read its end.
-const groupSaid = g => comma(groupState(g)[2], g.at?.state === "unread" && spent(g.at.since * 1e3));
+// Its name on a card, with for how long nobody has read its end, or by which pull request a sync was replaced.
+const groupSaid = g => g.status === "superseded" && g.replaced ? `заменён PR #${g.replaced}` : comma(groupState(g)[2], g.at?.state === "unread" && spent(g.at.since * 1e3));
+// Whether a group is in work, and whether it stands until the owner answers or signs in again. Any other is idle.
+const working = g => groupState(g)[1] === "run" || g.at?.state === "absent", awaits = g => !g.at && ["handed-back", "account"].includes(g.status);
+const groupRank = g => working(g) ? 0 : awaits(g) ? 1 : 2;
+// An idle group in one line, and at a press its whole card in the line's place. One whose journal is open is open too, or
+// the journal would be shut with it.
+function idleTask(key, card, { icon, cls, marks, title, why }) {
+  const [fold] = folded(`${key}/idle`, [card], ""), head = fold.firstChild, what = el("span", "what", title), stands = el("span", "why", why);
+  fold.className = "idle"; head.className = ""; if (chosen?.key === key) fold.open = true;
+  what.title = title; stands.title = why;
+  head.append(sketch("span", cls, icon), ...marks, what, stands, el("span", "shut", "свернуть"));
+  return fold;
+}
 
 function groupTask(n, g) {
   const [icon, cls] = groupState(g), word = groupSaid(g);
@@ -127,21 +139,24 @@ function groupTask(n, g) {
   // A record whose rows cannot be read has no title for each task, and its card is as that of one.
   const rows = ids.length > 1 ? ids.map((id, at) => ({ id, name: id.slice(id.indexOf("#")), title: g.tasks?.[at]?.title, url: traced[id]?.url, waits: g.waited?.each?.[id], closed: g.tasks?.[at]?.closed })) : [], many = rows.length > 0 && rows.every(each => each.title);
   const closed = many ? [] : (g.tasks ?? []).filter(each => each.closed).map(each => each.id);
-  const info = [(g.landing ? "готов к слиянию, " : "") + (g.waits ? `${word} ${g.waits}` : word) + (g.answers?.length ? ` (${g.answers.join(", ")})` : ""), closed.length && `уже закрыты: ${closed.join(", ")}`,
+  const stands = (g.landing ? "готов к слиянию, " : "") + (g.waits && g.status !== "superseded" ? `${word} ${g.waits}` : word) + (g.answers?.length ? ` (${g.answers.join(", ")})` : "");
+  const title = many ? `${ids.length} ${plural(ids.length, "задача", "задачи", "задач")} в одной работе` : g.title;
+  const sized = card => groupRank(g) < 2 ? card : idleTask(key, card, { icon, cls, title, marks: marksOf(g.tasks), why: [stands, g.status !== "superseded" && g.reason].filter(Boolean).join(" · ") });
+  const info = [stands, closed.length && `уже закрыты: ${closed.join(", ")}`,
     ...led ? [] : [!many && (g.issues || []).map(i => `#${i}`).join(" "), g.pr && `PR #${g.pr}`], g.rounds && `ревью: ${g.rounds}`, g.tokens && `${(g.tokens / 1e6).toFixed(1)} млн токенов`, g.model]
     .filter(Boolean).join(" · ");
   const under = many ? el("div") : null;
   const row = task(key, { repo: n.repo, run: n.run, group: g.id }, { icon, cls, info, under,
-    title: many ? `${ids.length} ${plural(ids.length, "задача", "задачи", "задач")} в одной работе` : g.title, waited: waitedOf(g.waited), time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason, command: g.command, marks: marksOf(g.tasks), load: takenOf(g.load),
+    title, waited: waitedOf(g.waited), time: over && !g.ended ? "" : spent(g.launched, g.ended), last: g.last || g.reason, command: g.command, marks: marksOf(g.tasks), load: takenOf(g.load),
     warn: g.squeezed ? `⚠ память сжимается часто: ${g.squeezed} ${plural(g.squeezed, "раз", "раза", "раз")} за 30 минут` : "",
     quiet: quiet(g.activity, !["checks", "merge"].includes(g.stage)) }, g.log);
-  if (!led && !many) return row;
+  if (!led && !many) return sized(row);
   // Beside the button and not in it, since a button holds no link; the frame round both is as good to press, but for a link.
   const box = el("div", "deal"), told = nodes => { const ways = el("div", "traced led-by"); ways.append(...nodes); return ways; };
   // Where each task has a line, its links are told again only beside a pull request.
   box.append(row, ...many ? [told(linesOf(rows, key)), under] : [], ...led && (!many || ids.some(id => traced[id].pulls.length)) ? [told(waysOf(ids, many ? `${key}/all` : key))] : []);
   if (g.log) box.onclick = e => { if (!e.target.closest("a, button")) row.click(); };
-  return box;
+  return sized(box);
 }
 
 // Rows under one line, what is finished under its number. The list is drawn again and again, so what was opened is kept by key.
@@ -155,6 +170,6 @@ function folded(key, rows, name = `Готово: ${rows.length}`) {
 }
 
 export {
-  task, traced, pullsOf, waysOf, waitedOf, waitedWords, loadLines, doing, weigh, tasksOf, groupState, groupSaid, groupTask,
+  task, traced, pullsOf, waysOf, waitedOf, waitedWords, loadLines, doing, weigh, tasksOf, groupState, groupSaid, groupRank, groupTask,
   folded
 };
