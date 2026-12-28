@@ -903,7 +903,7 @@ cases["search: what was found is marked in the journal, and one exact entry that
   const log = [{ kind: "say", title: "", text: "a **red** pan`el`" }, { kind: "tool", tool: "Bash", title: "list panels", text: "panel\nother" }, { kind: "say", title: "", text: "nothing" }];
   await open("/", null, { log }); $(`[data-key$="/A1"]`).click(); await until(() => entries().length === 3, "the log"); same(lit(), [], "before");
   type($("#search"), "panel"); await until(() => lit().length === 3, "the marks"); same([lit().sort(), $("#count").textContent, $("#alike").textContent], [["panel", "panel", "panel"], "2 из 3", ""], "exact");
-  type($("#search"), "pnael"); await until(() => $("#alike").textContent, "the word"); await until(() => lit().length === 3, "the similar marks");
+  type($("#search"), "pnael"); await until(() => $("#alike").textContent, "the word"); await until(() => lit().includes("panels"), "the similar marks");
   same([lit().sort(), $("#count").textContent, $("#alike").textContent], [["panel", "panel", "panels"], "2 из 3", "точных совпадений нет, показаны похожие"], "similar");
   await post("/given", { log: [...log, { kind: "say", title: "", text: "the pnael" }] }); await until(() => entries().length === 4, "a new entry"); await until(() => lit().length === 1, "its mark");
   same([lit(), $("#count").textContent, $("#alike").textContent], [["pnael"], "1 из 4", ""], "the exact alone");
