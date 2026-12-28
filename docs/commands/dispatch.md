@@ -1858,7 +1858,7 @@ and a command is idle only where that is also under a fifth of a core.
 On Windows that total is a job object's, and the executor is put in it as
 `run` starts it. A command's own processes, put in once the command is known,
 would come too late: `py.exe` puts its Python in a job of its own, and a
-process already in another job is refused, so a suite started by `py -3.12`
+process already in another job is refused, so a suite started by `py -3.14`
 read as nothing at all. The total is then the whole executor's, and what its
 other live processes used is taken off it; one of those that started and
 exited between two readings, a background command's say, counts as the

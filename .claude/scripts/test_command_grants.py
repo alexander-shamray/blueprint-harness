@@ -173,7 +173,7 @@ class TheReviewersContractIsOneVocabularyAndABarItCannotChoose(unittest.TestCase
 
     def test_the_bar_is_written_from_origin_main_and_an_empty_one_fails_closed(self):
         ship = flat(self.SHIP)
-        self.assertIn("py -3.12 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md", ship)
+        self.assertIn("py -3.14 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md", ship)
         self.assertIn("writes `origin/main`'s `docs/harness/working-rules.md` itself", ship)
         profile = flat(self.PROFILE)
         self.assertIn("origin/main", profile)
@@ -282,8 +282,8 @@ class TheDispatcherSpawnsSessionsNotAgents(unittest.TestCase):
         self.assertTrue(any(bash_deny_matches(rule, "claude -p --model opus") for rule in denied))
         # The control: a deny that refused these would take the night's only launcher and writer with it.
         for command in (
-            "py -3.12 .claude/scripts/dispatch_board.py run 20261101-220000 S1",
-            "py -3.12 .claude/scripts/issue_decisions.py record 1 --question-file q --answer-file a "
+            "py -3.14 .claude/scripts/dispatch_board.py run 20261101-220000 S1",
+            "py -3.14 .claude/scripts/issue_decisions.py record 1 --question-file q --answer-file a "
             "--run 20261101-220000",
             "bash .claude/scripts/gh-issue-hand.sh bug low code"
         ):

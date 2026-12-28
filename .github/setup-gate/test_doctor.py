@@ -21,12 +21,12 @@ import setup_docs
 from test_setup_docs import Tree, manifest
 
 HERE = Path(doctor.__file__).resolve().parent
-FOUND = {"git": (0, "git version 2.45.1"), "python3.12": (0, "Python 3.12.10"), "py": (0, "Python 3.12.10")}
+FOUND = {"git": (0, "git version 2.45.1"), "python3.14": (0, "Python 3.14.10"), "py": (0, "Python 3.14.10")}
 
 
 def runner(**answers):
     """A check's `run`: each program's answer, the good one by default, None where it is not installed."""
-    known = {**FOUND, **{name.replace("python312", "python3.12"): answer for name, answer in answers.items()}}
+    known = {**FOUND, **{name.replace("python314", "python3.14"): answer for name, answer in answers.items()}}
     return lambda argv: known.get(argv[0])
 
 
@@ -61,7 +61,7 @@ class DoctorTree(Tree):
         if body is not None:
             for rel, text in (
                 ("setup/manifest.json", json.dumps({**body, "repo": f"owner/{name}"})),
-                ("ci.yml", "python-version: '3.12'\n")
+                ("ci.yml", "python-version: '3.14'\n")
             ):
                 path = self.above / name / rel
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -278,9 +278,9 @@ class InstallTests(DoctorTree):
         self.assertEqual(self.install(set()), (0, [], [], []))
 
     def test_every_apt_package_goes_in_one_elevated_run_after_one_question(self) -> None:
-        code, ran, asked, _ = self.install({"git", "python3.12"}, answers=[True])
+        code, ran, asked, _ = self.install({"git", "python3.14"}, answers=[True])
         self.assertEqual((code, len(asked)), (0, 1))
-        self.assertEqual(ran, [["sudo", "sh", "-c", doctor.APT_SCRIPT, "sh", "git", "python3.12"]])
+        self.assertEqual(ran, [["sudo", "sh", "-c", doctor.APT_SCRIPT, "sh", "git", "python3.14"]])
 
     def test_a_no_runs_nothing(self) -> None:
         self.assertEqual(self.install({"git"}, answers=[False])[:2], (1, []))
@@ -455,9 +455,9 @@ class StepTests(DoctorTree):
 class ShellTests(unittest.TestCase):
     def test_python_is_spelt_as_the_system_spells_it(self) -> None:
         self.assertEqual(
-            doctor.step_argv(["py -3.12 -m x", "py -3.12"], "bash", "linux")[-1],
-            "python3.12 -m x\npython3.12")
-        self.assertEqual(doctor.step_argv(["py -3.12 -m x"], "bash", "windows")[-1], "py -3.12 -m x")
+            doctor.step_argv(["py -3.14 -m x", "py -3.14"], "bash", "linux")[-1],
+            "python3.14 -m x\npython3.14")
+        self.assertEqual(doctor.step_argv(["py -3.14 -m x"], "bash", "windows")[-1], "py -3.14 -m x")
 
     def test_a_bash_step_stops_at_the_first_failure(self) -> None:
         argv = doctor.step_argv(["false | true", "echo reached"], "bash", "windows")
@@ -666,7 +666,7 @@ def bash() -> str | None:
 
 
 class StartTests(unittest.TestCase):
-    """The starting scripts over stub programs, the PATH holding no Python 3.12 but a stub's."""
+    """The starting scripts over stub programs, the PATH holding no Python 3.14 but a stub's."""
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -697,7 +697,7 @@ class StartTests(unittest.TestCase):
     PYTHON = "#!/usr/bin/env bash\nprintf '%s\\n' \"${1##*/}\" \"${@:2}\"\n"
 
     def test_bash_hands_every_word_to_the_doctor(self) -> None:
-        self.stub("python3.12", self.PYTHON)
+        self.stub("python3.14", self.PYTHON)
         done = self.start_bash("check", "--role", "a b")
         self.assertEqual(
             (done.returncode, done.stdout.split("\n")),
@@ -707,7 +707,7 @@ class StartTests(unittest.TestCase):
     def test_bash_installs_python_once_agreed_and_keeps_its_output_off_stdout(self) -> None:
         self.stub("python-stub", self.PYTHON)
         here = self.bin.as_posix()
-        self.stub("brew", f"#!/usr/bin/env bash\necho \"brew $*\"\ncp '{here}/python-stub' '{here}/python3.12'\n")
+        self.stub("brew", f"#!/usr/bin/env bash\necho \"brew $*\"\ncp '{here}/python-stub' '{here}/python3.14'\n")
         for argv, answer in ((["check"], ""), (["check"], "n\n")):
             done = self.start_bash(*argv, answer=answer)
             self.assertEqual((done.returncode, done.stdout), (2, ""))
@@ -715,15 +715,15 @@ class StartTests(unittest.TestCase):
         for argv, answer in ((["check"], "y\n"), (["install", "--yes"], "")):
             done = self.start_bash(*argv, answer=answer)
             self.assertEqual((done.returncode, done.stdout.split()), (0, ["doctor.py", *argv]), done.stderr)
-            self.assertIn("brew install python@3.12", done.stderr)
-            (self.bin / "python3.12").unlink()
+            self.assertIn("brew install python@3.14", done.stderr)
+            (self.bin / "python3.14").unlink()
 
     def test_bash_with_no_package_manager_names_the_download_page(self) -> None:
         done = self.start_bash("install", "--yes")
         self.assertEqual((done.returncode, done.stdout), (2, ""))
         self.assertIn("https://www.python.org/downloads/", done.stderr)
         # A name that starts nothing is no Python.
-        self.stub("python3.12", "#!/usr/bin/env bash\nexit 1\n")
+        self.stub("python3.14", "#!/usr/bin/env bash\nexit 1\n")
         self.assertEqual(self.start_bash("install", "--yes").returncode, 2)
 
     def start_powershell(self, *argv: str, answer: str = "") -> subprocess.CompletedProcess:
@@ -760,7 +760,7 @@ class StartTests(unittest.TestCase):
         self.assertIn("nothing was installed", done.stderr)
         done = self.start_powershell("check", "--yes")
         self.assertEqual((done.returncode, done.stdout.split()), (1, ["doctor.py", "check", "--yes"]), done.stderr)
-        self.assertIn("winget install --id Python.Python.3.12", done.stderr)
+        self.assertIn("winget install --id Python.Python.3.14", done.stderr)
 
 
 if __name__ == "__main__":

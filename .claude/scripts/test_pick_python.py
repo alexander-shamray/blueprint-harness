@@ -22,7 +22,7 @@ CLAUDE = SCRIPTS.parent
 ROOT = CLAUDE.parent
 RUN_GUARD = CLAUDE / "hooks" / "run-guard.sh"
 CBX_PS1 = CLAUDE / "skills" / "codebase-index" / "scripts" / "cbx.ps1"
-ORDER = ["py -3.12", "py -3", "python3", "python"]
+ORDER = ["py -3.14", "py -3", "python3", "python"]
 FLOOR = "sys.exit(sys.version_info < (3, 12))"
 
 
@@ -51,8 +51,8 @@ class TheRule(unittest.TestCase):
         self.assertEqual((0, "py -3"), pick(self.dir))
 
     def test_py_3_12_comes_first_where_the_launcher_holds_it(self):
-        interpreter_stand_ins(self.dir, py={"-3.12": (3, 12, 1), "-3": (3, 13, 0)}, python3=(3, 13, 0))
-        self.assertEqual((0, "py -3.12"), pick(self.dir))
+        interpreter_stand_ins(self.dir, py={"-3.14": (3, 12, 1), "-3": (3, 13, 0)}, python3=(3, 13, 0))
+        self.assertEqual((0, "py -3.14"), pick(self.dir))
 
     def test_a_python3_newer_than_312_is_taken(self):
         interpreter_stand_ins(self.dir, python3=(3, 13, 0), python=(3, 12, 0))
@@ -182,7 +182,7 @@ class TheCopies(unittest.TestCase):
         self.assertEqual(2, text.count(FLOOR), "both probes, bare and with a module, hold the floor")
 
 
-# An interpreter named as a command, not a `$python` the rule chose: `py -3.12`, `py -3`, `python3` or `python`,
+# An interpreter named as a command, not a `$python` the rule chose: `py -3.14`, `py -3`, `python3` or `python`,
 # not inside a longer word or a name being assigned.
 NAMED = re.compile(r"(?<![${\w./-])(?:py\s+-3(?:\.\d+)?|python3?)(?![\w.=-])")
 # A message's quoted text, which tells a reader what to run and never runs it; cut out before the line is read, so
@@ -274,8 +274,8 @@ class NoOtherCopy(unittest.TestCase):
 
     def test_the_scan_sees_each_way_a_copy_is_spelled(self):
         for spelled in (
-            'python=(py -3.12)',
-            'command -v py >/dev/null 2>&1 && python="py -3.12"',
+            'python=(py -3.14)',
+            'command -v py >/dev/null 2>&1 && python="py -3.14"',
             "exec python3 -P -m codebase_index",
             "  $gate_python -I x || python -c 'pass'",
             "if py -3 -c x; then",
@@ -290,7 +290,7 @@ class NoOtherCopy(unittest.TestCase):
             "PYTHONSAFEPATH=1",
             "dispatch_board.py tasks place",
             "${python%% *}",
-            """echo "filed, but run py -3.12 x.py to place it" >&2""",
+            """echo "filed, but run py -3.14 x.py to place it" >&2""",
             """[Console]::Error.WriteLine("cbx: no Python 3.12 or newer can import it")"""
         ):
             with self.subTest(spared):

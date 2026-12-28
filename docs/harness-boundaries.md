@@ -384,7 +384,7 @@ run through `cmd.exe` in the checkout, which looks there first for every
 command the script names, so a shim found safely would reopen the search this
 closes. pip writes the console script as an `.exe`. The worker runs that
 script, then, on Python 3.11 or later, the module through its own interpreter,
-where `-P` keeps the checkout off the import path: `py -3.12 -m pip` is a
+where `-P` keeps the checkout off the import path: `py -3.14 -m pip` is a
 supported install that leaves the script in a directory that need not be on
 `PATH`, so both `cbx` wrappers fall back the same way, and a pipx install has
 no module this interpreter can import, so the script is not dropped for it.
@@ -731,11 +731,11 @@ once started neither waits long. Its
 residual is the one this wrapper closes: an interpreter start that stalls
 past the settings timeout is killed by the harness and leaves no line, so
 a root check or refresh that did not run then looks like one with nothing
-to say, as it did under a raw `py -3.12`.
+to say, as it did under a raw `py` call.
 Both wrappers take the interpreter from `pick-python.sh`'s `run_hook`,
 *The guard launcher*'s order and 3.12 floor (#723), because a raw
-`py -3.12` exits 127 on every call on a host without the Windows launcher
-(#543) and fails on one whose launcher holds no 3.12; none proving its start
+`py -3.14` exits 127 on every call on a host without the Windows launcher
+(#543) and fails on one whose launcher holds no 3.14; none proving its start
 is exit 127, into the line. `hint-bound.sh` runs it inside its bound, and
 each run is waited on in the background, so the bound's TERM reaches the
 interpreter at once and ends the shell rather than waiting on it. Two
@@ -753,7 +753,7 @@ one that fails, one that answers and a name outside its set, and holds
 bound. `test_index_hook.py`
 runs each registered root check and refresh with no `py` on `PATH`, holds
 them to the launcher under their own events, and `test_run_guard.py` holds
-no hook command to naming `py -3.12` itself.
+no hook command to naming `py -3.14` itself.
 
 **`MCP_TIMEOUT` is raised in `.claude/settings.json`'s `env`.** The plugin
 servers started through `npx` — `playwright` and `chrome-devtools` — failed
@@ -1019,7 +1019,7 @@ that stays has the git guard behind it, which compares the resolved argv
 (*Git argv guard hook*).
 
 **The helper grants have the index grants' gap, and no guard of their own
-since 2026-12-06.** `Bash(py -3.12 .claude/scripts/dispatch_board.py:*)`
+since 2026-12-06.** `Bash(py -3.14 .claude/scripts/dispatch_board.py:*)`
 matches the typed string too, and takes text a model composes from issue
 titles, where a backticked name is the house style; a pull request's title is
 the same text. So the text stays off the command line, in the files
@@ -1194,7 +1194,7 @@ the fence exists to doubt.
 hint hooks and hook wiring*), and the launcher leaves with 2 on every way it
 can fail.** A `PreToolUse` hook blocks
 on exit 2; any other status is by default a non-blocking error, and the tool
-runs unguarded. A raw `py -3.12 <guard>` that cannot start exits 127, and `py`
+runs unguarded. A raw `py -3.14 <guard>` that cannot start exits 127, and `py`
 is the Windows launcher, absent from a standard macOS or Linux Python, so there
 every call ran with no guard at all. The launcher came from
 blueprint-frontend, where that happened, and is in the payload because
@@ -1262,7 +1262,7 @@ and nothing else.
   through `pwd -W`, which hands a Windows interpreter a Windows path where
   MSYS would not convert one holding an apostrophe, and which a POSIX shell
   refuses, so `pwd` answers there.
-- **Each candidate is run before it is chosen**, `py -3.12`, `py -3`, `python3`
+- **Each candidate is run before it is chosen**, `py -3.14`, `py -3`, `python3`
   and `python` in that order, with a probe that exits non-zero below 3.12: a
   name on PATH is not a working interpreter, and on Windows `python3` is the
   Store alias, which is why `py` comes first. One child then runs the guard, and
@@ -1313,11 +1313,11 @@ and nothing else.
 `git-worktree-remove.sh`, `git-worktree-fork.sh` and `gh-issue-create.sh`
 source it for `pick_python`, and `hint-bound.sh` and `index-hook.sh` for
 `run_hook`, which holds the same order and floor with no probe. It probes
-`py -3.12`, `py -3`, `python3` and `python` in this launcher's order
+`py -3.14`, `py -3`, `python3` and `python` in this launcher's order
 against the same 3.12 floor, a module probe adding the import `cbx` runs,
 and hands back the first that passes; `cbx.ps1` restates
 it, since PowerShell cannot source a shell file. The launchers had drifted
-to four rules, a blind `py -3.12`, a `python3` with no version check and an
+to four rules, a blind pinned `py`, a `python3` with no version check and an
 exact 3.12 in the index gate among them, so a host whose only Python was 3.13
 ran its guards and failed its index hooks, its `cbx` gate and three helpers.
 This launcher keeps its own copy, unrolled, because its marks name the
@@ -1426,7 +1426,7 @@ holds the row, which the suite checks exists (a `ruleset` row names
   Linux.
 - `ruleset` — the server-side backstop on `main`, and its test is
   `ruleset-check`, which the table names and the suite does not run. It is
-  blueprint-harness's `py -3.12 -m harness_sync ruleset-check`, which asks
+  blueprint-harness's `py -3.14 -m harness_sync ruleset-check`, which asks
   GitHub and is run by that repository's `rulesets` workflow against every
   target's `main` ruleset, so it is not in the target this file renders into.
 - `helper` — a granted helper's refusal of `main`, which is what bounds the
@@ -2487,7 +2487,7 @@ again, so it can turn no red the change made into a green one but a flaky
 test's, which is why a failed test is never rerun.
 
 **A reader of pull requests is granted by its whole command line.** `Bash(py
--3.12 .claude/scripts/sync_pr.py:*)` admits `list`, `verify <n>`, `review-diff
+-3.14 .claude/scripts/sync_pr.py:*)` admits `list`, `verify <n>`, `review-diff
 <n> <out>`, `local-suites`, `run-local-suites <n> --head <oid>`, the one that
 runs a suite, as the paragraph on `unittest discover` below says, and
 `required-checks <n> --head <oid>`, and nothing in it writes to GitHub: its
@@ -2529,7 +2529,7 @@ proved: the manifest's hashes. Residual: blob ids are compared exactly where
 apply and the gate fold CRLF, so a target whose stored blob holds CRLF is
 refused every sync; that fails closed.
 
-**The check of a review round's brief writes only the bar.** `Bash(py -3.12
+**The check of a review round's brief writes only the bar.** `Bash(py -3.14
 .claude/scripts/review_brief.py:*)`, `/ship`'s, takes the paths a round's brief
 will name and prints them or their faults; its `bar <out>` form writes the bar.
 It opens a file only directly under this checkout's `artifacts/review/`, where
@@ -2538,7 +2538,7 @@ link; its one child is `git show` of `origin/main`'s
 `docs/harness/working-rules.md`, so no argument chooses a revision or reaches
 git, or a text to write.
 
-**The machine's heavy work goes by one lock.** `Bash(py -3.12
+**The machine's heavy work goes by one lock.** `Bash(py -3.14
 .claude/scripts/heavy_work.py:*)`, `/ship`'s, admits `take stack|load`,
 `release` and `status`, and no argument is a project, a path or a command. It
 writes `~/.claude/heavy-work/state.json` alone, and its one child beside `git`
@@ -2548,7 +2548,7 @@ refused to any session but the holder. Residual: a session that writes that
 file by other means can name another run's `harness-heavy-` stack, never one of
 another name, and heavy work that never asks for the lock is not stopped.
 
-**The wait for GitHub's limit reads one log.** `Bash(py -3.12
+**The wait for GitHub's limit reads one log.** `Bash(py -3.14
 .claude/scripts/gh_limit.py:*)`, `/ship`'s, admits `wait` and `status` and no
 other argument. It starts nothing, asks GitHub nothing and writes nothing.
 
@@ -2573,7 +2573,7 @@ they approve it. Seeding would add a read of the main checkout's `.mcp.json`
 and settings to a grant that is meant to open one worktree and nothing else.
 
 **No command grants `unittest discover`, because a prefix grant cannot pin
-`-s`.** `Bash(py -3.12 -m unittest discover:*)` admitted any `-s <dir> -p
+`-s`.** `Bash(py -3.14 -m unittest discover:*)` admitted any `-s <dir> -p
 <file>`, so a file written outside the tree, a scratchpad included, ran
 auto-approved and never had to appear in a pull request (#223). Spelling
 `-s .claude/scripts` into the grant pins nothing, since `discover` takes the
@@ -2587,7 +2587,7 @@ nothing. It then refuses a `HEAD` other than the oid or a tree `git status
 --short --untracked-files=all` says is not clean, the comparison the sync
 section requires and which `dispatch_board.py sync-launch` and `run` compare
 before a `--dispatched` run starts in it, and runs each path `local-suites`
-derives from `.harness/config.json` and `git ls-files` as `py -3.12 -m
+derives from `.harness/config.json` and `git ls-files` as `py -3.14 -m
 unittest discover -s <dir> -p <file>`, but those a CI job the config names
 passed or failed at that oid (`docs/commands/ship.md`, *A sync pull request is
 reviewed once, for this target*). That claim is the target's own file, which a
@@ -4259,7 +4259,7 @@ worktree would refuse that result.
 
 ## The suite's shard runner
 
-**`py -3.12 .claude/scripts/shard-harness-suite.py` is the `.claude/scripts`
+**`py -3.14 .claude/scripts/shard-harness-suite.py` is the `.claude/scripts`
 suite, run in parallel.** It takes no arguments but `--selective` and
 `--slice`, below, and exits 0 only when every
 discovered test ran and passed or skipped itself, as a case does on a host
@@ -4481,7 +4481,7 @@ each class took on Windows, macOS and Linux in the last green push run to
 `blueprint-harness`'s `main` that timed the whole suite there. It is committed
 rather than fetched when a run starts, since every slice cuts the suite on its
 own and all must read the same numbers, and since a leg's proof, below, has to
-move with them. `py -3.12 -m harness_sync suite-seconds --write` there renews
+move with them. `py -3.14 -m harness_sync suite-seconds --write` there renews
 it whole. Its `suite-seconds.yml` looks each week whether a system's longest
 slice costs at least 1.3 times an even cut's, which is more than one hosted
 machine differs from another, or an even cut would still leave a slice over

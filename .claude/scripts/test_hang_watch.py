@@ -198,7 +198,7 @@ class HungCommandTests(WatchCase):
 
     def short_children(self, table):
         called = NOW - 60 * 60
-        self.write(call("toolu_short", "py -3.12 .claude/scripts/shard-harness-suite.py", called), wrote=called)
+        self.write(call("toolu_short", "py -3.14 .claude/scripts/shard-harness-suite.py", called), wrote=called)
         table.procs[SHELL] = hw.Proc(SHELL, EXECUTOR, called + 1, 0.1, "bash")
         return self.watch(table)
 
@@ -773,10 +773,10 @@ class OutlivedWaitTests(WatchCase):
     def test_a_background_wait_on_anything_else_is_never_asked_about(self):
         for command in (
             "gh run watch 12",
-            "py -3.12 .claude/scripts/sync_pr.py run-local-suites 12 --head x",
+            "py -3.14 .claude/scripts/sync_pr.py run-local-suites 12 --head x",
             "bash .claude/scripts/main-red-guard.sh 12 abc",
             "bash .claude/scripts/pr-checks.sh 12 --watch; bash .claude/scripts/main-red-guard.sh 12 abc",
-            "gh pr checks 12 && py -3.12 .claude/scripts/sync_pr.py run-local-suites 12 --head x",
+            "gh pr checks 12 && py -3.14 .claude/scripts/sync_pr.py run-local-suites 12 --head x",
             "dotnet test & gh pr checks 12 --watch"
         ):
             with self.subTest(command=command):
@@ -1034,8 +1034,8 @@ class RealCommandTests(unittest.TestCase):
     # Waits for a line, as Claude Code waits on the model, then runs its arguments as a command and says it is done.
     EXECUTOR = "import subprocess, sys; input(); subprocess.run(sys.argv[1:]); print('done', flush=True); input()"
     BURN = "import sys, time\nwhile time.process_time() < float(sys.argv[1]): pass"
-    # The launcher puts its Python in a job of its own, as each `py -3.12` a runbook spells does.
-    PYTHON = ["py", "-3.12"] if os.name == "nt" and shutil.which("py") else [sys.executable]
+    # The launcher puts its Python in a job of its own, as each `py -3.14` a runbook spells does.
+    PYTHON = ["py", "-3.14"] if os.name == "nt" and shutil.which("py") else [sys.executable]
 
     def executor(self, script, *args):
         child = subprocess.Popen(

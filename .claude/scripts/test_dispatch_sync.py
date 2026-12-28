@@ -367,6 +367,9 @@ class Beside(Bound):
 
     def setUp(self):
         super().setUp()
+        # An executor's own environment holds it, and `tasks --run` refuses there.
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(db.DISPATCHED, None)
         self.base(".claude/settings.json", json.dumps(self.RULES))
         Path("todo.md").write_text(FIXTURE, encoding="utf-8", newline="")
         self.enterContext(mock.patch.object(dr, "task_list", return_value="todo.md"))
@@ -1615,14 +1618,14 @@ class Runbook(unittest.TestCase):
         return [grant.strip() for grant in front.split(",")]
 
     def test_the_grants_name_the_list_the_verify_and_the_worktree(self):
-        self.assertIn("Bash(py -3.12 .claude/scripts/sync_pr.py:*)", self.grants())
+        self.assertIn("Bash(py -3.14 .claude/scripts/sync_pr.py:*)", self.grants())
         self.assertIn("Bash(bash .claude/scripts/git-worktree-sync.sh:*)", self.grants())
 
     def test_the_proof_is_made_in_the_main_checkout_at_step_0_and_after_each_exit(self):
         text = self.text()
         step_0 = text[text.index("3. Read GitHub and git"):text.index("4. Read the board")]
-        self.assertIn("py -3.12 .claude/scripts/sync_pr.py list", step_0)
-        self.assertIn("py -3.12 .claude/scripts/sync_pr.py verify <n> --head <oid>", step_0)
+        self.assertIn("py -3.14 .claude/scripts/sync_pr.py list", step_0)
+        self.assertIn("py -3.14 .claude/scripts/sync_pr.py verify <n> --head <oid>", step_0)
         reads = text[text.index("Then run sync_pr.py list and verify on its take"):]
         self.assertIn("verify on its take", reads[:200])
 

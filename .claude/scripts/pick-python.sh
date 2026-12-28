@@ -1,11 +1,11 @@
 # Sourced by every shell launcher that starts Python, never run: `pick_python [module]` sets `python` to the first of
-# `py -3.12`, `py -3`, `python3` and `python` that starts, is 3.12 or newer and imports any module named, or empties
-# it and returns 1. The caller runs `$python` unquoted, since `py -3.12` is a command and its argument. run-guard.sh
+# `py -3.14`, `py -3`, `python3` and `python` that starts, is 3.12 or newer and imports any module named, or empties
+# it and returns 1. The caller runs `$python` unquoted, since `py -3.14` is a command and its argument. run-guard.sh
 # holds the same rule unrolled for its marks. Why: docs/harness-boundaries.md (*The guard launcher*).
 pick_python() {
-  for python in 'py -3.12' 'py -3' python3 python; do
-    # A name on PATH is not a working interpreter: Windows' `python3` is the Store alias, and `py -3.12` fails where
-    # the launcher holds no 3.12. `-I` keeps the probe off the checkout and the user site; a module probe takes `-P`
+  for python in 'py -3.14' 'py -3' python3 python; do
+    # A name on PATH is not a working interpreter: Windows' `python3` is the Store alias, and `py -3.14` fails where
+    # the launcher holds no 3.14. `-I` keeps the probe off the checkout and the user site; a module probe takes `-P`
     # instead, since a package installed with `--user` lives in the user site. Stdin is closed: a hook's input is
     # the run's, not the probe's.
     command -v "${python%% *}" >/dev/null 2>&1 || continue
@@ -28,7 +28,7 @@ run_hook() {
   # Each run is waited on in the background, the same one fork, so a TERM to this shell, a bound's, reaches the run
   # at once rather than once it exits, and ends the shell too; stdin is named, as a background run gets /dev/null.
   trap 'kill -TERM "$!" 2>/dev/null; exit 143' TERM
-  for python in 'py -3.12' 'py -3' python3 python; do
+  for python in 'py -3.14' 'py -3' python3 python; do
     command -v "${python%% *}" >/dev/null 2>&1 || continue
     $python -P -c "$hook_run" "$1" <&0 &
     wait "$!"

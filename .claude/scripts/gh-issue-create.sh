@@ -129,7 +129,7 @@ elif [[ "$number" =~ ^[1-9][0-9]*$ ]]; then
   # pick-python.sh's choice, the one rule every launcher takes; none, or no
   # helper to choose one, is the same unwritten row and the same exit 0.
   { [ -e "$here/pick-python.sh" ] && . "$here/pick-python.sh" && pick_python && $python "$here/dispatch_board.py" tasks place "$number" >&2; } ||
-    echo "filed #$number, but its task-list row was not written: run py -3.12 .claude/scripts/dispatch_board.py tasks place $number" >&2
+    echo "filed #$number, but its task-list row was not written: run py -3.14 .claude/scripts/dispatch_board.py tasks place $number" >&2
 else
   echo "filed, but gh printed no issue URL, so no task-list row was written: tasks reconcile adds it" >&2
 fi

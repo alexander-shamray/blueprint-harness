@@ -1351,7 +1351,7 @@ class TheReader(unittest.TestCase):
             "        run: python -m unittest",
             "        run: python .github/gate/test_gate.py",
             "        run: python3 -m pytest",
-            "        run: python3.12 .github/gate/test_gate.py",
+            "        run: python3.14 .github/gate/test_gate.py",
             "        run: bash .github/gate/suite.sh",
             "        run: sh .github/gate/suite.sh",
             "        run: source .github/gate/suite.sh",
@@ -1673,7 +1673,7 @@ class TheReader(unittest.TestCase):
 
     def test_what_runs_nothing_from_the_checkout_is_not_named(self) -> None:
         for spelling in (
-            "        uses: actions/setup-python@v7\n        with:\n          python-version: '3.12'",
+            "        uses: actions/setup-python@v7\n        with:\n          python-version: '3.14'",
             "        run: python -I -c "
             "'import json, sys; print(json.load(sys.stdin)[\"harness_commit\"])'",
             '        run: |\n          judge="$RUNNER_TEMP/comment_gate.py"\n          python "$judge"',

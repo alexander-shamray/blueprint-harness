@@ -10,7 +10,7 @@ Use the local index before reading repository files.
 
 The wrappers need the `codebase-index` package on the interpreter
 `.harness/agent-rules.md`, *Hard rules*, pins
-(`py -3.12 -m pip install codebase-index`).
+(`py -3.14 -m pip install codebase-index`).
 If they exit 127, the index is unavailable this session; use Grep/Glob.
 `cbx` exits 3 when the index is one the refresh hook would refuse to open,
 and 4 when no Python 3.12 or newer can judge it; use Grep/Glob then too, and

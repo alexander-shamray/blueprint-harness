@@ -31,11 +31,11 @@ def manifest(**extra) -> dict:
             "for": "Everything.",
             "os": ["windows", "linux"],
             "version": {"pin": {"file": "ci.yml", "pattern": "python-version: '([0-9.]+)'"}},
-            "check": {"windows": ["py", "-3.12", "--version"], "all": ["python3.12", "--version"]},
+            "check": {"windows": ["py", "-3.14", "--version"], "all": ["python3.14", "--version"]},
             "output": "Python <version>",
             "install": {
-                "windows": "winget install --id Python.Python.3.12 -e",
-                "linux": "sudo apt install python3.12"}},
+                "windows": "winget install --id Python.Python.3.14 -e",
+                "linux": "sudo apt install python3.14"}},
         "brew": {
             "name": "Homebrew",
             "for": "macOS packages.",
@@ -50,7 +50,7 @@ def manifest(**extra) -> dict:
         "who": "A developer.",
         "tools": ["git", "python", "brew"],
         "secrets": [{"name": "GH_TOKEN", "what": "A token.", "how": "gh auth login"}],
-        "steps": [{"title": "First test", "text": "The suite.", "commands": ["py -3.12 -m unittest"]}],
+        "steps": [{"title": "First test", "text": "The suite.", "commands": ["py -3.14 -m unittest"]}],
         "failures": [{"symptom": "It breaks.", "fix": "Mend it."}]}
     body = {
         "repo": "owner/blueprint-harness",
@@ -67,7 +67,7 @@ class Tree(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.write("ci.yml", "      - with:\n          python-version: '3.12'\n")
+        self.write("ci.yml", "      - with:\n          python-version: '3.14'\n")
         self.write(
             "targets.json",
             json.dumps([
@@ -87,7 +87,7 @@ class Tree(unittest.TestCase):
     def move_pin(self, version: str) -> None:
         """The pin file and every line of the manifest that names the pinned version, moved together."""
         self.write("ci.yml", f"          python-version: '{version}'\n")
-        self.write_manifest(json.loads(json.dumps(manifest()).replace("3.12", version)))
+        self.write_manifest(json.loads(json.dumps(manifest()).replace("3.14", version)))
 
     def main(self, *argv: str) -> tuple[int, str]:
         out = io.StringIO()
@@ -98,12 +98,12 @@ class Tree(unittest.TestCase):
 
 class GenerateTests(Tree):
     def test_the_pin_comes_from_the_file_that_pins_it(self) -> None:
-        self.assertIn("| 3.12.x | `ci.yml` |", setup_docs.documents(self.root)["docs/setup/developer.md"])
+        self.assertIn("| 3.14.x | `ci.yml` |", setup_docs.documents(self.root)["docs/setup/developer.md"])
         self.move_pin("3.13")
         self.assertIn("| 3.13.x | `ci.yml` |", setup_docs.documents(self.root)["docs/setup/developer.md"])
 
     def test_a_pin_file_naming_two_versions_or_none_is_refused(self) -> None:
-        for text in ("python-version: '3.12'\npython-version: '3.13'\n", "nothing pinned\n"):
+        for text in ("python-version: '3.14'\npython-version: '3.13'\n", "nothing pinned\n"):
             self.write("ci.yml", text)
             with self.assertRaisesRegex(setup_docs.SetupError, "exactly one version"):
                 setup_docs.documents(self.root)
@@ -111,11 +111,11 @@ class GenerateTests(Tree):
     def test_a_pin_its_install_or_check_lines_do_not_name_is_refused(self) -> None:
         self.move_pin("3.13")
         body = json.loads((self.root / setup_docs.MANIFEST).read_text(encoding="utf-8"))
-        body["tools"]["python"]["install"]["linux"] = "sudo apt install python3.12"
+        body["tools"]["python"]["install"]["linux"] = "sudo apt install python3.14"
         self.write_manifest(body)
         with self.assertRaisesRegex(
             setup_docs.SetupError,
-            "pins 3.13, and these lines name another version: sudo apt install python3.12$"
+            "pins 3.13, and these lines name another version: sudo apt install python3.14$"
         ):
             setup_docs.documents(self.root)
 
@@ -139,7 +139,7 @@ class GenerateTests(Tree):
         body["roles"]["developer"]["steps"][0]["shell"] = "powershell"
         self.write_manifest(body)
         doc = setup_docs.documents(self.root)["docs/setup/developer.md"]
-        self.assertIn("```powershell\npy -3.12 -m unittest\n```", doc)
+        self.assertIn("```powershell\npy -3.14 -m unittest\n```", doc)
 
     def test_a_role_naming_an_undefined_tool_is_refused(self) -> None:
         body = manifest()
@@ -152,9 +152,9 @@ class GenerateTests(Tree):
         doc = setup_docs.documents(self.root)["docs/setup/developer.md"]
         windows = doc.split("### Windows")[1].split("### macOS")[0]
         linux = doc.split("### Linux")[1].split("###")[0]
-        self.assertIn("winget install --id Python.Python.3.12 -e", windows)
+        self.assertIn("winget install --id Python.Python.3.14 -e", windows)
         self.assertNotIn("apt", windows)
-        self.assertIn("sudo apt install python3.12", linux)
+        self.assertIn("sudo apt install python3.14", linux)
         self.assertIn("<https://brew.sh/>", doc)
 
     def test_the_index_puts_the_harness_first_and_blueprint_before_the_rest(self) -> None:
@@ -240,8 +240,8 @@ class GenerateTests(Tree):
         # Every target runs the line the documents print, so it must be the path this file is rendered at.
         self.assertTrue(Path(setup_docs.__file__).resolve().as_posix().endswith("/" + setup_docs.GENERATOR))
         doc = setup_docs.documents(self.root)["docs/setup/developer.md"]
-        self.assertIn(f"py -3.12 {setup_docs.GENERATOR} check-tools --role developer", doc)
-        self.assertIn(f"run `py -3.12 {setup_docs.GENERATOR}", " ".join(doc.split()))
+        self.assertIn(f"py -3.14 {setup_docs.GENERATOR} check-tools --role developer", doc)
+        self.assertIn(f"run `py -3.14 {setup_docs.GENERATOR}", " ".join(doc.split()))
 
     def test_each_role_document_leads_with_the_doctor_beside_the_generator_it_names(self) -> None:
         for generator, directory in (
@@ -280,9 +280,9 @@ class GenerateTests(Tree):
         for rel in ("docs/setup/developer.md", "docs/setup/README.md"):
             with self.subTest(rel=rel):
                 self.assertIn(
-                    "run `py -3.12 payload/.github/setup-gate/setup_docs.py generate`",
+                    "run `py -3.14 payload/.github/setup-gate/setup_docs.py generate`",
                     " ".join(docs[rel].split()))
-        self.assertIn("py -3.12 payload/.github/setup-gate/setup_docs.py check-tools", docs["docs/setup/developer.md"])
+        self.assertIn("py -3.14 payload/.github/setup-gate/setup_docs.py check-tools", docs["docs/setup/developer.md"])
         self.assertIn("payload/.github/setup-gate/setup_docs.py generate", self.main("check")[1])
 
     def test_check_is_red_until_generate_has_run(self) -> None:
@@ -310,26 +310,26 @@ class CheckToolsTests(Tree):
             rows,
             [
                 ("Git", "2.20.1", "2.31 or newer", "old", "winget install --id Git.Git -e"),
-                ("Python", "-", "3.12.x", "missing", "winget install --id Python.Python.3.12 -e")])
+                ("Python", "-", "3.14.x", "missing", "winget install --id Python.Python.3.14 -e")])
 
     def test_a_tool_at_its_pin_passes_and_one_for_another_system_is_skipped(self) -> None:
         seen = []
 
         def runner(argv):
             seen.append(argv)
-            return 0, {"git": "git version 2.45.1.windows.1", "python3.12": "Python 3.12.10"}[argv[0]]
+            return 0, {"git": "git version 2.45.1.windows.1", "python3.14": "Python 3.14.10"}[argv[0]]
 
         rows, ok = setup_docs.check_tools(self.root, "developer", "linux", runner=runner)
         self.assertTrue(ok)
         self.assertEqual([row[3] for row in rows], ["ok", "ok"])
-        self.assertEqual(seen, [["git", "--version"], ["python3.12", "--version"]])
+        self.assertEqual(seen, [["git", "--version"], ["python3.14", "--version"]])
 
     def test_a_version_off_the_pin_or_a_failed_command_is_not_ok(self) -> None:
         rows, ok = setup_docs.check_tools(
             self.root,
             "developer",
             "linux",
-            runner=lambda argv: (0, "Python 3.13.1") if argv[0] == "python3.12" else (1, "git version 2.45.1"))
+            runner=lambda argv: (0, "Python 3.13.1") if argv[0] == "python3.14" else (1, "git version 2.45.1"))
         self.assertFalse(ok)
         self.assertEqual([row[3] for row in rows], ["missing", "old"])
 
@@ -337,7 +337,7 @@ class CheckToolsTests(Tree):
         body = manifest()
         body["tools"]["git"]["require"] = {"windows": {"text": ".windows.", "fix": "Put Git for Windows first."}}
         self.write_manifest(body)
-        answers = {"git": (0, "git version 2.45.1"), "py": (0, "Python 3.12.10")}
+        answers = {"git": (0, "git version 2.45.1"), "py": (0, "Python 3.14.10")}
         rows, ok = setup_docs.check_tools(self.root, "developer", "windows", runner=lambda argv: answers[argv[0]])
         self.assertFalse(ok)
         self.assertEqual([row[3:] for row in rows], [("wrong", "Put Git for Windows first."), ("ok", "")])
@@ -352,7 +352,7 @@ class CheckToolsTests(Tree):
         body = manifest()
         body["tools"]["git"]["require"] = {"windows": {"text": ".windows.", "fix": "Put Git for Windows first."}}
         self.write_manifest(body)
-        answers = {"git": (1, "no distribution installed"), "py": (0, "Python 3.12.10")}
+        answers = {"git": (1, "no distribution installed"), "py": (0, "Python 3.14.10")}
         rows, _ = setup_docs.check_tools(self.root, "developer", "windows", runner=lambda argv: answers[argv[0]])
         self.assertEqual(rows[0][3:], ("wrong", "Put Git for Windows first."))
         answers["git"] = None
@@ -368,7 +368,7 @@ class CheckToolsTests(Tree):
             self.root,
             "developer",
             "linux",
-            runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.12.10"))
+            runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.14.10"))
         self.assertEqual(rows[0][3:], ("missing", "Use the distribution's package manager."))
 
     def test_a_missing_optional_tool_is_reported_and_leaves_the_check_passing(self) -> None:
@@ -379,7 +379,7 @@ class CheckToolsTests(Tree):
             self.root,
             "developer",
             "linux",
-            runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.12.10"))
+            runner=lambda argv: None if argv[0] == "git" else (0, "Python 3.14.10"))
         self.assertEqual(rows[0][3:], ("missing, optional", "sudo apt install git"))
         self.assertTrue(ok)
         self.assertIn("| Git | Optional. Commits. |", setup_docs.documents(self.root)["docs/setup/developer.md"])
@@ -388,8 +388,8 @@ class CheckToolsTests(Tree):
         self.assertTrue(setup_docs.satisfies("2.100", "minimum", "2.31"))
         self.assertTrue(setup_docs.satisfies("2.31", "minimum", "2.31.0"))
         self.assertFalse(setup_docs.satisfies("2.4", "minimum", "2.31"))
-        self.assertTrue(setup_docs.satisfies("3.12.10", "pin", "3.12"))
-        self.assertFalse(setup_docs.satisfies("3.1", "pin", "3.12"))
+        self.assertTrue(setup_docs.satisfies("3.14.10", "pin", "3.14"))
+        self.assertFalse(setup_docs.satisfies("3.1", "pin", "3.14"))
 
     def test_an_unknown_role_is_refused(self) -> None:
         with self.assertRaisesRegex(setup_docs.SetupError, "no role 'tester'"):
@@ -400,7 +400,7 @@ class CheckToolsTests(Tree):
         body = manifest()
         body["roles"]["devops"] = {**body["roles"]["developer"], "title": "DevOps", "tools": ["git"]}
         self.write_manifest(body)
-        answers = {"git": (0, "git version 2.45.1"), "python3.12": None}
+        answers = {"git": (0, "git version 2.45.1"), "python3.14": None}
         report = setup_docs.tools_report(self.root, None, "linux", runner=lambda argv: answers[argv[0]])
         self.assertEqual((report["system"], report["ok"]), ("linux", False))
         self.assertEqual(
@@ -411,15 +411,15 @@ class CheckToolsTests(Tree):
             {
                 "tool": "Python",
                 "found": "-",
-                "wanted": "3.12.x",
+                "wanted": "3.14.x",
                 "status": "missing",
-                "fix": "sudo apt install python3.12"})
+                "fix": "sudo apt install python3.14"})
         one = setup_docs.tools_report(self.root, "devops", "linux", runner=lambda argv: answers[argv[0]])
         self.assertEqual((list(one["roles"]), one["ok"]), (["devops"], True))
 
     def test_json_prints_the_report_and_the_exit_code_is_its_verdict(self) -> None:
         # The per-OS job reads the JSON and takes 1 for the verdict, so 2 must stay the check failing.
-        for found, code in (("Python 3.12.10", 0), (None, 1)):
+        for found, code in (("Python 3.14.10", 0), (None, 1)):
             with self.subTest(code=code):
                 def answer(argv, found=found):
                     return (0, "git version 2.45.1") if argv[0] == "git" else found and (0, found)

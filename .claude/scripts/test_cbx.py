@@ -140,7 +140,7 @@ _PY_MODULE = (
     "        raise SystemExit(0)\n"
     "raise SystemExit(1)\n"
 )
-# `py -3.12` pins the version on the launcher flag; the -c probe is only
+# `py -3.14` pins the version on the launcher flag; the -c probe is only
 # `import codebase_index`.
 _PY_LAUNCHER_STUB = (
     "import sys\n"
@@ -399,7 +399,7 @@ class CbxWrapper(unittest.TestCase):
             self.assertNotIn("MODULE", out.stdout)
 
     def test_a_fallback_on_another_version_is_not_taken_behind_a_312_gate(self):
-        """`py -3.12` lacking the package passes the gate, and a `python3` or
+        """`py -3.14` lacking the package passes the gate, and a `python3` or
         `python` holding the package is a 3.11: only that fallback's version
         check stops it from being run."""
         for name in ("python3", "python"):
@@ -411,7 +411,7 @@ class CbxWrapper(unittest.TestCase):
             launcher = Path(fake) / "py"
             launcher.write_text(
                 "#!/bin/sh\n"
-                "[ \"$1\" = \"-3.12\" ] && shift\n"
+                "[ \"$1\" = \"-3.14\" ] && shift\n"
                 "while [ \"$1\" = \"-P\" ] || [ \"$1\" = \"-I\" ]; do shift; done\n"
                 "case \"$1\" in *gate-index.py) exit 0 ;; esac\n"
                 "if [ \"$1\" = \"-c\" ]; then\n"
@@ -675,7 +675,7 @@ class CbxWrapper(unittest.TestCase):
             self.assertNotIn("MODULE", out.stdout)
 
     def test_powershell_fallback_on_another_version_is_not_taken_behind_a_312_gate(self):
-        """`py -3.12` lacking the package passes the gate, and a `python`
+        """`py -3.14` lacking the package passes the gate, and a `python`
         holding the package is a 3.11: only that fallback's version check
         stops it from being run."""
         with tempfile.TemporaryDirectory(prefix="cbx-ps-py-mixed-") as fake:

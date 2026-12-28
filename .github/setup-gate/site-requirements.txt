@@ -1,7 +1,7 @@
 # The site's build: MkDocs and the Material theme at their pins, every
 # package hash-locked, so CI installs exactly what was reviewed. Compile it
 # again from the two pins: .github/setup-gate/README.md, *The site*.
-# Locked for Python 3.12.
+# Locked for Python 3.14.
 
 babel==2.19.0 \
     --hash=sha256:6d49734aed1d595b2c065d012174df8c83964692f26fc461702281634dd7555b \

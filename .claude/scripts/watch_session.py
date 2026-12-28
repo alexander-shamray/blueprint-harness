@@ -1,6 +1,6 @@
 """Follow a Claude Code transcript (.jsonl) live, readably: the owner's window on a /dispatch executor. Ctrl+C stops.
 
-Usage: py -3.12 watch_session.py <transcript.jsonl | project directory> [--raw], the path dispatch_board.py's `result`
+Usage: py -3.14 watch_session.py <transcript.jsonl | project directory> [--raw], the path dispatch_board.py's `result`
 or `wake` prints; a directory follows a session started after the watcher, or up to ten minutes before it where
 the platform keeps creation times (`created`). --raw shows each Bash command, not its description."""
 

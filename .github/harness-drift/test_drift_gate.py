@@ -545,7 +545,7 @@ class DriftGate(unittest.TestCase):
                     self.assertTrue(any("needs managed" in p for p in check(tree.root)))
 
     def test_a_file_a_hook_runs_cannot_be_local_or_excluded(self) -> None:
-        command = 'py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.py"'
+        command = 'py -3.14 "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.py"'
         hooks = {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}
         base = {**BASE, "hooks": hooks}
         for key in ("local", "exclude"):

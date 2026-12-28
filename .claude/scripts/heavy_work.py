@@ -1,6 +1,6 @@
 """One lock for the machine's heavy work, a whole Compose stack or a load run, over every repository on it.
 
-Usage: py -3.12 .claude/scripts/heavy_work.py take stack|load, release or status. Exit 2 is a refusal, and 3 a `take`
+Usage: py -3.14 .claude/scripts/heavy_work.py take stack|load, release or status. Exit 2 is a refusal, and 3 a `take`
 that waited to WAIT_LIMIT and took nothing. Why it is shaped so is docs/commands/ship.md's, *Step 2: a whole stack*.
 """
 

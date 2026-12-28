@@ -79,7 +79,7 @@ class CleanTests(unittest.TestCase):
     def test_no_argument_prints_the_usage_and_exits_2(self):
         done = subprocess.run([sys.executable, str(Path(ws.__file__))], capture_output=True)
         self.assertEqual(2, done.returncode)
-        self.assertIn("Usage: py -3.12 watch_session.py", done.stderr.decode("utf-8", errors="replace"))
+        self.assertIn("Usage: py -3.14 watch_session.py", done.stderr.decode("utf-8", errors="replace"))
 
 
 class Stop(Exception):
