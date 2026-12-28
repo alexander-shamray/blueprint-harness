@@ -16,3 +16,11 @@
 .load { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); font-size: var(--type-s); } .load .fill { flex: none; width: 4em; height: 6px; }
 .run { color: var(--run); } .ok { color: var(--ok); } .bad { color: var(--bad); } .wait { color: var(--wait); }
 .own { color: var(--own); } .rest { color: var(--rest); } .track { color: var(--track); }
+/* A task nobody works on is a line of ordinary text on the panel's own ground, paler by its colours and not by its opacity, so
+   that it reads as well. Opened, it leaves its place to the card and says only how to shut it. */
+.idle { container-type: inline-size; margin: 2px 0; } .idle > summary { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); border-radius: var(--round); white-space: nowrap; }
+.idle .what { flex: 1 1 0; min-width: 0; } .idle .why { flex: 0 1 auto; max-width: 55%; color: var(--dim); font-size: var(--type-s); } .idle :is(.what, .why) { overflow: hidden; text-overflow: ellipsis; }
+.idle > summary:hover .what { text-decoration: underline; } .idle .shut { margin-left: auto; color: var(--dim); font-size: var(--type-s); } .idle > summary > .kind:empty { display: none; }
+.idle[open] > summary > :not(.shut), .idle:not([open]) > summary > .shut { display: none; }
+/* Where it is narrow the title keeps a third of the line at least. */
+@container (max-width: 480px) { .idle > summary { gap: var(--s1); padding: var(--s1) 0; } .idle .why { max-width: 45%; } .idle > summary > .kind { display: none; } }

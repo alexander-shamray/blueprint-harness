@@ -4,7 +4,7 @@ import {
   today, leads
 } from "./words.js";
 import { unfolded, opens } from "./record.js";
-import { task, traced, pullsOf, doing, groupState, groupTask, folded } from "./tasks.js";
+import { task, traced, pullsOf, doing, groupState, groupRank, groupTask, folded } from "./tasks.js";
 import { toSources } from "./frame.js";
 
 // The four numbers of a run, a repository and a closed run, of which a far island has the first three, in the order of what can be acted on: the sign, its
@@ -260,10 +260,9 @@ function nightPart(n, about, step) {
   const over = n.groups.filter(g => [...FINISHED, "superseded", "unchanged", "shut"].includes(g.status)), finished = n.open ? over : [];
   const rest = n.groups.filter(g => !over.includes(g)).map(g => groupState(g)[2]);
   box.append(...headOf(n.repo, n.open ? begun(step, n.started) : [ending(n.started, n.counts, rest, n.groups.length ? "всё сделано" : "")], n.open && n.counts, `night/${n.repo}/${n.run}`, about));
-  const live = g => groupState(g)[1] === "run";
-  const shown = n.groups.filter(g => !finished.includes(g));
-  if (n.open) shown.sort((a, b) => live(b) - live(a));
-  box.append(...shown.map(g => groupTask(n, g)), ...folded(`finished/night/${n.repo}/${n.run}`, finished.map(g => groupTask(n, g))));
+  // What is in work, then what waits for the owner, then the rest, and of each the newest above.
+  const since = g => Date.parse(g.launched) || 0, cards = groups => [...groups].sort((a, b) => groupRank(a) - groupRank(b) || since(b) - since(a)).map(g => groupTask(n, g));
+  box.append(...cards(n.groups.filter(g => !finished.includes(g))), ...folded(`finished/night/${n.repo}/${n.run}`, cards(finished)));
   if (!n.groups.length) box.append(el("p", "dim", "задач ещё нет"));
   return box;
 }

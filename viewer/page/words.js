@@ -43,7 +43,7 @@ const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "го�
   "merged-claimed": ["●", "run", "проверяется слияние"], closed: ["✓", "dim", "закрыто"],
   returned: ["↩", "dim", "вернулась в очередь"], relaunch: ["●", "run", "перезапуск"],
   window: ["⏳", "dim", "ждёт лимита"], week: ["⏳", "dim", "ждёт недельного лимита"],
-  account: ["✗", "bad", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано на решение"], conductor: ["◆", "wait", "решает оркестратор"], unmerged: ["⏳", "wait", "не слито, ждёт исправления"],
+  account: ["✗", "bad", "ждёт входа в аккаунт"], "handed-back": ["?", "wait", "передано на решение"], conductor: ["◆", "wait", "решает оркестратор"], unmerged: ["⏳", "wait", "ждёт исправления"],
   yielded: ["⏳", "dim", "ждёт"],
   // What became of a group that was handed back: its issues are closed, it is decided, or a later group has it.
   unchanged: ["✓", "dim", "закрыта без изменений в коде"], shut: ["✓", "dim", "закрыта"], decided: ["✓", "dim", "решено, ждёт следующей ночи"], retaken: ["↷", "dim", "снова взята в работу"],

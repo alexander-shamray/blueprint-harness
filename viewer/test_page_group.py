@@ -71,12 +71,45 @@ const ratio = (one, other) => { const [low, high] = [one, other].map(ink => { co
 const ground = e => { for (let at = e; at; at = at.parentElement) { const ink = win.getComputedStyle(at).backgroundColor; if (!/, 0\)$/.test(ink)) return ink; } };
 for (const theme of ["light", "dark"]) cases[`each kind of card stands out from its panel, and its text from it, in ${theme}`] = async () => {
   sized(1400); await open("/", null, shown(three, one, { id: "S1", title: "sync", status: "running", sync: true, pr: 90, issues: [], log: true }, { ...one, id: "D1", status: "done" })); wears(theme);
-  $("#yours h2 button").click(); $('#runs .repo details > summary').click(); await until(() => cardOf("D1").checkVisibility() && $("#yours .job"), "the cards");
+  $("#yours h2 button").click(); $('#runs .repo > details:not(.idle) > summary').click(); $('#runs [data-key$="/D1/idle"]').click(); await until(() => cardOf("D1").checkVisibility() && $("#yours .job"), "the cards");
   const box = id => cardOf(id).closest(".deal") ?? cardOf(id), all = { group: box("A1"), one: box("A2"), sync: box("S1"), finished: box("D1"), conductor: $('#runs .total .task'), row: $("#yours .job") };
   for (const [name, e] of Object.entries(all)) { const [card, panel, page] = [e, e.parentElement, doc.body].map(ground), far = ratio(card, panel);
     same([far >= 1.15, panel !== page], [true, true], `${name}: ${card} on ${panel} is ${far}`);
     for (const part of [e, ...e.querySelectorAll(".dim, small, a, b, .run, .ok, .bad, .wait")].filter(part => part.textContent && !part.closest(".grade"))) { const seen = ratio(win.getComputedStyle(part).color, ground(part)); same(seen >= 4.5, true, `${name}: ${part.outerHTML.slice(0, 80)} is ${seen}`); } }
   await run("A2"); same([ground(box("A2")), new Set([box("A1"), box("A2"), $("#runs .repo")].map(ground)).size], [picked[theme], 3], "the chosen one");
+};
+// One group of each kind, the idle ones launched last, and the order they are to stand in.
+const launched = hour => `2026-01-01T0${hour}:00:00Z`, bug = [{ id: "#7", title: "alone", severity: "high", kind: "bug" }];
+const kinds = [{ ...one, id: "K1", status: "stopped", reason: "CI is red ".repeat(30), launched: launched(9), title: many(1), tasks: bug },
+  { id: "K2", title: "harness sync", status: "unmerged", waits: "shop#3158", sync: true, pr: 90, issues: [], log: true, launched: launched(8) }, { ...one, id: "K3", status: "yielded", waits: "X3: 5 файлов", launched: launched(7) },
+  { id: "K4", title: "older sync", status: "superseded", replaced: 3159, sync: true, pr: 89, issues: [], log: true, launched: launched(6) }, { ...one, id: "K5", status: "handed-back", reason: "which key", launched: launched(2) },
+  { ...one, id: "K6", last: "what it does now", launched: launched(1) }];
+const lineOf = id => $(`#runs [data-key$="/${id}/idle"]`), lit = e => win.getComputedStyle(e);
+for (const width of [360, 1400]) for (const theme of ["light", "dark"]) cases[`a task nobody works on is a pale line after the cards at ${width} in ${theme}`] = async () => {
+  sized(width); await open("/", null, shown(...kinds)); wears(theme); $('#runs .repo > details:not(.idle) > summary').click(); await until(() => lineOf("K4").checkVisibility(), "the fold");
+  const seen = [...["K6", "K5"].map(id => cardOf(id).closest(".deal")), ...["K1", "K2", "K3", "K4"].map(lineOf)], tops = seen.map(e => edge(e).top), high = seen.map(e => edge(e).height);
+  same(tops, [...tops].sort((a, b) => a - b), "the order"); same([Math.max(...high.slice(2)) < 32, Math.min(...high.slice(0, 2)) > 1.8 * Math.max(...high.slice(2))], [true, true], `the sizes, ${high}`);
+  same($$("#runs .idle").map(e => [e.open, e.querySelector(".task").checkVisibility()]), Array(4).fill([false, false]), "each is shut");
+  same(["K2", "K3", "K4"].map(id => lineOf(id).querySelector(".why").textContent), ["ждёт исправления shop#3158", "ждёт X3: 5 файлов", "заменён PR #3159"], "why each stands");
+  for (const line of seen.slice(2)) { const name = line.querySelector(".what"), panel = ground($("#runs .repo"));
+    same([ground(line), lit(name).color, lit(name).fontWeight, lit(line).opacity], [panel, lit(doc.body).color, "400", "1"], "its ground and its title");
+    for (const part of [...line.children].filter(e => e.textContent && !e.matches(".grade") && e.checkVisibility())) { const far = ratio(lit(part).color, panel); same(far >= 4.5, true, `${part.className} is ${far}`); }
+    const box = edge(line); same([...line.children].every(e => !e.checkVisibility() || edge(e).left >= box.left && edge(e).right <= box.right + 1), true, "all of it is in the line"); }
+  const cut = lineOf("K1").querySelector(".what"); same([cut.scrollWidth > cut.clientWidth, cut.title, edge(cut).width > 80], [true, many(1), true], "a long title is cut, and whole in its tooltip");
+  same(doc.documentElement.scrollWidth, doc.documentElement.clientWidth, "nothing goes sideways");
+};
+cases["the keyboard opens a line to its card, which stays open and shuts again"] = async () => {
+  sized(1400); await open("/", null, shown(...kinds)); const line = () => lineOf("K3"), card = () => cardOf("K3"), isOpen = () => line().parentElement.open;
+  // A page cannot press a real Enter, which clicks the summary that has the focus and does nothing else.
+  line().focus(); same([doc.activeElement === line(), line().tagName, line().tabIndex], [true, "SUMMARY", 0], "the focus"); doc.activeElement.click();
+  await until(() => card().checkVisibility(), "the card"); same([line().innerText, card().querySelector("b").textContent], ["свернуть", "alone"], "the card in the line's place");
+  const old = line(); await post("/given", shown(...kinds.map(g => g.id === "K6" ? { ...g, last: "something else" } : g))); await until(() => line() !== old, "the next answer");
+  same([isOpen(), doc.activeElement === line()], [true, true], "drawn again"); await reload(); same(isOpen(), true, "after a reload");
+  await run("K3"); line().click(); await until(() => chosen() === null, "its journal is shut with it"); await pause(3 * POLL); same([isOpen(), card().checkVisibility()], [false, false], "shut");
+};
+cases["a task whose journal is open keeps it as its work stops"] = async () => {
+  sized(1400); const night = kinds.at(-1); await open("/", null, shown(night)); await run("K6"); await post("/given", shown({ ...night, status: "stopped" }));
+  await until(() => lineOf("K6"), "the line"); await pause(4 * POLL); same([chosen()?.endsWith("/K6"), lineOf("K6").parentElement.open], [true, true], "the journal and the card");
 };
 cases["a chosen card with the focus has one frame, the card's own"] = async () => {
   sized(1400); await open("/", null, shown(three, one)); await run("A2"); const button = cardOf("A2"), card = button.closest(".deal"), outlined = () => [card, ...card.querySelectorAll("*")].filter(e => win.getComputedStyle(e).outlineStyle !== "none");
@@ -119,7 +152,7 @@ PARTS = ("name => name.includes('at 360')", "name => !name.includes('at 360')")
 @unittest.skipUnless(pages.BROWSER or os.environ.get("CI"), "needs Chrome")
 class GroupPageTests(InParts, unittest.TestCase):
     def test_the_card_of_a_group(self):
-        self.hold(18, CASES, PARTS)
+        self.hold(24, CASES, PARTS)
 
 
 class RedMainTests(cases.Case):

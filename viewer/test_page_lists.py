@@ -63,7 +63,7 @@ runs().then(() => process.stdout.write(JSON.stringify({ net: broken[SERVER] ?? "
   past: $("past").kids.map(box => box.kids.find(kid => ["h2", "div"].includes(kid.tag)).textContent) })));
 """
 FOLD_DRIVER = r"""
-const find = (node, tag) => node.tag === tag ? node : (node.kids || []).map(kid => find(kid, tag)).find(Boolean);
+const find = (node, tag) => node.tag === tag && node.className !== "idle" ? node : (node.kids || []).map(kid => find(kid, tag)).find(Boolean);
 fetch = async () => ({ ok: true, json: async () => given });
 (async () => {
   const seen = [], draw = async () => { drawn = ""; await runs(); return find($("runs"), "details"); };
@@ -119,9 +119,10 @@ class ListsPageTests(RunsCase):
                 "status": status,
                 "at": {"state": "lost", "since": None} if key == "T0" else None} for key, status in statuses.items()]}
         shown = self.drive(FOLD_DRIVER, {"conducts": [], "nights": [night]})
-        # T0's process is gone, so it does not run.
-        self.assertEqual(["T4", "T6", "T0", "T2", "T5", "T1", "T3"], re.findall(r"T\d", shown["order"]))
-        self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
+        # T0's process is gone, so it does not run. One that nobody works on is told by its line and by the card under it.
+        named = lambda text: list(dict.fromkeys(re.findall(r"T\d", text)))
+        self.assertEqual(["T4", "T6", "T2", "T0", "T5", "T1", "T3"], named(shown["order"]))
+        self.assertEqual(["T1", "T3"], named(shown["folded"]))
         self.assertTrue(shown["folded"].startswith("Готово: 2"), shown["folded"])
         # The list is drawn again every few seconds, and the fold stays as the reader left it.
         self.assertEqual([False, True, False], shown["open"])
@@ -164,7 +165,7 @@ class ListsPageTests(RunsCase):
                 {"id": "T2", "title": "T2", "status": "stopped"},
                 {"id": "T3", "title": "T3", "status": "done"}]}
         shown = self.drive(FOLD_DRIVER, {"conducts": [], "nights": [night]})
-        self.assertEqual(["T1", "T3"], re.findall(r"T\d", shown["folded"]))
+        self.assertEqual(["T1", "T3"], list(dict.fromkeys(re.findall(r"T\d", shown["folded"]))))
         self.assertIn("↷T1заменена следующей синхронизацией", shown["folded"])
 
     def test_a_heading_leads_with_what_can_start_then_what_runs_stands_and_is_done(self):
