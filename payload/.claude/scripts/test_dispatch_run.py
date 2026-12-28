@@ -4590,11 +4590,13 @@ class WakeTests(InRoot):
         entry.update(status="running", branch="feat/a1", launch_paths=["src/hub.cs"])
         dr.save_state(state_dir(), state)
         with mock.patch.object(dr, "main_checkout", return_value=self.root):
-            self.assertEqual({"src/a/one.cs", "src/hub.cs"}, dr.held_by(self.root, "feat/a1"))
+            own = dr.checked_out(self.root, "feat/a1")
+            self.assertNotIn("src/hub.cs", own)
+            self.assertEqual(own | {"src/hub.cs"}, dr.held_by(self.root, "feat/a1"))
             # A group that ended holds its branch's files alone.
             entry["status"] = "done"
             dr.save_state(state_dir(), state)
-            self.assertEqual({"src/a/one.cs"}, dr.held_by(self.root, "feat/a1"))
+            self.assertEqual(own, dr.held_by(self.root, "feat/a1"))
 
     def test_a_docs_branch_holds_its_documents_until_its_worktree_changes_another_file(self):
         self.parts_night()

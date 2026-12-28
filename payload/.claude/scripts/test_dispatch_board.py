@@ -4038,7 +4038,7 @@ class BoardTests(unittest.TestCase):
         items[-1] = "`src/Hub/Hub.cs:1` a second finding there"
         code, lines, _ = self.run_batch(self.batch_text(*items))
         self.assertEqual((0, "part of #1700: 15 of 83 open items, 68 left for later parts"), (code, lines[0]))
-        self.assertEqual(15, len([ln for ln in lines if ln.startswith("- [ ] `src/Hub/Hub.cs:")]))
+        self.assertEqual([True] * 15 + [False], [ln.startswith("- [ ] `src/Hub/Hub.cs:") for ln in lines[1:17]])
         self.assertIn("tick by its whole line, since two open items open so: src/Hub/Hub.cs:1", lines)
         beside = lines[lines.index("left on the same files, for a fix of the part that settles one too:") + 1:]
         self.assertEqual(6, len(beside))
