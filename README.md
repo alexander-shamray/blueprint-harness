@@ -240,9 +240,12 @@ repositories `.harness/conduct.json` lists and of the private targets: each
 task's state, time, tokens and pull request, and the log of the chosen one as
 its session writes it, newest entry first, its subagents' logs included. An
 open night shows its running tasks first and folds its finished ones; finished
-runs are in an archive section, closed until it is opened. A task's title is
-cut at two lines, and is whole in its tooltip and in the open task. The last
-line of its card says in words what the session does now: `/branch`,
+runs are in an archive section, closed until it is opened. On the full card of
+one task, below, the title is cut at two lines, and is whole in its tooltip and
+in the open task. A group's card says how many tasks it holds instead, and gives
+each a line of its own with its number, its whole title and how many wait for
+it. The last line of a full card says in words what the session does now:
+`/branch`,
 `/commit`, `/pr`, `/ship` and `code-review` by what they are for (`/pr` is
 *открывает pull request*), any other skill as *команда /<name>*, the agents it
 waits for by their number (*ждёт проверяющих: 2*), and a shell command by the
@@ -288,6 +291,22 @@ The last two go with what is finished. Where only some of its issues are closed,
 those are marked *закрыта* and the rest decide. An issue counts as closed by a
 reading of GitHub made after the hand-back alone, and where what became of an
 issue is not known the card stays as the night ended it.
+
+A task has a full card only while somebody is at it or it needs the owner:
+
+| Shown as | Which |
+|---|---|
+| a full card | one in work, one whose *процесса ещё нет*, and one that waits for the owner's answer or for the account to sign in again |
+| one pale line, its sign, title and what it is at | any other; a press opens its card in the line's place, and one whose journal is open is open too |
+
+Those in work come first, then those that wait for the owner, then the rest, and
+of each the newest is above. The line of a sync a newer one replaced names that
+one, *заменён PR #90*.
+
+On a card and on the graph's, *ждут: 2 (7)* counts the open tasks that wait for
+it: two directly and seven at any step, the brackets left out where the numbers
+are the same. A task that several ways lead to is counted once, and one of the
+group itself or a sync never. The tooltip names those that wait directly.
 
 The page, a night's panel and a card on it are three grounds, each a step from
 the next in both themes, so a card is told from its panel without its frame.
@@ -426,7 +445,8 @@ else but a date, a date, the owner, an answer the conductor owes, an answer the
 next night takes, files a running group holds or no text names, a red `main`, a
 night to place the row, paused, and stopped. The owner's are the issues of the
 list above, but for one asked about while it is in work or tracked. Each opens
-its issues under the whole row. A
+its issues under the whole row. One paused until a day to come is among those
+that wait for a date, as `status` counts it. A
 paused one says in short until which day it is put off, what outside the
 repository it waits for, or that the owner put it off with no term, and has its
 *Resume when* cell whole in its opened row. The signs and colours are those of the graph
@@ -434,7 +454,10 @@ below, and what waits on the owner or has stopped is alone coloured whole.
 
 Every such list has one form: a row for each issue, with its severity as a badge
 of a word and a colour that no state has, a sign for its kind, its number, its
-title on one line, and its pull requests. The number and the pull requests alone
+title on one line, what it is at or waits for and since when, where that is
+known, and its pull requests. Where the rows are 480 pixels wide or less, the
+signs and the number are one line, the title up to three under them, and those
+details a line below. The number and the pull requests alone
 are links, as *A task's links* below has them. The title is whole in a tooltip, under
 the pointer or the keyboard's focus, and a click opens the row. The gravest are
 first, and within one severity the order is the task list's, or the number's for
@@ -549,7 +572,9 @@ paused or tracked, and then the sync waits for the conductor. A sync stopped by
 its closed pull request has been replaced, and so, once a later sync of the
 night has begun, has one shown waiting for a fix, refused before its launch or
 stopped short of a merge, since opening the later one closed its pull request
-as stale: it waits on nobody and is folded with the finished, though the
+as stale. The same holds with no later sync in the night where GitHub, as last
+read, has its pull request closed and a newer sync is known. It waits on nobody
+and is folded with the finished, though the
 night's report still lists the one refused before its launch as needing a
 human. One whose claimed merge could not be confirmed, which may have landed,
 and one handed back naming no issue, which the conductor settles, stay. A
@@ -560,7 +585,9 @@ build is as silent, and only that watch, which sees the commands, judges a hang.
 One that waits for CI or a merge says its age and is never marked. The
 conductor waits on its steps and on the owner in silence, so its time is never
 marked. A task that gave its seat up until another group lets its files go says
-whom it waits for and over how many files, and runs nothing to mark. The list's
+whom it waits for and over how many files, and runs nothing to mark. One that
+waits on the runner says so with its pull request, and the issue that is the
+cause where one is named. The list's
 edge is dragged to set its width.
 
 **One sign in the header says how the data stands**, over every view: *данные
@@ -812,7 +839,7 @@ of its group included:
 | in work | an *In progress* row, or a group a live night runs, one that starts or closes included |
 | error | the newest night that held it ended in a failure or a hand-back that is the owner's to settle, and its row is marked `OWNER` with no answer, below, or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
 | ready | nothing holds it or its group, its row is placed, no text a night has read leaves its paths unknown and `main` is not red; the card says so where it waits only for a free executor |
-| waits | the conductor's answer, a day agreed with the owner or the decision another issue of its group waits for, all as the list *Ждёт вас* judges them; an answer the next night is to take, below; an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends; a red `main` whose fix it is not; paths its issue's text does not name, by the texts the newest night read; or a night to give it a wave and a group |
+| waits | the conductor's answer, a day agreed with the owner or the decision another issue of its group waits for, all as the list *Ждёт вас* judges them; an answer the next night is to take, below; an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends; the runner, as the group's last launch of any night recorded it, until a `wake` judges that wait over or a launch spends it; a red `main` whose fix it is not; paths its issue's text does not name, by the texts the newest night read; or a night to give it a wave and a group |
 | waits on the owner | `OWNER` with no such answer and with what is to be decided said, the `question` or `agent-skip` label, or an issue the owner did not open |
 | paused, tracked | its section of the list; tracked tasks are hidden until asked for |
 
@@ -997,6 +1024,12 @@ rules, which these are.
 6. **The marks.** What was found is marked in the text shown: the piece itself,
    or the whole of a similar word.
 
+A long journal opens at its last 200 entries, and older ones come as the reader
+nears the end of what is held or presses the line there. While the page holds a
+part, the server counts the entries and finds the ones asked for in the whole
+file (`Shelf` of `viewer/read_journal.py`), and not by the index below, which is
+behind it.
+
 The journal looks in the entries of the chosen kind, as they were written and as
 they are shown, and keeps their order by time; an entry that comes later is
 judged by the same rules, and one that is exact puts the similar ones away. The
@@ -1178,7 +1211,8 @@ A part with no suite of its name is held by others: `read_resources.py` by
 four at once and in about two minutes, and is skipped where a machine outside
 CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
-names. `test_page_answers.py` works the cards that take an answer in one more
+names. `test_page_long.py` works a journal of 60 MB in a browser the same way,
+and `test_page_answers.py` the cards that take an answer in one more
 browser, against the server's own handler. `test_page_phone.py` works the page at
 a phone's and a foldable's sizes in three more, by made-up touches, and
 `test_page_screens.py` a phone's screens, their one scroll and the way back in
@@ -1495,10 +1529,11 @@ opens the pull request for the copies under `targets/`, and the `watch` job of
 with it.
 
 Inside the `sync` job the token is not kept after the checkout that uses it.
-Both checkouts set `persist-credentials: false`, so `target/.git/config` holds
-no credential while `setup-python` and later steps run. The step that runs
-open-pr hands git the authorisation header through `GIT_CONFIG_*` variables in
-its own environment, for the target's `ls-remote`, fetch and pushes, and masks
+The harness's checkout sets `persist-credentials: false`, and the target comes by
+a step that runs `git fetch` itself, so `target/.git/config` holds no credential
+while `setup-python` and later steps run. That step and the one that runs open-pr
+hand git the authorisation header through `GIT_CONFIG_*` variables in their own
+environment, the second for the target's `ls-remote`, fetch and pushes, and mask
 the header's base64 form.
 
 **A red run is an issue.** A target whose leg failed stays behind the payload,
@@ -1639,7 +1674,9 @@ a private target has and not which, so they are read by running it locally.
 
 `harness_sync/tests/test_private_target_names.py` refuses a private target's
 name in any tracked file, or in a file's path, reading the names from the same
-list; on a clone without one it skips, and CI never does. It passes over a
+list; on a clone without one it skips. CI runs the suites over the public targets
+alone, and this one, with the others that read the private list, in a step of its
+own over that list. It passes over a
 rendered root file, whose payload source it reads instead, so a name there
 goes with the next sync.
 
