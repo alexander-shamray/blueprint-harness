@@ -4873,7 +4873,10 @@ job, which holds `contents: read` alone, and the commit gate's suite pins
 that no step of the job holding `statuses: write` runs head code but a
 bootstrap judge, which it admits without proving it runs only for a base
 carrying no copy of its gate; so editing only a gate's test file posts no
-status. A target's own workflow
+status. Nor does one into another branch: the workflow runs for pull requests
+into `main` alone, since the judges are the base's and a status is the head's,
+so a branch nobody reviewed would otherwise judge a head that a pull request
+into `main` shares. A target's own workflow
 that takes a check from the head, as blueprint-frontend's `ci.yml` did with
 its lockfile check, is that target's to move to a base-commit copy.
 

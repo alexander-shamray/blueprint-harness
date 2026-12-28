@@ -212,6 +212,11 @@ class TheJobs(unittest.TestCase):
                 # grant that posts a verdict.
                 self.assertEqual(["gates.yml:gates", "gates.yml:gate-suites", "gates.yml:duplication-gate"], jobs)
 
+    def test_the_gates_judge_pull_requests_into_main_alone(self) -> None:
+        # The judges are the base's and a status is the head's, so a branch nobody reviewed would judge for `main`.
+        trigger = GATES_YML.read_text(encoding="utf-8").partition("\non:\n")[2].partition("\n\n")[0]
+        self.assertRegex(trigger, r"\A  pull_request:\n    types: .*\n    branches: \[main\]\Z")
+
     def test_the_reader_takes_every_spelling_of_the_trigger(self) -> None:
         listed = "on:\n  pull_request:\n    types: [opened, edited]\njobs:\n"
         self.assertEqual(("opened", "edited"), pull_request_types(listed))
