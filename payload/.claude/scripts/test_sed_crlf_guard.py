@@ -545,6 +545,13 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
         self.assertRefused(f"sed -i 's/one/uno/' '{msys}/crlf.txt'", f"{msys}/crlf.txt")
         self.assertRefused(f"cd '{msys}/sub' && sed -i 's/one/uno/' inner.txt", "inner.txt")
 
+    @unittest.skipUnless(os.name == "nt", "`/tmp` is a mount of Git Bash's on Windows alone")
+    def test_git_bashs_tmp_is_the_users_temp_directory(self):
+        with mock.patch.object(GUARD.GRAMMAR, "git_bash_tmp", lambda: self.root):
+            self.assertRefused("sed -i 's/one/uno/' /tmp/crlf.txt", "/tmp/crlf.txt")
+            self.assertRefused("cd /tmp/sub && sed -i 's/one/uno/' inner.txt", "inner.txt")
+            self.assertAdmitted("sed -i 's/one/uno/' /tmp/lf.txt")
+
     def test_a_glob_is_expanded_as_bash_would(self):
         # Review R7: the refusal names the file the glob matched, since the pattern is not what is tracked.
         reason = self.assertRefused("sed -i 's/one/uno/' *.txt", os.path.join(self.root, "crlf.txt"))

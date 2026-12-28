@@ -682,7 +682,7 @@ class TheWorktreeClass(Fixture):
     @unittest.skipUnless(os.name == "nt", "`/tmp` is a mount of Git Bash's on Windows alone")
     def test_a_worktree_spelled_by_git_bashs_tmp_is_saved(self):
         # Made below the mount itself, since a runner may move its own temp directory to another drive.
-        holder = tempfile.TemporaryDirectory(dir=load_hook().guard_body().git_bash_tmp())
+        holder = tempfile.TemporaryDirectory(dir=load_hook().guard_body().GRAMMAR.git_bash_tmp())
         self.addCleanup(holder.cleanup)
         linked = Path(holder.name) / "wt"
         git(self.root, "worktree", "add", "-q", "-b", "x", str(linked))

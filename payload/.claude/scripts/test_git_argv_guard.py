@@ -5658,7 +5658,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "`/tmp` is a mount of Git Bash's on Windows alone")
     def test_git_bashs_tmp_is_the_users_temp_directory(self):
         module = self.body()
-        mount = module.git_bash_tmp()
+        mount = module.GRAMMAR.git_bash_tmp()
         for word, place in (
             ("/tmp/x/y", os.path.join(mount, "x", "y")),
             ("/tmp", mount),
@@ -5735,7 +5735,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             winreg.QueryValueEx = query
             with self.subTest(held=held), mock.patch.dict(sys.modules, {"winreg": winreg}), \
                     mock.patch("tempfile.gettempdir", lambda: "moved"):
-                self.assertEqual(place, self.body().git_bash_tmp())
+                self.assertEqual(place, self.body().GRAMMAR.git_bash_tmp())
 
     def test_a_root_reads_as_an_empty_last_name(self):
         # A POSIX `/` folds to separators alone, which leave no component to read, and is judged rather than crashed on.

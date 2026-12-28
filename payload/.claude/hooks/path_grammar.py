@@ -1,15 +1,62 @@
-r"""Windows' other path grammar, which a hook must not open on a proposed call's behalf, and the git a hook may run.
+r"""Windows' other path grammar, which a hook must not open on a proposed call's behalf, Git Bash's spelling of a
+Windows path, and the git a hook may run.
 
 A hook runs before the permission prompt, so opening `//host/share` offers that host the user's NTLM response
 whatever the user answers: `docs/harness-boundaries.md`, *Paths on another machine*.
 """
 
+import functools
 import ntpath
 import os
+import posixpath
+import re
+import tempfile
 from pathlib import Path
 
 # A name rather than `os.name` read in place, so a suite on POSIX can judge the Windows grammar by setting it.
 WINDOWS = os.name == "nt"
+
+
+# Bash on Windows spells `C:\x` as `/c/x`, which `abspath` reads as `C:\c\x`.
+DRIVE_SPELLING = re.compile(r"^/([A-Za-z])(?=/|$)")
+# Its `/tmp` is a mount of its own, whose case it folds.
+TMP_SPELLING = re.compile(r"(?i)^/tmp(?=/|$)")
+
+
+@functools.lru_cache(maxsize=None)
+def git_bash_tmp():
+    """The directory Git Bash mounts as `/tmp`: the user's temp directory as the registry names it.
+
+    `tempfile.gettempdir()` alone would name an executor's private scratch, since `dispatch_run.py` moves `TEMP`; the
+    mount is made once for the user and does not follow it. It answers only where the registry names none.
+    """
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ) as handle:
+            for name in ("TMP", "TEMP"):
+                try:
+                    value = winreg.QueryValueEx(handle, name)[0]
+                except OSError:
+                    continue
+                if isinstance(value, str) and value.strip():
+                    return winreg.ExpandEnvironmentStrings(value.strip())
+    except (ImportError, OSError):
+        pass
+    return tempfile.gettempdir()
+
+
+def windows_spelling(path):
+    """`path` with Git Bash's `/c` or `/tmp` ahead of it spelled as Windows does; any other, and off Windows, as is."""
+    if os.name != "nt":
+        return path
+    # Before a mount is read, as Git Bash does, a backslash separating too: `/usr/../*` is the root's. Two separators
+    # open a share, which keeps its spelling.
+    if re.match(r"/(?![/\\])", path):
+        path = posixpath.normpath(path.replace("\\", "/"))
+    if TMP_SPELLING.match(path):
+        return git_bash_tmp() + path[len("/tmp"):]
+    # `abspath("C:")` is that drive's working directory, not the drive.
+    return DRIVE_SPELLING.sub(lambda match: match.group(1) + ":" + (os.sep if match.end() == len(path) else ""), path)
 
 
 def other_grammar(path):
