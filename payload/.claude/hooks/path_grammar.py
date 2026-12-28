@@ -54,7 +54,8 @@ def pointed_elsewhere(directory, elsewhere):
     """Whether the checkout holding `directory` names its git directory on a share `elsewhere` refuses, which git
     would open."""
     current = directory
-    while not os.path.isdir(os.path.join(current, ".git")):
+    # A `.git` directory with no `HEAD` is no repository, and git walks on past it.
+    while not os.path.isfile(os.path.join(current, ".git", "HEAD")):
         marker = os.path.join(current, ".git")
         if os.path.isfile(marker):
             return pointer_elsewhere(marker, elsewhere)
