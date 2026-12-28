@@ -3761,10 +3761,17 @@ def foreign_git(name, script):
     kept, runs_git, broken = "", False, False
     for joined, piece in pieces:
         piece = FOREIGN_NULL.sub(">/dev/null", FOREIGN_PREFIX.sub("", piece.strip(), count=1))
+        lexer = shlex.shlex(piece, posix=True, punctuation_chars="")
+        lexer.whitespace_split, lexer.commenters = True, ""
+        words, starts = [], [0]
         try:
-            words = shlex.split(piece)
+            for word in lexer:
+                words.append(word)
+                starts.append(lexer.instream.tell())
         except ValueError:
+            # Kept whole where it names git, for the judge to refuse as the text bash cannot read either.
             words = piece.split()
+            starts = [0] * len(words)
         lead = program_name(words[0]) if words else ""
         if lead in FOREIGN_MOVES:
             places = [word for word in words[1:] if word.lower() not in ("/d", "-path", "-literalpath")]
@@ -3776,8 +3783,8 @@ def foreign_git(name, script):
             if lead != "git" and (run is None or FOREIGN_READERS.match(lead) or runs_no_word(words)):
                 broken = True
                 continue
-            if lead != "git":
-                piece = " ".join(word if re.match(r"\d*>", word) else shlex.quote(word) for word in words[run:])
+            # As spelled from there on: a word quoted again would hide its redirection or its variable.
+            piece = piece[starts[run]:]
             runs_git = True
         kept += (f" {'&&' if joined == '&&' and not broken else ';'} " if kept else "") + piece
         broken = False
