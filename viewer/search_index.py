@@ -605,10 +605,9 @@ class Reader:
                 (*asked, max(day * DAY, self.asked.since), (day + 1) * DAY))
             for row in rows:
                 self._in_time()
-                if self.count >= SHOWN:
-                    self.full = True
-                    return
                 self._weigh(row, alike)
+                if self.full:
+                    return
 
     def _weigh(self, row, alike):
         number, at, file, kind, place, part = row
@@ -631,14 +630,18 @@ class Reader:
             return
         if plain(text).encode() != data:
             return
+        if group and len(group["hits"]) == EACH:
+            group["more"] = True
+            return
+        # One more that would be shown, and not only looked at, is what says that there is more.
+        if self.count >= SHOWN:
+            self.full = True
+            return
         if group is None:
             group = self.groups[key] = {
                 **{name: file[name] for name in ("repo", "run", "group", "title")},
                 "more": False,
                 "hits": []}
-        if len(group["hits"]) == EACH:
-            group["more"] = True
-            return
         self.count += 1
         group["hits"].append({
             "at": at,
