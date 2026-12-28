@@ -76,6 +76,28 @@ class AScriptOfAnotherShell(Judged):
             f"pwsh -c 'Set-Content x.txt \"run {PUSH}\"'",
             f"cmd //c 'echo {PUSH}'")
 
+    def test_a_comment_is_no_command_and_opens_no_quote(self):
+        self.refused(f"pwsh -c \"# don't\n{PUSH}\n# can't\"", f"pwsh -c \"<# don't #> {PUSH}\"")
+        self.admitted(f"pwsh -c '# {PUSH}'", f"pwsh -c 'git status <# {PUSH} #>'")
+
+    def test_a_subexpression_in_a_string_is_judged(self):
+        self.refused(
+            f"pwsh -c '$h = \"at $({PUSH})\"'",
+            f"pwsh -c 'Write-Output \"done $({PUSH})\"'",
+            f"pwsh -c 'Write-Output \"done $({PUSH}\"'")
+        self.admitted("pwsh -c 'Write-Output \"at $(git rev-parse HEAD)\"'")
+
+    def test_a_redirection_of_every_stream_is_no_argument(self):
+        self.admitted(
+            "pwsh -c 'git push origin HEAD:refs/heads/x *> $null'",
+            "pwsh -c 'git push origin HEAD:refs/heads/x *>&1'")
+
+    def test_what_bash_alone_reads_as_syntax_is_text_to_cmd(self):
+        self.refused(
+            "cmd //c 'start /wait git -c user.name=a;b push origin +HEAD:main'",
+            "cmd //c 'git -c user.name=a;b push origin +HEAD:main'",
+            "cmd //c 'git log #x --upload-pack=x'")
+
     def test_a_git_run_the_guard_cannot_split_is_refused(self):
         self.refused("pwsh -c 'git log \"open'")
 
