@@ -1304,6 +1304,12 @@ refuses there, and an answer to go on has the night launch the group red, whose
 session takes `main` in (`docs/commands/dispatch.md`, *An answered stop goes on
 red*). A job that ended at a step of its own is a night's, as with a log.
 
+**A job its runner abandoned is read so too.** `gh` ends on `log not found`
+there as well, and no step of it failed, but its last has no end: `rerun: <job>
+abandoned at …`, with the first step that has none. That holds whichever step it
+is. `/ship`'s own reruns take such a job only where that step is one of the
+runner's.
+
 **`loops <repo>#<n>: answered <n> times, still <why>`** is a group that night
 holds because it was answered and nothing changed: its row is unmarked, `wake`
 says the line once for each count, the survey reads the issue `blocked`, and
