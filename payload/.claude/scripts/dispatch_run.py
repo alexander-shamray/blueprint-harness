@@ -4416,7 +4416,7 @@ def left_temp_line(days=LEFT_DAYS):
     """What older runs left, for a person: its count, its size and the command that removes it; None for nothing."""
     left = left_temp(days)
     return left and (f"Older runs left {_left_text(left)}, unchanged for {days} days, in {_machine_temp()}; the owner "
-                     f"removes them with `py -3.12 .claude/scripts/dispatch_board.py left-temp --remove"
+                     f"removes them with `py -3.14 .claude/scripts/dispatch_board.py left-temp --remove"
                      f"{'' if days == LEFT_DAYS else f' --days {days}'}`") or None
 
 

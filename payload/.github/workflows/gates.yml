@@ -156,7 +156,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: setup
         with:
-          python-version: '3.12'
+          python-version: '3.14'
 
       # The base commit every judge comes from: the merge commit's first parent,
       # the `main` the judged tree was merged with. The event's `base.sha` lags
@@ -815,7 +815,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: setup
         with:
-          python-version: '3.12'
+          python-version: '3.14'
 
       - name: Test the proposed closure gate
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -926,7 +926,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.14'
 
       # As in the `gates` job, and for its reasons.
       - name: Take the base commit from the merge the checkout holds

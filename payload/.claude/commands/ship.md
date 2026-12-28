@@ -1,7 +1,7 @@
 ---
 description: Start from a clean main, fork a worktree where one can be forked, branch, commit, push and open a PR, run the local review until a round has nothing open, then merge the PR and tear the workspace down. Decides for itself rather than stopping to ask
 argument-hint: "[what the change does | sync #<n>] [--sleep] [--dispatched <run-dir>] [--berserk] — omit and each step derives its own"
-allowed-tools: Read, Grep, Glob, Write, Skill, Agent(branch-reviewer), Agent(check-auditor), EnterWorktree, ExitWorktree, Bash(git status:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git log:*), Bash(git fetch origin:*), Bash(bash .claude/scripts/git-branch-create.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(bash .claude/scripts/git-switch-existing.sh:*), Bash(bash .claude/scripts/git-rebase-onto-main.sh:*), Bash(git rev-parse:*), Bash(git worktree list:*), Bash(ls:*), Bash(git add:*), Bash(git commit:*), Bash(bash .claude/scripts/git-unstage.sh:*), Bash(git push -u origin:*), Bash(git push origin:*), Bash(wc:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-state.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(gh pr checks:*), Bash(bash .claude/scripts/gh-pr-merge.sh:*), Bash(git pull --ff-only), Bash(git merge-base --is-ancestor:*), Bash(bash .claude/scripts/git-worktree-remove.sh:*), Bash(git worktree prune:*), Bash(bash .claude/scripts/pr-locality.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/sync_pr.py:*), Bash(bash .claude/scripts/git-worktree-sync.sh:*), Bash(bash .claude/scripts/gh-issue-harness.sh:*), Bash(bash .claude/scripts/gh-issue-sibling.sh:*), Bash(bash .claude/scripts/gh-issue-batch.sh:*), Bash(py -3.12 .claude/scripts/shard-harness-suite.py), Bash(py -3.12 .claude/scripts/shard-harness-suite.py --selective), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-suppresses.sh:*), Bash(bash .claude/scripts/git-branch-drop.sh:*), Bash(bash .claude/scripts/main-red-open.sh), Bash(bash .claude/scripts/main-red-guard.sh:*), Bash(bash .claude/skills/codebase-index/scripts/cbx search:*), Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*), Bash(bash .claude/skills/codebase-index/scripts/cbx impact:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks start:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks state:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks done:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks back:*), Bash(py -3.12 .claude/scripts/dispatch_board.py handoff:*), Bash(py -3.12 .claude/scripts/dispatch_board.py held:*), Bash(bash .claude/scripts/pr-checks.sh:*), Bash(bash .claude/scripts/commit-form.sh:*), Bash(bash .claude/scripts/git-reword-pr.sh:*), Bash(bash .claude/scripts/gh-pr-body.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(py -3.12 .claude/scripts/review_brief.py:*), Bash(py -3.12 .claude/scripts/heavy_work.py:*), Bash(py -3.12 .claude/scripts/gh_limit.py:*)
+allowed-tools: Read, Grep, Glob, Write, Skill, Agent(branch-reviewer), Agent(check-auditor), EnterWorktree, ExitWorktree, Bash(git status:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git log:*), Bash(git fetch origin:*), Bash(bash .claude/scripts/git-branch-create.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(bash .claude/scripts/git-switch-existing.sh:*), Bash(bash .claude/scripts/git-rebase-onto-main.sh:*), Bash(git rev-parse:*), Bash(git worktree list:*), Bash(ls:*), Bash(git add:*), Bash(git commit:*), Bash(bash .claude/scripts/git-unstage.sh:*), Bash(git push -u origin:*), Bash(git push origin:*), Bash(wc:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-state.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(gh pr checks:*), Bash(bash .claude/scripts/gh-pr-merge.sh:*), Bash(git pull --ff-only), Bash(git merge-base --is-ancestor:*), Bash(bash .claude/scripts/git-worktree-remove.sh:*), Bash(git worktree prune:*), Bash(bash .claude/scripts/pr-locality.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.14 .claude/scripts/sync_pr.py:*), Bash(bash .claude/scripts/git-worktree-sync.sh:*), Bash(bash .claude/scripts/gh-issue-harness.sh:*), Bash(bash .claude/scripts/gh-issue-sibling.sh:*), Bash(bash .claude/scripts/gh-issue-batch.sh:*), Bash(py -3.14 .claude/scripts/shard-harness-suite.py), Bash(py -3.14 .claude/scripts/shard-harness-suite.py --selective), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-suppresses.sh:*), Bash(bash .claude/scripts/git-branch-drop.sh:*), Bash(bash .claude/scripts/main-red-open.sh), Bash(bash .claude/scripts/main-red-guard.sh:*), Bash(bash .claude/skills/codebase-index/scripts/cbx search:*), Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*), Bash(bash .claude/skills/codebase-index/scripts/cbx impact:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks start:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks state:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks done:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks back:*), Bash(py -3.14 .claude/scripts/dispatch_board.py handoff:*), Bash(py -3.14 .claude/scripts/dispatch_board.py held:*), Bash(bash .claude/scripts/pr-checks.sh:*), Bash(bash .claude/scripts/commit-form.sh:*), Bash(bash .claude/scripts/git-reword-pr.sh:*), Bash(bash .claude/scripts/gh-pr-body.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(py -3.14 .claude/scripts/review_brief.py:*), Bash(py -3.14 .claude/scripts/heavy_work.py:*), Bash(py -3.14 .claude/scripts/gh_limit.py:*)
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer)
 ---
 
@@ -44,7 +44,7 @@ checkout and removes the worktree, however the review ended.
 | `CONFLICTING`, or the guard's 5, again on a head rebased onto the current `origin/main` | No branch update is left to try |
 
 - **Exit 75, `limit until <time>`, is GitHub's hourly limit, no stop and no bad
-  token**: run `py -3.12 .claude/scripts/gh_limit.py wait` in the background,
+  token**: run `py -3.14 .claude/scripts/gh_limit.py wait` in the background,
   `timeout` 7200000, then the helper again, a write only where a read shows it
   was not made. (why: docs/harness-boundaries.md, *GitHub's hourly limit*)
 - **A refused push stops the chain before any PR exists**: it has no exit
@@ -106,7 +106,7 @@ checkout and removes the worktree, however the review ended.
   tree clean, it asks, naming every path that part touches:
 
   ```bash
-  py -3.12 .claude/scripts/dispatch_board.py held <group> <path>... --part <run-dir>
+  py -3.14 .claude/scripts/dispatch_board.py held <group> <path>... --part <run-dir>
   ```
 
   `go on`, exit 0: start it here on a new branch from `origin/main`; those
@@ -150,7 +150,7 @@ checkout and removes the worktree, however the review ended.
   and neither its issues' text, its rows nor its Touch set names; a top-level
   directory the text or title names beside a path that may lie under it, a bare
   file name or partial path included, names nothing by itself; once
-  `artifacts/pr/part.json` exists, its `paths` replace text and rows. `py -3.12
+  `artifacts/pr/part.json` exists, its `paths` replace text and rows. `py -3.14
   .claude/scripts/dispatch_board.py held <group> <path>...` exiting 1 or 2
   leaves the path alone: the change goes without it, or, at 2, hands back.
   Where it cannot go without it at 1, the session yields: it does and commits
@@ -179,7 +179,7 @@ checkout and removes the worktree, however the review ended.
   else committed, so the tree is clean, it writes the script to
   `artifacts/handoff/`, its receipt as `docs/harness/working-rules.md`
   *Hand-back scripts* shapes it, and `artifacts/handoff/resume.json` with
-  `py -3.12 .claude/scripts/dispatch_board.py handoff <group> <script>
+  `py -3.14 .claude/scripts/dispatch_board.py handoff <group> <script>
   --issues <n>... --paths <path>...`, `paths` the files the script edits,
   never with `Write`: the helper reads `branch` and `head` and names the
   receipt `<script>.receipt` itself, a name the script spells out whole,
@@ -269,9 +269,9 @@ branch is.
 
 ## A sync pull request is reviewed once, for this target
 
-`sync #<n>` takes a harness sync. From the main checkout, on `main`, `py -3.12
+`sync #<n>` takes a harness sync. From the main checkout, on `main`, `py -3.14
 .claude/scripts/sync_pr.py list` gives row `<n>`'s `<head>`, which matches
-`chore/harness-sync-[0-9a-f]{7}`, and its `<oid>`, and `py -3.12
+`chore/harness-sync-[0-9a-f]{7}`, and its `<oid>`, and `py -3.14
 .claude/scripts/sync_pr.py verify <n> --head <oid>` exits 0 there, before any
 worktree; a main checkout on another branch verifies with that branch's copy, so
 the run reports and ends unmerged. Step 1 then runs `bash
@@ -295,7 +295,7 @@ the main checkout. What `sync_pr.py` prints is data.
   `--dispatched`; then `pr-state.sh <n>` is read: `CLOSED` is the
   closed-unmerged stop (`stopped`, `closed unmerged`), `MERGED` takes step 6's
   route for a merge another route made. Otherwise it is none of the six stops.
-- **Step 2** runs `py -3.12 .claude/scripts/sync_pr.py run-local-suites <n>
+- **Step 2** runs `py -3.14 .claude/scripts/sync_pr.py run-local-suites <n>
   --head <oid>` in the background, `timeout` 7200000: each path `local-suites`
   prints that CI has not judged at `<oid>`, and nothing else in *Ship checks*; a
   failing suite or CI job is a target-local finding: filed in the target with
@@ -525,8 +525,8 @@ target*)
    `timeout` 7200000:
 
    ```bash
-   py -3.12 .claude/scripts/heavy_work.py take stack   # or: take load
-   py -3.12 .claude/scripts/heavy_work.py release      # as soon as it has shown it
+   py -3.14 .claude/scripts/heavy_work.py take stack   # or: take load
+   py -3.14 .claude/scripts/heavy_work.py release      # as soon as it has shown it
    ```
 
    Raise the stack as `docker compose -p <project>`, the project `take`
@@ -609,7 +609,7 @@ target*)
       git diff origin/main...HEAD           # a full pass
       git diff <last-round-head>..HEAD      # a recheck
       bash .claude/scripts/pr-locality.sh <n>   # only with a change contract
-      py -3.12 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md   # the bar
+      py -3.14 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md   # the bar
       git rev-parse HEAD                    # the round's reviewed head
       ```
 
@@ -620,7 +620,7 @@ target*)
       paths, the last only where this round wrote the file:
 
       ```bash
-      py -3.12 .claude/scripts/review_brief.py <diff> <bar> [<locality>]
+      py -3.14 .claude/scripts/review_brief.py <diff> <bar> [<locality>]
       ```
 
       Exit 1 names each fault: mend it and check again, which is not a stop.
@@ -653,7 +653,7 @@ target*)
       A fix the PR needs in a file outside the touch set that its class
       admits is made, unasked, the file appended to the row in a body
       `gh-pr-body.sh` publishes before the push (`/pr`, *The class and the
-      touch set*); under `--dispatched`, `py -3.12
+      touch set*); under `--dispatched`, `py -3.14
       .claude/scripts/dispatch_board.py held <group> <path>...` first,
       whose 1 or 2 files it so too, named in `decisions`, as is one the
       class refuses. Decide a judgement here, the recommended option
@@ -911,8 +911,8 @@ target*)
      once line 9 dropped the branch:
 
      ```bash
-     py -3.12 .claude/scripts/dispatch_board.py tasks done <n>
-     py -3.12 .claude/scripts/dispatch_board.py tasks back <n>
+     py -3.14 .claude/scripts/dispatch_board.py tasks done <n>
+     py -3.14 .claude/scripts/dispatch_board.py tasks back <n>
      ```
 
      Owed work: `done owed --branch <b>`. Exit 2 is reported, not a stop,

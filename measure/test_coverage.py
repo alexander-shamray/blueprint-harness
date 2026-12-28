@@ -104,7 +104,7 @@ class PlanTest(unittest.TestCase):
     def test_the_suites_are_the_ones_readme_tells_a_reader_to_run(self):
         readme = (pathlib.Path(coverage.__file__).parent.parent / "README.md").read_text("utf-8")
         tests = readme.split("\n## Tests\n", 1)[1].split("```", 2)[1]
-        listed = re.findall(r"^py -3\.12 -m unittest discover -s (\S+) -t (\S+)$", tests, re.M)
+        listed = re.findall(r"^py -3\.14 -m unittest discover -s (\S+) -t (\S+)$", tests, re.M)
         self.assertEqual(listed, list(coverage.PYTHON_SUITES))
 
     def test_a_missing_tool_is_named_and_its_stack_skipped(self):
@@ -118,7 +118,7 @@ class PlanTest(unittest.TestCase):
         with mock.patch.object(coverage.importlib.util, "find_spec", lambda name: None):
             self.assertEqual(
                 coverage.plan(self.repo, self.out),
-                ([], ["Python skipped: no coverage.py (py -3.12 -m pip install coverage)"]))
+                ([], ["Python skipped: no coverage.py (py -3.14 -m pip install coverage)"]))
 
 
 class MeasureTest(unittest.TestCase):

@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "payload/.github/setup-gate"))
 import setup_coverage  # noqa: E402  (the payload's copy, put on the path above)
 import setup_docs  # noqa: E402
 
-GENERATE = "run `py -3.12 payload/.github/setup-gate/setup_docs.py generate`"
+GENERATE = "run `py -3.14 payload/.github/setup-gate/setup_docs.py generate`"
 
 
 class ThisRepositoryTests(unittest.TestCase):

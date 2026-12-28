@@ -265,7 +265,7 @@ class EveryReaderOfAPrivateTargetTests(unittest.TestCase):
         # A workflow that joins them prints to a public log: look at every step of it before it is added here.
         secret = re.compile(r"secrets\.(PRIVATE_TARGETS|HARNESS_SYNC_TOKEN|RULESETS_READ_TOKEN)\b|secrets: inherit")
         self.assertEqual(
-            {"ci.yml", "main-red-guard.yml", "python-next.yml", "rulesets.yml", "runner-watch.yml", "sync.yml"},
+            {"ci.yml", "main-red-guard.yml", "rulesets.yml", "runner-watch.yml", "sync.yml"},
             {path.name for path in WORKFLOWS.glob("*.y*ml")
              if secret.search(path.read_text(encoding="utf-8"))})
 

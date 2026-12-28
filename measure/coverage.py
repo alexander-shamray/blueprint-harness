@@ -130,7 +130,7 @@ def plan(repo, out):
             app / "coverage"))
     if (repo / "harness_sync").is_dir():
         if importlib.util.find_spec("coverage") is None:
-            notes.append("Python skipped: no coverage.py (py -3.12 -m pip install coverage)")
+            notes.append("Python skipped: no coverage.py (py -3.14 -m pip install coverage)")
         else:
             data = out / ".coverage"
             include = ",".join(f"{start.removesuffix('/tests')}/*" for start, _ in PYTHON_SUITES)

@@ -208,19 +208,19 @@ class RenderTests(unittest.TestCase):
             return any(_covers(rule, f"Bash({command})") for rule in ask)
         for command in (
             "bash artifacts/handoff/fix-settings.sh",
-            "py -3.12 artifacts/handoff/file-issue.py",
+            "py -3.14 artifacts/handoff/file-issue.py",
             "bash .claude/worktrees/conductshare/artifacts/handoff/verdict-g1.sh",
-            "py -3.12 .claude/worktrees/x/artifacts/handoff/apply-again.py"
+            "py -3.14 .claude/worktrees/x/artifacts/handoff/apply-again.py"
         ):
             with self.subTest(command=command):
                 self.assertTrue(asked(command))
         for command in (
             "bash artifacts/other.sh",
             "bash .claude/scripts/pr-state.sh 1",
-            "py -3.12 artifacts/x.py",
+            "py -3.14 artifacts/x.py",
             "python artifacts/handoff/x.py",
             "cat artifacts/handoff/x.sh",
-            "py -3.12 .claude/scripts/dispatch_board.py handoff G1 artifacts/handoff/x.sh"
+            "py -3.14 .claude/scripts/dispatch_board.py handoff G1 artifacts/handoff/x.sh"
         ):
             with self.subTest(command=command):
                 self.assertFalse(asked(command))

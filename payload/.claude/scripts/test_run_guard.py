@@ -164,7 +164,7 @@ class ALauncherCheckout:
                 f"log={self.quoted(self.log)}\n"
                 f"gate={self.quoted(self.gate)}\n"
                 "selector=\n"
-                'case "$1" in -3.12|-3) selector="$1"; shift ;; esac\n'
+                'case "$1" in -3.14|-3) selector="$1"; shift ;; esac\n'
                 f'said="{name}${{selector:+ $selector}}"\n'
                 'site=\n'
                 'case "$1 $2" in "-S -P") site="-S -P"; shift 2 ;; *) echo "$said starts without -S -P" >> "$log" ;; esac\n'
@@ -224,7 +224,7 @@ class ALauncherCheckout:
 
 
 class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.TestCase):
-    """A guard wired to `py -3.12` cannot start where `py` is absent, and a hook that cannot start does not block.
+    """A guard wired to `py -3.14` cannot start where `py` is absent, and a hook that cannot start does not block.
 
     `python -m unittest` runs the guards' modules and never the wiring, so these cases are the wiring's own.
     """
@@ -323,14 +323,14 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
                 self.assertIn("no CLAUDE_PROJECT_DIR", out.stderr)
 
     def test_no_hook_command_names_a_windows_only_interpreter(self):
-        # Every hook, not the guards alone: an index hook wired as a raw `py -3.12` exited 127 on every call where
+        # Every hook, not the guards alone: an index hook wired as a raw `py -3.14` exited 127 on every call where
         # `py` is absent, and each one's launcher picks the interpreter instead.
         found = self.commands()
         self.assertTrue(self.guard_commands(), "no guard is registered at all")
         self.assertGreater(len(found), len(self.guard_commands()), "only the guards were read")
         for command in found:
             with self.subTest(command=command):
-                self.assertNotIn("py -3.12", command)
+                self.assertNotIn("py -3.14", command)
                 # Nor `python3`, which on Windows is the Store's execution alias: on PATH and not Python.
                 self.assertNotRegex(command, r"(^|\s)python3(\s|$)")
 
@@ -350,10 +350,10 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         # probe lines, not the first mention: the `command -v` block above them names the remembered candidate.
         code = "\n".join(self.code())
         # Present first: `find` answers -1 for a missing probe, which is less than any position.
-        self.assertIn('py -3.12 -S -P -c "$probe"', code)
+        self.assertIn('py -3.14 -S -P -c "$probe"', code)
         self.assertIn('python3 -S -P -c "$probe"', code)
-        self.assertLess(code.find('py -3.12 -S -P -c "$probe"'), code.find('python3 -S -P -c "$probe"'))
-        self.assertIn("judge py -3.12", code)
+        self.assertLess(code.find('py -3.14 -S -P -c "$probe"'), code.find('python3 -S -P -c "$probe"'))
+        self.assertIn("judge py -3.14", code)
         self.assertIn("judge python3", code)
 
     def test_the_launcher_reaches_a_host_that_only_has_python(self):
@@ -365,7 +365,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         self.assertLess(code.find('python3 -S -P -c "$probe"'), code.find('python -S -P -c "$probe"'))
 
     def test_a_launcher_that_is_present_but_broken_is_passed_over(self):
-        # `command -v` proves a name exists, not that it runs: a `py` with no 3.12, or the Store alias. Stand-ins
+        # `command -v` proves a name exists, not that it runs: a `py` with no 3.14, or the Store alias. Stand-ins
         # on a PATH of their own, in a copy of the launcher, so that neither meets this checkout's mark.
         bin_dir = Path(tempfile.mkdtemp(prefix="launcher-"))
         self.addCleanup(shutil.rmtree, str(bin_dir), ignore_errors=True)
@@ -379,7 +379,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
             script = bin_dir / name
             script.write_text(
                 "#!/bin/sh\n"
-                'if [ "$1" = -3.12 ] || [ "$1" = -3 ]; then shift; fi\n'
+                'if [ "$1" = -3.14 ] || [ "$1" = -3 ]; then shift; fi\n'
                 'if [ "$1 $2" = "-S -P" ]; then shift 2; else exit 3; fi\n'
                 f'if [ "$1" = -c ]; then exit {0 if probe_ok else 1}; fi\n'
                 f'echo "ran {name} $(basename "$1")"\n',
@@ -422,12 +422,12 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
             self.assertEqual("", out.stdout.strip())
             self.assertIn("no Python 3.12", out.stderr)
 
-        # A `py` with 3.13 and no 3.12 satisfies the floor: the exact selector fails and the generic one runs.
+        # A `py` with 3.13 and no 3.14 satisfies the floor: the exact selector fails and the generic one runs.
         for name in ("py", "python3", "python"):
             (bin_dir / name).unlink(missing_ok=True)
         (bin_dir / "py").write_text(
             "#!/bin/sh\n"
-            'if [ "$1" = -3.12 ]; then exit 1; fi\n'
+            'if [ "$1" = -3.14 ]; then exit 1; fi\n'
             'if [ "$1" = -3 ]; then shift; fi\n'
             'if [ "$1 $2" = "-S -P" ]; then shift 2; else exit 3; fi\n'
             'if [ "$1" = -c ]; then exit 0; fi\n'
@@ -435,7 +435,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
             encoding="utf-8",
             newline="\n")
         (bin_dir / "py").chmod(0o755)
-        with self.subTest(broken="py -3.12 only"):
+        with self.subTest(broken="py -3.14 only"):
             out = launch()
             self.assertEqual("ran py -3 guard-git-argv.py", out.stdout.strip(), out.stderr)
 
@@ -453,7 +453,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         env["PYTHONUSERBASE"] = str(root / "userbase")
         # Each interpreter the launcher could choose here, and this one, which proves the plant runs at all.
         sites = set()
-        for command in ([sys.executable], ["py", "-3.12"], ["python3"], ["python"]):
+        for command in ([sys.executable], ["py", "-3.14"], ["python3"], ["python"]):
             if shutil.which(command[0]) is None:
                 continue
             found = subprocess.run(
@@ -537,7 +537,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
         self.judges_twice_without(box, canary)
 
     def test_the_launcher_judges_once_rather_than_falling_back(self):
-        # `py -3.12 … || python3 …` re-runs the guard whenever it exits non-zero, so a refusal is judged twice.
+        # `py -3.14 … || python3 …` re-runs the guard whenever it exits non-zero, so a refusal is judged twice.
         # Asked of the `judge` lines: the argument check and the closed set use `||` for their own refusals.
         code = self.code()
         runs = [line for line in code if "judge " in line]
@@ -680,15 +680,15 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
     def test_only_the_candidate_probed_first_is_ever_remembered(self):
         # A mark that could name a later candidate would choose, so a host whose first candidate fails its probe
         # is never remembered and pays the probe on every call.
-        with self.subTest(first="py -3.12"):
+        with self.subTest(first="py -3.14"):
             box = self.checkout()
             box.stand_in("py")
             box.stand_in("python3")
             box.launch()
-            self.assertEqual(["run-guard.py-3.12"], box.marks())
+            self.assertEqual(["run-guard.py-3.14"], box.marks())
             before = box.ran()
             self.assertEqual(0, box.launch().returncode)
-            self.assertEqual(["py -3.12 proves guard-git-argv.py"], box.since(before))
+            self.assertEqual(["py -3.14 proves guard-git-argv.py"], box.since(before))
 
         with self.subTest(first="python"):
             box = self.checkout()
@@ -699,13 +699,13 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
             self.assertEqual(0, box.launch().returncode)
             self.assertEqual(["python proves guard-git-argv.py"], box.since(before))
 
-        with self.subTest(chosen="py -3", first="py -3.12"):
+        with self.subTest(chosen="py -3", first="py -3.14"):
             box = self.checkout()
-            box.stand_in("py", probe={"-3.12": 1, "-3": 0})
+            box.stand_in("py", probe={"-3.14": 1, "-3": 0})
             for _ in range(2):
                 before = box.ran()
                 self.assertEqual(0, box.launch().returncode)
-                self.assertEqual(["py -3.12 probe", "py -3 probe", "py -3 runs guard-git-argv.py"], box.since(before))
+                self.assertEqual(["py -3.14 probe", "py -3 probe", "py -3 runs guard-git-argv.py"], box.since(before))
             self.assertEqual([], box.marks())
 
         with self.subTest(chosen="python", first="python3"):
@@ -842,7 +842,7 @@ class TheLauncherProvesWhatItRemembers(LauncherMarkCases, unittest.TestCase):
         box.stand_in("python3", probe=1)
         box.stand_in("python")
         box.script("canary", f"echo 'canary ran' >> {box.quoted(box.log)}\n")
-        for spelling in ("python", "py -3.12", "canary", "sh -c canary"):
+        for spelling in ("python", "py -3.14", "canary", "sh -c canary"):
             with self.subTest(spelling=spelling):
                 box.forge(spelling)
                 before = box.ran()

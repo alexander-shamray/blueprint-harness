@@ -2999,7 +2999,7 @@ class TheMinutes(Workspace):
     """What is left of the included minutes, over a GitHub that answers what each case sets."""
 
     SHOP, TILL = "o/secret-shop", "o/secret-till"
-    LINE = "py -3.12 tools/ci-runner/ci-runner.py overflow"
+    LINE = "py -3.14 tools/ci-runner/ci-runner.py overflow"
 
     def setUp(self):
         super().setUp()
@@ -4558,7 +4558,7 @@ Path(__file__).with_name("edit.py.receipt").write_text("head %s\\n%s\\n", encodi
 """
 
 
-HELPER = "py -3.12 .claude/scripts/conduct_board.py"
+HELPER = "py -3.14 .claude/scripts/conduct_board.py"
 
 
 class TheAnswersFromTheRunViewer(Workspace):

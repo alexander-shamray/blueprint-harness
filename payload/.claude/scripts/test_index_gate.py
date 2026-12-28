@@ -34,7 +34,7 @@ def _bash():
 def python_312():
     """Whether pick-python.sh's rule finds an interpreter here: its candidates against its 3.12 floor."""
     probe = "import sys; sys.exit(sys.version_info < (3, 12))"
-    for candidate in (["py", "-3.12"], ["py", "-3"], ["python3"], ["python"]):
+    for candidate in (["py", "-3.14"], ["py", "-3"], ["python3"], ["python"]):
         if shutil.which(candidate[0]) and subprocess.run(
             [*candidate, "-c", probe],
             capture_output=True

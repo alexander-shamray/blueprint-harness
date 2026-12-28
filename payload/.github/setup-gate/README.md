@@ -57,7 +57,7 @@ to warnings, so `mkdocs build --strict` fails on each.
   `artifacts/`:
 
   ```bash
-  py -3.12 -m venv artifacts/site-venv
+  py -3.14 -m venv artifacts/site-venv
   artifacts/site-venv/Scripts/python -m pip install --require-hashes --no-deps -r .github/setup-gate/site-requirements.txt
   artifacts/site-venv/Scripts/python -m mkdocs serve
   ```
@@ -100,7 +100,7 @@ missing, old or the wrong program, and 2 when the manifest cannot be read.
 ## The doctor
 
 `doctor.py` sets a machine up from the same manifests. `doctor.sh`, on macOS
-and Linux, and `doctor.ps1`, on Windows, start it, and install Python 3.12
+and Linux, and `doctor.ps1`, on Windows, start it, and install Python 3.14
 first, once agreed to, where there is none. Run from a clone's root, it reads
 that clone's manifest, for every role or the one `--role` names; from the
 harness's clone, `--repo <name>` reads another repository's and `--all` every
@@ -210,12 +210,12 @@ in the `gate-suites` job of `gates.yml`. Locally,
 from the clone's root:
 
 ```bash
-py -3.12 -m unittest discover -s .github/setup-gate
-py -3.12 .github/setup-gate/setup_docs.py check
-py -3.12 .github/setup-gate/setup_coverage.py
-py -3.12 .github/setup-gate/setup_docs.py generate
-py -3.12 .github/setup-gate/setup_docs.py check-tools --role developer
-py -3.12 .github/setup-gate/setup_docs.py check-tools --json
-py -3.12 .github/setup-gate/doctor.py check
-py -3.12 .github/setup-gate/setup_docs.py links
+py -3.14 -m unittest discover -s .github/setup-gate
+py -3.14 .github/setup-gate/setup_docs.py check
+py -3.14 .github/setup-gate/setup_coverage.py
+py -3.14 .github/setup-gate/setup_docs.py generate
+py -3.14 .github/setup-gate/setup_docs.py check-tools --role developer
+py -3.14 .github/setup-gate/setup_docs.py check-tools --json
+py -3.14 .github/setup-gate/doctor.py check
+py -3.14 .github/setup-gate/setup_docs.py links
 ```

@@ -1,4 +1,4 @@
-"""Command line for the harness sync: `py -3.12 -m harness_sync apply|check|open-pr|legs|guard|... ...`."""
+"""Command line for the harness sync: `py -3.14 -m harness_sync apply|check|open-pr|legs|guard|... ...`."""
 
 import argparse
 import importlib.util

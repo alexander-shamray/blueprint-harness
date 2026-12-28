@@ -1,7 +1,7 @@
 ---
 description: Open a pull request with a body in the house form
 argument-hint: "[title — omit to derive it from the commits]"
-allowed-tools: Read, Grep, Glob, Write, Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git push -u origin:*), Bash(git push origin:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(bash .claude/scripts/git-push-force.sh), Bash(bash .claude/scripts/commit-form.sh:*), Bash(bash .claude/scripts/git-reword-pr.sh:*), Bash(bash .claude/scripts/gh-pr-body.sh:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks state:*)
+allowed-tools: Read, Grep, Glob, Write, Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git push -u origin:*), Bash(git push origin:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(bash .claude/scripts/git-push-force.sh), Bash(bash .claude/scripts/commit-form.sh:*), Bash(bash .claude/scripts/git-reword-pr.sh:*), Bash(bash .claude/scripts/gh-pr-body.sh:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks state:*)
 ---
 
 Open a PR for the current branch. Title: $ARGUMENTS — if empty, derive it
@@ -188,7 +188,7 @@ before the workflow reports it:
 
 ```bash
 bash .claude/scripts/pr-closure-input.sh <n> |
-    py -3.12 .github/closure-gate/closure_gate.py
+    py -3.14 .github/closure-gate/closure_gate.py
 ```
 
 Do not include a test-plan section while the repo has nothing to run. Where
@@ -233,7 +233,7 @@ it. A branch whose commits all carry it is left alone.
 Then mark each issue's *In progress* row:
 
 ```bash
-py -3.12 .claude/scripts/dispatch_board.py tasks state <issue> 'PR #<n> open'
+py -3.14 .claude/scripts/dispatch_board.py tasks state <issue> 'PR #<n> open'
 ```
 
 Owed work: `state owed '…' --branch <b>`. Exit 2 is reported, not a

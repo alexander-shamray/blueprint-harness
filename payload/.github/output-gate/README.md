@@ -53,10 +53,10 @@ reads what a build left. The suite needs no build, so a target runs it in a
 CI job that builds nothing; the gate runs behind a restore and a build of the
 root solution, in whichever job of the target's CI does those, and a target
 that runs only the suite has the gate's own cases proved and its own tree not
-yet read. `py -3.12 .github/output-gate/output_gate.py` runs the gate on the
+yet read. `py -3.14 .github/output-gate/output_gate.py` runs the gate on the
 repository it sits in, or on the one `--repo` names.
 
-`py -3.12 -m unittest discover -s .github/output-gate` runs the suite. A tree
+`py -3.14 -m unittest discover -s .github/output-gate` runs the suite. A tree
 this gate does not walk is invisible to every test that builds its own, and
 the suite builds every tree it reads, so it never reads the target's real
 one; a target that wants its real repository read keeps a suite of its own

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs one code-index hook that is not a hint, `index-hook.sh <event> <hook>.py`, under the interpreter
-# pick-python.sh chooses: a raw `py -3.12` exits 127 where there is no Windows launcher, so the root check and the index refresh
+# pick-python.sh chooses: a raw `py -3.14` exits 127 where there is no Windows launcher, so the root check and the index refresh
 # never ran on macOS or Linux. On any non-zero exit this prints the line below instead, and it never exits 2,
 # since exit 2 under PreToolUse refuses the call. Why: docs/harness-boundaries.md (*Index hint hooks and hook wiring*).
 

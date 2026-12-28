@@ -26,7 +26,6 @@ REACH = (
     ".claude/scripts/test_conduct_watch.py",
     ".gitattributes",
     ".github/workflows/ci.yml",
-    ".github/workflows/python-next.yml",
     ".gitignore",
     ".harness/conduct.json",
     ".harness/config.json",

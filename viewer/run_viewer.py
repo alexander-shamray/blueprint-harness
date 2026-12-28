@@ -1,6 +1,6 @@
 """A local page that follows /conduct and /dispatch runs by their logs.
 
-Usage: py -3.12 viewer/run_viewer.py [--port 5310] [--root <main checkout>] [--link], then open the link it prints.
+Usage: py -3.14 viewer/run_viewer.py [--port 5310] [--root <main checkout>] [--link], then open the link it prints.
 It reads runs, task lists, transcripts and GitHub, and writes artifacts/viewer/ and the owner's answers, to a run's inbox.
 """
 
@@ -135,7 +135,7 @@ def same(given, secret):
     return hmac.compare_digest(given.encode("utf-8", "replace"), secret.encode())
 
 
-NO_KEY = "этот браузер не показал ключ: откройте ссылку, которую печатает py -3.12 viewer/run_viewer.py --link"
+NO_KEY = "этот браузер не показал ключ: откройте ссылку, которую печатает py -3.14 viewer/run_viewer.py --link"
 # What a browser with no key yet is given at the page's address, and what the link gives for the key. The step to the page
 # is this document's own, since a cookie for this site alone is not sent after a redirect that another site began.
 DOOR = '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Запуски</title>{}</html>'

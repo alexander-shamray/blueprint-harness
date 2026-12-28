@@ -1,6 +1,6 @@
 """The duplication gate's suite. It needs git and not node: a Python program stands in for jscpd's.
 
-    py -3.12 -m unittest discover -s .github/duplication-gate
+    py -3.14 -m unittest discover -s .github/duplication-gate
 """
 
 import io

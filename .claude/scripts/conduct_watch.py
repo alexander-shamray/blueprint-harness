@@ -1,6 +1,6 @@
 """One Telegram message per stop of a /conduct run, since a dead session reports nothing.
 
-Usage: pyw -3.12 conduct_watch.py --root <main checkout>, every ten minutes from the scheduled task
+Usage: pyw -3.14 conduct_watch.py --root <main checkout>, every ten minutes from the scheduled task
 conduct-watch-install.ps1 registers. Windows only. It only notifies: it restarts nothing.
 """
 

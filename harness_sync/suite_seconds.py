@@ -149,7 +149,7 @@ def body(lines: list[str], run_url: str) -> str:
 
 Severity: medium.
 
-Run `py -3.12 -m harness_sync suite-seconds --write` and commit `{SECONDS}` as it writes it. For a line that asks for \
+Run `py -3.14 -m harness_sync suite-seconds --write` and commit `{SECONDS}` as it writes it. For a line that asks for \
 another slice, add it to the matrix in `.github/workflows/ci.yml` too (docs/harness-boundaries.md, *The suite's shard \
 runner*).
 

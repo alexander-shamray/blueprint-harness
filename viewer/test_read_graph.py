@@ -1574,7 +1574,7 @@ class GraphTests(Case):
         self.assertEqual(
             (
                 "Разрешить запуск скрипта: Запустить?",
-                f"! py -3.12 {(self.root / 'artifacts/handoff/a.py').as_posix()}",
+                f"! py -3.14 {(self.root / 'artifacts/handoff/a.py').as_posix()}",
                 1),
             tuple(found["Q2"][key] for key in ("what", "command", "steps")))
         self.assertEqual(
@@ -1625,7 +1625,7 @@ class GraphTests(Case):
         ):
             self.put(
                 self.night / "A1.json",
-                {"reason": "run ! bash /tmp/x.sh, ! bash .claude/scripts/../x.sh or ! py -3.12 x.py"})
+                {"reason": "run ! bash /tmp/x.sh, ! bash .claude/scripts/../x.sh or ! py -3.14 x.py"})
             self.put(records, {tree: {**record, **other}})
             with self.subTest(other):
                 self.assertEqual("", self.yours()["now"][0]["command"])

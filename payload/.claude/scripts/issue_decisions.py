@@ -308,7 +308,7 @@ def _synced(number):
     why = sync_row(number)
     if why is not None:
         raise RowNotSynced(f"#{number} changed on GitHub but its task-list row did not ({why}); run "
-                           f"py -3.12 .claude/scripts/dispatch_board.py tasks sync {number}")
+                           f"py -3.14 .claude/scripts/dispatch_board.py tasks sync {number}")
 
 
 def record(number, question, answer, day, holds=False):

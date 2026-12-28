@@ -1,6 +1,6 @@
 """Sets a machine up from the setup manifests: .github/setup-gate/README.md, *The doctor*, owns its commands.
 
-`doctor.sh` and `doctor.ps1` start it, installing Python 3.12 first where there is none."""
+`doctor.sh` and `doctor.ps1` start it, installing Python 3.14 first where there is none."""
 
 from __future__ import annotations
 
@@ -448,9 +448,9 @@ def shell_argv(script: str, shell: str) -> list[str]:
 
 
 def step_argv(commands: list[str], shell: str, system: str) -> list[str]:
-    """The step as one script that stops at the first failure, `py -3.12` spelt as this system spells it."""
+    """The step as one script that stops at the first failure, `py -3.14` spelt as this system spells it."""
     if system != "windows":
-        commands = [re.sub(r"\bpy -3\.12(?!\S)", "python3.12", command) for command in commands]
+        commands = [re.sub(r"\bpy -3\.14(?!\S)", "python3.14", command) for command in commands]
     if shell != "bash":
         commands = [
             "$ErrorActionPreference = 'Stop'",

@@ -214,9 +214,9 @@ class ShipRetriesARoundItsOwnBriefLost(unittest.TestCase):
         self.five = self.text[self.text.index("5. **The local review.**"):self.text.index("6. **Merge, then tear")]
 
     def test_the_check_runs_before_the_reviewer_is_spawned_and_its_1_is_not_a_stop(self):
-        call = self.five.index("py -3.12 .claude/scripts/review_brief.py <diff> <bar>")
+        call = self.five.index("py -3.14 .claude/scripts/review_brief.py <diff> <bar>")
         self.assertLess(
-            self.five.index("py -3.12 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md"),
+            self.five.index("py -3.14 .claude/scripts/review_brief.py bar artifacts/review/<slug>-bar.md"),
             call)
         self.assertLess(call, self.five.index("spawn branch-reviewer"))
         row = self.text[self.text.index("| A helper or a guarded git command exits"):self.text.index("| This branch's PR")]

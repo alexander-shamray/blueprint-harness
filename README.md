@@ -14,7 +14,7 @@ with and why, each line with its owner.
 
 - `targets.json` — the public repositories a sync reaches; it reaches the
   private ones too (*The private targets*).
-- `harness_sync/` — the sync tool, Python 3.12 standard library only; its
+- `harness_sync/` — the sync tool, Python 3.14 standard library only; its
   tests are in `harness_sync/tests/`.
 - `docs/` — this repository's own documents beside the rendered ones (*The
   rendered root*): `FEATURES.md` and `TECH-STACK.md`, the two pages for a
@@ -138,9 +138,6 @@ with and why, each line with its owner.
   that turns either red is seen in that run and is reverted as any other. A
   `ci.yml` GitHub cannot start reports no required check, so its pull request
   cannot land.
-- `.github/workflows/python-next.yml` — the whole of `ci.yml` again on each
-  pull request, on the Python every repository moves to
-  (`docs/harness-local.md`, *Ship checks*).
 - `.github/workflows/codeql.yml` — CodeQL's default suite over this
   repository's Python and workflows, the payload's included (*Changes*).
 - `.github/workflows/sync.yml` — the sync pull request `main`'s payload opens
@@ -200,7 +197,7 @@ its sessions run under the harness it develops.
   `conduct_watch.py` with `conduct-watch-install.ps1`, their suites, and
   `local_commands.py`.
 - **Change a harness file under `payload/`**, never at the root. The root copy
-  reaches `main` only through a sync pull request (`py -3.12 -m harness_sync
+  reaches `main` only through a sync pull request (`py -3.14 -m harness_sync
   apply --payload payload --target . --commit <main sha>`), never as a direct
   edit, and the drift gate refuses a root file that differs from the payload
   at the commit the manifest names.
@@ -875,7 +872,7 @@ is free with it, where that issue was the one that said so.
 From the main checkout:
 
 ```bash
-py -3.12 viewer/run_viewer.py
+py -3.14 viewer/run_viewer.py
 ```
 
 Then open the link it prints. **The link holds a key, and nothing is answered
@@ -1048,8 +1045,8 @@ it was cut short.
 ## Counting runs and waits
 
 ```bash
-py -3.12 -m measure.runs --project 'C--dev-ashamray-blueprint-harness--claude-worktrees-*' --since 2026-12-25
-py -3.12 -m measure.runs --project <directory or glob> --since <day> --last 10   # the ten newest that merged
+py -3.14 -m measure.runs --project 'C--dev-ashamray-blueprint-harness--claude-worktrees-*' --since 2026-12-25
+py -3.14 -m measure.runs --project <directory or glob> --since <day> --last 10   # the ten newest that merged
 ```
 
 It reads the sessions under `~/.claude/projects` that merged a pull request and
@@ -1062,9 +1059,9 @@ counted without one.
 ## Counting lines
 
 ```bash
-py -3.12 -m measure.lines                  # every target, now and 30 days ago
-py -3.12 -m measure.lines --days 7 --json
-py -3.12 -m measure.lines --from-head <checkout> <checkout>   # any others
+py -3.14 -m measure.lines                  # every target, now and 30 days ago
+py -3.14 -m measure.lines --days 7 --json
+py -3.14 -m measure.lines --from-head <checkout> <checkout>   # any others
 ```
 
 Checkouts named on the line replace the targets. `--from-head` counts back
@@ -1119,8 +1116,8 @@ growth.
 ## Measuring coverage
 
 ```bash
-py -3.12 -m measure.coverage               # every target, now
-py -3.12 -m measure.coverage --json <checkout> <checkout>   # any others
+py -3.14 -m measure.coverage               # every target, now
+py -3.14 -m measure.coverage --json <checkout> <checkout>   # any others
 ```
 
 It runs each repository's unit tests with line coverage, in the checkout as
@@ -1161,17 +1158,17 @@ language none of these runners measures.
 ## Tests
 
 ```bash
-py -3.12 -m unittest discover -s harness_sync/tests -t .
-py -3.12 -m unittest discover -s measure -t .
-py -3.12 -m unittest discover -s viewer -t .
-py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
-py -3.12 -m unittest discover -s setup -t setup
+py -3.14 -m unittest discover -s harness_sync/tests -t .
+py -3.14 -m unittest discover -s measure -t .
+py -3.14 -m unittest discover -s viewer -t .
+py -3.14 -m unittest discover -s tools/ci-runner -t tools/ci-runner
+py -3.14 -m unittest discover -s setup -t setup
 ```
 
 The viewer's suites go with its parts: `test_page_<part>.py` holds what
 `viewer/page/<part>.js` shows, and `test_read_<part>.py` what
 `viewer/read_<part>.py` reads. After a change to a part run its own suite first,
-as `py -3.12 -m unittest viewer.test_page_tasks`, and the whole before the push.
+as `py -3.14 -m unittest viewer.test_page_tasks`, and the whole before the push.
 A part with no suite of its name is held by others: `read_resources.py` by
 `test_page_resources.py`, `test_api_limit.py` and `test_read_nights.py`,
 `lookup.js` by `test_page_memory.py` and `test_page_screens.py`, and `words.js`,
@@ -1220,19 +1217,19 @@ declares it: the others read it, or call that part's setter.
 
 After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run
-`py -3.12 payload/.github/setup-gate/setup_docs.py generate` and commit the
+`py -3.14 payload/.github/setup-gate/setup_docs.py generate` and commit the
 documents and the `mkdocs.yml` it writes: the payload's copy, since the
 rendered root's is a sync behind it. A script that starts a program the
 manifest does not name fails the `setup` suite until the manifest names it.
 
-Use `py -3.12`, not `python`: CI pins the version
+Use `py -3.14`, not `python`: CI pins the version
 `payload/.harness/python-version` names, and a local default may be newer.
 `harness_sync/tests/test_python_version.py` runs the payload's Python version
 gate over this repository, so a file that names another version is red. It
 leaves out the rendered files, which are a sync behind, and two records of the
 past, `IMPORT.md` and `docs/baseline-2026-11.md`.
 
-The game day, `py -3.12 -m harness_sync.game_day`, applies the payload to a
+The game day, `py -3.14 -m harness_sync.game_day`, applies the payload to a
 scratch target and causes, for real, each condition a guard or gate claims to
 catch: every guard fired through the hook command the rendered settings wire,
 a managed file edited under the drift gate, and a task list edited by hand
@@ -1245,21 +1242,21 @@ it names, with the suite that holds it.
 To run the drift gate against a target, from this repository:
 
 ```bash
-py -3.12 -m harness_sync check --target <dir>
+py -3.14 -m harness_sync check --target <dir>
 ```
 
 To run the comment gate over a branch, which it reads as committed:
 
 ```bash
-py -3.12 .github/comment-gate/comment_gate.py --base origin/main --head HEAD
+py -3.14 .github/comment-gate/comment_gate.py --base origin/main --head HEAD
 ```
 
 To run the list-shape gate over it, and to fix the lists it names in the
 working tree:
 
 ```bash
-py -3.12 payload/.github/list-shape-gate/list_shape_gate.py --base origin/main
-py -3.12 payload/.github/list-shape-gate/list_shape_gate.py --base origin/main --fix
+py -3.14 payload/.github/list-shape-gate/list_shape_gate.py --base origin/main
+py -3.14 payload/.github/list-shape-gate/list_shape_gate.py --base origin/main --fix
 ```
 
 `.github/list-shape-gate/config.json` says every file of this repository's own
@@ -1285,8 +1282,8 @@ rendered="$(mktemp -d)"
   mkdir -p "$rendered/.harness"
   jq -s '.[0].local += [.[1].local[] | select(startswith(".claude/") or startswith("docs/commands/"))] | .[0]' \
     targets/blueprint-backend.config.json .harness/config.json > "$rendered/.harness/config.json"
-  py -3.12 -m harness_sync apply --payload payload --target "$rendered" --commit "$(git rev-parse HEAD)"
-  cd "$rendered" && py -3.12 -m unittest discover -s .claude/scripts
+  py -3.14 -m harness_sync apply --payload payload --target "$rendered" --commit "$(git rev-parse HEAD)"
+  cd "$rendered" && py -3.14 -m unittest discover -s .claude/scripts
 ); status=$?
 rm -rf "$rendered"
 [ "$status" -eq 0 ]
@@ -1307,7 +1304,7 @@ Ubuntu leg runs the gate suites too. No leg reports a required check: the
 `payload-viewer`. The legs are one result to all three, so a red leg of any host
 turns each of them red. Each leg uploads the times its run recorded as the
 `harness-timings-<os>-slice-<i>-of-<n>` artefact, which
-`harness_timings.py report` reads and `py -3.12 -m harness_sync suite-seconds
+`harness_timings.py report` reads and `py -3.14 -m harness_sync suite-seconds
 --write` renews `suite-seconds.json`, the seconds the slices are cut by, from
 (`docs/harness-boundaries.md`, *The suite's shard runner*).
 
@@ -1680,7 +1677,7 @@ are two files, and the second raises its alert on this repository's own sync.
 
 `rulesets/main.json` owns the eight required checks, each other public
 target's, and the floor every repository's `main` ruleset meets: the rules, no
-bypass and no approval required. `py -3.12 -m harness_sync ruleset-check
+bypass and no approval required. `py -3.14 -m harness_sync ruleset-check
 [--effective] [<repo>...]` reads each live ruleset and exits 1 with a line per
 difference, and `ruleset-apply <repo>` applies the data to one repository and
 then runs the check; a private target's checks come from the owner's list (*The

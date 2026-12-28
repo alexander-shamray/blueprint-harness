@@ -10,8 +10,8 @@ is* hold their reasons and detail and cite this file for the rule.
 
 ## Hard rules
 
-- **`py -3.12`, not `python`**: `.harness/python-version` names what CI
-  pins, and the local default is newer.
+- **`py -3.14`, not `python`**: `.harness/python-version` names what CI
+  pins, and the local default may differ.
 - **File permission rules take `Edit(...)`, never `Write(...)`**: a
   `Write(path)` rule matches nothing and stops Claude Code from starting
   (`docs/harness-boundaries.md`, *Edit denies and agent self-protection*).
@@ -115,7 +115,7 @@ loads*).
   applies all its edits or none and names the file on a miss; dry-run the
   anchors and say they matched. Name it without underscores.
 - **With a channel connected, the session runs the script itself**, as
-  `bash` or `py -3.12` and its path under `artifacts/handoff/`: an `ask`
+  `bash` or `py -3.14` and its path under `artifacts/handoff/`: an `ask`
   rule prompts for it under auto mode too, the channel relays the prompt,
   and the owner's Allow is the approval. A script running a command the
   deny core denies or editing outside the checkout, and a refused run, go
@@ -124,7 +124,7 @@ loads*).
   pastes straight into the prompt and its output lands in the session. A
   pasted line loses `_` and `*`, so a command holding either goes in a
   checked script and the line is `! bash <script>` or
-  `! py -3.12 <script>`. A `!` line runs in Git Bash, so a Windows path
+  `! py -3.14 <script>`. A `!` line runs in Git Bash, so a Windows path
   with backslashes loses them and the line dies on its first word with no
   output: give the script's path with forward slashes.
 - **The script writes a receipt beside itself**, in the one shape

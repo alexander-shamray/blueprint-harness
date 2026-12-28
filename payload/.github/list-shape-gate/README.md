@@ -50,8 +50,8 @@ an unknown key.
 `--fix` rewrites what the gate names, in the working tree:
 
 ```bash
-py -3.12 .github/list-shape-gate/list_shape_gate.py --base origin/main --fix
-py -3.12 .github/list-shape-gate/list_shape_gate.py --tree src --fix
+py -3.14 .github/list-shape-gate/list_shape_gate.py --base origin/main --fix
+py -3.14 .github/list-shape-gate/list_shape_gate.py --tree src --fix
 ```
 
 The first fixes the lists this branch touches, uncommitted lines included;
@@ -81,5 +81,5 @@ holding no write grant, once every verdict is posted.
 Locally, over a branch as it is committed:
 
 ```bash
-py -3.12 .github/list-shape-gate/list_shape_gate.py --base origin/main
+py -3.14 .github/list-shape-gate/list_shape_gate.py --base origin/main
 ```

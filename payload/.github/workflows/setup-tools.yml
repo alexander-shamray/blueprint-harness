@@ -41,7 +41,7 @@ jobs:
         id: setup
         if: ${{ hashFiles('setup/manifest.json') != '' }}
         with:
-          python-version: '3.12'
+          python-version: '3.14'
 
       # Exit 1 is something missing, the check's verdict; 2, or a crash's
       # traceback in place of the JSON, is the check failing. In
