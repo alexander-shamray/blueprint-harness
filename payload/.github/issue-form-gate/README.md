@@ -62,6 +62,6 @@ Its suite, then the gate, in the fast job of the target's CI workflow,
 which reads the labels with the job's token. Locally:
 
 ```bash
-py -3.12 -m unittest discover -s .github/issue-form-gate
-gh label list --limit 1000 --json name | py -3.12 .github/issue-form-gate/issue_form_gate.py
+py -3.14 -m unittest discover -s .github/issue-form-gate
+gh label list --limit 1000 --json name | py -3.14 .github/issue-form-gate/issue_form_gate.py
 ```

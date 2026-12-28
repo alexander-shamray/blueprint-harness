@@ -124,7 +124,7 @@ class _Child:
 
 
 class _Stdin:
-    """`sys.stdin` for one call as Windows hands it to `py -3.12`: the bytes
+    """`sys.stdin` for one call as Windows hands it to `py -3.14`: the bytes
     as sent, and text decoded in the ANSI code page."""
 
     def __init__(self, body):
@@ -2150,7 +2150,7 @@ class Refreshing(Base):
             self.assertEqual(self.mod.subprocess.DEVNULL, keywords[stream])
 
     def test_a_missing_console_script_falls_back_to_the_module(self):
-        """`py -3.12 -m pip` is a supported install and need not put the
+        """`py -3.14 -m pip` is a supported install and need not put the
         console script on PATH, which is why both `cbx` wrappers fall back
         the same way."""
         attempts = []

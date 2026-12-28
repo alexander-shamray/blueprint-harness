@@ -124,7 +124,7 @@ class OverviewTests(Case):
         self.state(status="running", session_id=None)
         path, _ = self.working()
         for given, last in (
-            ({"command": "py -3.12 x.py", "description": "Run the suite"}, ("Run the suite", "")),
+            ({"command": "py -3.14 x.py", "description": "Run the suite"}, ("Run the suite", "")),
             ({"command": "sed -i s/a/b/ x\nls"}, ("выполняет команду", "sed -i s/a/b/ x\nls")),
             ({"command": "ls", "description": " "}, ("выполняет команду", "ls")),
             ({"file_path": "a.py", "description": "not a command"}, ("a.py", ""))

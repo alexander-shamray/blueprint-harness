@@ -506,10 +506,10 @@ a person:
 
 **With a channel connected, the session runs its own script**
 (`.harness/agent-rules.md`, *Deciding and handing over*). It writes it under
-`artifacts/handoff/` and runs `bash artifacts/handoff/<script>` or `py -3.12
+`artifacts/handoff/` and runs `bash artifacts/handoff/<script>` or `py -3.14
 artifacts/handoff/<script>`. The base settings' `ask` rules cover those two
-spellings, and the same under `.claude/worktrees/<slug>/` from the main
-checkout, and nothing wider, so Claude Code prompts for each, under auto mode
+spellings, `py` with the version a move is leaving too, and the same under
+`.claude/worktrees/<slug>/` from the main checkout, and nothing wider, so Claude Code prompts for each, under auto mode
 too, where the classifier would otherwise decide it unasked; the Telegram
 channel relays that prompt to the owner with Allow and Deny
 (`claude/channel/permission`), where a `!` line could not be pasted. Allow is

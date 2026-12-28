@@ -59,7 +59,7 @@ def count(value):
 def command(script, digest):
     """The line that runs a script in the owner's terminal, "" where it is of no kind they are given or is not, by its
     digest, the one they were asked about."""
-    runner = {".sh": "bash", ".py": "py -3.12"}.get(script.suffix)
+    runner = {".sh": "bash", ".py": "py -3.14"}.get(script.suffix)
     if not runner or ".." in script.parts or not re.fullmatch(r"[\w ./:()~-]+", script.as_posix()):
         return ""
     try:

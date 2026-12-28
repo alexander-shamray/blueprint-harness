@@ -33,16 +33,16 @@ def notice(minute, name):
 class WhatACommandRuns(unittest.TestCase):
     def test_a_class_is_told_from_a_module_and_a_module_from_a_whole_suite(self):
         for command, kind in (
-            ("py -3.12 -m unittest viewer.test_page_tasks.TheCard", "class"),
-            ("py -3.12 -m unittest test_x.A.test_y -v", "class"),
-            ("py -3.12 -m unittest discover -s viewer -t . -k card", "class"),
-            ("cd s && py -3.12 -m unittest test_a test_b 2>&1 | tail -5", "module"),
-            ("py -3.12 -m unittest discover -s viewer -t . -p test_page_tasks.py", "module"),
-            ("py -3.12 payload/.claude/scripts/test_pr_checks.py", "module"),
-            ("py -3.12 -m unittest discover -s viewer -t .", "suite"),
-            ("py -3.12 -m unittest discover -s s -p 'test_*.py'", "suite"),
-            ("py -3.12 .claude/scripts/shard-harness-suite.py --selective", "selective"),
-            ("py -3.12 .claude/scripts/shard-harness-suite.py", "whole"),
+            ("py -3.14 -m unittest viewer.test_page_tasks.TheCard", "class"),
+            ("py -3.14 -m unittest test_x.A.test_y -v", "class"),
+            ("py -3.14 -m unittest discover -s viewer -t . -k card", "class"),
+            ("cd s && py -3.14 -m unittest test_a test_b 2>&1 | tail -5", "module"),
+            ("py -3.14 -m unittest discover -s viewer -t . -p test_page_tasks.py", "module"),
+            ("py -3.14 payload/.claude/scripts/test_pr_checks.py", "module"),
+            ("py -3.14 -m unittest discover -s viewer -t .", "suite"),
+            ("py -3.14 -m unittest discover -s s -p 'test_*.py'", "suite"),
+            ("py -3.14 .claude/scripts/shard-harness-suite.py --selective", "selective"),
+            ("py -3.14 .claude/scripts/shard-harness-suite.py", "whole"),
             ("grep -n main .claude/scripts/shard-harness-suite.py", None),
             ("sed -n 1,9p viewer/test_page_tasks.py", None)
         ):
@@ -63,7 +63,7 @@ class OneSession(unittest.TestCase):
         return path
 
     SESSION = (
-        call(0, "a", "py -3.12 -m unittest test_x"),
+        call(0, "a", "py -3.14 -m unittest test_x"),
         result(2, "a"),
         call(3, "b", "bash .claude/scripts/gh-pr-create.sh x"),
         result(3, "b"),

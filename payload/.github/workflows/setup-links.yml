@@ -31,7 +31,7 @@ jobs:
         id: setup
         if: ${{ hashFiles('setup/manifest.json') != '' }}
         with:
-          python-version: '3.12'
+          python-version: '3.14'
 
       # In blueprint-harness the payload's generator: the rendered root's copy
       # is a sync behind this commit.

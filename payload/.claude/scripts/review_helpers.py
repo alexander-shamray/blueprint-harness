@@ -316,7 +316,7 @@ def copy_template(case, template, root=None):
 def python_as_py(env, directory):
     """`env` with a `py` first on PATH that runs this interpreter and drops the launcher's version argument.
 
-    pick-python.sh probes `py -3.12` first wherever a `py` is on PATH, so the shim makes that this interpreter,
+    pick-python.sh probes `py -3.14` first wherever a `py` is on PATH, so the shim makes that this interpreter,
     whatever else the runner has.
     """
     shim = Path(directory) / "py"
@@ -391,7 +391,7 @@ def bash_path(directory):
 
 def interpreter_stand_ins(directory, py=None, python3=None, python=None, modules=()):
     """Stand-ins for pick-python.sh's candidates in `directory`, which the caller puts first on PATH; returns the log
-    each non-probe call is written to. `py` maps a launcher selector, `-3.12` or `-3`, to the version it reaches,
+    each non-probe call is written to. `py` maps a launcher selector, `-3.14` or `-3`, to the version it reaches,
     and any selector it lacks fails as the launcher does with no such runtime; `python3` and `python` are versions.
     A name left None gets a stand-in that fails every call, so a real interpreter later on PATH is never reached."""
     directory = Path(directory)

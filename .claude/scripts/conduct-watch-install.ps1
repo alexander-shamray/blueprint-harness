@@ -15,7 +15,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $root '.git') -PathType Container)) 
 
 # pyw is the py launcher without a console, so no window opens every ten minutes.
 $script = Join-Path $PSScriptRoot 'conduct_watch.py'
-$action = New-ScheduledTaskAction -Execute 'pyw.exe' -Argument "-3.12 `"$script`" --root `"$root`""
+$action = New-ScheduledTaskAction -Execute 'pyw.exe' -Argument "-3.14 `"$script`" --root `"$root`""
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 10)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)

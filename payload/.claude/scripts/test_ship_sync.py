@@ -19,7 +19,7 @@ BASE = ROOT / ".harness" / "settings.base.json"
 
 HEADING = "A sync pull request is reviewed once, for this target"
 HELPER = "bash .claude/scripts/git-worktree-sync.sh"
-SYNC_PR = "py -3.12 .claude/scripts/sync_pr.py"
+SYNC_PR = "py -3.14 .claude/scripts/sync_pr.py"
 FILER = "bash .claude/scripts/gh-issue-harness.sh"
 
 
@@ -232,7 +232,7 @@ class TheSyncRow(unittest.TestCase):
 
     def test_step_2_runs_the_target_local_suites_as_ci_does(self):
         step = bullet("Step 2")
-        self.assertIn("py -3.12 .claude/scripts/sync_pr.py run-local-suites <n> --head <oid>", step)
+        self.assertIn("py -3.14 .claude/scripts/sync_pr.py run-local-suites <n> --head <oid>", step)
         self.assertIn("each path local-suites prints that CI has not judged at <oid>", step)
         self.assertIn("nothing else in *Ship checks*", step)
         # Step 2 otherwise says to fix what the checks find, and a sync branch is never committed to.
@@ -338,15 +338,15 @@ class TheSyncRow(unittest.TestCase):
             self.assertIn(grant, grants)
         # A prefix grant on the module cannot pin `-s`, so it ran a file written anywhere; `discover` takes the last
         # `-s`, so a grant that spells one pins nothing either. The interpreter reaches scripts by their path alone.
-        self.assertEqual([], [g for g in grants if g.startswith("Bash(py -3.12 -")])
+        self.assertEqual([], [g for g in grants if g.startswith("Bash(py -3.14 -")])
         self.assertIn(
-            "Bash(py -3.12 .claude/scripts/shard-harness-suite.py)",
+            "Bash(py -3.14 .claude/scripts/shard-harness-suite.py)",
             grants,
             "with `:*` this grant would admit --ids <file> and --queue <file>")
-        self.assertIn("Bash(py -3.12 .claude/scripts/shard-harness-suite.py --selective)", grants)
+        self.assertIn("Bash(py -3.14 .claude/scripts/shard-harness-suite.py --selective)", grants)
         self.assertEqual(
             [],
-            [g for g in grants if g.startswith("Bash(py -3.12 .claude/scripts/shard-harness-suite.py")
+            [g for g in grants if g.startswith("Bash(py -3.14 .claude/scripts/shard-harness-suite.py")
              and g.endswith(":*)")])
         # The same two reach a session that is not /ship through the settings the sync renders.
         allow = json.loads(BASE.read_text(encoding="utf-8"))["permissions"]["allow"]

@@ -97,11 +97,11 @@
       "name": "Python",
       "for": "The sync tool, the counters, the viewer, the CI runner switch and most helpers; standard library only.",
       "os": ["windows", "macos", "linux"],
-      "version": {"pin": {"file": ".github/workflows/ci.yml", "pattern": "python-version: (?:\\$\\{\\{ inputs\\.python \\|\\| )?'([0-9.]+)'"}},
-      "check": {"windows": ["py", "-3.12", "--version"], "all": ["python3.12", "--version"]},
+      "version": {"pin": {"file": ".github/workflows/ci.yml", "pattern": "python-version: '([0-9.]+)'"}},
+      "check": {"windows": ["py", "-3.14", "--version"], "all": ["python3.14", "--version"]},
       "output": "Python <version>",
       "provides": ["python3"],
-      "install": {"windows": "winget install --id Python.Python.3.12 -e", "macos": "brew install python@3.12", "linux": "sudo apt install python3.12"}
+      "install": {"windows": "winget install --id Python.Python.3.14 -e", "macos": "brew install python@3.14", "linux": "sudo apt install python3.14"}
     },
     "gh": {
       "name": "GitHub CLI",
@@ -158,9 +158,9 @@
       "for": "The WSL distribution the harness's Python suites run in, several times faster than on Windows; without it they run on Windows.",
       "os": ["windows"],
       "optional": true,
-      "check": {"all": ["py", "-3.12", "payload/.claude/scripts/suite_side.py", "status"]},
+      "check": {"all": ["py", "-3.14", "payload/.claude/scripts/suite_side.py", "status"]},
       "output": "the suites run in Ubuntu-<version>",
-      "install": {"windows": "py -3.12 payload/.claude/scripts/suite_side.py setup"},
+      "install": {"windows": "py -3.14 payload/.claude/scripts/suite_side.py setup"},
       "steps": "It installs the distribution under WSL 2, or completes one that is there, with git, jq and the pinned Python, and no sign-in of any kind; run again, it changes nothing. Where WSL itself is missing it names the administrator's command and stops."
     },
     "codebase-index": {
@@ -168,9 +168,9 @@
       "for": "The local code index the `cbx` wrapper under `.claude/skills/codebase-index/` queries; a session falls back to plain search without it.",
       "os": ["windows", "macos", "linux"],
       "optional": true,
-      "check": {"windows": ["py", "-3.12", "-m", "pip", "show", "codebase-index"], "all": ["pipx", "runpip", "codebase-index", "show", "codebase-index"]},
+      "check": {"windows": ["py", "-3.14", "-m", "pip", "show", "codebase-index"], "all": ["pipx", "runpip", "codebase-index", "show", "codebase-index"]},
       "output": "Version: <version>",
-      "install": {"windows": "py -3.12 -m pip install codebase-index", "macos": "brew install pipx && pipx ensurepath && pipx install --python python3.12 codebase-index", "linux": "sudo apt install pipx && pipx ensurepath && pipx install --python python3.12 codebase-index"},
+      "install": {"windows": "py -3.14 -m pip install codebase-index", "macos": "brew install pipx && pipx ensurepath && pipx install --python python3.14 codebase-index", "linux": "sudo apt install pipx && pipx ensurepath && pipx install --python python3.14 codebase-index"},
       "steps": "On macOS and Linux the system's Python refuses a pip install outside a virtual environment (PEP 668), so pipx installs it into one of its own; `pipx ensurepath` puts pipx's command directory on PATH, where `cbx` looks for `codebase-index` first, once a new terminal opens."
     },
     "dotnet-coverage": {
@@ -232,12 +232,13 @@
         {"name": "Claude Code sign-in", "what": "An Anthropic account or a Claude subscription.", "how": "claude auth login", "check": {"run": ["claude", "auth", "status"]}, "login": "claude auth login"}
       ],
       "steps": [
-        {"title": "First build", "text": "Nothing compiles: every tool here is Python's standard library. The first build is the rendered root, checked against the payload by the drift gate.", "commands": ["py -3.12 -m harness_sync check --target ."]},
+        {"title": "First build", "text": "Nothing compiles: every tool here is Python's standard library. The first build is the rendered root, checked against the payload by the drift gate.", "commands": ["py -3.14 -m harness_sync check --target ."]},
         {"title": "First run", "text": "Start Claude Code in the clone; its session runs under the harness this repository renders into its own root.", "commands": ["claude"], "smoke": ["claude --version"]},
-        {"title": "First test", "minutes": 30, "text": "The suites CI's `sync-tool` job runs. README.md, *Tests*, gives the payload's own suites, which need Git Bash and jq.", "commands": ["py -3.12 -m unittest discover -s harness_sync/tests -t .", "py -3.12 -m unittest discover -s measure -t .", "py -3.12 -m unittest discover -s viewer -t .", "py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.12 -m unittest discover -s setup -t setup"]}
+        {"title": "First test", "minutes": 30, "text": "The suites CI's `sync-tool` job runs. README.md, *Tests*, gives the payload's own suites, which need Git Bash and jq.", "commands": ["py -3.14 -m unittest discover -s harness_sync/tests -t .", "py -3.14 -m unittest discover -s measure -t .", "py -3.14 -m unittest discover -s viewer -t .", "py -3.14 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.14 -m unittest discover -s setup -t setup"]}
       ],
       "failures": [
-        {"symptom": "`python` runs a version newer than 3.12 and a suite behaves differently from CI.", "fix": "Run every command as `py -3.12` on Windows, or `python3.12` elsewhere; CI pins 3.12."},
+        {"symptom": "`apt` finds no package `python3.14`.", "fix": "Ubuntu packages it from 26.04 on: use that release, or on an older one install the version from <https://www.python.org/downloads/>."},
+        {"symptom": "`python` runs a version other than 3.14 and a suite behaves differently from CI.", "fix": "Run every command as `py -3.14` on Windows, or `python3.14` elsewhere; CI pins 3.14."},
         {"symptom": "On Windows, `bash --version` names a Linux build rather than `msys`.", "fix": "WSL's `bash.exe` comes first on PATH: put `C:\\Program Files\\Git\\bin` before `C:\\Windows\\System32`, or run the command from Git Bash."},
         {"symptom": "A helper stops on `gh: To get started with GitHub CLI, please run: gh auth login`.", "fix": "Run `gh auth login` and sign in to the account with write access."},
         {"symptom": "`claude` is not found right after installing it.", "fix": "Open a new terminal: the one that installed it keeps its old PATH."},
@@ -256,8 +257,8 @@
       ],
       "steps": [
         {"title": "First build", "text": "The runner image, which the first `on` would otherwise build. Docker has to be running.", "commands": ["docker compose -f tools/ci-runner/compose.yml build"]},
-        {"title": "First run", "shell": "powershell", "smoke": [], "text": "Read the runners' state, in PowerShell from the clone's root. It changes nothing, except where a repository is no longer private: it stops that runner and unsets its `CI_RUNS_ON`.", "commands": ["$env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'", "py -3.12 tools/ci-runner/ci-runner.py status"]},
-        {"title": "First test", "text": "The switch's suite, and the drift check of the rendered root the gates hold.", "commands": ["py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.12 -m harness_sync check --target ."]}
+        {"title": "First run", "shell": "powershell", "smoke": [], "text": "Read the runners' state, in PowerShell from the clone's root. It changes nothing, except where a repository is no longer private: it stops that runner and unsets its `CI_RUNS_ON`.", "commands": ["$env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'", "py -3.14 tools/ci-runner/ci-runner.py status"]},
+        {"title": "First test", "text": "The switch's suite, and the drift check of the rendered root the gates hold.", "commands": ["py -3.14 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.14 -m harness_sync check --target ."]}
       ],
       "failures": [
         {"symptom": "`docker` answers `Cannot connect to the Docker daemon`.", "fix": "Start Docker Desktop, or on Linux `sudo systemctl start docker`, and wait until `docker info` answers."},

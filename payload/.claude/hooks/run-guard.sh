@@ -50,7 +50,7 @@ case "$self" in
 esac
 
 # The candidate the probes below reach first on this host, and the name its mark goes by.
-if command -v py >/dev/null 2>&1; then first='py -3.12'; mark=py-3.12
+if command -v py >/dev/null 2>&1; then first='py -3.14'; mark=py-3.14
 elif command -v python3 >/dev/null 2>&1; then first=python3; mark=python3
 elif command -v python >/dev/null 2>&1; then first=python; mark=python
 else first=; mark=none
@@ -70,7 +70,7 @@ if [ -n "$first" ] && [ -d "$mark" ]; then
   # A remembered candidate runs as a child, through `run-guard.py`, and is believed only on a status it alone leaves.
   status=0
   case "$first" in
-    'py -3.12') py -3.12 -S -P "$dir/run-guard.py" "$@" || status=$? ;;
+    'py -3.14') py -3.14 -S -P "$dir/run-guard.py" "$@" || status=$? ;;
     python3) python3 -S -P "$dir/run-guard.py" "$@" || status=$? ;;
     python) python -S -P "$dir/run-guard.py" "$@" || status=$? ;;
   esac
@@ -109,12 +109,13 @@ judge() {
 
 # Each candidate is run before it is chosen, since a name on PATH is not a working interpreter, and one `judge` runs
 # the guard: a `||` chain would judge a refused event twice. `py` comes first because Windows' `python3` is the Store
-# alias. `py -3` takes a host with no 3.12 but a newer one; it is never remembered, nor is `python` after `python3`.
+# alias. `py -3` takes a host with no 3.14 but another at or above the floor; it is never remembered, nor is `python`
+# after `python3`.
 probe='import sys; sys.exit(sys.version_info < (3, 12))'
 
-if command -v py >/dev/null 2>&1 && py -3.12 -S -P -c "$probe" >/dev/null 2>&1; then
-  remember 'py -3.12'
-  judge py -3.12 -S -P
+if command -v py >/dev/null 2>&1 && py -3.14 -S -P -c "$probe" >/dev/null 2>&1; then
+  remember 'py -3.14'
+  judge py -3.14 -S -P
 fi
 if command -v py >/dev/null 2>&1 && py -3 -S -P -c "$probe" >/dev/null 2>&1; then
   judge py -3 -S -P
@@ -127,5 +128,5 @@ if command -v python >/dev/null 2>&1 && python -S -P -c "$probe" >/dev/null 2>&1
   remember python
   judge python -S -P
 fi
-echo "run-guard.sh: no Python 3.12 or newer found as py -3.12, py -3, python3 or python; refusing the call rather than running it unguarded" >&2
+echo "run-guard.sh: no Python 3.12 or newer found as py -3.14, py -3, python3 or python; refusing the call rather than running it unguarded" >&2
 exit 2

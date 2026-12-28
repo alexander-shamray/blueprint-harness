@@ -101,7 +101,7 @@ class Repository(unittest.TestCase):
         self.write("scripts/run.sh", "#!/usr/bin/env bash\ngit status\nhelper() { :; }\nhelper\n")
         self.write("scripts/lib.sh", "shared() {\n  :\n}\n")
         self.write("scripts/use.sh", "shared\n")
-        self.write("hooks/guard", "#!/bin/sh\npython3.12 -c pass\n")
+        self.write("hooks/guard", "#!/bin/sh\npython3.14 -c pass\n")
         self.write("notes/plain", "docker is mentioned in prose\n")
         self.write("tool.py", 'import subprocess\nsubprocess.run(["gh", "pr", "view"])\nshutil.which("brew")\n')
         self.write(".github/workflows/ci.yml", "jobs:\n  a:\n    steps:\n      - run: jq . x\n")
@@ -128,7 +128,7 @@ class Repository(unittest.TestCase):
 
     def test_every_kind_of_script_is_read_and_functions_and_installed_packages_are_not_programs(self) -> None:
         found = setup_coverage.programs(self.root)
-        self.assertEqual(sorted(found), ["brew", "gh", "git", "jq", "npm", "python3.12"])
+        self.assertEqual(sorted(found), ["brew", "gh", "git", "jq", "npm", "python3.14"])
         self.assertEqual(found["gh"], ["tool.py"])
         self.assertEqual(found["npm"], ["web/package.json"])
 
@@ -138,7 +138,7 @@ class Repository(unittest.TestCase):
         self.assertIn("`gh` runs in tool.py", out)
         self.assertIn("`jq` runs in .github/workflows/ci.yml", out)
         self.assertNotIn("`git`", out, "a tool's key covers its program")
-        self.assertNotIn("`python3.12`", out, "a check's program is covered")
+        self.assertNotIn("`python3.14`", out, "a check's program is covered")
 
     def test_provides_and_not_programs_cover_the_rest(self) -> None:
         self.body["tools"]["git"]["provides"] = ["gh", "jq"]

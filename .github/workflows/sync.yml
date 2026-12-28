@@ -182,7 +182,7 @@ jobs:
         timeout-minutes: 2
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.14'
 
       # Not `-I`: it drops the working directory from sys.path, and the
       # package is found there. The working directory is this repository at
@@ -265,7 +265,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         timeout-minutes: 2
         with:
-          python-version: '3.12'
+          python-version: '3.14'
 
       # It commits `targets/<name>.config.json` paths alone and merges nothing
       # (README, The sync workflow). `-E -s`, not `-I`, as open-pr above.

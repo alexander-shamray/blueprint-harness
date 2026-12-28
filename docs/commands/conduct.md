@@ -1630,8 +1630,9 @@ launched no night (#1446). None ran an approval: each was an ordinary
 subcommand beside a variable, a `$(…)`, a loop or a heredoc, and the rule to
 write them plainly, kept in the session's memory, was broken twice in a night.
 So `ask` is now for one shape alone: the helper's call, spelled
-`py -3.12 .claude/scripts/conduct_board.py`, of `apply`, `approve-merge`,
-`approve-issue`, `automerge` or `autofile`, with plain words after it that its
+`py -3.14 .claude/scripts/conduct_board.py`, of `apply`, `approve-merge`,
+`approve-issue`, `automerge` or `autofile`, or by a session launched before the
+move from 3.12 with that version, with plain words after it that its
 own parser takes, alone in its line, for the open run, and for `apply` and
 `approve-merge` with a question of that kind on record. Every other line that
 runs an approval or may, and an event that does not read, is answered `deny`,

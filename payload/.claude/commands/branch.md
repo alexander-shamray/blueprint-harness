@@ -1,7 +1,7 @@
 ---
 description: Start a correctly named working branch — in its own worktree under .claude/worktrees/ from a clean main, in place when the tree is dirty or that directory is not writable
 argument-hint: "[what the change does] — omit to derive it from the uncommitted work"
-allowed-tools: Read, Grep, EnterWorktree, Bash(git status:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git log:*), Bash(git fetch origin:*), Bash(bash .claude/scripts/git-branch-create.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(git rev-parse:*), Bash(git worktree list:*), Bash(ls:*), Bash(py -3.12 .claude/scripts/dispatch_board.py tasks start:*)
+allowed-tools: Read, Grep, EnterWorktree, Bash(git status:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git log:*), Bash(git fetch origin:*), Bash(bash .claude/scripts/git-branch-create.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(git rev-parse:*), Bash(git worktree list:*), Bash(ls:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks start:*)
 ---
 
 Create a branch for: $ARGUMENTS — if empty, derive it from the uncommitted
@@ -130,7 +130,7 @@ sweeps' `mktemp -d` ones.
    linked worktree too:
 
    ```bash
-   py -3.12 .claude/scripts/dispatch_board.py tasks start <n> --branch <name> --worktree .claude/worktrees/<slug>
+   py -3.14 .claude/scripts/dispatch_board.py tasks start <n> --branch <name> --worktree .claude/worktrees/<slug>
    ```
 
    It moves the issue's row out of *Remaining* keeping its group; with no

@@ -228,7 +228,7 @@ FRESH = 120
 # For how many seconds the Actions minutes last read are used again: GitHub's own figures lag the jobs by longer.
 MINUTES_KEPT = 600
 HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
-SWITCH = "py -3.12 tools/ci-runner/ci-runner.py"
+SWITCH = "py -3.14 tools/ci-runner/ci-runner.py"
 # The classes a night does not take, so a new issue in one waits on the owner however long a night runs beside it.
 ASKED = ("owner", "paused")
 # How many issues' texts a survey reads side by side.
@@ -5692,9 +5692,13 @@ def approves(command, tool):
 # Approvals
 
 # The helper's call as an approval's line has to spell it, and the words that may follow it there.
-CALL = ("py", "-3.12", ".claude/scripts/conduct_board.py")
+CALL = ("py", "-3.14", ".claude/scripts/conduct_board.py")
+# The version a move is leaving, as `.harness/python-version-before` names it. A session launched before the move spells
+# its calls with it, and its approvals are still put to the owner.
+LEFT = "3.12"
+CALLS = (CALL, ("py", f"-{LEFT}", CALL[2]))
 PLAIN_WORD = re.compile(r"[\w./:=-]+", re.ASCII)
-HOW = ("Write the helper's call in full and alone in its line, `py -3.12 .claude/scripts/conduct_board.py <subcommand> … "
+HOW = ("Write the helper's call in full and alone in its line, `py -3.14 .claude/scripts/conduct_board.py <subcommand> … "
        "--run <run>`, with no variable, `$(…)`, loop, heredoc or other program around it. Write a file it reads in a "
        "call before, and run anything else in a call of its own")
 
@@ -5734,7 +5738,7 @@ def plain_approval(command):
     """The parsed arguments of `command` where it is one plain call of an approval and nothing else, or None."""
     words = command.strip().split(" ") if isinstance(command, str) else []
     words = [word for word in words if word]
-    if tuple(words[:3]) != CALL or words[3:4] == [] or words[3] not in APPROVALS or not all(
+    if tuple(words[:3]) not in CALLS or words[3:4] == [] or words[3] not in APPROVALS or not all(
             map(PLAIN_WORD.fullmatch, words)):
         return None
     said = io.StringIO()

@@ -1,6 +1,6 @@
 """Which side of a Windows machine a suite runs on: Windows, or the WSL distribution the machine names.
 
-Usage: py -3.12 .claude/scripts/suite_side.py setup | status | sweep. `docs/harness-boundaries.md`, *The suites in a WSL
+Usage: py -3.14 .claude/scripts/suite_side.py setup | status | sweep. `docs/harness-boundaries.md`, *The suites in a WSL
 distribution*, says why. The distribution runs this one file by itself, so it imports nothing of the harness.
 """
 
@@ -427,11 +427,11 @@ def side_for(root=ROOT):
         if named is None:
             if os.environ.get("GITHUB_ACTIONS") != "true":
                 say("this machine names no WSL distribution, so the suites run on Windows; "
-                    "`py -3.12 .claude/scripts/suite_side.py setup` prepares one, where they run several times faster")
+                    "`py -3.14 .claude/scripts/suite_side.py setup` prepares one, where they run several times faster")
             return None
         return copied(named, Path(root))
     except (NoSide, OSError) as why:
-        say(f"the suites run on Windows: {why}; `py -3.12 .claude/scripts/suite_side.py setup` completes it")
+        say(f"the suites run on Windows: {why}; `py -3.14 .claude/scripts/suite_side.py setup` completes it")
         return None
 
 

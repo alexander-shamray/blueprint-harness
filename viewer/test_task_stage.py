@@ -34,7 +34,7 @@ class StageTests(Case):
         self.assertEqual("write", begun[0])
         checks = ran("bash .claude/scripts/pr-checks.sh 12 --rerun")
         steps = (
-            (ran("py -3.12 -m unittest"), begun),
+            (ran("py -3.14 -m unittest"), begun),
             (REVIEW, ("review", "02")),
             (ran("git push"), ("review", "02")),
             (REVIEW, ("review", "04")),

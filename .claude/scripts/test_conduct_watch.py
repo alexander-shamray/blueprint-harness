@@ -237,7 +237,7 @@ class TheInstaller(unittest.TestCase):
         self.assertEqual(
             [
                 "task: BlueprintConductWatch",
-                f'run: pyw.exe -3.12 "{self.root}\\.claude\\scripts\\conduct_watch.py" --root "{self.root}"',
+                f'run: pyw.exe -3.14 "{self.root}\\.claude\\scripts\\conduct_watch.py" --root "{self.root}"',
                 "every: PT10M"],
             done.stdout.splitlines())
 

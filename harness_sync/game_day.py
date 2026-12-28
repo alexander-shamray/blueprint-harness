@@ -1,7 +1,7 @@
 """The harness's game day: break each guard and gate for real, in a throwaway target, and check it refuses.
 
 Guards fire through the rendered hook commands; `FINDING:` marks a call let through, refused for another reason, or
-wired with no scenario (README.md, *Tests*). Run as `py -3.12 -m harness_sync.game_day`.
+wired with no scenario (README.md, *Tests*). Run as `py -3.14 -m harness_sync.game_day`.
 """
 
 import json

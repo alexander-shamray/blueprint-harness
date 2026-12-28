@@ -33,6 +33,6 @@ Its suite, then the gate, in the fast job of the target's CI workflow.
 Locally:
 
 ```bash
-py -3.12 -m unittest discover -s .github/plan-size-gate
-py -3.12 .github/plan-size-gate/plan_size_gate.py
+py -3.14 -m unittest discover -s .github/plan-size-gate
+py -3.14 .github/plan-size-gate/plan_size_gate.py
 ```

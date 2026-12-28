@@ -548,7 +548,7 @@ goes on and writes `report.md` in the run the line names.
 
 ## Grants
 
-The command grants one shell line, `py -3.12
+The command grants one shell line, `py -3.14
 .claude/scripts/deps_run.py night`, and no `gh` at all: every read and
 write of GitHub is a helper the script runs, each with a fixed field set
 and a suite of its own, so nothing in a pull request's title or body

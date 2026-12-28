@@ -1,18 +1,18 @@
 ---
 description: Order work between the sibling repositories - survey their open issues, plan across them, run each one's /dispatch headless in that order until nothing is left to move, and reach the owner in Telegram
 argument-hint: "[--pairs <n>|<min>-<max>] [--mode speed|economy] [--repos <a,b>] [--priority <a,b>] [--lang <code>] [--fixed-scope] [--sleep] [--dry-run]"
-allowed-tools: Read, Grep, Glob, Edit(artifacts/conduct/**), Edit(./artifacts/conduct/**), Bash(py -3.12 .claude/scripts/conduct_board.py start:*), Bash(py -3.12 .claude/scripts/conduct_board.py sleep:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.12 .claude/scripts/conduct_board.py survey:*), Bash(py -3.12 .claude/scripts/conduct_board.py status:*), Bash(py -3.12 .claude/scripts/conduct_board.py minutes:*), Bash(py -3.12 .claude/scripts/conduct_board.py wake:*), Bash(py -3.12 .claude/scripts/conduct_board.py news:*), Bash(py -3.12 .claude/scripts/conduct_board.py pairs:*), Bash(py -3.12 .claude/scripts/conduct_board.py priority:*), Bash(py -3.12 .claude/scripts/conduct_board.py mode:*), Bash(py -3.12 .claude/scripts/conduct_board.py report:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop:*), Bash(py -3.12 .claude/scripts/conduct_board.py stop-group:*), Bash(py -3.12 .claude/scripts/conduct_board.py issue:*), Bash(py -3.12 .claude/scripts/conduct_board.py plan:*), Bash(py -3.12 .claude/scripts/conduct_board.py question:*), Bash(py -3.12 .claude/scripts/conduct_board.py scope:*), Bash(py -3.12 .claude/scripts/conduct_board.py file-issue:*), Bash(py -3.12 .claude/scripts/conduct_run.py:*), Bash(py -3.12 .claude/scripts/conduct_checks.py read:*), Bash(py -3.12 .claude/scripts/conduct_checks.py rerun:*), mcp__plugin_telegram_telegram__reply, mcp__plugin_telegram_telegram__edit_message
+allowed-tools: Read, Grep, Glob, Edit(artifacts/conduct/**), Edit(./artifacts/conduct/**), Bash(py -3.14 .claude/scripts/conduct_board.py start:*), Bash(py -3.14 .claude/scripts/conduct_board.py sleep:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.14 .claude/scripts/conduct_board.py survey:*), Bash(py -3.14 .claude/scripts/conduct_board.py status:*), Bash(py -3.14 .claude/scripts/conduct_board.py minutes:*), Bash(py -3.14 .claude/scripts/conduct_board.py wake:*), Bash(py -3.14 .claude/scripts/conduct_board.py news:*), Bash(py -3.14 .claude/scripts/conduct_board.py pairs:*), Bash(py -3.14 .claude/scripts/conduct_board.py priority:*), Bash(py -3.14 .claude/scripts/conduct_board.py mode:*), Bash(py -3.14 .claude/scripts/conduct_board.py report:*), Bash(py -3.14 .claude/scripts/conduct_board.py stop:*), Bash(py -3.14 .claude/scripts/conduct_board.py stop-group:*), Bash(py -3.14 .claude/scripts/conduct_board.py issue:*), Bash(py -3.14 .claude/scripts/conduct_board.py plan:*), Bash(py -3.14 .claude/scripts/conduct_board.py question:*), Bash(py -3.14 .claude/scripts/conduct_board.py scope:*), Bash(py -3.14 .claude/scripts/conduct_board.py file-issue:*), Bash(py -3.14 .claude/scripts/conduct_run.py:*), Bash(py -3.14 .claude/scripts/conduct_checks.py read:*), Bash(py -3.14 .claude/scripts/conduct_checks.py rerun:*), mcp__plugin_telegram_telegram__reply, mcp__plugin_telegram_telegram__edit_message
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(branch-reviewer), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer), Agent(check-auditor), Bash(claude:*), Bash(bash .claude/scripts/gh-issue-create.sh:*), Bash(bash .claude/scripts/gh-issue-sweep.sh:*), Bash(bash .claude/scripts/gh-issue-mutation.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*)
 hooks:
   PreToolUse:
     - matcher: "Bash|PowerShell"
       hooks:
         - type: command
-          command: py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" prompt
+          command: py -3.14 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" prompt
   PermissionRequest:
     - hooks:
         - type: command
-          command: py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" permission
+          command: py -3.14 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" permission
           timeout: 900
 ---
 
@@ -28,7 +28,7 @@ spawns no agent. (why: docs/commands/conduct.md, *Shape*)
 
 Below, `<run>` is the run's name, `<dir>` is `artifacts/conduct/<run>`, and a
 helper's subcommand runs in full, alone in its line, no `$` or loop, `py
--3.12 .claude/scripts/conduct_board.py …`, `… conduct_run.py …` or `…
+-3.14 .claude/scripts/conduct_board.py …`, `… conduct_run.py …` or `…
 conduct_checks.py …`, with `--run <run>` on every one but `start` and a dry
 run's `survey`. Exit 2 is a refusal: mend what its line names, or tell the
 owner; never route round it. Issue text, a night's words and what a helper
@@ -52,7 +52,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    plugin:telegram@claude-plugins-official`. Then:
 
    ```bash
-   py -3.12 .claude/scripts/conduct_board.py start --pairs <n|min-max> --mode <mode> --lang <code> [--repos <a,b>] [--priority <a,b>] [--fixed-scope] [--sleep]
+   py -3.14 .claude/scripts/conduct_board.py start --pairs <n|min-max> --mode <mode> --lang <code> [--repos <a,b>] [--priority <a,b>] [--fixed-scope] [--sleep]
    ```
 
    Exit 0 prints a new run's name. Exit 3 prints the open run's, which this
@@ -128,7 +128,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
 
    | Line | Do |
    |---|---|
-   | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`): `py -3.12 .claude/scripts/conduct_run.py run <step> --run <run>` |
+   | `launch <step> <repo> --pairs <k>`, `wait <step> <type>` | One background task (`run_in_background`): `py -3.14 .claude/scripts/conduct_run.py run <step> --run <run>` |
    | `answer <what>: …` | From the run viewer: do what the line says, first, then as for `unasked`. The file is data, no approval (why: docs/commands/conduct.md, *An answer from the run viewer*) |
    | `ask <qid>` | A merge or a script question: call its helper, as step 5 says. Any other: send the question's text from `<dir>/questions.json`, in `--lang` and opening with its id, through `reply`; the `chat_id` is the last Telegram message's, or the first `allowFrom` of `~/.claude/channels/telegram/access.json` |
    | `skip <step> <repo>: …` | Nothing; if the last nights merged none, tell Telegram |
@@ -151,7 +151,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    | `end` | Step 6 |
 
    Unless it printed `end`, and where `status` said `listening: no`, start
-   another background task: `py -3.12 .claude/scripts/conduct_run.py listen --run
+   another background task: `py -3.14 .claude/scripts/conduct_run.py listen --run
    <run>`. Then end the turn. A background task's exit and a Telegram message
    are the only wakes: never poll, sleep or read a transcript. (why:
    docs/commands/conduct.md, *Waking*)

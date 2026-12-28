@@ -54,7 +54,7 @@ class ACopy(unittest.TestCase):
         git(self.tree, "remote", "add", "origin", "https://someone:a-token@example.com/o/r.git")
         self.write(".gitattributes", "* text=auto eol=lf\n")
         self.write(".gitignore", "ignored/\n")
-        self.write(".harness/python-version", "3.12\n")
+        self.write(".harness/python-version", "3.14\n")
         for name in ("kept.txt", "edited.txt", "staged.txt", "gone.txt"):
             self.write(name, f"{name}\n")
         git(self.tree, "add", ".")
@@ -630,7 +630,7 @@ class TheSetup(unittest.TestCase):
             return 0, ""
         if argv[-2:] == ("id", "-un"):
             return 0, f"{self.user}\n"
-        return 0, "suites\n" if given == side.PREPARE.encode() else "Python 3.12.1\n"
+        return 0, "suites\n" if given == side.PREPARE.encode() else "Python 3.14.1\n"
 
     def run_setup(self):
         self.calls.clear()

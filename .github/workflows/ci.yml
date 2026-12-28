@@ -7,16 +7,11 @@ on:
     branches: [main]
   # `main-red-guard.yml`, dispatched on `main`, calls this file on a pull request's merge ref at merge time, so the
   # guard runs `main`'s own copy. The event is then the caller's, so every leg tests but one `main` has proved, and
-  # `main-red` is skipped. `python-next.yml` calls it too, on the pull request's own event and ref.
+  # `main-red` is skipped.
   workflow_call:
     inputs:
       ref:
         description: The ref to test, a pull request's merge ref, where it is not the event's own
-        required: false
-        type: string
-        default: ''
-      python:
-        description: The Python to test on, where it is not the one version, as `python-next.yml` asks
         required: false
         type: string
         default: ''
@@ -35,10 +30,9 @@ concurrency:
   # On main each commit has a group of its own, so a later push cannot cancel the run of an earlier one. A rerun has
   # one too, so rerunning a stale head cannot cancel the required check of a newer head on the same ref. A guard's call,
   # whose ref is `main`, is grouped by the merge ref it tests instead, so it never queues behind `main`'s push run or
-  # another pull request's guard. A call for another Python has one too, or it and this run would cancel each other.
+  # another pull request's guard.
   group: >-
-    ci-${{ inputs.python && format('py{0}-', inputs.python) || '' }}${{
-    inputs.ref && format('guard-{0}', inputs.ref) || github.ref }}-${{
+    ci-${{ inputs.ref && format('guard-{0}', inputs.ref) || github.ref }}-${{
     !inputs.ref && github.ref == 'refs/heads/main' && github.sha || '' }}${{
     github.run_attempt != '1' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ inputs.ref && true || github.ref != 'refs/heads/main' }}
@@ -62,7 +56,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ inputs.python || '3.12' }}
+          python-version: '3.14'
 
       # Every list of this repository's own files, as `.github/list-shape-gate/config.json` says they are clean, by the
       # payload's gate rather than the rendered root's, which is a sync behind it. `--fix` in place mends what it names.
@@ -170,7 +164,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ inputs.python || '3.12' }}
+          python-version: '3.14'
 
       - run: python -m unittest discover -s viewer -t .
 
@@ -260,7 +254,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ inputs.python || '3.12' }}
+          python-version: '3.14'
 
       # `harness_sync/legs.py` owns the rule and what reaches these legs. They
       # still apply the payload on every run, so a pull request that reaches
@@ -429,7 +423,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ inputs.python || '3.12' }}
+          python-version: '3.14'
 
       - name: Apply the payload to a worktree of this commit
         run: |

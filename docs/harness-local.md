@@ -35,7 +35,7 @@ holds which job runs which suite.
 A session still runs the suites its change reaches before each commit
 (`docs/harness/working-rules.md`, *Tests and gates*), and between review rounds
 those its fix reaches and no more: for `viewer/`, `harness_sync/` and the other
-trees of this repository's own `py -3.12 .claude/scripts/shard-harness-suite.py
+trees of this repository's own `py -3.14 .claude/scripts/shard-harness-suite.py
 --selective`, or by hand the suites that name the changed file; for `payload/`,
 which that run cannot place, the suites that name it, in the rendered clone
 `README.md` *Tests* makes. The whole of either is CI's, on the head that merges.
@@ -49,12 +49,6 @@ The required checks, which `/ship` step 6's wait holds the list to: `sync-tool`,
 `payload-suites (macos-latest)`, `harness-drift`, `closure-gate`, `commit-gate`
 and `rulesets`. There is no change contract, so no `locality-gate`, and step 5
 runs no locality read.
-
-`.github/workflows/python-next.yml` runs `ci.yml` whole a second time on each
-pull request, on Python 3.14, the version every repository moves to (#1498).
-Its checks are named `next / …` and none is required, but `/ship` waits for
-every check, so one that fails there is mended in the same pull request. It
-runs on no push, and the move to 3.14 deletes it.
 
 Step 6's merge-time guard is `.github/workflows/main-red-guard.yml`, which
 is no required check. On the pull request's merge ref it calls `ci.yml`
@@ -71,7 +65,7 @@ touches where `causes.json` changed after it. It runs `ci.yml` whole too where
 rebase where `main` changed either, `causes.json` or `guard.py` after the merge
 ref was built, which GitHub does not rebuild when `main` moves. An entry is
 `issue`, `paths`, `os` (`ubuntu-latest`, `macos-latest` or `windows-latest`)
-and `run`, a bash line run from the merge ref's root with Python 3.12; its
+and `run`, a bash line run from the merge ref's root with Python 3.14; its
 issue adds it and removes it.
 
 ## Residuals
@@ -85,7 +79,7 @@ Beyond `docs/harness-boundaries.md`'s own, three:
   `init`, `analyze` and `upload-sarif` so too, and `payload/.github/workflows/setup-site.yml`
   names `actions/upload-pages-artifact` and `actions/deploy-pages`, each
   with its tag in a trailing comment (#715). `.github/workflows/action-pins.yml`
-  compares each with its action's newest release every Monday, by `py -3.12 -m
+  compares each with its action's newest release every Monday, by `py -3.14 -m
   harness_sync action-pins`, and files the ones behind as one issue, which
   `/dispatch` may launch and which it rewrites while open; a target's night
   files the bump it met first (`docs/commands/deps.md`, *A bump of managed

@@ -158,8 +158,9 @@ archives until it is recreated, by an `off` and an `on`.
 
 `setup-python` downloads a Python its tool cache lacks inside the job that
 first asks for it. So `on` and `cache` put the versions `PYTHONS` in
-`ci-runner.py` names, 3.14 now, in each runner's `_hostedtoolcache` before a
-target's workflows ask for them (#1498).
+`ci-runner.py` names, 3.14 now, the version in use, in each runner's
+`_hostedtoolcache` before a target's workflows ask for them (#1498). A move to
+a later version adds it there first.
 
 - **What it fetches**: the newest stable build for the image's Ubuntu that the
   manifest `setup-python` reads names, installed by the build's own
@@ -228,12 +229,12 @@ From the repository root, in PowerShell, with Docker running:
 
 ```powershell
 $env:CI_RUNNER_TOKEN = Read-Host -MaskInput 'token'
-py -3.12 tools/ci-runner/ci-runner.py on <repo>...
-py -3.12 tools/ci-runner/ci-runner.py status <repo>...
-py -3.12 tools/ci-runner/ci-runner.py cache <repo>...
-py -3.12 tools/ci-runner/ci-runner.py off <repo>...
-py -3.12 tools/ci-runner/ci-runner.py overflow on <repo>...
-py -3.12 tools/ci-runner/ci-runner.py overflow off <repo>...
+py -3.14 tools/ci-runner/ci-runner.py on <repo>...
+py -3.14 tools/ci-runner/ci-runner.py status <repo>...
+py -3.14 tools/ci-runner/ci-runner.py cache <repo>...
+py -3.14 tools/ci-runner/ci-runner.py off <repo>...
+py -3.14 tools/ci-runner/ci-runner.py overflow on <repo>...
+py -3.14 tools/ci-runner/ci-runner.py overflow off <repo>...
 ```
 
 Each `<repo>` is a private target with a runner, as `name` or
@@ -379,7 +380,7 @@ as its `ci.yml`, move only once their `runs-on` reads it the same way.
 ## Tests
 
 ```bash
-py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
+py -3.14 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 ```
 
 The suites hold when the watch files, stays silent and closes, and that it

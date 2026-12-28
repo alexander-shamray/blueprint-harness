@@ -316,6 +316,13 @@ class TheApprovals(Workspace):
                 kind, said = self.decided(line)
                 self.assertEqual(("ask", told), (kind, said.rpartition(" | ")[2]))
 
+    def test_a_session_from_before_the_move_is_still_asked_and_a_third_version_is_refused(self):
+        self.merge_asked(answered=None)
+        line = f"approve-merge Q1 --run {self.run_name}"
+        for version, kind in ((cb.LEFT, "ask"), ("3.13", "deny")):
+            with self.subTest(version=version):
+                self.assertEqual(kind, self.decided(f"py -{version} .claude/scripts/conduct_board.py {line}")[0])
+
     def test_an_approval_the_records_do_not_hold_is_refused_and_says_why(self):
         self.merge_asked(answered=None)
         self.ask("Which one?")
@@ -346,8 +353,8 @@ class TheApprovals(Workspace):
             (f"{HELPER} $c {run}", "the helper's subcommand, `$c`"),
             (f'timeout 60 {HELPER} status --run "$(cat run.txt)"', "`$(cat run.txt)`"),
             (f"for n in 1 2; do timeout 60 {HELPER} question add --issue b#$n {run}; done", "`$n`"),
-            (f"py -3.12 - <<E\nprint('$D')\nE\n{HELPER} status {run}", "`$D` in what Python is fed"),
-            (f'py -3.12 -c "print($(cat x))"; {HELPER} status {run}', "`$(cat x)` in the text Python runs"),
+            (f"py -3.14 - <<E\nprint('$D')\nE\n{HELPER} status {run}", "`$D` in what Python is fed"),
+            (f'py -3.14 -c "print($(cat x))"; {HELPER} status {run}', "`$(cat x)` in the text Python runs"),
             (f"{HELPER} status 'unclosed", "a quote with no end")
         ):
             with self.subTest(line=line):
@@ -355,7 +362,7 @@ class TheApprovals(Workspace):
                 self.assertEqual("deny", kind)
                 self.assertIn(f"Not read: {part}", said)
                 # What the words ask for, spelled as they spell it.
-                asked = re.search(r"`(py -3\.12 \S+) <subcommand> … --run <run>`, with no variable", said)
+                asked = re.search(r"`(py -3\.14 \S+) <subcommand> … --run <run>`, with no variable", said)
                 self.assertEqual((None, ""), self.decided(f"{asked[1]} status {run}"))
 
     def test_a_hidden_approval_is_refused_though_the_records_hold_it(self):
@@ -2052,10 +2059,10 @@ class TheCommand(unittest.TestCase):
                 "Glob",
                 "Edit(artifacts/conduct/**)",
                 "Edit(./artifacts/conduct/**)",
-                *(f"Bash(py -3.12 .claude/scripts/conduct_board.py {name}:*)" for name in board),
-                "Bash(py -3.12 .claude/scripts/conduct_run.py:*)",
-                "Bash(py -3.12 .claude/scripts/conduct_checks.py read:*)",
-                "Bash(py -3.12 .claude/scripts/conduct_checks.py rerun:*)",
+                *(f"Bash(py -3.14 .claude/scripts/conduct_board.py {name}:*)" for name in board),
+                "Bash(py -3.14 .claude/scripts/conduct_run.py:*)",
+                "Bash(py -3.14 .claude/scripts/conduct_checks.py read:*)",
+                "Bash(py -3.14 .claude/scripts/conduct_checks.py rerun:*)",
                 "Bash(bash .claude/scripts/system-sleep.sh)",
                 "mcp__plugin_telegram_telegram__reply",
                 "mcp__plugin_telegram_telegram__edit_message"},
@@ -2070,11 +2077,11 @@ hooks:
     - matcher: "Bash|PowerShell"
       hooks:
         - type: command
-          command: py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" prompt
+          command: py -3.14 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" prompt
   PermissionRequest:
     - hooks:
         - type: command
-          command: py -3.12 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" permission
+          command: py -3.14 "${CLAUDE_PROJECT_DIR}/.claude/scripts/conduct_board.py" permission
           timeout: 900"""),
             front[-600:])
         # Claude Code ends a hook at its `timeout`, 600 s where none is given, and drops its answer.
@@ -2091,15 +2098,15 @@ hooks:
                 timeout=60)
             self.assertEqual((0, b""), (done.returncode, done.stderr))
             return json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"] if done.stdout.strip() else None
-        script = "py -3.12 .claude/scripts/conduct_board.py"
+        script = "py -3.14 .claude/scripts/conduct_board.py"
         for name in cb.APPROVALS:
             for line in (
                 f"{script} {name} Q1 --run r",
                 f"cd x && {script}  {name} Q1",
-                f'py -3.12 "{script[9:]}" {name}',
+                f'py -3.14 "{script[9:]}" {name}',
                 f"{script} \\\n  {name} Q1",
                 f"{script}\t{name} Q1",
-                f's={script[9:]}; py -3.12 "$s" {name} Q1'
+                f's={script[9:]}; py -3.14 "$s" {name} Q1'
             ):
                 with self.subTest(line=line):
                     self.assertEqual("deny", decided(line))
@@ -2121,7 +2128,7 @@ hooks:
 
     def test_the_hook_refuses_an_approval_that_is_no_plain_call_of_the_open_run(self):
         path = ".claude/scripts/conduct_board.py"
-        script = f"py -3.12 {path}"
+        script = f"py -3.14 {path}"
         for name in cb.APPROVALS:
             half = len(name) // 2
             for line in (
@@ -2136,14 +2143,14 @@ hooks:
                     f'bash -lc "{script} {name} Q1"',
                     f"bash <<'E'\n{script} {name} Q1\nE",
                     f"bash <<< '{script} {name} Q1'",
-                    f"py -3.12 -X utf8 -I {path} {name} Q1",
+                    f"py -3.14 -X utf8 -I {path} {name} Q1",
                     f"{script} --run=r {name} Q1",
-                    f'py -3.12 "{path}" {name} Q1',
-                    f"py -3.12 C:/dev/x/{path} {name} Q1",
-                    f'py -3.12 "C:\\dev\\x\\conduct_board.py" {name} Q1',
-                    f'py -3.12 "$CLAUDE_PROJECT_DIR/{path}" {name} Q1',
+                    f'py -3.14 "{path}" {name} Q1',
+                    f"py -3.14 C:/dev/x/{path} {name} Q1",
+                    f'py -3.14 "C:\\dev\\x\\conduct_board.py" {name} Q1',
+                    f'py -3.14 "$CLAUDE_PROJECT_DIR/{path}" {name} Q1',
                     f"{path} {name} Q1",
-                    f"cd .claude/scripts && py -3.12 -m conduct_board {name} Q1",
+                    f"cd .claude/scripts && py -3.14 -m conduct_board {name} Q1",
                     f'{script} "{name}" Q1',
                     f"{script} '{name}' Q1",
                     f'{script} {name[:half]}""{name[half:]} Q1',
@@ -2162,7 +2169,7 @@ hooks:
 
     def test_the_hook_refuses_where_it_cannot_tell_what_runs(self):
         path = ".claude/scripts/conduct_board.py"
-        script = f"py -3.12 {path}"
+        script = f"py -3.14 {path}"
         for line in (
             # What bash reads otherwise than this reader, or not at all.
             f"{script} status 'unclosed",
@@ -2179,7 +2186,7 @@ hooks:
             f"{script} $'apply' Q1",
             f"{script} {{apply,Q1}}",
             f"{script} appl?",
-            f's={path}; py -3.12 "$s" apply Q1',
+            f's={path}; py -3.14 "$s" apply Q1',
             f'c="{script} apply"; $c Q1',
             f'f() {{ {script} "$@"; }}; f apply Q1',
             f"set -- {script} apply Q1; \"$@\"",
@@ -2217,10 +2224,10 @@ hooks:
             f"pwsh -c '{script} $c Q1'",
             f"cmd /c {script} apply Q1",
             f"trap '{script} apply Q1' EXIT",
-            f"py -3.12 -m pdb {path} apply Q1",
-            "py -3.12 -c 'import conduct_board; conduct_board.approve_merge(d, q)'",
-            "py -3.12 - <<'E'\nimport conduct_board\nconduct_board.apply(d, 'Q1')\nE",
-            f"cat x.py | py -3.12 -; {script} status",
+            f"py -3.14 -m pdb {path} apply Q1",
+            "py -3.14 -c 'import conduct_board; conduct_board.approve_merge(d, q)'",
+            "py -3.14 - <<'E'\nimport conduct_board\nconduct_board.apply(d, 'Q1')\nE",
+            f"cat x.py | py -3.14 -; {script} status",
             # A subcommand the helper does not have, so one this reader does not know.
             f"{script} Apply Q1",
             script,
@@ -2235,7 +2242,7 @@ hooks:
 
     def test_the_hook_is_silent_where_the_word_is_another_commands(self):
         path = ".claude/scripts/conduct_board.py"
-        script = f"py -3.12 {path}"
+        script = f"py -3.14 {path}"
         for line in (
             f"{script} status --run 20261208-202554 | grep -vE '^listening|automerge changed|^repo'",
             f"{script} question add --run r --from artifacts/conduct/r/ask.txt --kind merge --issue b#7 --pr 5; "
@@ -2258,18 +2265,18 @@ hooks:
             f"bash -c '{script} status --run r'",
             f'n=$(({script.count("p")} + 1)); {script} status --run r',
             f"{script} --help",
-            f"py -3.12 .claude/scripts/conduct_run.py run s1 --run $R; {script} status --run $R",
+            f"py -3.14 .claude/scripts/conduct_run.py run s1 --run $R; {script} status --run $R",
             f"bash .claude/scripts/gh-issue-hand.sh bug low harness <<'E'\nconduct_board.py apply fails\nE",
             f"/usr/bin/grep -n automerge {path}",
             f"{script} status --run r | awk '{{print $1}}' | sort -u",
-            "py -3.12 -m unittest test_conduct_approvals.TheAutomerge"
+            "py -3.14 -m unittest test_conduct_approvals.TheAutomerge"
         ):
             with self.subTest(line=line):
                 self.assertIsNone(self.decided(line))
 
     def test_the_hook_reads_a_single_quoted_argument_as_data(self):
         path = ".claude/scripts/conduct_board.py"
-        status = f"py -3.12 {path} status --run r"
+        status = f"py -3.14 {path} status --run r"
         for line in (
             # The program is no shell, and nothing on the line gives the text a call to run.
             f"pwsh -Command '$e=$null; \"errors: $($e.Count)\"'; {status}",
@@ -2288,7 +2295,7 @@ hooks:
 
     def test_the_hook_refuses_where_a_quoted_argument_may_run_the_helper(self):
         path = ".claude/scripts/conduct_board.py"
-        status = f"py -3.12 {path} status --run r"
+        status = f"py -3.14 {path} status --run r"
         for line in (
             # Bash expands it, whatever quote stands beside it.
             f'pwsh -c "$(cat c.txt)"; {status}',
@@ -2298,15 +2305,15 @@ hooks:
             f"pwsh -c 'a'\"$c\"'b'; {status}",
             f"pwsh -c \\'$c\\'; {status}",
             f"pwsh -c - <<E\n'$(cat c.txt)'\nE\n{status}",
-            f"cat <<E\n'$(py -3.12 {path} apply Q1)'\nE",
-            f"echo \"'$(py -3.12 {path} apply Q1)'\"",
+            f"cat <<E\n'$(py -3.14 {path} apply Q1)'\nE",
+            f"echo \"'$(py -3.14 {path} apply Q1)'\"",
             f"cat <<E\nit's\nE\npwsh -c \"$c\"; {status}; echo 'x'",
             # The text is a program's to run, and it names the helper or an approval.
-            f"pwsh -c 'py -3.12 {path} $a Q1'",
-            f"pwsh -c 'py -3.12 {path} apply $q'",
-            f"pwsh -c 'py -3.12 $env:S apply Q1'; {status}",
+            f"pwsh -c 'py -3.14 {path} $a Q1'",
+            f"pwsh -c 'py -3.14 {path} apply $q'",
+            f"pwsh -c 'py -3.14 $env:S apply Q1'; {status}",
             f"node -e 'run(`{path} ${{a}}`)'",
-            f"perl -e 'system(\"py -3.12 {path} $a\")'",
+            f"perl -e 'system(\"py -3.14 {path} $a\")'",
             # A shell runs it, under a launcher or behind a program that hands its text to one.
             f"bash -c '$(cat c.txt)'; {status}",
             f"timeout 60 bash -c '$(cat c.txt)'; {status}",
@@ -2322,8 +2329,8 @@ hooks:
             # It is fed rather than an argument.
             f"pwsh -c - <<'E'\n$(Get-Content c.txt)\nE\n{status}",
             # It reads a variable the line sets to the helper, an approval or what the hook cannot see.
-            f"export S={path} A=apply; pwsh -c 'py -3.12 $env:S $env:A Q1'",
-            f"export S={path} A=apply; bash -c \"pwsh -c 'py -3.12 \\$env:S \\$env:A Q1'\"",
+            f"export S={path} A=apply; pwsh -c 'py -3.14 $env:S $env:A Q1'",
+            f"export S={path} A=apply; bash -c \"pwsh -c 'py -3.14 \\$env:S \\$env:A Q1'\"",
             f"f() {{ pwsh -c '& $env:c'; }}; export C=$(cat c.txt); f; {status}",
             f"c=$(cat c.txt) pwsh -c '& $env:c'; {status}",
             f"read -r c < c.txt; export c; pwsh -c '& $env:c'; {status}",
@@ -2335,18 +2342,18 @@ hooks:
             f"printf -v c %s {path}; export c; pwsh -c 'py $env:c $args' Q1",
             f"cmd /c '%c%'; c=$(cat c.txt); {status}",
             # It runs a file the line wrote.
-            f"echo 'py -3.12 {path} apply Q1' > x.ps1; pwsh -c '& ./x.ps1 $q'",
-            f"echo 'py -3.12 {path} apply Q1' > x.ps1; F=./x.ps1 pwsh -c '& $env:F'",
-            f"export F=x.ps1; echo 'py -3.12 {path} apply Q1' > \"$F\"; pwsh -c '& $env:F'",
-            f"echo 'py -3.12 {path} apply Q1' > x.ps1; bash -c \"F=./x.ps1 pwsh -c '& \\$env:F'\""
+            f"echo 'py -3.14 {path} apply Q1' > x.ps1; pwsh -c '& ./x.ps1 $q'",
+            f"echo 'py -3.14 {path} apply Q1' > x.ps1; F=./x.ps1 pwsh -c '& $env:F'",
+            f"export F=x.ps1; echo 'py -3.14 {path} apply Q1' > \"$F\"; pwsh -c '& $env:F'",
+            f"echo 'py -3.14 {path} apply Q1' > x.ps1; bash -c \"F=./x.ps1 pwsh -c '& \\$env:F'\""
         ):
             with self.subTest(line=line):
                 self.assertEqual("deny", self.decided(line))
 
     def test_the_hook_reads_a_variable_the_line_set_to_plain_text(self):
-        script = "py -3.12 .claude/scripts/conduct_board.py"
+        script = "py -3.14 .claude/scripts/conduct_board.py"
         status = f"{script} status --run r"
-        read = "py -3.12 -c \"import json; print(json.load(open('$D/plan.json')))\""
+        read = "py -3.14 -c \"import json; print(json.load(open('$D/plan.json')))\""
         for line in (
             f"D=artifacts/conduct/r\n{status}\n{read}",
             f"D=artifacts/conduct/r; {status}; {read.replace('$D', '${D}')}",
@@ -2355,10 +2362,10 @@ hooks:
             f"D=x; ({read}); {status}",
             f"D=x; for q in a b; do {read}; done; {status}",
             f"D=x; pwsh -c - <<E\n$D\nE\n{status}",
-            f"D=x; echo \"`py -3.12 -c \"$D\"`\"; {status}",
+            f"D=x; echo \"`py -3.14 -c \"$D\"`\"; {status}",
             f"D=x; timeout 60 {script} status --run $D",
             f"D=x; bash $D/y.sh; {status}",
-            f"s=.claude/scripts/conduct_board.py; py -3.12 $s status --run r",
+            f"s=.claude/scripts/conduct_board.py; py -3.14 $s status --run r",
             f"c=status; {script} $c --run r"
         ):
             with self.subTest(line=line):
@@ -2366,14 +2373,14 @@ hooks:
 
     def test_the_hook_refuses_where_a_variable_holds_an_approval_or_may_have_changed(self):
         path = ".claude/scripts/conduct_board.py"
-        script = f"py -3.12 {path}"
+        script = f"py -3.14 {path}"
         status = f"{script} status --run r"
-        read = "py -3.12 -c \"print('$D')\""
+        read = "py -3.14 -c \"print('$D')\""
         for name in cb.APPROVALS:
             for line in (
                 f"c={name}; {script} $c Q1",
                 f"c={name}\n{script} \"${{c}}\" Q1",
-                f"s={path}; py -3.12 $s {name} Q1",
+                f"s={path}; py -3.14 $s {name} Q1",
                 f"a={name[:3]}; b={name[3:]}; {script} $a$b Q1",
                 f"c={name}; timeout 60 {script} $c Q1",
                 f"c='{name} Q1'; bash -c \"{script} $c\"",
@@ -2439,10 +2446,10 @@ hooks:
             f"a=fo; ${{a}}o=status; {script} $foo Q1 # foo=",
             f"a=fo; ${{a}}o=x; {status}; pwsh -c $foo # foo=1",
             # Braces round a variable make several words of one.
-            f"s={path}; py -3.12 {{$s,apply}} Q1",
-            f"s={path}; py -3.12 {{${{s}},apply}} Q1",
-            f"py -3.12 {{'{path}',apply}} Q1",
-            f"py -3.12 {{\"{path}\",apply}} Q1",
+            f"s={path}; py -3.14 {{$s,apply}} Q1",
+            f"s={path}; py -3.14 {{${{s}},apply}} Q1",
+            f"py -3.14 {{'{path}',apply}} Q1",
+            f"py -3.14 {{\"{path}\",apply}} Q1",
             # More than one word, or none that can be told, once bash splits it.
             f"D='x y'; pwsh -c $D; {status}",
             f"D='*'; pwsh -c $D; {status}",
@@ -2452,7 +2459,7 @@ hooks:
                 self.assertEqual("deny", self.decided(line))
 
     def test_the_hook_reads_powershell_by_its_words_alone(self):
-        script = "py -3.12 .claude/scripts/conduct_board.py"
+        script = "py -3.14 .claude/scripts/conduct_board.py"
         self.assertIsNone(self.decided(f"{script} status --run r", "PowerShell"))
         self.assertIsNone(self.decided("Get-ChildItem", "PowerShell"))
         for line in (
@@ -2477,7 +2484,7 @@ hooks:
                 self.assertTrue(any(bash_deny_matches(rule, command) for rule in denied))
         for helper in ("conduct_board.py wake", "conduct_run.py run s1"):
             with self.subTest(helper=helper):
-                self.assertFalse(any(bash_deny_matches(rule, f"py -3.12 .claude/scripts/{helper}") for rule in denied))
+                self.assertFalse(any(bash_deny_matches(rule, f"py -3.14 .claude/scripts/{helper}") for rule in denied))
 
 
 if __name__ == "__main__":

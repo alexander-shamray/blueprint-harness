@@ -16,11 +16,11 @@ SCRIPTS = Path(__file__).resolve().parent
 COMMANDS = SCRIPTS.parent / "commands"
 BASE = SCRIPTS.parent.parent / ".harness" / "settings.base.json"
 
-# `Bash(bash .claude/scripts/x.sh:*)`, `Bash(bash .claude/scripts/x.sh)` and the `py -3.12` form of a Python helper,
-# each also with arguments after the name, as `Bash(py -3.12 .claude/scripts/x.py tasks start:*)` carries them.
+# `Bash(bash .claude/scripts/x.sh:*)`, `Bash(bash .claude/scripts/x.sh)` and the `py -3.14` form of a Python helper,
+# each also with arguments after the name, as `Bash(py -3.14 .claude/scripts/x.py tasks start:*)` carries them.
 # `-m unittest discover` and the other grants that name no file under `.claude/scripts/` do not match; one in a
 # subdirectory does, as `sub/x.sh`.
-HELPER = re.compile(r"Bash\((?:bash|py -3\.12) \.claude/scripts/([^:)\s]+)(?:[ :].*)?\)")
+HELPER = re.compile(r"Bash\((?:bash|py -3\.14) \.claude/scripts/([^:)\s]+)(?:[ :].*)?\)")
 
 
 def granted_helpers(tools):
@@ -62,8 +62,8 @@ class TheScanSeesWhatItLooksFor(unittest.TestCase):
             "Read",
             "Bash(bash .claude/scripts/a.sh:*)",
             "Bash(bash .claude/scripts/b.sh)",
-            "Bash(py -3.12 .claude/scripts/c.py:*)",
-            "Bash(py -3.12 -m unittest discover:*)",
+            "Bash(py -3.14 .claude/scripts/c.py:*)",
+            "Bash(py -3.14 -m unittest discover:*)",
             "Bash(git status:*)",
             "Bash(bash .claude/scripts/sub/d.sh:*)",
             "Agent(branch-reviewer)"]
@@ -71,9 +71,9 @@ class TheScanSeesWhatItLooksFor(unittest.TestCase):
 
     def test_a_grant_that_carries_arguments_is_read(self):
         tools = [
-            "Bash(py -3.12 .claude/scripts/dispatch_board.py tasks start:*)",
-            "Bash(py -3.12 .claude/scripts/dispatch_board.py tasks init)",
-            "Bash(py -3.12 .claude/scripts/shard.py --selective)",
+            "Bash(py -3.14 .claude/scripts/dispatch_board.py tasks start:*)",
+            "Bash(py -3.14 .claude/scripts/dispatch_board.py tasks init)",
+            "Bash(py -3.14 .claude/scripts/shard.py --selective)",
             "Bash(bash .claude/scripts/e.sh <n> start:*)",
             "Bash(bash .claude/scripts/sub/f.sh tasks:*)",
             "Bash(bash .claude/scripts/g.shx)"]
@@ -85,7 +85,7 @@ class TheScanSeesWhatItLooksFor(unittest.TestCase):
         with tempfile.TemporaryDirectory() as holder:
             self.assertEqual(
                 ["renamed.py"],
-                missing(["Bash(py -3.12 .claude/scripts/renamed.py tasks start:*)"], Path(holder)))
+                missing(["Bash(py -3.14 .claude/scripts/renamed.py tasks start:*)"], Path(holder)))
 
     def test_a_grant_for_a_file_that_is_gone_is_found(self):
         with tempfile.TemporaryDirectory() as holder:
@@ -93,7 +93,7 @@ class TheScanSeesWhatItLooksFor(unittest.TestCase):
             tools = [
                 "Bash(bash .claude/scripts/here.sh:*)",
                 "Bash(bash .claude/scripts/gone.sh:*)",
-                "Bash(py -3.12 .claude/scripts/also-gone.py)"]
+                "Bash(py -3.14 .claude/scripts/also-gone.py)"]
             self.assertEqual(["also-gone.py", "gone.sh"], missing(tools, Path(holder)))
 
     def test_a_gone_helper_in_a_subdirectory_is_found(self):

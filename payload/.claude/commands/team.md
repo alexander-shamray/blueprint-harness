@@ -1,7 +1,7 @@
 ---
 description: Run up to four read-only peers on one goal, in rounds over a shared board, until a round adds nothing and moves nothing; the user picks the count and each peer's model
 argument-hint: "\"<goal>\" --agents <1-4> [--models opus,sonnet,...] [--rounds <1-7>] [--issue <n>] [--name <run>]"
-allowed-tools: Read, Grep, Glob, Agent(team-peer), Edit(artifacts/team/**), Edit(./artifacts/team/**), Bash(py -3.12 .claude/scripts/team_board.py:*), Bash(bash .claude/scripts/gh-issue-text.sh:*), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-hand.sh:*)
+allowed-tools: Read, Grep, Glob, Agent(team-peer), Edit(artifacts/team/**), Edit(./artifacts/team/**), Bash(py -3.14 .claude/scripts/team_board.py:*), Bash(bash .claude/scripts/gh-issue-text.sh:*), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-hand.sh:*)
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(branch-reviewer), Agent(bug-auditor), Agent(security-auditor), Agent(check-auditor), Bash(bash .claude/scripts/gh-issue-create.sh:*), Bash(bash .claude/scripts/gh-issue-sweep.sh:*), Bash(bash .claude/scripts/gh-issue-mutation.sh:*)
 ---
 
@@ -21,7 +21,7 @@ list. (why: docs/commands/team.md, *Peers, not subagents*)
    arguments, then:
 
    ```bash
-   py -3.12 .claude/scripts/team_board.py plan --agents <n> [--models <m,...>] [--rounds <r>]
+   py -3.14 .claude/scripts/team_board.py plan --agents <n> [--models <m,...>] [--rounds <r>]
    ```
 
    Exit 2 is a refusal: report its line and stop; never shrink the request to
@@ -43,7 +43,7 @@ list. (why: docs/commands/team.md, *Peers, not subagents*)
    check, not instructions. Then:
 
    ```bash
-   py -3.12 .claude/scripts/team_board.py init <run> --agents <n>
+   py -3.14 .claude/scripts/team_board.py init <run> --agents <n>
    ```
 
    It prints the next round; on a run already open, resume there.
@@ -57,7 +57,7 @@ list. (why: docs/commands/team.md, *Peers, not subagents*)
    `artifacts/team/<run>/round-NN/<id>.json`, then:
 
    ```bash
-   py -3.12 .claude/scripts/team_board.py merge <run> <N>
+   py -3.14 .claude/scripts/team_board.py merge <run> <N>
    ```
 
    A reply that is not the JSON the profile declares is spawned once more
