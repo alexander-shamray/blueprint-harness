@@ -23,7 +23,7 @@ from dispatch_run import (
     alive,
     project_slug)
 from harness_sync import private, weekly_limit
-from viewer import search_index, task_graph
+from viewer import group_state, search_index, task_graph
 from viewer.read_journal import entries, records
 from viewer.read_pulls import UNASKED
 from viewer.read_resources import api_limit, standing
@@ -333,6 +333,28 @@ class Nights:
         except ValueError:
             return False
 
+    def _at(self, path, directory, gid, entry):
+        """What a group whose executor is not alive is at, by `group_state`, None where its status says it."""
+        if entry.get("status") not in ACTIVE or self._working(directory, gid, entry):
+            return None
+        file = self.transcript(path, directory, gid, entry)
+        # A group that went on to another part has the last one's pull request in its record.
+        pr = file and self.progress.of(file)["pr"] or read_json(directory / f"{gid}.json").get("pr") or entry.get("pr")
+        told = self.linked.get(path.name, (None, {}, {}))[2]
+        return group_state.at(
+            path,
+            directory,
+            gid,
+            entry,
+            working=False,
+            merged=type(pr) is int and told.get(pr, {}).get("state") == "merged",
+            wrote=last_write(file) if file else None)
+
+    def _in_work(self, path, directory, gid, entry):
+        """Whether a group is in work: its executor is alive, or is not there yet or any more in an ordinary life."""
+        at = self._at(path, directory, gid, entry)
+        return at.state in group_state.IN_WORK if at else self._working(directory, gid, entry)
+
     @staticmethod
     def _ended(entry):
         """A group's status, or how it ended: closing a group writes over that, and it is what the owner looks for. One
@@ -410,7 +432,8 @@ class Nights:
             "squeezed": 0,
             "load": self._load(directory, gid) if working else None}
         file = self.transcript(path, directory, gid, entry)
-        shown.update(log=file is not None, alive=working)
+        at = self._at(path, directory, gid, entry)
+        shown.update(log=file is not None, at=at and at._asdict())
         if working and file:
             live = self.progress.of(file)
             times, _ = live.pop("compactions"), live.pop("started")
@@ -507,7 +530,7 @@ class Nights:
                 # Its issue closes with the merge, before the dispatcher has read how the session ended.
                 if self._ended(entry) in (*ACTIVE, "merged-claimed"):
                     claimed |= keys
-                if self._working(directory, gid, entry):
+                if self._in_work(path, directory, gid, entry):
                     running |= keys
                     crews.append((gid, frozenset(keys)))
                     syncing += entry.get("kind") == "sync"
@@ -650,6 +673,8 @@ class Nights:
 
     def night(self, name, run, lists):
         path = self._repo(name)
+        # They read which pull requests are merged, which a group's state goes by.
+        lists()
         _, state, is_open, groups = self._night(path, run)
         if is_open:
             counts = self._heading([lists()[0].get(name) or {**UNSEEN, "name": name}])

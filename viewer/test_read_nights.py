@@ -114,7 +114,7 @@ class OverviewTests(Case):
         self.put(self.night / "A1.pid", f"{os.getpid()}\n")
         self.state(status="running", session_id=None)
         path, _ = self.working(called("Agent", subagent_type="branch-reviewer"), {"type": "pr-link", "prNumber": 5})
-        self.assertEqual((1, 5, True), tuple(self.group()[k] for k in ("rounds", "pr", "alive")))
+        self.assertEqual((1, 5, None), tuple(self.group()[k] for k in ("rounds", "pr", "at")))
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(called("Agent", subagent_type="branch-reviewer")) + "\n" + json.dumps(said("Now")))
         self.assertEqual(2, self.group()["rounds"])
@@ -172,7 +172,7 @@ class OverviewTests(Case):
         self.state(status="relaunch", session_id=SESSION)
         with mock.patch.object(read_nights, "_created", began.get):
             group = self.group()
-            self.assertEqual(("running", True, "alive"), tuple(group[k] for k in ("status", "alive", "last")))
+            self.assertEqual(("running", None, "alive"), tuple(group[k] for k in ("status", "at", "last")))
             # The page was reading the dead session, and an agent of it.
             got = self.runs.log({**self.ask, "session": SESSION, "agent": "agent-gone", "from": "9"})
             self.assertEqual(
@@ -183,7 +183,8 @@ class OverviewTests(Case):
         self.put(self.night / "A1.pid", f"{os.getpid()}\n")
         self.put(self.night / "A1.session.json", {"started": "then"})
         self.state(status="window")
-        self.assertEqual(("window", False), tuple(self.group()[k] for k in ("status", "alive")))
+        self.assertEqual("window", self.group()["status"])
+        self.assertIsNotNone(self.group()["at"])
 
     def test_a_closed_group_shows_how_it_ended(self):
         for status, closed_from, shown in (
@@ -355,6 +356,49 @@ class OverviewTests(Case):
                 self.assertEqual(shown, {g["id"]: g["status"] for g in got})
                 self.assertEqual({gid: gid.startswith("sync") for gid in groups}, {g["id"]: g["sync"] for g in got})
 
+    def told_at(self):
+        group = self.group()
+        return group["status"], group["at"] and group["at"]["state"]
+
+    def ago(self, minutes):
+        return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+
+    def test_a_group_whose_process_is_not_there_is_told_by_what_it_is_at(self):
+        self.state(status="running", session_id=None, launched=self.ago(1))
+        self.assertEqual(("running", "starting"), self.told_at())
+        self.state(launched=self.ago(4))
+        self.assertEqual(("running", "absent"), self.told_at())
+        self.state(launched=self.ago(60))
+        self.assertEqual(("running", "lost"), self.told_at())
+        self.put(self.night / "A1.session.json", {"started": self.ago(60), "ended": self.ago(2)})
+        self.assertEqual(("running", "closing"), self.told_at())
+        self.put(self.night / "A1.session.json", {"started": self.ago(60), "ended": self.ago(20)})
+        self.assertEqual(("running", "unread"), self.told_at())
+        self.state(status="done")
+        self.assertEqual(("done", None), self.told_at())
+
+    def test_a_merged_group_nobody_has_closed_is_told_as_merged(self):
+        self.put(self.repo / ".harness" / "config.json", {"repo": "own/shop"})
+        self.pulls["own/shop"] = {"pulls": {87: {"title": "T", "state": "merged", "issues": []}}}, ""
+        self.put(self.night / "A1.session.json", {"started": self.ago(60), "ended": self.ago(2)})
+        self.state(status="running", session_id=None, launched=self.ago(60))
+        self.put(self.night / "A1.json", {"pr": 88})
+        self.assertEqual(("running", "closing"), self.told_at())
+        self.put(self.night / "A1.json", {"pr": 87})
+        self.assertEqual(("running", "merged"), self.told_at())
+
+    def test_a_group_is_counted_in_work_from_its_launch_to_its_closing_and_not_once_it_is_lost(self):
+        def working():
+            return sorted(self.runs._work(self.repo, [RUN])[0].running)
+        self.state(status="running", session_id=None, keys=["#7"], launched=self.ago(1))
+        self.assertEqual(["#7"], working())
+        self.state(launched=self.ago(60))
+        self.assertEqual([], working())
+        self.put(self.night / "A1.session.json", {"started": self.ago(60), "ended": self.ago(2)})
+        self.assertEqual(["#7"], working())
+        self.state(status="done")
+        self.assertEqual([], working())
+
     def test_an_executor_that_died_keeps_its_log(self):
         self.put(self.night / "A1.pid", "0")
         self.transcript(said("the launch before"))
@@ -368,7 +412,9 @@ class OverviewTests(Case):
             ):
                 self.state(status=status, session_id=session, absorbed="then")
                 with self.subTest(status):
-                    self.assertFalse(self.group()["alive"])
+                    self.assertEqual(
+                        "closing" if status == "running" else None,
+                        (self.group()["at"] or {}).get("state"))
                     self.assertEqual("last words", self.runs.log(self.ask)["entries"][0]["text"])
             self.put(self.night / "A1.session.json", {"started": "then"})
             self.state(status="relaunch", session_id=SESSION)

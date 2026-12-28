@@ -51,6 +51,10 @@ const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "го�
   stopped: ["✗", "bad", "остановлено"], "crash-hand-back": ["✗", "bad", "упало"], "crashed-before-launch": ["✗", "bad", "не запустилось"],
   pending: ["○", "dim", "в очереди"], failed: ["✗", "bad", "не вышло"],
   superseded: ["↷", "dim", "заменена следующей синхронизацией"] };
+// What a group is at while its process is not there, by the state `group_state.py` gave it. Only the last two are a failure.
+const BETWEEN = { starting: ["●", "run", "запускается"], absent: ["⏳", "dim", "процесса ещё нет"],
+  closing: ["●", "run", "завершает: проверяет слияние"], merged: ["●", "run", "слит, закрывается"],
+  unread: ["✗", "bad", "ночь не забрала результат"], lost: ["✗", "bad", "процесс не найден"] };
 const state = s => STATES[s] || ["○", "dim", s || "не начато"];
 const KINDS = { run: "ночь", wait: "ожидание", ask: "вопрос" };
 // What a wait is for, by its condition, in the case both "ждёт" and "ожидание" take.
@@ -137,7 +141,7 @@ const gigabytes = bytes => number(bytes / 2 ** 30);
 const leads = (text, url) => { const a = el("a", "", text); a.href = url; a.target = "_blank"; a.rel = "noreferrer"; return a; };
 
 export {
-  $, el, ICONS, signed, sketch, bones, TASKS, state, WAITS, clock, day, until, lasting, spent, quiet, FINISHED,
+  $, el, ICONS, signed, sketch, bones, TASKS, BETWEEN, state, WAITS, clock, day, until, lasting, spent, quiet, FINISHED,
   stepLine, HELD, stateOf, FRESH, SYNC, BUMPS, titled, capital, chip, hinted, hush, lapse, hint, icon, plural, comma,
   number, today, gigabytes, leads
 };

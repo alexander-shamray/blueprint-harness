@@ -11,6 +11,8 @@ from viewer.shared import read_json
 # In seconds: a launch with no process is a start for STARTS and lost past LOST, which also bounds how long a process may be
 # gone with nothing written of its end. An end that nobody has read for UNREAD is told in red.
 STARTS, LOST, UNREAD = 2 * 60, 5 * 60, 15 * 60
+# The states of an ordinary life, in which a group is in work though its process is not there.
+IN_WORK = ("starting", "absent", "closing", "merged")
 
 
 class At(NamedTuple):

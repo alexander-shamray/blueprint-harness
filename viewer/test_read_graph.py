@@ -197,6 +197,26 @@ class GraphTests(Case):
         self.assertEqual(("work", self.ask), (node["state"], node["log"]))
         self.assertEqual("on it", self.runs.log(node["log"])["entries"][-1]["text"])
 
+    def test_a_group_that_starts_or_closes_is_in_work_and_says_what_it_is_at(self):
+        def ago(minutes):
+            return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+
+        def seen():
+            node = self.nodes()["shop#7"]
+            return node["state"], node["at"] and node["at"]["state"]
+        # Its row is still among those that wait, as it is until the dispatcher has moved it.
+        self.tasks(self.row(7))
+        self.held("#7", status="running", session_id=None, launched=ago(1))
+        self.assertEqual(("work", "starting"), seen())
+        self.held("#7", status="running", session_id=None, launched=ago(60))
+        self.assertEqual(("ready", None), seen())
+        self.tasks(("In progress", "| A1 | 7 | T | b | s |"))
+        self.assertEqual(("work", "lost"), seen())
+        self.put(self.night / "A1.session.json", {"started": ago(60), "ended": ago(2)})
+        self.assertEqual(("work", "closing"), seen())
+        self.held("#7", status="done")
+        self.assertIsNone(seen()[1])
+
     def test_only_the_last_end_makes_an_error(self):
         later = "20260102-010101"
         self.tasks(self.row(7, "OWNER; which form"))
