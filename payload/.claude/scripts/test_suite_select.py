@@ -539,6 +539,14 @@ class TheLastGreenRunIsOneOfThisChange(unittest.TestCase):
         self.assertEqual("t0", self.last({"tree": "t0"}, {"tree": "t2"}, {"tree": "t2", "exit": 1})["tree"])
         self.assertEqual("t2", self.last({"tree": "t2", "exit": 1}, {"tree": "t2"})["tree"])
 
+    def test_a_selection_clears_no_red_of_a_whole_run(self):
+        red = {"tree": "t2", "mode": "whole", "exit": 1}
+        self.assertIsNone(self.last(red, {"tree": "t2"}))
+        self.assertEqual("t1", self.last({"tree": "t1"}, red, {"tree": "t2"}, {"tree": "t3"})["tree"])
+        whole = {"tree": "t2", "mode": "whole"}
+        self.assertEqual("t2", self.last(red, whole)["tree"])
+        self.assertEqual("t3", self.last(red, whole, {"tree": "t3"})["tree"])
+
     def test_a_run_of_anything_else_says_nothing_here(self):
         for key in select_mod.SAME:
             with self.subTest(key=key):
