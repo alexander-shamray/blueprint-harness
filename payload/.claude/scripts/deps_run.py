@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -509,12 +510,17 @@ class Tools:
 
     def spawn(self, *argv):
         """A command line left running, an executor's `run` or a window's `wait`: polled, and read once it ends."""
-        return _Child(subprocess.Popen(
-            self._argv(argv),
-            cwd=self.root,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE))
+        # Files, not pipes: a child `leave` stops waiting for outlives this process, and its next write to a pipe
+        # nobody holds would end it before it saved its record. They go once the last of the two closes them.
+        out, err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+        return _Child(
+            subprocess.Popen(
+                self._argv(argv),
+                cwd=self.root,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=err),
+            (out, err))
 
     def executor_alive(self, run: str, gid: str) -> bool:
         try:
@@ -525,19 +531,23 @@ class Tools:
 
 class _Child:
 
-    def __init__(self, process):
-        self.process = process
+    def __init__(self, process, files):
+        self.process, self.files = process, files
 
     def poll(self):
         return self.process.poll()
 
     def output(self):
-        out, err = self.process.communicate()
-        return (out + err).decode("utf-8", errors="replace")
+        self.process.wait()
+        said = b""
+        for file in self.files:
+            file.seek(0)
+            said += file.read()
+        return said.decode("utf-8", errors="replace")
 
     def kill(self):
         self.process.kill()
-        self.process.communicate()
+        self.process.wait()
 
 
 class NoRepair:
