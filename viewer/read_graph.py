@@ -311,15 +311,16 @@ class Graph:
             linked[name] = self._link(path, slug, held, made, pulls, sync)
             self.unclosed[name] = pulls.get("labels"), read_at[name]
             gone, tasks = self._handed_closed(name, held), self._tasks(path)
-            holds = self._holds(path, tasks, runner)
-            if tasks and gone and self._mended(tasks, read, gone):
-                holds = {key: hold for key, hold in holds.items() if hold.kind != "main"}
+            mended = tasks and gone and self._mended(tasks, read, gone)
             if tasks and gone:
                 tasks = dataclasses.replace(
                     tasks,
                     **{
                         section: [row for row in getattr(tasks, section) if row.key not in gone]
                         for section in ("in_progress", "remaining")})
+            holds = self._holds(path, tasks, runner)
+            if mended:
+                holds = {key: hold for key, hold in holds.items() if hold.kind != "main"}
             said = {f"#{issue['number']}": issue["number"] for issue in read.get("issues", ())}
             # A row's work can land after the survey that still calls its issue open.
             finished = {number for key, number in said.items() if key in gone or key in held

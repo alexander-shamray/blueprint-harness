@@ -1290,6 +1290,13 @@ class HandedBackTests(Case):
             with self.subTest(part):
                 self.assertEqual(part, next(node["part"] for node in self.runs.graph()["nodes"] if node["number"] == 6))
 
+    def test_the_paths_a_closed_issue_names_are_no_longer_its_groups(self):
+        self.tasks(self.row(4, "OWNER"), self.row(5))
+        self.put(self.night / "bodies" / "4.txt", "T\n\nChange `src/a.py`.")
+        self.put(self.night / "bodies" / "5.txt", "T\n\nMake it better.")
+        self.github(5)
+        self.assertEqual("files", next(node["part"] for node in self.runs.graph()["nodes"] if node["number"] == 5))
+
     def test_one_answered_and_still_held_is_not_said_to_wait_for_a_night(self):
         self.github(4, 5, 8)
         for holds in ((4, 5), (5,)):
