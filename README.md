@@ -459,7 +459,7 @@ and a word in its state's colour: *проверки идут*, *проверки
 слияния*, *слит* or *закрыт без слияния*. Failed checks an executor is mending are
 *проверки не прошли, исправляет* and dim, since red is for what nobody works on.
 An open one with no checks, or with passed ones and an executor still at work on it,
-is its number alone. Tasks of one group with the same pull request share it, as `#81 ·
+is its number alone, but for a last check, below. Tasks of one group with the same pull request share it, as `#81 ·
 #82 → PR #85`, and a task with another has a part of its own. The newest is shown and
 `ещё 2` opens the older ones, in the order they were opened; only where a task has
 several is the one an executor works on now marked *текущий*, and a task with none
