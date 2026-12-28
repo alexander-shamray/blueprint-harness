@@ -319,6 +319,13 @@ class SyncLaunch(Bound):
         (state_dir() / "STOP").write_text("", encoding="utf-8")
         self.refused("stop file: the owner ended the night, so nothing more launches")
 
+    def test_a_night_whose_last_executor_was_lent_launches_no_sync(self):
+        state = dr.load_state(state_dir())
+        dr.save_state(state_dir(), {**state, "conducted": True, "pairs": 1, "lent": True})
+        self.refused("pool: the conductor lowered this night to 0 for a repository the owner put first, so no sync")
+        dr.save_state(state_dir(), {**state, "conducted": True, "pairs": 1})
+        self.assertEqual("", self.sync_launch())
+
     def test_an_earlier_runs_live_executor_holds_its_sync(self):
         # Its empty keys let that run's report close it, and the head is still open, so a later night would take it.
         earlier = state_dir("20261031-220000")

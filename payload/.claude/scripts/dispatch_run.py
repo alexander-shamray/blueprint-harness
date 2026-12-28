@@ -3646,6 +3646,8 @@ def _sync_may_launch(root, directory, state, gid, red_source, lands_first, chang
     holds = [(directory, here)] if here else []
     if (directory / "STOP").exists():
         raise Refusal("stop file: the owner ended the night, so nothing more launches")
+    if shared_pairs(state) == 0:
+        raise Refusal(f"pool: the conductor lowered this night to 0{_lowered_for(state, 0)}, so no sync launches either")
     # A sync holds no rows, so a report can close its run with the executor alive, in the worktree a re-take reuses.
     for earlier in sorted(p.parent for p in directory.parent.glob(f"*/{gid}.pid")):
         try:
