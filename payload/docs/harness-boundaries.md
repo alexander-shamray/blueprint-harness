@@ -4551,9 +4551,11 @@ staged state, since suites read them, and what an earlier run left is removed.
 **A copy that is not the worktree runs nothing.** Every file there is hashed
 again and the tree compared, and the worktree is read a second time, so an edit
 made while it was copied is caught too. A difference exits 2. So does a copy
-that failed once the distribution had answered, and a run that left no record
-or one that does not bear out its exit and its count of tests: none may read as
-a pass, and none falls back in silence.
+the distribution failed to make, a worktree that cannot be read the second
+time, and a run that left no record or one that does not bear out its exit and
+its count of tests: none may read as a pass, and none falls back in silence. A
+worktree git cannot read before anything is sent, as one with an unmerged
+index, runs on Windows, and the run says why.
 
 **What tests Windows is found by reading the tests.** A test stays on Windows
 when it, its class's fixtures or anything of its module it reaches names a mark
