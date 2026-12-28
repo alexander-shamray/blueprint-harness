@@ -731,7 +731,7 @@ once started neither waits long. Its
 residual is the one this wrapper closes: an interpreter start that stalls
 past the settings timeout is killed by the harness and leaves no line, so
 a root check or refresh that did not run then looks like one with nothing
-to say, as it did under a raw `py -3.14`.
+to say, as it did under a raw `py` call.
 Both wrappers take the interpreter from `pick-python.sh`'s `run_hook`,
 *The guard launcher*'s order and 3.12 floor (#723), because a raw
 `py -3.14` exits 127 on every call on a host without the Windows launcher
@@ -1317,7 +1317,7 @@ source it for `pick_python`, and `hint-bound.sh` and `index-hook.sh` for
 against the same 3.12 floor, a module probe adding the import `cbx` runs,
 and hands back the first that passes; `cbx.ps1` restates
 it, since PowerShell cannot source a shell file. The launchers had drifted
-to four rules, a blind `py -3.14`, a `python3` with no version check and an
+to four rules, a blind pinned `py`, a `python3` with no version check and an
 exact 3.12 in the index gate among them, so a host whose only Python was 3.13
 ran its guards and failed its index hooks, its `cbx` gate and three helpers.
 This launcher keeps its own copy, unrolled, because its marks name the
