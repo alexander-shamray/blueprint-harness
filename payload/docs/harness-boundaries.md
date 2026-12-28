@@ -4558,13 +4558,15 @@ worktree git cannot read before anything is sent, as one with an unmerged
 index, runs on Windows, and the run says why.
 
 **What tests Windows is found by reading the tests.** A test stays on Windows
-when it, its class's fixtures or anything of its module it reaches names a mark
-of Windows: `os.name`, `sys.platform`, `msvcrt`, `ctypes`, PowerShell, a path
-conversion. Whatever then skips itself in Linux is run on Windows as well,
-so a mark the reading does not know costs time and not a test. A module that
-cannot be read stays whole. `test_suite_side.py` holds the reading to every
-test the suites themselves mark as Windows', found by another pattern, and holds
-it to leave most tests free. CI's Windows slices run every suite as before.
+when it, its class's or module's fixtures or anything of its module they reach
+names a mark of Windows: `os.name`, `sys.platform`, `msvcrt`, `ctypes`,
+PowerShell, a path conversion. Whatever then skips itself in Linux is run on
+Windows as well, so for a test that skips itself, a mark the reading does not
+know costs time and not a test; one that quietly does less in Linux is kept
+only by its mark. A module that cannot be read stays whole.
+`test_suite_side.py` holds the reading to every test the suites themselves mark
+as Windows', found by another pattern, and holds it to leave most tests free.
+CI's Windows slices run every suite as before.
 
 **One bound holds over both sides.** The sides run one after the other under
 the lock and the share the run already has, so a run never has more workers

@@ -115,6 +115,10 @@ def _names_windows(node):
                 return True
         elif isinstance(each, ast.Name) and each.id in MODULES:
             return True
+        elif isinstance(each, (ast.Import, ast.ImportFrom)):
+            named = {getattr(each, "module", None), *(alias.name for alias in each.names)}
+            if any(name and name.partition(".")[0] in MODULES for name in named):
+                return True
         elif isinstance(each, ast.Constant) and isinstance(each.value, str) and WORDS.search(each.value):
             return True
     return False
@@ -138,6 +142,9 @@ def _defined(body):
                 for each in ast.walk(target):
                     if isinstance(each, ast.Name):
                         found.setdefault(each.id, []).append(node)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                found.setdefault(alias.asname or alias.name.partition(".")[0], []).append(node)
         elif isinstance(node, (ast.If, ast.Try, ast.With)):
             for part in ("body", "orelse", "finalbody"):
                 for name, nodes in _defined(getattr(node, part, [])).items():
@@ -147,10 +154,11 @@ def _defined(body):
 
 
 FIXTURES = ("setUp", "tearDown", "setUpClass", "tearDownClass", "asyncSetUp", "asyncTearDown")
+MODULE_FIXTURES = ("setUpModule", "tearDownModule")
 
 
 def of_windows(source):
-    """A judge of `Class.test` in this source: whether the test, its fixtures or anything of the module they reach
+    """A judge of `Class.test` in this source: whether the test, its class's or module's fixtures or anything they reach there
     asks which system it is on or names what only Windows has. Read from the source each time, so the newest is seen."""
     module = _defined(ast.parse(source).body)
     classes = {name: next(node for node in nodes if isinstance(node, ast.ClassDef)) for name, nodes in module.items()
@@ -177,6 +185,8 @@ def of_windows(source):
         todo += [each for name in line for each in module[name] if not isinstance(each, ast.ClassDef)]
         for name in (test, *FIXTURES):
             todo += member(name)
+        for name in MODULE_FIXTURES:
+            todo += module.get(name, [])
         seen = set()
         while todo:
             node = todo.pop()
