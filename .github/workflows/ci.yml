@@ -214,10 +214,13 @@ jobs:
             slices: 2
           - os: macos-latest
             slice: 1
-            slices: 2
+            slices: 3
           - os: macos-latest
             slice: 2
-            slices: 2
+            slices: 3
+          - os: macos-latest
+            slice: 3
+            slices: 3
           - os: windows-latest
             slice: 1
             slices: 6
