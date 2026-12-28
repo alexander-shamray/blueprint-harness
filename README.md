@@ -521,7 +521,8 @@ the top of the page over either view, with its issue and the number of tasks
 held for it, since only its repair starts there. That is where a night is open or
 still to come in the plan, or, in a repository the run does not hold, where one
 is open: a red `main` on pause or in no night holds nothing that would start, and
-is told under the cards and beside its ready tasks alone. One of them may share files
+is told under the cards and beside its ready tasks, and in no night by its
+island's outline too. One of them may share files
 with a running group too: a night under a red `main` records the red alone. The
 line goes, and the tasks are free of it, once the issue is closed: the
 conductor's survey says when, and without one the task list, at the night's next
