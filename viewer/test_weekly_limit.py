@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
+from viewer import read_nights
 from viewer import run_viewer as rv
 from harness_sync import weekly_limit as wl
 
@@ -521,7 +522,9 @@ class HistoryTests(LimitCase):
     def test_the_viewer_keeps_the_reading_it_shows(self):
         now = datetime.now().timestamp()
         self.reads(at=now, reset=now + 3 * DAY)
-        shown = rv.Runs(self.root, self.root / "projects", object()).overview(5)["limits"]
+        # What this machine keeps of GitHub's hourly limit is shown beside it.
+        with mock.patch.object(read_nights, "api_limit", return_value=[]):
+            shown = rv.Runs(self.root, self.root / "projects", object()).overview(5)["limits"]
         self.assertEqual(wl.line(self.root), " · ".join(part["text"] for part in shown))
         self.assertEqual([40], [left for _, left in self.history()])
 
