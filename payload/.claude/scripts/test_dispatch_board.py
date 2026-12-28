@@ -1026,7 +1026,9 @@ class PathTests(unittest.TestCase):
                 self.assertTrue(claim(branch, "docs/readme.md", bodies=silent).unknown)
                 self.assertEqual({design, "src/a/one.cs"}, claim(branch, design).paths)
         # An executor asks before a path its texts leave out and not before one they name.
-        self.assertEqual({design, "src/a/one.cs"}, claim("docs/design", design, state="dispatched 20261101-220000").paths)
+        self.assertEqual(
+            {design, "src/a/one.cs"},
+            claim("docs/design", design, state="dispatched 20261101-220000").paths)
         self.assertEqual({design}, claim("docs/design", design, kind=db.Part).paths)
 
     def test_an_in_progress_row_naming_a_branch_claims_what_the_branch_changed(self):
