@@ -284,6 +284,7 @@ class DriftGateParity(unittest.TestCase):
                 {"alone": "a"},
                 {"alone": ["a\\b"]})),
             *({**good, "battery_floor": value} for value in (0, 40, 100, 101, -1, 30.0, "30", True, None)),
+            *({**good, "batch_part": value} for value in (1, 15, 200, 0, -1, 15.0, "15", True, None)),
             *({**good, "runner_steps": value} for value in (
                 [],
                 ["Install the tools", "Run actions/checkout@*"],

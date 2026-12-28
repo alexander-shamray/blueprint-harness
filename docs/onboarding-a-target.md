@@ -106,7 +106,9 @@ All of it is the target's own: no sync writes or deletes any of these.
   names, each by its whole path, the documents many changes amend by
   addition, an ADR index first, which no dispatched group claims;
   `battery_floor`, 30 unless it says otherwise, is the percent of the battery
-  under which a night lets the machine sleep;
+  under which a night lets the machine sleep; `batch_part`, 15 unless it says
+  otherwise, is the most open items of the `Low findings batch` one pull
+  request takes;
   `own_words`, in a
   private target, holds the sha256 digest of each word, besides its
   repository's name, that no issue or comment in a public repository may

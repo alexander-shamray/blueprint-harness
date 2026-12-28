@@ -139,6 +139,15 @@ class ConfigTests(unittest.TestCase):
                     self.load({**MINIMAL, "battery_floor": value})
                 self.assertIn("battery_floor", str(ctx.exception))
 
+    def test_a_batch_part_is_a_whole_number_of_items(self) -> None:
+        self.assertEqual(self.load(MINIMAL).batch_part, 15)
+        self.assertEqual(self.load({**MINIMAL, "batch_part": 1}).batch_part, 1)
+        for value in ("15", 15.0, True, 0, -1, None):
+            with self.subTest(value=value):
+                with self.assertRaises(ConfigError) as ctx:
+                    self.load({**MINIMAL, "batch_part": value})
+                self.assertIn("batch_part", str(ctx.exception))
+
     def test_each_runner_step_of_this_repository_is_a_step_its_workflows_have(self) -> None:
         # One a rename left behind matches nothing, and what it named is the change's red again with no word of it.
         root, found = Path(__file__).resolve().parents[2], set()

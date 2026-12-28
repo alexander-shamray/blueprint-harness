@@ -105,8 +105,11 @@ own call, such as `tasks done --run`, read from its `state.json`.
   `wake` hold that group until the issue has five open items or one added
   three days ago, or nothing else in *Remaining* is ready, and its *Task*
   cell ends on its open items, `(3 open items)`, as the last `tasks
-  reconcile`, `sync` or run-less `place` counted them
-  (`docs/commands/dispatch.md`, *The low findings batch*).
+  reconcile`, `sync` or run-less `place` counted them. A pull request takes at
+  most 15 of them, or the target's `batch_part`, and the row claims that part's
+  files, read from the issue: neither its *Task* nor its *Parallel with /
+  conflicts* cell names one (`docs/commands/dispatch.md`, *The low findings
+  batch*).
 - **A split issue** (`docs/commands/dispatch.md`, *A long issue split*) keeps
   its row, whose *Depends on* names its parts. `tasks split --run` gives each
   part, an issue of its own, a row in a new group of the same wave and model,
