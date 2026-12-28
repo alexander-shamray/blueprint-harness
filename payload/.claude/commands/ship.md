@@ -82,7 +82,8 @@ checkout and removes the worktree, however the review ended.
   docs/commands/dispatch.md, *Low batches*)
 - **An issue titled `Low findings batch`**, dispatched or not, is drained item
   by item, and the PR names it `Refs #<n>`, never closing it. A run takes one
-  part, at most 15 open items, printed before any code is read:
+  part, at most 15 open items or the target's `batch_part`, printed before any
+  code is read:
 
   ```bash
   py -3.14 .claude/scripts/dispatch_board.py batch <n>
