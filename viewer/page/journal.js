@@ -240,7 +240,7 @@ async function log() {
       $("log").replaceChildren(); anew(); if (session !== got.session) readAt = null; $("follow").checked = !readAt;
       sifted = got.sifted ? by : null; begins = got.first ?? 0; older = !!got.older;
     }
-    if (sifted && similar && !got.similar) return begin();
+    if (sifted && similar && !got.similar) return beginHere();
     similar = !!got.similar;
     if (guest && guest !== got.agent) lose("run", GUEST);
     guest = ""; ahead = !!got.more; counts = got.numbers ?? counts;
@@ -257,7 +257,7 @@ async function log() {
     if (ahead && $("follow").checked) return begin();
     // What was typed while the first answer was on its way is not what it was sifted by, nor is a whole journal the page sifted
     // itself once a longer one is in its place.
-    if ((opening || got.reset) && !entire() && JSON.stringify(by) !== JSON.stringify(strain())) return begin();
+    if ((opening || got.reset) && !entire() && JSON.stringify(by) !== JSON.stringify(strain())) return beginHere();
   } catch (e) {
     if (mine !== turn) return;
     if (e.told && guest) { $("agent").value = guest = ""; readAt = null; lose("run", GUEST); return restart(); }
@@ -392,6 +392,8 @@ function stand() {
 }
 // The part held is begun anew, and stands until the first answer comes.
 function begin() { cursor = 0; log(); }
+// The same, with a reader who has gone down into it left at the entry they read.
+function beginHere() { if (!$("follow").checked) readAt ??= spot(); begin(); }
 function restart(from = "") { session = from; anew(); $("log").replaceChildren(el("p", "dim", "читаю журнал…"), bones(6)); $("count").textContent = ""; begin(); }
 // What is typed or chosen is looked for in the rows the page has, where they are the whole journal, and by the server where not.
 let straining = 0;
@@ -401,8 +403,7 @@ function resift(wait) {
   const mine = view;
   straining = setTimeout(() => {
     if (mine !== view || !reading()) return;
-    if (!$("follow").checked) readAt ??= spot();
-    $("count").textContent = "читаю журнал…"; begin();
+    $("count").textContent = "читаю журнал…"; beginHere();
   }, wait ?? REST);
 }
 // With what is `kept` of a log it is opened again as it was: its agent, and the place in it while the session is the same.
