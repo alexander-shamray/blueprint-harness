@@ -1853,7 +1853,9 @@ whole, and no changed path, by its name before a rename or after, may be under
 `.claude/`, where the settings hold the denies, the hooks guard, the commands'
 and agents' frontmatter grant, deny and hook, and the gates run the scripts;
 under `.harness/` or `harness_sync/`, which render them; under `.github/`, whose
-workflows are the checks a ruleset requires; a `CLAUDE*.md`, `.mcp.json` or
+workflows are the checks a ruleset requires; at the root alone, under
+`tools/ci-runner/`, which runs their jobs, or `viewer/`, which this command's
+script imports; a `CLAUDE*.md`, `.mcp.json` or
 `.claude.json`, which a session loads; or a path naming a guard or a ruleset. A
 payload's copy counts as the file. The list reads paths, not what a hunk
 changes, so it leaves to the owner a command whose prose alone changed: a
