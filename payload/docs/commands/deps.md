@@ -155,8 +155,9 @@ makes room for the next version's (blueprint-harness#1354). It is made in the
 payload and reaches this repository with a sync.
 
 The night therefore reads each head's files once, `pr-dependabot-files.sh`,
-and where all of them are in the manifest it hands the bump over, before any
-other rule, the hold included. `gh-issue-harness.sh` files `Dependabot
+and where all of them are in the manifest it hands the bump over once it is
+three days old (*A version waits three days*), before any other rule, the
+hold included. `gh-issue-harness.sh` files `Dependabot
 managed: <cause>` in blueprint-harness, or comments on the open issue of that
 title, so targets that raise one bump share an issue; one whose text names a
 private target is filed again without the name. Then
