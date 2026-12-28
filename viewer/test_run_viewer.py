@@ -72,13 +72,19 @@ class ServerTests(ServerCase):
             with (
                     self.subTest(sent[:4]),
                     mock.patch.object(self.server, "shutdown_request", lambda request: (end(request), ended.set())),
-                    mock.patch.object(socket.socket, "settimeout", lambda each, time: wait(each, 0.2 if time == 10 else time)),
+                    mock.patch.object(
+                        socket.socket,
+                        "settimeout",
+                        lambda each, time: wait(each, 0.2 if time == 10 else time)),
                     contextlib.redirect_stderr(io.StringIO()) as said):
                 asked = socket.create_connection(("127.0.0.1", self.port), timeout=5)
                 asked.sendall(sent.encode())
                 if dropped:
                     asked.recv(100)
-                    asked.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+                    asked.setsockopt(
+                        socket.SOL_SOCKET,
+                        socket.SO_LINGER,
+                        struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
                     asked.close()
                 self.assertTrue(ended.wait(5))
                 asked.close()
@@ -112,7 +118,14 @@ class ServerTests(ServerCase):
 
 
 class KeyTests(ServerCase):
-    ROUTES = ("/", "/api/runs", "/api/graph", "/api/search?q=a", f"/api/log?repo=shop&run={RUN}&group=A1", "/none", *rv.PARTS)
+    ROUTES = (
+        "/",
+        "/api/runs",
+        "/api/graph",
+        "/api/search?q=a",
+        f"/api/log?repo=shop&run={RUN}&group=A1",
+        "/none",
+        *rv.PARTS)
 
     def setUp(self):
         super().setUp()

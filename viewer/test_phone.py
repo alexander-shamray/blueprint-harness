@@ -13,7 +13,14 @@ from viewer.cases import RUN, Case, ServerCase
 from viewer.whole_page import whole
 
 NAME = "laptop.example.ts.net"
-READS = ("/", "/api/runs", "/api/graph", "/api/search?q=a", f"/api/log?repo=shop&run={RUN}&group=A1", *rv.APP, *rv.PARTS)
+READS = (
+    "/",
+    "/api/runs",
+    "/api/graph",
+    "/api/search?q=a",
+    f"/api/log?repo=shop&run={RUN}&group=A1",
+    *rv.APP,
+    *rv.PARTS)
 
 
 class PhoneCase(ServerCase):
