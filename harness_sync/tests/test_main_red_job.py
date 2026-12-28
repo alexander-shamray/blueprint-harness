@@ -766,8 +766,8 @@ class TheRecorder(unittest.TestCase):
         # A newer gh refuses such a log without its flag, and an older one refuses the flag.
         jobs = json.dumps({"jobs": [{"id": 1, "name": "payload-suites", "conclusion": "failure"}]})
         logs = {"1": "2026-12-10T21:00:00.0000000Z \x1b[36;1mpy -m unittest\x1b[0m\n"
-                     "2026-12-10T21:00:01.0000000Z \x1b]0;title\x07\x1b[1;31mFAIL\x1b[0m\x1b(B: \x1b[1m"
-                     "test_x (test_dispatch_sync.Retake.test_x)\x1b[0m\x1b[K\x08\n"
+                     "2026-12-10T21:00:01.0000000Z \x1b]0;title\x07\x1bPdata\x1b\\\x1b[1;31mFAIL\x1b[0m\x1b(B: \x1b[1m"
+                     "test_x (test_dispatch_sync.Retake.test_x)\x1b[0m\x1b[K\x08\x9d\x9b0m\n"
                      "2026-12-10T21:00:02.0000000Z ##[error]Process completed with exit code 1.\n"}
         for gh in ("new", "old"):
             with self.subTest(gh=gh):
@@ -780,7 +780,7 @@ class TheRecorder(unittest.TestCase):
                 self.assertEqual(0, code, out)
                 self.assertIn(f"- `payload-suites` (failure): `{self.KEY}`\n", log)
                 self.assertIn(f"- `{self.KEY}`: 2 records in all", log)
-                self.assertNotRegex(log, r"[\x00-\x08\x0b-\x1f\x7f]")
+                self.assertNotRegex(log, r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
     def test_a_test_whose_line_is_past_the_cut_is_counted_and_its_id_shown_whole(self) -> None:
         name = "test_" + "x" * 120

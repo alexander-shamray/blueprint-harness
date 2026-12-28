@@ -73,11 +73,11 @@ ref=$(gh_read repo view --json defaultBranchRef --jq .defaultBranchRef.name | tr
 # held back is read again.
 stays_red() { [ -s "$GH_READ_DROPS" ] || [ -e "$LIMIT_MARK" ] || echo "$1, so it stays red" >&2; }
 
-# A log on stdin without its escape sequences, a title's, a colour's and any other, and without every control character
-# but tabs and newlines, since a line of it is printed.
+# A log on stdin without its escape sequences, a title's, a colour's and any other, and without every control character,
+# C1's among them, but tabs and newlines, since a line of it is printed.
 plain() {
-  LC_ALL=C sed -E $'s#\033\\][^\007\033]*(\007|\033\\\\)?##g; s#(\033\\[|\302\233)[0-?]*[ -/]*[@-~]##g
-    s#\033[ -/]*[0-~]?##g' | LC_ALL=C tr -d '\000-\010\013-\037\177'
+  LC_ALL=C sed -E $'s#\033[]PX^_][^\007\033]*(\007|\033\\\\)?##g; s#(\033\\[|\302\233)[0-?]*[ -/]*[@-~]##g
+    s#\033[ -/]*[0-~]?##g; s#\302[\200-\237]##g' | LC_ALL=C tr -d '\000-\010\013-\037\177'
 }
 
 # `asks_rebase <run>`: prints the error by which a red run's `decide` job refused a merge GitHub built on an older
