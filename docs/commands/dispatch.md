@@ -1724,28 +1724,44 @@ power throttling off for itself. A child does not inherit that switch, and an
 executor starts thousands of short processes; it does inherit an affinity. So
 `run` holds itself to fast cores before it starts the executor.
 
-**Three executors at once share four fast cores, and the rest stay where
-Windows puts them.** Heat bounds the cores: with the nights filling the slow
-ones, a full burn of 15 seconds on four levelled off at 76 C, and on six or
-eight passed 80 C within seconds. Moving every executor would leave the slow
-cores idle, and the two halves do about the same work, so three is half of the
-six the owner's machine runs. Sixteen spec files of blueprint-frontend, the
-nights running:
+**Three executors at once share four fast cores, and the next three a second
+four while the heat allows it.** Heat bounds the cores: with boost on and the
+nights filling the slow ones, a full burn of 15 seconds on four levelled off
+at 76 C, and on six or eight passed 80 C within seconds. So one set was all
+there was, three being half of the six the owner's machine runs. Sixteen spec
+files of blueprint-frontend, the nights running:
 
 | Where | Suites at once | Wall | Peak |
 |---|---|---|---|
 | four fast cores | 1 | 45 s | 77 C |
 | as Windows places it, at the same time | 1 | 132 s | as above |
 | four fast cores, shared | 3 | 98 s each | 79 C |
+| the second four fast cores, boost off, on 2026-12-28 | none: eight busy loops, beside six executors | 60 s | 70 C, from 58 C |
 
 Three at once finish sooner than three in turn would, 98 s against 135, so a
 queue for full suites would gain nothing there (blueprint-harness#1265). Node
 and .NET count the cores they are held to, so a suite starts fewer workers too.
 
+**The second set is given by a reading at the launch.** With boost off, on
+2026-12-28, the slow cores stood at 100 % under six executors while the four
+fast ones no slot gave out were mostly under 5 % (blueprint-harness#1776). A
+full burn on those four added 12 C and stayed level, so the set is given at up
+to 67 C, which that burn leaves under 80 C, and while the clock is not over
+its base, since a higher one is boost, with which the bound was passed. Both
+are the highest of three readings over two seconds, the temperature that of the
+hottest zone in Windows' own counters, `Thermal Zone Information`. A reading
+that fails, or of zero kelvin, gives no second set. It is read only once the
+first set is full, and not again: an executor keeps its set though the machine
+warms later. The peak with both sets held by executors is not measured yet.
+
+Once the executor has started, `run` says on its stderr which set was given or
+why none, with the reading, and keeps the same line as `cores` in
+`<group>.session.json`.
+
 A slot is a named kernel object of the owner's logon session, so every night
-on the machine counts against the same three, and it is free again however
-`run` ends. The executor keeps the cores it started with: one that started
-with no slot free does not move when one frees. The mask is a plain affinity
+on the machine counts against the same three of each set, and it is free again
+however `run` ends. The executor keeps the cores it started with: one that
+started with no slot free does not move when one frees. The mask is a plain affinity
 and not a job's limit, so a script that cools the machine by moving processes
 still can, and a `run` already held to fewer cores takes no slot. Off Windows,
 on a processor of one class of core or of fewer than eight fast ones, and
@@ -2605,9 +2621,9 @@ on* before and after its marks. Otherwise it prints `resume not recorded
 <g>: <why>`, and the group waits on the owner as any hand-back does; a
 back drops the worktree's earlier record first, so a refusal leaves none.
 A script may edit only files outside the worktree, such as one beside every
-checkout, and then no edit in the tree can show it ran after the executor
-exited. Its receipt is the only sign, so `handoff` and `tasks back` both
-refuse such a hand-back while that receipt already reads `applied`: the
+checkout, or ones git ignores in it, and then no edit `git status` names can
+show it ran after the executor exited. Its receipt is the only sign, so
+`handoff` and `tasks back` both refuse such a hand-back while that receipt already reads `applied`: the
 executor, or an earlier hand-back, left it.
 
 `board` and every `wake` then lift a recorded group's hold only when all
@@ -2623,8 +2639,9 @@ of these hold, and otherwise `board` prints `resume held <worktree>:
 - the worktree is on the recorded branch at that head, and `git status`
   names exactly the script's paths, outside `artifacts/handoff/`: the
   tree was clean when the executor exited, so these edits came after it.
-  A path outside the worktree is not one `git status` can name, so it is
-  left out, and a script with no other path asks for a clean tree
+  A path outside the worktree, or one git ignores there, is not one
+  `git status` can name, so it is left out, and a script with no other path
+  asks for a clean tree
   (blueprint-harness#854). A record that names no path at all is the
   script `result` writes for a command (*Waking*), whose edits nobody
   could name, and it takes whatever the tree then holds;
@@ -2670,7 +2687,8 @@ was moved with.
 again in code whatever `wake` printed, as it re-reads a red `main`. Any
 launch of the worktree removes the record, and a resumed one tells the
 executor in its prompt that the edits are the owner's to commit, or that a
-script editing only outside the worktree left none: an
+script editing only outside the worktree, or files git ignores there, left
+none: an
 executor that ends again before committing leaves the tree as the script
 left it, which a kept record would resume on every wake. Nothing loops:
 a review finding that lands in a denied path again is a fresh hand-back
