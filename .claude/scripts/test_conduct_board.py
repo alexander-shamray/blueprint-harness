@@ -548,7 +548,7 @@ class TheRun(Workspace):
         [night] = nights = [self.running("s1", BACKEND, "A1", "A2", "A3", "A4", "A5", "A6")]
         self.enterContext(mock.patch.object(cb, "holding", lambda *_: nights))
         ago = lambda minutes: (cb.now() - timedelta(minutes=minutes)).isoformat(timespec="milliseconds")  # noqa: E731
-        launched = {"A1": 1, "A2": 4, "A3": 60, "A4": 60, "A5": 60, "A6": 60}
+        launched = {"A0": 60, "A1": 1, "A2": 4, "A3": 60, "A4": 60, "A5": 60, "A6": 60}
         self.put(
             night.path / "state.json",
             json.dumps({"groups": {
@@ -557,6 +557,8 @@ class TheRun(Workspace):
         self.put(night.path / "A3.session.json", json.dumps({"started": ago(60), "ended": ago(2)}))
         self.put(night.path / "A4.session.json", json.dumps({"started": ago(60), "ended": ago(20)}))
         self.put(night.path / "A6.pid", f"{os.getpid()}\n")
+        # It holds no pid, so nothing is said of its group.
+        self.put(night.path / "A0.pid", "x\n")
         [said] = [line for line in self.main("status", "--run", self.run_name)[1].splitlines()
                   if line.startswith("no process: ")]
         self.assertRegex(

@@ -4587,8 +4587,12 @@ def absent_lines(directory, steps, entries):
     repos, said = scope(directory), []
     for night in (night for night in holding(directory, steps, entries) if night.path):
         repo = repos.get(night.repo) or repository(night.repo)
+        groups = {}
         with contextlib.suppress(Refusal, OSError):
-            for gid, entry in load_state(night.path).get("groups", {}).items():
+            groups = load_state(night.path).get("groups", {})
+        for gid, entry in groups.items():
+            # A pid file that cannot be read costs its own group's word and no other's.
+            with contextlib.suppress(Refusal, OSError):
                 if entry.get("status") not in ACTIVE or dispatch_run._running(night.path, gid):
                     continue
                 wrote = _wrote(repo, entry)
