@@ -104,6 +104,7 @@ from dispatch_board import (
     settled_lines,
     strangers,
     task_list,
+    ticked_items,
     to_place,
     touch_set,
     unplaced,
@@ -239,7 +240,7 @@ SYNC_RETAKES = 2
 # issue left out over an obstacle has `#<n> left open: <why>` there instead.
 PART_LANDED = re.compile(r"#([1-9][0-9]*) part landed: (\S.*?); left: (\S.*)")
 # The most merges of one night that may leave one issue open before its rest waits on the owner, however much each
-# landed; below it, a part that leaves no less to do than the part before it holds the rest all the same.
+# landed; below it, a part that leaves no less to do than there was before it holds the rest all the same.
 PARTS_A_NIGHT = 6
 # How much of each half of such a line is shown, where another decision gets 200 characters: it is what is left to do.
 PART_SHOWN = 600
@@ -636,6 +637,13 @@ def _decided(directory, entry):
     return {str(n): _decisions(_read(path)) for n, path in texts.items() if path.is_file()}
 
 
+def launch_ticks(directory, group):
+    """The items ticked on each issue of `group` whose text is a checklist, by the run's copy, as the group is moved."""
+    texts = {n: Path(directory) / "bodies" / f"{n}.txt" for n in sorted(_own_issues(group))}
+    found = {str(n): ticked_items(_read(path)) for n, path in texts.items() if path.is_file()}
+    return {n: count for n, count in found.items() if count is not None}
+
+
 def unanswered(root, tasks, bodies):
     """One line per `OWNER` row whose issue the last run to work on it gave back and no decision has reached since.
 
@@ -793,15 +801,54 @@ def part_lines(entry):
 
 def parts_spent(merges, issue):
     """Why the merges of this run that left `issue` open hold its rest for the owner, or None while each part leaves
-    less to do than the one before it, counted in words: a rest that does not shrink would go round for ever, and one
-    that does is still stopped at the night's ceiling, where its scope wants a look."""
+    less to do than there was before it: a rest that does not shrink would go round for ever, and one that does is
+    still stopped at the night's ceiling, where its scope wants a look. A checklist's part is judged by the items it
+    ticked, as `ticked_since` counted them, and any other by the words of its rest against the part before it."""
     if len(merges) >= PARTS_A_NIGHT:
         return f"{len(merges)} merges of this run left it open, and a night takes at most {PARTS_A_NIGHT}"
-    rests = [_rest_words(entry.get("decisions"), issue) for entry in merges.values()
-             if f"#{issue}" in _parts(entry.get("decisions"))]
+    parts = [entry for entry in merges.values() if f"#{issue}" in _parts(entry.get("decisions"))]
+    ticked = _of_issue(parts[-1], "ticked", issue) if parts else None
+    if ticked is not None:
+        return None if ticked else "the last part of this run to land ticked no item of its checklist"
+    rests = [_rest_words(entry.get("decisions"), issue) for entry in parts]
     if len(rests) > 1 and rests[-1] >= rests[-2]:
         return f"{len(rests)} parts of this run landed and the last left no less to do than the one before it"
     return None
+
+
+def _of_issue(entry, key, issue):
+    """The count a group's record keeps for `issue` under `key`, or None."""
+    counts = entry.get(key)
+    found = counts.get(str(issue)) if isinstance(counts, dict) else None
+    return found if _count(found) else None
+
+
+def ticked_since(merges, issue, bodies_from):
+    """How many items of `issue`'s checklist were ticked since the last of `merges` was moved, read now and kept in its
+    entry, or None where that merge names no part, no count was kept at its move or the text cannot be read: the words
+    then judge it. Ticks are counted and not open items, so one filed meanwhile takes nothing from the part."""
+    last = next(reversed(merges), None)
+    before = _of_issue(merges[last], "launch_ticks", issue) if last is not None else None
+    if before is None or bare_merge(merges, issue) is not None:
+        return None
+    try:
+        now_ticked = ticked_items(bodies_from(issue))
+    except Refusal:
+        return None
+    if now_ticked is None:
+        return None
+    found = max(0, now_ticked - before)
+    kept = merges[last].get("ticked")
+    merges[last]["ticked"] = {**(kept if isinstance(kept, dict) else {}), str(issue): found}
+    return found
+
+
+def _note_ticked(directory, gid, issue, count):
+    with state_lock(directory):
+        state = load_state(directory)
+        entry = _entry(state, gid)
+        entry["ticked"] = {**(entry.get("ticked") if isinstance(entry.get("ticked"), dict) else {}), str(issue): count}
+        save_state(directory, state)
 
 
 def _rest_words(decisions, issue):

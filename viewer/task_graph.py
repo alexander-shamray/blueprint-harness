@@ -172,6 +172,9 @@ ENDS = [(re.compile(pattern), text) for pattern, text in (
     (
         r"(\d+) parts of this run landed and the last left no less to do than the one before it",
         "частей за ночь: {}, и после последней осталось не меньше, чем до неё"),
+    (
+        r"the last part of this run to land ticked no item of its checklist",
+        "последняя часть за ночь не закрыла ни одного пункта списка"),
     (r"its worktree is gone, so how its executor ended is unknown", "её каталога нет, и чем она кончилась, не видно"),
     (r"its executor ran and left no session record: (.+)", "исполнитель работал, но записи о сессии не оставил: {}"),
     (r"run refused before launch(?:, its marker unwritten)?: (.+)", "запуск отклонён: {}"))]

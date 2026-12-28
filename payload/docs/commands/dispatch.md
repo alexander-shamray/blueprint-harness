@@ -336,9 +336,10 @@ each:
   either;
 - the cell the dispatcher gave is missing or holds `OWNER`, until a decision the
   merged group did not have is recorded (*The conducted token*);
-- a part left no less to do than the part before it, counted in the words of
-  each `left:`, or `PARTS_A_NIGHT` merges of the run, six, have left the issue
-  open.
+- a part left no less to do than there was before it, or `PARTS_A_NIGHT` merges
+  of the run, six, have left the issue open. Where the issue is a checklist, as
+  a `Low findings batch` is, a part that ticked no item left no less; for any
+  other issue the words of each `left:` are counted against the part before.
 
 The first two ask once. A later part with a record says what is left, and an
 answer says that the rest goes on, so neither leaves the earlier merge anything
@@ -351,7 +352,12 @@ The last is what keeps an issue from going round for ever, with the rule that a
 part which merges nothing is a hand-back and goes `tasks back`. It judges
 progress before a count: a fixed three held a chain's root for the owner on
 2026-12-10 when its fourth part, which waited on nothing, was all that stood
-before 43 open issues (blueprint-harness#1083). A rest that stops shrinking is
+before 43 open issues (blueprint-harness#1083). A checklist's part is judged by
+its ticks because its rest is told in more words the closer it is read: a batch
+whose open items fell from 98 to 71 to 53 was held twice (blueprint-harness#1731).
+The ticks are counted from the group's move to the placement of the rest, so an
+item filed meanwhile takes nothing from the part; where either count is missing,
+the words judge it. A rest that stops shrinking is
 going round; six merges is a ceiling past which an issue's scope is worth a
 look however each part read. Both are choices and not measurements. It counts
 one run, so a later night starts again. `tasks place` prints the first two and
