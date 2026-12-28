@@ -1046,6 +1046,12 @@ class RequiredChecksTests(SyncCase):
         code, report, err = self.read(oid)
         self.assertEqual((2, None), (code, report))
         self.assertIn(f"build not reported on {oid} while plan still pending", err)
+        real = sync_pr.run
+        behind = lambda argv, *rest, **more: (
+            (1, "", "") if argv[:2] == ["git", "merge-base"] else real(argv, *rest, **more))
+        with mock.patch.object(sync_pr, "run", behind):
+            code, report, err = self.read(oid)
+        self.assertEqual((1, ["build"], True), (code, report["missing"], report["behind_main"]), err)
         self.gh.checks = (1, "sync-tool\tfailure\nbuild\tpending\n", said)
         code, report, err = self.read(oid)
         self.assertEqual((0, []), (code, report["missing"]), err)
