@@ -868,7 +868,8 @@ those declare it. What the rule frees is guarded as any path outside the claim
 is: the executor asks `held` before its first edit there
 (`docs/commands/ship.md`, *Dispatched: the one token /dispatch passes*).
 Another session asks nothing, so an *In progress* row the dispatcher did not
-move keeps every directory its issue names.
+move keeps every directory its issue names, but for a `docs/…` branch that
+changed documents alone, below.
 
 A row that reaches `.claude/` is ready as any other is, on either kind of
 night. The spec has no executor edit there, so `board` held such a row and
@@ -884,7 +885,8 @@ the one the copy was read at. An edit made during the night moves it, and
 the next of them reads the body again, so a body that gained another group's
 file reaches the next launch decision rather than the next night's (#708). The
 text it replaces is kept beside it, and a group already running, or an
-*In progress* row, claims the paths of every text the run read, since its
+*In progress* row but such a `docs/…` branch's, claims the paths of every text
+the run read, since its
 executor may have started on any of them: an edit can widen a running claim
 and never narrow it. Each text is judged alone, so one that named a top-level
 directory and nothing narrower keeps it when an edit adds a file.
