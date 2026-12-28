@@ -2020,6 +2020,7 @@ def drop_gone(text, number):
     if row is None:
         return None
     if row.section == "In progress":
+        _a_day_row(row)
         raise Refusal(f"#{number} is not an issue in this repository; tasks done {number} ends its In progress row")
     lines = _lines(text)
     _remove(lines, row.section, {row.key})
