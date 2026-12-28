@@ -62,6 +62,11 @@ class AScriptOfAnotherShell(quotes_suite.Judged):
 
     def test_a_comment_is_no_command_and_opens_no_quote(self):
         self.refused(f"pwsh -c \"# don't\n{PUSH}\n# can't\"", f"pwsh -c \"<# don't #> {PUSH}\"")
+        # Only `#>` past the opener closes a block, a carriage return ends a line, and an escaped space opens no word.
+        self.refused(
+            f"pwsh -c \"<#> don't #> {PUSH}\"",
+            f"pwsh -c \"# x\r{PUSH}\"",
+            f"pwsh -c 'echo ` #x; {PUSH}'")
         self.admitted(f"pwsh -c '# {PUSH}'", f"pwsh -c 'git status <# {PUSH} #>'")
 
     def test_a_subexpression_in_a_string_is_judged(self):
@@ -69,7 +74,12 @@ class AScriptOfAnotherShell(quotes_suite.Judged):
             f"pwsh -c '$h = \"at $({PUSH})\"'",
             f"pwsh -c 'Write-Output \"done $({PUSH})\"'",
             f"pwsh -c 'Write-Output \"done $({PUSH}\"'")
-        self.admitted("pwsh -c 'Write-Output \"at $(git rev-parse HEAD)\"'")
+        path = 'Write-Output "$(Join-Path "C:\\dir\\" x)"'
+        self.refused(
+            f"pwsh -c '{path}; {PUSH}; Write-Output \"done; ok\"'",
+            f"pwsh -c 'Write-Output \"$($x -join \"`n\")\"; {PUSH}; Write-Output \"a`nb\"'",
+            f"pwsh -c 'Write-Output \"$(<# ) #> {PUSH})\"'")
+        self.admitted("pwsh -c 'Write-Output \"at $(git rev-parse HEAD)\"'", f"pwsh -c '{path}; git status'")
 
     def test_a_redirection_of_every_stream_is_no_argument(self):
         self.admitted(
