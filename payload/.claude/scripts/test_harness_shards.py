@@ -41,6 +41,11 @@ SHARD = loaded()
 _found = []
 
 
+def setUpModule():
+    # A machine may name a WSL distribution, and a case here that runs what it stands in for would start it.
+    unittest.enterModuleContext(mock.patch.dict(os.environ, {SHARD.suite_side.ENV: os.devnull}))
+
+
 def found():
     """Discovery, once per process: it imports every module in every root."""
     if not _found:

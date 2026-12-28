@@ -5,6 +5,7 @@ process of its own over real repositories, so no case needs WSL or starts one.
 """
 
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -418,6 +419,139 @@ class ARunThere(unittest.TestCase):
                     mock.patch.object(side.subprocess, "Popen", return_value=mock.Mock(wait=lambda exits=exits: exits)), \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(wanted, made.run(["a", "b"], 2)[0])
+
+
+class TheRunner(unittest.TestCase):
+    """`shard-harness-suite.py` over a stand-in side."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("shard_harness_suite_sides", SCRIPTS / "shard-harness-suite.py")
+        cls.runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.runner)
+
+    IDS = ["m.A.test_x", "m.A.test_y", "m.B.test_z"]
+
+    def ran(self, there=0, here=0, skipped=(), kept=("m.B.test_z",), prepared=None):
+        """(the exit, what ran on each side, what was said, the facts), the heavy-work lock watched throughout."""
+        runner, held, sides, facts = self.runner, [], {"there": [], "here": []}, {}
+
+        class Stand:
+            name = "Stand-In"
+
+            def run(_self, ids, count):
+                sides["there"].append((ids, count, list(held)))
+                return there, {"classes": {"m.A": 1.0}, "skipped": list(skipped)} if there != 2 else {}
+
+        def run_all(units, tail, count, facts):
+            sides["here"].append((sorted([i for unit in units for i in unit] + tail), count, list(held)))
+            facts["classes"] = {"m.A": 2.0}
+            return here
+
+        @contextlib.contextmanager
+        def heavy(_count):
+            held.append(True)
+            yield 3
+            held.pop()
+
+        with mock.patch.object(runner.suite_side, "side_for", prepared or (lambda _root: Stand())), \
+                mock.patch.object(runner.suite_side, "kept_here", return_value=set(kept)), \
+                mock.patch.object(runner, "heavy", heavy), mock.patch.object(runner, "run_all", run_all), \
+                contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(said):
+            code = runner.run_found(self.IDS, facts)
+        return code, sides, said.getvalue(), facts
+
+    def test_each_side_runs_its_own_under_the_one_lock_and_no_more_workers(self):
+        code, sides, said, facts = self.ran()
+        self.assertEqual(0, code)
+        self.assertEqual([(["m.A.test_x", "m.A.test_y"], 3, [True])], sides["there"])
+        self.assertEqual([(["m.B.test_z"], 1, [True])], sides["here"])
+        self.assertIn("2 tests ran in Stand-In and 1 on Windows: all green", said)
+        self.assertEqual({"m.A": 3.0}, facts["classes"])
+        self.assertEqual("whole in Stand-In", facts["mode"])
+        # The next run rests on this green one as on one made on Windows alone.
+        now = {key: key for key in ("tree", *self.runner.suite_select.SAME)}
+        green = {**now, **facts, "exit": code}
+        self.assertEqual(green, self.runner.suite_select.last_green([green], now, ("whole",)))
+
+    def test_what_skipped_itself_there_runs_here(self):
+        _, sides, said, _ = self.ran(skipped=["m.A.test_y"])
+        self.assertEqual(["m.A.test_y", "m.B.test_z"], sides["here"][0][0])
+        self.assertIn("1 that skipped themselves in Stand-In", said)
+
+    def test_a_red_on_either_side_is_the_runs(self):
+        for there, here in ((1, 0), (0, 1), (1, 1)):
+            with self.subTest(there=there, here=here):
+                code, sides, said, _ = self.ran(there, here)
+                self.assertEqual(1, code)
+                self.assertEqual(1, len(sides["here"]))
+                self.assertIn("a test failed", said)
+
+    def test_a_run_there_that_left_no_record_is_no_pass(self):
+        code, sides, _, _ = self.ran(there=2)
+        self.assertEqual((2, []), (code, sides["here"]))
+
+    def test_a_copy_that_is_not_the_worktree_runs_nothing(self):
+        def differs(_root):
+            raise self.runner.suite_side.Mismatch("the copy holds another tree")
+        code, sides, said, _ = self.ran(prepared=differs)
+        self.assertEqual((2, {"there": [], "here": []}), (code, sides))
+        self.assertIn("the copy holds another tree. Refusing the run", said)
+
+    def test_with_no_side_everything_runs_here_as_it_did(self):
+        code, sides, _, facts = self.ran(prepared=lambda _root: None)
+        self.assertEqual((0, []), (code, sides["there"]))
+        self.assertEqual(self.IDS, sides["here"][0][0])
+        self.assertNotIn("mode", facts)
+
+    def test_the_run_there_plans_what_it_is_given_and_records_it(self):
+        home, handed = Path(temp_root(self)), []
+
+        def run_all(units, tail, count, facts):
+            handed.append((sorted(i for unit in units for i in unit), tail, count))
+            facts.update(classes={"m.A": 1.0}, skipped=["m.A.test_x"])
+            return 1
+
+        order = io.StringIO(json.dumps({"ids": self.IDS, "workers": 8}))
+        with mock.patch.object(self.runner, "run_all", run_all), mock.patch.object(sys, "stdin", order), \
+                mock.patch.object(Path, "home", return_value=home), \
+                mock.patch.object(self.runner.suite_side, "ends_with") as ends:
+            self.assertEqual(1, self.runner.main(["shard-harness-suite.py", "--given"]))
+        ends.assert_called_once_with(0)
+        self.assertEqual([(self.IDS, [], 2)], handed)
+        self.assertEqual(
+            {"classes": {"m.A": 1.0}, "skipped": ["m.A.test_x"], "exit": 1, "tests": 3},
+            json.loads((home / "run.json").read_text(encoding="utf-8")))
+
+    def test_a_class_leaves_what_it_skipped_by_test_by_subtest_and_whole(self):
+        class Parts(unittest.TestCase):
+            def test_runs(self):
+                pass
+
+            def test_skips(self):
+                self.skipTest("on purpose")
+
+            def test_subtest(self):
+                with self.subTest(n=1):
+                    self.skipTest("on purpose")
+
+        class Whole(unittest.TestCase):
+            @classmethod
+            def setUpClass(cls):
+                raise unittest.SkipTest("on purpose")
+
+            def test_a(self):
+                pass
+
+        tests = {test.id(): test for test in (
+            *map(Parts, ("test_runs", "test_skips", "test_subtest")),
+            Whole("test_a"))}
+        times = Path(temp_root(self)) / "0000.ids.times"
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(self.runner.run_classes(tests, list(tests), times))
+        self.assertEqual(
+            ["test_skips", "test_subtest", "test_a"],
+            [line.rpartition(".")[2] for line in times.with_suffix(".skips").read_text(encoding="utf-8").splitlines()])
 
 
 class TheSetup(unittest.TestCase):
