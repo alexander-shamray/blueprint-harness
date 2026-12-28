@@ -56,8 +56,15 @@ STUB = (
     '    [ "$line" != fail ] || exit 1; [ "$line" != none ] || nonce=x; for a; do f=$a; done\n'
     '    printf "{\\"workflow_runs\\":[{\\"id\\":9,\\"event\\":\\"%s\\",\\"display_title\\":\\"guard (%s)\\"}]}"'
     ' "${STUB_EVENT:-workflow_dispatch}" "$nonce" | jq -r "$f" ;;\n'
+    '  "api --help") [ "${STUB_GH:-}" = old ] || echo "      --allow-escape-sequences   Allow them" ;;\n'
     '  "api repos/{owner}/{repo}/actions/jobs/21/logs") [ -z "${STUB_LOG_FAIL:-}" ] || exit 1\n'
     '    [ -z "${STUB_LOG_DROP:-}" ] || { echo "net/http: TLS handshake timeout" >&2; exit 1; }\n'
+    '    case "${STUB_GH:-new} $*" in\n'
+    '      old*--allow-escape-sequences*) echo "unknown flag: --allow-escape-sequences" >&2; exit 1 ;;\n'
+    '      old*|*--allow-escape-sequences*) ;;\n'
+    "      *) [[ $STUB_LOG != *$'\\033'* ]] || { echo \"the response contains terminal escape sequences; pass "
+    '--allow-escape-sequences to output it anyway" >&2; exit 1; } ;;\n'
+    '    esac\n'
     '    if [ -f "$STUB_DIR/log" ]; then command cat "$STUB_DIR/log"; else printf "%s\\n" "$STUB_LOG"; fi ;;\n'
     "  *) exit 9 ;;\n"
     "esac\n"
@@ -204,6 +211,21 @@ class MainRedGuard(GuardRun):
         self.assertEqual(5, result.returncode, result.stderr)
         self.assertIn("https://run/9", result.stdout)
         self.assertIn("whose .github/workflows/ci.yml it lacks", result.stdout)
+
+    def test_the_refusal_is_read_by_either_gh_in_a_log_holding_escape_sequences_and_said_without_them(self) -> None:
+        # A newer gh refuses such a log without its flag, and an older one refuses the flag.
+        asks = ASKS.replace("rebase the", "\x1b[1;31mrebase\x1b[0m \x1b(B\x1b]0;title\x07the") + "\x1b[K\x08"
+        for gh in ("new", "old"):
+            with self.subTest(gh=gh):
+                result = self.run_helper(
+                    "12",
+                    OID,
+                    states=RED,
+                    STUB_GH=gh,
+                    STUB_LOG=f"2026-12-14T10:05:21Z \x1b[36;1msetup\x1b[0m\n{asks}\nafter")
+                self.assertEqual(5, result.returncode, result.stderr)
+                self.assertIn(ASKS.partition("##[error]")[2], result.stdout)
+                self.assertNotRegex(result.stdout + result.stderr, r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
     def test_the_refusal_is_read_in_a_log_past_a_pipes_size(self) -> None:
         # A here-string of 65,541 bytes hung Git Bash (docs/harness/pitfalls.md), and a job's log is often longer.
