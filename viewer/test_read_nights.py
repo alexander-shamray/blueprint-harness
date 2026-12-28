@@ -334,6 +334,37 @@ class OverviewTests(Case):
             with self.subTest(list(groups)):
                 self.assertEqual(shown, {g["id"]: g["status"] for g in self.runs.overview(5)["nights"][0]["groups"]})
 
+    def test_a_sync_whose_pull_request_a_newer_one_closed_names_it(self):
+        held = {
+            "kind": "sync",
+            "status": "closed",
+            "closed_from": "handed-back",
+            "reason": "Fix #7",
+            "held": {"until": "closed", "issues": ["#7"]},
+            "pr": 56}
+        stopped = {"kind": "sync", "status": "closed", "closed_from": "stopped", "reason": "closed unmerged", "pr": 56}
+        later = {"kind": "sync", "status": "done", "pr": 61}
+        # No night need have taken the newer one, which GitHub's list of open pull requests names.
+        for told, syncs, groups, shown in (
+            ({56: "closed", 59: "open"}, {56, 59, 61}, {"S1": held}, ("superseded", 59)),
+            ({56: "closed", 59: "open"}, {56, 59}, {"S1": stopped}, ("superseded", 59)),
+            ({56: "closed"}, {40, 56}, {"S1": held}, ("unmerged", None)),
+            ({56: "closed"}, {40, 56}, {"S1": stopped}, ("superseded", None)),
+            ({56: "open", 59: "open"}, {56, 59}, {"S1": held}, ("unmerged", None)),
+            ({}, {56, 59}, {"S1": held}, ("unmerged", None)),
+            ({}, set(), {"S1": held, "S2": later}, ("superseded", 61))
+        ):
+            self.put(self.night / "state.json", {"run": RUN, "groups": groups})
+            self.runs.linked = {"shop": (
+                "own/shop",
+                {},
+                {pr: {"state": state} for pr, state in told.items()},
+                {},
+                syncs)}
+            with self.subTest((told, syncs, [*groups])):
+                _, _, _, found = self.runs._night(self.night.parents[2], RUN)
+                self.assertEqual(shown, (found[0][1]["status"], found[0][1].get("replaced")))
+
     def test_a_sync_refused_before_its_launch_is_replaced_once_a_later_one_has_begun(self):
         refused = {
             "kind": "sync",
