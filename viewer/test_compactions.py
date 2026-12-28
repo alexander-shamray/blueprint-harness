@@ -6,7 +6,8 @@ import shutil
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from viewer import read_journal, read_nights, search_index, test_page_memory as pages
+import conduct_board
+from viewer import read_journal, search_index, test_page_memory as pages
 from viewer.test_page_touch import InParts
 from viewer.cases import RUN, SESSION, Case, ScriptCase, called, said
 from viewer.whole_page import whole as whole_page
@@ -265,7 +266,7 @@ class CardTests(ScriptCase):
         self.assertEqual(
             [None, "память сжимается часто: 3 раза за 30 минут", "память сжимается часто: 7 раз за 30 минут"],
             self.drive(CARD_DRIVER, [0, 3, 7]))
-        self.assertEqual(timedelta(minutes=30), read_nights.SQUEEZE)
+        self.assertEqual(timedelta(minutes=30), conduct_board.SQUEEZE)
 
 
 PAGE_CASES = r"""

@@ -758,6 +758,15 @@ It asks nothing of the session: those executors are slow and not stuck, and
 stopping one mends nothing. What makes such a wave is
 `docs/harness-boundaries.md`'s, *Index hint hooks and hook wiring*.
 
+**An executor compacted often is said.** One whose context fills every few
+minutes works slowly and reads the same files again, and the run viewer's card
+alone warned of it (#1680). So `status` prints `compacted often: <step> <group>
+<n> times, … within 30 minutes; …` for each running executor whose context was
+compacted `SQUEEZED` times or more in the last `SQUEEZE`, counted back from now.
+The rule, `squeezed`, is the card's too, so the two agree. It is read from the
+session's own transcript, not its subagents', each of which has a context of its
+own. It asks nothing of the session: such an executor is slow and not stuck.
+
 **The tasks are said in four numbers.** `status` prints `tasks: <n> ready; <n> in
 work; <n> standing (<n> <reason>, …); <n> done`, from `Runs.totals`, the function
 the run viewer leads with (`README.md`, *The run viewer*), so the two count

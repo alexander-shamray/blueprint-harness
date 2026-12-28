@@ -198,6 +198,9 @@ MOST, CLIMB_READINGS, FALL_READINGS, SPELL_SLACK = 0.75, 3, 2, 3
 STOOD, SILENT = 10, 30
 # How many minutes back `status` looks for cancelled hooks, and how near two executors' are to be one wave.
 WAVE, WAVE_APART = 30, 5
+# So many compactions of an executor's context within so many minutes are said, by `status` and on the viewer's card; and
+# how much of a transcript's end is read for them, over a megabyte of it being written between two.
+SQUEEZED, SQUEEZE, SQUEEZE_TAIL = 3, timedelta(minutes=30), 16 << 20
 # For how many minutes a night may hold an executor it does not run before the pool lends it to a night that waits.
 # *Budget*, in docs/commands/conduct.md, has what was measured.
 SEAT_FOR = 5
@@ -833,10 +836,14 @@ def move_pairs(directory, read, steps, entries, nights):
 
 # What stands
 
+def _sessions_dir(repo, entry):
+    return PROJECTS / project_slug(os.path.abspath(repo.path / str(entry.get("worktree"))))
+
+
 def _sessions(repo, entry):
     """What a group's sessions write in: its worktree is its own, so every file there is one of theirs, a subagent's
     included, which a relaunch goes on with."""
-    return (PROJECTS / project_slug(os.path.abspath(repo.path / str(entry.get("worktree"))))).rglob("*")
+    return _sessions_dir(repo, entry).rglob("*")
 
 
 def _wrote(repo, entry):
@@ -4468,19 +4475,68 @@ def _cancelled(path, since):
     return found
 
 
+def is_compaction(record):
+    """Whether a transcript's record is of a compaction of its session's context."""
+    return isinstance(record, dict) and (record.get("type"), record.get("subtype")) == ("system", "compact_boundary")
+
+
+def squeezed(times):
+    """How many of the compactions at these times are of the last SQUEEZE, 0 where they are fewer than SQUEEZED. The run
+    viewer's card goes by it too."""
+    since = now() - SQUEEZE
+    late = sum(at >= since for at in filter(None, map(moment, times)))
+    return late if late >= SQUEEZED else 0
+
+
+def _compactions(path):
+    """The times of the compactions the end of the transcript at `path` tells of."""
+    for line in hang_watch._tail_lines(path, SQUEEZE_TAIL):
+        if '"compact_boundary"' in line:
+            with contextlib.suppress(ValueError, RecursionError):
+                record = json.loads(line)
+                if is_compaction(record):
+                    yield record.get("timestamp")
+
+
+def _at_work(directory, steps, entries):
+    """(the night, its repository, the group's id, its entry) of each group a running night's record has as running."""
+    repos = scope(directory)
+    for night in (night for night in holding(directory, steps, entries) if night.path):
+        try:
+            kept = load_state(night.path).get("groups", {})
+        except (Refusal, OSError):
+            continue
+        for gid, entry in kept.items():
+            if isinstance(entry, dict) and entry.get("status") == "running":
+                yield night, repos.get(night.repo) or repository(night.repo), gid, entry
+
+
+def squeezed_lines(directory, steps, entries):
+    """One line naming each executor whose context is compacted often, by its session's own transcript, the newest its
+    worktree has, and not its subagents'."""
+    said = []
+    for night, repo, gid, entry in _at_work(directory, steps, entries):
+        with contextlib.suppress(OSError):
+            files = ((file.stat().st_mtime, file) for file in _sessions_dir(repo, entry).glob("*.jsonl"))
+            written, path = max(files, default=(0, None))
+            # One not written for so long has no compaction to count.
+            if written < (now() - SQUEEZE).timestamp() or _ended_unseen(night, gid, entry):
+                continue
+            times = squeezed(_compactions(path))
+            said += [f"{night.sid} {gid} {times} times"] if times else []
+    return [f"compacted often: {', '.join(said)} within {SQUEEZE // timedelta(minutes=1)} minutes; each works slowly and "
+            "reads the same files again"] if said else []
+
+
 def wave_lines(directory, steps, entries):
     """One line where several executors had hooks cancelled at once: each alone looks merely slow, and what holds them
     all is the machine's."""
-    since, repos, found = now() - timedelta(minutes=WAVE), scope(directory), []
-    for night in (night for night in holding(directory, steps, entries) if night.path):
-        repo = repos.get(night.repo) or repository(night.repo)
-        with contextlib.suppress(Refusal, OSError):
-            for gid, entry in load_state(night.path).get("groups", {}).items():
-                if not isinstance(entry, dict) or entry.get("status") != "running":
-                    continue
-                for path in _sessions(repo, entry):
-                    if path.suffix == ".jsonl" and path.stat().st_mtime >= since.timestamp():
-                        found += [(at, f"{night.sid} {gid}") for at in _cancelled(path, since)]
+    since, found = now() - timedelta(minutes=WAVE), []
+    for night, repo, gid, entry in _at_work(directory, steps, entries):
+        with contextlib.suppress(OSError):
+            for path in _sessions(repo, entry):
+                if path.suffix == ".jsonl" and path.stat().st_mtime >= since.timestamp():
+                    found += [(at, f"{night.sid} {gid}") for at in _cancelled(path, since)]
     near = timedelta(minutes=WAVE_APART)
     wave = sorted((at, who) for at, who in found if any(other != who and abs(at - then) <= near for then, other in found))
     if not wave:
@@ -4504,6 +4560,7 @@ def status_lines(directory):
         machine_line(state.get("machine")),
         *slept_lines(directory),
         *wave_lines(directory, steps, entries),
+        *squeezed_lines(directory, steps, entries),
         *priority_lines(directory),
         tasks_line(found, uncounted),
         *(yours_lines(yours) if yours else []),
