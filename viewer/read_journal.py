@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import time
 
+from conduct_board import is_compaction
 from dispatch_run import RUN_NAME, _created, project_slug
 from heavy_work import machine, overload
 from viewer import search_index
@@ -51,10 +52,6 @@ NOTICE = "<task-notification>"
 NOT_SAID = ("<local-command", "<bash-stdout>", "<bash-stderr>", "<system-reminder>", "[Request interrupted")
 RELOADED = "(Reload of "
 ENDINGS = {"completed": "закончена", "failed": "с ошибкой", "killed": "остановлена", "stopped": "остановлена"}
-
-
-def is_compaction(record):
-    return record.get("type") == "system" and record.get("subtype") == "compact_boundary"
 
 
 def compaction(record):

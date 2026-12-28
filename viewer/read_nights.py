@@ -5,11 +5,10 @@ import functools
 import re
 import threading
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 from pathlib import Path
 
-import conduct_board
-from conduct_board import later as launched_after
+from conduct_board import is_compaction, later as launched_after, squeezed
 from dispatch_board import OpenIssues, Refusal, _blocker, parse_tasks
 from dispatch_run import (
     ACTIVE,
@@ -24,7 +23,7 @@ from dispatch_run import (
     project_slug)
 from harness_sync import private, weekly_limit
 from viewer import search_index, task_graph
-from viewer.read_journal import entries, is_compaction, records
+from viewer.read_journal import entries, records
 from viewer.read_pulls import UNASKED
 from viewer.read_resources import api_limit, standing
 from viewer.shared import FINISHED, SESSION, NotFound, age_of, asked_of, count, cut, open_hold, read_json, read_text
@@ -97,17 +96,6 @@ def superseded_steps(steps, children):
             and any(repo == s.get("repo") and launched_after(at, child.get(since[s["kind"]])) for repo, at in done)}
 
 
-# So many compactions of an executor's context within so many minutes are said on its card.
-SQUEEZED, SQUEEZE = 3, timedelta(minutes=30)
-
-
-def squeezed(times):
-    """How many of these compactions are of the last SQUEEZE, 0 where they are fewer than SQUEEZED."""
-    since = datetime.now(timezone.utc) - SQUEEZE
-    late = sum(at >= since for at in filter(None, map(conduct_board.moment, times)))
-    return late if late >= SQUEEZED else 0
-
-
 # What an executor of `/ship` is at, by the helper it last ran with a pull request's number.
 STAGE = re.compile(r"\bbash \S*\b(pr-checks|main-red-guard|gh-pr-merge)\.sh \d")
 STAGES = {"pr-checks": "checks", "main-red-guard": "merge", "gh-pr-merge": "merge"}
@@ -177,7 +165,7 @@ class Progress:
     def _take(entry, record):
         if isinstance(record, dict) and record.get("type") == "pr-link":
             entry["pr"] = record.get("prNumber")
-        if isinstance(record, dict) and is_compaction(record):
+        if is_compaction(record):
             entry["compactions"] += (record.get("timestamp"),)
         message = record.get("message") if isinstance(record, dict) else None
         content = message.get("content") if isinstance(message, dict) else None

@@ -477,6 +477,52 @@ class TheRun(Workspace):
             r"^wave: 3 hooks cancelled at their limits in 2 executors at once, "
             r"\d\d:\d\d to \d\d:\d\d: s1 A1, s2 B1; ")
 
+    def compacted(self, repo, worktree, *minutes_ago, file="s.jsonl", between=""):
+        """A transcript of the executor in `worktree` holding a compaction at each of `minutes_ago`, `between` after each."""
+        at = [(cb.now() - timedelta(minutes=ago)).astimezone(timezone.utc).isoformat() for ago in minutes_ago]
+        return self.put(
+            cb.PROJECTS / cb.project_slug(str(self.parent / repo / worktree)) / file,
+            "".join(f"{json.dumps(record)}\n{between}" for record in (
+                ["compact_boundary, in a line that is no record"],
+                {"type": "user", "timestamp": cb.stamp(), "message": {"content": '"compact_boundary"'}},
+                *({"type": "system", "subtype": "compact_boundary", "timestamp": each} for each in (*at, "no time")))))
+
+    def squeezes(self):
+        return [line for line in self.main("status", "--run", self.run_name)[1].splitlines()
+                if line.startswith("compacted often: ")]
+
+    def test_status_names_the_executors_whose_context_is_compacted_often(self):
+        self.start()
+        nights = [self.running("s1", BACKEND, "A1", "A2"), self.running("s2", ADMIN, "B1")]
+        self.enterContext(mock.patch.object(cb, "holding", lambda *_: nights))
+        self.assertEqual([], self.squeezes())
+        # Two are few, and so are three over two hours.
+        self.compacted(BACKEND, ".claude/worktrees/a1", 9, 5)
+        self.compacted(BACKEND, ".claude/worktrees/a2", 120, 60, 1)
+        # A subagent's are no part of the count, as on the viewer's card.
+        self.compacted(ADMIN, ".claude/worktrees/b1", 9, 5, 1, file="s/subagents/agent-1.jsonl")
+        self.assertEqual([], self.squeezes())
+        self.compacted(BACKEND, ".claude/worktrees/a1", 40, 25, 9, 1)
+        self.compacted(ADMIN, ".claude/worktrees/b1", 29, 20, 9, 5)
+        self.assertEqual(
+            ["compacted often: s1 A1 3 times, s2 B1 4 times within 30 minutes; each works slowly and reads the same files again"],
+            self.squeezes())
+        # A relaunch writes a transcript of its own, and what the session before it did is over.
+        os.utime(self.compacted(ADMIN, ".claude/worktrees/b1", 1, file="t.jsonl"), (time.time() + 60,) * 2)
+        self.assertEqual(1, len(self.squeezes()))
+        self.assertNotIn("B1", self.squeezes()[0])
+        # One whose executor is gone is not at work, as the card has it.
+        self.enterContext(mock.patch.object(cb, "_ended_unseen", lambda *_: True))
+        self.assertEqual([], self.squeezes())
+
+    def test_the_compactions_of_a_long_transcript_are_all_counted(self):
+        # What an executor writes between two of them is over a megabyte.
+        self.start()
+        nights = [self.running("s1", BACKEND, "A1")]
+        self.enterContext(mock.patch.object(cb, "holding", lambda *_: nights))
+        self.compacted(BACKEND, ".claude/worktrees/a1", 25, 9, 1, between="x" * 1_600_000 + "\n")
+        self.assertIn("s1 A1 3 times", "".join(self.squeezes()))
+
     def test_status_is_fourteen_lines_at_most(self):
         self.start()
         self.planned(step("s1"), step("s2", ADMIN), wait("s3", cond="date", until="2099-01-01"), step("s4", FRONTEND))
