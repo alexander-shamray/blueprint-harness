@@ -3516,7 +3516,7 @@ def main(
             print("\n".join(part_lines(args.issue, bodies_from(args.issue), part_size(ROOT))))
         elif args.command == "held":
             # What another executor holds uncommitted, or declared in its Touch set, is held as its commits are.
-            held_from = branch_source or (lambda branch: dispatch_run.checked_out(root, branch))
+            held_from = branch_source or (lambda branch: dispatch_run.held_by(root, branch))
             text = _read(args.tasks or task_list(root))
             lines = held_paths(text, args.group, args.paths, bodies_from, held_from)
             if args.part is not None and not lines:
