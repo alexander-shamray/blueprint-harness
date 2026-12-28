@@ -1386,7 +1386,9 @@ request, `chore/harness-sync-<short sha>`, in the house form with a `PR: #<n>`
 trailer on its commit. Any older sync pull request still open there, but for
 one a night is landing, is closed with a comment naming the new one, and its
 branch deleted. A rerun for the same
-commit finds its own pull request and opens no second one. A commit older than
+commit finds its own pull request and opens no second one, unless the target's
+`main` has moved so that the payload renders other files there: then that pull
+request is closed and a new one opened. A commit older than
 the target's manifest, or than a sync already open, is refused.
 
 The trailer takes the pull request's number, so the stamped commit is a second
@@ -1414,7 +1416,8 @@ A run opens nothing where it has nothing new. A target the payload leaves
 current gets no pull request, and any open sync there, but for one a night is
 landing, is closed as stale. An
 open sync for an older commit on `main` whose manifest maps every managed file
-to the hash this run renders already carries this run's change, so it stays
+to the hash this run renders, and which holds the same setup documents, already
+carries this run's change, so it stays
 open and nothing else opens. The rendered tree is the test, not the payload's
 commit, so a change to the target's own `.harness/config.json` still opens a
 sync. A payload change merged after the open sync's commit is synced by the

@@ -1,6 +1,7 @@
 """Tests for the sync pull request, over real git repositories with a bare origin and a fake `gh`."""
 
 import contextlib
+import dataclasses
 import importlib.util
 import io
 import json
@@ -417,6 +418,35 @@ class OpenedTests(SyncTestCase):
         self.assertEqual(self.remote_tip(self.branch()), tip)
         self.assert_clean()
 
+    def test_rerun_after_main_moved_the_rendered_files_replaces_its_own_pr(self) -> None:
+        gh = FakeGh(self.origin)
+        self.sync(gh)
+        # The target's config now leaves a file out, so the same payload renders another tree.
+        self.put(self.target, ".harness/config.json", json.dumps({**CONFIG, "exclude": ["docs/b.md"]}))
+        git(self.target, "add", "-A")
+        git(self.target, *SEED, "commit", "-q", "-m", "chore: leave b out")
+        gh.number = 43
+        outcome = self.sync(gh)
+        self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("opened", 43, [42]))
+        self.assertIn("a new one replaces it", gh.closes()[0][gh.closes()[0].index("--comment") + 1])
+        tip = self.remote_tip(self.branch())
+        self.assertNotIn("docs/b.md", json.loads(git(self.origin, "show", f"{tip}:.harness/manifest.json"))["files"])
+        self.assertEqual(self.trailers(tip)[-1], "PR: #43")
+        self.assert_clean()
+
+    def test_an_ignored_file_apply_wrote_is_taken_back_and_one_that_was_there_stays(self) -> None:
+        self.put(self.target, ".gitignore", "*.log\nd.md\n")
+        git(self.target, "add", "-A")
+        git(self.target, *SEED, "commit", "-q", "-m", "chore: ignore")
+        self.put(self.target, "kept.log", "a run's\n")
+        self.put(self.payload, "docs/d.md", "d\n")
+        with self.assertRaises(SyncError):
+            self.sync(FakeGh(self.origin, fail_on_list=True))
+        self.assertFalse((self.target / "docs/d.md").exists())
+        self.assertTrue((self.target / "kept.log").is_file())
+        self.assertEqual(self.sync(FakeGh(self.origin)).pr, 42)
+        self.assertIn("docs/d.md", git(self.origin, "ls-tree", "-r", "--name-only", self.branch()))
+
     def test_rerun_after_a_failure_past_create_adds_the_missing_trailer(self) -> None:
         with self.assertRaises(SyncError):
             self.sync(FakeGh(self.origin, fail_after_create=True))
@@ -629,6 +659,17 @@ class HeldSyncTests(SyncTestCase):
         self.assertEqual(self.remote_tip(self.branch(self.old)), self.held_tip)
         self.assert_clean()
         self.assertEqual(git(self.target, "branch", "--show-current").strip(), "main")
+
+    def test_a_setup_document_the_open_sync_lacks_opens_a_new_one(self) -> None:
+        def with_document(payload, target, commit):
+            result = apply(payload, target, commit)
+            self.put(target, "docs/setup/index.md", "generated\n")
+            return dataclasses.replace(result, written=[*result.written, "docs/setup/index.md"])
+
+        self.gh.number = 43
+        with mock.patch("harness_sync.pr.apply", with_document):
+            outcome = self.sync(self.gh, self.tip)
+        self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("opened", 43, [42]))
 
     def test_held_sync_gets_the_trailer_a_failed_run_left_off(self) -> None:
         # The held sync keeps its name, so only a held run can finish what a run that died past create left.
