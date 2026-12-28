@@ -63,7 +63,8 @@ py -3.14 .github/list-shape-gate/list_shape_gate.py --tree src --fix
 
 The first fixes the lists this branch touches, uncommitted lines included;
 the second every list of the tracked files under a path. A list that fits one
-line is joined, and any other is split.
+line is joined, and any other is split; one in a column already stays one, and
+only its indentation and its closer are put right.
 
 It changes blanks and line ends alone: the tokens of each file, comments
 included, are compared before and after, and in Python its blocks too, and
