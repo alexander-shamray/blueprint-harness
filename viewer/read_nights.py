@@ -622,7 +622,7 @@ class Nights:
             if "conductor" in now:
                 group["status"] = "conductor"
                 return
-            # One the next night can take is enough for it to take the group.
+            # One the next night can take is taken without the rest, which stand in other groups by now.
             waits = next((each for each in PUT_OFF if each in now), "") if now <= {*PUT_OFF} else ""
             group["status"] = "retaken" if "work" in now else waits or "decided"
         else:
@@ -636,12 +636,16 @@ class Nights:
 
     def _standing(self, name, key, nodes):
         """The part of what stands an issue is, or its state where it is of none, "" where no list holds it, and `held`
-        where its answer is what holds it. One that waits for the decision about another is where that one is."""
+        where an answer is what holds it, its own or another's of its row's group, which a night launches whole or not at
+        all. One that waits for the decision about another is where that one is."""
         node = nodes.get(f"{name}{key}")
         if node and (lead := SAME.fullmatch(node["why"])):
-            key, node = lead[1], nodes.get(f"{name}{lead[1]}", node)
-        if node and node["part"] == "answered" and self.answered.get(name, {}).get(key, ("", ""))[1]:
-            return "held"
+            node = nodes.get(f"{name}{lead[1]}", node)
+        if node and node["part"] in ("answered", "ready"):
+            holding = [nodes.get(f"{name}{other}") for other, (_, holds) in self.answered.get(name, {}).items() if holds]
+            if any(each and each["part"] == "answered" and (each is node or node["group"] and each["group"] == node["group"])
+                   for each in holding):
+                return "held"
         return (node["part"] or node["state"]) if node else ""
 
     def night(self, name, run, lists):
