@@ -521,7 +521,8 @@ def start(pairs, lang, names=None, fixed=False, sleep=False, mode="economy", fir
             "fixed": fixed,
             "sleep": sleep,
             "mode": mode,
-            "started": stamp()}
+            "started": stamp(),
+            "wakes": 0}
         if first:
             state.update(
                 priority=first,
@@ -3998,6 +3999,11 @@ def wake(directory):
             owed, said = _owed(directory), {line.split(" ")[1].rstrip(":") for line in ask}
             _keep_owed(directory, {**owed, "rows": owed["rows"] | said})
     lines = [*told, *merges, *sent_lines(directory), *red, *idle, *lines, *loops, *ask, *ready, *tail]
+    with state_lock(directory):
+        state = load(directory, "state.json")
+        # A run begun before this was counted has no number, and its journal holds the listener's lines too.
+        if "wakes" in state:
+            save(directory, "state.json", {**state, "wakes": state["wakes"] + 1})
     _journal(directory, lines)
     return [advice_line(spent), *lines] if spent else lines
 
@@ -6607,10 +6613,6 @@ def report(directory):
     if appeared:
         lines += ["", "## Appeared during the run", "", *appeared]
     own = conductor_tokens(state.get("sessions", []))
-    try:
-        wakes = len(_read(Path(directory) / "journal.md").splitlines())
-    except FileNotFoundError:
-        wakes = 0
     # The peak may have been reached under a number the owner changed since, so it is not set against the last one.
     moved = pairs_changes(directory, "pairs_moved")
     limit = f"executors at once, {state['pairs']} at the end" if pairs_changes(directory) or moved else \
@@ -6622,7 +6624,7 @@ def report(directory):
         "",
         "## The conductor",
         "",
-        f"- {wakes} wakes, at most {state.get('peak', 0)} {limit}",
+        f"- {state.get('wakes', 'uncounted')} wakes, at most {state.get('peak', 0)} {limit}",
         f"- executors idle while ready work could take them: {ready_hours:.1f} executor-hours, of {hours:.1f} "
         f"idle in all and {used_hours:.1f} at work",
         *(f"- pairs changed {change}" for change in pairs_changes(directory)),
