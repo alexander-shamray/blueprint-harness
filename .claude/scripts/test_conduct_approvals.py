@@ -1433,6 +1433,8 @@ class TheReport(Workspace):
         return Path(path).read_text(encoding="utf-8")
 
     def test_the_report_adds_up_the_nights_and_the_conductors_own_sessions(self):
+        # The listener's lines are in the journal beside those of the wakes.
+        cb._journal(self.run_dir, ["pool s1 4 -> 5"])
         cb.save(self.run_dir, "s1.result.json", NIGHT)
         self.ended("s1", tokens=[7, 3, 0.25])
         counts = {"input_tokens": 1, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 3, "output_tokens": 1}
