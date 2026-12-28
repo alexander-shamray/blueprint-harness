@@ -41,9 +41,9 @@ const listSpot = () => { const box = $("list"), { scrollTop } = rolls(box); retu
 
 const unfolded = new Set(mem.unfolded);
 // A button that shows and hides `box`, filled as it opens. What was opened is kept by key, as a fold is, and only what a
-// reader opened moves: the box that new data brings in its place does not.
-function opens(button, key, box, fill) {
-  const show = () => { const on = unfolded.has(key); button.setAttribute("aria-expanded", String(on)); box.hidden = !on; box.replaceChildren(...on ? fill() : []); };
+// reader opened moves: the box that new data brings in its place does not. One that `stands` open is kept by its key once shut.
+function opens(button, key, box, fill, stands = false) {
+  const show = () => { const on = unfolded.has(key) !== stands; button.setAttribute("aria-expanded", String(on)); box.hidden = !on; box.replaceChildren(...on ? fill() : []); };
   button.type = "button"; button.dataset.key = key; button.onclick = () => { unfolded[unfolded.has(key) ? "delete" : "add"](key); box.dataset.opened = ""; show(); };
   show();
 }

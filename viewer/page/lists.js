@@ -61,22 +61,58 @@ function marksOf(tasks) {
   if (sort) says(kind, sort[1]);
   return [badge, kind];
 }
+// Where what is ready in each repository of the open run stands, by its plan: {repository: {place, say, why, red}}. A server
+// started before the page was changed sends none.
+let places = {};
+const setPlaces = next => { places = next ?? {}; };
+const homed = id => { const at = id.search(/[# ]/); return at < 0 ? ["", id] : [id.slice(0, at), id.slice(at).trim()]; };
+const redIn = place => place?.red?.length ? `main красный, ${place.red.map(n => `#${n}`).join(", ")}` : "";
+// The ready tasks of a heading by when they start: `soon`, by a night that runs, with the `files` that such a night's own
+// groups hold and it takes next; `planned`; and `free`, in no night. Nothing for a run of one repository, or where every one is
+// soon: there one number says it all.
+function startsOf(counts) {
+  if (!counts?.able?.length || Object.keys(places).length < 2) return null;
+  const at = { soon: [], planned: [], free: [] }, placeOf = id => places[homed(id)[0]]?.place;
+  for (const id of counts.able) at[{ soon: "soon", planned: "planned", held: "planned" }[placeOf(id)] ?? "free"].push(id);
+  return at.soon.length === counts.able.length ? null : { ...at, files: (counts.parts?.files ?? []).filter(id => placeOf(id) === "soon") };
+}
+// The three parts, each folded by itself, under a switch that leaves the first alone until all are asked for.
+function startsBox(key, at, about) {
+  const box = el("div"), row = el("div", "tally"), body = el("div"), all = () => unfolded.has(`${key}/all`);
+  const told = (ids, say) => Object.fromEntries(ids.map(id => [id, { ...about[id], ...say(id, places[homed(id)[0]]) }]));
+  const holders = id => about[id]?.held?.map(by => homed(by)[0] === homed(id)[0] ? homed(by)[1] : by) ?? [];
+  const waits = id => { const by = at.files.includes(id) ? holders(id) : []; return by.length ? `пока ${by.join(", ")} ${by.length > 1 ? "освободят" : "освободит"} файлы` : at.files.includes(id) ? about[id]?.why : "ждут свободного места"; };
+  const parts = [["soon", "скоро начнутся", [...at.soon, ...at.files], id => ({ why: waits(id), low: at.files.includes(id) })],
+    ["planned", "в плане", at.planned, (id, place) => ({ why: [`${homed(id)[0]}: ${place.say.replace(/^в плане: /, "")}`, redIn(place)].filter(Boolean).join(", "), low: place.place === "held", faint: place.place === "held" })],
+    ["free", "без плана", at.free, (id, place) => ({ why: redIn(place) && `${homed(id)[0]}: ${redIn(place)}` })]];
+  const draw = () => {
+    body.replaceChildren(...parts.slice(0, all() ? 3 : 1).flatMap(([name, title, ids, say]) => {
+      const head = el("button", "plain part", `${title}: ${at[name].length}${name === "soon" && at.files.length ? `, ${TASKS.files[3]}: ${at.files.length}` : ""}`), list = el("div");
+      opens(head, `${key}/shut/${name}`, list, () => ids.length ? [taskList(`${key}/${name}`, ids, told(ids, say), { named: true })] : [el("p", "dim", "ничего")], true);
+      return [head, list]; }));
+    for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.key.endsWith("/all") === all())); };
+  const buttons = [["near", `${TASKS.work[3]} ближайшее`], ["all", "все доступные"]].map(([name, text]) => { const b = el("button", "plain", text); b.type = "button"; b.dataset.key = `${key}/${name}`;
+    b.onclick = () => { unfolded[name === "all" ? "add" : "delete"](`${key}/all`); draw(); }; return b; });
+  row.append(buttons[0], "·", buttons[1]); draw(); box.append(row, body); return box;
+}
 // Every list of tasks: a row each, the gravest first and then in the order given; where reasons differ, under each reason,
 // the reason of the gravest first. What all have in common, their repository
 // and their reason, is on no row. What was filtered and opened is kept by key, as a fold is. A list with an `order` of
 // reasons is of no one repository's place: its reasons stand in that order, each with its count, and a row always says what
 // repository it is of, how long it has waited and, opened, what its `fill` gives. One that is `bare` is its rows alone.
+// One `named` is of a few such lists, so a row says its repository though all here share it. A task that is `low` stands after
+// every other whatever its grade, and a `faint` one is dim.
 const FIRST = 10;
-function taskList(key, ids, about, { order, bare, able = [] } = {}) {
-  const parted = id => { const at = id.search(/[# ]/); return at < 0 ? ["", id] : [id.slice(0, at), id.slice(at).trim()]; }, placed = t => order ? order.indexOf(t.why) : 0;
-  const all = ids.map(id => ({ id, ...about[id] })).sort((a, b) => placed(a) - placed(b) || graver(a, b)), several = new Set(all.map(t => parted(t.id)[0])).size > 1;
+function taskList(key, ids, about, { order, bare, named, able = [] } = {}) {
+  const placed = t => order ? order.indexOf(t.why) : 0;
+  const all = ids.map(id => ({ id, ...about[id] })).sort((a, b) => placed(a) - placed(b) || !!a.low - !!b.low || graver(a, b)), several = named || new Set(all.map(t => homed(t.id)[0])).size > 1;
   const traces = t => (t.tasks?.map(each => each.id) ?? [t.id]).filter(id => traced[id]?.pulls.length);
   // Its stage, or how long it has stood where that is known and no line of its own says it.
   const at = t => doing[t.id] ?? (t.since && !t.late && !t.rerun ? { word: "ждёт", from: t.since } : able.includes(t.id) ? { word: TASKS.ready[2] } : null);
   const why = t => t.why ?? "", shared = !order && all.every(t => why(t) === why(all[0])), present = Object.keys(GRADES).filter(name => all.some(t => gradeOf(t) === name));
   const box = el("div", "tasks"), tally = el("div", "tally"), rows = el("ul", "jobs"), more = el("button", "plain dim"), only = name => `${key}/only/${name}`;
   const row = t => {
-    const li = el("li", "job"), [home, number] = parted(t.ref ?? t.id), repo = home || t.repo, where = el("span", "where"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
+    const li = el("li", t.faint ? "job faint" : "job"), [home, number] = homed(t.ref ?? t.id), repo = home || t.repo, where = el("span", "where"), name = el("button", "plain name", t.title || t.id), own = `${key}/row/${t.id}`, open = () => unfolded.has(own);
     if (repo && (several || order)) { const of = el("small", "", repo); of.title = repo; where.append(of, " "); }
     where.append(t.url ? leads(number, t.url) : !home || number.startsWith("#") ? number : "без номера");
     const rest = el(t.fill ? "div" : "small", "more"); opens(name, own, rest, t.fill ?? (() => [[graded(t), t.resume && resumes(t)].filter(Boolean).join(" · ")])); li.append(...t.apart ? [el("span"), el("span")] : marksOf(t.tasks ?? [t]), where, name);
@@ -126,12 +162,15 @@ function headOf(name, [words, tip], counts, key, about) {
 const shownOnce = new Map();
 // The numbers, each of which opens the tasks it counts; that of the done has what was filed today for a second list.
 function summary(counts, key, about = {}) {
-  const boxes = [], cells = summed(counts).map(one => {
+  const boxes = [], at = key.startsWith("conduct/") ? startsOf(counts) : null, cells = summed(counts).map(one => {
+    const split = one.name === "ready" && at;
+    if (split) one = { ...one, n: at.soon.length, word: "скоро", beside: [["open", `${counts.ready} доступно`]],
+      about: `Задачи, которые возьмёт идущая ночь: ${at.soon.length}\nВсего ${TASKS.ready[3]}: ${counts.ready}, из них в плане: ${at.planned.length}, без плана: ${at.free.length}` };
     const own = `sum/${key}/${one.name}`, ids = { ready: counts?.able, running: counts?.busy, done: counts?.past }[one.name], standing = one.name === "standing",
       told = cell => { if (one.n != null) { if ((shownOnce.get(own) ?? one.n) !== one.n) cell.firstChild.className = "changed"; shownOnce.set(own, one.n); } return cell; }, filed = one.name === "done" && counts?.filed?.length ? counts.filed : null;
-    if (one.n == null || !filed && !(one.n && (standing ? counts.parts : ids?.length))) return told(figure(one));
+    if (one.n == null || !filed && !((one.n || split) && (standing ? counts.parts : ids?.length))) return told(figure(one));
     const cell = figure(one, "button"), box = el("div", standing ? "reasons" : "parts");
-    opens(cell, own, box, () => standing ? shares(counts.parts, key, about) : [...ids?.length ? [taskList(own, ids, about)] : [],
+    opens(cell, own, box, () => standing ? shares(counts.parts, key, about) : split ? [startsBox(own, at, about)] : [...ids?.length ? [taskList(own, ids, about)] : [],
       ...filed ? [el("div", "filed", `Заведены сегодня: ${filed.length}`), taskList(`${own}/filed`, filed, about, { able: counts.able })] : []]); boxes.push(box); return told(cell); });
   const aside = Object.entries(ASIDE).filter(([name]) => counts[name]).map(([name, word]) => `${word} ${counts[name]}`).join(" · ");
   return { cells, aside, boxes };
@@ -193,8 +232,9 @@ function startingPart(s) {
   box.append(...headOf(s.repo, begun(s, s.launched)), el("p", "dim", "ночь начинается, задач ещё нет"));
   return box;
 }
-// What has not begun, under the cards: the nights in the queue, the waits for a date and the other waits, a line each, with
-// what each is held by in its tooltip.
+// What has not begun, under the cards: the nights in the queue, which start by themselves, the repositories on pause, the waits
+// for a date and the other waits, a line each, with what each is held by in its tooltip. The wait that is a pause and nothing
+// else is told by its repositories, and a red `main` the head of the page leaves out is told here.
 function queueLines({ steps, questions }) {
   const asked = questions.filter(q => q.answer == null).map(q => q.id), waits = s => WAITS[s.cond?.type]?.(s) ?? "неизвестно чего";
   const why = s => {
@@ -204,9 +244,13 @@ function queueLines({ steps, questions }) {
   const line = (head, some, name, told) => { if (!some.length) return [];
     const p = el("p", "dim", `${head}: `), by = new Map(); for (const s of some) by.set(name(s), [...by.get(name(s)) ?? [], told(s)]);
     [...by].forEach(([text, all], at) => { const item = el("span", "", text); item.title = all.join("\n"); p.append(at ? ", " : "", item); }); return [p]; };
-  const nights = steps.filter(s => s.kind === "run" && s.status === "pending"), open = steps.filter(s => s.kind === "wait" && ["running", "pending"].includes(s.status));
+  const coming = steps.filter(s => s.kind === "run" && s.status === "pending"), held = name => places[name]?.place === "held", behind = id => coming.filter(s => s.behind?.includes(id));
+  const nights = coming.filter(s => !s.behind?.length), rests = Object.keys(places).filter(held), idle = Object.keys(places).filter(name => places[name].place === "none" && redIn(places[name]));
+  const open = steps.filter(s => s.kind === "wait" && ["running", "pending"].includes(s.status) && !(behind(s.id).length && behind(s.id).every(each => held(each.repo))));
   const dated = s => ["date", "limit-reset"].includes(s.cond?.type), wait = s => s.status === "pending" ? `${s.id} ждёт ${why(s)}, затем ${waits(s)}` : `${s.id} ждёт ${waits(s)}${s.cond?.until && !dated(s) ? `, не дольше ${until(s.cond)}` : ""}`;
   return [...line("в очереди", nights, s => s.repo ?? s.id, s => `${s.id} ждёт ${why(s)}`),
+    ...line(`${TASKS.paused[3]} по вашему слову`, rests, name => [name, redIn(places[name])].filter(Boolean).join(": "), name => places[name].why),
+    ...line("ночей нет", idle, name => `${name}: ${redIn(places[name])}`, () => "Его починку не ведёт и не ждёт ни одна ночь"),
     ...line(TASKS.date[3], open.filter(dated), s => `${s.repo ?? s.id} ${waits(s)}`, wait), ...line("ждут", open.filter(s => !dated(s)), waits, wait)];
 }
 
@@ -226,5 +270,5 @@ function nightPart(n, about, step) {
 
 export {
   numbered, GRADES, graver, gradeOf, graded, marksOf, taskList, lateFor, resumes, conductPart, nightly, ran,
-  startingPart, queueLines, nightPart
+  startingPart, queueLines, nightPart, setPlaces
 };
