@@ -209,14 +209,16 @@ class UndecidedTests(ServerCase):
         self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER; which of the two", group="B1"))
         self.runs = rv.Runs(self.root, self.projects, read_pulls.Unasked)
 
-    def handed(self, reason, labels="bug"):
+    def handed(self, reason, labels="bug", mate=None):
+        """The first issue handed back, with the second in its group where `mate` gives that one's labels."""
+        rows = {4: labels, **({5: mate} if mate else {})}
         self.state(
             status="returned",
             closed_from="handed-back",
             reason=reason,
-            keys=["#4"],
-            issues=[4],
-            rows=[self.row(4, labels=labels)[1]])
+            keys=[f"#{number}" for number in rows],
+            issues=[*rows],
+            rows=[self.row(number, labels=said)[1] for number, said in rows.items()])
         ended = (datetime.now(timezone.utc) - timedelta(minutes=45)).isoformat()
         self.put(self.night / "A1.session.json", {"ended": ended})
 
@@ -243,6 +245,16 @@ class UndecidedTests(ServerCase):
                 self.assertEqual(
                     ({"shop#4", "shop#5"}, []),
                     ({each["id"] for each in graph["now"]}, graph["conductor"]))
+
+    def test_a_label_of_another_issue_of_the_group_keeps_it_the_owners(self):
+        self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER"))
+        for mate, theirs in (("bug", False), ("bug, question", True), ("bug, agent-skip", True)):
+            self.handed("which key", mate=mate)
+            with self.subTest(mate):
+                yours = self.runs.graph()["yours"]
+                self.assertEqual(
+                    (["shop#4"], []) if theirs else ([], [4]),
+                    ([each["id"] for each in yours["now"]], [each["number"] for each in yours["conductor"]]))
 
 
 if __name__ == "__main__":

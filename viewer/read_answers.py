@@ -69,9 +69,14 @@ class Answers:
         for item in yours["now"]:
             node, repo = nodes.get(item["id"]), repos.get(item["repo"])
             end = repo.ends.get(f"#{node['number']}") if node and repo else None
-            labels = {*repo.labels.get(node["number"], ()), *re.split(r"\s*,\s*", end.labels)} if end else ()
+            # The item may stand for others of its group, and one of those may carry the label.
+            labels = set()
+            for key in ("#" + task["id"].rpartition("#")[2] for task in item["tasks"]) if end else ():
+                labels.update(repo.labels.get(int(key[1:]), ()))
+                labels.update(re.split(r"\s*,\s*", repo.ends[key].labels) if key in repo.ends else ())
             if (item["repo"] not in scope or not end or end.how != "handed-back" or not item["what"].startswith(HANDED_BACK)
-                    or item["question"] or item["command"] or item["by_hand"] or "question" in labels):
+                    or item["question"] or item["command"] or item["by_hand"]
+                    or labels & task_graph.OWNERS_LABELS.keys()):
                 kept.append(item)
                 continue
             minutes = task_graph._late(item["since"], datetime.now(timezone.utc))
