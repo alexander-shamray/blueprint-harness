@@ -1835,6 +1835,23 @@ class AfterAStop(Runs):
         self.tasks(BACKEND, task_row(1))
         self.assertEqual(["relaunch s1"], self.resume())
 
+    def test_a_dead_night_absorbed_again_after_a_restart_adds_its_tokens_once(self):
+        self.launched()
+        self.run_step()
+        self.envelope(usage={"input_tokens": 5, "output_tokens": 2}, total_cost_usd=0.5)
+        self.assertIn("s1 relaunch: no result", self.absorb()[0])
+        self.assertEqual(["done s1"], self.resume())
+        self.assertIn("s1 done: no result", self.absorb()[0])
+        self.assertEqual([5, 2, 0.5], self.entry()["tokens"])
+
+    def test_a_night_launched_again_adds_what_its_second_child_spent(self):
+        self.launched()
+        for spent in (5, 10):
+            self.run_step()
+            self.envelope(usage={"input_tokens": 5, "output_tokens": 2})
+            self.absorb()
+            self.assertEqual(spent, self.entry()["tokens"][0])
+
     def test_resume_relaunches_only_what_github_says_is_unfinished(self):
         self.launched(step("s1"), step("s2", ADMIN), step("s3", FRONTEND), pairs=12)
         for sid, repo in (("s1", BACKEND), ("s2", ADMIN), ("s3", FRONTEND)):
