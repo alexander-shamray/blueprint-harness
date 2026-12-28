@@ -289,7 +289,7 @@ class InRoot(unittest.TestCase):
         self.addCleanup(os.chdir, here)
         self.root = Path(self.tmp.name)
         # A fake executor's `run` would hold a slot a night's own wants.
-        slots = mock.patch.object(dr, "FAST_SLOTS", 0)
+        slots = mock.patch.object(dr, "fast_cores", lambda: contextlib.nullcontext((0, None)))
         slots.start()
         self.addCleanup(slots.stop)
         self.clock = NOW
@@ -1635,6 +1635,8 @@ def cpu_sets(*cores, group=0):
     return made
 
 
+# Kept here, since `InRoot` puts a stand-in in its place.
+FAST_CORES = dr.fast_cores
 # An i9-12900HX: eight fast cores of two threads each, then eight slow ones.
 HYBRID = cpu_sets(*[(1, 2)] * 8, *[(0, 1)] * 8)
 MASK_NOW = """import ctypes
@@ -1757,15 +1759,19 @@ class FastCoreTests(InRoot):
 
     def setUp(self):
         super().setUp()
-        for name, value in (("FAST_SLOTS", 2), ("FAST_SLOT_NAME", f"Local\\test-{uuid.uuid4()}-{{}}")):
+        for name, value in (
+            ("fast_cores", FAST_CORES),
+            ("FAST_SLOTS", 2),
+            ("FAST_SLOT_NAME", f"Local\\test-{uuid.uuid4()}-{{}}")
+        ):
             patch = mock.patch.object(dr, name, value)
             patch.start()
             self.addCleanup(patch.stop)
 
-    def test_the_mask_is_four_fast_cores_and_only_a_hybrid_with_eight_has_one(self):
-        self.assertEqual(0xFF, dr._fast_mask(HYBRID))
+    def test_the_masks_are_four_fast_cores_each_and_only_a_hybrid_with_eight_has_them(self):
+        self.assertEqual([0xFF, 0xFF00], dr._fast_masks(HYBRID))
         # Slow cores numbered first, and fast ones of one thread each.
-        self.assertEqual(0xF0, dr._fast_mask(cpu_sets(*[(0, 1)] * 4, *[(1, 1)] * 8)))
+        self.assertEqual([0xF0, 0xF00], dr._fast_masks(cpu_sets(*[(0, 1)] * 4, *[(1, 1)] * 8)))
         for name, sets in (
             ("one class", cpu_sets(*[(0, 2)] * 16)),
             ("nothing read", b""),
@@ -1773,33 +1779,61 @@ class FastCoreTests(InRoot):
             ("a second group", cpu_sets(*[(1, 2)] * 8, *[(0, 1)] * 8, group=1))
         ):
             with self.subTest(name):
-                self.assertEqual(0, dr._fast_mask(sets))
+                self.assertEqual([], dr._fast_masks(sets))
+
+    def hold(self, name):
+        """What lets go of the slot `name`, taken here."""
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.CreateMutexW.restype = ctypes.c_void_p
+        kernel.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p)
+        kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+        handle = kernel.CreateMutexW(None, False, name)
+        self.assertTrue(handle)
+        return lambda: kernel.CloseHandle(handle)
+
+    @unittest.skipUnless(os.name == "nt", "the counters are Windows'")
+    def test_the_heat_is_a_reading_or_an_error_and_never_a_guess(self):
+        # A runner may have no thermal zone, which is the unread case itself.
+        with mock.patch.object(dr, "HEAT_PAUSE", 0.2):
+            try:
+                heat, clock = dr._heat()
+            except OSError as error:
+                self.assertTrue(str(error))
+                return
+        self.assertLess(-274, heat)
+        self.assertLess(heat, 130)
+        self.assertLess(0, clock)
 
     @unittest.skipUnless(os.name == "nt", "affinity by slot is Windows'")
     def test_a_slot_is_held_once_inherited_and_free_again(self):
         whole = child_mask()
         lowest = whole & -whole
-        with mock.patch.object(dr, "_fast_mask", lambda sets: lowest):
-            with dr.fast_cores() as first:
+        with mock.patch.object(dr, "_fast_masks", lambda sets: [lowest, lowest]):
+            with dr.fast_cores() as (first, said):
                 if not first:
                     self.skipTest("this suite is itself held to fewer cores")
                 self.assertEqual((lowest, lowest), (first, child_mask()))
+                self.assertIn("the first fast set", said)
                 # Held to fewer cores already, as a night cooled down is: no slot is taken and nothing is moved.
-                with dr.fast_cores() as nested:
+                with dr.fast_cores() as (nested, said):
                     self.assertEqual((0, lowest), (nested, child_mask()))
+                    self.assertIn("already held to fewer cores", said)
             self.assertEqual(whole, child_mask())
-            with dr.fast_cores() as again:
+            with dr.fast_cores() as (again, _):
                 self.assertEqual(lowest, again)
 
     @unittest.skipUnless(os.name == "nt", "affinity by slot is Windows'")
-    def test_a_full_count_leaves_the_next_executor_alone_until_a_holder_dies(self):
+    def test_a_full_first_set_gives_the_second_by_the_heat_until_a_holder_dies(self):
         whole = child_mask()
         lowest = whole & -whole
+        second = (whole ^ lowest) & -(whole ^ lowest)
         holder = "\n".join((
             "import sys",
             "import dispatch_run as dr",
-            f"dr.FAST_SLOTS, dr.FAST_SLOT_NAME, dr._fast_mask = 2, {dr.FAST_SLOT_NAME!r}, lambda sets: {lowest}",
-            "with dr.fast_cores() as mask:",
+            f"dr.FAST_SLOTS, dr.FAST_SLOT_NAME = 2, {dr.FAST_SLOT_NAME!r}",
+            f"dr._fast_masks = lambda sets: [{lowest}, {second}]",
+            "with dr.fast_cores() as (mask, _):",
             "    print(mask, flush=True)",
             "    sys.stdin.read()"))
         # Each a `run` of its own, as two nights' are, killed rather than ended.
@@ -1814,13 +1848,33 @@ class FastCoreTests(InRoot):
             masks = [int(child.stdout.readline()) for child in holders]
             if 0 in masks:
                 self.skipTest("this suite is itself held to fewer cores")
-            with mock.patch.object(dr, "_fast_mask", lambda sets: lowest):
-                with dr.fast_cores() as third:
-                    self.assertEqual((0, whole), (third, child_mask()))
+            with mock.patch.object(dr, "_fast_masks", lambda sets: [lowest, second]), \
+                    mock.patch.object(dr, "_heat") as heat:
+                for name, read, given in (
+                    ("cool", (67, 100), second),
+                    ("hot", (67.5, 98), 0),
+                    ("boost on", (50, 125), 0),
+                    ("no sensor", (-273.15, 98), 0),
+                    ("unread", OSError("PDH error 0xc0000bb8"), 0)
+                ):
+                    heat.side_effect = [read]
+                    with self.subTest(name), dr.fast_cores() as (third, said):
+                        self.assertEqual((given, given or whole), (third, child_mask()))
+                        self.assertIn("the second fast set" if given else "the first is full", said)
+                        self.assertEqual(name in ("no sensor", "unread"), "temperature is unread" in said)
+                heat.reset_mock()
+                with contextlib.ExitStack() as held:
+                    for number in (2, 3):
+                        held.callback(self.hold(dr.FAST_SLOT_NAME.format(number)))
+                    with dr.fast_cores() as (none, said):
+                        self.assertEqual((0, whole), (none, child_mask()))
+                        self.assertIn("every slot of both is held", said)
                 holders[0].kill()
                 holders[0].wait()
-                with dr.fast_cores() as freed:
+                with dr.fast_cores() as (freed, _):
                     self.assertEqual(lowest, freed)
+                # Neither a full machine nor the first set asks for the heat.
+                heat.assert_not_called()
         finally:
             for child in holders:
                 child.kill()
@@ -1832,15 +1886,17 @@ class FastCoreTests(InRoot):
         lowest = whole & -whole
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
         task_text()
-        with mock.patch.object(dr, "_fast_mask", lambda sets: lowest), dr.fast_cores() as free:
+        with mock.patch.object(dr, "_fast_masks", lambda sets: [lowest, lowest]), dr.fast_cores() as (free, _):
             pass
         if not free:
             self.skipTest("this suite is itself held to fewer cores")
-        with mock.patch.object(dr, "_fast_mask", lambda sets: lowest), \
+        with mock.patch.object(dr, "_fast_masks", lambda sets: [lowest, lowest]), \
                 mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, "-P", "-c", MASK_NOW]):
-            run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683})
+            log = run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683})
         session = json.loads((state_dir() / "S1.session.json").read_text(encoding="utf-8"))
         self.assertEqual(str(lowest), session["stdout"].strip())
+        self.assertIn("the first fast set", session["cores"])
+        self.assertIn(f"cores: {session['cores']}", log)
         self.assertEqual(whole, child_mask())
 
 
