@@ -59,6 +59,18 @@ $("kind").value = $("search").value = ""; chosen = { key: "x", query: {} };
   process.stdout.write(JSON.stringify(seen));
 })();
 """
+SIFT_DRIVER = r"""
+globalThis.Option = class extends Node { constructor() { super("option"); } };
+$("kind").value = ""; $("search").value = given.words; $("follow").checked = true; chosen = { key: "x", query: {} };
+const asked = [], pause = () => new Promise(done => setImmediate(done));
+(async () => {
+  let turn = 0;
+  fetch = async path => { const ask = new URLSearchParams(path.split("?")[1]); asked.push([ask.has("from"), ask.get("q")]);
+    return { ok: true, json: async () => ({ next: 1, session: "s", agents: [], agent: "", ...given.answers[turn++] }) }; };
+  await log(); await log(); for (let n = 0; n < 9; n++) await pause();
+  process.stdout.write(JSON.stringify({ asked, rows: $("log").querySelectorAll(".entry").map(row => row.kids[1].textContent) }));
+})();
+"""
 
 
 class MarkdownTests(ScriptCase):
@@ -205,6 +217,16 @@ class JournalPageTests(RunsCase):
                 {"texts": ["c", "d"], "follow": True, "top": 5},
                 {"texts": ["e"], "follow": False, "top": 150}])
         self.assertEqual([[["b", "a"], 0], [["d", "c", "b", "a"], 0], [["e", "d", "c", "b", "a"], 250]], shown)
+
+    def test_an_exact_entry_puts_the_similar_ones_away(self):
+        entry = lambda text: {"kind": "say", "title": "", "text": text, "place": text}
+        about = {"sifted": True, "numbers": {"all": 9, "found": 1, "before": 0, "after": 0}}
+        shown = self.drive(SIFT_DRIVER, {"words": "needel", "answers": [
+            {**about, "reset": True, "similar": True, "entries": [entry("needle")]},
+            {**about, "reset": False, "similar": False, "entries": [entry("needel")]},
+            {**about, "reset": True, "similar": False, "entries": [entry("needel")]}]})
+        self.assertEqual([[False, "needel"], [True, "needel"], [False, "needel"]], shown["asked"])
+        self.assertEqual(["needel"], shown["rows"])
 
     def test_a_log_that_starts_over_opens_at_its_newest_entry(self):
         # A long log comes in several answers, and only the first of them starts it over.

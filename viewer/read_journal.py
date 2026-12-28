@@ -352,6 +352,7 @@ class Shelf:
                 first = shown[0].begins if shown and low else 0
             return {
                 "sifted": True,
+                "similar": bool(numbers) and not self.found[False],
                 "first": first,
                 "older": low > 0,
                 "next": found[high].begins if more else self.next,

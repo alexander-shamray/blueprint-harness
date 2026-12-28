@@ -14,6 +14,8 @@ let listed = "", chosen = null, session = "", timer = 0, turn = 0, missed = 0;
 // may be `older` entries, and `ahead` newer ones, that it was not given yet. `sifted` is what the server chose its entries by,
 // where they are not all, and `counts` how many there are in the whole journal. `view` is another for each part begun anew.
 let begins = 0, cursor = 0, older = false, ahead = false, sifted = null, counts = null, view = 0;
+// Whether what the server found is similar only: one that is exact puts those away.
+let similar = false;
 // Whether an answer of what is older, or of what is newer, is on its way.
 let digging = false, fetching = false;
 const entire = () => !older && !ahead && !sifted;
@@ -187,7 +189,7 @@ function tell() {
 }
 const tally = () => { $("count").textContent = counts ? `${counts.found} из ${counts.all}` : ""; };
 // The log is another's: what is typed is looked for in it from the start.
-function anew() { hunt.stop(); view++; begins = 0; older = ahead = digging = false; sifted = counts = null; span = pieceEnds(); drawnAt.clear(); spoken = lexicon(); quest = searchFor($("search").value); $("alike").textContent = ""; light([]); tellSifts(); }
+function anew() { hunt.stop(); view++; begins = 0; older = ahead = digging = similar = false; sifted = counts = null; span = pieceEnds(); drawnAt.clear(); spoken = lexicon(); quest = searchFor($("search").value); $("alike").textContent = ""; light([]); tellSifts(); }
 // What the journal is sifted by, in the one line a phone folds that into.
 function tellSifts() { $("sifts").firstChild.textContent = [...["agent", "kind"].map(name => $(name).selectedOptions[0]?.text), $("search").value.trim() && `«${$("search").value.trim()}»`].filter(Boolean).join(" · "); }
 $("sifts").onclick = () => $("sifts").setAttribute("aria-expanded", String($("sifts").ariaExpanded !== "true"));
@@ -238,6 +240,8 @@ async function log() {
       $("log").replaceChildren(); anew(); if (session !== got.session) readAt = null; $("follow").checked = !readAt;
       sifted = got.sifted ? by : null; begins = got.first ?? 0; older = !!got.older;
     }
+    if (sifted && similar && !got.similar) return begin();
+    similar = !!got.similar;
     if (guest && guest !== got.agent) lose("run", GUEST);
     guest = ""; ahead = !!got.more; counts = got.numbers ?? counts;
     [cursor, session] = [got.next, got.session];

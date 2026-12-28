@@ -176,7 +176,7 @@ class PieceTests(Case):
         self.assertEqual((["needle n0"], False), (texts(got), got["older"]))
         self.assertEqual(["needle"], texts(self.log(q="needle", kind="tool result")))
         got = self.log(q="needel")
-        self.assertEqual(11, got["numbers"]["found"])
+        self.assertEqual((11, True), (got["numbers"]["found"], got["similar"]))
         with open(path, "a", encoding="utf-8") as handle:
             handle.writelines(json.dumps(said(text)) + "\n" for text in ("hay", "needle new"))
         newer = self.log(q="needle", **{"from": got["next"]})
@@ -207,6 +207,15 @@ class PieceTests(Case):
             got = self.log(q="needle", before=got["first"])
             seen = texts(got) + seen
         self.assertEqual([f"needle {n}{part}" for n in range(8) for part in "ab"], seen)
+
+    def test_an_exact_word_puts_the_similar_ones_away(self):
+        path = self.transcript(*[said(f"needle {n}") for n in range(9)])
+        got = self.log(q="needel")
+        self.assertEqual((9, True), (got["numbers"]["found"], got["similar"]))
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(said("needel")) + "\n")
+        got = self.log(q="needel", **{"from": got["next"]})
+        self.assertEqual((["needel"], 1, False), (texts(got), got["numbers"]["found"], got["similar"]))
 
     def test_a_shorter_file_is_counted_anew(self):
         self.transcript(*[said(f"needle{n}") for n in range(20)])
