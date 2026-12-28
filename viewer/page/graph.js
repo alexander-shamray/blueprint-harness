@@ -11,7 +11,7 @@ import { go, lose, ask, GRAPH, breaks, panelled, turnTo } from "./frame.js";
 // What an island lacks, as a mark at it: why is told by the sign of the data. A repository outside the run is dim there.
 const UNREAD = ["⚠ список не прочитан", "⚠ PR не прочитаны"], lack = r => r.outside ? "dim" : "wait";
 // What an island is red for: its `main`, or a harness sync that failed there.
-const faulty = r => !!r.red?.length || [...tasks.values()].some(t => t.repo === r.name && t.sync && t.state === "error");
+const rests = r => r?.start?.place === "held", faulty = r => !!r.red?.length && !rests(r) || [...tasks.values()].some(t => t.repo === r.name && t.sync && t.state === "error");
 // The states named in the first view, and those drawn hollow: what waits by itself has a grey too near the green of a ready one.
 const LOUD = ["work", "error", "owner", "ready"], PALE = Object.keys(TASKS).filter(state => ["rest", "track"].includes(TASKS[state][1]));
 // An island is a table of cells of UNIT by ROW: a named task takes WIDE cells, so that its label has room. Each level of a
@@ -150,6 +150,7 @@ function outline(points) {
 const heading = (r, far) => [...r.error ? [[UNREAD[0], lack(r)]] : !far ? [[`задач ${Object.values(r.counts).reduce((sum, n) => sum + n, 0)}`, "dim"]]
   : [...numbered(r.summary).filter(({ name }) => name !== "done").map(({ sign, n, cls }) => [`${sign} ${n}`, cls]),
     ...r.counts.tracking ? [[`${TASKS.tracking[0]} ${r.counts.tracking}`, TASKS.tracking[1]]] : []],
+  ...rests(r) ? [[`${TASKS.paused[0]} ${TASKS.paused[3]}${r.red?.length ? ", main красный" : ""}`, "dim"]] : [],
   ...r.syncs ? [[`${SYNC[0]} ${r.syncs}`, SYNC[1]]] : [], ...r.bumps?.length ? [[`${BUMPS[0]} ${r.bumps.length}`, BUMPS[1], true]] : [], ...r.unread ? [[UNREAD[1], lack(r)]] : []];
 // A mark smaller than SIGNED has no sign in it, and an island whose waiting tasks have none is too far to be read.
 const SIGNED = 5, afar = s => RADIUS.tasks * s < SIGNED;
@@ -512,10 +513,13 @@ function card() {
   if (r?.bumps?.length) { box.replaceChildren(...bumps(r)); return; }
   if (!t) { box.replaceChildren(el("p", "dim", "Щёлкните по задаче: загорится всё, что от неё зависит.")); return; }
   const [mark, color, word] = TASKS[t.state], link = (text, act) => { const b = el("button", "", text); b.type = "button"; b.onclick = act; return b; };
-  const named = id => { const other = tasks.get(id), li = el("li"), [sign, cls, is] = TASKS[other.state];
-    li.append(link(`${other.repo === t.repo ? "" : other.repo}${other.number ? `#${other.number}` : ""} ${other.title}`, () => pick(id)), sketch("small", cls, ` ${sign} ${is}`)); return li; };
+  // When a ready one starts, where no night that runs will take it.
+  const start = t => t.state === "ready" && isles.find(r => r.name === t.repo)?.start?.say || "";
+  const named = id => { const other = tasks.get(id), li = el("li"), [sign, cls, is] = TASKS[other.state], when = start(other);
+    li.append(link(`${other.repo === t.repo ? "" : other.repo}${other.number ? `#${other.number}` : ""} ${other.title}`, () => pick(id)), sketch("small", when ? "dim" : cls, ` ${sign} ${is}${when && `, ${when}`}`)); return li; };
   const list = (title, ids) => { if (!ids.length) return []; const ul = el("ul"); ul.append(...ids.map(named)); return [el("h2", "", title), ul]; };
   const rows = [el("h2", "", `${t.repo}${t.number ? `#${t.number}` : ""} ${t.title}`), sketch("p", color, `${mark} ${word}`)];
+  if (start(t)) rows.push(el("p", "dim", start(t)));
   if (t.new) rows.push(sketch("p", FRESH[1], t.outside ? `${FRESH[0]} Новая: её ещё нет в списке задач` : `${FRESH[0]} Новая: ни одна ночь её ещё не брала`));
   if (t.note) rows.push(el("p", "", t.note));
   if (t.why) { const why = el("p", "", t.why); why.append(...lateFor(t)); rows.push(why); }

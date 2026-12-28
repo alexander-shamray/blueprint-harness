@@ -573,15 +573,17 @@ class GraphPageTests(ScriptCase):
         graph = lambda **state: self.graph(
             {"shop#1": [], "shop#90": [], "shed#1": []},
             **{"shop#90": {"sync": True, "state": "ready", **state}})
-        plain, failed, red, unread, outside = (graph() for _ in range(5))
+        plain, failed, red, unread, outside, rests = (graph() for _ in range(6))
         failed = graph(state="error")
         red["repos"][0]["red"] = [{"id": "shop#1", "title": "main is red", "url": None, "ready": 1}]
         unread["repos"][0].update(error="список задач не читается", unread="HTTP 502", outside=False)
         outside["repos"][0].update(error="список задач не читается", unread="HTTP 502", outside=True)
+        # What a repository on pause is red for holds nothing that would start.
+        rests["repos"][0].update(red=red["repos"][0]["red"], start={"place": "held", "say": "на паузе до 10.01"})
         line, bad, dim, wait = (f"var(--{name})" for name in ("line", "bad", "dim", "wait"))
-        shown = self.drive(EDGE_DRIVER, [plain, failed, red, unread, outside])
+        shown = self.drive(EDGE_DRIVER, [plain, failed, red, unread, outside, rests])
         self.assertEqual(
-            [[line, line], [bad, line], [bad, line], [line, line], [line, line]],
+            [[line, line], [bad, line], [bad, line], [line, line], [line, line], [line, line]],
             [each["edges"] for each in shown])
         # An unread source is an amber mark at its island, and one outside the run is dim with its island's name.
         self.assertEqual(
@@ -590,9 +592,20 @@ class GraphPageTests(ScriptCase):
                 [],
                 [],
                 [["⚠ список не прочитан", wait], ["⚠ PR не прочитаны", wait]],
-                [["⚠ список не прочитан", dim], ["⚠ PR не прочитаны", dim]]],
+                [["⚠ список не прочитан", dim], ["⚠ PR не прочитаны", dim]],
+                []],
             [each["marks"] for each in shown])
-        self.assertEqual(["var(--text)"] * 4 + [dim], [each["name"] for each in shown])
+        self.assertEqual(["var(--text)"] * 4 + [dim, "var(--text)"], [each["name"] for each in shown])
+
+    def test_a_ready_task_no_running_night_takes_says_in_its_card_when_it_starts(self):
+        graph = self.graph({"shop#1": [], "shed#2": ["shop#1"]}, **{"shed#2": {"state": "tasks"}})
+        said = "на паузе по решению от 27.12"
+        graph["repos"][0]["start"] = {"place": "held", "say": said}
+        cards = self.drive(CARD_DRIVER, graph)["cards"]
+        # Its own card, and its row in that of a task it is tied to; a task that is not ready has another reason.
+        self.assertIn(f"▸ готова{said}", cards["shop#1"])
+        self.assertIn(f"готова, {said}", cards["shed#2"])
+        self.assertEqual(1, cards["shed#2"].count(said))
 
     def test_how_the_last_night_ended_is_a_line_of_the_card_and_not_its_state(self):
         told = "Последняя ночь: часть сделана: сервер; осталось: страница"
