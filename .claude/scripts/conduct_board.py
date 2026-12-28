@@ -6215,25 +6215,20 @@ def _label_merge(directory, qid, repo, asked, why):
     if gh is None:
         raise Refusal("no gh on PATH")
     # Before GitHub is asked, so a call that ended with no answer still leaves a label that may stand on record.
-    _keep_labelled(directory, qid, True)
+    with state_lock(directory):
+        questions = load(directory, "questions.json")
+        questions[qid]["labelled"] = True
+        save(directory, "questions.json", questions)
     code, out, err = _child([gh, "issue", "edit", number, "--repo", repo.slug, "--add-label", MERGE_OK], repo.path)
     if code:
-        _keep_labelled(directory, qid, False)
-        raise Refusal(f"{change} was not added, gh exited {code}: {one_line(err or out, 200)}")
+        # A call that failed may have reached GitHub all the same, so the label is taken off and not taken to be off.
+        left = _take_label(directory, qid, asked) or "the label was taken off"
+        raise Refusal(f"{change} was not added, gh exited {code}: {one_line(err or out, 200)}; {left}")
     try:
         return _plan_labelled(directory, qid, repo, change, why)
     except (Refusal, OSError) as error:
         left = _take_label(directory, qid, asked) or "the label was taken off"
         raise Refusal(f"{one_line(error, 200)}; {left}") from None
-
-
-def _keep_labelled(directory, qid, on):
-    with state_lock(directory):
-        questions = load(directory, "questions.json")
-        questions[qid].pop("labelled", None)
-        if on:
-            questions[qid]["labelled"] = True
-        save(directory, "questions.json", questions)
 
 
 def _take_label(directory, qid, asked):
@@ -6246,7 +6241,8 @@ def _take_label(directory, qid, asked):
         code, out, err = _child(
             [gh, "issue", "edit", number, "--repo", repo.slug, "--remove-label", MERGE_OK],
             repo.path)
-        if code:
+        # A label the repository does not have stands on nothing, and a "no" must not wait on it for ever.
+        if code and f"'{MERGE_OK}' not found" not in err:
             raise Refusal(f"gh exited {code}: {one_line(err or out, 200)}")
     except (Refusal, OSError) as error:
         why = one_line(error, 200)
