@@ -980,6 +980,35 @@ the chain. Step 6's rebase helper does not resolve it: it refuses a remote
 carrying commits this checkout did not start from, which is this case, and
 a lease would be satisfied by them because they have been fetched.
 
+### Between rounds
+
+**A fix runs what it reaches, and the whole set runs once, on the head that
+merges.** A round's fixes are replaced by the next round's, so a whole run
+after each proves heads nobody merges. Over 153 sessions that merged in
+blueprint-harness from 2026-12-25 to 2026-12-28, a session ran suites 8 times
+at the median and 19 at the ninetieth percentile, 47 hours in all
+(blueprint-harness#1746). Told apart, most of that was already narrow: 453
+calls of one class took 11.6 hours and 865 of whole modules 27.1, against 65
+of a directory's suites or the runner's whole one with 6.7. So the rule holds
+what sessions mostly do, and names the tool for it: `--selective`, which after a
+green run takes only what changed since and skips a tree that did not change
+(`docs/harness-boundaries.md`, *The suite's shard runner*). What a fix breaks
+further off is CI's to find, on each push and on the head that merges.
+
+**A round and the checks of its head run side by side.** The reviewer reads the
+diff, which no check changes, so waiting first only adds the wait. Of the 341
+waits of those sessions 181 were on a head pushed over later. They are mostly
+short, 4.1 of 22.2 hours, since the push ended them, but each is a wake that
+sends the whole context again. The checks are read once before a push, so a
+failure CI has found already is mended in that push and costs no round of its
+own. That read's exits, 8 for one pending included, are answers and not the
+stops of step 6. A failure the runner caused is left to step 6's wait, which
+reruns it.
+
+**What does not change is the last head.** Step 6 still waits for every
+required check on it, runs the merge-time guard, merges no head a round did not
+read and passes over no red.
+
 **The reviewer gets the diff, not this session's conclusions**: a reviewer
 told what the author thinks is a second copy of the author. Step 6 refuses a
 head no round read, so each round's `git rev-parse HEAD` is recorded when its
@@ -1642,6 +1671,11 @@ with nothing failing (#936, found shipping PR 934). The wait therefore
 passes only when the list names every required check and `mergeable` reads
 `MERGEABLE`; an absent check is
 a failure of the wait, reported as what it is.
+
+**A suite CI does not run is run whole here, beside the wait.** Between rounds
+only its affected part ran (*Between rounds*), so without this nothing would
+have run the rest over the head that merges. A red there is a finding: its fix
+is a new head, which step 6 has rechecked.
 
 **The required checks are the target's, named in `docs/harness-local.md`
 *Ship checks*.** The list was backend's own job names — `changes`,
