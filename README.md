@@ -67,11 +67,14 @@ with and why, each line with its owner.
 - `.harness/config.json` — this repository's own sync config.
 - `IMPORT.md` — the backend commit the payload was taken from, and which file
   went to the payload and which stayed in backend, with the reason for each.
-- `.github/workflows/ci.yml` — the `sync-tool` job; and `payload-suites`,
-  which applies the payload to a worktree of the commit and runs the
-  payload's suites there. Both are required on `main` (*Changes*). Every host
-  runs the whole `.claude/scripts` suite, Ubuntu in one leg, macOS across two
-  `--slice` legs and Windows across six; the gates run on
+- `.github/workflows/ci.yml` — `sync-tool-suites`, this repository's own
+  suites and checks, and `sync-tool-viewer`, the viewer's, over which
+  `sync-tool` reports; and `payload-suites`, which applies the payload to a
+  worktree of the commit and runs the payload's suites there, with
+  `payload-viewer`, which runs the viewer's in such a tree. What is required on
+  `main` is the last jobs that report over them (*Changes*). Every host
+  runs the whole `.claude/scripts` suite, Ubuntu and macOS across two
+  `--slice` legs each and Windows across six; the gates run on
   Linux, and Windows adds the comment gate's suite for its fixture. A pull
   request that reaches nothing the windows and macos legs test skips their
   test steps and still reports the check, and so does a push or a guard whose
@@ -1205,7 +1208,7 @@ into a shape `board` refuses, under `dispatch_board.py`. It prints
 `FINDING:` wherever one is let through or refused for another reason, and
 for a guard the settings wire with no scenario; what it cannot cause offline
 it names, with the suite that holds it.
-`harness_sync/tests/test_game_day.py` runs it in the `sync-tool` job.
+`harness_sync/tests/test_game_day.py` runs it in the `sync-tool-suites` job.
 
 To run the drift gate against a target, from this repository:
 
@@ -1228,8 +1231,8 @@ py -3.12 payload/.github/list-shape-gate/list_shape_gate.py --base origin/main -
 ```
 
 `.github/list-shape-gate/config.json` says every file of this repository's own
-is clean, so both judge each one whole, and so does the `sync-tool` job with
-`--tree .`: a pull request that leaves one ragged list anywhere is red.
+is clean, so both judge each one whole, and so does the `sync-tool-suites` job
+with `--tree .`: a pull request that leaves one ragged list anywhere is red.
 
 The payload's suites run in a tree that starts with this repository's own
 rendered root and has backend's config applied over it, this root's own
@@ -1263,20 +1266,24 @@ interactive shell survives it, and the clone is removed either way.
 
 The job's legs run that suite through
 `.claude/scripts/shard-harness-suite.py` instead, which a local run can too;
-its `--selective` runs only the classes the branch reaches. Ubuntu runs it
-whole; macOS runs it as two legs, each `--slice <i>/2` of it, and Windows as
-six, and the `payload-macos` and `payload-windows` jobs report the required
-`payload-suites (macos-latest)` and `payload-suites (windows-latest)` over
-them. Each leg uploads the times its run recorded as the
-`harness-timings-<os>` artefact, a slice's suffixed `-slice-<i>-of-<n>`, which
+its `--selective` runs only the classes the branch reaches. Ubuntu and macOS run
+it as two legs each, `--slice <i>/2` of it, and Windows as six, and the first
+Ubuntu leg runs the gate suites too. No leg reports a required check: the
+`payload-macos` and `payload-windows` jobs report `payload-suites
+(macos-latest)` and `payload-suites (windows-latest)` over the legs, and
+`payload-ubuntu` reports `payload-suites (ubuntu-latest)` over the legs and
+`payload-viewer`. The legs are one result to all three, so a red leg of any host
+turns each of them red. Each leg uploads the times its run recorded as the
+`harness-timings-<os>-slice-<i>-of-<n>` artefact, which
 `harness_timings.py report` reads and `py -3.12 -m harness_sync suite-seconds
 --write` renews `suite-seconds.json`, the seconds the slices are cut by, from
 (`docs/harness-boundaries.md`, *The suite's shard runner*).
 
-The Ubuntu leg runs the viewer suite in that tree too, as the line under
-*Tests* runs it here: the viewer imports `dispatch_board` and `dispatch_run`
-from the root beside it, a sync behind the payload, so only the rendered
-tree shows a payload change that breaks it.
+The `payload-viewer` job runs the viewer suite in such a tree too, as the line
+under *Tests* runs it here and `sync-tool-viewer` in CI: the viewer imports
+`dispatch_board` and `dispatch_run` from the root beside it, a sync behind the
+payload, so only the rendered tree shows a payload change that breaks it, and
+only this one what breaks the viewer the owner runs.
 
 Two things the jobs do not cover or cannot promise:
 
@@ -1295,13 +1302,13 @@ Two things the jobs do not cover or cannot promise:
   target with none keeps no such file. Every `test_*.py` under a payload gate
   directory runs from its first pull request, as the *Test the gates* step
   reads the rendered tree.
-- **`payload-suites (macos-latest)` can sit in the runner queue.** Its
+- **A macOS leg of `payload-suites` can sit in the runner queue.** Its
   `timeout-minutes` bounds the run, not the wait for a runner, so a leg that
   GitHub cancels from the queue with no step run (seen on #11 and #15) is a
   runner shortage, not a failure of the change. Rerun the run's failed
-  jobs (`gh run rerun <run id> --failed`); the check is required, so the pull
-  request waits for it. On a push to `main` the rerun workflow does this once
-  by itself.
+  jobs (`gh run rerun <run id> --failed`); `payload-suites (macos-latest)`, which
+  reports over it, is required, so the pull request waits for it. On a push to
+  `main` the rerun workflow does this once by itself.
 
 ## The sync workflow
 
@@ -1577,7 +1584,7 @@ whether `tools/ci-runner/` runs one for it.
   switch, the ruleset commands and this checkout's issue helpers refuse to run
   without it; the viewer, the counter and the doctor go on with the public ones.
 - **`PRIVATE_TARGETS`, a secret of this repository**, is what Actions reads:
-  the sync, `rulesets.yml` and `sync-tool`'s suites. It is the repository's,
+  the sync, `rulesets.yml` and `sync-tool-suites`. It is the repository's,
   not an environment's, for the reason `RULESETS_READ_TOKEN` is (*Changes*): a
   branch that edits a workflow can read it, and it holds names, checks and
   configs, never a credential. It is one line: GitHub masks each line of a
@@ -1612,11 +1619,12 @@ goes with the next sync.
 `main` takes changes only through pull requests: deletion, force pushes and
 direct pushes are refused, and nobody bypasses it. Eight checks must pass:
 `sync-tool` and `payload-suites` on its three hosts (`ubuntu-latest`,
-`windows-latest`, `macos-latest`) from `ci.yml`, the Windows and macOS ones
-reported over their slices by `payload-windows` and `payload-macos`, and
-`commit-gate`,
-`closure-gate` and `harness-drift` from the workflows the root renders, and
-`rulesets` from `rulesets.yml`.
+`windows-latest`, `macos-latest`) from `ci.yml`, each a last job that runs no
+suite and is green only where every job it needs passed: `sync-tool` over
+`sync-tool-suites` and `sync-tool-viewer`, `payload-ubuntu` over the slices and
+`payload-viewer`, `payload-windows` and `payload-macos` over the slices; and
+`commit-gate`, `closure-gate` and `harness-drift` from the workflows the root
+renders, and `rulesets` from `rulesets.yml`.
 
 `comment-gate`, `list-shape-gate` and `duplication-gate` run on every pull
 request too and are not among them; backend does not require `comment-gate`
