@@ -1228,8 +1228,8 @@ def _prompt_for(directory, gid, entry, run, flag=False, left=""):
     script = entry.get("resumed")
     if isinstance(script, str) and HANDOFF_SCRIPT.fullmatch(script):
         if entry.get("resumed_outside") is True:
-            did = (f"the owner ran {script} in this worktree, and it edits no file in it, so it left nothing "
-                   "here to commit; carry on to the merge, the pull request's body saying the owner applied it")
+            did = (f"the owner ran {script} in this worktree, and it edits no file in it that git names, so "
+                   "it left nothing here to commit; carry on to the merge, the pull request's body saying the owner applied it")
         else:
             did = (f"the owner ran {script} in this worktree and its edits are uncommitted here; commit them, the body "
                    "saying the owner applied them from that script, and carry on to the merge")
@@ -1374,7 +1374,7 @@ class Resumed:
     issues: frozenset
     # Each row's key, with *Depends on* as `tasks back` wrote it and as it read before.
     rows: dict
-    # Whether the script edits nothing in the worktree, so the resumed session has none of its edits to commit.
+    # Whether the script edits nothing in the worktree that git names, so the resumed session has none of its edits to commit.
     outside: bool = False
     # Each row's key, with *Depends on* as the lift leaves it, once `resumes` has matched the record to its group.
     cells: dict = field(default_factory=dict)
@@ -1955,7 +1955,7 @@ def _receipt_lines(tree, receipt):
 
 
 def _applied_early(tree, data):
-    """Refuse a receipt that reads applied before the hand-back is recorded, where the script edits nothing in `tree`:
+    """Refuse a receipt that reads applied before the hand-back is recorded, where the script edits nothing git names in `tree`:
     an edit there comes after the executor's exit by itself, but for such a script the receipt is the only sign, and
     one the executor wrote, or an earlier hand-back left, would resume the group with nobody having run anything."""
     receipt = data["receipt"]
@@ -1969,7 +1969,7 @@ def _applied_early(tree, data):
         raise Refusal(f"{receipt} could not be read: {one_line(error, 200)}") from None
     if lines and lines[-1] == APPLIED:
         raise Refusal(f"{receipt} already reads {APPLIED}, so it cannot show the owner ran {data['script']}, which "
-                      "edits nothing in this worktree; remove it")
+                      "edits nothing in this worktree that git names; remove it")
 
 
 def _resume_fields(data, keys=RESUME_KEYS, name=RESUME_RECORD):
@@ -2456,7 +2456,8 @@ def read_resume(root, worktree, record):
     if not data["paths"]:
         return Resumed(worktree, data["branch"], script, frozenset(data["issues"]), data["rows"], not changed)
     if changed and not paths:
-        raise Refusal(f"{worktree} changes {', '.join(sorted(changed))}, though {script} edits nothing in it")
+        raise Refusal(f"{worktree} changes {', '.join(sorted(changed))}, though {script} edits nothing in it "
+                      "that git names")
     if changed != paths:
         raise Refusal(f"{worktree} changes {', '.join(sorted(changed)) or 'nothing'}, not exactly the script's "
                       f"{', '.join(sorted(paths))}")

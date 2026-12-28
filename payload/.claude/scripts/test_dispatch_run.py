@@ -7297,13 +7297,13 @@ class ResumeTests(InRoot):
         self.assertIn(f"no {SCRIPT}.receipt", self.held())
         self.receipt(f"head {HEAD}\napplied\n")
         self.status = f" M {EDITED}\0"
-        self.assertIn(f"{RESUMED_TREE} changes {EDITED}, though {SCRIPT} edits nothing in it", self.held())
+        self.assertIn(f"{RESUMED_TREE} changes {EDITED}, though {SCRIPT} edits nothing in it that git names", self.held())
         self.status = ""
         self.assertEqual("launch: Z1", self.wake()[-1])
         self.assertEqual("", self.relaunch("--resumed"))
         (state_dir(NEXT) / "Z1.task.txt").write_text("Say it\n", encoding="utf-8")
         prompt = dr._prompt_for(state_dir(NEXT), "Z1", group_state(NEXT, "Z1"), NEXT, True)
-        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits no file in it", prompt)
+        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits no file in it that git names,", prompt)
         self.assertNotIn("uncommitted", prompt)
 
     def verdict_record(self):
