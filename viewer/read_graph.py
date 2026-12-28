@@ -1,5 +1,6 @@
 """The graph of the tasks: what holds each, what ran on it, the syncs, and the runs the conductor reruns."""
 
+import dataclasses
 import functools
 import os
 import re
@@ -63,6 +64,22 @@ class Graph:
                 known = made.setdefault(key, {})
                 known.update((pr, merged or known.get(pr, False)) for pr, merged in pulls.items())
         return held, repairs, runner, made
+
+    def _closed_since(self, name, key, since):
+        """Whether GitHub, as last read, has the issue closed, by a reading made after `since`, when a night left it."""
+        labels, at = self.unclosed.get(name, (None, None))
+        return labels is not None and key[1:].isdecimal() and int(key[1:]) not in labels and launched_after(at, since)
+
+    def _handed_closed(self, name, held):
+        """The keys of the issues whose newest night handed them back and that were closed since. Their rows stay in the
+        list until a night reads it, and wait for nobody."""
+        return {key for key, (directory, gid, entry) in held.items()
+                if entry.get("kind") != "sync" and self._ended(entry) == "handed-back"
+                and not self._working(directory, gid, entry)
+                and self._closed_since(
+                    name,
+                    key,
+                    read_json(directory / f"{gid}.session.json").get("ended") or entry.get("launched"))}
 
     def _made(self, directory, gid, entry):
         """{pull request a group made: whether its record has it merged}; an executor's own file names one its night's
@@ -283,9 +300,17 @@ class Graph:
             today = pulls.get("today")
             sync = self._sync(path, self._left_sync(path, held) if self.pulls is Unasked else pulls.get("sync"), held)
             linked[name] = self._link(path, slug, held, made, pulls, sync)
-            tasks, said = self._tasks(path), {f"#{issue['number']}": issue["number"] for issue in read.get("issues", ())}
+            self.unclosed[name] = pulls.get("labels"), read_at[name]
+            gone, tasks = self._handed_closed(name, held), self._tasks(path)
+            if tasks and gone:
+                tasks = dataclasses.replace(
+                    tasks,
+                    **{
+                        section: [row for row in getattr(tasks, section) if row.key not in gone]
+                        for section in ("in_progress", "remaining")})
+            said = {f"#{issue['number']}": issue["number"] for issue in read.get("issues", ())}
             # A row's work can land after the survey that still calls its issue open.
-            finished = {number for key, number in said.items() if key in held
+            finished = {number for key, number in said.items() if key in gone or key in held
                         and self._ended(held[key][2]) in (*FINISHED, "merged-claimed")
                         and launched_after(
                             read_json(held[key][0] / f"{held[key][1]}.session.json").get("ended"),
@@ -302,6 +327,7 @@ class Graph:
                      for bump in pulls.get("bumps", ())]
             asked = {number: self._answers(each, held[f"#{number}"][2] if f"#{number}" in held else {})
                      for (repo, number), each in questions.items() if repo == name}
+            self.answered[name] = {f"#{number}": each.answered or each.refused for number, each in asked.items()}
             try:
                 fresh = os.stat(file).st_mtime_ns == read.get("listed")
             except OSError:
@@ -328,6 +354,7 @@ class Graph:
         asked = self._questions()
         graph, scope = task_graph.build(repos, date.today(), asked), self._scope() or ()
         starts = self._starts()
+        self._undecided(graph, {repo.name: repo for repo in repos}, scope)
         self._answerable(graph["yours"], asked)
         for repo in graph["repos"]:
             repo.update(asked=read_at[repo["name"]], outside=repo["name"] not in scope, start=starts.get(repo["name"]))

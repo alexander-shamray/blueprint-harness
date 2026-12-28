@@ -2,7 +2,7 @@
 
 import re
 from collections import Counter
-from datetime import date
+from datetime import date, datetime, timezone
 
 import conduct_board
 from conduct_board import later as launched_after
@@ -12,6 +12,8 @@ from viewer import task_graph
 from viewer.shared import command, read_json, read_text
 
 ANSWER_LIMIT = conduct_board.issue_decisions.PART_LIMIT
+# How what waits for the owner opens where a hand-back alone says what for.
+HANDED_BACK = f"Ночь {task_graph.HANDED_AS['handed-back']}: "
 
 
 class NotTaken(Exception):
@@ -56,6 +58,41 @@ class Answers:
         base = self.root / "artifacts" / "conduct"
         run = read_text(base / "open").strip()
         return base / run if RUN_NAME.fullmatch(run) and (base / run / "state.json").is_file() else None
+
+    @staticmethod
+    def _undecided(graph, repos, scope):
+        """Give the conductor each group a night handed back that nobody was asked about yet, in the repositories of its
+        `scope`: it settles that or asks the owner, whose it is from then on. One that owes the owner a command or is
+        theirs by its label is theirs unasked."""
+        yours, nodes = graph["yours"], {node["id"]: node for node in graph["nodes"]}
+        shown, kept = {repo["name"]: repo for repo in graph["repos"]}, []
+        for item in yours["now"]:
+            node, repo = nodes.get(item["id"]), repos.get(item["repo"])
+            end = repo.ends.get(f"#{node['number']}") if node and repo else None
+            labels = {*repo.labels.get(node["number"], ()), *re.split(r"\s*,\s*", end.labels)} if end else ()
+            if (item["repo"] not in scope or not end or end.how != "handed-back" or not item["what"].startswith(HANDED_BACK)
+                    or item["question"] or item["command"] or item["by_hand"] or "question" in labels):
+                kept.append(item)
+                continue
+            minutes = task_graph._late(item["since"], datetime.now(timezone.utc))
+            late = minutes is not None and minutes >= task_graph.LATE.total_seconds() / 60
+            yours["conductor"].append(
+                {"repo": item["repo"], "number": node["number"], "why": end.reason, "minutes": minutes, "late": late})
+            counts, summary = shown[item["repo"]]["counts"], shown[item["repo"]]["summary"]
+            counts.update({node["state"]: -1, "waits": 1})
+            shown[item["repo"]]["counts"] = +counts
+            parts = {part: [each for each in ids if each != node["id"]] for part, ids in summary["parts"].items()}
+            parts["conductor"] = [*parts.get("conductor", ()), node["id"]]
+            summary["parts"] = task_graph._most_first({part: ids for part, ids in parts.items() if ids})
+            node.update(
+                state="waits",
+                part="conductor",
+                why=f"{task_graph.AT_CONDUCTOR}: {task_graph.ended(end.reason)}",
+                reason="",
+                last=task_graph.last(end, False),
+                since=item["since"],
+                late=late)
+        yours["now"] = kept
 
     @staticmethod
     def _inbox(directory):

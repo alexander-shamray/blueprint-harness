@@ -31,6 +31,8 @@ from viewer.shared import FINISHED, SESSION, NotFound, age_of, asked_of, count, 
 
 # An issue as a hand-back names it, with its repository or without, and the word that makes it a pull request's number.
 NAMED = re.compile(r"(\b(?:PR|pull request|sync) )?(?:[\w.-]+/)?([\w.-]*#\d+)\b", re.IGNORECASE)
+# How the graph says that a task waits for the decision about another, and what a decided one may wait for in place of a night.
+SAME, PUT_OFF = re.compile(r"ждёт того же решения, что и (#\d+)"), {"date", "paused", "tracking"}
 # An executor's pid file is written as it starts, its transcript a moment later, by clocks that may round apart.
 START_SLACK = 5
 # The file `task_load.py` writes a running task's figures to beside its pid, and the seconds past which one is no longer
@@ -597,6 +599,46 @@ class Nights:
             later = True
         return directory, state, is_open, shown
 
+    def _settled(self, name, group, nodes):
+        """Tell of a group a night handed back what its issues and questions say now, in place of how it ended: all of its
+        issues are closed, `unchanged` where that is known to be with no merge; the owner is to decide; the conductor is;
+        or it is decided, and waits for a night or for what its rows say. What is not known leaves it as it ended."""
+        if group["sync"] or group["status"] not in ("handed-back", "conductor") or not group["tasks"]:
+            return
+        since = group["ended"] or group["launched"]
+        closed = [task for task in group["tasks"] if self._closed_since(name, task["id"], since)]
+        left = [task for task in group["tasks"] if task not in closed]
+        if left:
+            for task in closed:
+                task["closed"] = True
+            now = {self._standing(name, task["id"], nodes) for task in left}
+            if "owner" in now:
+                group["status"] = "handed-back"
+                return
+            if now & {"", "stopped"}:
+                return
+            if "conductor" in now:
+                group["status"] = "conductor"
+                return
+            group["status"] = "retaken" if "work" in now else now.pop() if len(now) == 1 and now <= PUT_OFF else "decided"
+        else:
+            links = self._links({f"{name}{task['id']}" for task in closed}).values()
+            merged = any(pull["state"] in ("merged", "") for link in links for pull in link["pulls"])
+            group["status"] = "shut" if merged else "unchanged"
+        # What it asked is asked no more.
+        group["reason"] = ""
+        answers = self.answered.get(name, {})
+        group["answers"] = sorted({answers[task["id"]] for task in left or closed if answers.get(task["id"])})
+
+    @staticmethod
+    def _standing(name, key, nodes):
+        """The part of what stands an issue is, or its state where it is of none, "" where no list holds it. One that
+        waits for the decision about another is where that one is."""
+        node = nodes.get(f"{name}{key}")
+        if node and (lead := SAME.fullmatch(node["why"])):
+            node = nodes.get(f"{name}{lead[1]}", node)
+        return (node["part"] or node["state"]) if node else ""
+
     def night(self, name, run, lists):
         path = self._repo(name)
         _, state, is_open, groups = self._night(path, run)
@@ -608,6 +650,7 @@ class Nights:
         # What an issue is labelled now, where that is known, is newer than the row its night took.
         nodes = {**lists()[1], **lists()[0].get(name, {}).get("labelled", {})}
         for _, group in groups:
+            self._settled(name, group, lists()[1])
             group["waited"] = task_graph.waited([f"{name}{task['id']}" for task in group["tasks"]], lists()[1])
         for task in (task for _, group in groups for task in group["tasks"]):
             now = nodes.get(f"{name}{task['id']}")
