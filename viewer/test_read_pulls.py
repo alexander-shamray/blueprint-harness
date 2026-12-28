@@ -34,20 +34,26 @@ class PullsTests(unittest.TestCase):
         today = self.enterContext(fixed_day())
         at = datetime.combine(today, datetime.min.time()).astimezone(timezone.utc)
         before, after = ((at + timedelta(seconds=n)).strftime("%Y-%m-%dT%H:%M:%SZ") for n in (-1, 0))
-        rows = [[*row, f"T{row[0]}", ["bug"]] for row in (
+        # GitHub gives a separator of lines in a title as it is, and `gh` ends its own lines by the plain one alone.
+        rows = [[*row, f"T{row[0]}\u2028\x85", ["bug"]] for row in (
             [1, after, None],
             [2, after, after],
             [3, before, after],
             [4, before, None],
             [5, before, before])]
-        with mock.patch.object(sync_pr, "read", return_value="".join(json.dumps(row) + "\n" for row in rows)) as read:
+        with mock.patch.object(
+            sync_pr,
+            "read",
+            return_value="".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+        ) as read:
             self.assertEqual(
                 {
                     "day": today.isoformat(),
                     "since": None,
                     "gone": [2, 3],
                     "filed": [
-                       {"number": n, "at": after, "title": f"T{n}", "labels": ["bug"], "closed": n == 2} for n in (1, 2)]},
+                       {"number": n, "at": after, "title": f"T{n}\u2028\x85", "labels": ["bug"], "closed": n == 2}
+                       for n in (1, 2)]},
                 self.moved("own/shop"))
             self.assertIn(f"since={after}", " ".join(read.call_args.args[0]))
             read.return_value = ""

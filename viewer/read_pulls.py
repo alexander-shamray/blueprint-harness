@@ -68,10 +68,10 @@ def moved(slug, start=None):
         "--paginate",
         f"repos/{slug}/issues?state=all&per_page=100&since={since}",
         "--jq",
-        ".[] | select(.pull_request | not) | [.number, .created_at, .closed_at, .title, [.labels[].name]] | @json"]).splitlines()
+        ".[] | select(.pull_request | not) | [.number, .created_at, .closed_at, .title, [.labels[].name]] | @json"]).split("\n")
     try:
         rows = [(int(number), opened, closed, str(title), [str(label) for label in labels])
-                for number, opened, closed, title, labels in map(json.loads, lines)]
+                for number, opened, closed, title, labels in map(json.loads, filter(str.strip, lines))]
         filed = [{"number": number, "at": opened, "title": title, "labels": labels, "closed": closed is not None}
                  for number, opened, closed, title, labels in rows if opened >= since]
         gone = [number for number, _, closed, *_ in rows if closed is not None and closed >= since]
