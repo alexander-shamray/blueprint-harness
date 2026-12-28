@@ -27,7 +27,8 @@ git fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main" ||
   { echo "cannot fetch main from origin, so nothing is reverted" >&2; exit 6; }
 wanted="PR: #$pr"
 picked=()
-for sha in $(git log refs/remotes/origin/main --topo-order --format=%H -E --grep="^PR: #$pr\$"); do
+for sha in $(git log refs/remotes/origin/main --topo-order --format=%H -E \
+    --grep="^PR[[:space:]]*:[[:space:]]*#$pr[[:space:]]*\$"); do
   named=$(git log -1 --format=%B "$sha" | git interpret-trailers --parse | grep -E '^PR:' || true)
   if [ "$named" = "$wanted" ]; then
     picked+=("$sha")

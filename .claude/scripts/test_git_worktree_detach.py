@@ -238,11 +238,11 @@ class StaleSweepWorktrees(unittest.TestCase):
 
 GIT_LEAVING_A_DIRECTORY = """\
 git() {
-  if [ "$1" = -c ] && [ "$3" = worktree ] && [ "$4" = remove ]; then
-    command git -c "$2" worktree remove "$5" || return
+  if [ "$3" = -c ] && [ "$5" = worktree ] && [ "$6" = remove ]; then
+    command git "$@" || return
     case "$SHIM_LEAVES" in
-      directory) mkdir -p "$5" ;;
-      file) mkdir -p "$5" && : > "$5/held" ;;
+      directory) mkdir -p "$7" ;;
+      file) mkdir -p "$7" && : > "$7/held" ;;
     esac
     return "$SHIM_EXIT"
   fi
@@ -384,13 +384,16 @@ class ARemovalGitLeftHalfDone(unittest.TestCase):
         self.assertFalse(self.exists(path))
         self.assertFalse(self.registered(path))
         self.assertIn(
-            "git -c core.longpaths=true worktree remove",
+            "-c core.longpaths=true worktree remove",
             "\n".join(code_lines(DROP.read_text(encoding="utf-8"))))
 
     def test_a_tree_git_refused_keeps_its_work_and_its_lists_and_git_says_why(self):
         # Untracked work is git's refusal: still registered, so nothing here deletes anything.
         path = self.sweep()
-        self.assertEqual(0, run_bash(': > "$P/untracked.txt"', P=path).returncode)
+        # Untracked work is refused even where the owner's config hides it from `git status`.
+        self.assertEqual(
+            0,
+            run_bash(': > "$P/untracked.txt" && git -C "$P" config status.showUntrackedFiles no', P=path).returncode)
         result = self.drop(path, "nothing", 0)
         self.assertNotEqual(0, result.returncode, result.stderr)
         self.assertNotEqual(4, result.returncode, result.stderr)

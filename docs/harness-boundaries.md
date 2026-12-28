@@ -854,7 +854,8 @@ changes a call: it adds `additionalContext` to a result already failed.
 
 **`Stop` runs `.claude/hooks/result-owed.sh`, a plain `sh` script too.** It
 keeps a dispatched executor from ending its turn while its result is not
-written and nothing would wake it (`docs/commands/dispatch.md`, *A turn ended
+written, or names a landed part in a form the dispatcher cannot read, and
+nothing would wake it (`docs/commands/dispatch.md`, *A turn ended
 with no result*). A session outside an executor leaves on its first test, since
 only `run` sets `HARNESS_RESULT` and `HARNESS_EXECUTOR_SESSION`; a `claude` the
 executor started inherits both and leaves on its session id. It guards no
@@ -1553,11 +1554,14 @@ config when it chooses, and `test_render.py` holds the list off the base.
   run; `git checkout` of a path, with `--` or without, and with `-f`,
   `--force`, `--ours` or `--theirs`; `git switch` with `-f`, `--force` or
   `--discard-changes`; `git restore` of the working tree; `git rm -f` but a
-  dry run or `--cached`; `git stash drop` and `git stash clear`;
+  dry run or `--cached`; `git mv -f` but a dry run; `git merge --abort`,
+  which is `git reset --merge` while a merge is in progress;
+  `git stash drop` and `git stash clear`;
   `git worktree remove`; `git branch` with `-d`, `-D`, `--delete`, `-m`,
   `-M`, `--move`, `-f` or `--force`, and a copy forced by `-C` or by
   `--copy` or `-c` beside `--force` or `-f`, which saves the target it
-  overwrites; and a `git push` forced by `-f`, `--force`,
+  overwrites, and with `-r` or `--remotes` beside a delete the
+  remote-tracking tip it names; and a `git push` forced by `-f`, `--force`,
   `--force-with-lease` or a `+` refspec, or deleting by `-d`, `--delete` or
   a `:branch` refspec. The argv is read by `git_argv_guard.py`'s own
   functions, so `-C`, `--git-dir`, `--work-tree`, `cd` chains, `env -C` and
@@ -2042,7 +2046,9 @@ the word, an unbalanced opener stops it, and a word never begins at `(`,
 since `echo <(git push …)` is a process substitution that runs. An unquoted
 newline becomes `;` before tokenising, because `shlex` reads it as whitespace
 and every line of a script would join the run before it, so a push after an
-`echo` would be exempt as data.
+`echo` would be exempt as data. One after `|`, `|&`, `&&`, `||`, `(` or a `{`
+where a command stands becomes a space instead (`carry_lines`), past the blank
+lines, comments and heredoc bodies between, since bash reads the command on.
 
 **Readings of an expansion are bounded by what is written.** The special
 parameters `$@`, `$*` and `$!` are empty in the shell the commands run in, so
@@ -2237,7 +2243,10 @@ resolves outside `artifacts/`: an ignored file is untracked, so the branch
 under review never writes its own pull request, and every target already
 ignores `artifacts/`. It also runs the closure gate over the body and opens
 nothing the gate refuses, so a `Closes` row and closing lines that name
-different issues are found before anybody can read them. Nor does it open one
+different issues are found before anybody can read them. The target's locality
+gate, where it has one, judges the body next, through `pr_locality_check.py`:
+the gate, the map and the policy come from `origin/main`, a refusal is exit 4,
+and a gate that could not judge is exit 3. Nor does it open one
 whose title or body names a private target, which `private-names.sh` judges as
 it does for the issue helpers below: exit 4, or 3 where nothing could be judged.
 
@@ -2547,8 +2556,9 @@ other argument. It starts nothing, asks GitHub nothing and writes nothing.
 and nothing else. A prefix grant on `git worktree add` also buys `-B`, which
 resets an existing branch, a form the rescue hook does not read, so the helper
 spells the fetch of `<branch>` into `origin/<branch>`, by an explicit refspec,
-and `git worktree add --track -b <branch> <path> origin/<branch>` itself. The
-branch must match `SYNC_HEAD` in full,
+`git branch --track <branch> origin/<branch>` and `git worktree add <path>
+<branch>` itself, and where that add fails deletes the branch it made, at the
+oid it made it at, and its upstream. The branch must match `SYNC_HEAD` in full,
 `main` included, and a harness test holds the helper's pattern to `pr.py`'s;
 the path and root checks are `git-worktree-fork.sh`'s; a branch that exists
 locally, or that origin lacks, is refused. A name that matches is not a proved
@@ -2559,7 +2569,7 @@ neither the MCP approval nor the code index that `git-worktree-fork.sh` does,
 and that is left so: a sync run reads a diff and runs suites, which need no
 index, and a session an owner opens there sees `codebase-index` pending until
 they approve it. Seeding would add a read of the main checkout's `.mcp.json`
-and settings to a grant that is meant to do two git commands and nothing else.
+and settings to a grant that is meant to open one worktree and nothing else.
 
 **No command grants `unittest discover`, because a prefix grant cannot pin
 `-s`.** `Bash(py -3.12 -m unittest discover:*)` admitted any `-s <dir> -p

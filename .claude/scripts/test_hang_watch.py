@@ -721,6 +721,13 @@ class OutlivedWaitTests(WatchCase):
                     self.write(call("toolu_fg", "dotnet test", NOW - 1), moved, wrote=NOW)
                     self.assertEqual(["toolu_fg"], [pending.id for pending in hw.standing_calls(self.transcript)])
 
+    def test_a_line_separator_inside_a_record_does_not_cut_it(self):
+        for mark in ("\u0085", "\u2028", "\u2029"):
+            with self.subTest(mark=ascii(mark)):
+                started = json.dumps(call("toolu_fg", f"echo a{mark}b", NOW - 1), ensure_ascii=False)
+                self.transcript.write_text(started + "\n", encoding="utf-8")
+                self.assertEqual(["toolu_fg"], [pending.id for pending in hw.standing_calls(self.transcript)])
+
     def test_a_notification_only_quoted_ends_nothing(self):
         # A command's output may hold one, as a read of a transcript does.
         quoted = "<task-notification><tool-use-id>toolu_ci</tool-use-id></task-notification>"
