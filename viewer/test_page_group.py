@@ -4,7 +4,7 @@ import os
 import unittest
 
 from viewer import task_graph, test_page_memory as pages
-from viewer import cases, test_run_viewer as base
+from viewer import cases, test_read_graph
 from viewer.test_page_touch import InParts
 
 CASES = r"""
@@ -121,7 +121,7 @@ class GroupPageTests(InParts, unittest.TestCase):
 
 
 class RedMainTests(cases.Case):
-    row, tasks, nodes = staticmethod(base.GraphTests.row), base.GraphTests.tasks, base.GraphTests.nodes
+    row, tasks, nodes = staticmethod(test_read_graph.GraphTests.row), test_read_graph.GraphTests.tasks, test_read_graph.GraphTests.nodes
 
     def test_a_red_main_whose_row_ends_on_paths_holds_the_rest(self):
         self.tasks(self.row(1, title="main is red; needs `a/b.yml`", group="B1"), self.row(2, group="B2"))
