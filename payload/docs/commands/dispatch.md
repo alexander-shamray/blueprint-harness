@@ -2605,8 +2605,8 @@ on* before and after its marks. Otherwise it prints `resume not recorded
 <g>: <why>`, and the group waits on the owner as any hand-back does; a
 back drops the worktree's earlier record first, so a refusal leaves none.
 A script may edit only files outside the worktree, such as one beside every
-checkout, and then no edit in the tree can show it ran after the executor
-exited. Its receipt is the only sign, so `handoff` and `tasks back` both
+checkout, or ones git ignores in it, and then no edit `git status` names can
+show it ran after the executor exited. Its receipt is the only sign, so `handoff` and `tasks back` both
 refuse such a hand-back while that receipt already reads `applied`: the
 executor, or an earlier hand-back, left it.
 
@@ -2623,8 +2623,8 @@ of these hold, and otherwise `board` prints `resume held <worktree>:
 - the worktree is on the recorded branch at that head, and `git status`
   names exactly the script's paths, outside `artifacts/handoff/`: the
   tree was clean when the executor exited, so these edits came after it.
-  A path outside the worktree is not one `git status` can name, so it is
-  left out, and a script with no other path asks for a clean tree
+  A path outside the worktree, or one git ignores there, is not one
+  `git status` can name, so it is left out, and a script with no other path asks for a clean tree
   (blueprint-harness#854). A record that names no path at all is the
   script `result` writes for a command (*Waking*), whose edits nobody
   could name, and it takes whatever the tree then holds;
@@ -2670,7 +2670,8 @@ was moved with.
 again in code whatever `wake` printed, as it re-reads a red `main`. Any
 launch of the worktree removes the record, and a resumed one tells the
 executor in its prompt that the edits are the owner's to commit, or that a
-script editing only outside the worktree left none: an
+script editing only outside the worktree, or files git ignores there, left
+none: an
 executor that ends again before committing leaves the tree as the script
 left it, which a kept record would resume on every wake. Nothing loops:
 a review finding that lands in a denied path again is a fresh hand-back
