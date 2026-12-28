@@ -1130,6 +1130,57 @@ class GraphTests(Case):
             self.survey((9, "ready", ""), read=ago(minutes))
             self.assertEqual(wrong, listed()["shop: обзор оркестратора"]["wrong"])
 
+    @staticmethod
+    def wait(sid, days=9, why=""):
+        """A step that waits for the day `days` from today."""
+        until = (date.today() + timedelta(days=days)).isoformat()
+        return {
+            "id": sid,
+            "repo": None,
+            "kind": "wait",
+            "status": "running",
+            "after": [],
+            "why": why,
+            "cond": {"type": "date", "until": until}}
+
+    @staticmethod
+    def run_of(sid, repo, *after, status="pending"):
+        return {"id": sid, "repo": repo, "kind": "run", "status": status, "after": list(after), "blocked_by": []}
+
+    def planned(self, *steps, repos=("shop", "shed")):
+        """An open conductor run of `repos` with this plan."""
+        base = self.root / "artifacts" / "conduct"
+        self.put(base / "open", RUN)
+        self.put(base / RUN / "state.json", {"run": RUN, "repos": list(repos)})
+        self.put(base / RUN / "plan.json", list(steps))
+
+    def test_a_red_main_heads_the_page_only_where_it_holds_what_would_start(self):
+        red = lambda: self.tasks(  # noqa: E731
+            self.row(1, title="main is red: ci", group="B1"),
+            self.row(2, group="B2"))
+        red()
+        night, behind = self.run_of("s2", "shop"), self.run_of("s2", "shop", "s1")
+        for name, steps, place, head in (
+            ("a night runs", [{**night, "status": "running"}], "soon", True),
+            ("the next in the plan", [night], "planned", True),
+            ("on pause", [self.wait("s1"), behind], "held", False),
+            ("the pause has just ended", [self.wait("s1", days=0), behind], "planned", True),
+            ("in no night", [self.run_of("s3", "shed")], "none", False)):
+            with self.subTest(name):
+                self.planned(*steps)
+                seen = self.runs.overview(5)
+                self.assertEqual(["shop#1"] if head else [], [each["id"] for each in seen["red"]])
+                self.assertEqual(
+                    (place, [] if head else ["1"]),
+                    tuple(seen["places"]["shop"][key] for key in ("place", "red")))
+        # The count beside it is of its own repository alone, and the graph's islands say the same of the places.
+        self.planned(self.wait("s1"), behind, self.run_of("s3", "shed", status="running"))
+        self.tasks(self.row(4, title="main is red: ci", group="B1"), self.row(5, group="B2"), repo="shed")
+        self.assertEqual([("shed#4", 1)], [(each["id"], each["ready"]) for each in self.runs.overview(5)["red"]])
+        self.assertEqual(
+            {"shop": "held", "shed": "soon"},
+            {repo["name"]: repo["start"]["place"] for repo in self.runs.graph()["repos"]})
+
     def asked(self, *questions, repo="shop"):
         """The open conductor run's questions, each (issue, answer or None, the hour it was answered) and more fields."""
         base = self.root / "artifacts" / "conduct"

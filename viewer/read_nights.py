@@ -96,6 +96,70 @@ def superseded_steps(steps, children):
             and any(repo == s.get("repo") and launched_after(at, child.get(since[s["kind"]])) for repo, at in done)}
 
 
+def waits_for_days(steps):
+    """{night's step: the `wait` steps for a day still to come that it stands behind}, by their ids, of the nights to come;
+    none of a plan that cannot be read so."""
+    by_id, found = {step.get("id"): step for step in steps}, {}
+    for step in steps:
+        if step.get("kind") != "run" or step.get("status") != "pending":
+            continue
+        with contextlib.suppress(Refusal, LookupError, TypeError, AttributeError):
+            before = [by_id[each] for each in sorted(conduct_board.ancestors(step["id"], by_id))]
+            found[step["id"]] = [each["id"] for each in before if each["kind"] == "wait" and each["cond"]["type"] == "date"
+                                 and each["status"] in ("pending", "running")
+                                 and conduct_board.moment(each["cond"]["until"]) > conduct_board.now()]
+    return found
+
+
+def day_of(at):
+    return f"{at:%d.%m}"
+
+
+ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def starts(steps, names, working, asked=()):
+    """{repository: {"place", "say", "why"}} of the `names` an open conductor run holds: whether what is ready there will
+    start `soon`, by a night that runs, stands in the plan, `planned`, is `held` by a wait for a day before every night to
+    come, or is in no night, `none`; that in the page's words, and the wait's own. A repository of `working` has an executor
+    now, whoever began its night, and `asked` are the questions with no answer yet."""
+    try:
+        paused = conduct_board.paused(steps)
+    except (Refusal, LookupError, TypeError, AttributeError, ValueError):
+        paused = {}
+    by_id, days, found = {step.get("id"): step for step in steps}, waits_for_days(steps), {}
+
+    def until(step):
+        cond = step.get("cond") if isinstance(step.get("cond"), dict) else {}
+        return conduct_board.moment(cond.get("until")) if cond.get("type") == "date" else None
+
+    def after(step):
+        ahead = [by_id[each] for each in step.get("after") or () if each in by_id and by_id[each].get("status") not in FINISHED]
+        said = [f"после {each['id']}" + (f", до {day_of(until(each))}" if until(each) else "") for each in ahead]
+        return ", ".join([*said, *(f"после ответа на {q}" for q in step.get("blocked_by") or () if q in asked)])
+    for name in names:
+        nights = [step for step in steps if step.get("kind") == "run" and step.get("repo") == name]
+        coming = [step for step in nights if step.get("status") == "pending"]
+        if name in working or any(step.get("status") == "running" for step in nights):
+            found[name] = {"place": "soon", "say": "", "why": ""}
+        elif name in paused:
+            wait = next(by_id[each] for step in coming for each in days[step["id"]] if until(by_id[each]) == paused[name])
+            why, today = str(wait.get("why") or ""), date.today().isoformat()
+            # The wait's words name the day of the decision, and may name others that are still to come.
+            decided = next((day for day in ISO_DAY.findall(why) if day <= today and conduct_board.moment(day)), None)
+            end = day_of(paused[name])
+            found[name] = {
+                "place": "held",
+                "say": f"на паузе по решению от {day_of(conduct_board.moment(decided))}" if decided else f"на паузе до {end}",
+                "why": f"{wait['id']}, до {end}: {why}"}
+        elif coming:
+            said = after(coming[0]) or f"{coming[0].get('id')}, когда освободится место"
+            found[name] = {"place": "planned", "say": f"в плане: {said}", "why": str(coming[0].get("why") or "")}
+        else:
+            found[name] = {"place": "none", "say": "без плана", "why": ""}
+    return found
+
+
 # What an executor of `/ship` is at, by the helper it last ran with a pull request's number.
 STAGE = re.compile(r"\bbash \S*\b(pr-checks|main-red-guard|gh-pr-merge)\.sh \d")
 STAGES = {"pr-checks": "checks", "main-red-guard": "merge", "gh-pr-merge": "merge"}
@@ -597,7 +661,7 @@ class Nights:
             until = min(until, datetime.fromtimestamp(ended).strftime("%Y%m%d-%H%M%S"))
         log = self._conductor(run)
         children = read_json(directory / "children.json")
-        superseded = superseded_steps(steps, children)
+        superseded, behind = superseded_steps(steps, children), waits_for_days(steps)
 
         def step(s):
             child = children.get(str(s.get("id")))
@@ -606,7 +670,8 @@ class Nights:
                 **{k: s.get(k) for k in ("id", "repo", "kind", "status", "cond", "after", "blocked_by")},
                 "night": child.get("run"),
                 "launched": child.get("launched"),
-                "superseded": str(s.get("id")) in superseded}
+                "superseded": str(s.get("id")) in superseded,
+                "behind": behind.get(s.get("id"), [])}
         return {
             "run": run,
             "started": state.get("started"),
@@ -652,11 +717,9 @@ class Nights:
             "severity": node["severity"],
             "kind": node["kind"],
             "why": "; ".join(filter(None, (node["why"], node["reason"]))),
-            **{name: node[name] for name in ("resume", "since", "late", "rerun") if node.get(name)}}
+            **{name: node[name] for name in ("resume", "since", "late", "rerun", "held") if node.get(name)}}
                  for key, node in lists()[1].items() if node["part"] or node["state"] == "work" and not node.get("sync")}
-        # With nothing open, nothing waits on a red `main`.
-        red = [each for repo in lists()[0].values() for each in repo["red"]] if any(
-            run["open"] for run in (*conducts, *nights)) else []
+        red, places = self._reds(lists()[0].values(), nights)
         links = self._links(tasks.keys() | asked_of(lists()[2]) | {
             f"{night['repo']}#{number}" for night in nights for group in night["groups"]
             for number in ([group["pr"]] if group["sync"] else group["issues"])})
@@ -669,9 +732,36 @@ class Nights:
             "links": links,
             "yours": lists()[2],
             "red": red,
+            "places": places,
             "limits": [*standing(limits, nights, conducts), *api_limit()],
             "heat": self.heat(),
             "sources": self._sources(lists()[0].values(), next((run for run in conducts if run["open"]), None), limits)}
+
+    def _starts(self, working):
+        """`starts` of the repositories the open conductor run holds, none with no open run."""
+        directory = self.root / "artifacts" / "conduct" / read_text(self.root / "artifacts" / "conduct" / "open").strip()
+        questions = read_json(directory / "questions.json")
+        return starts(
+            [s for s in read_json(directory / "plan.json", list) if isinstance(s, dict)],
+            self._scope() or (),
+            working,
+            {q for q, each in questions.items() if isinstance(each, dict) and each.get("answer") is None})
+
+    @staticmethod
+    def _reds(repos, nights):
+        """(each red `main` that holds what would start otherwise, for the head of the page; {repository: its `start`, with
+        the `red` that is said there instead}). One on pause or in no night of the open run holds nothing. A repository the
+        run does not hold, or with no such run, is told of while a night of its own is open."""
+        opened, head, places = {night["repo"] for night in nights if night["open"]}, [], {}
+        for repo in repos:
+            start = repo["start"]
+            first = start["place"] in ("soon", "planned") if start else repo["name"] in opened
+            head += repo["red"] if first else []
+            if start:
+                places[repo["name"]] = {
+                    **start,
+                    "red": [] if first else [each["id"].rpartition("#")[2] for each in repo["red"]]}
+        return head, places
 
     def _scope(self):
         """The repositories the open conductor run holds, None with no open run."""
