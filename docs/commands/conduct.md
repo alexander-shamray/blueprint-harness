@@ -777,6 +777,14 @@ stands there as on the owner. A count that fails is said on that line and
 leaves the rest, and a closed run's line says that it is not counted: the lists
 hold what stands now, not what it left.
 
+The ready ones are parted as the viewer parts them (#1695), by its own `starts`:
+`<n> ready (<n> soon, <n> planned, <n> in no night)`, those a night that runs
+will take, those of a repository whose nights are still to come in the plan, one
+on pause among them, and those of a repository in no night. A run of one
+repository, or one whose nights take them all, has the one number. Each
+repository on pause has a line under it, in the viewer's words, with the wait
+that holds it, the day that ends it and the reason that wait gives.
+
 **A priority.** On 2026-12-25 the owner said the harness came first, and the
 run could not be told: the weights gave its night one executor of five all day,
 with about twenty issues ready there (#1509). So `priority <repo> [<repo> …]
