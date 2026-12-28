@@ -1467,11 +1467,11 @@ def _opens_expansion(command, index):
     return EXPANSION.match(command, index) is not None
 
 
-def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=(), inside=None):
+def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=(), inside=None, quoted=None):
     """Yield `(index, state, escaped)` per character of `command`; `data` is spans read as data, and `inside` the
     unquoted `${…}` that `start` stands in, where a `#` opens a comment only in a `$(…)`. A `$(…)` in double quotes
     opens a context of its own: its unquoted text is `"nested"`, and `nests` holds each one open at the character
-    yielded."""
+    yielded, as `quoted` does each `${` open in double quotes."""
 
     # `data` is neither copied nor sorted: `heredoc_spans` appends to it while consuming the generator, and each span it
     # appends starts ahead of the cursor, so the order holds by construction.
@@ -1491,7 +1491,7 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=(), insid
     scans = [64] if scans == () else scans
     ticks = []  # Each backtick open in one of `nests`: where it closes, and how many were open around it.
     # Each `${` open in double quotes: how many `nests` are around it, and which quote of its own is open in it.
-    quoted = []
+    quoted = [] if quoted is None else quoted
     # Where the `$` just read stands, if it may open a `${`, as the second of `$$` may not.
     sigil = None
     while index < len(command):
@@ -1499,7 +1499,7 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=(), insid
         if ticks and index >= ticks[-1][0]:
             del nests[ticks.pop()[1]:]
             single = double = comment = ansi_c = dollar = at_word_start = False
-            quoted = [entry for entry in quoted if entry[0] <= len(nests)]
+            quoted[:] = [entry for entry in quoted if entry[0] <= len(nests)]
             yield index, "nested" if nests else "", False
             index += 1
             continue
@@ -2679,10 +2679,11 @@ def expandable_regions(command):
     return [(strip_comments("".join(line)), True)] + regions
 
 
-def substitutions(command, quotes=True):
+def substitutions(command, quotes=True, sums=True):
     """Every `$(...)` and backtick body in `command`, innermost included.
     `shlex` returns each as one quoted token with no `git` to find, so they are
-    judged in their own right. `quotes` is false for a heredoc body.
+    judged in their own right. `quotes` is false for a heredoc body. With `sums`
+    false a `$((...))` gives only what it runs, the substitutions it holds.
     """
     found = []
     index = 0
@@ -2709,7 +2710,13 @@ def substitutions(command, quotes=True):
             end = _closing_paren(command, index + 2)
             if end is None:
                 break
-            found.append(command[index + 2:end])
+            body = command[index + 2:end]
+            # One holding a quote, a backslash or a newline is still read as a command, which can only refuse more.
+            if (not sums and body.startswith("(") and not re.search(r"['\"\\\n]", body)
+                    and _closing_paren(body, 1) == len(body) - 1):
+                found.extend(substitutions(body, quotes=False, sums=False))
+            else:
+                found.append(body)
             index = end + 1
             continue
         if (quotes and states[index] != "double"
@@ -3352,9 +3359,10 @@ def marked(command):
     if any(chr(mark) in command for mark in UNMARKS):
         raise ValueError("a private character stands for syntax here")
     out = list(command)
-    nests = []
-    for index, state, escaped in _quoting(command, nests=nests):
-        marks = NESTED_MARKS if nests else MARKS
+    nests, quoted = [], []
+    for index, state, escaped in _quoting(command, nests=nests, quoted=quoted):
+        # A quote a `"${…}"` holds as text ends no word, though `shlex`, which knows no `${`, would pair it.
+        marks = NESTED_MARKS if nests or quoted and command[index] == '"' and not escaped else MARKS
         if (state or escaped) and ord(command[index]) in marks:
             out[index] = chr(marks[ord(command[index])])
         elif (state == "single" or escaped) and ord(command[index]) in LITERALS:
@@ -3673,6 +3681,102 @@ def substitution_fed_shells(command):
     return False
 
 
+# The shells of another grammar, whose inline script is read for its git runs alone: refusing what bash would make of a
+# `$_` or a `C:\\x` in the rest would be a false refusal (`docs/harness-boundaries.md`, *Git argv guard hook*).
+FOREIGN_SHELLS = frozenset({"cmd", "powershell", "pwsh"})
+# PowerShell's options that take no value; it reads any prefix of one.
+POWERSHELL_SWITCHES = (
+    "interactive",
+    "login",
+    "mta",
+    "noexit",
+    "nologo",
+    "noninteractive",
+    "noprofile",
+    "noprofileloadtime",
+    "sta",
+)
+FOREIGN_MOVES = {name: "cd" for name in ("cd", "chdir", "set-location", "sl")} | {
+    "pushd": "pushd",
+    "push-location": "pushd",
+    "popd": "popd",
+    "pop-location": "popd"}
+# What may stand before a command in one of their runs: a variable it is assigned to, `@`, or `do`, `else` or `call`.
+FOREIGN_PREFIX = re.compile(r"(?i)(?:\$[\w:.]+\s*=\s*|@|(?:do|else|call)\s+)+")
+FOREIGN_NULL = re.compile(r"(?i)>\s*(?:\\?\$null|nul)(?![\w.])")
+
+
+def foreign_script(name, argv):
+    """The inline script `argv` hands `name`, one of `FOREIGN_SHELLS`, or an empty string where it hands none."""
+    for position, word in enumerate(argv):
+        if name == "cmd":
+            # Git Bash rewrites a lone `/c` as a path, so `//c` is the spelling that works there.
+            option = re.match(r"(?i)//?[ck]", word)
+            if option:
+                return " ".join([word[option.end():], *argv[position + 1:]])
+            continue
+        option = word[1:].lower() if word[0:1] in ("-", "/") else ""
+        if option and "command".startswith(option) or option in ("commandwithargs", "cwa"):
+            return " ".join(argv[position + 1:])
+        if option and "file".startswith(option):
+            return ""
+        valued = position and argv[position - 1][0:1] in ("-", "/") and not any(
+            switch.startswith(argv[position - 1][1:].lower()) for switch in POWERSHELL_SWITCHES)
+        if not option and not valued:
+            # Windows PowerShell takes a bare first word for the script, and `pwsh` for a file.
+            return " ".join(argv[position:]) if name == "powershell" else ""
+    return ""
+
+
+def foreign_git(name, script):
+    """`script`, in the grammar of `name`, cut to its runs of git and its directory changes and respelled for bash; an
+    empty string where it runs no git."""
+    cmd = name == "cmd"
+    quotes, ends, escape = ('"', "&|()\n", "^") if cmd else ("'\"", ";&|(){}\n", "`")
+    pieces, piece, quote, joined, index = [], "", "", ";", 0
+    while index < len(script):
+        char, following = script[index], script[index + 1:index + 2]
+        index += 1
+        if char == escape and following and not (quote and (cmd or quote == "'")):
+            index += 1
+            piece += " " if following == "\n" else (
+                "\\" + following if not quote or following in "\"$`" else following)
+        elif char in quotes and quote in ("", char):
+            quote = "" if quote else char
+            piece += char
+        elif char == "\\":
+            piece += "/"
+        elif cmd and (char in "$`" or char == "'" and not quote):
+            piece += "\\" + char
+        elif char in ends and not quote and not (char == "&" and piece.endswith(">")):
+            pieces.append((joined, piece))
+            joined = "&&" if char == following == "&" else ";"
+            index += following == char and char in "&|"
+            piece = ""
+        else:
+            piece += char
+    pieces.append((joined, piece))
+    kept, runs_git, broken = "", False, False
+    for joined, piece in pieces:
+        piece = FOREIGN_NULL.sub(">/dev/null", FOREIGN_PREFIX.sub("", piece.strip(), count=1))
+        try:
+            words = shlex.split(piece)
+        except ValueError:
+            words = piece.split()
+        lead = program_name(words[0]) if words else ""
+        if lead in FOREIGN_MOVES:
+            places = [word for word in words[1:] if word.lower() not in ("/d", "-path", "-literalpath")]
+            piece = " ".join([FOREIGN_MOVES[lead], *map(shlex.quote, places[:1])])
+        elif lead == "git":
+            runs_git = True
+        else:
+            broken = True
+            continue
+        kept += (f" {'&&' if joined == '&&' and not broken else ';'} " if kept else "") + piece
+        broken = False
+    return kept if runs_git else ""
+
+
 def evaluated_scripts(tokens, feeders=None):
     """Every token a shell evaluator in `tokens` will execute as a command, `feeders` being `runs_feeding_a_shell`'s.
     `shlex` returns a quoted script as one data token, so the inner pass would
@@ -3680,7 +3784,7 @@ def evaluated_scripts(tokens, feeders=None):
     `stdin_scripts` reads a here-string or heredoc one.
     """
     for run in command_runs(tokens):
-        if not run or program_name(run[0]) in DATA_ONLY_COMMANDS:
+        if runs_no_word(run):
             continue
         for index, token in enumerate(run):
             name = program_name(token)
@@ -3694,6 +3798,10 @@ def evaluated_scripts(tokens, feeders=None):
                 argv = run[index + 1:]
                 if argv:
                     yield " ".join(argv)
+            elif name in FOREIGN_SHELLS:
+                script = foreign_git(name, foreign_script(name, run[index + 1:]))
+                if script:
+                    yield script
 
     # A shell with no script of its own reads one from the pipe, and the run
     # before it is where that text is written: `echo 'git push origin
@@ -3734,6 +3842,11 @@ READING_COMMANDS = frozenset({
     "tail",
     "wc",
 })
+
+
+def runs_no_word(run):
+    """Whether the run `run`, as words, is led by a printer or by a reader other than git, so no word of it runs."""
+    return program_name(leading_command(run)) in (READING_COMMANDS | DATA_ONLY_COMMANDS) - {"git"}
 
 
 # `shlex(punctuation_chars=True)` emits a maximal run of these as one token, so
@@ -3783,7 +3896,7 @@ def git_segments(tokens):
     covers the whole run, as a wrapper puts the real command in the middle.
     """
     for run in command_runs(tokens):
-        if not run or program_name(run[0]) in DATA_ONLY_COMMANDS:
+        if runs_no_word(run):
             continue
         for index, token in enumerate(run):
             if program_name(token) != "git":
@@ -4498,17 +4611,13 @@ def staging_counts(command, depth=0):
 def substitution_stages(text, depth, quotes=True):
     """How many runs of the substitutions `text` holds may write a file; `$((...))` is arithmetic, and runs only what
     it holds, where a backtick's or a `<(`'s `(...)` is a subshell."""
-    bodies = substitutions(text, quotes=quotes)
+    bodies = substitutions(text, quotes=quotes, sums=False)
     if bodies and depth > MAX_NESTING:
         return 1
     count = 0
     for body in bodies:
-        if (body.startswith("(") and not re.search(r"['\"\\\n]", body) and _closing_paren(body, 1) == len(body) - 1
-                and text.count(f"$({body})") >= bodies.count(body)):
-            count += substitution_stages(body, depth + 1)
-        else:
-            anywhere, runs = staging_counts(body, depth + 1)
-            count += anywhere + sum(runs)
+        anywhere, runs = staging_counts(body, depth + 1)
+        count += anywhere + sum(runs)
     return count
 
 
@@ -5965,9 +6074,9 @@ TOO_MANY_STANDINGS = (
 
 def offence(command, depth=0, judged=None, reading=False, starts=None):
     """The reason to refuse `command`, or None to allow it.
-    `judged` caches verdicts, not visits, and is what keeps the cost finite; a
-    string reached inside its own evaluation is recorded as None first. Why:
-    `docs/harness-boundaries.md`, *Git argv guard hook*.
+    `judged` caches verdicts, not visits, and is what keeps the cost finite; a string reached inside its own evaluation
+    is recorded as None first. `reading` says the text is one reading of an expansion, whose writes, a nested script's
+    too, name no file bash opens. Why: `docs/harness-boundaries.md`, *Git argv guard hook*.
     """
     if GRAMMAR is None:
         raise RuntimeError(f"path_grammar.py did not load:\n{GRAMMAR_FAILURE}")
@@ -5981,12 +6090,12 @@ def offence(command, depth=0, judged=None, reading=False, starts=None):
     if starts is None:
         starts = (EVENT_CWD or os.getcwd(),)
     # A nested script is judged alone, so whether a line around it may stage a directory is part of its verdict.
-    key = (command, starts, any(map(around_staged, ENCLOSING)))
+    key = (command, starts, reading, any(map(around_staged, ENCLOSING)))
     if key in judged:
         return judged[key]
     routes = judged.setdefault(ROUTES, {})
-    routes[command] = routes.get(command, 0) + 1
-    if routes[command] > MAX_ROUTES:
+    routes[command, reading] = routes.get((command, reading), 0) + 1
+    if routes[command, reading] > MAX_ROUTES:
         judged[key] = (
             "this command reaches one script from more sets of directories "
             "than the guard will judge it from; refusing rather than reading "
@@ -6068,7 +6177,7 @@ def _offence(command, depth, judged, reading, starts):
                 "be read; refusing rather than judging the source instead of "
                 "the result." + STDIN_DATA_ROUTE
             )
-        refusal = too_many_standings() or offence(script, depth + 1, judged, starts=nested_starts())
+        refusal = too_many_standings() or offence(script, depth + 1, judged, reading, nested_starts())
         if refusal is not None:
             return f"in a script handed to a shell on stdin: {refusal}" + STDIN_DATA_ROUTE
 
@@ -6078,8 +6187,8 @@ def _offence(command, depth, judged, reading, starts):
         # `git log "$\<newline>(git push origin +HEAD:main)"` has a live `$(`.
         # A heredoc body arrives with `quotes` false and is not a command line.
         text = join_continuations(text, quotes=quotes)
-        for inner in substitutions(text, quotes=quotes):
-            refusal = too_many_standings() or offence(inner, depth + 1, judged, starts=nested_starts())
+        for inner in substitutions(text, quotes=quotes, sums=False):
+            refusal = too_many_standings() or offence(inner, depth + 1, judged, reading, nested_starts())
             if refusal is not None:
                 return f"inside a command substitution: {refusal}"
 
@@ -6151,7 +6260,7 @@ def _offence(command, depth, judged, reading, starts):
         )
 
     for script in evaluated_scripts(tokens, feeders):
-        refusal = too_many_standings() or offence(script, depth + 1, judged, starts=nested_starts())
+        refusal = too_many_standings() or offence(script, depth + 1, judged, reading, nested_starts())
         if refusal is not None:
             return f"inside a shell evaluator: {refusal}"
 
