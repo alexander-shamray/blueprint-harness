@@ -1,14 +1,13 @@
-"""The page as one text, for the suites: `page.html` with each part it names in its place.
+"""The page as one text, for the suites: `page.html` as the server fills it, with each module it names in its place.
 
-Its style is one sheet, in the order of the cascade, and its script one classic script, in the order a browser runs the
-modules in, without the lines that join them. So a suite reads a rule, or runs a function in Node, wherever it stands.
+The script is one classic script, in the order a browser runs the modules in, without the lines that join them. So a suite
+reads a rule, or runs a function in Node, wherever it stands.
 """
 
 import re
 
-from viewer.run_viewer import HERE
+from viewer.run_viewer import HERE, paged
 
-SHEET = re.compile(r'(?:<link rel="stylesheet" nonce="NONCE" href="/page/[\w-]+\.css">\n)+')
 MODULES = re.compile(r'(?:<script type="module" nonce="NONCE" src="/page/[\w-]+\.js"></script>\n)+')
 IMPORT = re.compile(r'^import \{[^{}]*\} from "\./([\w-]+)\.js";\n', re.M)
 EXPORT = re.compile(r"^export \{[^{}]*\};\n?", re.M)
@@ -34,15 +33,12 @@ def in_turn(names):
 
 
 def whole():
-    page = (HERE / "page.html").read_text(encoding="utf-8")
-    sheet, modules = SHEET.search(page), MODULES.search(page)
-    style = "".join(map(part, re.findall(r"/page/([\w-]+\.css)", sheet[0])))
+    page = paged("NONCE", "ANSWER-TOKEN")
+    modules = MODULES.search(page)
     script = "".join(
         EXPORT.sub("", IMPORT.sub("", part(f"{name}.js")))
         for name in in_turn(re.findall(r"/page/([\w-]+)\.js", modules[0])))
     return "".join((
-        page[:sheet.start()],
-        f'<style nonce="NONCE">\n{style}</style>\n',
-        page[sheet.end():modules.start()],
+        page[:modules.start()],
         f'<script nonce="NONCE">\n{script}</script>\n',
         page[modules.end():]))

@@ -210,7 +210,7 @@ class AppTests(PhoneCase):
             "/page/",
             "/page/none.js",
             "/page/../run_viewer.py",
-            "/page/look.css/",
+            "/page/look.css",
             "/icon-192.png%00",
             "/%2e%2e/run_viewer.py",
             "/run_viewer.py"

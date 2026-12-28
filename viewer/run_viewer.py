@@ -47,13 +47,11 @@ APP = {f"/{name}": (HERE / "app" / name, kind) for name, kind in (
     ("icon-512.png", "image/png"),
     ("icon-maskable-512.png", "image/png"),
     ("apple-touch-icon.png", "image/png"))}
-# The parts of the page by what they show, each at its own address and none beside them, in the order the page names them.
-PARTS = {f"/page/{name}{suffix}": (HERE / "page" / f"{name}{suffix}", kind) for suffix, kind, names in (
-    (".css", "text/css", (
-        "look", "resources", "frame", "lists", "owner", "tasks", "journal", "lookup", "graph", "screens")),
-    (".js", "text/javascript", (
-        "words", "record", "search", "tasks", "lists", "owner", "resources", "journal", "graph", "lookup", "frame",
-        "start"))) for name in names}
+# The parts of the page by what they show, in `page/`: the script of each at its own address and none beside them, in the
+# order the page names them, and the style of each, which goes into the page itself in the order of the cascade.
+PARTS = {f"/page/{name}.js": (HERE / "page" / f"{name}.js", "text/javascript") for name in (
+    "words", "record", "search", "tasks", "lists", "owner", "resources", "journal", "graph", "lookup", "frame", "start")}
+STYLES = ("look", "resources", "frame", "lists", "owner", "tasks", "journal", "lookup", "graph", "screens")
 KEY_KEPT = 400 * 24 * 60 * 60
 
 
@@ -105,6 +103,12 @@ def phone_of(root):
     return name
 
 
+def paged(nonce, token):
+    """The page with the style of its parts in it, for one answer."""
+    page = (HERE / "page.html").read_text(encoding="utf-8").replace("NONCE", nonce).replace("ANSWER-TOKEN", token)
+    return page.replace("STYLE", "".join((HERE / "page" / f"{name}.css").read_text(encoding="utf-8") for name in STYLES))
+
+
 def link(port, key, phone=""):
     """The link that opens the page, and under it the phone's, where it has a name."""
     here = f"http://127.0.0.1:{port}/?key={key}"
@@ -142,6 +146,9 @@ def handler(runs, port, key, phone=""):
 
     class Handler(BaseHTTPRequestHandler):
         server_version, sys_version = "run-viewer", ""
+        # The page's files come over the connections the browser has open, each answer in one piece; one that asks for
+        # nothing for a minute is closed.
+        protocol_version, wbufsize, timeout = "HTTP/1.1", -1, 60
 
         def log_message(self, *args):
             pass
@@ -176,6 +183,9 @@ def handler(runs, port, key, phone=""):
                     "form-action 'none'")
             ):
                 self.send_header(name, value)
+            # What is left unread of a body would be taken for the next request.
+            if "Content-Length" in self.headers or "Transfer-Encoding" in self.headers:
+                self.send_header("Connection", "close")
             if keep:
                 self.send_header(
                     "Set-Cookie",
@@ -204,13 +214,10 @@ def handler(runs, port, key, phone=""):
                     return self._json(403, {"error": NO_KEY})
                 if url.path == "/":
                     nonce = secrets.token_urlsafe(16)
-                    page = (HERE / "page.html").read_text(encoding="utf-8").replace("NONCE", nonce).replace(
-                        "ANSWER-TOKEN",
-                        "" if self._phoned() else token)
                     return self._send(
                         200,
                         "text/html",
-                        page.encode(),
+                        paged(nonce, "" if self._phoned() else token).encode(),
                         f"default-src 'none'; connect-src 'self'; "
                         f"img-src 'self'; manifest-src 'self'; script-src 'nonce-{nonce}'; "
                         f"style-src 'nonce-{nonce}'",

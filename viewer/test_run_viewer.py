@@ -29,15 +29,18 @@ class ServerTests(ServerCase):
         policy = answer.headers["Content-Security-Policy"]
         nonce = policy.split("script-src 'nonce-")[1].split("'")[0]
         self.assertEqual((200, None), (answer.status, answer.headers["Access-Control-Allow-Origin"]))
-        opened = re.findall(r"<(?:script|style|link rel=.stylesheet.)[^>]*>", text)
+        opened = re.findall(r"<(?:script|style)[^>]*>", text)
         self.assertEqual([], [tag for tag in opened if f' nonce="{nonce}"' not in tag])
         self.assertNotIn("NONCE", text)
         self.assertNotIn("unsafe", policy)
 
     def test_the_page_is_given_in_the_parts_it_names_and_no_other_file(self):
-        named = re.findall(r'(?:href|src)="(/page/[^"]*)"', self.get("/")[1])
-        self.assertEqual(list(rv.PARTS), named)
-        self.assertEqual({file.name for file, _ in rv.PARTS.values()}, {each.name for each in (rv.HERE / "page").iterdir()})
+        text = self.get("/")[1]
+        self.assertEqual(list(rv.PARTS), re.findall(r'src="(/page/[^"]*)"', text))
+        self.assertIn("".join(part(f"{name}.css") for name in rv.STYLES) + "</style>", text)
+        self.assertEqual(
+            sorted([file.name for file, _ in rv.PARTS.values()] + [f"{name}.css" for name in rv.STYLES]),
+            sorted(each.name for each in (rv.HERE / "page").iterdir()))
         for path, (file, kind) in rv.PARTS.items():
             with self.subTest(path):
                 answer, text = self.get(path)
@@ -47,6 +50,14 @@ class ServerTests(ServerCase):
                     tuple(answer.headers[name] for name in ("Content-Type", "Cache-Control", "X-Content-Type-Options")))
                 self.assertTrue(answer.headers["Content-Security-Policy"].startswith("default-src 'none'; "))
                 self.assertLessEqual({f"/page/{name}.js" for name in IMPORT.findall(text)}, set(rv.PARTS))
+
+    def test_a_connection_is_kept_for_the_next_file_and_closed_after_a_request_with_a_body(self):
+        host = f"127.0.0.1:{self.port}"
+        ask = f"GET /page/start.js HTTP/1.1\r\nHost: {host}\r\nCookie: viewer-{self.port}={self.key}\r\n"
+        for more, answers in (("\r\n", 2), (f"Content-Length: {len(ask) + 2}\r\n\r\n", 1)):
+            with self.subTest(more), socket.create_connection(("127.0.0.1", self.port), timeout=5) as asked:
+                asked.sendall(f"{ask}{more}{ask}Connection: close\r\n\r\n".encode())
+                self.assertEqual(answers, asked.makefile("rb").read().count(b"HTTP/1.1 200 OK"))
 
     def test_the_files_of_several_pages_opened_at_once_wait_and_are_not_refused(self):
         with rv.Server(("127.0.0.1", 0), None) as server, contextlib.ExitStack() as asked:
