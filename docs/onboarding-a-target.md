@@ -27,7 +27,7 @@ moment the owner stores it (*What a private target changes*).
 | 1 | Create the repository, with a `main` holding a first commit | GitHub | the owner |
 | 2 | Add it to `HARNESS_SYNC_TOKEN`'s repositories, with the permissions `README.md`, *The sync workflow*, names, and to the token of the machine's `gh` login | the tokens' settings | the owner |
 | 3 | Land the target's own files (*What the target holds first*) | the target | a session there |
-| 4 | For a public target, open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, its name in `.harness/conduct.json` and in `PUBLIC` in `harness_sync/tests/test_private_target_names.py`, a copy of the target's config, without `own_words`, as `targets/<name>.config.json`, and `docs/setup/README.md` as `py -3.12 payload/.github/setup-gate/setup_docs.py generate` writes it, since the index lists each repository in `targets.json`. For a private one, add its entry to the owner's list, and open no pull request (*What a private target changes*) | here, or the owner's list | a session here, or the owner |
+| 4 | For a public target, open one pull request: `{"repo": "<owner>/<name>"}` in `targets.json`, the repository's `checks` in `rulesets/main.json` naming `harness-drift` alone, its name in `.harness/conduct.json` and in `PUBLIC` in `harness_sync/tests/test_private_target_names.py`, a copy of the target's config, without `own_words`, as `targets/<name>.config.json`, and `docs/setup/README.md` as `py -3.14 payload/.github/setup-gate/setup_docs.py generate` writes it, since the index lists each repository in `targets.json`. For a private one, add its entry to the owner's list, and open no pull request (*What a private target changes*) | here, or the owner's list | a session here, or the owner |
 | 5 | `ruleset-apply <repo>` from that pull request's branch; its `rulesets` check then passes and it merges. For a private one, apply it before the owner stores the secret | an admin token, then here | the owner, then the session |
 | 6 | Dispatch `sync.yml`; it opens the first sync pull request, which the owner reads and lands by hand | here, then the target | a session here, then the owner |
 | 7 | Add the CI jobs (*The target's CI*), and write the *Ship checks* list of required checks | the target | a session there |
@@ -51,7 +51,7 @@ moment the owner stores it (*What a private target changes*).
   that as a new ruleset in the target's settings on GitHub:
 
   ```bash
-  py -3.12 -c "import json, sys; from harness_sync.private import targets; from harness_sync.ruleset import *; print(json.dumps(desired(with_private(load(DATA_PATH), targets(), False), sys.argv[1])))" <owner>/<name>
+  py -3.14 -c "import json, sys; from harness_sync.private import targets; from harness_sync.ruleset import *; print(json.dumps(desired(with_private(load(DATA_PATH), targets(), False), sys.argv[1])))" <owner>/<name>
   ```
 
   At step 8 the ruleset exists, and an import would add a second `main`,
@@ -110,7 +110,7 @@ All of it is the target's own: no sync writes or deletes any of these.
   `own_words`, in a
   private target, holds the sha256 digest of each word, besides its
   repository's name, that no issue or comment in a public repository may
-  name, each made by `py -3.12 .claude/scripts/private_names.py hash
+  name, each made by `py -3.14 .claude/scripts/private_names.py hash
   <word>`; whoever guesses a word confirms it by hashing the guess, so no
   tracked file here holds the list. The target's copy is the `config` of its
   entry in the owner's list, which may keep it, and a `Sync` leg compares the
@@ -180,7 +180,8 @@ The jobs of step 7 are the target's own too.
   Python version gate over the whole tree from the first sync, so a workflow,
   script or document of the target's that names another version than
   `.harness/python-version` is red, and so is a pinned requirement set that
-  does not say which Python it was locked for.
+  does not say which Python it was locked for. While a move is under way the
+  version being left passes too.
   `.github/python-version-gate/README.md` says what it reads.
 - **The output gate, where the target does not exclude it.** It runs after
   the target's own build, as `.github/output-gate/README.md` says.
@@ -227,7 +228,7 @@ files and none of their content.
 Nothing here is per target. `dispatch_board.py` reads the list's path from
 the checkout's own `.harness/config.json`, and `/dispatch` and `/deps` run in
 one repository at a time. The list does not exist until a session makes it:
-`py -3.12 .claude/scripts/dispatch_board.py tasks init`, once, after the
+`py -3.14 .claude/scripts/dispatch_board.py tasks init`, once, after the
 first sync has delivered the script. A machine-level schedule that names
 repositories, such as the owner's nightly `/deps` task, is outside every
 repository and gains the new one by the owner's hand.
