@@ -4447,8 +4447,9 @@ runs.
 
 **A change of `.harness/config.json` is placed by its keys.** Most suites name
 the file or something that reads it, so one line of `runner_steps` once
-selected 3651 of 3844 tests. The top-level keys whose value differs from the
-fork's are read instead, and each selects the suites that name it, quoted or
+selected 3651 of 3844 tests. The top-level keys whose value differs from what
+the change is counted from, the last green run's tree or else the fork, are read
+instead, and each selects the suites that name it, quoted or
 after a dot as `jq` spells it, and those that name a code file that does. A
 config that is no JSON object on either side is placed by its name.
 
