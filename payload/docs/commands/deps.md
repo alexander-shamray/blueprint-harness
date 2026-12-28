@@ -85,6 +85,9 @@ has moved, so what merges is what was sorted. Merges are serial, with a
 fresh list after each one tried: a merge can move every other pull request
 to stale, and a refused one says the list is already old. A refusal is
 reported with the helper's own line and not retried within the pass.
+A merge, rebase or rerun that failed with no refusal, GitHub down or its
+answer lost, waits for the next pass, and is reported at the third failure
+on one head; GitHub's hourly limit, which is waited out, counts as none.
 Straight after a merge GitHub recomputes every other pull request's
 mergeability and reports it `UNKNOWN` for some seconds, so the fresh list
 would hold nothing green and each green bump would wait a whole pass.
@@ -262,13 +265,25 @@ holds either to the cutoff, and a limit would have to guess how long a
 target's CI takes. Where no run of the head can be rerun, by
 GitHub's own answer or because its red is another app's check, the head
 counts as rerun, exit 4, and the next pass finds it red and repairs it: a
-report there would stop it for good. A rerun that failed another way, a rate
-limit, a token without the right or a dropped connection, counts as none and is
-reported.
+report there would stop it for good. A rerun that failed another way, a token
+without the right or a dropped connection, counts as none and is tried again
+as any failed write is (*Green is settled green*).
 
 A failed check is read before the merge state, so a head that is both red
 and conflicting is rerun first; a rebase gives a new head and new runs, and
 nothing is learnt by asking for one before the rerun.
+
+## A version waits three days
+
+A release published by someone who took a package over is mostly found and
+pulled within days, so a bump is neither merged nor repaired until its pull
+request is three days old. The version is at least that old: Dependabot
+opens a new pull request for a newer one. GitHub gives that moment with the
+list, and no registry has to be asked for each ecosystem. The night does not
+stay awake for a young bump, which stands under *Still waiting* for a later
+one. A security fix is not told from any other bump, so one that cannot wait
+is the owner's to merge, and the report says so. Rebases and reruns are not
+held back: neither lands anything.
 
 ## One cause, one repair
 

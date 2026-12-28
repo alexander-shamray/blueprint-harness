@@ -24,7 +24,7 @@ repo="${repo%$'\r'}"
 AUTHOR='app/dependabot'
 LIMIT=200
 FIELDS=number,title,author,baseRefName,headRefName,headRefOid,headRepository,isCrossRepository,mergeable
-FIELDS="$FIELDS,mergeStateStatus"
+FIELDS="$FIELDS,mergeStateStatus,createdAt"
 listing() {
   gh_read pr list --repo "$repo" --state open --author "$AUTHOR" --base main --limit "$LIMIT" --json "$1"
 }
@@ -117,7 +117,8 @@ done < <(printf '%s\n' "$ended")
 # A check run is pending until it is completed with a conclusion, and a state outside the vocabulary fails the read:
 # a caller sorts by these words, and a check it cannot place must not read as one that passed. A fork's row is kept
 # and flagged, by the head repository as well as GitHub's own flag, so the caller can report it and touch nothing.
-# Each row is `{number, title, headRefName, headRefOid, isCrossRepository, mergeable, mergeStateStatus, checks}`.
+# Each row is `{number, title, headRefName, headRefOid, createdAt, isCrossRepository, mergeable, mergeStateStatus,
+# checks}`.
 printf '%s\n' "$rows" |
   jq --arg repo "$repo" --arg author "$AUTHOR" --argjson jobs "$jobs" "$ROLLUP_NEWEST$ROLLUP_ENDED"'
   def known: if . == "success" or . == "skipped" or . == "neutral" or . == "failure" or . == "cancelled"
@@ -132,7 +133,7 @@ printf '%s\n' "$rows" |
     | known;
   [ .[]
     | select(.author.login == $author and .baseRefName == "main")
-    | { number, title, headRefName, headRefOid,
+    | { number, title, headRefName, headRefOid, createdAt,
         isCrossRepository: (.isCrossRepository != false or (.headRepository.nameWithOwner // "") != $repo),
         mergeable, mergeStateStatus,
         checks: [ (.statusCheckRollup // [] | if type == "array" then map(settle($jobs)) | newest else . end)[]
