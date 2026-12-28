@@ -10,9 +10,9 @@ from unittest import mock
 
 from viewer import read_resources, run_viewer as rv
 import conduct_run
-from viewer import test_run_viewer as pages
+from viewer import test_page_resources
 from viewer.cases import RUN, ScriptCase
-from viewer.test_run_viewer import RESOURCES_DRIVER
+from viewer.test_page_resources import RESOURCES_DRIVER
 from viewer.whole_page import whole
 
 # Each place that sets a warning, by a piece of its line, with the script that draws ordinary work there. Where the piece
@@ -97,8 +97,8 @@ class PlaceTests(ScriptCase):
 
 
 class LaptopTests(ScriptCase):
-    resources, pool = pages.LayoutTests.resources, pages.LayoutTests.pool
-    ago = staticmethod(pages.LayoutTests.ago)
+    resources, pool = test_page_resources.ResourcesPageTests.resources, test_page_resources.ResourcesPageTests.pool
+    ago = staticmethod(test_page_resources.ResourcesPageTests.ago)
     KEYS = ("sign", "figure", "bar", "line")
 
     def laptop(self, *reads):

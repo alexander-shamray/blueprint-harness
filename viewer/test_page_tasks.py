@@ -1,0 +1,65 @@
+import time
+import unittest
+from datetime import datetime, timezone
+
+from viewer.cases import LIST_DRIVER, ONCE_DRIVER, RUN, RunsCase
+
+QUIET_DRIVER = r"""
+const leaf = node => node.tag === "span" && node.kids.every(kid => typeof kid === "string" || kid.tag === "svg");
+const marks = node => leaf(node) && /ответ/.test(node.textContent) ? [[node.className, node.textContent]]
+  : (node.kids || []).flatMap(marks);
+fetch = async () => ({ ok: true, json: async () => given });
+runs().then(() => process.stdout.write(JSON.stringify(marks($("runs")))));
+"""
+
+
+class TasksPageTests(RunsCase):
+    def test_a_wait_for_a_claim_is_told_from_a_silence_and_asks_nothing_of_the_owner(self):
+        silent = datetime.now(timezone.utc).timestamp() - 49 * 60
+        night = {
+            "repo": "shop",
+            "run": RUN,
+            "open": True,
+            "groups": [
+                {"id": "B7", "title": "B7", "status": "yielded", "waits": "X3: 5 файлов", "activity": None},
+                {"id": "X3", "title": "X3", "status": "running", "alive": True, "activity": silent}]}
+        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})
+        self.assertIn("⏳B7ждёт X3: 5 файлов", shown["open"])
+        self.assertEqual(1, shown["open"].count("⚠"))
+        self.assertIn("X3⚠ ответ 49 мин назад", shown["open"])
+
+    def test_a_sync_that_waits_for_a_fix_asks_nothing_of_the_owner(self):
+        night = {
+            "repo": "shop",
+            "run": RUN,
+            "open": True,
+            "groups": [
+                {"id": "sync-1", "title": "S1", "status": "unmerged", "waits": "blueprint-harness#958"},
+                {"id": "sync-2", "title": "S2", "status": "conductor", "waits": None}]}
+        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})
+        self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958◆S2ответ нужен оркестратору", shown["open"])
+
+    def test_a_long_title_is_whole_in_its_tooltip(self):
+        self.assertEqual(
+            ["shop task"],
+            self.drive(ONCE_DRIVER, {"conducts": [], "nights": [self.night("shop", True)]})["titles"])
+
+    def test_a_task_says_how_long_it_has_been_quiet_and_marks_one_that_may_hang(self):
+        ago = lambda minutes: time.time() - minutes * 60
+        groups = [{"id": f"A{i}", "title": f"A{i}", "status": "running", "alive": True, "activity": ago(minutes)}
+                  for i, minutes in enumerate((2, 14.7, 45))] + [{"id": "A9", "title": "A9", "status": "done"}]
+        runs = [{**self.conduct("x", True), "activity": ago(150)}]
+        shown = self.drive(QUIET_DRIVER, {"conducts": runs, "nights": [{**self.night("shop", True), "groups": groups}]})
+        # The conductor waits on its steps and on the owner in silence, so its age is never marked; what reads as 15
+        # minutes is marked as 15 minutes.
+        self.assertEqual(
+            [
+                ["dim", "ответ 2 ч 30 мин назад"],
+                ["dim", "ответ 2 мин назад"],
+                ["wait", "⚠ ответ 15 мин назад"],
+                ["wait", "⚠ ответ 45 мин назад"]],
+            shown)
+
+
+if __name__ == "__main__":
+    unittest.main()
