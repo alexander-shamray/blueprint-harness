@@ -107,6 +107,9 @@ SLEEP = time.sleep
 SPAWN = subprocess.Popen
 # A process group and a console of its own, so the child goes on when its waiter or the session ends.
 APART = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+# In seconds, how far a file's time may lie behind a clock read before the file was written: Windows stamps files from a
+# clock some 16 ms coarse, and Python reads the fine one since 3.13.
+TICK = 1
 RESULT_LISTS = ("merged", "handbacks", "filed", "questions", "left")
 # What `result` writes into a hand-back's reason where `run` ended the executor as hung: dispatch_run.py, which a
 # night runs from its own checkout, so the text is the one contract between the two; the payload's
@@ -939,7 +942,7 @@ def night_result(repo, entry):
     try:
         # A resumed run keeps its last night's result until the child's `start` removes it, which one that died sooner
         # never did.
-        if launched and path.stat().st_mtime < launched.timestamp():
+        if launched and path.stat().st_mtime + TICK < launched.timestamp():
             return None
         data = json.loads(_read(path))
     except FileNotFoundError:
