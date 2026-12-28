@@ -1819,7 +1819,10 @@ is behind it.
 **`approve-merge`** reads that the pull request is open and its checks are
 green, puts `agent-merge-ok` on the issue and plans a night whose trigger is
 the label and the question, or adds both to the trigger of one already to start
-there. The question is what counts where a night is running: that night may
+there. Where the run cannot keep that plan, or the answer `automerge` gave, the
+label is taken off again, since a night would merge by it what no record says was
+approved. One that could not be taken off is named, and a `no` to the question
+takes it off first or is refused. The question is what counts where a night is running: that night may
 have read the issue before the label, and an issue's change is new only to a
 night that had ended. The conductor merges nothing. It calls `gh` itself rather
 than a script of the repository's: `gh-label-ensure.sh` creates a fixed set of

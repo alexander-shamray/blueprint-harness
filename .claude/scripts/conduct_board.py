@@ -5035,6 +5035,10 @@ def answer(directory, qid, text, unblock=None, close=False, by=None, holds=False
         text = text.casefold()
         if text not in ("yes", "no"):
             raise Refusal(f"{qid} is a {asked['kind']} question, answered yes or no")
+        if text == "no" and asked.get("labelled"):
+            left = _take_label(directory, qid, asked)
+            if left:
+                raise Refusal(f"{left}; {qid} stays open until it is off")
     recorded = asked["kind"] == "answer" and asked["issue"] is not None
     if (unblock or close or holds) and not recorded:
         raise Refusal(f"{qid} is about no issue an answer can change")
@@ -6186,9 +6190,53 @@ def _label_merge(directory, qid, repo, asked, why):
     gh = path_which("gh")
     if gh is None:
         raise Refusal("no gh on PATH")
+    # Before GitHub is asked, so a call that ended with no answer still leaves a label that may stand on record.
+    _keep_labelled(directory, qid, True)
     code, out, err = _child([gh, "issue", "edit", number, "--repo", repo.slug, "--add-label", MERGE_OK], repo.path)
     if code:
+        _keep_labelled(directory, qid, False)
         raise Refusal(f"{change} was not added, gh exited {code}: {one_line(err or out, 200)}")
+    try:
+        return _plan_labelled(directory, qid, repo, change, why)
+    except (Refusal, OSError) as error:
+        left = _take_label(directory, qid, asked) or "the label was taken off"
+        raise Refusal(f"{one_line(error, 200)}; {left}") from None
+
+
+def _keep_labelled(directory, qid, on):
+    with state_lock(directory):
+        questions = load(directory, "questions.json")
+        questions[qid].pop("labelled", None)
+        if on:
+            questions[qid]["labelled"] = True
+        save(directory, "questions.json", questions)
+
+
+def _take_label(directory, qid, asked):
+    """Take off the label `_label_merge` put on for `qid`, and forget it and its night; why it may still stand, or None.
+    A label left with no answer behind it would let a night merge what nobody approved."""
+    try:
+        repo, number, gh = reached(directory, asked["repo"], left=True), str(asked["issue"]), path_which("gh")
+        if gh is None:
+            raise Refusal("no gh on PATH")
+        code, out, err = _child(
+            [gh, "issue", "edit", number, "--repo", repo.slug, "--remove-label", MERGE_OK],
+            repo.path)
+        if code:
+            raise Refusal(f"gh exited {code}: {one_line(err or out, 200)}")
+    except (Refusal, OSError) as error:
+        why = one_line(error, 200)
+        return f"the label {MERGE_OK} may stand on {asked['repo']}#{asked['issue']}, not taken off: {why}"
+    # What could not be kept before may fail again, and the label is off whether or not it does.
+    with contextlib.suppress(Refusal, OSError), state_lock(directory):
+        questions = load(directory, "questions.json")
+        for key in ("labelled", "night", "approved"):
+            questions[qid].pop(key, None)
+        save(directory, "questions.json", questions)
+    return None
+
+
+def _plan_labelled(directory, qid, repo, change, why):
     with state_lock(directory):
         steps, questions = plan(directory), load(directory, "questions.json")
         # The question beside the issue, since a night running now counts no issue's change as new to it.
@@ -6395,7 +6443,7 @@ def automerge(directory, qid, wait=ASKED_WAIT):
     """What the run's automerge setting made of the open merge question `qid`: answered yes and labelled, or left
     open, and why, for the owner to answer. One left only because GitHub did not answer in `wait` seconds keeps
     `unanswered`, with the head read, for `automerge_again`."""
-    asked, unanswered = load(directory, "questions.json")[qid], False
+    asked, unanswered, night = load(directory, "questions.json")[qid], False, None
     head = asked.get("unanswered", {}).get("head")
     heads = [head] if head else []
     try:
@@ -6407,17 +6455,24 @@ def automerge(directory, qid, wait=ASKED_WAIT):
         why = why or _not_the_settings(directory, qid)
         if why is None:
             night = _label_merge(directory, qid, repo, asked, f"the automerge setting answered {qid}, PR #{pr}")
-    except Refusal as error:
+    except (Refusal, OSError) as error:
         why = str(error)
-    with state_lock(directory):
-        questions = load(directory, "questions.json")
-        questions[qid].pop("unanswered", None)
-        if unanswered:
-            questions[qid]["unanswered"] = {"head": heads[0] if heads else None}
-        save(directory, "questions.json", questions)
+    try:
+        with state_lock(directory):
+            questions = load(directory, "questions.json")
+            questions[qid].pop("unanswered", None)
+            if unanswered:
+                questions[qid]["unanswered"] = {"head": heads[0] if heads else None}
+            save(directory, "questions.json", questions)
+        if not why:
+            answer(directory, qid, "yes", by="automerge")
+    except (Refusal, OSError) as error:
+        # An answer already kept is the label's own reason to stand.
+        if night is None or load(directory, "questions.json")[qid]["answered"] is not None:
+            raise
+        why = f"{one_line(error, 100)}; {_take_label(directory, qid, asked) or 'the label was taken off'}"
     if why:
         return f"{qid}, asked: automerge leaves it to the owner, {one_line(why, 300)}"
-    answer(directory, qid, "yes", by="automerge")
     return f"{qid} answered yes by automerge: label {MERGE_OK} on {repo.name}#{asked['issue']}, {night} runs it"
 
 
