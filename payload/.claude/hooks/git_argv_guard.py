@@ -3703,6 +3703,8 @@ FOREIGN_MOVES = {name: "cd" for name in ("cd", "chdir", "set-location", "sl")} |
     "pop-location": "popd"}
 # What may stand before a command in one of their runs: a variable it is assigned to, `@`, or `do`, `else` or `call`.
 FOREIGN_PREFIX = re.compile(r"(?i)(?:\$[\w:.]+\s*=\s*|@|(?:do|else|call)\s+)+")
+# The commands of theirs whose words run nothing, though one is `git`.
+FOREIGN_READERS = re.compile(r"(?i)(?:rem|find|findstr|get|gcm|gci|gc|select|sls|test|where|write)(?:-|\Z)")
 FOREIGN_NULL = re.compile(r"(?i)>\s*(?:\\?\$null|nul)(?![\w.])")
 
 
@@ -3767,11 +3769,17 @@ def foreign_git(name, script):
         if lead in FOREIGN_MOVES:
             places = [word for word in words[1:] if word.lower() not in ("/d", "-path", "-literalpath")]
             piece = " ".join([FOREIGN_MOVES[lead], *map(shlex.quote, places[:1])])
-        elif lead == "git":
-            runs_git = True
         else:
-            broken = True
-            continue
+            # Behind a wrapper too, as `start /wait git …` or `if exist x git …`.
+            wrapped = next(
+                (found for found in re.finditer(r"(?i)(?<!\S)git(?:\.exe)?(?!\S)", piece)
+                 if not any(piece.count(mark, 0, found.start()) % 2 for mark in "'\"")),
+                None)
+            if lead != "git" and (wrapped is None or FOREIGN_READERS.match(lead) or runs_no_word(words)):
+                broken = True
+                continue
+            piece = piece if lead == "git" else piece[wrapped.start():]
+            runs_git = True
         kept += (f" {'&&' if joined == '&&' and not broken else ';'} " if kept else "") + piece
         broken = False
     return kept if runs_git else ""

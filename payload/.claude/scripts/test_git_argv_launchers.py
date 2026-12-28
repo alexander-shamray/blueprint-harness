@@ -56,6 +56,17 @@ class AScriptOfAnotherShell(Judged):
             f"cmd //c 'dir & @{PUSH} >nul'",
             f"cmd //c \"echo it's & {PUSH}\"")
 
+    def test_git_is_found_behind_a_wrapper(self):
+        self.refused(
+            f"cmd //c 'if exist x {PUSH}'",
+            f"cmd //c 'start /wait {PUSH}'",
+            f"pwsh -c 'cmd /c {PUSH}'")
+        self.admitted(
+            f"pwsh -c 'Write-Host {PUSH}'",
+            f"pwsh -c 'Get-ChildItem x | Select-String {PUSH}'",
+            f"pwsh -c 'Set-Content x.txt \"run {PUSH}\"'",
+            f"cmd //c 'echo {PUSH}'")
+
     def test_a_git_run_the_guard_cannot_split_is_refused(self):
         self.refused("pwsh -c 'git log \"open'")
 

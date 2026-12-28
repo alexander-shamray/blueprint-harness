@@ -2107,8 +2107,9 @@ is, which can only refuse more. A quote that a `"${…}"` holds as text, as in
 **A script for `powershell`, `pwsh` or `cmd` is judged for its git alone.**
 Their grammar is not bash's, and a `$_` or a `C:\x` read as bash would refuse
 honest work. So `foreign_git` cuts an inline `-Command` or `/c` script at that
-shell's own separators, quotes and escapes, keeps the runs that start with git
-and the directory changes, and hands those on as bash. A git named by a
+shell's own separators, quotes and escapes, keeps each run from its git on,
+where no printer or reader leads it, and the directory changes, and hands
+those on as bash. A git named by a
 variable or held in an `-EncodedCommand`, and what the rest of the script
 writes, are not seen, a residual; a `-File` is a script on disk, read
 no more than a `.sh` is. The PowerShell tool keeps its own check, above.
