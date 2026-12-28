@@ -2068,6 +2068,20 @@ only sizes the honest traffic admitted, because an unknown one refuses. Neither
 form is a quoting form inside double quotes, and its closer is escape-aware so
 that `$"\"'"` is not read as opening a single quote.
 
+A `$((…))` is arithmetic, so it is not judged as a command, only the
+substitutions it holds; one that holds a quote, a backslash or a newline still
+is, which can only refuse more. A quote that a `"${…}"` holds as text, as in
+`"${a//\"/}"`, ends no word, though `shlex` would pair it with the next.
+
+**A script for `powershell`, `pwsh` or `cmd` is judged for its git alone.**
+Their grammar is not bash's, and a `$_` or a `C:\x` read as bash would refuse
+honest work. So `foreign_git` cuts an inline `-Command` or `/c` script at that
+shell's own separators, quotes and escapes, keeps the runs that start with git
+and the directory changes, and hands those on as bash. A git named by a
+variable or held in an `-EncodedCommand`, and what the rest of the script
+writes, are not seen, a residual; a `-File` is a script on disk, read
+no more than a `.sh` is. The PowerShell tool keeps its own check, above.
+
 **What feeds a shell, and what is data.** A heredoc belongs to the run that
 opens it and its bytes to whatever is downstream of the pipe, and only a `|`
 carries stdout onward, so `||` ends the walk to a shell. A pipe is not an
