@@ -230,9 +230,10 @@ that leaves.
 - **The owner's decisions are recorded in the issue**, dated, under a heading
   of their own, and then unblock or close it
   ([`issue_decisions.py`](../payload/.claude/scripts/issue_decisions.py)).
-- **Low findings gather in one batch issue** per repository, drained as one
-  piece of work
-  ([`gh-issue-batch.sh`](../payload/.claude/scripts/gh-issue-batch.sh)).
+- **Low findings gather in one batch issue** per repository, drained by
+  pull requests of at most 15 items each, picked by the files they share
+  ([`gh-issue-batch.sh`](../payload/.claude/scripts/gh-issue-batch.sh),
+  [`dispatch_board.py`](../payload/.claude/scripts/dispatch_board.py)).
 - **One document of working rules** is imported by every target's `CLAUDE.md`,
   its detail in documents read when they are needed
   ([`agent-rules.md`](../payload/.harness/agent-rules.md),
