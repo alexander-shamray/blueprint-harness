@@ -4385,6 +4385,8 @@ def card(text):
             "then": _part("answer", each["then"]) if each.get("then") else ""} for each in choices]}
 
 
+# When a ready task starts, by the viewer's `starts`.
+STARTS = {"soon": "soon", "planned": "planned", "none": "in no night"}
 # How `status` words the parts of what stands, which the viewer has in Russian; one not here is told by its name.
 STANDS_FOR = {
     "tasks": "on tasks",
@@ -4416,6 +4418,23 @@ def _by_day(found, read):
     return {**found, "parts": dict(parts)}
 
 
+def _by_start(found, places):
+    """The run's numbers with, under `starts`, how many of the ready tasks a night that runs will take, how many stand in
+    the plan, a paused repository's among them, and how many are in no night, by the viewer's `places`. None where one
+    number says it all: with one repository, or with every ready task to start soon. `held` is {repository: its pause}."""
+    if found is None:
+        return None
+    split = {"soon": 0, "planned": 0, "none": 0}
+    for key in found["able"] or ():
+        place = places.get(re.split("[# ]", key, maxsplit=1)[0], {}).get("place", "none")
+        split["planned" if place == "held" else place] += 1
+    whole = len(places) < 2 or split["soon"] == sum(split.values())
+    return {
+        **found,
+        "starts": None if whole else split,
+        "held": {name: place for name, place in places.items() if place["place"] == "held"}}
+
+
 def viewed(directory):
     """(the run's numbers, the list of what waits for the owner, why neither could be counted) from the run viewer's own
     functions. They ask GitHub nothing here but whether a rerun of a hand-back's checks has ended, so they know neither an
@@ -4428,9 +4447,16 @@ def viewed(directory):
         from viewer import run_viewer
         runs = run_viewer.Runs(ROOT, pulls=run_viewer.Unasked, reruns=run_viewer.AtOnce)
         lists = runs._lists()
-        return _by_day(runs.totals(directory.name, lambda: lists), load(directory, "survey.json")), lists[2], ""
+        found = _by_day(runs.totals(directory.name, lambda: lists), load(directory, "survey.json"))
+        return _by_start(found, runs._starts()), lists[2], ""
     except (ImportError, Refusal, OSError, LookupError, TypeError, ValueError, AttributeError) as error:
         return None, None, one_line(f"not counted: {type(error).__name__}: {error}")
+
+
+def held_lines(found):
+    """Each repository on pause, once, in the words the run viewer's line has for it, with the wait's own."""
+    held = found["held"] if found else {}
+    return [one_line(f"{name}: {place['say']} ({place['why']})") for name, place in held.items()]
 
 
 def yours_lines(yours):
@@ -4445,7 +4471,7 @@ def yours_lines(yours):
 
 
 def tasks_line(found, why):
-    """The run's tasks in the four numbers the run viewer leads with, of `viewed`."""
+    """The run's tasks in the four numbers the run viewer leads with, of `viewed`, the ready ones by when they start."""
     if why:
         return f"tasks: {why}"
     if found is None:
@@ -4455,6 +4481,8 @@ def tasks_line(found, why):
         ("running", "in work"),
         ("standing", "standing"))
             if found[key] is not None]
+    if found["starts"]:
+        said[0] += f" ({', '.join(f'{n} {STARTS[place]}' for place, n in found['starts'].items() if n or place == 'soon')})"
     if found["parts"]:
         said[-1] += f" ({', '.join(f'{len(ids)} {STANDS_FOR.get(part, part)}' for part, ids in found['parts'].items())})"
     said.append(f"{found['done']} done, {found['done_today']} of them today")
@@ -4574,6 +4602,7 @@ def status_lines(directory):
         *squeezed_lines(directory, steps, entries),
         *priority_lines(directory),
         tasks_line(found, uncounted),
+        *held_lines(found),
         *(yours_lines(yours) if yours else []),
         *heavy_work.lines(),
         weekly_limit.line(ROOT),

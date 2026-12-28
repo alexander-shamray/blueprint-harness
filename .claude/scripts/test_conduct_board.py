@@ -376,6 +376,34 @@ class TheRun(Workspace):
             "tasks: 1 ready; 0 in work; 3 standing (2 on tasks, 1 on a date); 2 done, 2 of them today; no list read of example-frontend",
             self.main("status", "--run", self.run_name)[1].splitlines())
 
+    def test_status_parts_the_ready_tasks_by_when_they_start_and_names_a_pause_once(self):
+        self.start()
+        for name, numbers in ((BACKEND, (1, 2)), (ADMIN, (3,)), (HARNESS, (4, 5)), (FRONTEND, (6,))):
+            self.tasks(name, *(f"| 1 | Z{n} | {n} | T | bug | none | Opus | none |" for n in numbers))
+        self.put(self.parent / BACKEND / "artifacts" / "dispatch" / self.run_name / "state.json", '{"groups": {}}')
+        self.planned(
+            step("s1", ADMIN),
+            wait("s4", HARNESS, cond="date", until="2099-01-05", why="The owner's word of 2026-12-01: others first"),
+            step("s2", HARNESS, after=["s4"]))
+        lines = self.main("status", "--run", self.run_name)[1].splitlines()
+        self.assertTrue(
+            next(line for line in lines if line.startswith("tasks: "))
+            .startswith("tasks: 6 ready (2 soon, 3 planned, 1 in no night); 0 in work; "),
+            lines)
+        self.assertEqual(
+            [f"{HARNESS}: на паузе по решению от 01.12 (s4, до 05.01: The owner's word of 2026-12-01: others first)"],
+            [line for line in lines if "на паузе" in line])
+
+    def test_one_number_of_ready_tasks_says_it_all_with_one_repository_or_with_every_task_soon(self):
+        soon, none = ({"place": place, "say": "", "why": ""} for place in ("soon", "none"))
+        # A task with no issue has its name after a space.
+        able = {"able": ["shop#1", "shed a sweep"]}
+        split = lambda **places: cb._by_start(able, places)["starts"]  # noqa: E731
+        self.assertEqual({"soon": 1, "planned": 0, "none": 1}, split(shop=soon, shed=none))
+        self.assertIsNone(split(shop=soon, shed=soon))
+        self.assertIsNone(split(shop=none))
+        self.assertIsNone(cb._by_start({"able": []}, {"shop": none, "shed": none})["starts"])
+
     def test_status_counts_an_issue_paused_until_a_day_to_come_on_a_date(self):
         self.start()
         self.tasks(
