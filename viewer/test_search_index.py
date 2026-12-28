@@ -12,7 +12,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from viewer import run_viewer as rv, search_index as si
+from viewer import read_journal, run_viewer as rv, search_index as si
 from viewer.test_run_viewer import OTHER, RUN, SEARCH_DRIVER, SESSION, Case, ScriptCase, called, returned
 from viewer.test_run_viewer import said as said_at
 from dispatch_run import project_slug
@@ -32,7 +32,7 @@ class IndexCase(Case):
     def setUp(self):
         super().setUp()
         self.path = self.root / "artifacts" / "viewer" / "search.db"
-        self.index = si.Index(self.path, rv.entries)
+        self.index = si.Index(self.path, read_journal.entries)
 
     def journal(self, name, *records, **about):
         """A session's file by itself, as the runs would name it."""
@@ -41,7 +41,7 @@ class IndexCase(Case):
         return {path: si.Journal(**{"repo": "shop", "run": RUN, "group": name, "title": name, "session": name, **about})}
 
     def look(self, text, **how):
-        return si.search(self.path, si.Asked(text, **how), rv.entries)
+        return si.search(self.path, si.Asked(text, **how), read_journal.entries)
 
     def found(self, text, **how):
         return [hit["text"] for group in self.look(text, **how)["groups"] for hit in group["hits"]]
@@ -550,8 +550,8 @@ class FillTests(IndexCase):
             "refresh",
             side_effect=lambda journals, wait: refresh(journals, wait)
         ), \
-                mock.patch.object(rv, "machine", dict), mock.patch.object(
-                    rv,
+                mock.patch.object(read_journal, "machine", dict), mock.patch.object(
+                    read_journal,
                     "overload",
                     lambda _: order.append("read") or next(over)), \
                 mock.patch.object(time, "sleep", lambda _: order.append("sleep")), mock.patch.object(
@@ -564,7 +564,7 @@ class FillTests(IndexCase):
 
     @staticmethod
     def clock(order):
-        return lambda: 1000 + rv.CALM_EVERY * order.count("sleep")
+        return lambda: 1000 + read_journal.CALM_EVERY * order.count("sleep")
 
     def test_the_process_that_fills_it_ends_with_the_viewer_and_is_begun_again_where_it_ended(self):
         # At the lowest priority a busy machine gives the process no turn for a minute and more, whatever the code does.

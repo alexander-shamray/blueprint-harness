@@ -6,7 +6,7 @@ import shutil
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from viewer import run_viewer as rv, search_index, test_page_memory as pages
+from viewer import read_journal, run_viewer as rv, search_index, test_page_memory as pages
 from viewer.test_page_touch import InParts
 from viewer.test_run_viewer import RUN, SESSION, Case, ScriptCase, called, said
 from viewer.whole_page import whole as whole_page
@@ -83,7 +83,7 @@ const line = body => (body.tag === "details" ? body.kids[0] : body).textContent;
 
 class EntryTests(unittest.TestCase):
     def one(self, record):
-        [entry] = rv.entries(record)
+        [entry] = read_journal.entries(record)
         return entry
 
     def test_a_compaction_is_one_line_with_what_its_record_holds(self):
@@ -98,7 +98,7 @@ class EntryTests(unittest.TestCase):
                 entry = self.one(compacted(**about))
                 self.assertEqual(("compact", line), (entry["kind"], entry["title"]))
         self.assertEqual("Память сжата", self.one({**compacted(), "compactMetadata": None})["title"])
-        self.assertEqual([], rv.entries({"type": "system", "subtype": "stop_hook_summary"}))
+        self.assertEqual([], read_journal.entries({"type": "system", "subtype": "stop_hook_summary"}))
 
     def test_what_claude_code_wrote_itself_is_no_task(self):
         for record, kind in (
@@ -177,7 +177,7 @@ class JournalTests(ScriptCase):
         return self.drive(
             FOLD_DRIVER,
             {
-                "parts": [[e for record in part for e in rv.entries(record)] for part in parts],
+                "parts": [[e for record in part for e in read_journal.entries(record)] for part in parts],
                 "asked": asked or [["say prompt pr compact", ""], ["", ""]]})
 
     def test_the_messages_are_what_was_said_and_given_and_a_line_for_each_compaction(self):
@@ -297,7 +297,7 @@ class HitTests(Case):
     def test_the_search_over_every_journal_knows_the_kinds(self):
         at = datetime.now(timezone.utc).isoformat()
         self.transcript(*({**record, "timestamp": at} for record in JOURNAL))
-        index = search_index.Index(self.root / "search.db", rv.entries)
+        index = search_index.Index(self.root / "search.db", read_journal.entries)
         index.refresh({self.folder / f"{SESSION}.jsonl":
                        search_index.Journal("shop", RUN, "A1", "t", session=SESSION)})
         for words, kinds, found in (
@@ -307,7 +307,10 @@ class HitTests(Case):
             ("panel", ("prompt",), 1)
         ):
             with self.subTest(words, kinds=kinds):
-                got = search_index.search(self.root / "search.db", search_index.Asked(words, kinds=kinds), rv.entries)
+                got = search_index.search(
+                    self.root / "search.db",
+                    search_index.Asked(words, kinds=kinds),
+                    read_journal.entries)
                 self.assertEqual(found, sum(len(group["hits"]) for group in got["groups"]))
 
 
