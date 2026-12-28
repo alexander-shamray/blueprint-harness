@@ -4614,7 +4614,8 @@ know costs time and not a test; one that quietly does less in Linux is kept
 only by its mark. A module that cannot be read stays whole.
 `test_suite_side.py` holds the reading to every test the suites themselves mark
 as Windows', found by another pattern, and holds it to leave most tests free.
-CI's Windows slices run every suite as before.
+`blueprint-harness`'s CI runs every suite on Windows slices as before; a
+target's own may run them on Linux alone.
 
 **One bound holds over both sides.** The sides run one after the other under
 the lock and the share the run already has, so a run never has more workers
@@ -4646,7 +4647,8 @@ it names the administrator's command and stops, and off Windows it does nothing.
 
 **What is left open.** A test that reaches a Windows branch only inside the
 code it runs says nothing of Windows itself, so it runs in Linux, and that
-branch is left to CI's Windows slices. Suites outside `.claude/scripts` stay on
+branch is left to CI's Windows slices, `blueprint-harness`'s where the target
+has none. Suites outside `.claude/scripts` stay on
 Windows. A distribution that hangs in the middle of a run is ended by whoever
 bounds the run, not by the runner.
 
