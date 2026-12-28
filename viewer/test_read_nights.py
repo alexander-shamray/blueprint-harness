@@ -57,7 +57,14 @@ class StartsTests(unittest.TestCase):
             (
                 "one of two nights waits for a day",
                 self.placed(wait, self.night("s2", "shop", "s1"), self.night("s4", "shop")),
-                ("planned", f"в плане: после s1, до {day}")),
+                ("planned", "в плане: s4, когда освободится место")),
+            (
+                "one waits for another's night, and a later one for nothing",
+                self.placed(
+                    self.night("s3", "shed", status="running"),
+                    self.night("s2", "shop", "s3"),
+                    self.night("s4", "shop")),
+                ("planned", "в плане: s4, когда освободится место")),
             (
                 "after an answer",
                 self.placed(self.night("s2", "shop", blocked_by=["Q1", "Q2"]), asked=["Q1"]),

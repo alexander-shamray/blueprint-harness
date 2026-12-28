@@ -134,7 +134,8 @@ def starts(steps, names, working, asked=()):
         return conduct_board.moment(cond.get("until")) if cond.get("type") == "date" else None
 
     def after(step):
-        ahead = [by_id[each] for each in step.get("after") or () if each in by_id and by_id[each].get("status") not in FINISHED]
+        ahead = [by_id[each] for each in step.get("after") or ()
+                 if each in by_id and by_id[each].get("status") not in FINISHED]
         said = [f"после {each['id']}" + (f", до {day_of(until(each))}" if until(each) else "") for each in ahead]
         return ", ".join([*said, *(f"после ответа на {q}" for q in step.get("blocked_by") or () if q in asked)])
     for name in names:
@@ -153,8 +154,10 @@ def starts(steps, names, working, asked=()):
                 "say": f"на паузе по решению от {day_of(conduct_board.moment(decided))}" if decided else f"на паузе до {end}",
                 "why": f"{wait['id']}, до {end}: {why}"}
         elif coming:
-            said = after(coming[0]) or f"{coming[0].get('id')}, когда освободится место"
-            found[name] = {"place": "planned", "say": f"в плане: {said}", "why": str(coming[0].get("why") or "")}
+            # Of several, the one that can begin first: behind no day, and then behind nothing.
+            first = min(coming, key=lambda step: (bool(days.get(step["id"])), bool(after(step))))
+            said = after(first) or f"{first.get('id')}, когда освободится место"
+            found[name] = {"place": "planned", "say": f"в плане: {said}", "why": str(first.get("why") or "")}
         else:
             found[name] = {"place": "none", "say": "без плана", "why": ""}
     return found
