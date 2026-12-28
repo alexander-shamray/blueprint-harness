@@ -22,7 +22,7 @@ own_issue() {
 # Each job of the run's latest attempt that ended and did not pass; a job still running, as main-red is, has no
 # conclusion yet. The last column is the minutes a job no runner took spent in the queue, else 0.
 run_jobs() {
-  gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[]
+  gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --paginate --jq '.jobs[]
     | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")
     | [.id, .name, .conclusion, (if .conclusion == "cancelled" and .steps == [] and (.runner_id // 0) == 0
         then ((.completed_at | fromdateiso8601) - (.created_at | fromdateiso8601)) / 60 | floor else 0 end)]
@@ -116,9 +116,9 @@ first_line() {
   [ -n "$line" ] || line=$(awk '/##\[error\]/ && !/Process completed with exit code/ { print; exit }' <<<"$log")
   [ -n "$line" ] || line=$(awk '/##\[error\]/ { print; exit }' <<<"$log")
   [ -n "$line" ] || { echo 'no failure line in its log'; return; }
-  # A backtick would end the code span the line is shown in, and a long line buries the record.
+  # A backtick would end the code span the line is shown in.
   line=${line//\`/\'}
-  printf '`%s`' "${line:0:200}"
+  printf '`%s`' "$line"
 }
 failed=''
 names=''
@@ -148,7 +148,6 @@ if jobs=$(run_jobs); then
     else
       line='its log could not be read'
     fi
-    failed+="- \`$name\` ($conclusion): $line"$'\n'
     names+="$name"$'\n'
     key='' test=''
     if [[ $line =~ $unittest_key ]]; then
@@ -156,6 +155,10 @@ if jobs=$(run_jobs); then
     elif [[ $line =~ $net_key ]]; then
       key=${BASH_REMATCH[1]} test=${BASH_REMATCH[2]}
     fi
+    # A long line buries the record, so it is cut, though never inside the key, which a later record is counted by.
+    cut=$((${#key} > 200 ? ${#key} : 200))
+    [ "${#line}" -le $((cut + 2)) ] || line="${line:0:cut+1}\`"
+    failed+="- \`$name\` ($conclusion): $line"$'\n'
     if [ -n "$key" ]; then
       keys+="$key"$'\n'
       if [[ -n ${CODE_JOBS:-} && $name == $CODE_JOBS ]] || [[ -n ${CODE_TESTS:-} && $test == $CODE_TESTS ]]; then
@@ -191,7 +194,7 @@ own_checks() {
   ids=$(awk 'NR > 1 { print $1 }' <<<"$listed")
   since=$(awk 'NR == 2 { print $2 }' <<<"$listed")
   for id in $ids; do
-    ended+=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
+    ended+=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" --paginate \
       --jq '.jobs[] | [.name, (.conclusion // "unfinished")] | @tsv' 2>/dev/null) ||
       { echo "- #$number: the jobs of run $id on its head ${head:0:7} could not be read"; return; }
     ended+=$'\n'

@@ -100,6 +100,53 @@ class ResultOwed(unittest.TestCase):
         self.result.write_text("{}", encoding="utf-8")
         self.assertIsNone(self.fire())
 
+    def written(self, *decisions, **fields):
+        """What the hook says of a turn ended on a result holding `decisions`, in both layouts `Write` gives one."""
+        self.result.parent.mkdir(parents=True, exist_ok=True)
+        data = {"group": "M12", "title": "docs: say #5 part landed", "decisions": list(decisions), **fields}
+        said = []
+        for indent in (None, 2):
+            self.result.write_text(json.dumps(data, ensure_ascii=False, indent=indent), encoding="utf-8")
+            said.append(self.fire())
+        self.assertEqual(said[0], said[1])
+        return said[0]
+
+    def test_a_part_whose_line_the_dispatcher_cannot_read_is_held_to_its_form(self):
+        # M12 of backend's run 20261227-160903 wrote the first, and its issue was put to the owner twice.
+        for line in (
+            "#3150 part landed: the Python under tools/ takes the list shape; left, by the gate's --tree count: src/",
+            "#7 part landed: the reader",
+            "#7 part landed: ; left: the writer",
+            "#7 part landed: the reader; left: ",
+            "#7 part landed, the reader; left: the writer",
+            'as "asked", #7 part landed: the reader; left: the writer'
+        ):
+            with self.subTest(line=line):
+                self.assertEqual({}, dr._parts([line]))
+                said = self.written("kept [the] name", line, "more")
+                self.assertEqual("block", said["decision"])
+                self.assertIn("#<n> part landed: <what landed>; left: <what is left>", said["reason"])
+                self.assertIn(OWED, said["reason"])
+
+    def test_a_part_the_dispatcher_reads_lets_the_turn_end(self):
+        for line in (
+            "#7 part landed: the reader; left: the writer",
+            "#7 part landed: the reader;\n left:\tthe writer, after #9",
+            'as said \\ "#7": nothing',
+            '#7 part landed: "a" [b] C:\\new; left: "c"',
+            "#7 part landed: a; left, by count: b; left: c"
+        ):
+            with self.subTest(line=line):
+                self.assertEqual("part landed" in line, bool(dr._parts([line])))
+                self.assertIsNone(self.written("kept [the] name", line, filed=[], reason="#8 part landed"))
+        self.assertIsNone(self.written())
+
+    def test_a_part_out_of_form_holds_no_session_for_good(self):
+        self.written("#7 part landed: the reader")
+        for _ in range(LIMIT - 2):
+            self.assertIsNotNone(self.fire())
+        self.assertIsNone(self.fire())
+
     def test_a_session_that_will_be_woken_may_end_its_turn(self):
         self.assertIsNone(self.fire(stop(background_tasks=[SHELL_TASK])))
         self.assertIsNone(self.fire(stop(session_crons=[CRON])))

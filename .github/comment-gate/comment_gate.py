@@ -23,7 +23,8 @@ BLOCK_LIMIT = 5
 WIDTH_LIMIT = 120
 GENERATED = re.compile(r"(?:^|/)Migrations/|\.Designer\.cs$")
 
-# The style guide's *Prose conventions* budget for a line of Markdown prose. The specs under docs/superpowers are never
+# The widest line of Markdown prose any target takes: a bound they all share, and a target's style guide may set a
+# narrower one, which this gate does not hold. The specs under docs/superpowers are never
 # edited to match the code that followed them (CLAUDE.md), so a line added there is a record and not prose.
 PROSE_LIMIT = WIDTH_LIMIT
 PROSE_EXEMPT = ("docs/superpowers/",)
@@ -32,7 +33,8 @@ PROSE_EXEMPT = ("docs/superpowers/",)
 UNWRAPPABLE = re.compile(r"^\s*(?:\||<(?!https?://)|#|\[[^\]]*\]:)")
 LINK_TARGET = re.compile(r"\]\((?:[^()]|\([^()]*\))*\)")
 ADDRESS = re.compile(r"https?://\S+")
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+# An info string behind backticks holds none, so a line opening with an inline span is prose.
+FENCE = re.compile(r"^\s*(`{3,}(?!.*`)|~{3,})")
 # One blockquote marker, so a fence or a table inside a quote is read as one; a fence ends with its own quote depth.
 QUOTE = re.compile(r"\s*>\s?")
 
@@ -805,15 +807,16 @@ _ENTRY_INDICATOR = re.compile(r"[ ]*(?:-[ ]+)*[-?]")
 _NODE_PROPERTY = re.compile(r"(?:^|(?<=[ \t]))[&!][^ \t]*[ \t]+$")
 
 
-def _opens_scalar(line, j):
-    """Whether a quote at `j` starts a scalar; mid-scalar it is plain text."""
+def _opens_scalar(line, j, flow):
+    """Whether a quote or a bracket at `j` starts a node; mid-scalar it is plain text, as after a comma outside a flow
+    collection. `flow` is how many are open there."""
     head = line[:j]
     while (match := _NODE_PROPERTY.search(head)):
         head = head[:match.start()]
     before = head.rstrip()
     last = before[-1:]
     if last in ("", "[", "{", ","):
-        return True
+        return not last or flow > 0
     if last == ":":
         return before != head or before[-2:-1] in ("'", '"')
     return before != head and bool(_ENTRY_INDICATOR.fullmatch(before))
@@ -829,6 +832,7 @@ def yaml(text, run_blocks=False):
     found = []
     starts = _line_starts(text)
     quote = None
+    flow = 0
     scalar_parent = None
     script = None
     folded = False
@@ -865,8 +869,12 @@ def yaml(text, run_blocks=False):
                 found.append(_comment(start + j, start + len(line), 1))
                 code_end = j
                 break
-            elif c in "'\"" and _opens_scalar(line, j):
+            elif c in "'\"" and _opens_scalar(line, j, flow):
                 quote = c
+            elif c in "[{" and _opens_scalar(line, j, flow):
+                flow += 1
+            elif c in "]}" and flow:
+                flow -= 1
             j += 1
         code = line[:code_end].rstrip()
         entry = code[_ITEM_PREFIX.match(code).end():]

@@ -201,8 +201,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    started and no question follows; creating `<dir>/STOP` ends it at the next
    wake; no other session may write the task list until the report; and
    `py -3.12 .claude/scripts/watch_session.py <transcript-or-project-dir>`,
-   in another terminal, follows an executor live, with the path the
-   `transcript` lines print. (why: docs/commands/dispatch.md, *The
+   in another terminal, follows an executor live by the path a
+   `transcript` line prints. (why: docs/commands/dispatch.md, *The
    interview*)
 
 2. **The night loop.** **On a night that starts with no group active, a sync
@@ -216,9 +216,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    ```
 
    Skip the helper where that worktree already exists on that branch: a
-   hand-back leaves both, and `sync-ready` says whether this run takes its own
-   again. A refusal ends it and goes in *Syncs*; one naming a
-   running group, an open issue or a red `main` only
+   hand-back leaves both; `sync-ready` says whether this run takes its own
+   again. A refusal ends it and goes in *Syncs*; one naming a running group,
+   an open issue, a red `main` or a group ready to merge only
    waits for a later exit: a sync opening mid-night, or found by a resumed run
    with a group active, waits for the running groups, new launches can
    overtake it, and the morning's list shows it.
@@ -235,13 +235,13 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `approval held`, and last one of:
 
    - `launch: <groups>` — launch each, as below, after what a
-     `long <g>:` line above it asks, *A long issue* below; a
+     `long <g>:` line above it asks (*A long issue*); a
      `released <g>:` above it is what `--berserk` lifted, a
      `resumed <g>:` or `approved <g>:` one the owner's script or label
      resumed, a `yielded <g>:` one that yielded, and a `green <g>:`
      one whose red check passed.
    - `held: <g> …`, then `launch: none` — `verify` that sync now, as its
-     bullet below says, and wake again; exit 2 is tried once more, and a
+     bullet says, and wake again; exit 2 is tried once more, and a
      second ends the night with it reported unverified.
    - `main is red: #<n> <url>` lines, then `launch: none` — as `launch: none`,
      with no rerun, no close and no revert from this session: the rerun is
@@ -253,8 +253,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      left, the `watch` below included, the night is over: step 3.
    - `end: drained`, `end: held`, `end: week`, `end: account` or
      `end: stop-file` — below a `held #<n>` line, `wake` once more first; then
-     launch nothing more, handle each running executor's exit as below, and go
-     to step 3 once none is left. `end: held` is a
+     launch nothing more, handle each executor's exit as below, then
+     step 3 once none is left. `end: held` is a
      ready group only an *In progress* row holds: the report says so, never
      that the backlog drained. (why: docs/commands/dispatch.md, *When the
      night ends*)
@@ -314,12 +314,12 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
 
    **A `run` or `wait` stopped at its time limit** is no executor's exit: run
    `py -3.12 .claude/scripts/dispatch_board.py resume <run> <g>` and act on
-   its line as *Resume* says. (why: docs/commands/dispatch.md, *Waking*)
+   its line by *Resume*.
 
-   **A watch's exit**: `to place: #<n> …`, the placement below; `watched
-   <s> s: …`, `pairs: <k> to <m>`, `mode: economy to speed`, `ready: #<n> …`
-   or `narrowed: <g>`, the loop;
-   `running: none` or `stop file: yes`, nothing.
+   **A watch's exit**: `to place: #<n> …`, the placement below; `ended
+   unseen: <g>, …`, `resume` each, then the loop; `watched <s> s: …`,
+   `pairs: <k> to <m>`, `mode: economy to speed`, `ready: #<n> …` or
+   `narrowed: <g>`, the loop; `running: none` or `stop file: yes`, nothing.
 
    **On an executor's exit**, `run`'s exit 2 included, run
    `py -3.12 .claude/scripts/dispatch_board.py result <run> <g>`, which

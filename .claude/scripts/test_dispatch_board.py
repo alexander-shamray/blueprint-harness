@@ -1,6 +1,7 @@
 import argparse
 import contextlib
 import ctypes
+import functools
 import hashlib
 import io
 import json
@@ -1105,6 +1106,52 @@ class PathTests(unittest.TestCase):
                 line(number=n, gid=f"A{n}", wave=2) for n in range(2, 5)))))
         self.assertEqual(["A1"], db.pick(waves, ok, claims, [], [], 4))
         self.assertEqual(["A1"], db.pick(groups, ok, claims, [], [], 4, weights={"A1": db.Weight(1)}))
+
+    def test_one_ready_to_merge_goes_first_past_every_claim_and_a_reserved_one_keeps_its_files(self):
+        groups = db.groups(db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}") for n in range(1, 5)))))
+        claims = {
+            "A1": self.claim({"a.cs"}),
+            "A2": self.claim({"b.cs"}),
+            "A3": self.claim({"a.cs", "b.cs"}),
+            "A4": self.claim({"b.cs"})}
+        ok = {g.id: (True, "") for g in groups}
+        for slots, chosen, held in (
+            (1, ["A3"], {"A2": "overlaps A3", "A4": "overlaps A3"}),
+            (0, [], {"A2": "no slot left", "A3": "no slot left", "A4": "no slot left"})
+        ):
+            with self.subTest(slots):
+                picked = db.pick(groups, ok, claims, ["A1"], [], slots, first=("A2",), urgent={"A4"}, landing={"A3"})
+                self.assertEqual(chosen, picked)
+                self.assertEqual(held, db.held_back(groups, ok, claims, ["A1"], [], picked, landing={"A3"}))
+        waits = {**ok, "A2": (False, "ready to merge: waits on the red main, #7, until it closes")}
+        for claim, chosen, held in (
+            (
+                claims["A2"],
+                ["A1"],
+                {
+                   "A3": "overlaps A1",
+                   "A4": "A2 goes next, it is ready to merge"}),
+            # One whose paths nobody knows would hold the whole board.
+            (self.claim({"b.cs"}, unknown=True), ["A1", "A4"], {"A3": "overlaps A1, A4"})
+        ):
+            with self.subTest(claim):
+                known = {**claims, "A2": claim}
+                picked = db.pick(groups, waits, known, [], [], 4, reserved={"A2"})
+                self.assertEqual(chosen, picked)
+                self.assertEqual(held, db.held_back(groups, waits, known, [], [], picked, reserved={"A2"}))
+
+    def test_a_rest_that_only_a_reserved_group_holds_still_goes_next(self):
+        groups = db.groups(db.parse_tasks(tasks_of(*(line(number=n, gid=f"A{n}") for n in range(1, 4)))))
+        claims = {"A1": self.claim({"a.cs"}), "A2": self.claim({"a.cs", "b.cs"}), "A3": self.claim({"b.cs"})}
+        ok = {"A1": (False, "it waits"), "A2": (True, ""), "A3": (True, "")}
+        rests = {"A2": db.REST_PASSES}
+        picked = db.pick(groups, ok, claims, [], [], 4, rests=rests, reserved={"A1"})
+        self.assertEqual([], picked)
+        self.assertEqual(
+            {
+                "A2": "A1 goes next, it is ready to merge",
+                "A3": f"A2 goes next, a rest passed over {db.REST_PASSES} times"},
+            db.held_back(groups, ok, claims, [], [], picked, rests, reserved={"A1"}))
 
     def test_a_later_wave_runs_beside_an_earlier_one_when_free(self):
         groups = db.groups(db.parse_tasks(tasks_of(
@@ -2368,6 +2415,45 @@ class WriteTests(unittest.TestCase):
                         "landed\n"),
                     self.placed("S9"))
 
+    def test_a_later_part_with_a_record_ends_the_hold_of_a_merge_that_named_none(self):
+        # Backend's run 20261227-160903 asked about M12 again after M13, whose record had the form.
+        self.start()
+        self.write(FIXTURE)
+        self.merge("S1", ["#1683 part landed: the address; left, by the count: the migration"])
+        self.assertEqual("OWNER", self.placed("P1")[0])
+        self.merge("P1", [self.PART])
+        self.assertEqual(("none", ""), self.placed("P2"))
+        # A later merge that names none holds it again, and is the one named.
+        self.merge("P2", [])
+        depends, said = self.placed("P3")
+        self.assertEqual("OWNER", depends)
+        self.assertIn("P2 merged without saying", said)
+
+    def test_an_answer_since_a_merge_that_named_no_part_ends_its_hold(self):
+        old, new, held = (f"- 2026-11-0{day}{mark}: Q: Go on? A: Yes, {day}."
+                          for day, mark in ((1, ""), (2, ""), (3, " (holds)")))
+        waits = "#1683 waits on the owner: S1 merged without saying that a part of it landed\n"
+
+        def unread(_root, _number):
+            raise db.Refusal("no answer from GitHub")
+        for name, now, expected in (
+            ("answered since", [old, new], ("none", "")),
+            ("answered before alone", [old], ("OWNER", waits)),
+            ("answered to hold it", [old, new, held], ("OWNER", waits)),
+            ("unread", None, ("OWNER", waits))
+        ):
+            with self.subTest(name):
+                self.start()
+                self.write(FIXTURE)
+                (self.run_dir / "bodies").mkdir(exist_ok=True)
+                (self.run_dir / "bodies" / "1683.txt").write_text(
+                    f"T\n\n## Owner decisions\n\n{old}\n",
+                    encoding="utf-8")
+                self.merge("S1", [])
+                body = "\n".join(["T", "", "## Owner decisions", "", *(now or [])])
+                with mock.patch.object(db, "issue_body", unread if now is None else lambda _root, _number: body):
+                    self.assertEqual(expected, self.placed("S9"))
+
     def left(self, words):
         return f"#1683 part landed: the address; left: {' '.join(['step'] * words)}"
 
@@ -2403,6 +2489,70 @@ class WriteTests(unittest.TestCase):
                 said = "" if depends == "none" else (f"#1683 waits on the owner: {len(rests)} parts of this run landed "
                                                      "and the last left no less to do than the one before it\n")
                 self.assertEqual((depends, said), self.placed("P9"))
+
+    def batch(self, ticked, still_open, head="Low findings, one item each.", title=db.BATCH_TITLE):
+        boxes = ["- [x] `a.py:1` done"] * ticked + ["- [ ] `b.py:2` to do"] * still_open
+        return "\n".join([title, head, "", *boxes, "", "## Owner decisions", ""])
+
+    def parts_of(self, *parts):
+        """What `tasks place` gives after `parts`, each the words left and the issue's text before and after it."""
+        self.start()
+        self.write(FIXTURE)
+        (self.run_dir / "bodies").mkdir(exist_ok=True)
+        given = None
+        for n, (words, before, after) in enumerate(parts):
+            self.assertIn(given, (None, ("none", "")))
+            (self.run_dir / "bodies" / "1683.txt").write_text(before, encoding="utf-8")
+            self.merge(f"P{n}" if n else "S1", [self.left(words)])
+
+            def read(_root, _number, text=after):
+                if text is None:
+                    raise db.Refusal("no answer from GitHub")
+                return text
+            with mock.patch.object(db, "issue_body", read):
+                given = self.placed(f"P{n + 1}")
+        return given
+
+    def test_a_checklists_part_is_judged_by_the_items_it_ticked_and_not_by_the_words_of_its_rest(self):
+        # Backend's batch was held twice in run 20261227-160903, though its open items fell from 98 to 71 to 53.
+        batch, form = self.batch, "### What is wanted"
+        plain = functools.partial(batch, still_open=9, title="Move each service")
+        none_ticked = (
+            "OWNER",
+            "#1683 waits on the owner: the last part of this run to land ticked no item of its "
+            "checklist\n")
+        by_words = (
+            "OWNER",
+            "#1683 waits on the owner: 2 parts of this run landed and the last left no less to do "
+            "than the one before it\n")
+        for name, parts, expected in (
+            ("fewer items, more words", [(3, batch(0, 9), batch(4, 5)), (8, batch(4, 5), batch(5, 4))], ("none", "")),
+            ("more items filed than ticked", [(3, batch(0, 9), batch(1, 20))], ("none", "")),
+            ("none ticked, fewer words", [(8, batch(0, 9), batch(4, 5)), (3, batch(4, 5), batch(4, 5))], none_ticked),
+            ("none ticked by the first part", [(8, batch(2, 9), batch(2, 9))], none_ticked),
+            (
+                "no checklist: a form with boxes",
+                [(3, batch(0, 9, form), batch(1, 8, form)), (3, batch(1, 8, form), batch(2, 7, form))],
+                by_words),
+            ("a checklist no session ticks", [(8, plain(0), plain(0)), (3, plain(0), plain(0))], ("none", "")),
+            ("a checklist ticked by hand", [(3, plain(0), plain(0)), (8, plain(0), plain(1))], ("none", "")),
+            ("unread", [(3, batch(0, 9), None), (3, batch(4, 5), None)], by_words)
+        ):
+            with self.subTest(name):
+                self.assertEqual(expected, self.parts_of(*parts))
+
+    def test_a_checklist_that_shrinks_with_each_part_still_stops_at_the_nights_limit(self):
+        limit = dr.PARTS_A_NIGHT
+        depends, said = self.parts_of(*((3, self.batch(n, 20 - n), self.batch(n + 1, 19 - n)) for n in range(limit)))
+        self.assertEqual("OWNER", depends)
+        self.assertIn(f"{limit} merges of this run left it open", said)
+
+    def test_the_items_a_part_ticked_are_kept_for_the_reports_that_read_no_issue(self):
+        text = self.batch(2, 7)
+        self.parts_of((3, text, text))
+        merges = dr.left_open(dr.load_state(self.run_dir)["groups"], 1683)
+        self.assertEqual({"1683": 0}, merges["S1"]["ticked"])
+        self.assertIn("ticked no item", dr.parts_spent(merges, 1683))
 
     def test_a_conducted_night_keeps_a_held_rest_where_its_conductor_reads_it(self):
         # The conductor's wake reads the night's state while it runs; the task list reaches it only after.

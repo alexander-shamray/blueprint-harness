@@ -34,7 +34,8 @@ dir_there=$(git -C "$path" rev-parse --path-format=absolute --git-dir)
 # git exits. Long paths as in git-worktree-remove.sh: past 260 characters git
 # reads a clean tree as modified or untracked, and refuses it.
 status=0
-git -c core.longpaths=true worktree remove "$resolved" || status=$?
+# As there too, untracked work is seen whatever status.showUntrackedFiles says.
+git -c status.showUntrackedFiles=all -c core.longpaths=true worktree remove "$resolved" || status=$?
 left=
 if [ -e "$resolved" ]; then
   # Asked of the directory, git to git as above. A live worktree still answers

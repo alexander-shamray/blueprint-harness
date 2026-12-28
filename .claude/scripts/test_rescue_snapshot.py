@@ -129,6 +129,10 @@ class TheWorkingTreeClasses(Fixture):
             ("git rm -f tracked.txt", "rm"),
             ("git rm -rf .", "rm"),
             ("git rm --force tracked.txt", "rm"),
+            ("git mv -f untracked.txt tracked.txt", "mv"),
+            ("git mv --force untracked.txt tracked.txt", "mv"),
+            ("git merge --abort", "reset-merge"),
+            ("git restore --staged --work tracked.txt", "restore"),
             ("git reset --merge", "reset-merge"),
             # git takes a long option by any unambiguous prefix.
             ("git reset --har", "reset-hard"),
@@ -192,6 +196,11 @@ class TheWorkingTreeClasses(Fixture):
             "git rm -f --cached tracked.txt",
             "git rm -nf tracked.txt",
             "git rm --dry-run -f tracked.txt",
+            "git rm --dry -f tracked.txt",
+            "git mv tracked.txt moved.txt",
+            "git mv -nf untracked.txt tracked.txt",
+            "git merge feature",
+            "git restore --stag tracked.txt",
             "git reset --keep HEAD",
             "git branch -v",
             "git push origin feature",
@@ -796,6 +805,9 @@ class TheRefClasses(Fixture):
             ("git branch --move feature renamed", "branch-move", [self.tip]),
             ("git branch --force other HEAD", "branch-force", [self.base]),
             ("git branch -f other main", "branch-force", [self.base]),
+            # git takes a long option by any unambiguous prefix.
+            ("git branch --del feature", "branch-delete", [self.tip]),
+            ("git branch --mov --force feature other", "branch-move", [self.tip, self.base]),
             ("git branch -C feature other", "branch-copy", [self.base]),
             ("git branch --copy --force feature other", "branch-copy", [self.base]),
             ("git branch -c -f feature other", "branch-copy", [self.base]),
@@ -897,6 +909,22 @@ class TheRefClasses(Fixture):
                 name, oid = self.only_rescue(klass)
                 self.assertEqual(self.base, oid)
                 git(self.root, "update-ref", "-d", name)
+        # Deleting the remote-tracking name loses the same tip, whether the line spells it or not.
+        git(self.root, "branch", "-q", "feature-local")
+        for command in (
+            "git branch -d -r origin/feature",
+            "git branch -dr origin/feature",
+            "git branch --delete --remotes origin/feature"
+        ):
+            with self.subTest(command=command):
+                self.fire(command)
+                name, oid = self.only_rescue("branch-delete")
+                self.assertEqual(self.base, oid)
+                git(self.root, "update-ref", "-d", name)
+        self.fire('git branch -dr "$b"')
+        self.assertEqual(2, len(self.rescues()), "the two remote-tracking tips, and no local branch")
+        for name in self.rescues():
+            git(self.root, "update-ref", "-d", name)
         # A plain push replaces nothing it could not fast-forward.
         self.fire("git push origin feature")
         self.assertEqual({}, self.rescues())
