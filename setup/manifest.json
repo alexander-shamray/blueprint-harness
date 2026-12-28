@@ -135,7 +135,7 @@
     },
     "actionlint": {
       "name": "actionlint",
-      "for": "Lints the payload's workflows as CI's `sync-tool` job does, when it is run locally on `payload/.github/workflows/*.yml`.",
+      "for": "Lints the payload's workflows as CI's `sync-tool-suites` job does, when it is run locally on `payload/.github/workflows/*.yml`.",
       "os": ["windows", "macos", "linux"],
       "optional": true,
       "check": {"all": ["actionlint", "-version"]},
@@ -234,7 +234,7 @@
       "steps": [
         {"title": "First build", "text": "Nothing compiles: every tool here is Python's standard library. The first build is the rendered root, checked against the payload by the drift gate.", "commands": ["py -3.14 -m harness_sync check --target ."]},
         {"title": "First run", "text": "Start Claude Code in the clone; its session runs under the harness this repository renders into its own root.", "commands": ["claude"], "smoke": ["claude --version"]},
-        {"title": "First test", "minutes": 30, "text": "The suites CI's `sync-tool` job runs. README.md, *Tests*, gives the payload's own suites, which need Git Bash and jq.", "commands": ["py -3.14 -m unittest discover -s harness_sync/tests -t .", "py -3.14 -m unittest discover -s measure -t .", "py -3.14 -m unittest discover -s viewer -t .", "py -3.14 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.14 -m unittest discover -s setup -t setup"]}
+        {"title": "First test", "minutes": 30, "text": "The suites CI's `sync-tool-suites` and `sync-tool-viewer` jobs run. README.md, *Tests*, gives the payload's own suites, which need Git Bash and jq.", "commands": ["py -3.14 -m unittest discover -s harness_sync/tests -t .", "py -3.14 -m unittest discover -s measure -t .", "py -3.14 -m unittest discover -s viewer -t .", "py -3.14 -m unittest discover -s tools/ci-runner -t tools/ci-runner", "py -3.14 -m unittest discover -s setup -t setup"]}
       ],
       "failures": [
         {"symptom": "`apt` finds no package `python3.14`.", "fix": "Ubuntu packages it from 26.04 on: use that release, or on an older one install the version from <https://www.python.org/downloads/>."},
