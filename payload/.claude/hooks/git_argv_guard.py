@@ -3793,8 +3793,8 @@ def foreign_git(name, script):
             piece = " ".join([FOREIGN_MOVES[lead], *map(shlex.quote, places[:1])])
         else:
             # Behind a wrapper too, as `start /wait git …` or `if exist x git …`.
-            run = next((at for at, word in enumerate(words)
-                        if program_name(word) in FOREIGN_SHELLS | EVALUATORS | {"git"}), None)
+            runners = FOREIGN_SHELLS | EVALUATORS | {"git"}
+            run = next((at for at, word in enumerate(words) if program_name(word) in runners), None)
             if lead != "git" and (run is None or FOREIGN_READERS.match(lead) or runs_no_word(words)):
                 broken = True
                 continue

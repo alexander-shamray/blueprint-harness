@@ -11,23 +11,7 @@ from review_helpers import setUpModule  # noqa: F401 - unittest calls setUpModul
 PUSH = quotes_suite.PUSH
 
 
-class Judged(unittest.TestCase):
-
-    def setUp(self):
-        self.guard = quotes_suite.load_guard()
-
-    def admitted(self, *commands):
-        for command in commands:
-            with self.subTest(command=command):
-                self.assertIsNone(self.guard.offence(command))
-
-    def refused(self, *commands):
-        for command in commands:
-            with self.subTest(command=command):
-                self.assertIsNotNone(self.guard.offence(command))
-
-
-class AScriptOfAnotherShell(Judged):
+class AScriptOfAnotherShell(quotes_suite.Judged):
     """`powershell`, `pwsh` and `cmd` typed in the Bash tool, whose script is read for its git runs alone."""
 
     def test_git_in_the_script_is_judged(self):
@@ -121,7 +105,7 @@ class AScriptOfAnotherShell(Judged):
             "cmd")
 
 
-class WhatIsOnlyText(Judged):
+class WhatIsOnlyText(quotes_suite.Judged):
 
     def test_a_quote_an_expansion_holds_as_text_ends_no_word(self):
         for value in ('${a//\'"\'/}', '${a//\\"/}', '${x:-"a b"}'):
