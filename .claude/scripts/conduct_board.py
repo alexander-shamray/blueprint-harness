@@ -2180,14 +2180,16 @@ def movable(read, slugs, answered=()):
 
 # The plan
 
-def ancestors(step_id, by_id, seen=()):
-    """Every step that ends before `step_id` starts, refusing a cycle."""
+def ancestors(step_id, by_id, seen=(), known=None):
+    """Every step that ends before `step_id` starts, refusing a cycle. `known` holds those already walked, so a step many
+    others come after is walked once."""
+    known = {} if known is None else known
     if step_id in seen:
         raise Refusal(f"the plan loops: {' -> '.join((*seen, step_id))}")
-    found = set()
-    for parent in by_id[step_id]["after"]:
-        found |= {parent} | ancestors(parent, by_id, (*seen, step_id))
-    return found
+    if step_id not in known:
+        parents = by_id[step_id]["after"]
+        known[step_id] = set(parents).union(*(ancestors(each, by_id, (*seen, step_id), known) for each in parents))
+    return known[step_id]
 
 
 def paused(steps):
@@ -2299,12 +2301,14 @@ class Facts:
 
 
 def facts(directory, steps, entries, questions):
-    by_id = {step["id"]: step for step in steps}
+    by_id, before = {step["id"]: step for step in steps}, {}
+    for sid in by_id:
+        ancestors(sid, by_id, known=before)
     return Facts(
         directory,
         steps,
         by_id,
-        {sid: ancestors(sid, by_id) for sid in by_id},
+        before,
         entries,
         questions,
         load(directory, "survey.json"))

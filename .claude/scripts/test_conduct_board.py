@@ -1023,6 +1023,18 @@ class ThePlan(Workspace):
     def test_plan_rewrite_refuses_cycle(self):
         self.refused("the plan loops", step("s1", after=["s2"]), step("s2", ADMIN, after=["s1"]))
 
+    def test_a_plan_that_fans_out_and_in_is_walked_once_a_step(self):
+        steps, last = [step("s1")], ["s1"]
+        # Two steps after every two before them: walked by the path, 25 such ranks are 2 ** 25 walks.
+        for n in range(2, 52, 2):
+            steps += [step(f"s{n}", after=last), step(f"s{n + 1}", after=last)]
+            last = [f"s{n}", f"s{n + 1}"]
+        walked = mock.Mock(wraps=cb.ancestors)
+        with mock.patch.object(cb, "ancestors", walked):
+            before = cb.facts(self.run_dir, steps, {}, {}).before
+        self.assertEqual({each["id"] for each in steps} - set(last), before[last[0]])
+        self.assertLess(walked.call_count, 300)
+
     def test_plan_rewrite_refuses_unknown_repo(self):
         self.refused("no repository of this run", step("s1", "elsewhere"))
 
