@@ -1472,8 +1472,9 @@ def checked_out(root, branch):
         if record is not None:
             return _part_paths(tree, record)
     trees = [tree for tree, ref in listed.items() if ref == f"refs/heads/{branch}"]
-    return next((own for own in (_made_own(tree, branch, committed) for tree in trees) if own is not None),
-                unread if trees else committed)
+    return next(
+        (own for own in (_made_own(tree, branch, committed) for tree in trees) if own is not None),
+        unread if trees else committed)
 
 
 def row_paths(root, branch):
