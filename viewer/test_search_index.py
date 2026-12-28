@@ -419,6 +419,16 @@ class SearchTests(IndexCase):
         with mock.patch.object(si, "SHOWN", 3):
             self.assertTrue(self.look("panel")["full"])
 
+    def test_an_entry_that_would_not_be_shown_is_no_more_of_what_was_found(self):
+        reeds = [said(f"reed {n}", ago(minutes=n)) for n in range(1, 7)]
+        self.index.refresh({**self.journal("a", *reeds), **self.journal("b", returned("sedge"), said("sedge"))})
+        with mock.patch.object(si, "SHOWN", 5):
+            got = self.look("reed")
+        self.assertEqual((False, True), (got["full"], got["groups"][0]["more"]))
+        for kinds, full in ((("say",), False), ((), True)):
+            with self.subTest(kinds), mock.patch.object(si, "SHOWN", 1):
+                self.assertEqual(full, self.look("sedge", kinds=kinds)["full"])
+
     def test_the_filters_narrow_what_is_searched_the_similar_with_it(self):
         self.index.refresh({
             **self.journal("a", said("red panel", ago(days=3)), returned("panel", error=True)),
