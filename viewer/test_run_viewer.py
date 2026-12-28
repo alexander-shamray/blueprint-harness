@@ -1,8 +1,11 @@
 import contextlib
 import io
 import json
+import os
 import re
 import socket
+import struct
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
@@ -58,6 +61,28 @@ class ServerTests(ServerCase):
             with self.subTest(more), socket.create_connection(("127.0.0.1", self.port), timeout=5) as asked:
                 asked.sendall(f"{ask}{more}{ask}Connection: close\r\n\r\n".encode())
                 self.assertEqual(answers, asked.makefile("rb").read().count(b"HTTP/1.1 200 OK"))
+
+    def test_a_browser_that_goes_away_or_never_sends_its_answer_whole_leaves_no_traceback(self):
+        ended, end, wait = threading.Event(), self.server.shutdown_request, socket.socket.settimeout
+        host = f"Host: 127.0.0.1:{self.port}\r\nCookie: viewer-{self.port}={self.key}\r\n"
+        for sent, dropped in (
+                (f"GET /page/start.js HTTP/1.1\r\n{host}\r\n", True),
+                (f"POST /api/answer HTTP/1.1\r\n{host}Content-Length: 9\r\n\r\n", False)):
+            ended.clear()
+            with (
+                    self.subTest(sent[:4]),
+                    mock.patch.object(self.server, "shutdown_request", lambda request: (end(request), ended.set())),
+                    mock.patch.object(socket.socket, "settimeout", lambda each, time: wait(each, 0.2 if time == 10 else time)),
+                    contextlib.redirect_stderr(io.StringIO()) as said):
+                asked = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+                asked.sendall(sent.encode())
+                if dropped:
+                    asked.recv(100)
+                    asked.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+                    asked.close()
+                self.assertTrue(ended.wait(5))
+                asked.close()
+                self.assertEqual("", said.getvalue())
 
     def test_the_files_of_several_pages_opened_at_once_wait_and_are_not_refused(self):
         with rv.Server(("127.0.0.1", 0), None) as server, contextlib.ExitStack() as asked:

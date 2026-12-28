@@ -272,7 +272,7 @@ def handler(runs, port, key, phone=""):
             except NotTaken as refused:
                 return self._json(refused.status, {"error": str(refused)})
             except (BrokenPipeError, ConnectionError, TimeoutError):
-                return None
+                self.close_connection = True
 
     return Handler
 
@@ -283,6 +283,11 @@ class Server(ThreadingHTTPServer):
     # The page comes in many files, asked for at once: past the five connections Python lets wait, one is refused and the
     # page is drawn without it.
     request_queue_size = 128
+
+    def handle_error(self, request, client_address):
+        # The browser may drop a connection that is kept, or one whose answer is still in the buffer.
+        if not isinstance(sys.exception(), ConnectionError):
+            super().handle_error(request, client_address)
 
 
 class Filler:
