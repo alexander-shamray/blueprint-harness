@@ -32,7 +32,7 @@ class ServerTests(ServerCase):
         policy = answer.headers["Content-Security-Policy"]
         nonce = policy.split("script-src 'nonce-")[1].split("'")[0]
         self.assertEqual((200, None), (answer.status, answer.headers["Access-Control-Allow-Origin"]))
-        opened = re.findall(r"<(?:script|style)[^>]*>", text)
+        opened = re.findall(r"<(?:script|style)[^>]*>", text, re.IGNORECASE)
         self.assertEqual([], [tag for tag in opened if f' nonce="{nonce}"' not in tag])
         self.assertNotIn("NONCE", text)
         self.assertNotIn("unsafe", policy)
