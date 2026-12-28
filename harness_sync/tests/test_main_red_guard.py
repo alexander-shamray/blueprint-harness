@@ -263,10 +263,12 @@ class TheWorkflows(unittest.TestCase):
         # A checkout left on the event's ref would test `main`'s own commit under the guard, not the merge ref.
         text = CI.read_text(encoding="utf-8")
         self.assertRegex(text, r"(?m)^  workflow_call:\n    inputs:\n      ref:\n")
-        for name in ("sync-tool", "payload-suites"):
+        # `main-red` runs on a push alone, and checks out the recorder rather than what is tested.
+        testing = {name: job.count("uses: actions/checkout@") for name, job in self.ci.items() if name != "main-red"}
+        self.assertLessEqual({"sync-tool-suites", "payload-suites"}, {name for name, count in testing.items() if count})
+        for name, count in testing.items():
             with self.subTest(job=name):
-                job = self.ci[name]
-                self.assertEqual(job.count("uses: actions/checkout@"), job.count("ref: ${{ inputs.ref }}"))
+                self.assertEqual(count, self.ci[name].count("ref: ${{ inputs.ref }}"))
 
     def test_a_guards_call_has_a_concurrency_group_of_its_own(self) -> None:
         # Dispatched on `main`, a call grouped by `github.ref` would queue behind `main`'s push run of that commit.

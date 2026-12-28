@@ -167,7 +167,7 @@ class TheProofStepsTests(unittest.TestCase):
     """The workflow around the proof: who asks for one, who records one, and that no failure of either skips a leg."""
 
     def setUp(self) -> None:
-        code = "\n".join(_code_lines(CI)).split("\n  payload-suites:\n", 1)[1].split("\n  payload-windows:", 1)[0]
+        code = "\n".join(_code_lines(CI)).split("\n  payload-suites:\n", 1)[1].split("\n  payload-viewer:", 1)[0]
         self.steps = re.split(r"(?m)^      - ", code)[1:]
 
     def named(self, name: str) -> tuple[int, str]:
@@ -181,8 +181,7 @@ class TheProofStepsTests(unittest.TestCase):
             ("Decide whether this leg tests", "Look for main's proof of this leg", "Skip a leg main has proved"))
         self.assertEqual([reach_at, reach_at + 1, reach_at + 2], [reach_at, look_at, leg_at])
         self.assertIn(
-            "LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, "
-            "matrix.slices) || '' }}\n",
+            "LEG: ${{ matrix.os }}-slice-${{ matrix.slice }}-of-${{ matrix.slices }}\n",
             reach)
         self.assertIn("if: steps.reach.outputs.key != ''\n", look)
         # A prefix would restore another key's record, which only an exact key may stand for.
@@ -320,18 +319,9 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
         step = code.split("- name: Test the review helpers", 1)[1].split("- name:", 1)[0]
         script = [line.strip() for line in step.split("run: |", 1)[1].splitlines() if line.strip()]
         self.assertEqual(
-            ["bash --version | head -n 1", 'python .claude/scripts/shard-harness-suite.py ${SLICE:+--slice "$SLICE"}'],
+            ["bash --version | head -n 1", 'python .claude/scripts/shard-harness-suite.py --slice "$SLICE"'],
             script)
-        self.assertIn("SLICE: ${{ matrix.slice && format('{0}/{1}', matrix.slice, matrix.slices) || '' }}", step)
-
-    def test_the_viewer_suite_runs_against_the_payload(self) -> None:
-        # `sync-tool` runs it against the rendered root, a sync behind, so a payload change to what the viewer imports
-        # once reached `main` and broke only the next sync's local suites.
-        code = "\n".join(_code_lines(CI))
-        step = code.split("- name: Test the viewer against the payload", 1)[1].split("- name:", 1)[0]
-        self.assertIn("if: matrix.os == 'ubuntu-latest'", step)
-        self.assertIn("working-directory: ${{ runner.temp }}/rendered", step)
-        self.assertIn("run: python -m unittest discover -s viewer -t .", step)
+        self.assertIn("SLICE: ${{ matrix.slice }}/${{ matrix.slices }}\n", step)
 
     def test_the_decision_runs_with_the_parent_it_reads(self) -> None:
         code = "\n".join(_code_lines(CI))
@@ -356,16 +346,17 @@ def _legs() -> list[dict[str, str]]:
 
 
 class TheSlicesTests(unittest.TestCase):
-    """Windows and macOS run the suite in slices, which are only the suite where they are each of one count, once."""
+    """Each host runs the suite in slices, which are only the suite where they are each of one count, once."""
 
-    def test_the_legs_are_the_three_hosts_and_ubuntu_alone_is_whole(self) -> None:
-        legs = _legs()
-        self.assertEqual(["ubuntu-latest"], [leg["os"] for leg in legs if "slice" not in leg])
-        self.assertEqual({"macos-latest", "windows-latest"}, {leg["os"] for leg in legs if "slice" in leg})
+    HOSTS = ("macos-latest", "ubuntu-latest", "windows-latest")
+
+    def test_the_legs_are_the_three_hosts_each_in_slices(self) -> None:
+        self.assertEqual(set(self.HOSTS), {leg["os"] for leg in _legs()})
+        self.assertEqual([], [leg for leg in _legs() if set(leg) != {"os", "slice", "slices"}])
 
     def test_a_systems_slices_are_one_to_their_count_each_once(self) -> None:
         # A slice dropped from the list, or two counts in it, passes every leg over tests no leg ran.
-        for system in ("macos-latest", "windows-latest"):
+        for system in self.HOSTS:
             with self.subTest(system=system):
                 sliced = [leg for leg in _legs() if leg["os"] == system]
                 counts = {leg.get("slices") for leg in sliced}
@@ -374,19 +365,17 @@ class TheSlicesTests(unittest.TestCase):
                 self.assertGreater(count, 1)
                 self.assertEqual(list(range(1, count + 1)), sorted(int(leg["slice"]) for leg in sliced))
 
-    def test_a_leg_with_no_slice_reports_the_name_a_whole_leg_always_had(self) -> None:
-        # The ruleset matches a check by its name, so a leg renamed by its matrix waits forever for the old one;
-        # `test_ruleset.py` reads an `os`-only leg as `payload-suites (<os>)`, which this expression is what makes true.
+    def test_no_leg_reports_a_required_context(self) -> None:
+        # The ruleset matches a check by its name, so a slice under the whole's name would pass for all of them.
         job = "\n".join(_code_lines(CI)).split("\n  payload-suites:\n", 1)[1]
-        name = " ".join(re.search(r"^    name: >-\n((?:      .+\n)+)", job, re.MULTILINE).group(1).split())
         self.assertEqual(
-            "payload-suites (${{ matrix.os }}${{ matrix.slice && format(', slice {0} of {1}', "
-            "matrix.slice, matrix.slices) || '' }})",
-            name)
+            "payload-suites (${{ matrix.os }}, slice ${{ matrix.slice }} of ${{ matrix.slices }})",
+            re.search(r"^    name: (.+)$", job, re.MULTILINE).group(1))
 
     def test_a_sliced_systems_context_is_green_only_on_every_leg_green(self) -> None:
         code = "\n".join(_code_lines(CI))
-        for system in sorted({leg["os"] for leg in _legs() if "slice" in leg}):
+        # Ubuntu's, which needs the viewer's job too, is run by `test_suite_jobs.py`.
+        for system in ("macos-latest", "windows-latest"):
             with self.subTest(system=system):
                 job = re.split(r"\n  (?=\S)", code.split(f"\n  payload-{system.split('-')[0]}:\n", 1)[1], maxsplit=1)[0]
                 self.assertIn(f"    name: payload-suites ({system})\n", job)
@@ -398,15 +387,14 @@ class TheSlicesTests(unittest.TestCase):
 
     def test_the_comment_gate_fixture_runs_on_one_windows_slice(self) -> None:
         code = "\n".join(_code_lines(CI))
-        step = code.split("- name: Test the comment gate's fixture", 1)[1].split("\n  payload-windows:", 1)[0]
+        step = code.split("- name: Test the comment gate's fixture", 1)[1].split("\n  payload-viewer:", 1)[0]
         self.assertIn("matrix.os == 'windows-latest' && matrix.slice == 1 &&", step)
 
     def test_each_leg_keeps_its_timings_under_a_name_of_its_own(self) -> None:
         # Two legs uploading one artefact name fail the second upload.
         step = "\n".join(_code_lines(CI)).split("- name: Keep the run's timings", 1)[1].split("- name:", 1)[0]
         self.assertIn(
-            "name: harness-timings-${{ matrix.os }}${{ matrix.slice && "
-            "format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}",
+            "name: harness-timings-${{ matrix.os }}-slice-${{ matrix.slice }}-of-${{ matrix.slices }}\n",
             step)
 
 

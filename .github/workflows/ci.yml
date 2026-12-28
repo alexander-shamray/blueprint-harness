@@ -23,7 +23,7 @@ on:
     # A called run reads no secret its caller does not hand it.
     secrets:
       PRIVATE_TARGETS:
-        description: The private targets, which `sync-tool`'s suites read
+        description: The private targets, which `sync-tool-suites` reads
         required: true
 
 # Read-only: the jobs test the tree and write nothing back. `main-red`, which reads only its recorder from the tree,
@@ -44,11 +44,10 @@ concurrency:
   cancel-in-progress: ${{ inputs.ref && true || github.ref != 'refs/heads/main' }}
 
 jobs:
-  # The job id is the required-check context in the `main` ruleset; renaming it
-  # makes every pull request wait for a check that never reports.
-  sync-tool:
+  # Which job runs which suite is held by `harness_sync/tests/test_suite_jobs.py`, so a split loses none.
+  sync-tool-suites:
     runs-on: ubuntu-latest
-    # About 25 s on green runs to 2026-11-14; the bound is for a hung suite, which would otherwise hold this
+    # About 200 s on green runs to 2026-12-28; the bound is for a hung suite, which would otherwise hold the
     # required check and `main-red` for GitHub's 360-minute default.
     timeout-minutes: 10
     # Read only still: the issue-form gate below lists the repository's labels.
@@ -97,8 +96,6 @@ jobs:
             { echo "::error::red over a private target's config: run these suites locally, beside the owner's list"; exit 1; }
 
       - run: python -m unittest discover -s measure -t .
-
-      - run: python -m unittest discover -s viewer -t .
 
       - run: python -m unittest discover -s tools/ci-runner -t tools/ci-runner
 
@@ -160,6 +157,39 @@ jobs:
         run: |
           "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
 
+  # The viewer imports `dispatch_board` and `dispatch_run` from beside it. Here that is the rendered root, which the
+  # owner's viewer runs on; `payload-viewer` runs the same suites against the payload, which is ahead of the root until
+  # the next sync, so either can be red where the other is green.
+  sync-tool-viewer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python || '3.12' }}
+
+      - run: python -m unittest discover -s viewer -t .
+
+  # The job id is the required-check context in the `main` ruleset; renaming it makes every pull request wait for a
+  # check that never reports. Green only where every job it needs passed: one skipped or cancelled is no pass. It
+  # runs on a cancelled run too, since a job its condition skips passes a required check.
+  sync-tool:
+    needs: [sync-tool-suites, sync-tool-viewer]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null
+
   # The payload's own suites, run where a target runs them: in a worktree of
   # this commit with the payload applied over it under backend's draft config,
   # from the worktree root (shared-harness spec 5.1, *Tests*). The payload is
@@ -172,19 +202,22 @@ jobs:
   # for its fixture. Git's bash runs the steps on Windows, so the one script below serves all three; the Defender
   # switch and the move of TEMP, which only Windows has, run in PowerShell.
 
-  # Windows and macOS run the suite as `slices` legs of `--slice <slice>/<slices>`, as many as keep one under four
+  # Each host runs the suite as `slices` legs of `--slice <slice>/<slices>`, as many as keep one under four
   # minutes; a system's entries name one count and the slices 1 to it, which `harness_sync/tests/test_legs.py` holds,
-  # and the runner refuses a slice set that drops or doubles a test. The name keeps the whole leg's required context,
-  # and `payload-windows` and `payload-macos` report the sliced ones'.
+  # and the runner refuses a slice set that drops or doubles a test. `payload-ubuntu`, `payload-windows` and
+  # `payload-macos` report the required contexts, which no slice does.
   payload-suites:
-    name: >-
-      payload-suites (${{ matrix.os }}${{
-      matrix.slice && format(', slice {0} of {1}', matrix.slice, matrix.slices) || '' }})
+    name: payload-suites (${{ matrix.os }}, slice ${{ matrix.slice }} of ${{ matrix.slices }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
+            slice: 1
+            slices: 2
+          - os: ubuntu-latest
+            slice: 2
+            slices: 2
           - os: macos-latest
             slice: 1
             slices: 2
@@ -219,7 +252,7 @@ jobs:
         # set their own.
         shell: bash
     steps:
-      # Depth 2 keeps the merge commit's parents, which the decision compares. The ref as `sync-tool`'s.
+      # Depth 2 keeps the merge commit's parents, which the decision compares. The ref as `sync-tool-suites`'.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -236,7 +269,7 @@ jobs:
         id: reach
         if: matrix.os != 'ubuntu-latest'
         env:
-          LEG: ${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
+          LEG: ${{ matrix.os }}-slice-${{ matrix.slice }}-of-${{ matrix.slices }}
         run: python -m harness_sync legs --event "$GITHUB_EVENT_NAME" --leg "$LEG" >> "$GITHUB_OUTPUT"
 
       - name: Look for main's proof of this leg
@@ -315,14 +348,13 @@ jobs:
       - name: Test the review helpers
         if: matrix.os == 'ubuntu-latest' || steps.leg.outputs.test != 'false'
         working-directory: ${{ runner.temp }}/rendered
-        # The runner's line of how long each class took, outside the rendered tree, for the step below to keep. A
-        # sliced leg runs its slice, Ubuntu the whole.
+        # The runner's line of how long each class took, outside the rendered tree, for the step below to keep.
         env:
           HARNESS_TIMINGS: ${{ runner.temp }}/harness-timings.jsonl
-          SLICE: ${{ matrix.slice && format('{0}/{1}', matrix.slice, matrix.slices) || '' }}
+          SLICE: ${{ matrix.slice }}/${{ matrix.slices }}
         run: |
           bash --version | head -n 1
-          python .claude/scripts/shard-harness-suite.py ${SLICE:+--slice "$SLICE"}
+          python .claude/scripts/shard-harness-suite.py --slice "$SLICE"
 
       # Red runs too, since a slow class is most worth reading where it timed out or failed; `harness_timings.py
       # report` reads the downloaded file, and `suite-seconds.yml` a green push run's.
@@ -330,16 +362,16 @@ jobs:
         if: always() && (matrix.os == 'ubuntu-latest' || steps.leg.outputs.test != 'false')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: harness-timings-${{ matrix.os }}${{ matrix.slice && format('-slice-{0}-of-{1}', matrix.slice, matrix.slices) || '' }}
+          name: harness-timings-${{ matrix.os }}-slice-${{ matrix.slice }}-of-${{ matrix.slices }}
           path: ${{ runner.temp }}/harness-timings.jsonl
           if-no-files-found: ignore
 
       # Every gate directory the payload ships a suite for, read from the
       # rendered tree rather than listed, so a gate added to the payload is
       # tested from its first pull request. Each runs from its own directory,
-      # as backend's workflows run it.
+      # as backend's workflows run it. On one slice alone: they are no part of the runner's list.
       - name: Test the gates
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && matrix.slice == 1
         working-directory: ${{ runner.temp }}/rendered
         run: |
           set -uo pipefail
@@ -354,14 +386,6 @@ jobs:
           # A loop that found nothing would pass; the payload ships gate suites.
           if [ "$ran" -eq 0 ]; then echo "no gate suite found under .github/" >&2; exit 1; fi
           exit "$failed"
-
-      # The viewer imports `dispatch_board` and `dispatch_run` from beside it, so `sync-tool` runs it against the
-      # rendered root, a sync behind; here it runs against the payload, so a payload change that breaks it is red in
-      # its own pull request rather than in the next sync's local suites.
-      - name: Test the viewer against the payload
-        if: matrix.os == 'ubuntu-latest'
-        working-directory: ${{ runner.temp }}/rendered
-        run: python -m unittest discover -s viewer -t .
 
       # Windows alone, for its fixture rather than its subject: a cleanup meeting git's read-only objects fails
       # nowhere else, and the suite builds its own tree rather than reading `review_helpers.temp_root`'s. Its first
@@ -392,6 +416,50 @@ jobs:
         with:
           path: ${{ runner.temp }}/harness-proof
           key: ${{ steps.reach.outputs.key }}
+
+  # `sync-tool-viewer`'s suites against the payload, so a payload change that breaks the viewer is red in its own pull
+  # request rather than in the next sync's local suites. The tree is made as `payload-suites` makes it.
+  payload-viewer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python || '3.12' }}
+
+      - name: Apply the payload to a worktree of this commit
+        run: |
+          set -euo pipefail
+          rendered="$RUNNER_TEMP/rendered"
+          git worktree add --detach "$rendered" HEAD
+          mkdir -p "$rendered/.harness"
+          jq -s '.[0].local += [.[1].local[] | select(startswith(".claude/") or startswith("docs/commands/"))] | .[0]' \
+            targets/blueprint-backend.config.json .harness/config.json > "$rendered/.harness/config.json"
+          python -m harness_sync apply --payload payload --target "$rendered" --commit "$(git rev-parse HEAD)"
+
+      - name: Test the viewer against the payload
+        working-directory: ${{ runner.temp }}/rendered
+        run: python -m unittest discover -s viewer -t .
+
+  # As `sync-tool`, for the context `payload-suites (ubuntu-latest)`. `needs` reads the matrix as one result, as
+  # `payload-windows` below does.
+  payload-ubuntu:
+    name: payload-suites (ubuntu-latest)
+    needs: [payload-suites, payload-viewer]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null
 
   # The `main` ruleset requires `payload-suites (windows-latest)`, which no slice reports, so this job does: green only
   # when `payload-suites` passed. `needs` reads that matrix as one result, so another system's red leg turns this red
@@ -432,7 +500,15 @@ jobs:
   # answers a leg cancelled from the runner queue; a later red attempt files, and that workflow files an unstarted rerun.
   # `harness_sync/tests/test_main_red_job.py` holds `needs` to every other job here.
   main-red:
-    needs: [sync-tool, payload-suites, payload-windows, payload-macos]
+    needs:
+      - sync-tool-suites
+      - sync-tool-viewer
+      - sync-tool
+      - payload-suites
+      - payload-viewer
+      - payload-ubuntu
+      - payload-windows
+      - payload-macos
     if: >-
       always() && github.event_name == 'push' && github.run_attempt != '1' &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
@@ -518,7 +594,8 @@ jobs:
           WORKFLOW: ci
           EVENT: ${{ github.event_name }}
           ISSUE: ${{ steps.file.outputs.issue }}
-          # This repository's own code: `sync-tool`'s suites, and the viewer's, which `payload-suites` runs.
+          # This repository's own code: the suites of `sync-tool`'s parts, and the viewer's, which `payload-viewer`
+          # runs too.
           CODE_JOBS: sync-tool*
           CODE_TESTS: viewer.*
         run: bash payload/.github/main-red/record.sh "$ISSUE"

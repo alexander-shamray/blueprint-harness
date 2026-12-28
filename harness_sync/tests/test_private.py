@@ -214,7 +214,7 @@ class APublicRunNamesNoneTests(unittest.TestCase):
 
     def test_each_job_whose_suite_or_check_reads_the_list_masks_it_first(self) -> None:
         for workflow, job, reader in (
-            ("ci.yml", "sync-tool", "unittest discover -s harness_sync/tests"),
+            ("ci.yml", "sync-tool-suites", "unittest discover -s harness_sync/tests"),
             ("rulesets.yml", "rulesets", "harness_sync ruleset-check")
         ):
             with self.subTest(workflow=workflow):
@@ -457,7 +457,7 @@ class ThePrivateLabelTests(unittest.TestCase):
 
 
 class TheSuitesOverPrivateConfigsTests(unittest.TestCase):
-    """`sync-tool`'s step over the private configs, run on an invented suite."""
+    """`sync-tool-suites`' step over the private configs, run on an invented suite."""
 
     NAME = "The suites that read the private targets' configs, over those too"
     SUITE = """\
@@ -484,7 +484,7 @@ class TheSuitesOverPrivateConfigsTests(unittest.TestCase):
                 encoding="utf-8")
             script = f'python() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n' + _step(
                 "ci.yml",
-                "sync-tool",
+                "sync-tool-suites",
                 self.NAME)
             return subprocess.run(
                 [shutil.which("bash"), "-e", "-c", script],
@@ -512,7 +512,9 @@ class TheSuitesOverPrivateConfigsTests(unittest.TestCase):
 
     def test_it_finds_every_suite_that_reads_the_list(self) -> None:
         # Another spelling of the import would leave the suite to the whole run, whose list is empty, and CI green.
-        taken = re.search(r"grep -l '(.+?)' harness_sync/tests/test_\*\.py", _step("ci.yml", "sync-tool", self.NAME))
+        taken = re.search(
+            r"grep -l '(.+?)' harness_sync/tests/test_\*\.py",
+            _step("ci.yml", "sync-tool-suites", self.NAME))
         texts = {path.name: path.read_text(encoding="utf-8") for path in Path(__file__).parent.glob("test_*.py")
                  if path.name != Path(__file__).name}
         readers = {name for name, text in texts.items() if re.search(
@@ -523,7 +525,7 @@ class TheSuitesOverPrivateConfigsTests(unittest.TestCase):
 
     def test_the_whole_run_reads_no_private_target(self) -> None:
         # That step prints a failure whole.
-        step = next(s for s in _jobs(WORKFLOWS / "ci.yml")["sync-tool"].split("\n      - ")
+        step = next(s for s in _jobs(WORKFLOWS / "ci.yml")["sync-tool-suites"].split("\n      - ")
                     if "discover -s harness_sync/tests" in s)
         self.assertIn("PRIVATE_TARGETS: '[]'\n", step)
 
