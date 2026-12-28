@@ -9,7 +9,6 @@ import functools
 import glob
 import json
 import os
-import posixpath
 import re
 import shlex
 import sys
@@ -510,7 +509,7 @@ def moved_file(value, tail, path, cwd=None, whole=False):
     A relative value is from `cwd`. `whole` counts the directories holding it, short of the first
     that also holds the home and of the filesystem's root, as a move, a copy or a link puts them whole.
     """
-    value = windows_spelling(value)
+    value = GRAMMAR.windows_spelling(value)
     if not (os.path.isabs(value) or value.startswith(("/", "\\"))):
         value = os.path.join(cwd or os.getcwd(), value)
     target = os.path.normpath(os.path.join(os.path.abspath(value), *tail))
@@ -4518,49 +4517,9 @@ VARIABLE_REFERENCE = re.compile(
 # such a directory with no `.git` left, it resolves up to the main checkout.
 WORKTREE_BELOW = re.compile(r"(?i)^\.claude[\\/]worktrees[\\/][^\\/]+[\\/](.*)$")
 
-# Bash on Windows spells `C:\x` as `/c/x`, which `abspath` reads as `C:\c\x`.
-DRIVE_SPELLING = re.compile(r"^/([A-Za-z])(?=/|$)")
-# Its `/tmp` is a mount of its own, whose case it folds.
-TMP_SPELLING = re.compile(r"(?i)^/tmp(?=/|$)")
-# Any other `/name` is in Git's own install, not on the current drive as `abspath` reads it. The root itself and a glob
+# A `/name` that is neither a drive nor `/tmp` is in Git's own install, not on the current drive as `abspath` reads it. The root itself and a glob
 # or brace of its names stay judged as the drive's root, so `rm -rf /*` is refused.
 GIT_BASH_ONLY = re.compile(r"^/[^/\\*?\[{]+(?=/|$)")
-
-
-@functools.lru_cache(maxsize=None)
-def git_bash_tmp():
-    """The directory Git Bash mounts as `/tmp`: the user's temp directory as the registry names it.
-
-    `tempfile.gettempdir()` alone would name an executor's private scratch, since `dispatch_run.py` moves `TEMP`; the
-    mount is made once for the user and does not follow it. It answers only where the registry names none.
-    """
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ) as handle:
-            for name in ("TMP", "TEMP"):
-                try:
-                    value = winreg.QueryValueEx(handle, name)[0]
-                except OSError:
-                    continue
-                if isinstance(value, str) and value.strip():
-                    return winreg.ExpandEnvironmentStrings(value.strip())
-    except (ImportError, OSError):
-        pass
-    return tempfile.gettempdir()
-
-
-def windows_spelling(path):
-    """`path` with Git Bash's `/c` or `/tmp` ahead of it spelled as Windows does; any other, and off Windows, as is."""
-    if os.name != "nt":
-        return path
-    # Before a mount is read, as Git Bash does, a backslash separating too: `/usr/../*` is the root's. Two separators
-    # open a share, which keeps its spelling.
-    if re.match(r"/(?![/\\])", path):
-        path = posixpath.normpath(path.replace("\\", "/"))
-    if TMP_SPELLING.match(path):
-        return git_bash_tmp() + path[len("/tmp"):]
-    # `abspath("C:")` is that drive's working directory, not the drive.
-    return DRIVE_SPELLING.sub(lambda match: match.group(1) + ":" + (os.sep if match.end() == len(path) else ""), path)
 
 
 # What each verb writes: `destination` the last operand or a `-t` value, `every`
@@ -5131,7 +5090,7 @@ def written_path(word, cwd, command):
         literal = expanded_target(literal, command, word)
         if literal is None:
             return None
-    literal = windows_spelling(literal)
+    literal = GRAMMAR.windows_spelling(literal)
     if not (os.path.isabs(literal) or literal.startswith(("/", "\\"))):
         if cwd is None:
             return None
@@ -5229,7 +5188,7 @@ def scratch_landing(path):
     """
     return path is not None and not elsewhere(path) and scratch_checkout(
         real_path(path),
-        (git_bash_tmp(),) if os.name == "nt" else ())
+        (GRAMMAR.git_bash_tmp(),) if os.name == "nt" else ())
 
 
 # `dispatch_run.py` sets it in each `/dispatch` executor's environment; set at all is the test, as the task list's.
@@ -5656,7 +5615,7 @@ def landings(destination, sources, into, cwd, command):
         last = re.split(r"[\\/]", spelled)[-1]
         found = written_path(source, cwd, command)
         # A source in Git's own install is no place to judge, and lands under the name it spells all the same.
-        named = os.name == "nt" and "$" not in spelled and GIT_BASH_ONLY.match(windows_spelling(spelled))
+        named = os.name == "nt" and "$" not in spelled and GIT_BASH_ONLY.match(GRAMMAR.windows_spelling(spelled))
         if last in ("", ".", "..") or (found is None and not named) or any(
                 mark in spelled for mark in "*?[{"):
             return [None]

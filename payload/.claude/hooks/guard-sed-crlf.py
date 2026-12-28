@@ -593,10 +593,8 @@ def pointed_elsewhere(directory):
 
 
 def native(path):
-    """`path` as this platform's Python opens it: Git Bash's `/c/...` is `C:/...` on Windows."""
-    if os.name == "nt":
-        path = MSYS_DRIVE.sub(lambda match: match.group(1) + ":", path)
-    return os.path.expanduser(path)
+    """`path` as this platform's Python opens it: Git Bash's `/c/...` and `/tmp/...` as Windows spells them."""
+    return os.path.expanduser(GRAMMAR.windows_spelling(path))
 
 
 def closing_brace(word, opening):
