@@ -4797,6 +4797,37 @@ class WakeTests(InRoot):
         self.assertEqual(before, (state_dir() / "state.json").read_bytes())
         self.assertFalse((state_dir() / "bodies").exists())
 
+    def test_a_part_record_no_reader_can_take_leaves_the_claim_as_it_was(self):
+        self.parts_night()
+        kept = self.tree / dr.PART_RECORD
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shaped = {"branch": "feat/a1", "head": "x", "paths": ["src/a.cs"]}
+        kept.write_text(json.dumps(shaped), encoding="utf-8")
+        self.assertEqual(shaped, dr._part_record(self.tree, "feat/a1"))
+        for name, text in {
+            "nested past the reader": "[" * 100_000,
+            "larger than a record": json.dumps(shaped) + " " * dr.RESULT_CAP
+        }.items():
+            with self.subTest(name):
+                kept.write_text(text, encoding="utf-8")
+                self.assertIsNone(dr._part_record(self.tree, "feat/a1"))
+        if hasattr(os, "mkfifo"):
+            kept.unlink()
+            os.mkfifo(kept)
+            self.assertIsNone(dr._part_record(self.tree, "feat/a1"))
+
+    def test_a_resume_record_nested_past_the_reader_is_refused_and_not_a_crash(self):
+        self.parts_night()
+        kept = self.tree / dr.RESUME_RECORD
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text("[" * 100_000, encoding="utf-8")
+        self.assertFalse(dr._yields_from(self.tree, dr.git(self.tree, "branch", "--show-current").strip()))
+        entry = {"worktree": os.path.relpath(self.tree).replace("\\", "/"), "branch": "feat/a1", "issues": [1]}
+        said = dr.record_handback(".", RUN, "A1", entry, "")
+        self.assertIn(f"resume not recorded A1: {dr.RESUME_RECORD} could not be read", said)
+        with self.assertRaisesRegex(dr.Refusal, "the executor's own"):
+            dr.verdict_script(self.tree, "A1", [1], ["true"])
+
     def test_the_question_is_refused_outside_a_merged_part_of_a_running_group(self):
         self.parts_night()
         code, said = self.ask("src/a/four.cs", merged=lambda _branch: False)

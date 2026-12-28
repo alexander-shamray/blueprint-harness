@@ -1430,8 +1430,8 @@ def _part_record(tree, branch):
     """The record of the later part a group recorded on `branch` works on in `tree`, or None where it is on its first
     or the file is out of shape, which leaves the claim as wide as it was."""
     try:
-        record = json.loads(_read(Path(tree) / PART_RECORD))
-    except (OSError, ValueError):
+        record = json.loads(_bounded_text(Path(tree) / PART_RECORD))
+    except (OSError, ValueError, Refusal, RecursionError):
         return None
     shaped = (isinstance(record, dict) and record.get("branch") == branch and _path_text(record.get("head"))
               and _texts(record.get("paths")) and record["paths"])
@@ -2202,7 +2202,7 @@ def verdict_script(tree, gid, issues, commands):
     if os.path.lexists(record):
         try:
             earlier = json.loads(_bounded_text(record)).get("script")
-        except (OSError, ValueError, AttributeError, Refusal):
+        except (OSError, ValueError, AttributeError, Refusal, RecursionError):
             earlier = None
         # Only the dispatcher's own earlier record of this script is replaced, with the receipt its run left.
         if earlier != script:
@@ -2359,7 +2359,7 @@ def record_handback(root, run, gid, entry, text):
             return None
         try:
             data = _resume_fields(json.loads(_bounded_text(tree / RESUME_RECORD)))
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, RecursionError) as error:
             raise Refusal(f"{RESUME_RECORD} could not be read: {one_line(error, 200)}") from None
         issues = sorted(_field(entry, gid, "issues", _numbers_list))
         if data["branch"] != branch or sorted(set(data["issues"])) != issues:
@@ -5590,7 +5590,7 @@ def _yields_from(tree, branch):
         record = json.loads(_bounded_text(tree / RESUME_RECORD))
         return isinstance(record, dict) and _oid(record.get("head")) \
             and record["head"] != git(tree, "rev-parse", "HEAD").strip()
-    except (Refusal, OSError, ValueError):
+    except (Refusal, OSError, ValueError, RecursionError):
         return False
 
 
