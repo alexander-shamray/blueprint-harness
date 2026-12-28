@@ -115,7 +115,8 @@ MAX_DEPTH = 3
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 # What follows a `<<`: the `-` that strips tabs, then the delimiter word, which quotes or a backslash may spell.
 HEREDOC = re.compile(r"(-?)[ \t]*((?:[A-Za-z0-9_.\-]|\\.|'[^'\n]*'|\"[^\"\n]*\")+)")
-MSYS_DRIVE = re.compile(r"^/([A-Za-z])(?=/|$)")
+# A parameter expansion's opening; Bash 5.3's `${ cmd; }` and `${| cmd; }` hold a command.
+EXPANSION = re.compile(r"\$\{(?![ \t\n|])")
 # What bash reads inside braces as a sequence: two integers or two letters, then an optional integer step.
 SEQUENCE = re.compile(r"([-+]?\d+|[A-Za-z])\.\.([-+]?\d+|[A-Za-z])(?:\.\.([-+]?\d+))?")
 
@@ -181,7 +182,8 @@ def prepared(command, substitutions=None):
 
     Each body is lifted out and its opener replaced by `<< <BODY><n>`, so a shell reading it can still be handed it.
     Each `$(…)`, in double quotes or outside quotes and arithmetic, goes by number into `substitutions` where one is
-    given, leaving `SUBSTITUTION`'s placeholder: bash reads it as a context whose quotes close none around it."""
+    given, leaving `SUBSTITUTION`'s placeholder: bash reads it as a context whose quotes close none around it.
+    An operator or a blank in an unquoted `${…}` ends no command and no word there, so it is escaped."""
     expands = "${" in command and "#" in command
     scanned = without_bodies(command) if expands or substitutions is not None and "$(" in command else command
     # A `#` in a `${…}` opens no comment, and only the guard's reader follows one, so there it says where comments stand.
@@ -192,6 +194,8 @@ def prepared(command, substitutions=None):
     quote = None
     word_start = True
     arithmetic = 0
+    # The unquoted `${…}` open here, and what opens a command line inside one: a `(` of `$(`, `<(` or `>(`, a backtick.
+    frames = []
     index = 0
     while index < len(command):
         character = command[index]
@@ -212,8 +216,8 @@ def prepared(command, substitutions=None):
             index = carried.end()
             word_start = False
             continue
-        if quote == '"' and command.startswith("$$", index):
-            # The shell's own number, so the `(` in `"$$("` opens nothing.
+        if command.startswith("$$", index):
+            # The shell's own number, so the `(` in `"$$("` and the `{` in `$${` open nothing.
             out.append("$$")
             index += 2
             continue
@@ -232,6 +236,33 @@ def prepared(command, substitutions=None):
             index += 1
             quote = None if character == '"' else quote
             continue
+        if EXPANSION.match(command, index):
+            frames.append("{")
+            out.append("${")
+            index += 2
+            word_start = False
+            continue
+        if frames and frames[-1] == "{" and character not in "'\"":
+            if character == "}":
+                frames.pop()
+            elif character == "`":
+                frames.append("`")
+            elif command[index:index + 2] in ("$(", "<(", ">(") and not command.startswith("$((", index):
+                frames.append("(")
+                out.append(character)
+                index += 1
+                character = "("
+            elif character in " \t" or character in PUNCTUATION:
+                character = f"\\{character}"
+            out.append(character)
+            index += 1
+            word_start = character == "(" or character == "`"
+            continue
+        if frames and character in "()`":
+            if character == "(":
+                frames.append("(")
+            elif frames[-1] == ("`" if character == "`" else "("):
+                frames.pop()
         if character in "'\"":
             quote = character
             word_start = False
@@ -444,16 +475,6 @@ def option_width(option, valued):
     return 1
 
 
-def expansion_width(words):
-    """The words the first one spans: a blank in its `${…}` split it, up to the one that closes it, or 1 where none does."""
-    opened = 0
-    for width, word in enumerate(words, 1):
-        opened += word.count("${") - word.count("}")
-        if opened <= 0:
-            return width
-    return 1
-
-
 def command_word(words):
     """The index of the word this simple command runs, past assignments, prefix words and wrappers' options."""
     index, assigns = 0, False
@@ -463,7 +484,7 @@ def command_word(words):
         # but behind `env` that word may be an assignment.
         if (ASSIGNMENT.match(word) or word in PREFIXES
                 or (assigns or word[2:3] == "S") and SUBSTITUTION.fullmatch(word)):
-            index += expansion_width(words[index:]) if ASSIGNMENT.match(word) else 1
+            index += 1
         elif word in WRAPPERS:
             assigns = word == "env"
             index += 1

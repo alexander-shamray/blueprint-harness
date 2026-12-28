@@ -4002,7 +4002,8 @@ confirm it, since MSYS grep strips the CR before matching (#37).
 reads the file a `sed -i` names, because nothing in the command's text says
 what line endings that file holds. It reads the command's lines as bash
 does, continuations joined and comments and heredoc bodies dropped, splits
-them into simple commands with `shlex`, judges the command of a `$(…)`,
+them into simple commands with `shlex`, where an operator or a blank in an
+unquoted `${…}` ends nothing, judges the command of a `$(…)`,
 bare or in double quotes, on its own, from where the command whose word
 holds it stands, and leaves that word whole (the paragraph on
 substitutions below), follows a plain `cd <dir>` within
