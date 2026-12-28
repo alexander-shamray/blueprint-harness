@@ -115,6 +115,10 @@ class APullRequestIsSortedByItsChecksFirst(unittest.TestCase):
     def test_clean_with_no_checks_at_all_is_pending(self):
         self.assertEqual("pending", sort(pr(checks=())))
 
+    def test_blocked_with_no_checks_at_all_is_pending(self):
+        # What GitHub calls a head whose required checks have not started.
+        self.assertEqual("pending", sort(pr(checks=(), state="BLOCKED")))
+
     def test_any_other_merge_state_is_blocked(self):
         for state in ("BLOCKED", "UNSTABLE", "HAS_HOOKS", "DRAFT", "SOMETHING_NEW"):
             with self.subTest(state=state):
@@ -1080,8 +1084,16 @@ class TheNight(InRoot):
         self.assertEqual(1, len(self.state()["deps"]["events"]))
 
     def test_a_clean_head_no_check_starts_on_stops_holding_the_night(self):
-        tools = FakeTools([pr(7, checks=())])
-        self.assertEqual("nothing left to move", self.loop(tools))
+        self.assertBareStopsHolding("CLEAN")
+
+    def test_a_blocked_head_no_check_starts_on_stops_holding_the_night(self):
+        self.assertBareStopsHolding("BLOCKED")
+
+    def test_a_draft_no_check_starts_on_stops_holding_the_night(self):
+        self.assertBareStopsHolding("DRAFT")
+
+    def assertBareStopsHolding(self, state):
+        self.assertEqual("nothing left to move", self.loop(FakeTools([pr(7, checks=(), state=state)])))
         self.assertEqual([300] * deps.BARE_PASSES, self.slept)
         last = self.state()["deps"]["events"][-1]
         self.assertEqual(("report", "no check has started on this head in 3 passes"), (last["action"], last["outcome"]))

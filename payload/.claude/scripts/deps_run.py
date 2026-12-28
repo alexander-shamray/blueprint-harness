@@ -75,10 +75,11 @@ def classify_pr(
         return "pending"
     if merge in ("DIRTY", "BEHIND") or mergeable == "CONFLICTING":
         return "stale"
-    if merge != "CLEAN":
-        return "blocked"
+    # Before the next rule: GitHub calls a head whose required checks have not started `BLOCKED`.
     if not states:
         return "pending"
+    if merge != "CLEAN":
+        return "blocked"
     # gh-pr-merge-dependabot.sh refuses a rollup in which nothing succeeded, so this must not call one green.
     return "green" if "success" in states else "blocked"
 
@@ -803,9 +804,9 @@ class _Pass:
             repair.prepare(self, held)
 
     def bare(self, pr):
-        """Whether a clean head has shown no check for too many passes: one whose branch starts none would
-        otherwise hold the night, and the machine, to the cutoff."""
-        if pr["checks"] or pr["mergeStateStatus"] != "CLEAN":
+        """Whether a head GitHub has judged has shown no check for too many passes: one whose branch starts none
+        would otherwise hold the night, and the machine, to the cutoff."""
+        if pr["checks"] or "UNKNOWN" in (pr["mergeable"], pr["mergeStateStatus"]):
             return False
         return self.passes("bare", pr) > BARE_PASSES
 
