@@ -4571,6 +4571,28 @@ class WakeTests(InRoot):
         self.assertEqual((1, ["B2 holds src/q.cs"]), held("src/q.cs", "docs/x.md"))
         self.assertEqual((0, ["free"]), held("src/r.cs", "docs/mine.md"))
 
+    def test_a_docs_branch_holds_its_documents_until_its_worktree_changes_another_file(self):
+        self.parts_night()
+        design = self.root / ".claude" / "worktrees" / "design"
+        quiet = {"capture_output": True, "check": True}
+        subprocess.run([*self.git, "worktree", "add", "-q", "-b", "docs/design", str(design), "main"], **quiet)
+        self.tree = design
+        self.assertEqual(frozenset(), dr.row_paths(self.root, "docs/design"))
+        self.commit("docs/design.md")
+        self.assertEqual({"docs/design.md"}, dr.row_paths(self.root, "docs/design"))
+        (design / "src").mkdir()
+        (design / "src" / "q.cs").write_text("", encoding="utf-8")
+        self.assertEqual({"docs/design.md", "src/q.cs"}, dr.row_paths(self.root, "docs/design"))
+        # Any other branch is read by its commits alone, as before.
+        (self.root / ".claude" / "worktrees" / "a1" / "loose.cs").write_text("", encoding="utf-8")
+        self.assertEqual({"src/a/one.cs"}, dr.row_paths(self.root, "feat/a1"))
+        # Commits alone would say it is documents alone, so a worktree nobody can read is no such word.
+        with mock.patch.object(dr, "_changed_paths", side_effect=db.Refusal("unread")):
+            self.assertEqual({"docs/design.md", db.EVERYWHERE}, dr.row_paths(self.root, "docs/design"))
+            self.assertEqual({"src/a/one.cs"}, dr.checked_out(self.root, "feat/a1"))
+        with mock.patch.object(dr, "git", side_effect=db.Refusal("unread")):
+            self.assertIn(db.EVERYWHERE, dr.row_paths(self.root, "docs/design"))
+
     def parts_night(self):
         """A1 at work on 1711 in a real worktree, its first part merged, with B1 and C1 in Remaining beside it."""
         quiet = {"capture_output": True, "check": True}
