@@ -22,8 +22,9 @@ with and why, each line with its owner.
   `commands/conduct.md` and the generated `setup/`.
 - `measure/` — the stop counter (`stops.py`) and its tests; `docs/` holds the
   November baseline it produced. Beside it the line counter, `lines.py`
-  (*Counting lines*), and the coverage run, `coverage.py` (*Measuring
-  coverage*).
+  (*Counting lines*), the coverage run, `coverage.py` (*Measuring
+  coverage*), and `runs.py`, which counts what merged tasks' sessions waited
+  for and which suites they ran (*Counting runs and waits*).
 - `viewer/` — the local page that follows runs by their logs, and its tests
   (*The run viewer*), a file for each thing it shows (*The viewer's parts*).
 - `tools/ci-runner/` — the self-hosted runner on the owner's machine for the
@@ -1028,6 +1029,20 @@ it was cut short.
   letting its oldest day go, and the page then says from when on it holds the
   entries. A file that does not read as an index is made again.
 - **How fresh it is** the page says: until when, or how much is left to read.
+
+## Counting runs and waits
+
+```bash
+py -3.12 -m measure.runs --project 'C--dev-ashamray-blueprint-harness--claude-worktrees-*' --since 2026-12-25
+py -3.12 -m measure.runs --project <directory or glob> --since <day> --last 10   # the ten newest that merged
+```
+
+It reads the sessions under `~/.claude/projects` that merged a pull request and
+prints how often they ran one test class, whole modules, a directory's suites
+or the shard runner, how long that took, how many waits on the checks they made
+and how many of those were on a head replaced later, and the time from the pull
+request's opening to its merge. A run ended with its session has no time and is
+counted without one.
 
 ## Counting lines
 
