@@ -18,6 +18,8 @@ let begins = 0, cursor = 0, older = false, ahead = false, sifted = null, counts 
 let similar = false;
 // Whether an answer of what is older, or of what is newer, is on its way.
 let digging = false, fetching = false;
+// Whether the last answer of the journal was a refusal: one alone may be of a file half written.
+let unanswered = false;
 const entire = () => !older && !ahead && !sifted;
 // Whether a phone has the journal on its screen and not the list.
 let opened = false;
@@ -233,6 +235,7 @@ async function log() {
   try {
     const got = await ask(`/api/log?${queryFor({ ...by, ...opening ? readAt?.at && { at: readAt.at } : { from: cursor, first: begins, ...!entire() && { count: 1 } } })}`);
     if (mine !== turn) return;
+    unanswered = false;
     // What stood in place of the log goes with the first answer.
     if (opening) $("log").replaceChildren();
     // Nothing of a log that starts over is being read yet, but for one the page was opened again on.
@@ -261,10 +264,14 @@ async function log() {
   } catch (e) {
     if (mine !== turn) return;
     if (e.told && guest) { $("agent").value = guest = ""; readAt = null; lose("run", GUEST); return restart(); }
-    if (e.told) { anew(); $("log").replaceChildren(el("p", "dim", e.message)); }
-    // The session stays: the next answer may be a relaunch's, and the server tells one by it.
-    if (e.told) cursor = 0;
-    wait = 5000; failed = true;
+    // What is drawn goes at the second in a row alone, and its reader is brought back to their place.
+    if (e.told && (unanswered || opening)) {
+      if (!opening) readAt ??= spot();
+      anew(); $("log").replaceChildren(el("p", "dim", e.message));
+      // The session stays: the next answer may be a relaunch's, and the server tells one by it.
+      cursor = 0;
+    }
+    wait = 5000; failed = true; unanswered = !!e.told;
   } finally { if (mine === turn) fetching = false; }
   // What is newer than the part held waits for the reader to come near it.
   if (!ahead || failed) timer = setTimeout(log, wait);
