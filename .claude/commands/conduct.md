@@ -142,14 +142,14 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    | `news: <issues> waits on the owner` | `news`, as step 5 reads it |
    | `red <repo>#<n>: …` | Only its repair starts: with no night there, plan one first; tell Telegram once. `green again`: `unasked` alone |
    | `Q<k> answered yes by automerge: …`, `Q<k>, asked: …` | A merge GitHub had not answered for, tried again: the first asks nothing; a question sent, tell Telegram it is closed; the second stays the owner's |
-   | `not read: <what>: <why>`, `not written: …` | The other lines stand, so do them; then `wake` again once, and tell Telegram if it says so again |
-   | `held <repo>#<n>: <why>` | A night held the rest at its part limit: `question add` it at once, or, where the issue's last comment says the rest waits on nothing, add it and `question answer` it `--by conductor`, named in step 6's summary |
+   | `not read: <what>: <why>`, `not written: …` | Do the other lines, then `wake` once more; said again, tell Telegram |
+   | `held <repo>#<n>: <why>` | A night held the rest at its part limit: `question add` it at once, or, where the issue's last comment says the rest waits on nothing, add it and `question answer` it yourself, named in step 6's summary |
    | `loops <repo>#<n>: …` | Yours: read its checks, as step 5 says |
    | `approved <repo>#<n>: stands, <why>` | Where it waits only on other work, the night's own next step, GitHub or time: nothing. Else mend it or tell Telegram |
    | `ready <repo>: <n> rows (#<n>, …), its next night <step> waits on <steps>` | Plan a night for them: `plan rewrite` with a `run` in `<repo>` ahead of `<step>`, its `trigger` the issue whose close freed them, named in their *Depends on*; then `wake` again, in place of a `none:`, `plan:` or `end` beside it. Where they need what the wait brings, nothing |
-   | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing. With `: <why>` it is yours: mend it as step 5 says and answer it `--by conductor` |
+   | `unasked <repo>#<n>` | `question add` each as step 3 says, first; then the other lines, but a `none:`, `plan:` or `end`, in whose place `wake` again; one the owner skipped, nothing. With `: <why>` it is yours: mend it as step 5 says and answer it yourself |
    | `rerun <repo>#<n>: …` | Nothing until the rerun ends |
-   | `unsaid <repo>#<n>: …` | `question add` what the owner is to decide; if nothing, answer it `--by conductor` |
+   | `unsaid <repo>#<n>: …` | `question add` what the owner is to decide; if nothing, answer it yourself |
    | `end` | Step 6 |
 
    Unless it printed `end`, and where `status` said `listening: no`, start
@@ -180,7 +180,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      question, below, which the next `wake` sends, but a `paused` one
      `until <day>` not before it. A `due` one is a question too, unless
      its line says `lift it` and its text, read with `issue`, agrees:
-     add it and `question answer` it `--by conductor --unblock paused`.
+     add it and `question answer` it yourself, `--unblock paused`.
      A `closed` one may free what waited on it. `listening already` and `ended
      listen: …` say why no news came; the second goes to Telegram while the run
      is open; once `report` has closed it, neither that nor `news`. (why:
@@ -210,7 +210,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      | `green` | `survey --repos <repo>`: a `ready` issue is a night, as above; else the merge question, below |
      | `pending` | A `checks-green` wait, its `number` the pull request, then step 4; as `green` once it is `done`, this again once `failed` |
      | `rerun: …`, or a log that shows a cause outside the change: the network, a download, a container that never started | Write one line a run, `<run id> <a part of the line that says why>`, to `<dir>/causes.txt`, run `conduct_checks.py rerun <repo>#<pr> --from <dir>/causes.txt`, then the wait as for `pending` |
-     | `needs main`, `a night's`, a cause in the change, one you cannot tell, or the limit of two | A night's: `question add` the issue and `question answer` it `--by conductor`, the answer naming the pull request, the check and its log, and `repair` where the change broke it, then a `run` its `trigger` naming `Q<k>`, where no night runs |
+     | `needs main`, `a night's`, a cause in the change, one you cannot tell, or the limit of two | A night's: `question add` the issue and `question answer` it yourself, the answer naming the pull request, the check and its log, and `repair` where the change broke it, then a `run` its `trigger` naming `Q<k>`, where no night runs |
 
      Never rerun a check any other way.
      (why: docs/commands/conduct.md, *A red check outside the change*)
@@ -253,8 +253,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      repository in `public` as public: a notice, not a question. The
      helper's prompt, in the terminal and in Telegram, is theirs alone. An Allow
      is kept as `yes`; after a Deny, `question answer Q<k> --by owner` with
-     `no`. `applied` and
-     `already applied` put a night's hand-back within a night's reach: plan a
+     `no`. `applied` and `already applied` put a night's hand-back within a night's reach: plan a
      `run` whose `trigger` names `Q<k>`; for a script of this session's own,
      read what it did, from its receipt. `approve-merge` plans its own. Tell the owner of any
      refusal. A script the managed deny core would refuse, or `apply` says
