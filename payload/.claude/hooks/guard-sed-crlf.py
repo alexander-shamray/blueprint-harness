@@ -16,7 +16,6 @@ import subprocess
 import sys
 import traceback
 import types
-from pathlib import Path
 
 
 def path_grammar():
@@ -590,23 +589,7 @@ def elsewhere(path):
 
 def pointed_elsewhere(directory):
     """Whether the checkout holding `directory` names its git directory on such a share, which git would open."""
-    current = directory
-    while not os.path.isdir(os.path.join(current, ".git")):
-        marker = os.path.join(current, ".git")
-        if os.path.isfile(marker):
-            try:
-                with open(marker, encoding="utf-8") as handle:
-                    text = handle.read().strip()
-            except (OSError, ValueError):
-                return True
-            pointer = text[len("gitdir:"):].strip()
-            # As spelled too: a join puts the cwd drive before `\??\`, and git reads it unjoined.
-            return text.startswith("gitdir:") and (elsewhere(pointer) or elsewhere(os.path.join(current, pointer)))
-        parent = os.path.dirname(current)
-        if parent == current:
-            return False
-        current = parent
-    return False
+    return GRAMMAR.pointed_elsewhere(directory, elsewhere)
 
 
 def native(path):
@@ -749,33 +732,9 @@ def holds_crlf(path):
         return False
 
 
-def resolved(path):
-    return os.path.normcase(os.path.realpath(path))
-
-
-def inside(path, tree):
-    return path == tree or path.startswith(os.path.join(tree, ""))
-
-
 def git_on_path(cwd):
-    """git found on PATH alone, as a full path, or None.
-
-    Absolute PATH entries, nothing at or below where the session stands, and on Windows only `.exe` or `.com`:
-    `docs/harness-boundaries.md`, *The sed line-ending guard*."""
-    fenced = [resolved(tree) for tree in (os.getcwd(), cwd, os.environ.get("CLAUDE_PROJECT_DIR")) if tree]
-    names = ("git.exe", "git.com") if os.name == "nt" else ("git",)
-    for entry in os.environ.get("PATH", "").split(os.pathsep):
-        directory = entry.strip('"')
-        # `Path`, not `os.path.isabs`: before Python 3.13 that calls `\tools`, which has no drive, absolute on Windows.
-        if not Path(directory).is_absolute() or any(inside(resolved(directory), tree) for tree in fenced):
-            continue
-        for name in names:
-            path = os.path.join(directory, name)
-            if not (os.path.isfile(path) and os.access(path, os.X_OK)):
-                continue
-            if not any(inside(resolved(path), tree) for tree in fenced):
-                return path
-    return None
+    """git found on PATH alone, at or below nowhere the session stands, as a full path, or None."""
+    return GRAMMAR.git_on_path(os.getcwd(), cwd, os.environ.get("CLAUDE_PROJECT_DIR"))
 
 
 def tracked(path, git):
