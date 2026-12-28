@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from viewer import read_journal, read_pulls, run_viewer as rv, search_index, shared, task_graph
+from viewer import read_journal, read_pulls, read_resources, run_viewer as rv, search_index, shared, task_graph
 from viewer.whole_page import IMPORT, part, whole
 import conduct_board
 import gh_limit
@@ -650,7 +650,7 @@ class OverviewTests(Case):
             for _ in range(3):
                 self.runs.overview(5)
             self.assertEqual(1, asked.call_count)
-            with mock.patch.object(rv, "POOL_KEPT", 0):
+            with mock.patch.object(read_resources, "POOL_KEPT", 0):
                 self.runs.overview(5)
             self.assertEqual(2, asked.call_count)
 

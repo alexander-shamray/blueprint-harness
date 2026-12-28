@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from viewer import run_viewer as rv
+from viewer import read_resources, run_viewer as rv
 import conduct_run
 from viewer import test_run_viewer as pages
 from viewer.test_run_viewer import RESOURCES_DRIVER, RUN, ScriptCase
@@ -168,7 +168,7 @@ class StandingTests(unittest.TestCase):
             "steps": [
                 {"id": "s1", "kind": "wait", "status": "running", "cond": cond and {"type": cond, "until": at}}],
             "questions": [{"id": "q1", "text": text, "answer": answer} for text, answer in asked]}]
-        first, second = rv.standing(self.LIMITS, nights, conducts, self.NOW)
+        first, second = read_resources.standing(self.LIMITS, nights, conducts, self.NOW)
         self.assertEqual(self.LIMITS[1], second)
         return first["level"]
 
