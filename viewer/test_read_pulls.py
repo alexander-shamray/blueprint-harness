@@ -308,8 +308,12 @@ class PullsTests(unittest.TestCase):
             (0, "[5]", ""),
             (0, '[[1, null, "queued", null, 1, 1]]', "")
         ):
-            with self.subTest(answer), self.assertRaises(sync_pr.Refusal):
-                self.guarded(answer=answer)
+            with self.subTest(answer):
+                with mock.patch.object(sync_pr, "run", return_value=answer), self.assertRaises(sync_pr.Refusal):
+                    read_pulls.guards("own/shop")
+                # It costs the reading its guards alone.
+                pull, _ = self.guarded(answer=answer)
+                self.assertEqual(("green", False), (pull["state"], "guard" in pull))
 
     def test_what_is_known_of_one_repository_is_kept_from_one_reading_to_the_next_apart_from_anothers(self):
         seen = []
