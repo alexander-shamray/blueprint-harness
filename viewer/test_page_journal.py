@@ -71,6 +71,19 @@ const asked = [], pause = () => new Promise(done => setImmediate(done));
   process.stdout.write(JSON.stringify({ asked, rows: $("log").querySelectorAll(".entry").map(row => row.kids[1].textContent) }));
 })();
 """
+DIG_DRIVER = r"""
+globalThis.Option = class extends Node { constructor() { super("option"); } };
+Node.prototype.before = () => {}; Node.prototype.getBoundingClientRect = () => ({ top: 0 }); $("log").scrollHeight = 1e6; $("log").clientHeight = 0;
+$("kind").value = "say"; $("search").value = ""; $("follow").checked = false; chosen = { key: "x", query: {} }; session = "s";
+(async () => {
+  const seen = [];
+  for (const [act, answer] of [[log, given[0]], [dig, given[1]]]) {
+    fetch = async () => ({ ok: true, json: async () => ({ next: 1, session: "s", agents: [], agent: "", ...answer }) });
+    readAt = { at: "5.0", by: 0 }; $("follow").checked = act === dig; await act(); seen.push([brow.textContent, foot.textContent]);
+  }
+  process.stdout.write(JSON.stringify(seen));
+})();
+"""
 
 
 class MarkdownTests(ScriptCase):
@@ -227,6 +240,20 @@ class JournalPageTests(RunsCase):
             {**about, "reset": True, "similar": False, "entries": [entry("needel")]}]})
         self.assertEqual([[False, "needel"], [True, "needel"], [False, "needel"]], shown["asked"])
         self.assertEqual(["needel"], shown["rows"])
+
+    def test_an_older_piece_leaves_what_is_newer_as_it_was(self):
+        def answer(place, first, before, after, **more):
+            return {
+                "sifted": True,
+                "older": True,
+                "first": first,
+                "numbers": {"all": 99, "found": 50, "before": before, "after": after},
+                "entries": [{"kind": "say", "title": "", "text": place, "place": place}],
+                **more}
+        shown = self.drive(DIG_DRIVER, [answer("5.0", 5, 10, 39, reset=True, more=True), answer("4.0", 4, 9, 40)])
+        self.assertEqual(
+            [["новее: ещё 39 записей", "раньше: ещё 10 записей"], ["новее: ещё 39 записей", "раньше: ещё 9 записей"]],
+            shown)
 
     def test_a_log_that_starts_over_opens_at_its_newest_entry(self):
         # A long log comes in several answers, and only the first of them starts it over.
