@@ -20,6 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 import conduct_board as cb
+import conduct_run
 import conduct_watch
 import dispatch_board as db
 import dispatch_run as dr
@@ -609,6 +610,17 @@ class TheRun(Workspace):
         self.assertLessEqual(len(lines), 14)
         for line in ("done: s1", "failed: s2", "open questions: Q1", "live: none"):
             self.assertIn(line, lines)
+
+
+class ANightsResult(Workspace):
+    def test_a_result_is_its_launchs_though_the_files_clock_lags_and_an_older_one_is_not(self):
+        repo, launched = mock.Mock(path=self.root), cb.now()
+        path = self.put(self.root / "artifacts" / "dispatch" / NIGHT["run"] / "result.json", json.dumps(NIGHT))
+        for behind, read in ((0.02, NIGHT), (60, None)):
+            with self.subTest(behind):
+                os.utime(path, (launched.timestamp() - behind,) * 2)
+                entry = {"run": NIGHT["run"], "launched": launched.isoformat()}
+                self.assertEqual(read, conduct_run.night_result(repo, entry))
 
 
 class TheAlerts(Workspace):
