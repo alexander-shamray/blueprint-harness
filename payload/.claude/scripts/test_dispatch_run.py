@@ -9,6 +9,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -7653,7 +7654,8 @@ class ResumeTests(InRoot):
             self.assertIn(RESUMED_TREE, self.store(), "a refused launch spent the hand-back's record")
             code = 0
             self.assertEqual("", self.relaunch("--resumed", opened=opened))
-        self.assertEqual([["gh", "issue", "edit", "1700", "--remove-label", dr.MERGE_OK]] * 2, calls)
+        asked = [argv for argv in calls if argv[0] == "gh"]
+        self.assertEqual([["gh", "issue", "edit", "1700", "--remove-label", dr.MERGE_OK]] * 2, asked)
         self.assertNotIn("approved", group_state(NEXT, "Z1"))
 
     def test_a_refused_back_or_any_launch_of_the_worktree_leaves_no_record(self):
@@ -9778,6 +9780,12 @@ class ReadTests(InRoot):
             with busy(1), self.assertRaises(PermissionError):
                 db._read("x.txt")
 
+    def test_a_state_that_stays_unread_is_a_refusal(self):
+        record(RUN, "S1")
+        with mock.patch.object(dr, "_read", side_effect=PermissionError(13, "Permission denied")), \
+                self.assertRaisesRegex(db.Refusal, "could not read .*state.json"):
+            dr.load_state(state_dir())
+
     def held(self, **sources):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -9892,6 +9900,217 @@ class DeletedIssueTests(InRoot):
         code, said = self.sync()
         self.assertEqual((2, True), (code, "tasks done 1700 ends its In progress row" in said))
         self.assertEqual(started, Path("todo.md").read_text(encoding="utf-8"))
+
+
+class DatedResetTests(unittest.TestCase):
+    def test_a_notice_that_names_a_day_is_read_with_its_zone(self):
+        def at(text, year=2026, month=10, day=3):
+            found = dr._text_reset(text, datetime(year, month, day, 20, 0, tzinfo=timezone.utc))
+            return found and found.replace(tzinfo=None).isoformat(timespec="minutes")
+        with mock.patch.object(dr, "_zone", lambda name: timezone(timedelta(hours=2)) if name else timezone.utc):
+            for text, expected in (
+                ("resets Oct 6, 1pm", "2026-10-06T13:00"),
+                ("Your limit resets October 6 at 1:30pm (Europe/Paris)", "2026-10-06T11:30"),
+                ("resets on Sept. 30, 1pm", None),
+                ("resets Oct 6, 13", None),
+                ("resets Feb 30, 1pm", None),
+                ("resets 11pm", "2026-10-03T23:00")
+            ):
+                with self.subTest(text=text):
+                    self.assertEqual(expected, at(text))
+            # A notice names no year: the nearest day is meant.
+            self.assertEqual("2027-01-02T13:00", at("resets Jan 2, 1pm", month=12, day=30))
+            self.assertIsNone(at("resets Dec 30, 1pm", year=2027, month=1, day=2))
+
+
+class MovedAgainTests(InRoot):
+    def test_a_later_launch_sent_back_and_moved_again_still_spends_an_earlier_nights_yield(self):
+        waits = {"holders": ["B2"], "paths": ["a/b.py"]}
+        record(
+            RUN,
+            "S1",
+            status="returned",
+            closed_from=dr.YIELDED,
+            waits=waits,
+            launched="2026-11-01T22:00:00+00:00")
+        entry = group_state(RUN, "S1")
+        own = set(entry["issues"])
+        self.assertIsNotNone(dr._last_sent(dr._run_entries("."), own, dr._yield_of))
+        record(NEXT, "S1", status="returned", closed_from="handed-back", launched="2026-11-02T22:00:00+00:00")
+        self.assertIsNone(dr._last_sent(dr._run_entries("."), own, dr._yield_of))
+        dr._record_move(state_dir(NEXT), "S1", {"keys": entry["keys"], "rows": entry["rows"]})
+        self.assertNotIn("launched", group_state(NEXT, "S1"))
+        self.assertIsNone(dr._last_sent(dr._run_entries("."), own, dr._yield_of))
+
+    def test_a_group_this_run_closed_holds_nothing_another_session_took(self):
+        record(RUN, "S1", status="running")
+        entry = group_state(RUN, "S1")
+        text = tasks_of(*S1_ROWS)
+        group = next(g for g in db.groups(db.parse_tasks(text)) if g.id == "S1")
+        tasks = db.parse_tasks(db.move_to_in_progress(text, group, BRANCH, WORKTREE, NOW.date()))
+        self.assertEqual(["S1"], dr.running_ids({"S1": entry}, tasks))
+        for status in dr.CLOSED:
+            with self.subTest(status=status):
+                self.assertEqual([], dr.running_ids({"S1": {**entry, "status": status}}, tasks))
+
+
+class HandbackStoreTests(InRoot):
+    """handbacks.json has every night and the owner's `replace` as its writers."""
+
+    def setUp(self):
+        super().setUp()
+        (self.root / dr.HANDBACKS).parent.mkdir(parents=True)
+
+    def test_a_change_keeps_what_another_process_recorded_since(self):
+        dr._save_handbacks(".", {"a": {"n": 1}, "b": {"n": 1}})
+        dr._change_handback(".", "a", {"n": 2}, was={"n": 1})
+        self.assertEqual({"a": {"n": 2}, "b": {"n": 1}}, dr._handbacks("."))
+        with self.assertRaisesRegex(db.Refusal, "a changed meanwhile; nothing was written"):
+            dr._change_handback(".", "a", {"n": 3}, was={"n": 1})
+        dr._change_handback(".", "a", None)
+        dr._change_handback(".", "gone", None)
+        self.assertEqual({"b": {"n": 1}}, dr._handbacks("."))
+
+    def test_every_change_waits_for_the_stores_one_lock(self):
+        dr._save_handbacks(".", {"a": {}})
+        seen, real = [], dr._save_handbacks
+
+        def saved(root, store):
+            seen.append(try_lock_elsewhere((self.root / dr.HANDBACKS).parent, 0.2))
+            real(root, store)
+        with mock.patch.object(dr, "_save_handbacks", saved):
+            dr._change_handback(".", "b", {"n": 1})
+            self.assertEqual(["a", "b"], sorted(dr._handbacks(".")))
+            dr.gone_records(".", True)
+        self.assertEqual({}, dr._handbacks("."))
+        self.assertEqual(2, len(seen))
+        for said in seen:
+            self.assertRegex(said, "^refused: .*was held by another writer")
+        source = Path(dr.__file__).read_text(encoding="utf-8")
+        callers = {function.name for function, call, _ in _call_sites(ast.parse(source))
+                   if _named(call, "_save_handbacks")}
+        self.assertEqual({"_change_handback", "gone_records"}, callers, "a writer past the lock")
+
+
+class SpelledPathTests(InRoot):
+    """The paths a hand-back names, against real git and the disk's own spelling."""
+
+    def setUp(self):
+        super().setUp()
+        self.tree = self.root / "tree"
+        (self.tree / "docs").mkdir(parents=True)
+        (self.tree / "docs" / "Guide.md").write_text("text\n", encoding="utf-8")
+        (self.tree / ".gitignore").write_text("local/\n*.secret\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q", str(self.tree)], check=True, capture_output=True)
+
+    def test_an_ignored_file_is_none_git_status_will_name(self):
+        self.assertEqual(
+            {"docs/Guide.md"},
+            dr._tree_paths(self.tree, ["docs/Guide.md", "local/settings.json", "a.secret"]))
+        self.assertEqual(set(), dr._tree_paths(self.tree, ["local/settings.json"]))
+        # Where git cannot say, every path stays, which holds the group.
+        with mock.patch.object(dr, "_child", return_value=(128, "", "fatal")):
+            self.assertEqual({"a.secret"}, dr._tree_paths(self.tree, ["a.secret"]))
+
+    def test_an_applied_receipt_already_there_is_refused_for_a_script_of_ignored_files_alone(self):
+        receipt = "artifacts/handoff/x.py.receipt"
+        (self.tree / receipt).parent.mkdir(parents=True)
+        (self.tree / receipt).write_text(f"{dr.APPLIED}\n", encoding="utf-8")
+        dr._applied_early(self.tree, {"script": "x.py", "receipt": receipt, "paths": ["docs/Guide.md"]})
+        with self.assertRaises(db.Refusal):
+            dr._applied_early(self.tree, {"script": "x.py", "receipt": receipt, "paths": ["local/settings.json"]})
+
+    def test_a_directory_and_another_case_are_refused(self):
+        dr._spelled_paths(self.tree, ["docs/Guide.md", "docs/new.md", "new/x.md", "../outside.md"])
+        with self.assertRaisesRegex(db.Refusal, "docs is a directory"):
+            dr._spelled_paths(self.tree, ["docs"])
+        if not (self.tree / "DOCS").exists():
+            return
+        for path in ("docs/guide.md", "Docs/new.md"):
+            with self.subTest(path=path), self.assertRaisesRegex(db.Refusal, "another case"):
+                dr._spelled_paths(self.tree, [path])
+
+
+class WatchPidTests(InRoot):
+    def test_a_pid_handed_out_again_is_no_running_watch(self):
+        directory = state_dir()
+        directory.mkdir(parents=True)
+        pid = os.getppid()
+        started = dr._started(pid)
+        self.assertIsNotNone(started)
+        for text, running in (
+            (f"{pid} {started:.0f}\n", True),
+            (f"{pid} {started - 3600:.0f}\n", False),
+            (f"{pid}\n", True),
+            (f"{pid} soon\n", False),
+            ("999999999 1\n", False)
+        ):
+            with self.subTest(text=text):
+                (directory / dr.WATCH_PID).write_text(text, encoding="utf-8")
+                self.assertIs(running, dr._watching(directory))
+        (directory / dr.WATCH_PID).write_text(f"{pid} 1\n", encoding="utf-8")
+        with mock.patch.object(dr.hang_watch, "processes", dict):
+            self.assertTrue(dr._watching(directory), "a start nobody can read leaves the pid's word")
+
+    def test_a_watch_records_when_it_started(self):
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        record(RUN, "S9", status="running", pid=os.getpid())
+        Path("todo.md").write_text(tasks_of(line(depends="OWNER")), encoding="utf-8")
+        seen = []
+        with mock.patch.object(dr, "WATCH_LIMIT", dr.WATCH_STEP), \
+                mock.patch.object(dr, "SLEEP", lambda _: seen.append((state_dir() / dr.WATCH_PID).read_text("utf-8"))):
+            run_cli(["watch", RUN, "--tasks", "todo.md"])
+        self.assertEqual(f"{os.getpid()} {dr._started(os.getpid()):.0f}".split()[0], seen[0].split()[0])
+        self.assertAlmostEqual(dr._started(os.getpid()), float(seen[0].split()[1]), delta=dr.WATCH_TOLERANCE)
+
+
+class StateLockWaitTests(unittest.TestCase):
+    def test_a_waiter_outlasts_the_reads_a_launch_may_hold_the_lock_over(self):
+        one = (len(db.READ_RETRIES) + 1) * db.CHILD_TIMEOUT + sum(db.READ_RETRIES)
+        self.assertGreaterEqual(dr.STATE_LOCK_SECONDS, 8 * one)
+
+
+class OwnSessionTests(InRoot):
+    """An executor in a session of its own, which ends with the `run` that waits on it."""
+
+    CODE = """import subprocess, sys
+import dispatch_run as dr
+child = subprocess.Popen([sys.executable, "-P", "-c", "import time; time.sleep(60)"], **dr.OWN_SESSION)
+print(child.pid, flush=True)
+with dr._ended_with_run(child):
+    child.wait()
+"""
+
+    @unittest.skipUnless(os.name == "posix", "Windows has no process group a signal reaches")
+    def test_the_executor_leads_its_own_group_and_ends_with_the_run(self):
+        run = subprocess.Popen(
+            [sys.executable, "-P", "-c", self.CODE],
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+            env={**os.environ, "PYTHONPATH": str(Path(dr.__file__).resolve().parent)})
+        self.addCleanup(run.stdout.close)
+        self.addCleanup(run.kill)
+        pid = int(run.stdout.readline())
+        self.assertEqual(pid, os.getpgid(pid))
+        time.sleep(0.5)
+        run.send_signal(signal.SIGTERM)
+        self.assertEqual(128 + signal.SIGTERM, run.wait(20))
+        until = time.monotonic() + 10
+        while dr.alive(pid) and time.monotonic() < until:
+            time.sleep(0.05)
+        self.assertFalse(dr.alive(pid))
+
+    def test_the_executor_is_started_so_and_left_alone_once_it_ended(self):
+        make_worktree(WORKTREE)
+        started, real = [], dr.subprocess.Popen
+
+        def popen(argv, **kwargs):
+            started.append(kwargs)
+            return real(argv, **kwargs)
+        with mock.patch.object(dr.subprocess, "Popen", popen):
+            run_fake_claude()
+        launched = [kwargs for kwargs in started if "cwd" in kwargs and kwargs.get("stdin") == subprocess.PIPE]
+        self.assertEqual([os.name != "nt"], [kwargs.get("start_new_session", False) for kwargs in launched])
 
 
 if __name__ == "__main__":

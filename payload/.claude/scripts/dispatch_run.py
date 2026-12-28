@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import stat
 import struct
 import subprocess
@@ -30,6 +31,7 @@ from pathlib import Path
 from dispatch_board import (
     BATCH_HELD,
     BRANCH_NAME,
+    CHILD_TIMEOUT,
     Claim,
     DATE,
     DEPENDS,
@@ -43,6 +45,7 @@ from dispatch_board import (
     NOT_OWNERS,
     OWNER,
     PR_BODY,
+    READ_RETRIES,
     ROW_GROUP,
     SENT_BACK,
     YIELD_DUE,
@@ -70,6 +73,7 @@ from dispatch_board import (
     _own_issues,
     _own_slug,
     _read,
+    _read_or_refuse,
     _row,
     _unmarked,
     _without_owner,
@@ -188,9 +192,12 @@ WINDOW = timedelta(hours=5, minutes=10)
 # or a week, which the crash cap never counts, so a forged one would relaunch a session all night.
 RATE_LIMIT_KIND = re.compile(r"rate_limit(?:_error|_exceeded)?", re.IGNORECASE)
 ISO_STAMP = r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?"
+MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 # A time counts as the reset only right after a reset phrase; any other date in the text is about something else.
 RESET_PATTERN = re.compile(
-    rf"\breset(?:s)?\s+(?:at\s+|on\s+)?(?:(?P<iso>{ISO_STAMP})|(?P<hour>\d{{1,2}})(?![\d-])(?::(?P<minute>\d{{2}}))?"
+    rf"\breset(?:s)?\s+(?:at\s+|on\s+)?(?:(?P<iso>{ISO_STAMP})"
+    rf"|(?:(?P<month>{'|'.join(MONTHS)})[a-z]*\.?\s+(?P<day>\d{{1,2}})(?:\s*,\s*|\s+)(?:at\s+)?)?"
+    r"(?P<hour>\d{1,2})(?![\d-])(?::(?P<minute>\d{2}))?"
     r"\s*(?P<half>[ap]\.?m\b\.?)?(?:\s*\((?P<zone>[A-Za-z_]+(?:/[A-Za-z_+-]+)+)\))?)",
     re.IGNORECASE)
 RESET_KEYS = ("resetsAt", "resets_at", "resetAt", "reset_at")
@@ -328,9 +335,12 @@ def reused(state, gid, keys=None):
 
 # state.json has more than one writer at once: a night's own loop, and the board commands it starts, `tasks`,
 # `launch`, `result` and `verify` among them. Each load-modify-save holds this file's lock, so no writer's update lands on a copy read before
-# another's and erases it. A holder reads GitHub at most, so the wait is bounded well past any one of those.
+# another's and erases it. A holder may read GitHub several times in one step, `launch` the most, each read made again
+# after a drop, so the wait is bounded past all of them. The system frees a dead holder's lock, so only a slow one is
+# waited for.
 STATE_LOCK = "state.lock"
-STATE_LOCK_SECONDS = 120
+STEP_READS = 10
+STATE_LOCK_SECONDS = STEP_READS * ((len(READ_RETRIES) + 1) * CHILD_TIMEOUT + sum(READ_RETRIES))
 STATE_LOCK_PAUSE = 0.05
 _STATE_HELD = {}
 
@@ -469,7 +479,9 @@ def _record_move(directory, gid, moved):
         old = state.get("groups", {}).get(gid)
         # A group an outage sent back `pending` carries where its own move said it was sent from, as it never launched.
         if isinstance(old, dict) and old.get("status") in ("returned", "pending"):
-            sent = {key: old.get(key) for key in SENT_FROM} if old.get("worktree") else old.get("sent_back")
+            # When it launched goes too, so `_last_sent` sees that launch spend an earlier night's yield or stop.
+            sent = ({key: old.get(key) for key in (*SENT_FROM, "launched")} if old.get("worktree")
+                    else old.get("sent_back"))
             # The session that yielded is the same work: what it spent and filed is the group's, whatever comes of it.
             if _yield_of(old):
                 sent = {key: _yield_of(old).get(key) for key in (*SENT_FROM, *YIELD_KEYS)}
@@ -957,6 +969,8 @@ def load_state(directory):
         state = json.loads(_read(path))
     except FileNotFoundError:
         raise Refusal(f"{path} is missing; the run was never started") from None
+    except OSError as error:
+        raise Refusal(f"could not read {path}: {error}") from None
     except ValueError as error:
         raise Refusal(f"{path} is not JSON: {error}") from None
     if not isinstance(state, dict) or not isinstance(state.get("groups", {}), dict):
@@ -1046,7 +1060,7 @@ CLOSED = ("done", "returned", "pending", "closed")
 
 def _in_progress_keys(tasks_path):
     try:
-        return {row.key for row in parse_tasks(_read(tasks_path)).in_progress}, None
+        return {row.key for row in parse_tasks(_read_or_refuse(tasks_path)).in_progress}, None
     except (OSError, ValueError, Refusal) as error:
         return None, f"the task list {tasks_path} could not be read: {error}"
 
@@ -1499,10 +1513,11 @@ def row_paths(root, branch):
 
 def running_ids(entries, tasks):
     """The groups this run moved whose rows are still in In progress and that have not merged: those `wake` holds."""
-    # A merged group holds nothing: a key of its In progress is an issue it landed a part of, which another group holds.
+    # A closed group holds nothing: a key of its In progress is an issue it landed a part of or was sent back from,
+    # which another group or session holds.
     held_keys = {r.key for r in tasks.in_progress}
     return [gid for gid, entry in entries.items()
-            if "rows" in entry and entry.get("status") != "done"
+            if "rows" in entry and entry.get("status") not in CLOSED
             and set(_field(entry, gid, "keys", _texts)) & held_keys]
 
 
@@ -1821,7 +1836,7 @@ def split_issue(root, run, number, tasks_path, today, body_source, open_source, 
     # One cut short is finished in either mode, since its issue launches nothing until it is.
     if mode_of(state) != "speed" and before is None:
         raise Refusal(f"{run} runs in economy, which keeps an issue in one group")
-    candidates = groups(parse_tasks(_read(tasks_path)))
+    candidates = groups(parse_tasks(_read_or_refuse(tasks_path)))
     group = next((g for g in candidates if number in _own_issues(g)), None)
     if group is None or len(group.rows) > 1:
         raise Refusal(f"#{number} has no group of its own in Remaining")
@@ -1847,7 +1862,7 @@ def split_issue(root, run, number, tasks_path, today, body_source, open_source, 
         body_source(number),
         parts,
         texts,
-        fresh_groups(parse_tasks(_read(tasks_path)), group.id[0], len(parts), state.get("groups", {})))
+        fresh_groups(parse_tasks(_read_or_refuse(tasks_path)), group.id[0], len(parts), state.get("groups", {})))
     digests = [issue_filing.digest(text) for text in texts]
     filed = list(before["parts"]) if before else []
     if filed and before.get("texts") != digests[:len(filed)]:
@@ -1888,8 +1903,38 @@ def running_holds(root, directory, tasks, bodies, branch_source):
     return {g.id: (claims[g.id], _own_issues(g)) for g in running}
 
 
+def _ignored(tree, paths):
+    """Those of `paths` git ignores in `tree`, whose edits `git status` never names. Where git cannot say, none, which
+    holds a group rather than resume it."""
+    exe = path_which("git")
+    if not paths or not exe:
+        return set()
+    code, out, _ = _child([exe, "-c", "core.quotePath=false", "check-ignore", "--", *sorted(paths)], tree)
+    return set(out.splitlines()) if code == 0 else set()
+
+
+def _spelled_paths(tree, paths):
+    """Refuse a path of `paths` that `git status` could never name as it is spelled: a directory, whose files it names,
+    or a name another case of which is on the disk."""
+    for path in _inside(tree, paths):
+        here = Path(os.path.realpath(tree))
+        if (here / path).is_dir():
+            raise Refusal(f"{path} is a directory; --paths takes each file the script edits")
+        for name in path.split("/"):
+            # A name the file system finds and its directory does not list is found by another case alone.
+            if os.path.lexists(here / name) and name not in os.listdir(here):
+                raise Refusal(f"{path} is spelled in another case than the file on the disk")
+            here /= name
+
+
 def _tree_paths(tree, paths):
-    """Those of `paths` inside `tree`, as `git status` names them: a script may edit a file no checkout holds."""
+    """Those of `paths` inside `tree` that `git status` names once edited: a script may edit a file no checkout holds,
+    or one git ignores."""
+    found = _inside(tree, paths)
+    return found - _ignored(tree, found)
+
+
+def _inside(tree, paths):
     top, found = os.path.realpath(tree), set()
     for path in paths:
         # A relative path is read from the tree as it is spelled; only an absolute one can reach it through a link.
@@ -1972,6 +2017,7 @@ def write_resume_record(tree, group, script, issues, paths, edits=True):
         "receipt": f"{script}.receipt",
         "paths": paths}
     _resume_fields(data, name="the record")
+    _spelled_paths(tree, paths)
     _script_checks(tree, script, edits)
     changed = _changed_paths(tree)
     if changed:
@@ -2111,6 +2157,7 @@ def replace_handback(root, worktree, script, paths):
         "receipt": f"{script}.receipt",
         "paths": sorted(set(data["paths"] if paths is None else paths))}
     _resume_fields({key: new[key] for key in RESUME_KEYS}, name="the replacement")
+    _spelled_paths(tree, new["paths"])
     _script_checks(tree, script)
     _worktree_on(root, worktree, data["branch"])
     at = git(tree, "rev-parse", "HEAD").strip()
@@ -2121,8 +2168,7 @@ def replace_handback(root, worktree, script, paths):
         raise Refusal(f"{worktree} is not clean: {one_line(', '.join(sorted(changed)), 200)}; {old} failed, so "
                       "it edited nothing, and an edit made since is no replacement's")
     _applied_early(tree, new)
-    store[worktree] = {**new, "sha256": _sha256(tree / script)}
-    _save_handbacks(root, store)
+    _change_handback(root, worktree, {**new, "sha256": _sha256(tree / script)}, was=store[worktree])
     return f"resume replaced {data['group']}: {script} for {old} in {worktree}"
 
 
@@ -2248,6 +2294,25 @@ def _handbacks(root):
     return store
 
 
+def _handbacks_lock(root):
+    """Hold the store for one load-modify-save: every night's own state lock is another file, and the owner's `replace`
+    holds none. Taken inside a run's state lock or alone, never the other way round."""
+    return state_lock((Path(root) / HANDBACKS).parent)
+
+
+def _change_handback(root, worktree, record, was=None):
+    """Write `record` as `worktree`'s in the store as it is now, or drop its record for None, leaving every other's
+    alone. With `was`, refused where the store no longer holds that."""
+    with _handbacks_lock(root):
+        store = _handbacks(root)
+        if was is not None and store.get(worktree) != was:
+            raise Refusal(f"{HANDBACKS}'s {worktree} changed meanwhile; nothing was written")
+        if record is None and worktree not in store:
+            return
+        store.pop(worktree, None)
+        _save_handbacks(root, store if record is None else {**store, worktree: record})
+
+
 def _save_handbacks(root, store):
     path = Path(root) / HANDBACKS
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -2289,9 +2354,7 @@ def record_handback(root, run, gid, entry, text):
     tree = Path(root) / worktree
     try:
         # An earlier record goes first, so a back that records nothing new leaves nothing old to resume on.
-        store = _handbacks(root)
-        if store.pop(_slash(worktree), None) is not None:
-            _save_handbacks(root, store)
+        _change_handback(root, _slash(worktree), None)
         if not os.path.lexists(tree / RESUME_RECORD):
             return None
         try:
@@ -2316,7 +2379,7 @@ def record_handback(root, run, gid, entry, text):
             raise Refusal(f"{worktree} is not clean: {one_line(', '.join(sorted(changed)), 200)}")
         _applied_early(tree, data)
         rows = _returned_rows(entry, gid, text)
-        store[_slash(worktree)] = {
+        record = {
             "run": run,
             "group": gid,
             "issues": issues,
@@ -2327,7 +2390,7 @@ def record_handback(root, run, gid, entry, text):
             "paths": sorted(set(data["paths"])),
             "sha256": _sha256(tree / data["script"]),
             "rows": rows}
-        _save_handbacks(root, store)
+        _change_handback(root, _slash(worktree), record)
     except Refusal as why:
         return f"resume not recorded {gid}: {why}"
     return f"resume recorded {gid}: {data['script']} in {worktree}"
@@ -2422,7 +2485,8 @@ def gone_records(root, drop):
     if not gone or not drop:
         return [f"resume held {worktree}: its worktree is gone; board --run drops its record" for worktree in gone]
     try:
-        _save_handbacks(root, {worktree: record for worktree, record in store.items() if worktree not in gone})
+        with _handbacks_lock(root):
+            _save_handbacks(root, {each: record for each, record in _handbacks(root).items() if each not in gone})
     except (OSError, Refusal) as why:
         return [f"resume held {worktree}: its worktree is gone and its record was not dropped: {one_line(why, 200)}"
                 for worktree in gone]
@@ -2696,7 +2760,9 @@ def _last_sent(entries, own, sent_of):
         sent = sent_of(entry)
         if entry.get("kind") == "sync" or not own & set(_entry_issues(entry)):
             continue
-        at = _parse_stamp((sent or entry).get("launched"))
+        # A group moved again and not launched yet keeps its last launch under `sent_back`.
+        moved = entry.get("sent_back") if isinstance(entry.get("sent_back"), dict) else {}
+        at = _parse_stamp((sent or entry).get("launched") or moved.get("launched"))
         if at is not None and (last is None or at >= last[0]):
             last = at, sent
     return last[1] if last else None
@@ -3349,7 +3415,7 @@ def _launch_moved(
     if not BRANCH_NAME.fullmatch(branch):
         raise Refusal(f"{branch!r} is not a branch name")
     keys = _field(entry, gid, "keys", _texts)
-    held = [r for r in parse_tasks(_read(tasks_path)).in_progress if r.group == gid]
+    held = [r for r in parse_tasks(_read_or_refuse(tasks_path)).in_progress if r.group == gid]
     if sorted(r.key for r in held) != sorted(keys):
         raise Refusal(f"In progress does not hold {gid}'s rows {', '.join(keys)}")
     named = sorted({row_branch(r) or "none" for r in held})
@@ -3407,9 +3473,7 @@ def _launch_moved(
     # launch of the worktree, so an executor that ends again with the tree as the script left it is not resumed on
     # every wake. A plain launch meets an unreadable store as one that records nothing, which resumes nothing either.
     try:
-        store = _handbacks(root)
-        if store.pop(_slash(worktree), None) is not None:
-            _save_handbacks(root, store)
+        _change_handback(root, _slash(worktree), None)
     except Refusal as refused:
         if found:
             raise Refusal(f"{gid} is not launched: {refused}") from None
@@ -4044,7 +4108,7 @@ def run_session(root, run, gid, open_source=None):
         over=lambda pr, by: _runs_over(root, pr, by))
     load = task_load.Load(child.pid, directory / f"{gid}{task_load.SUFFIX}", watch.account)
     try:
-        with awake.Awake() as held:
+        with _ended_with_run(child), awake.Awake() as held:
             out, err = _wait_watching(child, text.encode("utf-8"), watch, held, _landing_follower(root, entry), load)
     finally:
         load.close()
@@ -4067,6 +4131,37 @@ def run_session(root, run, gid, open_source=None):
     if watch.lingered:
         record["lingered"] = watch.lingered
     _write(directory / f"{gid}.session.json", json.dumps(record, ensure_ascii=False, indent=1) + "\n")
+
+
+# On Linux and macOS an executor leads a session, and so a process group, of its own. `hang_watch.py` stops a hung
+# command's tree there, and an orphan ending in a group with a stopped process can bring SIGHUP to all of it: whether
+# Claude Code gives its shells a group is not known, and shared with the night, that would end the night.
+OWN_SESSION = {} if os.name == "nt" else {"start_new_session": True}
+
+
+@contextlib.contextmanager
+def _ended_with_run(child):
+    """End the executor's own group with the `run` that waits on it, by a signal that ends `run` or by an error: in a
+    session of its own it no longer gets what the terminal sends the night. Windows has no such group."""
+    if os.name == "nt":
+        yield
+        return
+
+    def leave(number, _frame):
+        raise SystemExit(128 + number)
+    before = {}
+    # Python sets a handler in its main thread alone; one another holder set, or a nohup's ignored SIGHUP, is kept.
+    if threading.current_thread() is threading.main_thread():
+        before = {number: signal.signal(number, leave) for number in (signal.SIGTERM, signal.SIGHUP)
+                  if signal.getsignal(number) is signal.SIG_DFL}
+    try:
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+        if child.poll() is None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(child.pid, signal.SIGKILL)
 
 
 HANG_STEP = hang_watch.TRACK
@@ -4243,7 +4338,8 @@ def _start(root, directory, run, gid, entry, flag, pid_file, earlier=False, open
             env=env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE)
+            stderr=subprocess.PIPE,
+            **OWN_SESSION)
     except OSError as error:
         _remove_temp(scratch)
         raise Refusal(f"could not start claude: {error}") from None
@@ -4663,9 +4759,18 @@ def _zone(name):
         return None
 
 
+def _nearest_day(at, month, day):
+    """`at` moved to that day of the year nearest to it, as a notice names no year; None for a day no year near has."""
+    found = []
+    for year in (at.year - 1, at.year, at.year + 1):
+        with contextlib.suppress(ValueError):
+            found.append(at.replace(year=year, month=month, day=day))
+    return min(found, key=lambda each: abs(each - at), default=None)
+
+
 def _text_reset(text, base):
-    """The reset a limit notice names after a reset phrase: an ISO time after the session ended, else the next
-    such clock time."""
+    """The reset a limit notice names after a reset phrase: an ISO time or a day's after the session ended, else the
+    next such clock time."""
     for match in RESET_PATTERN.finditer(text):
         if match["iso"]:
             stamp = _parse_stamp(match["iso"])
@@ -4684,7 +4789,11 @@ def _text_reset(text, base):
             continue
         local = base.astimezone(_zone(match["zone"]))
         at = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if at <= local:
+        if match["month"]:
+            at = _nearest_day(at, MONTHS.index(match["month"].lower()) + 1, int(match["day"]))
+            if at is None or at <= local:
+                continue
+        elif at <= local:
             at += timedelta(days=1)
         return at.astimezone(timezone.utc)
     return None
@@ -5719,12 +5828,28 @@ UNSEEN_GRACE = 2 * WATCH_STEP
 WATCH_PID = "watch.pid"
 
 
+# How far apart two reads of one process's start may be, in seconds, a clock set meanwhile included.
+WATCH_TOLERANCE = 60.0
+
+
+def _started(pid):
+    proc = hang_watch.processes().get(pid)
+    return None if proc is None else proc.started
+
+
 def _watching(directory):
+    """Whether another process's watch runs: its pid file outlives a watch that was killed, and the system hands the
+    pid out again, so the process must have started when the file says the watch did."""
     try:
-        pid = int((directory / WATCH_PID).read_text(encoding="utf-8").strip())
+        pid, *started = (directory / WATCH_PID).read_text(encoding="utf-8").split()
+        pid, started = int(pid), float(started[0]) if started else None
     except (OSError, ValueError):
         return False
-    return pid != os.getpid() and alive(pid)
+    if pid == os.getpid() or not alive(pid):
+        return False
+    now_started = None if started is None else _started(pid)
+    # A start nobody recorded or can read leaves the pid's word, since a second watch is the worse mistake.
+    return now_started is None or abs(now_started - started) <= WATCH_TOLERANCE
 
 
 def _ended_unseen(root, directory, state):
@@ -5752,7 +5877,7 @@ def _ended_unseen(root, directory, state):
 
 
 def _unplaced_numbers(tasks_path):
-    return {r.number for r in unplaced(parse_tasks(_read(tasks_path)))}
+    return {r.number for r in unplaced(parse_tasks(_read_or_refuse(tasks_path)))}
 
 
 def _parked(tasks):
@@ -5763,7 +5888,7 @@ def _parked(tasks):
 def _on_issues(tasks_path):
     """The Remaining rows whose *Depends on* names an issue, this repository's or another's: the only rows a close can
     free."""
-    return [r for r in parse_tasks(_read(tasks_path)).remaining if r.number is not None
+    return [r for r in parse_tasks(_read_or_refuse(tasks_path)).remaining if r.number is not None
             and (FOREIGN_REF.search(r.cells[DEPENDS]) or ISSUE_REF.search(DATE.sub(" ", r.cells[DEPENDS])))]
 
 
@@ -5811,14 +5936,15 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
     pid_file = directory / WATCH_PID
-    _write(pid_file, f"{os.getpid()}\n")
+    own = _started(os.getpid())
+    _write(pid_file, f"{os.getpid()}{'' if own is None else f' {own:.0f}'}\n")
     try:
         # From the number the last wake shared by, so a raise made while the night launched what it named counts.
         lowest = load_state(directory).get("woke_pairs")
         seen, waited, lowest = _unplaced_numbers(tasks_path), 0.0, lowest if _number(lowest) or lowest == 0 else None
         # A refused wake recorded what woke it and acted on none of it, so the watch wakes the night again.
         refused_at = None
-        parked = _parked(parse_tasks(_read(tasks_path)))
+        parked = _parked(parse_tasks(_read_or_refuse(tasks_path)))
         # Whether the night runs nothing and waits for heavy work, seen here or left so by its last wake: the watch goes
         # on then until the release, or until that wait is over.
         waits = None
@@ -5864,7 +5990,7 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
                 if lowest is not None and pairs > lowest and pairs > running:
                     return f"pairs: {lowest} to {pairs}"
                 lowest = pairs if lowest is None else min(lowest, pairs)
-            tasks = parse_tasks(_read(tasks_path))
+            tasks = parse_tasks(_read_or_refuse(tasks_path))
             new = sorted({r.number for r in unplaced(tasks)} - seen)
             if new:
                 return "to place: " + " ".join(f"#{n}" for n in new)
@@ -6038,7 +6164,7 @@ def _wake(
         return out + ["end: week"]
     if any(entry.get("status") == "account" for entry in entries.values()):
         return out + ["end: account"]
-    tasks = parse_tasks(_read(tasks_path))
+    tasks = parse_tasks(_read_or_refuse(tasks_path))
     # Above each `launch:` line and the drained and held endings, so a row no session placed never sits in silence.
     syncs = _active_syncs(entries)
     if any(map(_runs_alone, syncs.values())):
@@ -6304,7 +6430,7 @@ def _lift_answered(root, tasks_path, tasks, bodies, listed, state):
     freed = _settled(root, state, tasks, bodies, listed)
     if not freed:
         return tasks, []
-    text = _read(tasks_path)
+    text = _read_or_refuse(tasks_path)
     lifted, said = lift_settled(text, settled_lines(tasks, freed), "wake")
     if lifted != text:
         _write(tasks_path, lifted)
@@ -6602,7 +6728,7 @@ def report(root, run, tasks_path, today, open_source, owned_source):
     flag, unlifted = berserk(state)
     lifted = _released(state)
     filed = _filed_overnight(state, entries)
-    tasks = parse_tasks(_read(tasks_path))
+    tasks = parse_tasks(_read_or_refuse(tasks_path))
     open_set = OpenIssues.of(open_source())
     unfixable = _unfixable(root, tasks, open_set, today)
     listed = {row.key for row in tasks.in_progress}
@@ -6779,7 +6905,7 @@ def night_result(root, run, tasks_path, today, open_source, owned_source, limit=
     state = load_state(directory)
     entries = {gid: entry for gid, entry in state.get("groups", {}).items() if isinstance(entry, dict)}
     store, merged, handbacks = _handbacks(root), [], []
-    tasks = parse_tasks(_read(tasks_path))
+    tasks = parse_tasks(_read_or_refuse(tasks_path))
     open_set, owned = OpenIssues.of(open_source()), owned_source()
     unfixable = _unfixable(root, tasks, open_set, today)
     followed = _later_syncs(entries)
