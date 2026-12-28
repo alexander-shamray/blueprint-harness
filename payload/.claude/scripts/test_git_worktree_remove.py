@@ -160,6 +160,26 @@ class RemoveShape(AWorktreeToRemove):
         self.assertFalse(run_bash('[ -e "$W" ]', W=f"{root}/checkout/.claude/worktrees/deep").returncode == 0)
         self.assertNotIn("feat/deep", run_bash('git -C "$C" worktree list --porcelain', C=f"{root}/checkout").stdout)
 
+    def test_its_copy_in_a_distribution_is_swept_with_it_where_a_machine_has_made_one(self):
+        # A stand-in beside a copy of the helper, so no case starts a distribution. Its failure is not the removal's.
+        for made, fails in ((False, False), (True, False), (True, True)):
+            with self.subTest(made=made, fails=fails):
+                root, path = self.fixture()
+                scripts, swept = path / "scripts", path / "swept"
+                shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+                (scripts / "suite_side.py").write_text(
+                    f"import sys\nopen({str(swept)!r}, 'w').write(' '.join(sys.argv[1:]))\nsys.exit({int(fails)})\n",
+                    encoding="utf-8")
+                if made:
+                    (path / "data" / "blueprint-harness" / "suite-copies").mkdir(parents=True)
+                result = self.remove(
+                    f"{root}/checkout",
+                    script=bash_path(scripts / REMOVE.name),
+                    LOCALAPPDATA=str(path / "data"))
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertFalse(self.registered(root))
+                self.assertEqual("sweep" if made else None, swept.read_text() if swept.exists() else None)
+
     def test_untracked_work_is_refused_and_kept(self):
         root, _ = self.fixture()
         run_bash('printf x > "$W/notes.txt"', W=f"{root}/checkout/.claude/worktrees/probe")

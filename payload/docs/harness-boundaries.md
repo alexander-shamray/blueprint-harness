@@ -35,6 +35,7 @@ its first line.
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
 | Headless dispatched sessions | Unattended `claude -p` executors, what holds them, why no grant was added, and the night's residuals: a refusal read in the morning, and the weekly stop. |
 | The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, the heavy-work lock a run on eight workers holds, the bound on a class, its `--selective` run and the bound on it, the green run a later one rests on, its `--slice` parts and the time each run records. |
+| The suites in a WSL distribution | suite_side.py bringing a worktree to the distribution a Windows machine names and proving the copy, which tests stay on Windows and how they are found, what crosses, the one bound over both sides, the setup a person starts, and what is left open. |
 | The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, why only a cleanly read merge commit may skip, and the one exception, a leg `main` has already proved. |
 | Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, the drift gate that holds them, and the gates' accepted accident-only scope. |
 
@@ -4522,6 +4523,75 @@ since a run's exit is its tests', never its record's. `harness_timings.py
 report` prints p50, p90 and the maximum per script and mode and the slowest
 classes; a check script records itself with `harness_timings.py record
 --script <name> --wall <seconds> --exit <code>`.
+
+## The suites in a WSL distribution
+
+The suites start thousands of short processes, and a process start is what
+Windows is slow at: on 2026-12-28, 39 of them took 824 s on Windows and 170 s
+in Ubuntu under WSL 2 on the same machine (blueprint-harness#1047). So on a
+Windows machine that names a distribution, `shard-harness-suite.py` runs them
+there, through `suite_side.py`.
+
+**The setting is the machine's.** It is
+`%LOCALAPPDATA%\blueprint-harness\suite-side.json`, a distribution and its
+user, which the setup writes. No command, permission rule or argument names a
+side, so there is one way to run a suite. With no setting, or a distribution
+that does not start, the run is on Windows as before and says why once, with
+the setup's command. A distribution stops by itself when idle, and its start,
+6 to 13 seconds when measured, is waited for up to `START_TIMEOUT`.
+
+**The copy is git's.** Read through `/mnt/c` the tree would give the gain away,
+so it stands on the distribution's own disk, one copy a worktree. The
+worktree's commit, index and files, edits and new files included, are written
+as trees into a temporary object directory, so the repository gains nothing,
+and only the objects the distribution's store lacks are sent. What git ignores
+is not sent. The copy has the worktree's branch, its `origin/main` and its
+staged state, since suites read them, and what an earlier run left is removed.
+
+**A copy that is not the worktree runs nothing.** Every file there is hashed
+again and the tree compared, and the worktree is read a second time, so an edit
+made while it was copied is caught too. A difference exits 2. So does a copy
+that failed once the distribution had answered, and a run that left no record
+or one that does not bear out its exit and its count of tests: none may read as
+a pass, and none falls back in silence.
+
+**What tests Windows is found by reading the tests.** A test stays on Windows
+when it, its class's fixtures or anything of its module it reaches names a mark
+of Windows: `os.name`, `sys.platform`, `msvcrt`, PowerShell, a job object, a
+path conversion. Whatever then skips itself in Linux is run on Windows as well,
+so a mark the reading does not know costs time and not a test. A module that
+cannot be read stays whole. `test_suite_side.py` holds the reading to every
+test the suites themselves mark as Windows', found by another pattern, and holds
+it to leave most tests free. CI's Windows slices run every suite as before.
+
+**One bound holds over both sides.** The sides run one after the other under
+the lock and the share the run already has, so a run never has more workers
+than it would on Windows alone. `wsl.exe` outlives a runner that is ended, so
+the run in the distribution ends itself and its workers once the pipe its order
+came by closes: none goes on after the lock is let go.
+
+**No secret crosses.** A suite there starts with an empty environment but for
+`HOME`, `TMPDIR`, `PATH` and `LANG`. The home is an empty directory of the
+copy, so the distribution's own login is not found, and `PATH` holds the
+system's programs and the pinned Python alone. A login in the address of
+`origin` is left out.
+
+**A copy goes with its worktree.** `git-worktree-remove.sh` sweeps the copies
+whose worktree is gone, and so does each run, for one removed another way. A
+distribution that does not answer keeps its copy on the record, for the next.
+
+**The setup is a person's to start.** `suite_side.py setup` installs the release
+`RELEASE` names under WSL 2, or takes one that is there as it is, and completes
+it with git, jq, the pinned Python and a user where it has none but root: no
+token, no Claude Code and no Docker integration. Each step looks first, so a
+second run changes nothing and one that was cut short is finished. Without WSL
+it names the administrator's command and stops, and off Windows it does nothing.
+
+**What is left open.** A test that reaches a Windows branch only inside the
+code it runs says nothing of Windows itself, so it runs in Linux, and that
+branch is left to CI's Windows slices. Suites outside `.claude/scripts` stay on
+Windows. A distribution that hangs in the middle of a run is ended by whoever
+bounds the run, not by the runner.
 
 ## The harness legs decision
 

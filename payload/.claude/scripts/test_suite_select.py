@@ -179,7 +179,8 @@ class WhatAChangeSelects(unittest.TestCase):
                 "test_python_hygiene",
                 "test_ship_sync.TheSyncRow",
                 "test_pr_helpers.NoHelperNeedsBash4",
-                "test_suite_select.TheTablesNameWhatTheSuitesHold"}
+                "test_suite_select.TheTablesNameWhatTheSuitesHold",
+                "test_suite_side.WhatTestsWindowsStaysThere"}
             | ANYWHERE,
             chosen)
 
