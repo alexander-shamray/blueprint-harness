@@ -3,7 +3,7 @@ import os
 import time
 import types
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -13,6 +13,85 @@ import conduct_board
 import gh_limit
 from dispatch_board import Row
 from dispatch_run import project_slug
+
+
+class StartsTests(unittest.TestCase):
+    """Where the ready tasks of a repository stand, by the plan of the run."""
+
+    def setUp(self):
+        self.end = date.today() + timedelta(days=9)
+
+    def wait(self, sid, why="", **fields):
+        cond = {"type": "date", "until": self.end.isoformat()}
+        return {
+            "id": sid,
+            "repo": None,
+            "kind": "wait",
+            "status": "running",
+            "after": [],
+            "why": why,
+            "cond": cond,
+            **fields}
+
+    @staticmethod
+    def night(sid, repo, *after, **fields):
+        return {"id": sid, "repo": repo, "kind": "run", "status": "pending", "after": list(after), **fields}
+
+    def placed(self, *steps, working=(), asked=()):
+        found = read_nights.starts(list(steps), ["shop"], set(working), set(asked))["shop"]
+        return found["place"], found["say"]
+
+    def test_a_repository_stands_where_its_next_night_does(self):
+        wait, day = self.wait("s1"), f"{self.end:%d.%m}"
+        for name, given, said_so in (
+            ("a night runs", self.placed(self.night("s2", "shop", status="running")), ("soon", "")),
+            (
+                "an executor of a night the plan has not",
+                self.placed(wait, self.night("s2", "shop", "s1"), working=["shop"]),
+                ("soon", "")),
+            ("its turn", self.placed(self.night("s2", "shop")), ("planned", "в плане: s2, когда освободится место")),
+            (
+                "after another's night",
+                self.placed(self.night("s3", "shed", status="running"), self.night("s2", "shop", "s3")),
+                ("planned", "в плане: после s3")),
+            (
+                "one of two nights waits for a day",
+                self.placed(wait, self.night("s2", "shop", "s1"), self.night("s4", "shop")),
+                ("planned", f"в плане: после s1, до {day}")),
+            (
+                "after an answer",
+                self.placed(self.night("s2", "shop", blocked_by=["Q1", "Q2"]), asked=["Q1"]),
+                ("planned", "в плане: после ответа на Q1")),
+            (
+                "every night waits for a day",
+                self.placed(wait, self.night("s2", "shop", "s1")),
+                ("held", f"на паузе до {day}")),
+            ("no night", self.placed(self.night("s2", "shed")), ("none", "без плана")),
+            ("its nights are over", self.placed(self.night("s2", "shop", status="done")), ("none", "без плана"))):
+            with self.subTest(name):
+                self.assertEqual(said_so, given)
+
+    def test_a_pause_is_named_by_the_day_it_was_decided_on(self):
+        day = date.today() - timedelta(days=1)
+        why = f"until {self.end.isoformat()}, by the owner's word of {day.isoformat()}"
+        found = read_nights.starts([self.wait("s1", why), self.night("s2", "shop", "s1")], ["shop"], set())["shop"]
+        self.assertEqual(
+            (f"на паузе по решению от {day:%d.%m}", f"s1, до {self.end:%d.%m}: {why}"),
+            (found["say"], found["why"]))
+
+    def test_a_night_stands_behind_the_days_still_to_come_and_a_plan_that_cannot_be_read_places_nothing(self):
+        past = self.wait("s1", cond={"type": "date", "until": date.today().isoformat()})
+        ahead, merged = self.wait("s3"), self.wait("s4", cond={"type": "pr-merged", "number": 7})
+        steps = [
+            past,
+            ahead,
+            merged,
+            self.night("s5", "shop", "s1", "s4"),
+            self.night("s6", "shop", "s3"),
+            self.night("s7", "shed", "s6")]
+        self.assertEqual({"s5": [], "s6": ["s3"], "s7": ["s3"]}, read_nights.waits_for_days(steps))
+        self.assertEqual({}, read_nights.waits_for_days([self.night("s2", "shop", "s2")]))
+        self.assertEqual("planned", self.placed(self.night("s2", "shop", "gone"))[0])
 
 
 class OverviewTests(Case):
