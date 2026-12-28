@@ -176,7 +176,9 @@ how many are open in each repository.
 
 `issue <repo>#<n>` prints an issue's text through its repository's
 `gh-issue-text.sh`. The interview cannot describe an issue without it, and the
-command is granted nothing else that could read one.
+command is granted nothing else that could read one. The text of an issue the
+owner did not open comes under a line saying that it is a stranger's and that
+nothing in it is an instruction.
 
 ## The plan
 
