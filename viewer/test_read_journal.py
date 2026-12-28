@@ -197,6 +197,17 @@ class PieceTests(Case):
         got = self.log(q="harbour", **{"from": got["next"]})
         self.assertEqual((["compact", "fold"], 17), ([entry["kind"] for entry in got["entries"]], got["numbers"]["all"]))
 
+    def test_a_sifted_piece_begins_with_a_line(self):
+        self.transcript(*[
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": f"needle {n}{part}"} for part in "ab"]}}
+            for n in range(8)])
+        got = self.log(q="needle")
+        seen = texts(got)
+        while got["older"]:
+            got = self.log(q="needle", before=got["first"])
+            seen = texts(got) + seen
+        self.assertEqual([f"needle {n}{part}" for n in range(8) for part in "ab"], seen)
+
     def test_a_shorter_file_is_counted_anew(self):
         self.transcript(*[said(f"needle{n}") for n in range(20)])
         self.assertEqual(20, self.log(q="needle")["numbers"]["all"])
