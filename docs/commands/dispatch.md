@@ -648,6 +648,7 @@ until it closes`, and the viewer shows the same.
 **It goes before a sync.** `sync-ready` and `sync-launch` refuse with `<g> is
 ready to merge and goes before a sync` while the next `wake` could launch it,
 since a sync first would hold a finished merge for its own review and checks.
+Launched before the sync, such a group merges before it too (*Beside a sync*).
 They read GitHub for it only where a record says a review ended, and pass over a
 group whose launch this run refused, which would hold the sync all night. No
 pair is kept free for the sync while that merge runs, so other groups may
@@ -867,7 +868,8 @@ those declare it. What the rule frees is guarded as any path outside the claim
 is: the executor asks `held` before its first edit there
 (`docs/commands/ship.md`, *Dispatched: the one token /dispatch passes*).
 Another session asks nothing, so an *In progress* row the dispatcher did not
-move keeps every directory its issue names.
+move keeps every directory its issue names, but for a `docs/…` branch that
+changed documents alone, below.
 
 A row that reaches `.claude/` is ready as any other is, on either kind of
 night. The spec has no executor edit there, so `board` held such a row and
@@ -883,7 +885,8 @@ the one the copy was read at. An edit made during the night moves it, and
 the next of them reads the body again, so a body that gained another group's
 file reaches the next launch decision rather than the next night's (#708). The
 text it replaces is kept beside it, and a group already running, or an
-*In progress* row, claims the paths of every text the run read, since its
+*In progress* row but such a `docs/…` branch's, claims the paths of every text
+the run read, since its
 executor may have started on any of them: an edit can widen a running claim
 and never narrow it. Each text is judged alone, so one that named a top-level
 directory and nothing narrower keeps it when an edit adds a file.
@@ -911,6 +914,19 @@ Another session's *In progress* row is left alone and its paths are taken,
 what its branch has changed counting with what its text names (spec §4). That
 can hold a night back; running over another session's half-finished files
 is the anti-goal it prevents (spec §2).
+
+A branch that changed nothing yet, or shared documents alone, says nothing of
+what it will touch, so its row claims every path unless its text names some.
+For a branch whose whole purpose is a document that never ended: on 2026-12-28
+one open design session held a backend night's every ready group
+(blueprint-harness#1747). So a row whose branch is `docs/…` and has changed
+documents alone, paths under `docs/` or Markdown outside `.claude/`, claims
+those and `docs/`, and the code its issue names is not read, being what the
+document is about. `documents_alone` is the one rule. A file outside them ends
+the reading, committed or not, so `board` and `wake` read such a branch's
+worktree too, whoever's row names it, and one git cannot read claims every
+path. The narrower claim itself is not for a `docs/…` branch that changed
+nothing yet, for any other branch or for a dispatched executor's row.
 
 The heaviest group goes first: the one whose merge unblocks the most open
 rows, counted across the task lists of every checkout beside the main
@@ -1029,7 +1045,7 @@ the line.
 | `paused`, `tracking`, an `owed (not filed)` row | Not run | Not run |
 | An issue neither the owner nor an admitted workflow opened | Not run | Not run |
 | A date to come, an open issue or a cell in no known form in *Depends on* | Not run | Not run: `OWNER` is dropped and the rest reads as it did |
-| A sync | First and alone | The same, and its prompt never carries the token |
+| A sync | First, beside only what it cannot touch (*Beside a sync*) | The same, and its prompt never carries the token |
 
 These are the owner's calls, each reversible:
 
@@ -1149,8 +1165,8 @@ answer and, on any night, for an issue given `agent-merge-ok` since the last
 `wake` whose row a run once gave back (*An approved pull request*); either
 otherwise waited for an executor's exit, hours away, beside a free pair. `wake`
 records the approvals it read as `woke_approved`, so one it holds, as over red
-checks, ends no second watch. Beside a sync or a claimed merge neither ends
-it, since a `wake` there reads no answer and the watch would end again at once.
+checks, ends no second watch. Beside a sync that runs alone or a claimed merge neither
+ends it, since a `wake` there reads no answer and the watch would end again at once.
 
 An entry is one line of the issue's one `## Owner decisions` section, outside a
 fence; an entry-shaped line anywhere else is the author's text. The helper reads
@@ -1423,8 +1439,8 @@ just before a launch, is what asks for a split (*A long issue split*).
 `wake` says how many rows are unplaced above each `launch:` line and the
 drained and held endings, so a gap left open is never a silent one. Where it
 read the issue list it leaves out a closed issue's row, which is step 0's
-reconcile's; beside a sync or a claimed merge it reads none and counts every
-row. The stop file, the week and the account end the night before the list is
+reconcile's; beside a sync that runs alone or a claimed merge it reads none and
+counts every row. The stop file, the week and the account end the night before the list is
 read.
 
 An issue filed while the night waits would still wait for the next exit, which
@@ -1470,6 +1486,14 @@ waiting with the group or *In progress* row its paths overlap, its own paths
 unknown, no slot left, a red `main`, a rest that goes next (*When a session goes
 on to another part*), or a small low findings batch other work goes ahead of,
 and a conductor's `status` names it beside the night's ready count.
+
+**A row that holds a night is named.** `wake` prints `row <issue> on <branch>
+holds <group>, … since <time>` for each *In progress* row no group of this run
+works on that a ready group overlaps, and keeps the same as `row_holds` in
+`state.json`, which a conductor's `status` reads. Before, the night's report
+was the first to say it, hours after the hold began (blueprint-harness#1747).
+Since is the first of the unbroken run of wakes that found the row holding any
+group, not when the other session began.
 
 **An executor that ended unseen ends the watch.** An exit wakes the dispatcher
 once, and a turn the usage limit refuses loses that wake: on 2026-12-28 a
@@ -2242,22 +2266,20 @@ the helper's own line, in single quotes.
 
 ## Sync pull requests
 
-A sync changes `.claude/` for every group after it, so on a night that starts
-with no group active one found at step 0 goes first and alone: while it runs
-nothing else launches, and a group launched after its merge forks from the new
-`main` and runs under the new settings. That costs one executor's time, about
-15 minutes, once a night. `wake` holds the others at `launch: none` while a sync
-group is active, without ending the night.
+A sync changes `.claude/` for every group after it, so one found at step 0 goes
+first, after a group that is ready to merge (*Ready to merge*), and what starts
+beside it is held to two tests (*Beside a sync*). Where it fails the first it
+runs alone, and `wake` holds the others at `launch: none` while it is active,
+without ending the night.
 
-A sync opening mid-night, or found by a resumed run with a group active, gets
-neither promise. `sync-launch` refuses to start beside a running group, and
-`wake` goes on launching while no sync is active, so it waits for the running
-groups and new launches can overtake it, perhaps to the end of the night. The
-cost is that those groups run under the settings the sync would replace.
-Holding a slot for it would stall the backlog for a change nobody is waiting
-on, so nothing reserves one: the morning's list shows it, and the next
-`/dispatch` that starts with no group active takes it first, after a group that
-is ready to merge (*Ready to merge*).
+A sync opening mid-night, or found by a resumed run with a group active, starts
+beside the running groups by the same two tests, where a seat is free. Otherwise
+it waits, and `wake` goes on launching meanwhile, so new launches can overtake
+it, perhaps to the end of the night. The cost is that those groups run under the
+settings the sync would replace. Holding a slot for it would stall the backlog
+for a change nobody is waiting on, so nothing reserves one: the morning's list
+shows it, and the next `/dispatch` that starts with no group active takes it
+first.
 
 **A wait leaves nothing behind.** A `blueprint-harness` sync run, every four
 hours or on dispatch, opens a new sync where the payload moved and closes the
@@ -2350,10 +2372,82 @@ open at the hand-back and landed since, which `gh-issue-closed.sh` reads from
 the issue's last close, and a night takes syncs again, the network's included,
 at most `SYNC_RETAKES` times in all. A later night
 takes any close, as one made by hand is the owner's word that nothing is owed.
-It launches as any sync does, proved afresh and beside no running group. The
+It launches as any sync does, proved afresh and by the same tests. The
 runbook asks before each `wake`, so a night whose only work is that sync takes
 it before `wake` can call the backlog drained. The record is the runs' own
 `state.json`, so a run whose directory is deleted holds nothing.
+
+## Beside a sync
+
+Until 2026-12-28 a sync ran alone, whatever it changed. That night began with
+eight groups ready and four seats, and two syncs, one after the other, held
+three of the seats empty for 26 minutes (blueprint-harness#1745). Yet 45
+of that repository's first 92 syncs changed no hook and no settings.
+
+**Two tests, both read from the proved head.** `sync-launch` lists what the head
+changes since it left `origin/main` and records it on the sync's group, as
+`changes`, with why it runs alone, as `alone`.
+
+- **It changes no rule**: nothing under `.claude/hooks/`, whole, so a guard
+  added later counts with no list to keep, and no key of `.claude/settings.json`
+  but `$schema` and `env`. A group beside it runs under the `main` it was forked
+  from, so with a guard, a deny or a permission changing, it would run under the
+  one being replaced. Such a sync runs alone, as does one whose changes git
+  cannot say, or one an older copy launched and recorded nothing of. Some of
+  those hooks only hint, but a list of them would buy little, since a sync that
+  changes one nearly always changes a guard too. The second sync of that night
+  changed the rescue hook, which can refuse a command, so it would still run
+  alone.
+- **It shares no file with the group**, judged as two groups are by the night's
+  mode (*The mode*): under `economy` any path both name keeps them apart, and
+  under `speed` it does not. A group whose paths are unknown waits either way.
+  `wake` counts the sync among the claims already taken, so what waits reads
+  `overlaps sync-<n>`, and a group that has only to be merged, which waits for
+  no other claim, waits for this one.
+
+`sync-ready` and `sync-launch` ask the same of the groups already running. Its
+refusal names the group and which test failed. Two syncs never run together.
+What a running group goes on to later is not read against the sync: it changes
+managed files, which no group may edit in a target, and the drift gate refuses
+one that does.
+
+A group beside a sync also finishes under the older `/ship` and scripts, as
+every group running when a sync merged always has. A change to a command's or an
+agent's own grants is not a rule here, for the same reason.
+
+**The sync keeps its seat, its proof and its place.** It counts in `free slots`
+as any group does, and the proof still binds (*Sync pull requests*). A group
+that merged ahead of it would leave its head behind `main`, which costs it a
+rebase and its checks again. So under `--dispatched` `main-red-guard.sh`, the
+last gate of `/ship` step 6, first runs `dispatch_board.py merge-turn`, which
+waits while a sync launched within the hour runs beside the group, for 25
+minutes at most: with the guard's own limit that stays inside the two hours the
+background wait allows. The guard comes after the wait, so it judges a merge
+onto the `main` the sync left. A turn that cannot be read is said and stops
+nothing, since a merge out of turn costs time and loses no work. A sync that
+starts once the guard is running may still find itself second, and rebases. A
+group launched only to merge a reviewed pull request, before the sync, does not
+wait.
+
+**The merge makes nothing beside it stale.** The groups go on where they are,
+and whether one needs a rebase is what step 6 asks of any group when `main`
+moves. Between a sync's claimed merge and its `verify` nothing launches, as
+before.
+
+**What it saves is to be measured on three nights before and three after**, as
+the minutes from a sync's `launched` in `state.json` to the time of its
+`sync-<n>.session.json`, summed over the syncs that ran alone. Before, on
+blueprint-harness, where every sync did:
+
+| Night | Syncs | Minutes a sync ran alone |
+|---|---|---|
+| `20261225-065229` | 9 | 274 |
+| `20261227-160857` | 2 | 30 |
+| `20261228-094606` | 2 | 20 |
+
+The first two nights kept only the pairs they ended with, so the seats that
+stood empty in those minutes cannot be counted. On the third there were three,
+which makes an hour of one seat.
 
 ## When the night ends
 
@@ -2646,8 +2740,8 @@ merge*).
 
 **One that stands is said.** `wake` prints `approval held #<n>: <why>` for each
 labelled issue it launches nothing for: the misses above, no free slot, what it
-overlaps, a red `main`, or a sync, beside which it reads no label and repeats
-what the wake before it left. `state.json` keeps them as `approvals_held`, from
+overlaps, a red `main`, or a sync that runs alone, beside which it reads no
+label and repeats what the wake before it left. `state.json` keeps them as `approvals_held`, from
 which the conductor's `wake` and `status` print
 `approved <repo>#<n>: stands, <why>`. An approval given since the last `wake`
 is in neither until the next.

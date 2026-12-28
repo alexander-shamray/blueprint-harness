@@ -1,4 +1,4 @@
-"""/dispatch takes a sync pull request: first, alone, bound to the head it proved, and on no task-list row.
+"""/dispatch takes a sync pull request: first, bound to the head it proved, and on no task-list row.
 
 The bind is git's to answer, so the cases that reach it run a real repository with a real linked worktree; the
 executor is a fake `claude`, as in `test_dispatch_run.py`.
@@ -358,6 +358,196 @@ class SyncLaunch(Bound):
     def test_a_sync_this_run_holds_is_never_launched_again(self):
         record_sync(status="closed", closed_from="handed-back", worktree=WORKTREE)
         self.refused(f"{GID} is already in this run; a new take is a new group")
+
+
+class Beside(Bound):
+    """A sync and a night's groups run together where the sync changes no rule and none of a group's files."""
+
+    RULES = {"permissions": {"deny": ["Bash(a)"]}, "hooks": {}, "env": {"A": "1"}}
+
+    def setUp(self):
+        super().setUp()
+        self.base(".claude/settings.json", json.dumps(self.RULES))
+        Path("todo.md").write_text(FIXTURE, encoding="utf-8", newline="")
+        self.enterContext(mock.patch.object(dr, "task_list", return_value="todo.md"))
+        self.enterContext(mock.patch.object(dr, "PROJECTS", self.root / "projects"))
+
+    def base(self, name, text):
+        """`name` in main, which origin holds, and the sync's branch cut again from there."""
+        Path(name).parent.mkdir(parents=True, exist_ok=True)
+        Path(name).write_text(text, encoding="utf-8")
+        git_in(".", "add", name)
+        git_in(".", "commit", "-q", "-m", "more")
+        git_in(".", "update-ref", "refs/remotes/origin/main", "main")
+        git_in(self.tree, "rebase", "-q", "main")
+        self.oid = git_in(self.tree, "rev-parse", "HEAD")
+
+    def change(self, name, text):
+        path = self.tree / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        git_in(self.tree, "add", name)
+        git_in(self.tree, "commit", "-q", "-m", "change")
+        self.oid = git_in(self.tree, "rev-parse", "HEAD")
+
+    def alone(self):
+        paths, alone = dr.sync_changes(".", self.oid)
+        self.assertIn("g", paths)
+        return alone
+
+    def running(self, text, mode="economy", pairs=2, **fields):
+        """S1 in progress, its issue naming `text`, then what `sync-ready` and `sync-launch` each say."""
+        with open("todo.md", "w", encoding="utf-8", newline="") as handle:
+            handle.write(FIXTURE)
+        sources = {
+            "body_source": lambda n: text,
+            "open_source": lambda: {1440, 1682, 1683},
+            "branch_source": NO_BRANCH}
+        move = ["tasks", "move", "--tasks", "todo.md", "--run", RUN, "S1", "--branch", "fix/s1"]
+        self.assertEqual("", run_cli(move, **sources))
+        state = dr.load_state(state_dir())
+        state.update(pairs=pairs, mode=mode)
+        state["groups"]["S1"].update({"status": "running", **fields})
+        dr.save_state(state_dir(), state)
+        ready = run_cli(["sync-ready", RUN, str(PR), "--oid", self.oid], **sources)
+        launch = ["sync-launch", RUN, str(PR), "--branch", BRANCH, "--worktree", WORKTREE, "--oid", self.oid]
+        self.assertEqual(ready, run_cli(launch, **sources))
+        return ready
+
+    def test_what_a_sync_changes_says_whether_it_runs_alone(self):
+        self.assertIsNone(self.alone())
+        self.change(".claude/settings.json", json.dumps({**self.RULES, "env": {"A": "2"}}))
+        self.assertIsNone(self.alone())
+        for key, value in (("permissions", {"deny": []}), ("hooks", {"Stop": []}), ("disableAllHooks", True)):
+            with self.subTest(key=key):
+                self.change(".claude/settings.json", json.dumps({**self.RULES, key: value}))
+                self.assertEqual("it changes a permission, a deny or a hook", self.alone())
+        for text in ("{", "[]"):
+            with self.subTest(text=text):
+                self.change(".claude/settings.json", text)
+                self.assertEqual([], dr.sync_changes(".", self.oid)[0])
+                self.assertEqual("what it changes could not be read", dr.sync_changes(".", self.oid)[1])
+
+    def test_any_file_beside_the_guards_makes_a_sync_run_alone(self):
+        # A guard added later, and one renamed out of the directory, are both seen with no list of names to keep.
+        self.base(".claude/hooks/guard-old.py", "x = 1\n")
+        self.assertIsNone(self.alone())
+        git_in(self.tree, "mv", ".claude/hooks/guard-old.py", "moved.py")
+        git_in(self.tree, "commit", "-q", "-m", "move")
+        self.oid = git_in(self.tree, "rev-parse", "HEAD")
+        self.assertEqual("it changes a guard", self.alone())
+
+    def test_a_head_git_cannot_read_runs_alone(self):
+        self.assertEqual(([], "what it changes could not be read"), dr.sync_changes(".", "0" * 40))
+
+    def test_the_launch_records_what_the_sync_changes(self):
+        self.assertEqual("", self.sync_launch())
+        entry = group_state(RUN, GID)
+        self.assertEqual((["g"], None), (entry["changes"], entry["alone"]))
+
+    def test_a_sync_starts_beside_a_group_none_of_whose_files_it_changes(self):
+        self.assertEqual("", self.running("Change `src/other.py`."))
+        self.assertEqual("running", group_state(RUN, GID)["status"])
+
+    def test_a_sync_waits_for_a_group_whose_files_it_changes(self):
+        self.change("src/one.py", "x\n")
+        self.assertIn(f"refused: S1 is running; {GID} waits for it: their files overlap", self.running("`src/one.py`"))
+
+    def test_speed_starts_a_sync_beside_a_group_that_shares_a_file(self):
+        self.change("src/one.py", "x\n")
+        self.assertEqual("", self.running("`src/one.py`", mode="speed"))
+
+    def test_a_group_whose_claim_no_row_gives_holds_the_sync(self):
+        self.assertIn(
+            f"refused: S1 is running; {GID} waits for it: its paths are unknown",
+            self.running("`src/other.py`", keys=["#1"]))
+
+    def test_a_sync_takes_a_free_seat_or_waits(self):
+        self.assertIn(f"refused: S1 is running; {GID} waits for it: no slot is free", self.running("`a/b.py`", pairs=1))
+
+    def test_a_sync_that_changes_a_guard_waits_for_every_group(self):
+        self.change(".claude/hooks/guard-new.py", "x\n")
+        self.assertIn(
+            "refused: S1 is running; a sync is launched alone: it changes a guard",
+            self.running("`src/other.py`"))
+
+    def test_two_syncs_never_run_together(self):
+        record_sync(pr=6, branch="chore/harness-sync-1234567", changes=["h"], alone=None)
+        self.assertIn("refused: sync-6 is running; a sync is launched alone", self.sync_launch())
+
+    def test_ready_without_the_head_judges_a_sync_as_one_that_runs_alone(self):
+        record(RUN, "S1", status="running")
+        self.assertIn("refused: S1 is running; a sync is launched alone", run_cli(["sync-ready", RUN, str(PR)]))
+        self.assertIn("'x' is not a whole oid", run_cli(["sync-ready", RUN, str(PR), "--oid", "x"]))
+
+
+class MergeTurn(Bound):
+    """A group beside a sync lets it merge first, for a bounded time."""
+
+    OWN = ".claude/worktrees/own"
+
+    def setUp(self):
+        super().setUp()
+        self.slept = []
+        self.enterContext(mock.patch.object(dr, "main_checkout", return_value=self.root))
+        self.enterContext(mock.patch.object(dr.time, "sleep", self.sleep))
+        self.then = lambda: None
+        record(RUN, "S1", status="running", worktree=self.OWN, launched=self.ago(20))
+
+    def ago(self, minutes):
+        return (dr.now() - timedelta(minutes=minutes)).isoformat()
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.then()
+
+    def turn(self, tree=None):
+        self.slept.clear()
+        return dr.merge_turn(self.root / (tree or self.OWN))
+
+    def test_no_sync_beside_the_group_is_no_wait(self):
+        self.assertIsNone(self.turn())
+        for fields in (
+            {"status": "closed"},
+            {"status": "merged-claimed"},
+            {"launched": self.ago(61)},
+            {"launched": None}
+        ):
+            with self.subTest(fields=fields):
+                record_sync(**{"launched": self.ago(5), **fields})
+                self.assertIsNone(self.turn())
+        self.assertEqual([], self.slept)
+
+    def test_the_group_waits_until_the_sync_has_ended(self):
+        record_sync(launched=self.ago(5))
+        self.then = lambda: record_sync(status="verified")
+        self.assertEqual(f"merge turn: {GID} went first", self.turn())
+        self.assertEqual([dr.MERGE_TURN_STEP], self.slept)
+
+    def test_the_wait_is_bounded(self):
+        record_sync(launched=self.ago(5))
+        with mock.patch.object(dr, "MERGE_TURN", 0):
+            self.assertIn("so this group goes on", self.turn())
+        script = (ROOT / ".claude" / "scripts" / "main-red-guard.sh").read_text(encoding="utf-8")
+        guard = int(re.search(r"MAIN_RED_GUARD_LIMIT:-(\d+)", script).group(1))
+        # Both run in one background wait, which `/ship` gives two hours.
+        self.assertLess(dr.MERGE_TURN + guard, 7200)
+
+    def test_the_sync_itself_and_a_session_no_run_launched_never_wait(self):
+        record_sync(launched=self.ago(5))
+        self.assertIsNone(self.turn(WORKTREE))
+        self.assertIsNone(self.turn(".claude/worktrees/stranger"))
+
+    def test_a_group_launched_only_to_merge_before_the_sync_keeps_its_place(self):
+        record_sync(launched=self.ago(5))
+        for fields in ({"approved": 9}, {"green": {"pr": 9}}):
+            with self.subTest(fields=fields):
+                record(RUN, "S1", status="running", worktree=self.OWN, launched=self.ago(20), **fields)
+                self.assertIsNone(self.turn())
+                record(RUN, "S1", status="running", worktree=self.OWN, launched=self.ago(1), **fields)
+                self.then = lambda: record_sync(status="verified")
+                self.assertEqual(f"merge turn: {GID} went first", self.turn())
+                record_sync(launched=self.ago(5))
 
 
 class Retake(Bound):
@@ -1122,6 +1312,28 @@ class Wake(InRoot):
         record_sync(status="verified")
         self.assertEqual("launch: S1 S3", self.wake()[-1])
 
+    def test_a_group_starts_beside_a_sync_that_changes_none_of_its_files(self):
+        record_sync(changes=["docs/unrelated-note.md"], alone=None)
+        lines = self.wake()
+        # One of the night's two seats is the sync's.
+        self.assertIn("free slots: 1", lines)
+        self.assertEqual("launch: S1", lines[-1])
+        record_sync(changes=["docs/unrelated-note.md"], alone="it changes a guard")
+        self.assertEqual("launch: none", self.wake()[-1])
+
+    def test_a_group_whose_file_the_sync_changes_waits_for_it(self):
+        text = tasks_of(line(number=1682, gid="S1", task="Change `src/one.py`"))
+        record_sync(changes=["docs/unrelated-note.md"], alone=None)
+        self.assertEqual("launch: S1", self.wake(text)[-1])
+        record_sync(changes=["src/one.py"], alone=None)
+        self.assertEqual("launch: none", self.wake(text)[-1])
+        self.assertEqual({"S1": f"overlaps {GID}"}, dr.load_state(state_dir())["held_back"])
+        # A pull request that has only to be merged waits for no claim but a sync's.
+        with mock.patch.object(dr, "landing", return_value={"S1"}):
+            self.assertEqual("launch: none", self.wake(text)[-1])
+            record_sync(changes=["docs/unrelated-note.md"], alone=None)
+            self.assertEqual("launch: S1", self.wake(text)[-1])
+
     def test_a_sync_running_does_not_end_the_night(self):
         record_sync()
         self.assertEqual("launch: none", self.wake(tasks_of(line(depends="OWNER")))[-1])
@@ -1424,14 +1636,12 @@ class Runbook(unittest.TestCase):
         text = self.text()
         loop = text[text.index("2. **The night loop.**"):text.index("**Launch a group**")]
         self.assertIn(
-            "**On a night that starts with no group active, a sync found at step 0 goes first and alone.**",
+            "**A sync goes first, and nothing starts beside one that changes a rule or a group's files.**",
             loop)
-        self.assertIn(
-            "a sync opening mid-night, or found by a resumed run with a group active, waits for the running "
-            "groups, new launches can overtake it, and the morning's list shows it",
-            loop)
+        self.assertIn("new launches can overtake it, and the morning's list shows it", loop)
+        self.assertIn("Once it is launched, wake names what starts beside it", loop)
         self.assertLess(
-            loop.index("dispatch_board.py sync-ready <run> <n>"),
+            loop.index("dispatch_board.py sync-ready <run> <n> --oid <oid>"),
             loop.index("git-worktree-sync.sh .claude/worktrees/sync-<sha7> <head>"),
             "a sync that only waits would leave a worktree nothing removes")
         self.assertLess(
@@ -1476,15 +1686,17 @@ class Runbook(unittest.TestCase):
         self.assertIn("seven sections", flat(ARGUMENT.read_text(encoding="utf-8")))
         self.assertNotIn("six sections", flat(ARGUMENT.read_text(encoding="utf-8")))
 
-    def test_the_argument_says_why_a_sync_goes_first_and_alone(self):
+    def test_the_argument_says_what_may_start_beside_a_sync(self):
         argued = flat(ARGUMENT.read_text(encoding="utf-8"))
         section = argued[argued.index("## Sync pull requests"):]
-        self.assertIn("about 15 minutes, once a night", section)
-        self.assertIn("on a night that starts with no group active one found at step 0 goes first and alone", section)
         self.assertIn(
-            "A sync opening mid-night, or found by a resumed run with a group active, gets neither promise",
+            "A sync opening mid-night, or found by a resumed run with a group active, starts beside the running groups "
+            "by the same two tests",
             section)
-        self.assertIn("it waits for the running groups and new launches can overtake it", section)
+        beside = section[section.index("## Beside a sync"):section.index("## When the night ends")]
+        for key in (dr.GUARDS, *dr.PLAIN_SETTINGS, dr.SETTINGS):
+            self.assertIn(key, beside)
+        self.assertIn(f"for {dr.MERGE_TURN // 60} minutes at most", beside)
         self.assertNotIn("is met before wake can fill the slots", section)
         self.assertIn("(why: docs/commands/dispatch.md, *Sync pull requests*)", self.text())
 

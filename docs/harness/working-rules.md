@@ -341,6 +341,8 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
 - **Run the touched suites before each commit**: the suites whose text
   names a path the change touches. The full suite is CI's, and a green CI
   run is the full-suite evidence; say so rather than claim a local run.
+  Between review rounds a fix runs only what it reaches, and no round waits
+  for the checks (`docs/commands/ship.md`, *Between rounds*).
   A change to line endings or subprocess handling carries a
   Windows-shaped case in its own suite.
 - **A test that puts an executable on `PATH` writes both forms**: a
