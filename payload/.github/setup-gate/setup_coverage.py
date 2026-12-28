@@ -49,7 +49,7 @@ RUNNERS = {
     "xargs": frozenset("""
         -a -d -E -I -J -L -n -P -R -S -s --arg-file --delimiter --max-args --max-chars --max-procs
         --process-slot-var""".split()),
-    "env": frozenset("-C -S -u --chdir --split-string --unset".split()),
+    "env": frozenset("-a -C -P -S -u --argv0 --chdir --split-string --unset".split()),
     "timeout": frozenset("-k -s --kill-after --signal".split())}
 # What a program's name looks like; a path, a variable or a quoted word is no name the manifest could hold.
 NAME = re.compile(r"[a-z][a-z0-9_.+-]*")
