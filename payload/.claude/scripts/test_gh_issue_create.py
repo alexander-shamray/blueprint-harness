@@ -212,7 +212,7 @@ class IssueHelperHasNoFreeParameter(unittest.TestCase):
         return d / "placed"
 
     def test_the_row_is_placed_under_the_python_the_shared_rule_chooses(self):
-        # A `py` with no 3.14 placed no row under a blind `py -3.14`,
+        # A `py` with no 3.14 placed no row under a blind pinned `py`,
         # nor did a 3.13 `python3` beside a `py` that runs none.
         (Path(self.dir) / "url").write_text("https://github.com/acme/widgets/issues/77\n", encoding="utf-8")
         for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3 "), ({"python3": (3, 13, 0)}, "python3 ")):

@@ -323,7 +323,7 @@ class TheHookWiringRunsOnMoreThanOneOperatingSystem(LauncherMarkCases, unittest.
                 self.assertIn("no CLAUDE_PROJECT_DIR", out.stderr)
 
     def test_no_hook_command_names_a_windows_only_interpreter(self):
-        # Every hook, not the guards alone: an index hook wired as a raw `py -3.14` exited 127 on every call where
+        # Every hook, not the guards alone: an index hook wired as a raw `py` exited 127 on every call where
         # `py` is absent, and each one's launcher picks the interpreter instead.
         found = self.commands()
         self.assertTrue(self.guard_commands(), "no guard is registered at all")
