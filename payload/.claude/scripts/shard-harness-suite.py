@@ -152,7 +152,7 @@ QUIET = 300.0
 
 # How long one class, or a worker's discovery, may take before its worker prints where every thread stands and exits. A
 # hung class otherwise holds a CI job to its limit, and the log that names it can go with the job. A hosted runner's
-# slowest class takes 84 s; on a developer's loaded machine a healthy one has taken 32 minutes.
+# slowest is far under that (`suite-seconds.json`); on a developer's loaded machine a healthy one has taken 32 minutes.
 CLASS_BOUND = 600.0 if os.environ.get("GITHUB_ACTIONS") == "true" else 3600.0
 # How long with no unit finished before the parent ends the workers itself, since a stopped one cannot.
 STALL = 2 * CLASS_BOUND
@@ -166,7 +166,7 @@ CAP = 8
 FEWER = CAP // 2
 
 # The most recorded seconds a `--selective` run takes on; past it the farther suites are CI's. The whole suite records
-# four times this on Windows, and a loaded laptop took seven to ten times what is recorded, over eight workers.
+# several times this on Windows, and a loaded laptop took seven to ten times what is recorded, over eight workers.
 BOUND = 900.0
 
 
