@@ -434,6 +434,21 @@ class OpenedTests(SyncTestCase):
         self.assertEqual(self.trailers(tip)[-1], "PR: #43")
         self.assert_clean()
 
+    def test_rerun_after_main_made_an_unchanged_file_local_replaces_its_own_pr(self) -> None:
+        # No file differs from the open sync's: only the manifest's list does, which the drift gate reads.
+        gh = FakeGh(self.origin)
+        self.sync(gh)
+        config = self.target / ".harness/config.json"
+        cfg = json.loads(config.read_text(encoding="utf-8"))
+        config.write_text(json.dumps({**cfg, "local": [*cfg.get("local", []), "docs/a.md"]}), encoding="utf-8")
+        git(self.target, "add", "-A")
+        git(self.target, *SEED, "commit", "-q", "-m", "chore: keep a local")
+        gh.number = 43
+        outcome = self.sync(gh)
+        self.assertEqual((outcome.state, outcome.pr, outcome.superseded), ("opened", 43, [42]))
+        pushed = json.loads(git(self.origin, "show", f"{self.branch()}:.harness/manifest.json"))
+        self.assertNotIn("docs/a.md", pushed["files"])
+
     def test_an_ignored_file_apply_wrote_is_taken_back_and_one_that_was_there_stays(self) -> None:
         self.put(self.target, ".gitignore", "*.log\nd.md\n")
         git(self.target, "add", "-A")
