@@ -1081,6 +1081,12 @@ class TheRecordedSeconds(unittest.TestCase):
             with self.subTest(system=system):
                 self.assertGreater(len(classes & set(SHARD.recorded(system))), len(classes) / 2)
 
+    def test_the_committed_file_times_each_serial_class_on_each_ci_system(self):
+        # Such a class weighs `SERIAL_WORKERS` times its seconds in a slice, so one costed by its count skews the cut.
+        for system in ("darwin", "linux", "win32"):
+            with self.subTest(system=system):
+                self.assertEqual(set(), SHARD._SERIAL - set(SHARD.recorded(system)))
+
     def test_a_file_that_gives_no_times_is_said_and_loses_no_test(self):
         for text in (
             None,
