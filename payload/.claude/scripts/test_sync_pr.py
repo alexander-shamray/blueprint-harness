@@ -1144,6 +1144,15 @@ class ReviewDiffTests(SyncCase):
         self.assertIn('-{"old": true}', text)
         self.assertIn('+  "permissions": {', text)
 
+    def test_review_diff_names_a_file_that_was_the_targets_own(self):
+        self.assertNotIn("until now", self.run_diff())
+        self.write({"docs/b.md": "the target's own\n"})
+        git(self.root, "add", "-A")
+        git(self.root, *SEED, "commit", "-q", "-m", "a file the payload starts to deliver")
+        git(self.root, "push", "-q", "origin", "main")
+        self.main = git(self.root, "rev-parse", "HEAD").strip()
+        self.assertIn("## Replaced (1), the target's own until now\n\n- docs/b.md\n", self.run_diff())
+
     def test_review_diff_survives_an_odd_compare_and_counts_what_it_leaves_out(self):
         self.gh.compare_old = {
             "status": "ahead",
