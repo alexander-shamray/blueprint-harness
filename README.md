@@ -74,8 +74,8 @@ with and why, each line with its owner.
   worktree of the commit and runs the payload's suites there, with
   `payload-viewer`, which runs the viewer's in such a tree. What is required on
   `main` is the last jobs that report over them (*Changes*). Every host
-  runs the whole `.claude/scripts` suite, Ubuntu and macOS across two
-  `--slice` legs each and Windows across six; the gates run on
+  runs the whole `.claude/scripts` suite, Ubuntu across two
+  `--slice` legs, macOS across three and Windows across six; the gates run on
   Linux, and Windows adds the comment gate's suite for its fixture. A pull
   request that reaches nothing the windows and macos legs test skips their
   test steps and still reports the check, and so does a push or a guard whose
@@ -1329,9 +1329,9 @@ interactive shell survives it, and the clone is removed either way.
 
 The job's legs run that suite through
 `.claude/scripts/shard-harness-suite.py` instead, which a local run can too;
-its `--selective` runs only the classes the branch reaches. Ubuntu and macOS run
-it as two legs each, `--slice <i>/2` of it, and Windows as six, and the first
-Ubuntu leg runs the gate suites too. No leg reports a required check: the
+its `--selective` runs only the classes the branch reaches. Ubuntu runs it as
+two legs, macOS as three and Windows as six, `--slice <i>/<n>` of it, and the
+first Ubuntu leg runs the gate suites too. No leg reports a required check: the
 `payload-macos` and `payload-windows` jobs report `payload-suites
 (macos-latest)` and `payload-suites (windows-latest)` over the legs, and
 `payload-ubuntu` reports `payload-suites (ubuntu-latest)` over the legs and
