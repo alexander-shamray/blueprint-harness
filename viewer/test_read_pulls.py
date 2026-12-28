@@ -253,12 +253,13 @@ class PullsTests(unittest.TestCase):
             "2026-01-01T00:00:00Z",
             f"2026-01-01T00:{took // 60:02}:{took % 60:02}Z"]
 
-    def guarded(self, *runs, state="SUCCESS", answer=None):
-        """(the one open pull request as read with these runs of the guard, how many requests they took)."""
+    def guarded(self, *runs, state="SUCCESS", answer=None, last=None):
+        """(the one open pull request as read with these runs of the guard, how many requests they took); `last` is what the
+        reading before kept."""
         page = self.page((5, "OPEN", "5", []), red=((5, state),))
         with mock.patch.object(sync_pr, "read_json", return_value=page), \
                 mock.patch.object(sync_pr, "run", return_value=answer or (0, json.dumps(runs), "")) as asked:
-            return read_pulls.guarded_pulls("own/shop", {})[5], asked.call_count
+            return read_pulls.guarded_pulls("own/shop", {}, {} if last is None else last)[5], asked.call_count
 
     def test_a_pull_request_has_the_guard_of_its_head_while_it_runs_and_once_it_failed(self):
         passed, failed = ("completed", "success"), ("completed", "failure")
@@ -315,6 +316,20 @@ class PullsTests(unittest.TestCase):
                 pull, _ = self.guarded(answer=answer)
                 self.assertEqual(("green", False), (pull["state"], "guard" in pull))
 
+    def test_a_refused_listing_leaves_the_guards_last_read_until_they_are_old(self):
+        last, refused, clock = {}, (1, "", "HTTP 502"), [100.0]
+        with mock.patch.object(read_pulls.time, "monotonic", side_effect=lambda: clock[0]):
+            shown = lambda *runs, **given: self.guarded(*runs, last=last, **given)[0].get("guard", {}).get("run")  # noqa: E731
+            self.assertEqual(2, shown(self.guard(2, "in_progress")))
+            clock[0] += read_pulls.OLD
+            self.assertEqual(2, shown(answer=refused))
+            # A refused listing is no reading, so it does not make the last one newer.
+            clock[0] += 1
+            self.assertIsNone(shown(answer=refused))
+            self.assertEqual(3, shown(self.guard(3, "in_progress")))
+            self.assertIsNone(shown(self.guard(3, "completed", "success")))
+            self.assertIsNone(shown(answer=refused))
+
     def test_what_is_known_of_one_repository_is_kept_from_one_reading_to_the_next_apart_from_anothers(self):
         seen = []
         linked = mock.patch.object(
@@ -327,6 +342,19 @@ class PullsTests(unittest.TestCase):
                 read(Path("harness"), Path(name), f"own/{name}")
         self.assertIs(seen[0][1], seen[1][1])
         self.assertIsNot(seen[0][1], seen[2][1])
+
+    def test_the_guards_of_one_repository_are_kept_from_one_reading_to_the_next_apart_from_anothers(self):
+        seen = []
+        guarded = mock.patch.object(
+            read_pulls,
+            "guarded_pulls",
+            side_effect=lambda slug, known, last: seen.append(last) or {})
+        with mock.patch.object(sync_pr, "read_json", return_value=[]), guarded:
+            read = read_pulls.Pulls().read
+            for name in ("shop", "shop", "shed"):
+                read(Path("harness"), Path(name), f"own/{name}")
+        self.assertIs(seen[0], seen[1])
+        self.assertIsNot(seen[0], seen[2])
 
     @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_how_far_a_repository_is_behind_counts_the_payloads_commits(self):

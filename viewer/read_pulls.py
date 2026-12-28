@@ -12,7 +12,7 @@ import gh_limit
 import sync_pr
 from conduct_board import MERGE_OK
 from dispatch_run import RUN_NAME
-from viewer.shared import read_json, read_text
+from viewer.shared import OLD, read_json, read_text
 
 # Seconds between two readings of a repository's pull requests, and how many are read at once: the limit on GitHub's
 # side is one for the page and for every executor.
@@ -213,26 +213,27 @@ def guards(slug):
     return {key: {**each, "usual": [usual(kind) for kind in lengths]} for key, each in newest.items() if each["state"]}
 
 
-def guarded_pulls(slug, known):
+def guarded_pulls(slug, known, last):
     """`linked_pulls`, each open one with the `guard` of its head from `guards`. A guard begins once every check has passed,
-    so with no such pull request nothing more is asked, and a refused listing leaves the rest of the reading whole."""
+    so with no such pull request nothing more is asked. A refused listing leaves the rest of the reading whole, with
+    the guards `last` keeps of the listing before it, {"at", "found"}, until they are too old for the page."""
     pulls = linked_pulls(slug, known)
     green = {number: pull for number, pull in pulls.items() if pull["state"] == "green"}
-    found = {}
     if green:
         with contextlib.suppress(sync_pr.Refusal):
-            found = guards(slug)
+            last.update(at=time.monotonic(), found=guards(slug))
+    found = last["found"] if last and time.monotonic() - last["at"] <= OLD else {}
     for number, pull in green.items():
         if guard := found.get((number, pull.get("head"))):
             pull["guard"] = guard
     return pulls
 
 
-def open_pulls(root, path, slug, known=None):
+def open_pulls(root, path, slug, known=None, guarded=None):
     """What the graph shows of a repository's open pull requests into `main`: {"sync": the newest sync's number, commit
     and how far the repository is behind, or None, "bumps": Dependabot's, "approved": the issues whose pull request the
     owner has approved, by the label that says so, "labels": {open issue: its labels}, "today": `moved`, "pulls":
-    `guarded_pulls`, whose `known` this repository keeps in `known`}. Raises `sync_pr.Refusal`."""
+    `guarded_pulls`, whose `known` and `last` this repository keeps in `known` and `guarded`}. Raises `sync_pr.Refusal`."""
     rows = sync_pr.read_json([
         "gh",
         "pr",
@@ -282,7 +283,10 @@ def open_pulls(root, path, slug, known=None):
         "approved": [number for number, names in labels.items() if MERGE_OK in names],
         "labels": labels,
         "today": moved(slug, begun(root)),
-        "pulls": guarded_pulls(slug, {} if known is None else known.setdefault(slug, {}))}
+        "pulls": guarded_pulls(
+            slug,
+            {} if known is None else known.setdefault(slug, {}),
+            {} if guarded is None else guarded.setdefault(slug, {}))}
 
 
 def rerun_end(_root, _path, asked):
@@ -321,7 +325,7 @@ class Pulls:
     `read` is asked of what it takes in the slug's place."""
 
     def __init__(self, read=None):
-        self.read = read or functools.partial(open_pulls, known={})
+        self.read = read or functools.partial(open_pulls, known={}, guarded={})
         self.kept, self.lock, self.slots = {}, threading.Lock(), threading.Semaphore(PULLS_AT_ONCE)
 
     def of(self, root, path, slug):
