@@ -1,5 +1,4 @@
-r"""Windows' other path grammar, which a hook must not open on a proposed call's behalf, Git Bash's spelling of a
-Windows path, and the git a hook may run.
+r"""Windows' other path grammar, which no hook may open for a call, Git Bash's own, and the git a hook may run.
 
 A hook runs before the permission prompt, so opening `//host/share` offers that host the user's NTLM response
 whatever the user answers: `docs/harness-boundaries.md`, *Paths on another machine*.
