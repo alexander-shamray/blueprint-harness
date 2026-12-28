@@ -3430,8 +3430,9 @@ def _slash(path):
 
 def lands_before_sync(root, run, tasks_path, today, body_source, open_source, branch_source, owned_source):
     """The group in Remaining the next `wake` would launch only to merge its reviewed pull request, or None: it takes
-    minutes, and nothing launches beside a sync. `tasks_path` is called, and GitHub read, only where a record says a
-    group's review ended. One this run was refused the launch of would hold the sync for as long as it is refused."""
+    minutes, and a sync first would hold it for its own review. `tasks_path` is called, and GitHub read, only where a
+    record says a group's review ended. One this run was refused the launch of would hold the sync for as long as it is
+    refused."""
     state = load_state(run_dir(root, run))
     if not shared_pairs(state):
         return None
