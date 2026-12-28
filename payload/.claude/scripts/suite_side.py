@@ -246,7 +246,8 @@ def snapshot(root, objects):
     index = Path(_word(root, "rev-parse", "--path-format=absolute", "--git-path", "index"))
     copy = Path(objects) / "index"
     if index.is_file():
-        shutil.copyfile(index, copy)
+        # Its mtime too, by which git knows an entry to read again: an edit of the same size in the same tick.
+        shutil.copy2(index, copy)
     env = {
         **os.environ,
         "GIT_INDEX_FILE": str(copy),
