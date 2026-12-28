@@ -811,11 +811,35 @@ def _rest_words(decisions, issue):
     return next((len(m[3].split()) for m in map(PART_LANDED.fullmatch, texts) if m and m[1] == str(issue)), 0)
 
 
-def rest_held(merges, issue):
-    """Why an issue `merges` left open waits on the owner whatever its cells say, or None where each landed a part of it
-    and the night may take the next."""
-    bare = [gid for gid, entry in merges.items() if f"#{issue}" not in _parts(entry.get("decisions"))]
-    return f"{bare[-1]} merged without saying that a part of it landed" if bare else parts_spent(merges, issue)
+def bare_merge(merges, issue):
+    """The last of `merges` where its result names no part of `issue`, else None: a later one that names a part says
+    what is left, whatever a merge before it left unsaid."""
+    last = next(reversed(merges), None)
+    return last if last is not None and f"#{issue}" not in _parts(merges[last].get("decisions")) else None
+
+
+def rest_held(merges, issue, answered_since=False):
+    """Why an issue `merges` left open waits on the owner whatever its cells say, or None where the last landed a part
+    of it, or was answered since, and the night may take the next."""
+    bare = bare_merge(merges, issue)
+    if bare is not None and not answered_since:
+        return f"{bare} merged without saying that a part of it landed"
+    return parts_spent(merges, issue)
+
+
+def bare_answered(merges, issue, bodies_from):
+    """Whether the owner answered on `issue` since the merge that named no part of it, by the issue's text read now,
+    since the run's copy is of before the merge. One that holds the row is no such answer, and a text that cannot be
+    read gives none: the row then waits, and `tasks lift` or a `wake` frees it."""
+    bare = bare_merge(merges, issue)
+    known = merges[bare].get("decided") if bare is not None else None
+    if not isinstance(known, dict) or str(issue) not in known:
+        return False
+    try:
+        texts = {issue: _decisions(bodies_from(issue))}
+    except Refusal:
+        return False
+    return bool(_new_decisions(known, texts)) and _holding(texts) is None
 
 
 def _note_placed(directory, issue):
