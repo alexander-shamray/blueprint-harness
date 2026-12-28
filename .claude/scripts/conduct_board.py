@@ -255,8 +255,8 @@ FILING_WAIT = 900
 # What a merge the automerge setting answers may not change, at any depth, so a payload's copy counts: the harness,
 # whose settings hold the denies, whose hooks guard and whose commands' and agents' frontmatter grant, deny and hook,
 # and whose scripts the gates run; its config and the sync that renders it; the instructions and MCP servers a session
-# loads; CI, its gates and, at the root, its runner; the run viewer, which the conductor imports; and a guard or a
-# ruleset by name.
+# loads; CI and its gates; and a guard or a ruleset by name. At the root alone, CI's runner and the run viewer, which the
+# conductor imports.
 GUARDED = re.compile(
     r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
     r"\.mcp\.json$|managed-settings[^/]*\.json$)|^(?:tools/ci-runner|viewer)/|guard|ruleset",
