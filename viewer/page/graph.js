@@ -2,7 +2,7 @@
 import { $, el, ICONS, sketch, TASKS, HELD, stateOf, FRESH, SYNC, BUMPS, titled, chip, icon, leads } from "./words.js";
 import { mem, phone } from "./record.js";
 import { lexicon, findable, searcher } from "./search.js";
-import { traced, pullsOf, waitedOf, groupState, groupSaid } from "./tasks.js";
+import { traced, agesOf, pullsOf, waitedOf, groupState, groupSaid } from "./tasks.js";
 import { numbered, lateFor, resumes } from "./lists.js";
 import { bring, seek } from "./journal.js";
 import { go, lose, ask, GRAPH, breaks, panelled, turnTo } from "./frame.js";
@@ -658,13 +658,15 @@ $("find").onkeydown = e => {
 $("found").onmousedown = e => e.preventDefault();
 $("sift").onscroll = () => { if (!$("found").hidden) beneath(); };
 
+let cardAges = "";
 async function graph() {
   clearTimeout(asking);
   if (!showing()) return;
   try {
     const all = await ask("/api/graph"), text = JSON.stringify(all);
     await panelled;
-    if (text !== graphed) { graphed = text; take(all); }
+    if (text !== graphed) { graphed = text; take(all); } else if (agesOf([picked]) !== cardAges) card();
+    cardAges = agesOf([picked]);
     breaks(GRAPH);
   } catch (e) { if (showing()) breaks(GRAPH, e.told ? e.message : "не отвечает"); }
   clearTimeout(asking); asking = setTimeout(graph, 5000);
