@@ -12,11 +12,13 @@
     "Keep the run's timings",
     "Mark every gate pending on the head",
     "Post each gate's verdict on the head",
-    "Every slice passed"
+    "Every slice passed",
+    "Every part passed"
   ],
   "local_suites": {
     "ci": {
-      "sync-tool": ["harness_sync/tests/test_*.py", "measure/test_*.py", "viewer/test_*.py"]
+      "sync-tool-suites": ["harness_sync/tests/test_*.py", "measure/test_*.py"],
+      "sync-tool-viewer": ["viewer/test_*.py"]
     }
   },
   "settings": {

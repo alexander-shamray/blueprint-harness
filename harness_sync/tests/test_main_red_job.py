@@ -42,9 +42,9 @@ class TheJobHearsEveryOtherJob(unittest.TestCase):
 
     def test_needs_names_every_other_job(self) -> None:
         # A job added to ci.yml and left out of this list could go red on `main` with nobody told.
-        needs = re.search(r"^    needs: \[(.+)\]$", self.job, re.MULTILINE)
-        self.assertIsNotNone(needs, "main-red spells no one-line needs")
-        self.assertEqual(sorted(set(self.jobs) - {"main-red"}), sorted(n.strip() for n in needs.group(1).split(",")))
+        needs = re.search(r"^    needs:\n((?:      - .+\n)+)", self.job, re.MULTILINE)
+        self.assertIsNotNone(needs, "main-red spells no needs, one a line")
+        self.assertEqual(sorted(set(self.jobs) - {"main-red"}), sorted(re.findall(r"- (.+)", needs.group(1))))
 
     def test_a_cancelled_need_files_as_a_failed_one_does(self) -> None:
         # GitHub reports a job past its timeout, or that no runner picked up, as `cancelled`, and `failure()` is false
@@ -698,12 +698,12 @@ class TheRecorder(unittest.TestCase):
                 self.assertIn(f"- Recurs:\n\n- `{self.KEY}`: {found} on #1150: filed #1200\n", log)
 
     def test_a_recurring_test_of_this_repositorys_own_code_is_filed_under_code(self) -> None:
-        # `sync-tool` runs this repository's own suites, some by a bare module as the payload's run; the job decides.
-        # The viewer's suite runs in `payload-suites` against the payload, and is this repository's code all the same.
+        # `sync-tool`'s parts run this repository's own suites, some by a bare module as the payload's run; the job
+        # decides. `payload-viewer` runs the viewer's against the payload, and they are this repository's code too.
         for job, line in (
-            ("sync-tool", "FAIL: test_y (harness_sync.tests.test_render.Render.test_y)"),
-            ("sync-tool", "FAIL: test_y (test_ci_runner.Runner.test_y)"),
-            ("payload-suites (ubuntu-latest)", "FAIL: test_y (viewer.tests.test_page.Page.test_y)")
+            ("sync-tool-suites", "FAIL: test_y (harness_sync.tests.test_render.Render.test_y)"),
+            ("sync-tool-suites", "FAIL: test_y (test_ci_runner.Runner.test_y)"),
+            ("payload-viewer", "FAIL: test_y (viewer.tests.test_page.Page.test_y)")
         ):
             with self.subTest(line=line):
                 jobs = json.dumps({"jobs": [{"id": 1, "name": job, "conclusion": "failure"}]})
