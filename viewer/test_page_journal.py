@@ -255,6 +255,16 @@ class JournalPageTests(RunsCase):
             [["новее: ещё 39 записей", "раньше: ещё 10 записей"], ["новее: ещё 39 записей", "раньше: ещё 9 записей"]],
             shown)
 
+    def test_a_longer_journal_in_place_of_a_whole_one_is_sifted_as_it_was(self):
+        entry = lambda text: {"kind": "say", "title": "", "text": text, "place": text}
+        about = {"numbers": {"all": 9, "found": 1, "before": 0, "after": 0}}
+        shown = self.drive(SIFT_DRIVER, {"words": "needle", "answers": [
+            {"reset": True, "entries": [entry("needle")]},
+            {"reset": True, "older": True, "first": 5, "entries": [entry("hay")]},
+            {**about, "reset": True, "sifted": True, "entries": [entry("needle 2")]}]})
+        self.assertEqual([[False, "needle"], [True, None], [False, "needle"]], shown["asked"])
+        self.assertEqual(["needle 2"], shown["rows"])
+
     def test_a_log_that_starts_over_opens_at_its_newest_entry(self):
         # A long log comes in several answers, and only the first of them starts it over.
         first = {"texts": ["a", "b"], "follow": False, "top": 150, "reset": True}
