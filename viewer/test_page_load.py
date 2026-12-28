@@ -9,7 +9,7 @@ import unittest
 from datetime import datetime
 from unittest import mock
 
-from viewer import run_viewer as rv, test_page_memory as pages, test_run_viewer as base
+from viewer import read_nights, run_viewer as rv, test_page_memory as pages, test_run_viewer as base
 from viewer.test_page_touch import InParts
 
 GB = 1 << 30
@@ -43,7 +43,7 @@ class RecordTests(base.Case):
         super().setUp()
         self.put(self.night / "A1.pid", f"{os.getpid()}\n")
         self.state(status="running", session_id=None)
-        self.path = self.night / f"A1{rv.LOAD}"
+        self.path = self.night / f"A1{read_nights.LOAD}"
 
     def test_a_running_task_has_its_figures(self):
         given = record()
@@ -79,7 +79,7 @@ class RecordTests(base.Case):
 
     def test_the_mark_comes_after_a_minute_and_goes_after_a_minute(self):
         written, now, spent, marks = runner(), 1.8e9, 0.0, []
-        self.assertEqual(written.SUFFIX, rv.LOAD)
+        self.assertEqual(written.SUFFIX, read_nights.LOAD)
         load = written.Load(1, self.path, None, lambda: written.Reading(spent, {}), threads=24)
         with mock.patch.object(time, "time", lambda: now), contextlib.redirect_stderr(io.StringIO()) as said:
             load.look(now)
