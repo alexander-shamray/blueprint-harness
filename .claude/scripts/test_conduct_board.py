@@ -254,6 +254,7 @@ class Workspace(unittest.TestCase):
 
     def answer(self, qid, text="The first.", *options):
         source = self.put(self.run_dir / "answer.txt", text + "\n")
+        options = options if "--by" in options else (*options, "--by", "owner")
         return self.main("question", "answer", qid, "--run", self.run_name, "--from", source, *options)
 
     def ended(self, sid, status="done", **fields):
@@ -3769,9 +3770,10 @@ class TheScope(Workspace):
             self.answer("Q1", "no")
             self.assertIn("a further one needs the owner's word", self.plan(one, two)[1])
             questions = cb.load(self.run_dir, "questions.json")
-            # Nor is an answer the run's own setting gave.
-            cb.save(self.run_dir, "questions.json", {"Q1": {**questions["Q1"], "answer": "yes", "by": "automerge"}})
-            self.assertIn("a further one needs the owner's word", self.plan(one, two)[1])
+            # Nor is an answer the run's own setting gave, or the session itself.
+            for by in ("automerge", "conductor"):
+                cb.save(self.run_dir, "questions.json", {"Q1": {**questions["Q1"], "answer": "yes", "by": by}})
+                self.assertIn("a further one needs the owner's word", self.plan(one, two)[1])
             cb.save(self.run_dir, "questions.json", {"Q1": {**questions["Q1"], "answer": "The first."}})
             self.planned(one, two)
             self.assertEqual([f"launch s2 {HARNESS} --pairs 1"], self.wake())
@@ -4540,9 +4542,36 @@ class TheQuestions(Workspace):
             self.assertIn("nothing is run", self.main("issue", "example-frontend#7", "--run", self.run_name)[1])
         self.assertEqual([mock.call(self.parent / BACKEND, "gh-issue-text.sh", "7")] * 2, read.call_args_list)
 
+    def test_an_answer_of_the_sessions_own_says_so_on_the_issue_and_in_the_report(self):
+        self.planned(step("s1"))
+        self.ask("Which one?", "--issue", f"{BACKEND}#7")
+        source = self.put(self.run_dir / "answer.txt", "Repair it.\n")
+        with mock.patch.object(cb, "decide") as decide:
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                cb.main(["question", "answer", "Q1", "--run", self.run_name, "--from", str(source)])
+            self.assertIn("over 500 characters", self.answer("Q1", "x" * 490, "--by", "conductor")[1])
+            decide.assert_not_called()
+            self.assertEqual(0, self.answer("Q1", "Repair it.", "--by", "conductor")[0])
+        argv = decide.call_args.args
+        recorded = Path(argv[argv.index("--answer-file") + 1]).read_text(encoding="utf-8")
+        self.assertEqual("Answered by the conductor. Repair it.\n", recorded)
+        self.assertEqual("conductor", cb.load(self.run_dir, "questions.json")["Q1"]["by"])
+        report = Path(self.main("report", "--run", self.run_name)[1]).read_text(encoding="utf-8")
+        self.assertIn("Answer: Answered by the conductor. Repair it., by the conductor itself", report)
+
+    def test_only_the_owner_answers_a_merge_or_a_script(self):
+        self.planned(step("s1"))
+        self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")
+        self.assertIn("only the owner answers one", self.answer("Q1", "yes", "--by", "conductor")[1])
+        self.assertIsNone(cb.load(self.run_dir, "questions.json")["Q1"]["answer"])
+
     def test_a_file_from_outside_the_run_is_never_read(self):
         secret = self.put(self.parent / "channels" / ".env", "TOKEN=1\n")
-        for argv in (("plan", "rewrite"), ("question", "add", "--kind", "answer"), ("question", "answer", "Q1")):
+        for argv in (
+            ("plan", "rewrite"),
+            ("question", "add", "--kind", "answer"),
+            ("question", "answer", "Q1", "--by", "owner")
+        ):
             with self.subTest(argv=argv):
                 code, said = self.main(*argv, "--run", self.run_name, "--from", secret)
                 self.assertEqual(2, code)
