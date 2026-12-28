@@ -25,7 +25,7 @@ with and why, each line with its owner.
   (*Counting lines*), and the coverage run, `coverage.py` (*Measuring
   coverage*).
 - `viewer/` — the local page that follows runs by their logs, and its tests
-  (*The run viewer*).
+  (*The run viewer*), a file for each thing it shows (*The viewer's parts*).
 - `tools/ci-runner/` — the self-hosted runner on the owner's machine for the
   private targets, its switch, the watch that reports it offline and their
   tests; its `README.md` owns them.
@@ -673,7 +673,7 @@ the graph and what its lines mean.
 ![The first view of a made-up graph of 100 tasks in seven repositories](docs/images/task-graph-after.png)
 
 The colour of a mark is its state and nothing else. A state's sign, colour, name
-and meaning are in one table, `TASKS` in `viewer/page.html`, which the marks,
+and meaning are in one table, `TASKS` in `viewer/page/words.js`, which the marks,
 the filters, the islands, the card and the journal all read. An island says
 beside its name how many open tasks it has, and only where its marks are too
 small to hold their signs, how many are ready, in work, standing and tracked in
@@ -1049,7 +1049,12 @@ py -3.12 -m unittest discover -s tools/ci-runner -t tools/ci-runner
 py -3.12 -m unittest discover -s setup -t setup
 ```
 
-The viewer's `test_page_memory.py` runs the page in a headless Chrome or Edge,
+The viewer's suites go with its parts: `test_page_<part>.py` holds what
+`viewer/page/<part>.js` shows, and `test_read_<part>.py` what
+`viewer/read_<part>.py` reads. After a change to a part run its own suite first,
+as `py -3.12 -m unittest viewer.test_page_tasks`, and the whole before the push.
+
+`test_page_memory.py` runs the page in a headless Chrome or Edge,
 four at once and in about two minutes, and is skipped where a machine outside
 CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
@@ -1060,6 +1065,35 @@ a phone's and a foldable's sizes in three more, by made-up touches, and
 two. `test_page_touch.py` holds in two more which tap brings a tooltip out,
 `test_temperatures.py` the laptop's temperatures, as read and as shown, and
 `test_page_load.py` what a task takes of the machine.
+
+### The viewer's parts
+
+`viewer/page.html` is the frame of the page and `viewer/run_viewer.py` its key,
+its addresses and its answers. What is shown is in a part of its own, and a
+change to one touches that part's files and its suite:
+
+| Shown | Script and style, `viewer/page/` | Read by, `viewer/` |
+|---|---|---|
+| The lists of runs and their counts | `lists.js`, `lists.css` | `read_nights.py` |
+| A task's card | `tasks.js`, `tasks.css` | `read_nights.py`, `read_pulls.py` |
+| What waits for the owner | `owner.js`, `owner.css` | `read_answers.py` |
+| The journal of a task | `journal.js`, `journal.css` | `read_journal.py` |
+| The search over every journal | `lookup.js`, `lookup.css` | `search_index.py` |
+| The graph of tasks | `graph.js`, `graph.css` | `read_graph.py`, `task_graph.py` |
+| The laptop's resources and the limits | `resources.js`, `resources.css` | `read_resources.py`, `temperatures.py` |
+| The head, the pages' switch and the settings | `frame.js`, `frame.css` | |
+
+`words.js` holds the words and helpers every part uses, `record.js` what the
+browser keeps, `search.js` the engine of both searches and `start.js` the start,
+which runs last. `look.css` holds the skins and `screens.css` the rules of a
+narrow window, a phone and a finger. `shared.py` is what the readings share.
+
+The scripts are ES modules, with no package and no build. The server gives
+those `PARTS` in `run_viewer.py` lists, each at its own address under the same
+key, and puts the sheets of `STYLES` into the page in that order, which is the
+cascade's. A new part is a file, a line in its list and, for a script, its
+`<script>` in `page.html`. A variable is assigned only in the part that
+declares it: the others read it, or call that part's setter.
 
 After a change to `setup/manifest.json`, to a file it reads a pin from or to
 `targets.json`, whose repositories the index lists, run

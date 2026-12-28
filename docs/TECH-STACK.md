@@ -27,8 +27,9 @@ a set of scripts, hooks, prompts and workflows that other repositories run.
   [`doctor.ps1`](../payload/.github/setup-gate/doctor.ps1),
   [`conduct-watch-install.ps1`](../.claude/scripts/conduct-watch-install.ps1)).
 - **HTML, CSS and JavaScript** with no framework and no build step: the run
-  viewer's one page, its 3D task graph a perspective projection onto a canvas
-  ([`page.html`](../viewer/page.html)).
+  viewer's one page, an ES module and a sheet for each thing it shows, its 3D
+  task graph a perspective projection onto a canvas
+  ([`page.html`](../viewer/page.html), [`graph.js`](../viewer/page/graph.js)).
 - **Markdown as a program.** Commands, agent profiles and skills are Markdown
   an agent executes, so their tables, headings and grants are parsed and held
   by tests
