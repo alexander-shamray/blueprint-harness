@@ -598,14 +598,14 @@ class GraphTests(Case):
         self.told(p5=("merged", 1), p9=("merged", 1))
         self.assertEqual([(5, "merged", False), (9, "merged", False)], self.links()["shop#1"][1])
 
-    def test_a_guard_is_led_to_by_its_number_until_the_reading_is_old(self):
+    def test_a_guard_is_led_to_by_its_number_until_it_was_read_long_ago(self):
         self.tasks(self.row(1))
         self.told(p5=("green", 1), p6=("green", 1))
-        read = self.pulls["own/shop"][0]
+        pull = self.pulls["own/shop"][0]["pulls"][5]
         guard = {"state": "running", "since": "2026-01-01T00:00:00Z", "usual": [40, None]}
-        read["pulls"][5]["guard"] = {**guard, "run": 77, "url": "https://example.test"}
         for minutes, told in ((1, {**guard, "url": "https://github.com/own/shop/actions/runs/77"}), (16, None)):
-            read["at"] = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+            read = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+            pull["guard"] = {**guard, "run": 77, "url": "https://example.test", "read": read}
             with self.subTest(minutes):
                 pulls = self.runs.graph()["links"]["shop#1"]["pulls"]
                 self.assertEqual([told, None], [pull.get("guard") for pull in pulls])

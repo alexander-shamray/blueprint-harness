@@ -125,10 +125,10 @@ class Graph:
         """What `_links` makes one repository's links of: its place on GitHub, {issue: {pull request: whether a record has
         it merged}} by the groups' records and by GitHub, what GitHub tells of each, {issue: the pull request worked on
         now} and the syncs, the open one `sync` among them, whose number is their pull request's own."""
-        told = pulls.get("pulls", {})
-        if (age_of(pulls.get("at")) or 0) > OLD:
-            # A guard takes minutes, so one read that long ago has ended since.
-            told = {pr: {name: each[name] for name in each if name != "guard"} for pr, each in told.items()}
+        # A guard takes minutes, so one read that long ago has ended since. It may be older than the reading it is in.
+        told = {
+            pr: {name: each[name] for name in each if name != "guard" or (age_of(each[name]["read"]) or 0) <= OLD}
+            for pr, each in pulls.get("pulls", {}).items()}
         pulls, now, syncs = {}, {}, held_syncs(held) | ({sync.number} if sync else set())
         for key, each in made.items():
             if re.fullmatch(r"#[1-9][0-9]*", key, re.ASCII):
