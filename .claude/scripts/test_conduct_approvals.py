@@ -1810,14 +1810,14 @@ class TheNews(Workspace):
                 {
                     "total_count": 3 + len(later),
                     "jobs": [
-                       {
-                           "conclusion": ended or conclusion,
-                           "steps": [
-                               {"name": "Set up job", "conclusion": "success"},
-                               {"name": step, "conclusion": conclusion},
-                               *more]},
-                       {"conclusion": "cancelled", "steps": None},
-                       {"conclusion": "success", "steps": [{"name": "Test", "conclusion": "failure"}]}]},
+                        {
+                            "conclusion": ended or conclusion,
+                            "steps": [
+                                {"name": "Set up job", "conclusion": "success"},
+                                {"name": step, "conclusion": conclusion},
+                                *more]},
+                        {"conclusion": "cancelled", "steps": None},
+                        {"conclusion": "success", "steps": [{"name": "Test", "conclusion": "failure"}]}]},
             f"{api}/actions/runs/77/jobs?filter=all&per_page=100&page=2":
                 {"total_count": 3 + len(later), "jobs": list(later)}}
         return mock.patch.object(cb, "_github", answers.__getitem__)

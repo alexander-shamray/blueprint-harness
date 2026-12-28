@@ -193,8 +193,8 @@ class Simulated(unittest.TestCase):
                     "name": "smoke (published images)",
                     "conclusion": "failure",
                     "steps": [
-                       {"name": "Checkout", "conclusion": "success"},
-                       {"name": "Pull the images", "conclusion": "failure"}]}],
+                        {"name": "Checkout", "conclusion": "success"},
+                        {"name": "Pull the images", "conclusion": "failure"}]}],
             **(state or {}),
             **changes,
             "log": [],
@@ -632,54 +632,54 @@ jobs:
                 "one whose condition asks what its need ended on",
                 "sign",
                 {
-                   "red": ("sign (${{ matrix.os }}${{ matrix.slice }})",),
-                   "green": ("sign (${{ matrix.os }}${{ matrix.slice }})",),
-                   "before": (("sign (linux, slice 1)", did),)}),
+                    "red": ("sign (${{ matrix.os }}${{ matrix.slice }})",),
+                    "green": ("sign (${{ matrix.os }}${{ matrix.slice }})",),
+                    "before": (("sign (linux, slice 1)", did),)}),
             (
                 "one whose condition asks for no failure",
                 "pack",
                 {
-                   "red": ("pack",),
-                   "green": ("pack",),
-                   "before": (("pack", did),)}),
+                    "red": ("pack",),
+                    "green": ("pack",),
+                    "before": (("pack", did),)}),
             (
                 "a called workflow",
                 "deploy",
                 {
-                   "red": ("deploy",),
-                   "green": ("deploy",),
-                   "before": (("deploy / roll out", did),)}),
+                    "red": ("deploy",),
+                    "green": ("deploy",),
+                    "before": (("deploy / roll out", did),)}),
             (
                 "a job of a called workflow",
                 "deploy / roll out",
                 {
-                   "red": ("deploy",),
-                   "green": (("deploy / plan", did), "deploy / roll out"),
-                   "before": (("deploy / plan", did), ("deploy / roll out", did))}),
+                    "red": ("deploy",),
+                    "green": (("deploy / plan", did), "deploy / roll out"),
+                    "before": (("deploy / plan", did), ("deploy / roll out", did))}),
             (
                 "a matrix of a called workflow, skipped whole",
                 "deploy / roll out",
                 {
-                   "red": ("deploy",),
-                   "green": (("deploy / plan", did), "deploy / roll out"),
-                   "before": (("deploy / plan", did), "deploy / roll out"),
-                   "older": (("deploy / roll out (a)", did),)}),
+                    "red": ("deploy",),
+                    "green": (("deploy / plan", did), "deploy / roll out"),
+                    "before": (("deploy / plan", did), "deploy / roll out"),
+                    "older": (("deploy / roll out (a)", did),)}),
             (
                 "a named matrix of a called workflow, skipped whole",
                 "deploy / push (${{ matrix.os }})",
                 {
-                   "red": ("deploy",),
-                   "green": (("deploy / plan", did), "deploy / push (${{ matrix.os }})"),
-                   "before": (("deploy / plan", did), "deploy / push (${{ matrix.os }})"),
-                   "older": (("deploy / push (linux)", did),)}),
+                    "red": ("deploy",),
+                    "green": (("deploy / plan", did), "deploy / push (${{ matrix.os }})"),
+                    "before": (("deploy / plan", did), "deploy / push (${{ matrix.os }})"),
+                    "older": (("deploy / push (linux)", did),)}),
             (
                 "a matrix whose own name holds a slash",
                 "check",
                 {
-                   "red": ("check / ${{ matrix.os }}",),
-                   "green": ("check / ${{ matrix.os }}",),
-                   "before": ("check / ${{ matrix.os }}",),
-                   "older": (("check / linux", did),)}),
+                    "red": ("check / ${{ matrix.os }}",),
+                    "green": ("check / ${{ matrix.os }}",),
+                    "before": ("check / ${{ matrix.os }}",),
+                    "older": (("check / linux", did),)}),
             ("a job the newer run has not", "gate", {"red": ("gate",), "before": (("gate", did),)}),
             ("a job no earlier green run lists", "gate", {"red": ("gate",), "green": ("gate",)}),
             ("a job with no earlier green run at all", "gate", {"red": ("gate",), "green": ("gate",), "before": None}),
@@ -687,9 +687,9 @@ jobs:
                 "beside a job skipped on every push",
                 "publish",
                 {
-                   "red": ("preview (${{ matrix.image }})", "publish"),
-                   "green": ("preview (${{ matrix.image }})", "publish"),
-                   "before": ("preview (${{ matrix.image }})", ("publish (a)", did))}),
+                    "red": ("preview (${{ matrix.image }})", "publish"),
+                    "green": ("preview (${{ matrix.image }})", "publish"),
+                    "before": ("preview (${{ matrix.image }})", ("publish (a)", did))}),
         ):
             with self.subTest(name):
                 left = self.cut(**case)

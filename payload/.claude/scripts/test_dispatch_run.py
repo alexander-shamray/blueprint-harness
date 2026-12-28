@@ -7137,8 +7137,8 @@ class ResumeTests(InRoot):
                 "line 2 has a .receipt ending no spelled name: \"RECEIPT = Path(__file__).with_suffix('.receipt')\""),
             (
                 lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
-                   f'"""Writes {own}."""\nRECEIPT = f"{{STEM}}.receipt"\n',
-                   encoding="utf-8"),
+                    f'"""Writes {own}."""\nRECEIPT = f"{{STEM}}.receipt"\n',
+                    encoding="utf-8"),
                 {},
                 "line 2 has a .receipt ending no spelled name"),
             # The line quoted is the one numbered, though a form feed above it breaks lines for splitlines.
@@ -7560,8 +7560,8 @@ class ResumeTests(InRoot):
                 f"{REPLACEMENT} is not a file"),
             (
                 lambda: (self.root / RESUMED_TREE / REPLACEMENT).write_text(
-                   f"RECEIPT = '{Path(REPLACEMENT).name}.receipt'\nif ANCHOR not in body:\n    fail()\n",
-                   encoding="utf-8"),
+                    f"RECEIPT = '{Path(REPLACEMENT).name}.receipt'\nif ANCHOR not in body:\n    fail()\n",
+                    encoding="utf-8"),
                 REPLACEMENT,
                 (),
                 "tests an anchor before any line tests whether the edit is already"),
@@ -7582,8 +7582,8 @@ class ResumeTests(InRoot):
                 f"{RESUMED_TREE} is at {OID}, not the hand-back's {HEAD}"),
             (
                 lambda: (self.root / RESUMED_TREE / f"{REPLACEMENT}.receipt").write_text(
-                   f"head {HEAD}\napplied\n",
-                   encoding="utf-8"),
+                    f"head {HEAD}\napplied\n",
+                    encoding="utf-8"),
                 REPLACEMENT,
                 (str(self.root / "run-locally.md"),),
                 f"{REPLACEMENT}.receipt already reads applied"),

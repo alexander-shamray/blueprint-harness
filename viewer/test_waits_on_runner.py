@@ -149,8 +149,8 @@ class GraphTests(cases.Case):
                 "run": cases.RUN,
                 "held_back": {},
                 "groups": {
-                   "A1": {"keys": ["#2"], "status": "returned", "launched": "2025-12-31T00:00:00+00:00"},
-                   "B1": {"keys": ["#2"], "status": "pending", "sent_back": self.sent}}})
+                    "A1": {"keys": ["#2"], "status": "returned", "launched": "2025-12-31T00:00:00+00:00"},
+                    "B1": {"keys": ["#2"], "status": "pending", "sent_back": self.sent}}})
         self.assertEqual("waits", self.nodes()["shop#2"]["state"])
 
     def test_it_is_ready_once_the_night_says_the_wait_is_over(self):

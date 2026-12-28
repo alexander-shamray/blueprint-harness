@@ -171,7 +171,9 @@ class ReadyTests(unittest.TestCase):
         return db.ready(group_of(row), set(open_issues), today)
 
     def test_a_group_is_ready_only_when_every_row_is(self):
-        both = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), line(number=2, gid="A1", labels="question"))))[0]
+        both = db.groups(db.parse_tasks(tasks_of(
+            line(number=1, gid="A1"),
+            line(number=2, gid="A1", labels="question"))))[0]
         self.assertEqual((False, "waits on a human"), db.ready(both, set(), TODAY))
         ok = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), line(number=2, gid="A1"))))[0]
         self.assertEqual((True, ""), db.ready(ok, set(), TODAY))
@@ -1166,8 +1168,8 @@ class PathTests(unittest.TestCase):
                 claims["A2"],
                 ["A1"],
                 {
-                   "A3": "overlaps A1",
-                   "A4": "A2 goes next, it is ready to merge"}),
+                    "A3": "overlaps A1",
+                    "A4": "A2 goes next, it is ready to merge"}),
             # One whose paths nobody knows would hold the whole board.
             (self.claim({"b.cs"}, unknown=True), ["A1", "A4"], {"A3": "overlaps A1, A4"})
         ):

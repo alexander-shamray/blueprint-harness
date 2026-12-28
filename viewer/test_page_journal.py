@@ -262,9 +262,9 @@ class JournalPageTests(RunsCase):
             {
                 "words": "needel",
                 "answers": [
-                   {**about, "reset": True, "similar": True, "entries": [entry("needle")]},
-                   {**about, "reset": False, "similar": False, "entries": [entry("needel")]},
-                   {**about, "reset": True, "similar": False, "entries": [entry("needel")]}]})
+                    {**about, "reset": True, "similar": True, "entries": [entry("needle")]},
+                    {**about, "reset": False, "similar": False, "entries": [entry("needel")]},
+                    {**about, "reset": True, "similar": False, "entries": [entry("needel")]}]})
         self.assertEqual([[False, "needel"], [True, "needel"], [False, "needel"]], shown["asked"])
         self.assertEqual(["needel"], shown["rows"])
 
@@ -290,9 +290,9 @@ class JournalPageTests(RunsCase):
             {
                 "words": "needle",
                 "answers": [
-                   {"reset": True, "entries": [entry("needle")]},
-                   {"reset": True, "older": True, "first": 5, "entries": [entry("hay")]},
-                   {**about, "reset": True, "sifted": True, "entries": [entry("needle 2")]}]})
+                    {"reset": True, "entries": [entry("needle")]},
+                    {"reset": True, "older": True, "first": 5, "entries": [entry("hay")]},
+                    {**about, "reset": True, "sifted": True, "entries": [entry("needle 2")]}]})
         self.assertEqual([[False, "needle"], [True, None], [False, "needle"]], shown["asked"])
         self.assertEqual(["needle 2"], shown["rows"])
 

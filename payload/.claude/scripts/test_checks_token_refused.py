@@ -218,8 +218,8 @@ class TheOpenDependabotPullRequests(APrivateRepository):
             {
                 "total_count": 2,
                 "workflow_runs": [
-                   {**run, "id": 1, "run_number": 1, "conclusion": "success"},
-                   {**run, "id": 2, "run_number": 2, "conclusion": "cancelled"}]})
+                    {**run, "id": 1, "run_number": 1, "conclusion": "success"},
+                    {**run, "id": 2, "run_number": 2, "conclusion": "cancelled"}]})
         r = self.helper("pr-dependabot-list.sh")
         self.assertEqual([{"name": "build", "state": "success"}], json.loads(r.stdout)[0]["checks"], r.stderr)
         # A job that failed before its run was cancelled is no part of the duplicate.

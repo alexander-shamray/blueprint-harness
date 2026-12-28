@@ -4600,9 +4600,9 @@ class TheInProcessVerdictIsTheProcesss(unittest.TestCase):
             (
                 hook,
                 {
-                   "tool_name": "Bash",
-                   "tool_input": {"command": "ls > artifacts/dispatch/handbacks.json"},
-                   "cwd": self.worktree},
+                    "tool_name": "Bash",
+                    "tool_input": {"command": "ls > artifacts/dispatch/handbacks.json"},
+                    "cwd": self.worktree},
                 None,
                 {**bare, "HARNESS_DISPATCHED": "1"}),
             (HOOK, {"tool_name": "Bash", "tool_input": "ls"}, None, None),
