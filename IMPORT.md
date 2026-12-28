@@ -215,6 +215,9 @@ A shape those names cannot see, such as a C# sample, rests on review.
 - `.github/setup-gate/doctor.py#.dotnet/tools` — the directory a .NET tool is
   installed to, added to `PATH` as `~/.local/bin` is. A machine without .NET has
   no such directory, and the entry finds nothing.
+- `.claude/hooks/git_argv_guard.py#"dotnet"` — one of the package managers whose
+  `install` is a subcommand and not the coreutils verb. A target that never runs
+  it loses nothing.
 - Test fixtures that use a `dotnet` command line as a sample string
   (`test_git_argv_guard.py`, `test_index_search_hint.py`,
   `test_watch_session.py`, `test_cbx.py`) — data, right in any
