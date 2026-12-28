@@ -121,8 +121,8 @@ ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 def starts(steps, names, working, asked=()):
     """{repository: {"place", "say", "why"}} of the `names` an open conductor run holds: whether what is ready there will
     start `soon`, by a night that runs, stands in the plan, `planned`, is `held` by a wait for a day before every night to
-    come, or is in no night, `none`; that in the page's words, and the wait's own. A repository of `working` has an executor
-    now, whoever began its night, and `asked` are the questions with no answer yet."""
+    come, or is in no night, `none`; that in the page's words, and the wait's own. A repository of `working` has a night open
+    now, whoever began it, and `asked` are the questions with no answer yet."""
     try:
         paused = conduct_board.paused(steps)
     except (Refusal, LookupError, TypeError, AttributeError, ValueError):
@@ -740,8 +740,16 @@ class Nights:
             "heat": self.heat(),
             "sources": self._sources(lists()[0].values(), next((run for run in conducts if run["open"]), None), limits)}
 
-    def _starts(self, working):
-        """`starts` of the repositories the open conductor run holds, none with no open run."""
+    def _starts(self):
+        """`starts` of the repositories the open conductor run holds, none with no open run. A night is open until it has
+        its report, between two executors as well, and the plan need not hold it."""
+        working = set()
+        for name, path in self.repos().items():
+            base = path / "artifacts" / "dispatch"
+            # The conductor's answers and /deps have run directories of their own, which are no night.
+            night = next((run for run in self._names(base) if "kind" not in read_json(base / run / "state.json")), None)
+            if night and (base / night / "state.json").is_file() and not (base / night / "report.md").is_file():
+                working.add(name)
         directory = self.root / "artifacts" / "conduct" / read_text(self.root / "artifacts" / "conduct" / "open").strip()
         questions = read_json(directory / "questions.json")
         return starts(
