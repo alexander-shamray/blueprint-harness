@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from viewer import read_nights, read_pulls, read_resources, run_viewer as rv
+from viewer import read_nights, read_pulls, read_resources, run_viewer as rv, test_read_graph
 from viewer.cases import OTHER, RUN, SESSION, Case, ListCase, brief, called, noon, said
 import conduct_board
 import gh_limit
@@ -1198,6 +1198,111 @@ class TotalTests(ListCase):
             self.put(self.conductor / RUN / "state.json", {"repos": repos})
             with self.subTest(repos):
                 self.assertIsNone(self.total())
+
+
+
+class HandedBackTests(Case):
+    """A group of two issues a night handed back, by what GitHub, the list and the open run's questions say of them now."""
+    row, tasks = staticmethod(test_read_graph.GraphTests.row), test_read_graph.GraphTests.tasks
+
+    def setUp(self):
+        super().setUp()
+        self.conductor = self.root / "artifacts" / "conduct"
+        self.put(self.conductor / "open", RUN)
+        self.put(self.conductor / RUN / "state.json", {"repos": ["shop"]})
+        self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER"))
+        self.state(
+            status="returned",
+            closed_from="handed-back",
+            reason="close it, please",
+            keys=["#4", "#5"],
+            issues=[4, 5],
+            rows=[self.row(number)[1] for number in (4, 5)])
+        self.put(self.night / "A1.session.json", {"ended": "2026-01-01T02:00:00+00:00"})
+
+    def github(self, *still, at="2026-01-01T03:00:00+00:00", **pulls):
+        self.pulls["own/shop"] = {"labels": {number: [] for number in still}, "at": at, "pulls": pulls.get("made", {})}, ""
+
+    def asked(self, *questions):
+        """Questions about issues, each (issue, whether it is answered)."""
+        numbered = enumerate(questions, 1)
+        self.put(
+            self.conductor / RUN / "questions.json",
+            {f"Q{at}": {
+                "kind": "answer",
+                "text": "Close it?",
+                "repo": "shop",
+                "issue": number,
+                "answer": "yes" if answered else None,
+                "answered": "2026-01-01T02:30:00+00:00" if answered else None} for at, (number, answered) in numbered})
+
+    def told(self):
+        group = self.group()
+        return group["status"], group.get("answers"), [task["id"] for task in group["tasks"] if task.get("closed")]
+
+    def waiting(self):
+        yours = self.runs.graph()["yours"]
+        return [each["id"] for each in yours["now"]], [each["number"] for each in yours["conductor"]]
+
+    def test_one_whose_issues_are_closed_waits_for_nobody(self):
+        self.asked((4, True))
+        self.github()
+        self.assertEqual((("unchanged", ["Q1"], []), ([], [])), (self.told(), self.waiting()))
+        self.assertEqual("", self.group()["reason"])
+        # Its rows stay in the list until a night reads it, and are counted nowhere meanwhile.
+        self.assertEqual(0, self.runs.graph()["repos"][0]["summary"]["standing"])
+        self.asked()
+        self.assertEqual(("unchanged", [], []), self.told())
+
+    def test_one_closed_by_a_merge_is_not_said_to_be_without_a_change(self):
+        for state, status in (("merged", "shut"), ("closed", "unchanged")):
+            self.github(made={9: {"title": "", "state": state, "issues": [4]}})
+            with self.subTest(state):
+                self.assertEqual(status, self.told()[0])
+
+    def test_a_reading_older_than_the_hand_back_and_none_at_all_close_nothing(self):
+        self.github(at="2026-01-01T01:30:00+00:00")
+        self.assertEqual("conductor", self.told()[0])
+        self.pulls.clear()
+        self.assertEqual("conductor", self.told()[0])
+
+    def test_one_closed_in_part_is_judged_by_the_rest_and_says_which_is_closed(self):
+        self.github(5)
+        self.assertEqual((("conductor", None, ["#4"]), ([], [5])), (self.told(), self.waiting()))
+        self.asked((5, False))
+        self.assertEqual((("handed-back", None, ["#4"]), (["shop#5"], [])), (self.told(), self.waiting()))
+        self.asked((5, True))
+        self.assertEqual((("decided", ["Q1"], ["#4"]), ([], [])), (self.told(), self.waiting()))
+
+    def test_one_answered_and_open_waits_for_the_next_night(self):
+        self.github(4, 5)
+        self.asked((4, True), (5, True))
+        self.assertEqual((("decided", ["Q1", "Q2"], []), ([], [])), (self.told(), self.waiting()))
+
+    def test_one_asked_of_the_owner_is_theirs_with_what_it_asked(self):
+        self.github(4, 5)
+        self.asked((4, False))
+        self.assertEqual((("handed-back", None, []), (["shop#4"], [])), (self.told(), self.waiting()))
+        self.assertEqual("close it, please", self.group()["reason"])
+
+    def test_one_not_asked_about_yet_is_the_conductors_and_with_no_run_open_the_owners(self):
+        self.github(4, 5)
+        self.assertEqual((("conductor", None, []), ([], [4])), (self.told(), self.waiting()))
+        self.put(self.conductor / "open", "")
+        self.assertEqual((("handed-back", None, []), (["shop#4"], [])), (self.told(), self.waiting()))
+
+    def test_one_put_off_or_taken_again_says_so(self):
+        self.github(4, 5)
+        for rows, status in (
+            ([("Paused", f"| {number} | T | bug | cold | warm |") for number in (4, 5)], "paused"),
+            ([self.row(number, "2099-01-01") for number in (4, 5)], "date"),
+            ([("In progress", f"| A7 | {number} | T | b | s |") for number in (4, 5)], "retaken"),
+            ([self.row(4), self.row(5, "2099-01-01", group="B1")], "decided"),
+            ([], "handed-back")
+        ):
+            self.tasks(*rows)
+            with self.subTest(status):
+                self.assertEqual(status, self.told()[0])
 
 
 if __name__ == "__main__":

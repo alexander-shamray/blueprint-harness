@@ -256,8 +256,8 @@ function queueLines({ steps, questions }) {
 
 function nightPart(n, about, step) {
   const box = el("section", n.open ? "repo" : "");
-  // A sync a later one replaced waits on nobody, and goes with what is finished.
-  const over = n.groups.filter(g => [...FINISHED, "superseded"].includes(g.status)), finished = n.open ? over : [];
+  // A sync a later one replaced and a group whose issues are closed wait on nobody, and go with what is finished.
+  const over = n.groups.filter(g => [...FINISHED, "superseded", "unchanged", "shut"].includes(g.status)), finished = n.open ? over : [];
   const rest = n.groups.filter(g => !over.includes(g)).map(g => groupState(g)[2]);
   box.append(...headOf(n.repo, n.open ? begun(step, n.started) : [ending(n.started, n.counts, rest, n.groups.length ? "всё сделано" : "")], n.open && n.counts, `night/${n.repo}/${n.run}`, about));
   const live = g => groupState(g)[1] === "run";

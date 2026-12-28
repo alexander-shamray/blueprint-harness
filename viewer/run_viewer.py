@@ -77,6 +77,8 @@ class Runs(Nights, Resources, Graph, Answers, Journal):
         self.filler, self.heat = filler, heat
         self.pulls, self.reruns = pulls or Pulls(), reruns or Pulls(rerun_end)
         self.nights, self.pooled, self.claims, self.linked = {}, {}, {}, {}
+        # {repository: ({open issue: its labels}, when GitHub said so)}, and {repository: {issue: its newest answer's id}}.
+        self.unclosed, self.answered = {}, {}
         self.answering = threading.Lock()
 
 

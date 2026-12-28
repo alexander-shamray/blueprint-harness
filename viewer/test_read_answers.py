@@ -3,9 +3,10 @@ import json
 import re
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
+from viewer import read_pulls, run_viewer as rv, test_read_graph
 from viewer.cases import RUN, ServerCase
 import conduct_board
 import dispatch_board
@@ -193,6 +194,55 @@ class AnswerTests(ServerCase):
             self.run / "questions.json",
             {**self.asked, "Q1": {**off, "answered": conduct_board.stamp(), "answer": "x"}})
         self.assertEqual("elsewhere", self.replies()[1]["given"]["Q1"])
+
+
+
+class UndecidedTests(ServerCase):
+    """An issue a night handed back, in the repository of an open run that has asked nothing about it."""
+    row, tasks = staticmethod(test_read_graph.GraphTests.row), test_read_graph.GraphTests.tasks
+
+    def setUp(self):
+        super().setUp()
+        base = self.root / "artifacts" / "conduct"
+        self.put(base / "open", RUN)
+        self.put(base / RUN / "state.json", {"repos": ["shop"]})
+        self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER; which of the two", group="B1"))
+        self.runs = rv.Runs(self.root, self.projects, read_pulls.Unasked)
+
+    def handed(self, reason, labels="bug"):
+        self.state(
+            status="returned",
+            closed_from="handed-back",
+            reason=reason,
+            keys=["#4"],
+            issues=[4],
+            rows=[self.row(4, labels=labels)[1]])
+        ended = (datetime.now(timezone.utc) - timedelta(minutes=45)).isoformat()
+        self.put(self.night / "A1.session.json", {"ended": ended})
+
+    def test_it_is_the_conductors_in_the_list_the_graph_and_the_numbers_alike(self):
+        self.handed("which key to take")
+        graph = self.runs.graph()
+        self.assertEqual(["shop#5"], [each["id"] for each in graph["yours"]["now"]])
+        self.assertEqual(
+            [{"repo": "shop", "number": 4, "why": "which key to take", "minutes": 45, "late": True}],
+            graph["yours"]["conductor"])
+        node = next(each for each in graph["nodes"] if each["number"] == 4)
+        self.assertEqual(
+            ("waits", "conductor", "ответ нужен оркестратору: ночь записала: which key to take", "", True),
+            tuple(node[key] for key in ("state", "part", "why", "reason", "late")))
+        shop = graph["repos"][0]
+        self.assertEqual({"waits": 1, "owner": 1}, shop["counts"])
+        self.assertEqual({"owner": ["shop#5"], "conductor": ["shop#4"]}, shop["summary"]["parts"])
+
+    def test_a_command_owed_and_a_question_by_label_are_the_owners_unasked(self):
+        for reason, labels in (("run `! bash .claude/scripts/x.sh 12`", "bug"), ("which key", "bug, question")):
+            self.handed(reason, labels)
+            with self.subTest(reason):
+                graph = self.runs.graph()["yours"]
+                self.assertEqual(
+                    ({"shop#4", "shop#5"}, []),
+                    ({each["id"] for each in graph["now"]}, graph["conductor"]))
 
 
 if __name__ == "__main__":

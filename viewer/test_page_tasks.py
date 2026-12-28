@@ -37,7 +37,29 @@ class TasksPageTests(RunsCase):
                 {"id": "sync-1", "title": "S1", "status": "unmerged", "waits": "blueprint-harness#958"},
                 {"id": "sync-2", "title": "S2", "status": "conductor", "waits": None}]}
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})
-        self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958◆S2ответ нужен оркестратору", shown["open"])
+        self.assertIn("⏳S1не слито, ждёт исправления blueprint-harness#958◆S2решает оркестратор", shown["open"])
+
+    def test_a_group_handed_back_is_told_by_what_became_of_it(self):
+        two = [{"id": "#4", "title": "Four", "closed": True}, {"id": "#5", "title": "Five"}]
+        groups = [
+            {"id": "A1", "title": "A1", "status": "unchanged", "answers": ["Q371"]},
+            {"id": "A2", "title": "A2", "status": "decided", "answers": ["Q3"]},
+            {"id": "A3", "title": "A3", "status": "conductor", "reason": "which key"},
+            {"id": "A4", "title": "A4", "status": "handed-back", "issues": [4, 5], "tasks": two, "reason": "which key"},
+            {"id": "A5", "title": "A5", "status": "shut"}]
+        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [{**self.night("shop", True), "groups": groups}]})["open"]
+        for said in (
+            "✓A2решено, ждёт следующей ночи (Q3)",
+            "◆A3решает оркестраторwhich key",
+            "#4 Four ✓ закрыта",
+            "передано на решениеwhich key"
+        ):
+            self.assertIn(said, shown)
+        self.assertNotIn("Five ✓", shown)
+        self.assertEqual(1, shown.count("?"))
+        live, folded = shown.split("Готово: 2")
+        self.assertNotIn("A1", live)
+        self.assertIn("✓A1закрыта без изменений в коде (Q371)✓A5закрыта", folded)
 
     def test_a_long_title_is_whole_in_its_tooltip(self):
         self.assertEqual(

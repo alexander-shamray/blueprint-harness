@@ -62,11 +62,12 @@ function waysOf(ids, key) {
     way.append(...issues.flatMap((issue, at) => at ? [" · ", issue] : [issue]), ...issues.length && pulls.length ? [" → "] : [], ...pulls);
     return at ? [" ", way] : [way]; });
 }
-// A line of its own to each of these tasks, { id, name, title, url, waits }: its number, which leads to its issue, its whole title, and how many wait for it.
-const linesOf = (rows, key) => rows.map(({ id, name, title, url, waits }) => {
+// A line of its own to each of these tasks, { id, name, title, url, waits, closed }: its number, which leads to its issue, its whole title, how many wait for it,
+// and that it is closed where others of its group are not.
+const linesOf = (rows, key) => rows.map(({ id, name, title, url, waits, closed }) => {
   const line = el("div", "line"), number = url ? leads(name, url) : name;
   if (url) { number.title = `Задача ${id} на GitHub`; number.dataset.key = `issue/${key}/${id}`; }
-  line.append(number, ` ${title}`); if (waits) line.append(" ", el("span", "dim", `ждут: ${waits}`)); return line; });
+  line.append(number, ` ${title}`); if (waits) line.append(" ", el("span", "dim", `ждут: ${waits}`)); if (closed) line.append(" ", sketch("span", "dim", "✓ закрыта")); return line; });
 // How many open tasks wait for a card's, as the server counted them: those that wait directly and, in brackets, all of them.
 const waitedSaid = w => `Открытых задач, которые ждут напрямую: ${w.near.length}${w.all > w.near.length ? `, на всех уровнях: ${w.all}` : ""}`;
 function waitedOf(w) {
@@ -122,8 +123,9 @@ function groupTask(n, g) {
   const [icon, cls, word] = groupState(g);
   const over = g.status !== "running", ids = tasksOf(n, g), key = `${n.repo}/${n.run}/${g.id}`, led = ids.length && ids.every(id => traced[id]);
   // A record whose rows cannot be read has no title for each task, and its card is as that of one.
-  const rows = ids.length > 1 ? ids.map((id, at) => ({ id, name: id.slice(id.indexOf("#")), title: g.tasks?.[at]?.title, url: traced[id]?.url, waits: g.waited?.each?.[id] })) : [], many = rows.length > 0 && rows.every(each => each.title);
-  const info = [(g.landing ? "готов к слиянию, " : "") + (g.waits ? `${word} ${g.waits}` : word),
+  const rows = ids.length > 1 ? ids.map((id, at) => ({ id, name: id.slice(id.indexOf("#")), title: g.tasks?.[at]?.title, url: traced[id]?.url, waits: g.waited?.each?.[id], closed: g.tasks?.[at]?.closed })) : [], many = rows.length > 0 && rows.every(each => each.title);
+  const closed = many ? [] : (g.tasks ?? []).filter(each => each.closed).map(each => each.id);
+  const info = [(g.landing ? "готов к слиянию, " : "") + (g.waits ? `${word} ${g.waits}` : word) + (g.answers?.length ? ` (${g.answers.join(", ")})` : ""), closed.length && `уже закрыты: ${closed.join(", ")}`,
     ...led ? [] : [!many && (g.issues || []).map(i => `#${i}`).join(" "), g.pr && `PR #${g.pr}`], g.rounds && `ревью: ${g.rounds}`, g.tokens && `${(g.tokens / 1e6).toFixed(1)} млн токенов`, g.model]
     .filter(Boolean).join(" · ");
   const under = many ? el("div") : null;
