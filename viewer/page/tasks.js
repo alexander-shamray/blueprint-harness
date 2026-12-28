@@ -47,6 +47,8 @@ function guardOf(p, key) {
   run.dataset.key = `${key}/guard`; said.append(el("span", "says", ` ${word}`)); rest.append(`${tail} · `, run); box.append(said, rest);
   box.title = `${word}${tail}\n${GUARD}`; return box;
 }
+// How long the guards of these tasks go, which changes with no new answer.
+const agesOf = ids => ids.flatMap(id => traced[id]?.pulls ?? []).filter(p => p.guard).map(p => spent(p.guard.since)).join();
 // The pull requests of these tasks: the newest, and at a press of the button after it the older ones before it, so that
 // all stand in the order they were opened. Tasks with none have nothing here. Without a `key` there is no button, for a tooltip.
 function pullsOf(ids, key) {
@@ -187,6 +189,6 @@ function folded(key, rows, name = `Готово: ${rows.length}`) {
 }
 
 export {
-  task, traced, pullsOf, waysOf, waitedOf, waitedWords, loadLines, doing, weigh, tasksOf, groupState, groupSaid, groupRank, groupTask,
+  task, traced, agesOf, pullsOf, waysOf, waitedOf, waitedWords, loadLines, doing, weigh, tasksOf, groupState, groupSaid, groupRank, groupTask,
   folded
 };

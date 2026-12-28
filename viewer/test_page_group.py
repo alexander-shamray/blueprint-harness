@@ -146,6 +146,14 @@ for (const width of [360, 1400]) cases[`the merge-time guard is told whole on th
   await run("A2"); const ways = await until(() => $("#ways .guard"), "over the journal"); same(ways.checkVisibility(), true, "in sight");
   ways.dispatchEvent(new win.PointerEvent("click", { bubbles: true, pointerType: "touch" })); same([$("#hint").hidden, $("#hint").textContent], [false, ways.title], "a tap says what it is");
 };
+cases["the age of a guard goes on in the graph's card and over the journal with no new answer"] = async () => {
+  sized(1400); const { graph } = given, begun = new Date(Date.now() - 3.2 * 6e4).toISOString(), guard = { state: "running", since: begun, usual: [null, null], url: "https://example.com/actions/runs/77" };
+  const link = { url: null, pulls: [{ number: 9, title: "p", url: "https://example.com/pull/9", state: "green", now: true, guard }] }, links = { ...given.runs.links, "shop#1": link, "shop#7": link };
+  await open("/", null, { runs: { ...shown(one).runs, links }, graph: { ...graph, links } }); await run("A2"); const age = () => $("#ways .guard").innerText.match(/идёт (\d+) мин/)[1];
+  same(age(), "3", "over the journal"); const { Date: Real } = win; win.Date = class extends Real { constructor(...at) { super(...at.length ? at : [Real.now() + 5 * 6e4]); } };
+  await until(() => age() === "8", "its next minutes"); win.Date = Real; await toGraph(); pick("shop#1"); const told = () => $("#card .guard")?.innerText ?? ""; await until(() => told().includes("идёт 3 мин"), "the graph's card");
+  win.Date = class extends Real { constructor(...at) { super(...at.length ? at : [Real.now() + 5 * 6e4]); } }; await until(() => told().includes("идёт 8 мин"), "its next minutes there", 15000); win.Date = Real;
+};
 cases["a group whose rows have no titles keeps its own"] = async () => {
   sized(1400); await open("/", null, shown({ ...three, title: "joined", tasks: three.tasks.map(({ title, ...rest }) => rest) }));
   same([cardOf("A1").querySelector("b").textContent, cardOf("A1").parentElement.querySelectorAll(".line").length], ["joined", 0], "as before");
@@ -163,7 +171,7 @@ PARTS = ("name => name.includes('at 360')", "name => !name.includes('at 360')")
 @unittest.skipUnless(pages.BROWSER or os.environ.get("CI"), "needs Chrome")
 class GroupPageTests(InParts, unittest.TestCase):
     def test_the_card_of_a_group(self):
-        self.hold(26, CASES, PARTS)
+        self.hold(27, CASES, PARTS)
 
 
 class RedMainTests(cases.Case):
