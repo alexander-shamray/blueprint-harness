@@ -1220,6 +1220,12 @@ two. `test_page_touch.py` holds in two more which tap brings a tooltip out,
 `test_temperatures.py` the laptop's temperatures, as read and as shown, and
 `test_page_load.py` what a task takes of the machine.
 
+`harness_sync/tests/test_main_red_retry.py` takes some ten to fifteen minutes on
+Windows and is not hung: each call its simulated GitHub answers starts several
+processes in Git Bash, which Linux does in a fraction of the time. A run of its
+classes at once, each as `py -3.14 -m unittest
+harness_sync.tests.test_main_red_retry.<class>`, ends in about six.
+
 ### The viewer's parts
 
 `viewer/page.html` is the frame of the page and `viewer/run_viewer.py` its key,
