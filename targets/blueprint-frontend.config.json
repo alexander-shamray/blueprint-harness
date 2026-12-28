@@ -34,6 +34,11 @@
     "docs/client-architecture.md",
     "docs/FEATURES.md"
   ],
+  "local_suites": {
+    "ci": {
+      "harness (ubuntu-latest)": [".claude/scripts/test_*.py"]
+    }
+  },
   "runner_steps": [
     "Run actions/checkout@*",
     "Run actions/setup-java@*",

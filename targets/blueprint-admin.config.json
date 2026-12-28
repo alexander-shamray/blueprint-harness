@@ -4,6 +4,14 @@
   "shared_documents": [
     "docs/FEATURES.md"
   ],
+  "local_suites": {
+    "ci": {
+      "harness (ubuntu-latest)": [
+        ".claude/scripts/test_*.py",
+        ".github/issue-form-gate/test_*.py"
+      ]
+    }
+  },
   "runner_steps": [
     "Run actions/checkout@*",
     "Run actions/setup-python@*",
