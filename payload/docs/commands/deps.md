@@ -135,11 +135,12 @@ reading stands where the round would, and the owner lands it by hand
 (*A held dependency is a person's*). Those are the two landings the one
 exception names, and it covers both.
 
-A head GitHub calls `CLEAN` that shows no check at all waits, since its
-runs may not have started. After three passes of that it is reported
-under *Needs a human* and stops counting as waiting: a repository whose
-Dependabot branches start no check would otherwise hold the night, and
-the machine, to the cutoff.
+A head that shows no check at all waits, since its runs may not have
+started; GitHub calls it `CLEAN`, or `BLOCKED` where a check is
+required. After three passes of that it is reported under *Needs a
+human* and stops counting as waiting: a repository whose Dependabot
+branches start no check would otherwise hold the night, and the machine,
+to the cutoff.
 
 ## A bump of managed files is the harness's
 
