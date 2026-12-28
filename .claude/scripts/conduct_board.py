@@ -4628,6 +4628,24 @@ def absent_lines(directory, steps, entries):
     return [f"no process: {', '.join(said)}"] if said else []
 
 
+def row_hold_lines(directory, steps, entries):
+    """A line for each *In progress* row no group of a running night works on that held ready groups there at its last
+    wake, and since when: another session's work can hold a whole night, which its report says only once it ended."""
+    said = []
+    for night in (night for night in holding(directory, steps, entries) if night.path):
+        state = {}
+        with contextlib.suppress(Refusal, OSError):
+            state = load_state(night.path)
+        rows, held = (state.get(key) if isinstance(state.get(key), dict) else {} for key in ("row_holds", "held_back"))
+        for name, hold in sorted(rows.items()):
+            # A wake that ended before its pick judged no row and cleared `held_back` alone.
+            gids = [gid for gid in hold["holds"] if str(held.get(gid)).startswith(OVERLAPS)]
+            if gids:
+                since = moment(hold["since"]).astimezone().isoformat(timespec="minutes")
+                said.append(one_line(f"held by a row: {night.sid} {night.repo} {name} holds {', '.join(gids)} since {since}"))
+    return said
+
+
 def wave_lines(directory, steps, entries):
     """One line where several executors had hooks cancelled at once: each alone looks merely slow, and what holds them
     all is the machine's."""
@@ -4662,6 +4680,7 @@ def status_lines(directory):
         *wave_lines(directory, steps, entries),
         *squeezed_lines(directory, steps, entries),
         *absent_lines(directory, steps, entries),
+        *row_hold_lines(directory, steps, entries),
         *priority_lines(directory),
         tasks_line(found, uncounted),
         *held_lines(found),
