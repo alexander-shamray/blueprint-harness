@@ -1242,6 +1242,10 @@ def _reserves(group, claim, by, ours, rests):
     return rests.get(group.id, 0) >= REST_PASSES and not claim.unknown and bool(by) and set(by) <= ours
 
 
+# Why a ready group of unknown paths waits, whoever holds it.
+PATHS_UNKNOWN = "its paths are unknown, so it runs beside nothing"
+
+
 def held_back(
     candidates,
     ready_map,
@@ -1284,7 +1288,7 @@ def held_back(
         turn = "it yielded its seat" if yielded else f"a rest passed over {REST_PASSES} times"
         out[group.id] = (f"{merges[0]} goes next, it is ready to merge" if merges and not by
                          else f"{after[0]} goes next, {turn}" if after and not by
-                         else "no slot left" if not by else "its paths are unknown, so it runs beside nothing"
+                         else "no slot left" if not by else PATHS_UNKNOWN
                          if claim.unknown else f"overlaps {', '.join(dict.fromkeys(by))}")
     return out
 

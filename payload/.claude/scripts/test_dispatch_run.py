@@ -4624,6 +4624,9 @@ class WakeTests(InRoot):
         self.assertEqual({}, dr.load_state(state_dir())["row_holds"])
         later = since.replace(minute=57).astimezone().isoformat(timespec="minutes")
         self.assertIn(f"row #1690 on docs/design holds B1 since {later}", wake(a1, b1, at=7))
+        # So does a group that names no path, which any row holds.
+        nameless = wake(line(number=1711, gid="A1", task="Fix it"), at=7)
+        self.assertEqual([f"row #1690 on docs/design holds A1 since {later}", "end: held"], nameless[-2:])
         # A group that overlaps one of this run's names no row.
         apart = wake(a1, line(number=1712, gid="B1", task="Fix `a.cs`"), at=8)
         self.assertFalse([each for each in apart if each.startswith("row ")], apart)

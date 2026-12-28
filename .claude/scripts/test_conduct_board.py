@@ -1733,7 +1733,10 @@ class WhatANightCanStart(Workspace):
             said(held_back=held, row_holds=row))
         # A wake that ended before its pick cleared what is held and left the row's span.
         self.assertEqual([], said(held_back={}, row_holds=row))
-        self.assertEqual([], said(held_back={"C1": "no slot left"}, row_holds=row))
+        nameless = {"C1": "its paths are unknown, so it runs beside nothing"}
+        self.assertEqual(
+            [f"held by a row: s1 {BACKEND} #1690 on docs/design holds C1 since {stamp}"],
+            said(held_back=nameless, row_holds=row))
         self.assertEqual([], said(held_back=held), "a night whose /dispatch names no row yet")
 
     def test_a_night_takes_back_what_its_overlaps_held_once_they_clear(self):
