@@ -269,6 +269,25 @@ A group in one of the first four is in work and counted so; one in the last two 
 not, but its task stays in work while its row is *In progress*, and its card in the
 graph says what is wrong.
 
+A group a night handed back is not left as it ended. Its card says what its
+issues, their rows and the run's questions say now:
+
+| Shown | When |
+|---|---|
+| *передано на решение* | the owner is to decide about one of its issues |
+| *решает оркестратор* | the conductor is to, and the owner about none |
+| *решено, ждёт следующей ночи* | it is decided, and the next night can take an issue of it; the answer's id stands beside |
+| *отложена вашим ответом* | the answer itself puts it off, one given about another issue of its group included |
+| *ждёт зелёного main*, *ждёт задач*, *ждёт даты*, *на паузе*, *отслеживается* | it is decided, and each issue left is held so; of several reasons, what ends soonest |
+| *снова взята в работу* | an issue of it is in work again, and none waits for a decision |
+| *закрыта без изменений в коде* | every issue of it is closed, with no merged pull request |
+| *закрыта* | the same with one merged, or one whose state is not known |
+
+The last two go with what is finished. Where only some of its issues are closed,
+those are marked *закрыта* and the rest decide. An issue counts as closed by a
+reading of GitHub made after the hand-back alone, and where what became of an
+issue is not known the card stays as the night ended it.
+
 The page, a night's panel and a card on it are three grounds, each a step from
 the next in both themes, so a card is told from its panel without its frame.
 The dark theme of the skin Контраст alone has the panel as black as the page,
@@ -311,7 +330,11 @@ card. An item is one thing to decide, once, however many places know of it: an
 open question or approval of the open conductor run, an issue with the
 `question` or `agent-skip` label or not opened by the owner, a row marked
 `OWNER` that says what for, a red `main` that is green again with its cause
-untold, or a group a night handed back, whose issues are one item.
+untold, or a group a night handed back, whose issues are one item. While an open
+run holds its repository, such a group is the conductor's until the owner is
+asked about it. It is the owner's unasked where it owes them a command, where any
+of its issues is labelled `question` or `agent-skip`, or where its row says in
+words of its own what they are to decide.
 
 **An item is answered where it stands.** Opened, it says why it is asked and
 what each ready answer sets in motion, where the conductor gave these, and has
@@ -355,8 +378,9 @@ mark, `OWNER, 2026-12-26; …`, stands under *К дате* and is not counted un
 that day, and then is among the rest. What waits for the conductor is in
 neither, whatever its row says: a hand-back over the runner, the network, a
 check or a sync, a group stopped mid-run, a rest a night held at its part limit,
-a merge or a script the owner refused, and a mark that says nothing, which
-`status` names as `unsaid`. It stands as *Ответ нужен оркестратору*, and a
+a merge or a script the owner refused, a group handed back for any other reason
+that the owner was not asked about yet, as above, and a mark that says nothing,
+which `status` names as `unsaid`. It stands as *Ответ нужен оркестратору*, and a
 hand-back that has had no answer for 30 minutes is shown there as late, and in
 the run's own part of the journal. One whose checks the conductor has had run
 again is shown as that instead, with the number of the try, while they run: that
@@ -451,7 +475,8 @@ once. With no such run they are counted over the repository's own open nights.
 The conductor's are the sum over every repository it holds or such a night ran
 in, one with no open night included. For these `status` asks GitHub only whether
 a rerun of a hand-back's checks has ended, so it does not see that a row waits on
-the pull request of an open sync, nor an approval only a label tells.
+the pull request of an open sync, nor an approval only a label tells, nor that a
+handed-back issue was closed since.
 
 Where the task list cannot be read, only what runs and what is done has a
 number, and a line under the numbers says so: *Без задач blueprint-backend:
@@ -806,9 +831,10 @@ or tracked one never does. An open issue that is in no list comes from the
 survey the open conductor run keeps, whose age the header's sign gives; with no
 such survey these are not shown, as the sign says too. Between two surveys an
 issue closed on GitHub, or a label changed there other than `agent-merge-ok`,
-moves no task, since the page asks GitHub only for the pull requests, the
-labels of the open issues, for that one, the severity and the kind, and, for the
-day's two numbers alone, the issues changed since the local midnight: every two minutes for each repository,
+moves no task but one a night handed back, below, since the page asks GitHub only
+for the pull requests, the labels of the open issues, for that one, the severity,
+the kind and whose a hand-back is, and, for the day's two numbers alone, the
+issues changed since the local midnight: every two minutes for each repository,
 by `gh` and in the background, while the page is open. Where that fails, what the
 last reading gave stays, and a mark on the island says so once that reading is
 over 15 minutes old, or at once where there has been none. A list that cannot
@@ -817,6 +843,11 @@ before. In a repository outside the open run the marks are dim, and with no
 list its island's name is too. An island is outlined in red for a red `main`,
 but not in a repository on pause, or a harness sync that failed, and for nothing
 else.
+
+An issue a night handed back that is closed since leaves the graph, the numbers
+and the owner's list at the next reading of GitHub, though its row stays in the
+task list until a night reads that. What the open night held for a red `main`
+is free with it, where that issue was the one that said so.
 
 From the main checkout:
 
