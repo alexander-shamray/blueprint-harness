@@ -1480,6 +1480,17 @@ def checked_out(root, branch):
         unread if trees else committed)
 
 
+def held_by(root, branch):
+    """What `held` takes another In progress row's branch to hold: `checked_out`'s, and what the issues of its running
+    group named as it launched, since a batch's text cuts to another part once an item is added or ticked."""
+    own = checked_out(root, branch)
+    if isinstance(own, Part):
+        return own
+    starts = [entry.get("launch_paths") for entry in _run_entries(main_checkout(root))
+              if entry.get("branch") == branch and entry.get("status") == "running"]
+    return own.union(*filter(_texts, starts))
+
+
 def row_paths(root, branch):
     """What `board` and `wake` take a branch to hold: its commits, and for a `docs/` branch what its worktree holds
     too, since a file outside the documents ends `documents_alone` before it is committed."""
