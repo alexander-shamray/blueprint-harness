@@ -367,6 +367,9 @@ class Beside(Bound):
 
     def setUp(self):
         super().setUp()
+        # An executor's own environment holds it, and `tasks --run` refuses there.
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(db.DISPATCHED, None)
         self.base(".claude/settings.json", json.dumps(self.RULES))
         Path("todo.md").write_text(FIXTURE, encoding="utf-8", newline="")
         self.enterContext(mock.patch.object(dr, "task_list", return_value="todo.md"))
