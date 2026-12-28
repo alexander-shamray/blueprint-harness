@@ -1813,6 +1813,14 @@ to the top of the step as any moved head does; 5 is the guard refusing to
 judge, below. One failed read while it looks for the run or waits on it is not
 a 2, since the run goes on without it: several in a row are (#1216).
 
+**A dispatched group lets a sync beside it merge first.** Under
+`HARNESS_DISPATCHED` the helper asks `dispatch_board.py merge-turn` before it
+starts the workflow, and waits while a sync runs beside the group, for 25
+minutes at most. It is here and not a step of its own because the guard is the
+last gate before the landing and already a background wait, and because what the
+guard judges should be a merge onto the `main` the sync left
+(`docs/commands/dispatch.md`, *Beside a sync*).
+
 **A guard whose runner failed is started once more.** Three times one pull
 request was stopped by a run cancelled in `Set up job`, the runner unable to
 download `actions/checkout` (#1307). So where no job that kept the run from
