@@ -116,6 +116,10 @@ class ServerTests(ServerCase):
         answer, text = self.get(f"/api/log?repo=shop&run={RUN}&group=A1")
         self.assertEqual((404, ["error"]), (answer.status, list(json.loads(text))))
 
+    def test_a_client_that_stalls_is_sent_nothing_more(self):
+        with mock.patch.object(rv.Runs, "graph", side_effect=TimeoutError), self.assertRaises(ConnectionError):
+            self.get("/api/graph")
+
     def test_a_reading_that_fails_is_answered_and_its_text_stays_with_the_server(self):
         with mock.patch.object(rv.Runs, "graph", side_effect=OSError("C:/Users/me")), \
                 contextlib.redirect_stderr(io.StringIO()) as said:
