@@ -1,6 +1,6 @@
 """index-hook.sh: the root check and the index refresh start on whatever Python the host has, and never exit 2.
 
-A raw `py -3.12` exits 127 where the Windows launcher is absent, so on macOS and Linux neither hook ran. These cases
+A raw `py -3.14` exits 127 where the Windows launcher is absent, so on macOS and Linux neither hook ran. These cases
 run each registered command's arguments through the launcher with stand-in interpreters on a PATH built here.
 """
 
@@ -46,7 +46,7 @@ class TheWiring(unittest.TestCase):
         for event, command in found:
             with self.subTest(event=event, command=command):
                 self.assertTrue(hook_arguments(command, WRAPPER.name), command)
-                self.assertNotIn("py -3.12", command)
+                self.assertNotIn("py -3.14", command)
 
     def test_each_hook_runs_under_its_events_and_names_the_event_it_runs_under(self):
         wired = {}
@@ -112,7 +112,7 @@ class TheLauncher(unittest.TestCase):
     def test_py_is_taken_before_python3(self):
         # Windows' `python3` is the Store alias: on PATH and not Python.
         path, _ = self.path_with(
-            py='[ "$1" = -3.12 ] && echo from-py && exit 91\n',
+            py='[ "$1" = -3.14 ] && echo from-py && exit 91\n',
             python3="echo from-python3; exit 91\n")
         r = self.launch(path, "SessionStart", "refresh-index.py")
         self.assertEqual((0, "from-py\n"), (r.returncode, r.stdout), r.stderr)
@@ -151,12 +151,12 @@ class TheLauncher(unittest.TestCase):
         r = self.launch(path, "PreToolUse", "index-mcp-root.py")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn(
-            "did not run (exit 137 under py -3.12)",
+            "did not run (exit 137 under py -3.14)",
             json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
         self.assertFalse((d / "ran").exists())
 
     def test_each_hook_runs_under_the_python_the_shared_rule_chooses(self):
-        # A `py` with no 3.12 ran neither hook under a blind `py -3.12`,
+        # A `py` with no 3.14 ran neither hook under a blind pinned `py`,
         # nor did a 3.13 `python3` beside a `py` that runs none.
         for stand_ins, chosen in (({"py": {"-3": (3, 13, 0)}}, "py -3"), ({"python3": (3, 13, 0)}, "python3")):
             for (event, hook) in WIRED:

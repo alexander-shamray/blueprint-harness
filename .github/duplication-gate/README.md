@@ -71,8 +71,8 @@ when it cannot judge:
 tool="$(mktemp -d)"
 cp .github/duplication-gate/package.json .github/duplication-gate/package-lock.json "$tool"
 (cd "$tool" && npm ci --ignore-scripts)
-py -3.12 .github/duplication-gate/duplication_gate.py measure --jscpd "$tool" --reports "$tool/reports"
-py -3.12 .github/duplication-gate/duplication_gate.py record --reports "$tool/reports"
+py -3.14 .github/duplication-gate/duplication_gate.py measure --jscpd "$tool" --reports "$tool/reports"
+py -3.14 .github/duplication-gate/duplication_gate.py record --reports "$tool/reports"
 ```
 
 `record` writes each measured count that is lower than its baseline, or that
@@ -109,5 +109,5 @@ target's baseline again, with `--raise`, right after that sync.
   next one is then red until the baseline or the code is put right.
 
 ```bash
-py -3.12 -m unittest discover -s .github/duplication-gate
+py -3.14 -m unittest discover -s .github/duplication-gate
 ```

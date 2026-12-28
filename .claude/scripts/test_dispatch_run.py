@@ -9515,8 +9515,8 @@ class VerdictLineTests(InRoot):
     def test_the_verdict_is_read_from_the_last_lines_only(self):
         self.assertEqual((self.ASKED,), dr.verdict(self.envelope(self.ASKED)["result"]))
         self.assertEqual((), dr.verdict(f"{self.TABLE}✅ NOTHING TO APPLY"))
-        listed = "⚠️ ACTION REQUIRED — run:\n- `! bash a.sh`\n! py -3.12 b.py\n"
-        self.assertEqual(("bash a.sh", "py -3.12 b.py"), dr.verdict(listed))
+        listed = "⚠️ ACTION REQUIRED — run:\n- `! bash a.sh`\n! py -3.14 b.py\n"
+        self.assertEqual(("bash a.sh", "py -3.14 b.py"), dr.verdict(listed))
         # A verdict with prose after it is not the message's ending, and a message with none has no verdict.
         self.assertIsNone(dr.verdict(f"⚠️ ACTION REQUIRED — run: ! bash a.sh\nThen I stop."))
         self.assertIsNone(dr.verdict("PR #1690 is merged."))

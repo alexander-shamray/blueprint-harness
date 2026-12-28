@@ -477,8 +477,8 @@ class TheDispatcher(Machine):
         self.assertIn("was not taken down", err.getvalue())
 
     def test_a_wait_for_the_lock_is_a_named_wait_and_no_hang(self):
-        self.assertTrue(hang_watch.NAMED_WAITS.search("py -3.12 .claude/scripts/heavy_work.py take stack"))
-        self.assertFalse(hang_watch.NAMED_WAITS.search("py -3.12 .claude/scripts/heavy_work.py status"))
+        self.assertTrue(hang_watch.NAMED_WAITS.search("py -3.14 .claude/scripts/heavy_work.py take stack"))
+        self.assertFalse(hang_watch.NAMED_WAITS.search("py -3.14 .claude/scripts/heavy_work.py status"))
 
 
 if __name__ == "__main__":

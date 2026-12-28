@@ -29,14 +29,14 @@ class GateTests(unittest.TestCase):
     def refused(self, path: str, text: str) -> list[str]:
         self.write(path, text)
         try:
-            return gate.audit(self.root, "3.12")
+            return gate.audit(self.root, "3.12")[0]
         finally:
             (self.root / path).unlink()
 
-    def run_main(self) -> tuple[int, str]:
+    def run_main(self, *args: str) -> tuple[int, str]:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            code = gate.main(["--repo", str(self.root)])
+            code = gate.main(["--repo", str(self.root), *args])
         return code, out.getvalue()
 
     def test_each_kind_of_file_is_refused_a_stray_version_and_passed_the_right_one(self) -> None:
@@ -157,6 +157,27 @@ class GateTests(unittest.TestCase):
         self.write(gate.VERSION_FILE, "3.14\n")
         code, said = self.run_main()
         self.assertEqual((1, 2), (code, said.count("names 3.12, not 3.14")), said)
+
+    def test_the_version_being_left_is_passed_beside_the_new_one_and_no_third(self) -> None:
+        self.write(gate.VERSION_FILE, "3.14\n")
+        self.write(gate.BEFORE_FILE, "3.12\n")
+        self.write("a.md", "py -3.14\n")
+        self.write(".github/workflows/ci.yml", STEP + "'3.12'\n")
+        code, said = self.run_main()
+        self.assertEqual((0, True), (code, "but for 1 places still on 3.12" in said), said)
+        code, said = self.run_main("--strict")
+        self.assertEqual((1, 1), (code, said.count("names 3.12, not 3.14")), said)
+        self.write("b.md", "py -3.13\n")
+        code, said = self.run_main()
+        self.assertEqual((1, 1, 0), (code, said.count("names 3.13, not 3.14"), said.count("names 3.12")), said)
+
+    def test_a_version_being_left_that_does_not_read_is_refused(self) -> None:
+        self.write("a.md", "py -3.12\n")
+        for text in ("", "3.12 3.13\n", "any\n"):
+            with self.subTest(text=text):
+                self.write(gate.BEFORE_FILE, text)
+                code, said = self.run_main()
+                self.assertEqual((1, True), (code, f"{gate.BEFORE_FILE} must hold one version" in said), said)
 
 
 if __name__ == "__main__":

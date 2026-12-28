@@ -9,7 +9,7 @@ when a step behaves unexpectedly.
 
 ## Shell and encoding
 
-- **A backslash in an inline heredoc script.** `py -3.12 - <<'EOF'` in the
+- **A backslash in an inline heredoc script.** `py -3.14 - <<'EOF'` in the
   Bash tool does not receive `\\` intact: `'\\n'` reached Python as `'\n'`
   and wrote a real newline into a string literal. Symptom: generated code
   split across lines. Safe: build the character from `chr(92)`, or write
@@ -62,7 +62,7 @@ when a step behaves unexpectedly.
   minutes. Safe: `encoding="utf-8", errors="replace"` on every call that
   captures output, a `None` or blank `stdout` treated as a failure, a
   watcher that reports its own failure rather than going quiet, and
-  `py -3.12 -X utf8` to print such output.
+  `py -3.14 -X utf8` to print such output.
 - **A bare `bash` from Python is WSL's.** `subprocess.run(["bash", …])`
   from a scratchpad poller exited 1 with `execvpe(/bin/bash) failed`, and
   read nothing on every poll: CreateProcess searches System32, which holds
@@ -120,7 +120,7 @@ when a step behaves unexpectedly.
   `gh api repos/<owner>/<repo>/contents/<path>?ref=main`, or from a
   checkout of `main`.
 - **A `python -` heredoc that writes a tracked file is a redirection round
-  the edit tools.** `py -3.12 - <<'EOF'` with `open(path, "w")` in it
+  the edit tools.** `py -3.14 - <<'EOF'` with `open(path, "w")` in it
   changes a file no `Edit` deny saw, and the guards admit it: replayed
   against `guard-git-argv.py` and `guard-edit-target.py`, it passes both.
   Safe: change a tracked file
@@ -216,7 +216,7 @@ when a step behaves unexpectedly.
 - **`gh auth status` calls a good token invalid while the hourly limit is
   spent.** GitHub answers it 403 `API rate limit exceeded`, and `gh` words any
   403 as `The token in keyring is invalid`. Signing in anew mends nothing and
-  may leave a wider token. Safe: `py -3.12 .claude/scripts/gh_limit.py status`
+  may leave a wider token. Safe: `py -3.14 .claude/scripts/gh_limit.py status`
   says until when; wait for that (`docs/harness-boundaries.md`, *GitHub's
   hourly limit*). `gh api rate_limit` is no witness: it said 77 used beside
   5000.

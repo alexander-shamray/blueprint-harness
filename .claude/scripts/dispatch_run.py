@@ -282,10 +282,11 @@ WORKFLOW = re.compile(r"workflow: (\.github/workflows/[A-Za-z0-9._-]+\.ya?ml)")
 VARIES = re.compile(r"\b[0-9a-f]{7,40}\b|(?<![#\d])\b\d{5,}\b|\b\d+:\d\d(?::\d\d)?\b")
 # How a hold on a group that came back for a reason it was answered for opens; the conductor's `wake` tells it once.
 LOOPS = "loops: "
-# What no session lands so, at any depth: the harness, CI, what a session loads, and a guard or ruleset by name.
+# What no session lands so, at any depth: the harness, CI, what a session loads, and a guard or ruleset by name; and at
+# the root alone CI's runner and the run viewer.
 GUARDED = re.compile(
     r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
-    r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset",
+    r"\.mcp\.json$|managed-settings[^/]*\.json$)|^(?:tools/ci-runner|viewer)/|guard|ruleset",
     re.IGNORECASE)
 # One such path and how many: the next session's prompt carries them, so nothing in them may read as words, as a clause
 # only the dispatcher writes would.
@@ -4416,7 +4417,7 @@ def left_temp_line(days=LEFT_DAYS):
     """What older runs left, for a person: its count, its size and the command that removes it; None for nothing."""
     left = left_temp(days)
     return left and (f"Older runs left {_left_text(left)}, unchanged for {days} days, in {_machine_temp()}; the owner "
-                     f"removes them with `py -3.12 .claude/scripts/dispatch_board.py left-temp --remove"
+                     f"removes them with `py -3.14 .claude/scripts/dispatch_board.py left-temp --remove"
                      f"{'' if days == LEFT_DAYS else f' --days {days}'}`") or None
 
 

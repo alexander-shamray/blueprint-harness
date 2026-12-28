@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What the gate would catch, which running it against this repository does not say.
 
-    py -3.12 -m unittest discover -s .github/plan-size-gate
+    py -3.14 -m unittest discover -s .github/plan-size-gate
 """
 from __future__ import annotations
 

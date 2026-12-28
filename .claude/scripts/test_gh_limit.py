@@ -469,7 +469,7 @@ class PythonsCallersReadTheSame(Logged):
             self.assertFalse(dispatch_run._runs_over(".", 7, by))
 
     def test_the_limits_wait_is_one_a_runbook_names(self):
-        self.assertEqual(hang_watch.WAIT_HANG_AFTER, hang_watch.limit_for("py -3.12 .claude/scripts/gh_limit.py wait"))
+        self.assertEqual(hang_watch.WAIT_HANG_AFTER, hang_watch.limit_for("py -3.14 .claude/scripts/gh_limit.py wait"))
 
 
 class TheCommand(Logged):

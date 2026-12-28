@@ -23,13 +23,13 @@ if ($allowed -notcontains $Subcommand) {
     exit 2
 }
 
-# pick-python.sh's rule, which PowerShell cannot source: the first of `py -3.12`,
+# pick-python.sh's rule, which PowerShell cannot source: the first of `py -3.14`,
 # `py -3`, `python3` and `python` that starts, is 3.12 or newer and, when a
 # module is named, imports it, as its program and leading arguments; $null when
 # none is. `-I` keeps the version probe off the checkout and the user site, and
 # a module probe takes `-P`, since a `--user` package lives in the user site.
 function Find-Python([string]$Module) {
-    foreach ($candidate in @("py -3.12", "py -3", "python3", "python")) {
+    foreach ($candidate in @("py -3.14", "py -3", "python3", "python")) {
         $words = @($candidate -split " ")
         $found = Get-Command $words[0] -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $found) { continue }

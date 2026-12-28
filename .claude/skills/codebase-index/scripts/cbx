@@ -39,7 +39,7 @@ gate_index "$here" || exit $?
 if command -v codebase-index >/dev/null 2>&1; then
   exec codebase-index "$@"
 elif pick_python codebase_index; then
-  # gate.sh sourced pick-python.sh. Unquoted on purpose: 'py -3.12' is a command and its argument.
+  # gate.sh sourced pick-python.sh. Unquoted on purpose: 'py -3.14' is a command and its argument.
   exec $python -P -m codebase_index "$@"
 else
   echo "cbx: codebase-index CLI not on PATH and no Python 3.12 or newer can import codebase_index" >&2

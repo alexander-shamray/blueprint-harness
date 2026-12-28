@@ -10,7 +10,7 @@ gate_index() {
   fi
   . "$1/../../../scripts/pick-python.sh"
   if pick_python; then
-    # Unquoted on purpose: 'py -3.12' is a command and its argument.
+    # Unquoted on purpose: 'py -3.14' is a command and its argument.
     $python -I "$1/gate-index.py"
     return $?
   fi
