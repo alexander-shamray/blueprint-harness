@@ -21,7 +21,8 @@ from dispatch_run import state_lock
 RED = ("failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale")
 # How much of a failed log `read` prints: the end of each job, where it says why it ended, and of how many jobs.
 TAIL, JOBS, WIDTH = 20, 5, 240
-COLOUR, TIME = re.compile(r"\x1b\[[0-9;]*m"), re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ")
+# `gh run view` never refuses a log, but writes each escape character in it as the two characters `^[`.
+COLOUR, TIME = re.compile(r"(?:\x1b|\^\[)\[[0-9;?]*[mK]"), re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ")
 # A shorter quote is found in any log, so it would show nothing was read.
 QUOTE = 12
 FULL_PAGE = 100

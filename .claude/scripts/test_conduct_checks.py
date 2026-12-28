@@ -336,6 +336,16 @@ class ARead(Checks):
         self.assertNotIn("  | line 10", lines)
         self.assertEqual([], self.writes)
 
+    def test_a_colour_in_the_log_is_dropped_as_gh_writes_it_and_as_the_runner_did(self):
+        # `gh run view` prints an escape character as `^[`, so a path in colour was not seen to be the change's.
+        for escape in ("^[", "\x1b"):
+            with self.subTest(escape=escape):
+                coloured = f"{escape}[1;31msrc/Orders/{escape}[0mOrder.cs(1,1): error for ^[[0-9]m{escape}[K"
+                self.logs[100] = log(coloured)
+                said = self.helper("read")[1].splitlines()
+                self.assertIn("its log names src/Orders/Order.cs", said[1])
+                self.assertEqual("  | src/Orders/Order.cs(1,1): error for ^[[0-9]m", said[-1])
+
     def test_one_inside_the_change_or_with_no_log_is_a_nights(self):
         self.logs[100] = log("src/Orders/Order.cs(1,1): error")
         self.failed(200, "gate")
