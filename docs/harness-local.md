@@ -32,6 +32,14 @@ worktree, and the gates the sync renders. `sync-tool` and
 where every job it needs passed, and `harness_sync/tests/test_suite_jobs.py`
 holds which job runs which suite.
 
+A session still runs the suites its change reaches before each commit
+(`docs/harness/working-rules.md`, *Tests and gates*), and between review rounds
+those its fix reaches and no more: for `viewer/`, `harness_sync/` and the other
+trees of this repository's own `py -3.12 .claude/scripts/shard-harness-suite.py
+--selective`, or by hand the suites that name the changed file; for `payload/`,
+which that run cannot place, the suites that name it, in the rendered clone
+`README.md` *Tests* makes. The whole of either is CI's, on the head that merges.
+
 A limit the payload's comment gate loosens is used by the payload's own text
 only in a later sync than the one that delivers it, once every target holds it,
 which `harness_sync/tests/test_held_limits.py` keeps.

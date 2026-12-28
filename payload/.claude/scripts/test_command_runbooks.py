@@ -15,7 +15,7 @@ ARGUMENTS = COMMANDS.parent.parent / "docs" / "commands"
 # each at most about a tenth over its landed size: a runbook past it has regrown its argument.
 # The payload's split commands; a target declares its own in `CEILINGS` in its `local_commands.py`.
 CEILINGS = {
-    "ship.md": 63400,
+    "ship.md": 64200,
     "bug-sweep.md": 19000,
     "security-sweep.md": 15000,
     "branch.md": 9300,
@@ -358,6 +358,24 @@ class ShipWaitsForCiInTheBackground(unittest.TestCase):
         for retired in ("fresh agent", "general-purpose"):
             with self.subTest(retired=retired):
                 self.assertNotIn(retired, step)
+
+
+class TheWholeSetRunsOnceOnTheHeadThatMerges(unittest.TestCase):
+    """Between rounds a fix runs what it reaches and waits for no check; step 6 does both over the last head."""
+
+    def test_a_round_runs_the_affected_suites_and_reads_the_checks_without_waiting(self):
+        ship = collapsed(COMMANDS / "ship.md")
+        two = ship[ship.index("2. **Verify each finding, then fix.**"):ship.index("3. **Choose the next round.**")]
+        self.assertIn("of a suite only what the fix reaches", two)
+        self.assertIn("never the whole set", two)
+        self.assertIn("**No round waits for the checks**", two)
+        self.assertLess(two.index("before the push read `pr-checks.sh <n>` once"), two.index("push the branch by name"))
+        self.assertNotIn("run_in_background", two)
+
+    def test_step_6_runs_whole_what_ci_does_not_cover_and_merges_no_red_of_it(self):
+        ship = collapsed(COMMANDS / "ship.md")
+        wait = ship[ship.index("- **Wait in the background, here.**"):ship.index("- **It reruns what the runner failed**")]
+        self.assertIn("that CI does not run is run whole meanwhile, once, on this head; red, it is fixed", wait)
 
 
 class AHeadlessSessionsWaitsNameTheirLimit(unittest.TestCase):
