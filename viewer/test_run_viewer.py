@@ -116,6 +116,13 @@ class ServerTests(ServerCase):
         answer, text = self.get(f"/api/log?repo=shop&run={RUN}&group=A1")
         self.assertEqual((404, ["error"]), (answer.status, list(json.loads(text))))
 
+    def test_a_reading_that_fails_is_answered_and_its_text_stays_with_the_server(self):
+        with mock.patch.object(rv.Runs, "graph", side_effect=OSError("C:/Users/me")), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            answer, text = self.get("/api/graph")
+        self.assertEqual((500, {"error": "ошибка сервера: OSError"}), (answer.status, json.loads(text)))
+        self.assertIn("C:/Users/me", said.getvalue())
+
 
 class KeyTests(ServerCase):
     ROUTES = (

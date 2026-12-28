@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -254,6 +255,10 @@ def handler(runs, port, key, phone=""):
                 return self._json(404, {"error": str(missing)})
             except (BrokenPipeError, ConnectionError):
                 return None
+            except Exception as error:
+                # The page says what failed, where a dropped connection would read as a server that is gone.
+                traceback.print_exc()
+                return self._json(500, {"error": f"ошибка сервера: {type(error).__name__}"})
 
         def _sent(self):
             """The JSON of a request that writes, held to be the page's own before any of it is read as an answer."""
