@@ -971,6 +971,10 @@ class OnePass(unittest.TestCase):
         self.assertIn("the owner's to merge", events[0]["outcome"])
         self.assertEqual("Still waiting", deps.section_of(events[:1]))
         self.assertFalse({"wait", "rebase", "rerun"} & set(self.state["deps"]["pass"]))
+        tools, self.state = FakeTools([pr(7, opened=young)]), night_state()
+        with mock.patch.object(deps._Pass, "only_managed", return_value=True):
+            self.assertEqual("young", self.go(tools)[0]["state"])
+        self.assertEqual([], tools.writes)
         tools, self.state = FakeTools([pr(7, opened=old)]), night_state()
         self.go(tools)
         self.assertEqual([("merge", 7, OID)], tools.writes)

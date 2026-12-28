@@ -327,8 +327,8 @@ BARE_PASSES = 3
 ASKED_PASSES = 6
 # How many passes a write to one head may fail, its answer lost or GitHub down, before it stops counting as waiting.
 WRITE_PASSES = 3
-# How long a bump's pull request stands before the night lands or repairs it: a version is at least as old as the pull
-# request that proposes it, and a release taken over by a stranger is mostly found within days.
+# How long a bump's pull request stands before the night lands, repairs or hands it on: a version is at least as old as
+# the pull request that proposes it, and a release taken over by a stranger is mostly found within days.
 VERSION_AGE = timedelta(days=3)
 # How long past its end a night waits for an executor: one that hangs must not hold the machine awake for good.
 LINGER_SECONDS = 7200
@@ -652,8 +652,9 @@ class _Pass:
         only = self.only_managed(pr)
         if only is None:
             return "untold"
+        young = datetime.now(timezone.utc) - _opened(pr) < VERSION_AGE
         if only:
-            return "managed"
+            return "young" if young else "managed"
         # Before any check is read: a held pull request is a person's whatever its checks say, so nothing is written.
         if held_by(pr["title"], self.hold):
             return "held"
@@ -665,9 +666,8 @@ class _Pass:
             # One `main` showed before a merge and not after it is one the new commit's run has not listed yet.
             self.main = {**dict.fromkeys(self.shown, "pending"), **self.main}
         state = classify_pr(pr, self.main or {}, rerun, set(self.deps["asked"]), bool(self.red_lines))
-        # Only what would land it, by a merge or through a repair, waits for its age.
-        young = state in ("green", "red") and datetime.now(timezone.utc) - _opened(pr) < VERSION_AGE
-        return "young" if young else state
+        # Only what would land it, by a merge, a repair or the harness's own bump, waits for its age.
+        return "young" if young and state in ("green", "red") else state
 
     def only_managed(self, pr):
         """Whether every file a head changes is the harness's, read once a head; None where the read did not say."""
@@ -880,8 +880,8 @@ class _Pass:
         if state == "green":
             return "green"
         if state == "young":
-            return (f"its version may be new: opened {pr['createdAt'][:10]}, landed once {VERSION_AGE.days} days old; a "
-                    "security fix that cannot wait is the owner's to merge")
+            return (f"its version may be new: opened {pr['createdAt'][:10]}, landed once {VERSION_AGE.days} days old; "
+                    "a security fix that cannot wait is the owner's to merge")
         if pr["mergeStateStatus"] == "CLEAN":
             return "blocked: no check succeeded"
         return f"blocked: GitHub's merge state is {pr['mergeStateStatus']}"
