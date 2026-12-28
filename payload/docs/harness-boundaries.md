@@ -2110,8 +2110,9 @@ honest work. So `foreign_git` cuts an inline `-Command` or `/c` script at that
 shell's own separators, quotes and escapes, keeps each run from its git on,
 where no printer or reader leads it, and the directory changes, and hands
 those on as bash. A git named by a
-variable or held in an `-EncodedCommand`, and what the rest of the script
-writes, are not seen, a residual; a `-File` is a script on disk, read
+variable or held in an `-EncodedCommand`, one past a `#` that opens a comment
+in the middle of an expression, and what the rest of the script writes, are
+not seen, a residual; a `-File` is a script on disk, read
 no more than a `.sh` is. The PowerShell tool keeps its own check, above.
 
 **What feeds a shell, and what is data.** A heredoc belongs to the run that

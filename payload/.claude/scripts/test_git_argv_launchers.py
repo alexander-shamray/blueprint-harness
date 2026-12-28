@@ -66,7 +66,14 @@ class AScriptOfAnotherShell(quotes_suite.Judged):
         self.refused(
             f"pwsh -c \"<#> don't #> {PUSH}\"",
             f"pwsh -c \"# x\r{PUSH}\"",
-            f"pwsh -c 'echo ` #x; {PUSH}'")
+            f"pwsh -c 'echo ` #x; {PUSH}'",
+            f"pwsh -c 'echo ${{x}}#x; {PUSH}'")
+        # An escaped line end is white space, after which a comment may open.
+        for end in ("\n", "\r\n"):
+            self.refused(
+                f"pwsh -c \"echo hi \\`{end}# don't{end}{PUSH}{end}# can't\"",
+                f"pwsh -c 'Write-Output \"$(echo hi `{end}# a \"{end}{PUSH}{end})\"'")
+            self.admitted(f"pwsh -c \"git status \\`{end}# it's\"")
         self.admitted(f"pwsh -c '# {PUSH}'", f"pwsh -c 'git status <# {PUSH} #>'")
 
     def test_a_subexpression_in_a_string_is_judged(self):
@@ -80,6 +87,13 @@ class AScriptOfAnotherShell(quotes_suite.Judged):
             f"pwsh -c 'Write-Output \"$($x -join \"`n\")\"; {PUSH}; Write-Output \"a`nb\"'",
             f"pwsh -c 'Write-Output \"$(<# ) #> {PUSH})\"'")
         self.admitted("pwsh -c 'Write-Output \"at $(git rev-parse HEAD)\"'", f"pwsh -c '{path}; git status'")
+
+    def test_a_quote_or_a_variable_is_read_as_powershell_reads_it(self):
+        self.refused(
+            f"pwsh -c 'Write-Output \u201cdone\u201d; {PUSH}; Write-Output \"a\"'",
+            f"pwsh -c 'Write-Output \u201ca; b\"; {PUSH}; Write-Output \"c\u201d'",
+            "pwsh -c 'git \"$()push\" origin +HEAD:main'")
+        self.admitted("pwsh -c 'git log ${branch} -1'", "pwsh -c 'Write-Output \"${env:X}\"; git status'")
 
     def test_a_redirection_of_every_stream_is_no_argument(self):
         self.admitted(

@@ -3730,6 +3730,10 @@ def foreign_script(name, argv):
     return ""
 
 
+# The curly quotes PowerShell reads as the plain ones, by code point.
+CURLY_QUOTES = dict.fromkeys(range(0x2018, 0x201C), "'") | dict.fromkeys(range(0x201C, 0x201F), '"')
+
+
 def comment_end(script, index):
     """Where the PowerShell comment opening at `index`, a `#` or a `<#`, ends."""
     if script[index] == "#":
@@ -3751,6 +3755,10 @@ def subexpression_end(script, index):
         opens_word = inner == ")" and (char.isspace() or char in ";&|(){}")
         if char == "`" and inner != "'":
             index += 1
+            # An escaped line end is white space.
+            opens_word = inner == ")" and script[index:index + 1] in ("\r", "\n")
+        elif inner != "'" and script.startswith("${", index):
+            index = max(index, script.find("}", index))
         elif char == inner:
             opened.pop()
             if not opened:
@@ -3770,6 +3778,8 @@ def foreign_git(name, script):
     empty string where it runs no git."""
     cmd = name == "cmd"
     quotes, ends, escape = ('"', "&|()\n", "^") if cmd else ("'\"", ";&|(){}\r\n", "`")
+    if not cmd:
+        script = script.translate(CURLY_QUOTES)
     pieces, piece, quote, joined, index, nested, boundary = [], "", "", ";", 0, [], True
     while index < len(script):
         char, following = script[index], script[index + 1:index + 2]
@@ -3786,14 +3796,19 @@ def foreign_git(name, script):
                 # An open quote, which the judge refuses: nothing here can say what runs.
                 return "git '"
             nested.append(foreign_git(name, script[index + 1:end]))
-            piece += "$subexpression"
+            piece += "${subexpression}"
             index = end + 1
+        elif not cmd and quote != "'" and char + following == "${" and "}" in script[index:]:
+            # A variable, whose brace opens no block.
+            piece += "${variable}"
+            index, boundary = script.index("}", index) + 1, False
         elif not cmd and opens_word and char + following == "*>":
             # Every stream at once, which bash spells with no `*`.
             continue
         elif char == escape and following and not (quote and (cmd or quote == "'")):
-            index += 1
-            piece += " " if following == "\n" else (
+            index += 2 if script.startswith("\r\n", index) else 1
+            boundary = following in "\r\n"
+            piece += " " if boundary else (
                 "\\" + following if not quote or following in "\"$`" else following)
         elif char in quotes and quote in ("", char):
             quote = "" if quote else char
