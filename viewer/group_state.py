@@ -47,7 +47,9 @@ def _end(path, directory, gid, entry):
         return None if read else _time(record.get("ended")) or _written(file)
     if not isinstance(entry.get("worktree"), str):
         return None
-    return _written(_result_path(path / entry["worktree"], directory.name, gid))
+    written, launched = _written(_result_path(path / entry["worktree"], directory.name, gid)), _time(entry.get("launched"))
+    # A group launched again in its worktree has its earlier session's result there until its executor starts.
+    return None if written is not None and launched is not None and written < launched else written
 
 
 def at(path, directory, gid, entry, *, working, merged=False, wrote=None, now=None):

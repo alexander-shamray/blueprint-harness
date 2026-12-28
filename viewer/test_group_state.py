@@ -64,6 +64,11 @@ class GroupStateTests(unittest.TestCase):
         self.result(BEGAN + 60 * MINUTE)
         self.assertEqual(["closing", "unread"], [self.at(minutes) for minutes in (70, 75)])
 
+    def test_the_result_of_a_session_before_this_launch_is_no_end(self):
+        for minutes in (5, 60):
+            self.result(BEGAN - minutes * MINUTE)
+            self.assertEqual(["starting", "lost"], [self.at(at) for at in (1, 6)])
+
     def test_an_end_nobody_reads_is_told_from_when_it_was(self):
         self.pid(BEGAN)
         self.ended(BEGAN + 60 * MINUTE)
