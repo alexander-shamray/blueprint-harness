@@ -9900,6 +9900,12 @@ class DeletedIssueTests(InRoot):
         code, said = self.sync()
         self.assertEqual((2, True), (code, "tasks done 1700 ends its In progress row" in said))
         self.assertEqual(started, Path("todo.md").read_text(encoding="utf-8"))
+        # A run's row is refused `tasks done`, so its refusal names no such call.
+        group = next(g for g in db.groups(db.parse_tasks(before)) if g.id == "Z1")
+        moved = db.move_to_in_progress(before, group, "fix/z", ".claude/worktrees/z", NOW.date())
+        Path("todo.md").write_text(moved, encoding="utf-8", newline="")
+        code, said = self.sync()
+        self.assertEqual((2, True), (code, "was moved by a /dispatch run, which ends it" in said), said)
 
 
 class DatedResetTests(unittest.TestCase):
