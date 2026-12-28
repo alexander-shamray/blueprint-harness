@@ -4423,7 +4423,8 @@ in the first two that no longer resolves fails a test, so a renamed class loses
 its pinning loudly. A stale name in the third is ignored, and a class it does
 not name costs a second a test and still runs. A target's `local` test module is
 placed on its test count and needs no entry, and a class only it has is pinned
-from its `local_commands.py`, whose `SERIAL_CLASSES` and `TOGETHER_CLASSES`
+from its `local_commands.py`, whose `PROGRAMS` *The suites in a WSL
+distribution* describes and whose `SERIAL_CLASSES` and `TOGETHER_CLASSES`
 the runner adds to these tables: a managed table cannot name it, since a name
 that does not resolve fails in every other target.
 
@@ -4657,6 +4658,12 @@ only by its mark. A module that cannot be read stays whole.
 as Windows', found by another pattern, and holds it to leave most tests free.
 `blueprint-harness`'s CI runs every suite on Windows slices as before; a
 target's own may run them on Linux alone.
+
+**A target names the programs its own suites need**, in the `PROGRAMS` of its
+`local_commands.py`, a suite's module to their names, since the setup installs
+only what every target's suites need and `PATH` there holds no program a person
+installed for themselves. A module that needs one the distribution lacks stays
+on Windows, with every test it has.
 
 **One bound holds over both sides.** The sides run one after the other under
 the lock and the share the run already has, so a run never has more workers
