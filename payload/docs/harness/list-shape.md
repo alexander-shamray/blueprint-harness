@@ -55,7 +55,7 @@ columns, two in TypeScript.
 
 - **C#**: `(` and `<` end their line and `)` and `>` follow the last
   element, but for a tuple whose last element ends in a lambda's block: its
-  `)` has its own line, since `dotnet format` lets none follow that brace.
+  `)` has its own line, since the C# formatter lets none follow that brace.
   The `{` of an initialiser and the `[` of a collection take lines of their
   own, and so do their closers.
 - **TypeScript**: the opener ends its line and the closer has its own.
