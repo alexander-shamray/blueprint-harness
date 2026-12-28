@@ -609,10 +609,11 @@ class Nights:
         is_open = (directory / "state.json").is_file() and not (directory / "report.md").is_file()
         shown = [(e, self._group(path, directory, gid, e)) for gid, e in groups.items() if isinstance(e, dict)]
         # A sync that asks nothing of anyone any more: one stopped by its closed pull request, which the next sync
-        # supersedes, as the report judges it, and, once a later sync of the night has begun, one held for a fix,
-        # refused before its launch or stopped on its way to a merge, whose pull request that sync's opening closed as
-        # stale. A claimed merge `verify` could not confirm may have landed, and a hand-back naming no issue is
-        # something only a human settles, a refused session say, which the next sync may meet again.
+        # supersedes, as the report judges it, and, once a later sync of the night has begun or GitHub has its pull
+        # request closed and a newer sync is known, one held for a fix, refused before its launch or stopped on its way
+        # to a merge, whose pull request that sync's opening closed as stale. A claimed merge `verify` could not confirm
+        # may have landed, and a hand-back naming no issue is something only a human settles, a refused session say,
+        # which the next sync may meet again.
         later = None
         for entry, group in reversed(shown):
             if entry.get("kind") != "sync":
