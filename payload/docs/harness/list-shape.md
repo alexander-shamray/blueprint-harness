@@ -54,8 +54,10 @@ Elements are indented one step from the line the list opens on: four
 columns, two in TypeScript.
 
 - **C#**: `(` and `<` end their line and `)` and `>` follow the last
-  element. The `{` of an initialiser and the `[` of a collection take lines
-  of their own, and so do their closers.
+  element, but for a tuple whose last element ends in a lambda's block: its
+  `)` has its own line, since `dotnet format` lets none follow that brace.
+  The `{` of an initialiser and the `[` of a collection take lines of their
+  own, and so do their closers.
 - **TypeScript**: the opener ends its line and the closer has its own.
 - **Python**: the opener ends its line. The closer follows the last element,
   or has its own line after a trailing comma, a comment or in the header of

@@ -2,7 +2,14 @@
 
 **The claim: no list a pull request touches in C#, TypeScript or Python, and
 no list in a file the target says is clean, runs over several lines without
-giving each element its own, or past `WIDTH_LIMIT` columns on one line.**
+giving each element its own, or past `WIDTH_LIMIT` columns on one line.** The
+closers that follow a list on its line count in that width where the line is
+touched and where the fixer writes it, and not in a file judged whole, where
+the comment gate names the line once it is touched. In a column each element
+stands at least one step past the line the list opens on, and in C# the
+closer of a collection or an initialiser has its own line; deeper
+indentation, one by tabs and every other bracket's place are the fixer's to
+write and not judged.
 [`docs/harness/list-shape.md`](../../docs/harness/list-shape.md) owns the
 rule and what it leaves alone; this gate and its fixer are its mechanical
 half.
@@ -66,7 +73,9 @@ they were. A second run changes nothing.
 Left to a hand, and named with exit 1: several names in one declaration,
 since taking it apart changes its tokens, in C# where it does not fit one
 line and in TypeScript wherever it runs over several; and a list indented by
-tabs. In TypeScript run Prettier after it.
+tabs. A comment that ended a line of several elements is named so too, once,
+by the run that splits them: it now stands beside the last of them alone, and
+which it is about only a reader knows. In TypeScript run Prettier after it.
 
 ## How it runs
 
