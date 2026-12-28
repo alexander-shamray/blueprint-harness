@@ -264,8 +264,8 @@ async function log() {
   } catch (e) {
     if (mine !== turn) return;
     if (e.told && guest) { $("agent").value = guest = ""; readAt = null; lose("run", GUEST); return restart(); }
-    // What is drawn goes at the second in a row alone, and its reader is brought back to their place.
-    if (e.told && (unanswered || opening)) {
+    // Entries drawn go at the second in a row alone, and their reader is brought back to their place.
+    if (e.told && (unanswered || !drawnAt.size)) {
       if (!opening) readAt ??= spot();
       anew(); $("log").replaceChildren(el("p", "dim", e.message));
       // The session stays: the next answer may be a relaunch's, and the server tells one by it.
