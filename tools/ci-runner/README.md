@@ -248,9 +248,12 @@ running one back after a reboot and leaves a stopped one stopped.
 
 GitHub removes a self-hosted runner that has been offline for two weeks. `on`
 finds a registration GitHub no longer lists and clears its volume, so the
-runner registers again. If a runner is not online within five minutes, `on`
-deletes `CI_RUNS_ON`, should an earlier `on` have set it, exits 1, and names
-the Compose service whose log says why.
+runner registers again. A runner is online once GitHub says so and its
+container runs; where GitHub said so before the start, which may be the last
+session's word, the next poll has to find both again. If a runner is not online
+within five minutes, or a step fails once its container is being replaced, `on`
+deletes `CI_RUNS_ON`, should an earlier `on` have set it, and exits 1, naming
+the failed step or the Compose service whose log says why.
 
 ## Before a repository is opened
 
