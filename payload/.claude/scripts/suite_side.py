@@ -169,13 +169,14 @@ def of_windows(source):
         line = line_of(cls)
 
         def member(name):
-            return next((members[each][name] for each in line if name in members[each]), None)
+            # Every class's own, since one that overrides its base's may call it.
+            return [node for each in line for node in members[each].get(name, [])]
 
         # The condition a class or a test is skipped on is a decorator's, which a function's own node holds.
         todo = [each for name in line for each in classes[name].decorator_list]
         todo += [each for name in line for each in module[name] if not isinstance(each, ast.ClassDef)]
         for name in (test, *FIXTURES):
-            todo += member(name) or []
+            todo += member(name)
         seen = set()
         while todo:
             node = todo.pop()
