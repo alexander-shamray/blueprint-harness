@@ -536,10 +536,9 @@ def group_claim(group, bodies, own=frozenset(), alone=False):
         if later:
             continue
         unknown = unknown or (row.number is not None and row.number not in bodies)
-        named_here = issue_paths(row.cells[TASK], body)
-        paths |= named_here
+        paths |= issue_paths(row.cells[TASK], body)
         # A batch's cell was written of the whole batch, or of a part landed since.
-        if not (named_here and is_batch(body)):
+        if not (is_batch(body) and extract_paths(body)):
             paths |= extract_paths(row.cells[CONFLICTS])
     return Claim(
         unshared(paths),
