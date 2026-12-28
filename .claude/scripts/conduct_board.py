@@ -4933,8 +4933,11 @@ def _stood(repo):
 def ask_stood(directory):
     """Make a question of each pull request `_stood` gives in the scope, once a head over every run of this checkout,
     for the wake that calls this to send."""
-    asked = {question.get("stood") for path in conduct_dir().glob("*/questions.json")
-             for question in load(path.parent, "questions.json").values()}
+    asked = set()
+    for path in conduct_dir().glob("*/questions.json"):
+        # A closed run's file that does not read stops no wake of the open one.
+        with contextlib.nullcontext() if path.parent.name == directory.name else contextlib.suppress(Refusal):
+            asked |= {question.get("stood") for question in load(path.parent, "questions.json").values()}
     for name, repo in scope(directory).items():
         for each in () if repo.held else _stood(repo):
             key = f"{name}#{each['pr']}@{each['oid']}"
