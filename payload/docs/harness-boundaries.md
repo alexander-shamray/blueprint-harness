@@ -34,7 +34,7 @@ its first line.
 | Normalisation, residuals and the sweeps | Unicode and per-directory traits, the deny matcher's case folding, the .. admission, out-of-tree residual, how the sweeps share worktrees, and their slice lists and ref. |
 | The sed line-ending guard | guard-sed-crlf.py refusing `sed -i` on a tracked CRLF file: what it reads, what a crafted path makes it run, where it fails open, and its residuals. |
 | Headless dispatched sessions | Unattended `claude -p` executors, what holds them, why no grant was added, and the night's residuals: a refusal read in the morning, and the weekly stop. |
-| The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, the heavy-work lock a run on eight workers holds, the bound on a class, its `--selective` run and the bound on it, its `--slice` parts and the time each run records. |
+| The suite's shard runner | shard-harness-suite.py dealing the `.claude/scripts` classes to parallel workers, what it may never stop placing, its tables, its one-run-per-user lock, the heavy-work lock a run on eight workers holds, the bound on a class, its `--selective` run and the bound on it, the green run a later one rests on, its `--slice` parts and the time each run records. |
 | The harness legs decision | harness-legs.py deciding whether a target's Windows and macOS legs test a pull request, what reaches them, why only a cleanly read merge commit may skip, and the one exception, a leg `main` has already proved. |
 | Managed files | Which paths blueprint-harness owns and where they are changed, the `local` paths a repository keeps, the drift gate that holds them, and the gates' accepted accident-only scope. |
 
@@ -4415,6 +4415,33 @@ target whose CI runs less pays less. A selection still goes through the plan's
 check against what it kept, and a module that fails to import runs in every
 selection.
 
+**A run rests on this change's last green one.** A green run's line in the
+timings, below, names the tree it ran over: the tree git makes of the
+checkout's files, edits and untracked ones included, written through a copy of
+the index, so a commit of what was there already is the same tree. The next run
+looks for the newest such line of the same repository, branch, fork off `main`,
+host and Python:
+
+- **The same tree** is not run again. The run says so, with when and how much
+  was run and what that run left to CI, exits 0 without waiting for the lock,
+  and records itself as `unchanged`. The whole suite is skipped only for a whole
+  run; a selection, for either.
+- **Another tree** makes the change, for `--selective`, what differs from the
+  green one. What the branch changed before is not selected again, since the
+  suites it reaches passed over it and nothing they are known to read has
+  changed. After a red run the change is still counted from the last green, so
+  what failed is selected until it passes.
+
+A tree that a later run failed on is green no more, so a test that fails and
+then passes is not skipped over. A tree edited while its run went on is not
+recorded. A rebase moves the fork, and the whole branch is the change again, as
+it is where git has cleaned the older tree away, which it may after two weeks.
+CI runs always, a `--slice` too: theirs is the proof the local runs rest on.
+What is accepted: a suite that reads something outside the checkout's files, as
+a program of the machine, an ignored file or a commit's message, may answer
+otherwise over the same tree. One suite by itself, with `-m unittest`, always
+runs.
+
 **A change of `.harness/config.json` is placed by its keys.** Most suites name
 the file or something that reads it, so one line of `runner_steps` once
 selected 3651 of 3844 tests. The top-level keys whose value differs from the
@@ -4484,7 +4511,8 @@ it to `%LOCALAPPDATA%/blueprint-harness/timings.jsonl`, or
 clean, sync or teardown loses it, and `HARNESS_TIMINGS` points it elsewhere,
 as `blueprint-harness`'s CI does to upload it, a target's setting it or not:
 the script and mode, the repository, branch and commit, the host, the workers,
-the lock wait, the wall time, the exit, and each class's seconds. A line that
+the lock wait, the wall time, the exit, the tree, its fork off `main` and the
+Python where nothing changed meanwhile, and each class's seconds. A line that
 cannot be written is said and swallowed,
 since a run's exit is its tests', never its record's. `harness_timings.py
 report` prints p50, p90 and the maximum per script and mode and the slowest
