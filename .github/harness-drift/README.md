@@ -61,7 +61,9 @@ caught where it is made and not at the next sync.
   passed at the sync's head, and `alone`, the globs of the suites it runs each
   by itself; a job with no glob and any other key are refused; or a
   `battery_floor` that is not a whole percent, below which `awake.py` lets a
-  night's machine sleep on battery. Its
+  night's machine sleep on battery, or a `batch_part` that is not a whole
+  number of 1 or more, the most items of the `Low findings batch` one pull
+  request takes. Its
   `settings` are refused by the renderer, as apply's are;
 - a manifest, config, base or renderer that cannot be read, a renderer that
   refuses the config, a manifest path that is not a canonical relative POSIX

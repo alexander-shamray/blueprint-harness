@@ -4464,7 +4464,7 @@ under `payload/` need a rendered root, so they are never among them.
 
 **Past `BOUND` recorded seconds a selection is cut, and what is cut is named.**
 The bound is 900 of the seconds `suite-seconds.json` holds for this system, a
-quarter of the whole suite on Windows; an unmeasured class, and a suite outside,
+small part of the whole suite on Windows; an unmeasured class, and a suite outside,
 costs a second a test. Past it the run keeps what is nearest the change: the
 suites that are a changed file or are named for one, whatever they cost, then,
 the shortest first while they fit, those that name a changed file or key or list
