@@ -214,7 +214,8 @@ class MainRedGuard(GuardRun):
 
     def test_the_refusal_is_read_by_either_gh_in_a_log_holding_escape_sequences_and_said_without_them(self) -> None:
         # A newer gh refuses such a log without its flag, and an older one refuses the flag.
-        asks = ASKS.replace("rebase the", "\x1b[1;31mrebase\x1b[0m \x1b(B\x1b]0;title\x07the") + "\x1b[K\x08"
+        coloured = "\x1b[1;31mrebase\x1b[0m \x1b(B\x1b]0;title\x07\x1bPdata\x1b\\the"
+        asks = ASKS.replace("rebase the", coloured) + "\x1b[K\x08\x9d\x9b0m"
         for gh in ("new", "old"):
             with self.subTest(gh=gh):
                 result = self.run_helper(
@@ -225,7 +226,7 @@ class MainRedGuard(GuardRun):
                     STUB_LOG=f"2026-12-14T10:05:21Z \x1b[36;1msetup\x1b[0m\n{asks}\nafter")
                 self.assertEqual(5, result.returncode, result.stderr)
                 self.assertIn(ASKS.partition("##[error]")[2], result.stdout)
-                self.assertNotRegex(result.stdout + result.stderr, r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+                self.assertNotRegex(result.stdout + result.stderr, r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 
     def test_the_refusal_is_read_in_a_log_past_a_pipes_size(self) -> None:
         # A here-string of 65,541 bytes hung Git Bash (docs/harness/pitfalls.md), and a job's log is often longer.

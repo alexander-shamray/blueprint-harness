@@ -111,11 +111,11 @@ fi
 # them, and an older one knows no such flag.
 allow=''
 [[ $(gh api --help 2>/dev/null) != *--allow-escape-sequences* ]] || allow=--allow-escape-sequences
-# Stdin without its escape sequences, a title's, a colour's and any other, and without every control character but tabs
-# and newlines: a log's line is matched from its start and posted.
+# Stdin without its escape sequences, a title's, a colour's and any other, and without every control character, C1's
+# among them, but tabs and newlines: a log's line is matched from its start and posted.
 plain() {
-  LC_ALL=C sed -E $'s#\033\\][^\007\033]*(\007|\033\\\\)?##g; s#(\033\\[|\302\233)[0-?]*[ -/]*[@-~]##g
-    s#\033[ -/]*[0-~]?##g' | LC_ALL=C tr -d '\000-\010\013-\037\177'
+  LC_ALL=C sed -E $'s#\033[]PX^_][^\007\033]*(\007|\033\\\\)?##g; s#(\033\\[|\302\233)[0-?]*[ -/]*[@-~]##g
+    s#\033[ -/]*[0-~]?##g; s#\302[\200-\237]##g' | LC_ALL=C tr -d '\000-\010\013-\037\177'
 }
 first_line() {
   # The test runner's own verdict first, unittest's or a .NET runner's less its indent, then an error annotation, then
