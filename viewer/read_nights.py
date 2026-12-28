@@ -8,6 +8,7 @@ import time
 from datetime import date, datetime
 from pathlib import Path
 
+import conduct_board
 from conduct_board import is_compaction, later as launched_after, squeezed
 from dispatch_board import OpenIssues, Refusal, _blocker, parse_tasks
 from dispatch_run import (
