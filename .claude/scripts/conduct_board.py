@@ -3138,10 +3138,11 @@ def paths_of(root):
         dispatch_board._directory_names.cache_clear()
 
 
-def apart(directory, repo, free, bodies):
+def apart(directory, repo, free, bodies, syncs=()):
     """(how many of the ready groups `free` could run at once, their issues): one that overlaps another counted before
-    it waits for that one. The heaviest first, then the earliest wave, then what overlaps the fewest others, as the
-    night's own `pick` takes them. `bodies` keeps the issue texts a wake read, None where none did."""
+    it waits for that one, and one that overlaps a sync of `syncs`, (id, the paths it changes) each, for the sync. The
+    heaviest first, then the earliest wave, then what overlaps the fewest others, as the night's own `pick` takes them.
+    `bodies` keeps the issue texts a wake read, None where none did."""
     weights, slugs, _ = weighed(directory) if len(free) > 1 else (None, {}, {})
     rule = dispatch_board.clashes if speeds(directory, repo) else dispatch_board.overlaps
     # A group with a text missing was not there at that wake, and is no reason to hold another.
@@ -3149,9 +3150,13 @@ def apart(directory, repo, free, bodies):
              for group in free for row in group.rows}
     read = [group for group in free if all(texts[row.number] is not None for row in group.rows)]
     own, made = {group.id: {row.number for row in group.rows} for group in free}, {}
-    if len(read) > 1:
+    if len(read) > 1 or syncs:
         with paths_of(repo.path):
             made = {group.id: dispatch_board.group_claim(group, texts) for group in read}
+            taken = [dispatch_run.sync_claim(gid, paths) for gid, paths in syncs]
+        held = {gid for gid in made if any(rule(made[gid], gid, own[gid], sync, sync.ident, set()) for sync in taken)}
+        free = [group for group in free if group.id not in held]
+        made = {gid: claim for gid, claim in made.items() if gid not in held}
     meets = {gid: {other for other in made if other != gid and rule(
         made[gid],
         gid,
@@ -3203,6 +3208,13 @@ def unstarted(directory, name):
     return Starts(count + len(fresh), frozenset(issues | fresh))
 
 
+def runs_alone(entry):
+    """Whether a night starts nothing beside this active sync, by the test its own `wake` uses. This checkout's
+    dispatch_run.py may be a sync behind that test, and then every sync runs alone."""
+    judge = getattr(dispatch_run, "_runs_alone", None)
+    return judge is None or judge(entry)
+
+
 def startable(directory, night):
     """The `Starts` of a running night: its ready groups that overlap neither a group it runs nor one another. What
     holds a group is what the night's last wake found, until the group that held it starts a later part, or ends and
@@ -3222,8 +3234,9 @@ def startable(directory, night):
         return unstarted(directory, night.repo)
     entries = {gid: entry for gid, entry in state["groups"].items() if isinstance(entry, dict)}
     active = {gid for gid, entry in entries.items() if _live({"groups": {gid: entry}})}
-    if dispatch_run._claimed(entries) or any(entries[gid].get("kind") == "sync" for gid in active):
-        # A night starts nothing beside a sync, nor before it has verified the sync's merge.
+    syncs = {gid: entries[gid] for gid in active if entries[gid].get("kind") == "sync"}
+    if dispatch_run._claimed(entries) or any(map(runs_alone, syncs.values())):
+        # A night starts nothing beside a sync that runs alone, nor before it has verified a sync's merge.
         return Starts(0, frozenset())
     woke = state.get("woke_parts") if isinstance(state.get("woke_parts"), dict) else {}
     # A later part holds other files than those the last wake read, and a night at its ceiling does not look again.
@@ -3241,7 +3254,12 @@ def startable(directory, night):
         named = why.removeprefix(OVERLAPS)
         return why != NO_SLOT if named == why else bool(holders & set(named.split(", ")))
     # The texts the last wake read.
-    count, issues = apart(directory, repo, [group for group in waiting if not held(group.id)], night.path / "bodies")
+    count, issues = apart(
+        directory,
+        repo,
+        [group for group in waiting if not held(group.id)],
+        night.path / "bodies",
+        [(gid, entry["changes"]) for gid, entry in syncs.items()])
     # A merge its dispatcher has still to verify, and a launch it makes again after a GitHub outage.
     owed = any(entry.get("status") in ("merged-claimed", "pending") for entry in entries.values())
     return Starts(count, frozenset(issues), not (count or fresh or active or owed))

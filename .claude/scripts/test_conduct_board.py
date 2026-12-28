@@ -1829,7 +1829,7 @@ class WhatANightCanStart(Workspace):
             with mock.patch.object(dr, "_parts_started", lambda root, entries, head=head: {"X1": head}):
                 self.assertEqual(count, self.starts()[0])
 
-    def test_a_night_starts_nothing_beside_its_sync(self):
+    def test_a_night_starts_nothing_beside_a_sync_whose_changes_its_record_does_not_name(self):
         self.start(pairs=4)
         self.planned(step("s1"))
         self.wake()
@@ -1842,6 +1842,38 @@ class WhatANightCanStart(Workspace):
         self.assertEqual(["none: s1 running"], self.wake())
         self.night("s1", BACKEND, 1, groups={"sync-9": {**sync, "status": "closed"}})
         self.assertEqual([f"pool s1 {BACKEND}: 1 to 2", "none: s1 running"], self.wake())
+
+    @unittest.skipUnless(hasattr(dr, "sync_claim"), "the rendered dispatch_run.py is a sync behind")
+    def test_a_night_is_given_a_seat_beside_its_sync_by_the_two_tests_its_own_wake_uses(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.rows(BACKEND, {"A1": 1, "B1": 2, "C1": 3})
+        texts = {"i1": "Fix `docs/a.md`", "i2": "Fix `src/b.py`", "i3": "Fix `src/c.py`"}
+
+        def beside(alone=None, changes=("docs/a.md",), status="running", **state):
+            sync = {"kind": "sync", "status": status, "changes": list(changes), "alone": alone}
+            self.texts(self.night("s1", BACKEND, 1, groups={"sync-9": sync}, **state), **texts)
+            return self.starts()
+        # The sync's launch came after the wake that read A1 as only short of a slot.
+        self.assertEqual((2, {2, 3}), beside(held_back={gid: "no slot left" for gid in ("A1", "B1", "C1")}))
+        self.assertEqual([f"pool s1 {BACKEND}: 1 to 3", "none: s1 running"], self.wake())
+        self.assertEqual((2, {2, 3}), beside(held_back={"A1": "overlaps sync-9"}))
+        self.assertEqual((3, {1, 2, 3}), beside(changes=("docs/z.md",)))
+        self.assertEqual((0, set()), beside(alone="it changes a guard"))
+        self.assertEqual((0, set()), beside(changes=()))
+        self.assertEqual((0, set()), beside(status="merged-claimed"))
+        # One ready group alone is held to the sync's files too.
+        self.rows(BACKEND, {"A1": 1})
+        self.assertEqual((0, set()), beside())
+        # Under `speed` a file both touch keeps no two groups apart, nor a group and a sync.
+        with mock.patch.object(cb, "speeds", lambda directory, repo: True):
+            self.assertEqual((1, {1}), beside(woke_mode="speed"))
+
+    def test_no_seat_is_given_beside_a_sync_where_this_checkout_cannot_judge_it(self):
+        entry = {"kind": "sync", "status": "running", "changes": ["docs/a.md"], "alone": None}
+        with mock.patch.object(dr, "_runs_alone", None, create=True):
+            self.assertTrue(cb.runs_alone(entry))
 
     def kept(self, repo, name="20261208-090000", **texts):
         """The issue texts an earlier night of the repository kept."""
