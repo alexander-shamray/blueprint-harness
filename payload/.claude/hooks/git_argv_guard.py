@@ -3771,14 +3771,13 @@ def foreign_git(name, script):
             piece = " ".join([FOREIGN_MOVES[lead], *map(shlex.quote, places[:1])])
         else:
             # Behind a wrapper too, as `start /wait git …` or `if exist x git …`.
-            wrapped = next(
-                (found for found in re.finditer(r"(?i)(?<!\S)git(?:\.exe)?(?!\S)", piece)
-                 if not any(piece.count(mark, 0, found.start()) % 2 for mark in "'\"")),
-                None)
-            if lead != "git" and (wrapped is None or FOREIGN_READERS.match(lead) or runs_no_word(words)):
+            run = next((at for at, word in enumerate(words)
+                        if program_name(word) in FOREIGN_SHELLS | EVALUATORS | {"git"}), None)
+            if lead != "git" and (run is None or FOREIGN_READERS.match(lead) or runs_no_word(words)):
                 broken = True
                 continue
-            piece = piece if lead == "git" else piece[wrapped.start():]
+            if lead != "git":
+                piece = " ".join(word if re.match(r"\d*>", word) else shlex.quote(word) for word in words[run:])
             runs_git = True
         kept += (f" {'&&' if joined == '&&' and not broken else ';'} " if kept else "") + piece
         broken = False

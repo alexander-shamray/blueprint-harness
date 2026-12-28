@@ -60,7 +60,12 @@ class AScriptOfAnotherShell(Judged):
         self.refused(
             f"cmd //c 'if exist x {PUSH}'",
             f"cmd //c 'start /wait {PUSH}'",
-            f"pwsh -c 'cmd /c {PUSH}'")
+            f"cmd //c 'start C:\\Git\\bin\\{PUSH}'",
+            f"cmd //c 'if \"a\\\" == x {PUSH}'",
+            f"pwsh -c 'cmd /c {PUSH}'",
+            f"pwsh -c 'cmd /c \"{PUSH}\"'",
+            f"cmd //c 'powershell -Command \"{PUSH}\"'",
+            f"pwsh -c 'bash -c \"{PUSH}\"'")
         self.admitted(
             f"pwsh -c 'Write-Host {PUSH}'",
             f"pwsh -c 'Get-ChildItem x | Select-String {PUSH}'",
