@@ -295,7 +295,8 @@ session's tree or the one it forked from, so only the file's own path says
 which of them changed. The hook spawns the CLI detached, discards both streams
 and always returns 0: it runs on every call, so it may not make one wait, and
 an index that cannot refresh is not a reason to fail the call that provoked
-it. The exit status is the one thing it does keep, and a request whose update
+it. The exit status is what it does keep, with a record of an update ended at
+its limit, below, and a request whose update
 failed goes back rather than counting as served: contention is what fails
 here, the streams that would have said so are gone, and the loser may be the
 run carrying the newest edit. A marker the worker cannot remove, a directory
@@ -374,6 +375,35 @@ update that has already used it up. The cost is a residual: nothing kills the
 orphan of a killed worker, so once its record is that old a worker may start an
 update beside it.
 
+**The worker makes two SQLite indexes before every update** (#1789), on
+`symbols.parent_id` and `chunks.symbol_id`, under the refresh lock and each
+where it is missing. `codebase-index` 2.0.0 clears both columns when a symbol
+goes and indexes neither, so SQLite read both tables whole for each symbol a
+changed file deleted, 60 of them took 36 s, and an update over many files never
+ended. One made on an index that lacks the column, is busy or is no database is
+left out, and the update runs all the same.
+
+**An update ended at its limit, `REFRESH_TIMEOUT`'s 600 seconds, is told to a
+session, once.** The streams are gone, so the worker leaves an `.ended` record
+beside the lock, and the next tool call or session start in that checkout prints
+it as context: the index is behind its files, and such an update is a defect to
+file. The run that met the limit does not try that update again, which would
+only end there a second time; the next edit does. An update that finishes takes
+the record away, and `git-worktree-remove.sh` deletes it with the lock and the
+marker.
+
+**How many refreshes run at once over the machine is not bounded.** One runs per
+checkout, and the edits made meanwhile share the next. With both indexes an
+update of one changed file took 8.8 s of one thread, and six idle updates at
+once 6.2 s of wall time against 4.3 s for one. Replaying a week, 24,871 calls in
+423 checkouts, on a machine of 24 threads:
+
+| Seconds a refresh | Mean at once while any runs | Three or more, of that time | Most |
+|---|---|---|---|
+| 5 | 1.13 | 1 % | 6 |
+| 9 | 1.20 | 2 % | 7 |
+| 21 | 1.39 | 7 % | 8 |
+
 **The CLI is found on `PATH` alone, and the answer is a full path, so the
 operating system searches nothing.** A `PATH` entry naming a checkout is the
 bare name's hole by another route, so the lookup takes absolute entries only,
@@ -405,7 +435,7 @@ describing the tree it replaced while it reported itself fresh. A shell call
 names no file, so its `cwd` decides, and that field follows the shell into a
 worktree. It is not gated on the command, which would
 miss every helper and script: a call that wrote nothing costs one `update`
-that changes nothing, measured at about a second on this corpus, detached and
+that changes nothing, 4 to 5.5 s of one thread on 4,800 files, detached and
 behind the lock's coalescing. A commit changes no file, and that same `update`
 is what moves the index's recorded HEAD.
 
@@ -720,7 +750,9 @@ runs those two names alone, a closed set as `index-hook.sh`'s is: any other,
 a path included, exits 0 with a line on stderr and starts nothing. **It wraps
 the two hints and no other hook**: the guards fail closed on their own and
 carry no timeout, and `index-mcp-root` and `refresh-index` print nothing a
-session reads as advice. Those two run under `.claude/hooks/index-hook.sh`
+session reads as advice, but for the one line in which `refresh-index` tells of
+an update ended at its limit, from the `.ended` record its worker keeps
+(*Index refresh and worktree seeding*). Those two run under `.claude/hooks/index-hook.sh`
 instead, which takes the interpreter as this wrapper does and leaves the same
 way, never with 2 and with a line naming the hook on any non-zero exit, but
 holds no
@@ -1572,7 +1604,12 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `--force-with-lease` or a `+` refspec, or deleting by `-d`, `--delete` or
   a `:branch` refspec. The argv is read by `git_argv_guard.py`'s own
   functions, so `-C`, `--git-dir`, `--work-tree`, `cd` chains, `env -C` and
-  a shell's `-c` script resolve as the guard resolves them. Without `--`, a
+  a shell's `-c` script resolve as the guard resolves them. So are a command
+  in a `$(…)` or backticks, a script a shell is given by a heredoc, a
+  here-string or a pipe, and a command behind an assignment whose value is
+  unread, as in `X=$(date) git reset --hard`; a script whose directory the
+  line does not show is read from each directory the line stands in. Without
+  `--`, a
   checkout's operand counts as a path when it exists where git would look for
   it, when it holds a glob, a leading `:` or braces but a revision's `@{…}`, or
   when the hook cannot read it, as with a variable or what `xargs` supplies; so
