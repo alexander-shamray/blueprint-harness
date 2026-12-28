@@ -279,6 +279,15 @@ class Graph:
                    and not str(entry.get("reason") or "").startswith("closed unmerged")]
         return {"number": max(numbers), "commit": ""} if numbers else None
 
+    @staticmethod
+    def _mended(tasks, read, gone):
+        """Whether each task that says `main` is red, one at least, is among the `gone`, whose rows the graph is not given:
+        what the open night's last wake held for the red waits for nothing."""
+        said = {row.key: task_graph.titled(row.cells[task_graph.TASK_AT[row.section]]) for row in _rows(tasks)}
+        said.update((f"#{issue['number']}", str(issue.get("title") or "")) for issue in read.get("issues", ()))
+        red = {key for key, title in said.items() if task_graph.RED.fullmatch(title)}
+        return bool(red) and red <= gone
+
     def graph(self):
         """Every repository's open tasks, for the page's second view."""
         with BOARD:
@@ -302,6 +311,9 @@ class Graph:
             linked[name] = self._link(path, slug, held, made, pulls, sync)
             self.unclosed[name] = pulls.get("labels"), read_at[name]
             gone, tasks = self._handed_closed(name, held), self._tasks(path)
+            holds = self._holds(path, tasks, runner)
+            if tasks and gone and self._mended(tasks, read, gone):
+                holds = {key: hold for key, hold in holds.items() if hold.kind != "main"}
             if tasks and gone:
                 tasks = dataclasses.replace(
                     tasks,
@@ -341,7 +353,7 @@ class Graph:
                 fresh,
                 frozenset(finished),
                 {key: self._end(path, key, *held[key]) for key in shown if key in held},
-                self._holds(path, tasks, runner),
+                holds,
                 sync,
                 bumps,
                 unread,

@@ -1280,6 +1280,16 @@ class HandedBackTests(Case):
         self.asked((4, True), (5, True))
         self.assertEqual((("decided", ["Q1", "Q2"], []), ([], [])), (self.told(), self.waiting()))
 
+    def test_a_red_main_that_is_closed_holds_no_task_for_the_night_that_recorded_it(self):
+        self.tasks(self.row(4, "OWNER", title="main is red: ci"), self.row(5, "OWNER"), self.row(6, group="B1"))
+        path = self.night / "state.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        self.put(path, {**state, "held_back": {"B1": "main is red, and only its fix launches"}})
+        for still, part in (((4, 5, 6), "main"), ((5, 6), "ready")):
+            self.github(*still)
+            with self.subTest(part):
+                self.assertEqual(part, next(node["part"] for node in self.runs.graph()["nodes"] if node["number"] == 6))
+
     def test_one_answered_and_still_held_is_not_said_to_wait_for_a_night(self):
         self.github(4, 5, 8)
         for holds in ((4, 5), (5,)):
