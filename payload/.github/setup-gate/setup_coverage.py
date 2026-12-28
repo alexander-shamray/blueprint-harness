@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import setup_docs
@@ -39,7 +40,17 @@ PREFIXES = frozenset({
     "command",
     "builtin",
     "{"})
-RUNNERS = frozenset({"nohup", "sudo", "xargs", "env", "timeout"})
+# Each program that starts the one it names, with its options that take the next word as their value, GNU's and BSD's.
+RUNNERS = {
+    "nohup": frozenset(),
+    "sudo": frozenset("""
+        -C -D -g -h -p -R -r -T -t -U -u --chdir --chroot --close-from --command-timeout --group --host --other-user
+        --prompt --role --type --user""".split()),
+    "xargs": frozenset("""
+        -a -d -E -I -J -L -n -P -R -S -s --arg-file --delimiter --max-args --max-chars --max-procs
+        --process-slot-var""".split()),
+    "env": frozenset("-C -S -u --chdir --split-string --unset".split()),
+    "timeout": frozenset("-k -s --kill-after --signal".split())}
 # What a program's name looks like; a path, a variable or a quoted word is no name the manifest could hold.
 NAME = re.compile(r"[a-z][a-z0-9_.+-]*")
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\[[^]]*\])?\+?=")
@@ -68,41 +79,55 @@ def _skip_balanced(text: str, i: int, opening: str, closing: str) -> int:
     return i
 
 
-def _matching_paren(text: str, i: int) -> int:
-    """The index of the `)` closing a `$(` that ends just before `i`, skipping what is quoted inside it."""
-    depth = 1
-    while i < len(text):
-        c = text[i]
-        if c == "\\":
-            i += 2
-            continue
-        if c == "'":
-            end = text.find("'", i + 1)
-            i = len(text) if end < 0 else end + 1
-            continue
-        if c == "(":
-            depth += 1
-        elif c == ")":
-            depth -= 1
-            if not depth:
-                return i
-        i += 1
-    return i
+def _substitutions(items: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The command substitutions among `items`, whole, without the words around them."""
+    out, depth = [], 0
+    for item in items:
+        depth += item == ("s", "$(")
+        if depth:
+            out.append(item)
+        depth -= item == ("s", "$)")
+    return out
 
 
 def tokens(text: str) -> list[tuple[str, str]]:
     """The script as words (`w`), separators (`s`) and redirections (`r`): what is quoted is a word that names no
-    program, but a command substitution inside double quotes is read as its own commands; heredoc bodies, comments
-    and arithmetic are dropped."""
+    program; a command or process substitution, quoted or not, is its own commands between `$(` and `$)`, ahead of
+    the word it stands in; heredoc bodies, comments and arithmetic are dropped."""
+    return _scan(text, 0)[0]
+
+
+def _scan(text: str, i: int, nested: bool = False, commands: bool = True) -> tuple[list[tuple[str, str]], int]:
+    """The tokens from `i` and the index past them: to the end, or, `nested`, to the `)` that closes what opened just
+    before `i`. Without `commands`, as in an array, no word opens a `case`."""
     out: list[tuple[str, str]] = []
     word: list[str] = []
     heredocs: list[str] = []
-    i = 0
+    # What is open here: a `(`, or a `case`, whose patterns end in a `)` that closes nothing.
+    opened: list[str] = []
 
     def end_word() -> None:
-        if word:
-            out.append(("w", "".join(word)))
-            word.clear()
+        if not word:
+            return
+        value = "".join(word)
+        if commands and (not out or out[-1][0] == "s" or out[-1][1] in PREFIXES):
+            if value == "case":
+                opened.append("case")
+            elif value == "esac" and opened[-1:] == ["case"]:
+                opened.pop()
+        out.append(("w", value))
+        word.clear()
+
+    def substitution(start: int) -> int:
+        inner, end = _scan(text, start, nested=True)
+        out.extend([("s", "$("), *inner, ("s", "$)")])
+        return end
+
+    def backticks(start: int) -> int:
+        end = text.find("`", start)
+        end = len(text) if end < 0 else end
+        out.extend([("s", "$("), *tokens(text[start:end]), ("s", "$)")])
+        return end + 1
 
     while i < len(text):
         c = text[i]
@@ -143,14 +168,9 @@ def tokens(text: str) -> list[tuple[str, str]]:
                 elif text.startswith("$((", i):
                     i = _skip_balanced(text, i + 3, "(", ")")
                 elif text.startswith("$(", i):
-                    end = _matching_paren(text, i + 2)
-                    out += [("s", "$("), *tokens(text[i + 2:end]), ("s", ")")]
-                    i = end + 1
+                    i = substitution(i + 2)
                 elif text[i] == "`":
-                    end = text.find("`", i + 1)
-                    end = len(text) if end < 0 else end
-                    out += [("s", "`"), *tokens(text[i + 1:end]), ("s", "`")]
-                    i = end + 1
+                    i = backticks(i + 1)
                 elif text.startswith("${", i):
                     i = _skip_balanced(text, i + 2, "{", "}")
                 else:
@@ -161,19 +181,18 @@ def tokens(text: str) -> list[tuple[str, str]]:
             i = _skip_balanced(text, i + 3, "(", ")")
             i = i + 1 if text[i:i + 1] == ")" else i
         elif text.startswith("$(", i):
-            end_word()
-            out.append(("s", "$("))
-            i += 2
+            i = substitution(i + 2)
+            word.append("$")
         elif text.startswith("${", i):
             word.append("$")
             i = _skip_balanced(text, i + 2, "{", "}")
         elif c == "`":
-            end_word()
-            out.append(("s", "`"))
-            i += 1
+            i = backticks(i + 1)
+            word.append("$")
         elif c == "(" and word and word[-1] == "=":
-            # An array assignment: its elements are words, not commands.
-            i = _skip_balanced(text, i + 1, "(", ")")
+            # An array assignment: its elements are words, and only a substitution among them starts anything.
+            inner, i = _scan(text, i + 1, nested=True, commands=False)
+            out.extend(_substitutions(inner))
             word.append("()")
         elif c == "(" and text.startswith("((", i) and not word:
             i = _skip_balanced(text, i + 2, "(", ")")
@@ -187,12 +206,15 @@ def tokens(text: str) -> list[tuple[str, str]]:
             else:
                 out.append(("r", "<<"))
                 i += 2
-        elif c in "<>" or (c == "&" and text[i + 1:i + 2] == ">"):
+        elif c in "<>" and text[i + 1:i + 2] == "(":
             end_word()
-            if text[i + 1:i + 2] == "(":
-                out.append(("s", "("))
-                i += 2
-                continue
+            i = substitution(i + 2)
+            word.append("$")
+        elif c in "<>" or (c == "&" and text[i + 1:i + 2] == ">"):
+            if "".join(word).isdigit():
+                # The descriptor of `2>`, no word of the command.
+                word.clear()
+            end_word()
             j = i + 1
             while j < len(text) and text[j] in "<>&|":
                 j += 1
@@ -200,6 +222,13 @@ def tokens(text: str) -> list[tuple[str, str]]:
             i = j
         elif c in ";&|()":
             end_word()
+            if c == "(":
+                opened.append("(")
+            elif c == ")":
+                if opened[-1:] == ["("]:
+                    opened.pop()
+                elif nested and not opened:
+                    return out, i + 1
             j = i + 1
             if c in ";&|":
                 while j < len(text) and text[j] in ";&|" and j - i < 3:
@@ -210,66 +239,102 @@ def tokens(text: str) -> list[tuple[str, str]]:
             word.append(c)
             i += 1
     end_word()
-    return out
+    return out, i
+
+
+@dataclass
+class _Place:
+    """Where the reader stands in one script, or in one substitution of it."""
+
+    at_command: bool = True
+    skip_word: bool = False
+    until: str = ""
+    in_case: int = 0
+    case_patterns: bool = False
+    # After a word that starts another: its options that take a value, and how many words of its own come first.
+    options: frozenset[str] | None = None
+    operands: int = 0
+
+
+def _takes_next(option: str, valued: frozenset[str]) -> bool:
+    """Whether an option's value is the next word: not where it is joined on, as in `-n1` or `--signal=KILL`."""
+    if option.startswith("--"):
+        return option in valued
+    first = next((k for k, letter in enumerate(option[1:], 1) if f"-{letter}" in valued), 0)
+    return first > 0 and first == len(option) - 1
 
 
 def shell_commands(text: str) -> tuple[set[str], set[str]]:
     """The programs a shell script starts, and the functions it defines."""
     found: set[str] = set()
     functions = set(FUNCTION.findall(text)) | set(KEYWORD_FUNCTION.findall(text))
-    at_command, skip_word, until = True, False, ""
-    in_case, case_patterns = 0, False
+    at, outer = _Place(), []
     items = tokens(text)
     for n, (kind, value) in enumerate(items):
-        if until:
-            if kind == "w" and value == until:
-                until, at_command = "", until == "do"
+        # A substitution is commands wherever it stands, a `for` list or a `[[ ]]` included, and moves nothing there.
+        if (kind, value) == ("s", "$("):
+            outer.append(at)
+            at = _Place()
+            continue
+        if (kind, value) == ("s", "$)"):
+            at = outer.pop()
+            continue
+        if at.until:
+            if kind == "w" and value == at.until:
+                at.until, at.at_command = "", at.until == "do"
                 if value == "in":
-                    in_case, case_patterns = in_case + 1, True
+                    at.in_case, at.case_patterns = at.in_case + 1, True
             continue
         if kind == "r":
-            skip_word = True
+            at.skip_word = True
             continue
         if kind == "s":
-            skip_word = False
-            if case_patterns and value == ")":
-                case_patterns, at_command = False, True
-            elif in_case and value in (";;", ";&", ";;&"):
-                case_patterns = True
-            elif not case_patterns:
-                at_command = True
+            at.skip_word, at.options, at.operands = False, None, 0
+            if at.case_patterns and value == ")":
+                at.case_patterns, at.at_command = False, True
+            elif at.in_case and value in (";;", ";&", ";;&"):
+                at.case_patterns = True
+            elif not at.case_patterns:
+                at.at_command = True
             continue
-        if skip_word:
-            skip_word = False
+        if at.skip_word:
+            at.skip_word = False
             continue
-        if case_patterns:
+        if at.case_patterns:
             if value == "esac":
-                in_case, case_patterns, at_command = in_case - 1, False, False
+                at.in_case, at.case_patterns, at.at_command = at.in_case - 1, False, False
             continue
-        if not at_command:
+        if not at.at_command or ASSIGNMENT.match(value):
             continue
-        if ASSIGNMENT.match(value) or (value.startswith("-") or value[:1].isdigit()) and n and (
-                items[n - 1][1] in PREFIXES | RUNNERS or items[n - 1][1].startswith("-")):
+        if at.options is not None and value.startswith("-"):
+            at.skip_word = _takes_next(value, at.options)
             continue
+        if at.operands:
+            at.operands -= 1
+            continue
+        at.options = None
         if value in ("for", "select"):
-            until = "do"
+            at.until = "do"
         elif value == "case":
-            until = "in"
+            at.until = "in"
         elif value == "[[":
-            until = "]]"
+            at.until = "]]"
         elif value == "function":
-            skip_word = True
+            at.skip_word = True
         elif value == "esac":
-            in_case -= 1
+            at.in_case -= 1
         elif value in PREFIXES:
-            pass
+            at.options = frozenset()
         elif items[n + 1:n + 2] == [("s", "(")] and items[n + 2:n + 3] == [("s", ")")]:
             functions.add(value)
-            at_command = False
+            at.at_command = False
         else:
             if NAME.fullmatch(value) and value not in SHELL_WORDS:
                 found.add(value)
-            at_command = value in RUNNERS
+            at.options = RUNNERS.get(value)
+            at.at_command = at.options is not None
+            # `timeout` names its duration before the program.
+            at.operands = int(value == "timeout")
     return found, functions
 
 
