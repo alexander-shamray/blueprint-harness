@@ -206,6 +206,15 @@ class ACopyThatIsNotTheWorktreeRunsNothing(ACopy):
         with self.assertRaisesRegex(side.Mismatch, "changed as it was copied"):
             self.copied()
 
+    def test_a_worktree_that_cannot_be_read_again_is_refused(self):
+        def receive(given):
+            proved = self.receive(given)
+            (self.tree / ".git" / "index").write_bytes(b"no index")
+            return proved
+        self.answers["receive"] = receive
+        with self.assertRaisesRegex(side.Mismatch, "cannot be read again"):
+            self.copied()
+
     def test_a_copy_that_failed_is_refused_and_not_run_on_windows_as_if_none_were_asked(self):
         def receive(_given):
             raise side.NoSide("the disk is full")
