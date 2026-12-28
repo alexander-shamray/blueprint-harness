@@ -12,7 +12,7 @@ import gh_limit
 import sync_pr
 from conduct_board import MERGE_OK
 from dispatch_run import RUN_NAME
-from viewer.shared import OLD, read_json, read_text
+from viewer.shared import read_json, read_text
 
 # Seconds between two readings of a repository's pull requests, and how many are read at once: the limit on GitHub's
 # side is one for the page and for every executor.
@@ -185,8 +185,9 @@ def usual(lengths):
 
 def guards(slug):
     """{(pull request, head): {"state": "running" or "failed", "run": its number, "since", "usual": the usual seconds of one
-    that had nothing to repeat and of one that ran checks}} of each head whose newest guard has not passed, {} in a
-    repository that has none. Raises `sync_pr.Refusal`."""
+    that had nothing to repeat and of one that ran checks, "read": when this was}} of each head whose newest guard has
+    not passed, {} in a repository that has none. Raises `sync_pr.Refusal`."""
+    read = datetime.now(timezone.utc).isoformat()
     # Not filtered by event in the request: such a listing can go minutes without a run that has begun.
     code, out, err = sync_pr.run([
         "gh",
@@ -210,21 +211,21 @@ def guards(slug):
                 newest.setdefault((int(named[1]), named[2]), {"state": state, "run": int(run), "since": str(began)})
     except (ValueError, TypeError):
         raise sync_pr.Refusal(f"the runs of {GUARD} did not read: {(err or out)[:200]}") from None
-    return {key: {**each, "usual": [usual(kind) for kind in lengths]} for key, each in newest.items() if each["state"]}
+    lasting = [usual(kind) for kind in lengths]
+    return {key: {**each, "usual": lasting, "read": read} for key, each in newest.items() if each["state"]}
 
 
 def guarded_pulls(slug, known, last):
     """`linked_pulls`, each open one with the `guard` of its head from `guards`. A guard begins once every check has passed,
     so with no such pull request nothing more is asked. A refused listing leaves the rest of the reading whole, with
-    the guards `last` keeps of the listing before it, {"at", "found"}, until they are too old for the page."""
+    the guards of the listing before it, which `last` keeps."""
     pulls = linked_pulls(slug, known)
     green = {number: pull for number, pull in pulls.items() if pull["state"] == "green"}
     if green:
         with contextlib.suppress(sync_pr.Refusal):
-            last.update(at=time.monotonic(), found=guards(slug))
-    found = last["found"] if last and time.monotonic() - last["at"] <= OLD else {}
+            last["found"] = guards(slug)
     for number, pull in green.items():
-        if guard := found.get((number, pull.get("head"))):
+        if guard := last.get("found", {}).get((number, pull.get("head"))):
             pull["guard"] = guard
     return pulls
 

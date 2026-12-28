@@ -12,6 +12,7 @@ from unittest import mock
 
 from viewer import read_pulls
 from viewer.cases import RUN, fixed_day
+from viewer.shared import age_of
 import sync_pr
 
 
@@ -316,19 +317,13 @@ class PullsTests(unittest.TestCase):
                 pull, _ = self.guarded(answer=answer)
                 self.assertEqual(("green", False), (pull["state"], "guard" in pull))
 
-    def test_a_refused_listing_leaves_the_guards_last_read_until_they_are_old(self):
-        last, refused, clock = {}, (1, "", "HTTP 502"), [100.0]
-        with mock.patch.object(read_pulls.time, "monotonic", side_effect=lambda: clock[0]):
-            shown = lambda *runs, **given: self.guarded(*runs, last=last, **given)[0].get("guard", {}).get("run")  # noqa: E731
-            self.assertEqual(2, shown(self.guard(2, "in_progress")))
-            clock[0] += read_pulls.OLD
-            self.assertEqual(2, shown(answer=refused))
-            # A refused listing is no reading, so it does not make the last one newer.
-            clock[0] += 1
-            self.assertIsNone(shown(answer=refused))
-            self.assertEqual(3, shown(self.guard(3, "in_progress")))
-            self.assertIsNone(shown(self.guard(3, "completed", "success")))
-            self.assertIsNone(shown(answer=refused))
+    def test_a_refused_listing_leaves_the_guards_last_read_with_the_time_they_were_read(self):
+        last, refused = {}, (1, "", "HTTP 502")
+        guard = self.guarded(self.guard(2, "in_progress"), last=last)[0]["guard"]
+        self.assertLess(age_of(guard["read"]), 60)
+        self.assertEqual(guard, self.guarded(answer=refused, last=last)[0]["guard"])
+        for answer in (None, refused):
+            self.assertNotIn("guard", self.guarded(self.guard(2, "completed", "success"), answer=answer, last=last)[0])
 
     def test_what_is_known_of_one_repository_is_kept_from_one_reading_to_the_next_apart_from_anothers(self):
         seen = []
