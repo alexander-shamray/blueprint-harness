@@ -329,8 +329,8 @@ executor's group*).
 each:
 
 - the last group of the run to merge with the issue names no part of it in its
-  result, or names it as left open too, and no answer on the issue came after
-  that merge;
+  result, or names it as left open too, and the issue holds no answer the run
+  had not read by that merge;
 - the result was lost, or kept no such line, and the merge read from GitHub
   (*Waking*), so nothing says what landed;
 - the cell the dispatcher gave is missing or holds `OWNER`, until a decision the

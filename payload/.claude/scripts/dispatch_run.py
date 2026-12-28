@@ -828,9 +828,10 @@ def rest_held(merges, issue, answered_since=False):
 
 
 def bare_answered(merges, issue, bodies_from):
-    """Whether the owner answered on `issue` since the merge that named no part of it, by the issue's text read now,
-    since the run's copy is of before the merge. One that holds the row is no such answer, and a text that cannot be
-    read gives none: the row then waits, and `tasks lift` or a `wake` frees it."""
+    """Whether `issue`, read now, holds an answer the run had not read by the merge that named no part of it, which
+    `decided` keeps: one given while that executor ran, and not read by then, counts, as `_given_back` counts it. One
+    that holds the row is no such answer, and a text that cannot be read gives none: the row then waits, and `tasks
+    lift` or a `wake` frees it."""
     bare = bare_merge(merges, issue)
     known = merges[bare].get("decided") if bare is not None else None
     if not isinstance(known, dict) or str(issue) not in known:
