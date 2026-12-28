@@ -41,6 +41,11 @@ SHARD = loaded()
 _found = []
 
 
+def setUpModule():
+    # A machine may name a WSL distribution, and a case here that runs what it stands in for would start it.
+    unittest.enterModuleContext(mock.patch.dict(os.environ, {SHARD.suite_side.ENV: os.devnull}))
+
+
 def found():
     """Discovery, once per process: it imports every module in every root."""
     if not _found:
@@ -817,6 +822,40 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         # Under the bound or past it, by what this system records.
         self.assertRegex(said, "CI(, which)? runs them all")
 
+    # One suite the change below runs whole, and one it does not reach.
+    LEFT = ["test_harness_timings", "test_refresh_index"]
+    GREEN = {"tree": "old", "at": "10:00", "left": LEFT, "now": {"tree": "new"}}
+
+    def test_after_a_green_run_the_change_is_what_differs_from_its_tree(self):
+        facts, out = {}, io.StringIO()
+        with mock.patch.object(SHARD.suite_select, "since", return_value=[".claude/scripts/harness_timings.py"]) as since, \
+                mock.patch.object(SHARD.suite_select, "changed", side_effect=AssertionError("read the branch")), \
+                contextlib.redirect_stdout(out):
+            kept, _ = SHARD.selection(found(), self.GREEN, facts)
+        self.assertEqual(("old", "new"), since.call_args.args[:2])
+        self.assertTrue(any(test_id.startswith("test_harness_timings.") for test_id in kept))
+        self.assertIn("1 changed path(s) since the green run of 10:00", out.getvalue())
+
+    def test_what_a_green_run_left_to_ci_is_named_until_a_run_takes_it_whole(self):
+        for bound in (0.0, float("inf")):
+            facts, out = {}, io.StringIO()
+            with self.subTest(bound=bound), mock.patch.object(SHARD, "BOUND", bound), \
+                    mock.patch.object(SHARD.suite_select, "since", return_value=[".claude/scripts/harness_timings.py"]), \
+                    contextlib.redirect_stdout(out):
+                SHARD.selection(found(), self.GREEN, facts)
+                self.assertIn("test_refresh_index", facts["left"])
+                self.assertNotIn("test_harness_timings", facts["left"])
+                self.assertRegex(out.getvalue(), r"left to CI.*: .*test_refresh_index")
+
+    def test_an_older_tree_git_no_longer_holds_leaves_the_branch_as_the_change(self):
+        facts = {}
+        with mock.patch.object(SHARD.suite_select, "since", return_value=None), \
+                mock.patch.object(SHARD.suite_select, "changed", return_value=None) as changed, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(found(), SHARD.selection(found(), self.GREEN, facts)[0])
+        changed.assert_called_once()
+        self.assertEqual({}, facts)
+
     def test_a_change_it_cannot_read_keeps_the_whole_suite(self):
         kept, said = self.selection(None)
         self.assertEqual(found(), kept)
@@ -1072,7 +1111,7 @@ class EachRunIsRecorded(unittest.TestCase):
 
         asked = []
 
-        def ran(selective, facts, part):
+        def ran(selective, facts, part, green):
             asked.append((selective, part))
             facts.update(tests=3, workers=2, classes={"a.A": 1.0})
             return 1
@@ -1094,6 +1133,95 @@ class EachRunIsRecorded(unittest.TestCase):
         # A slice's seconds are a part's, so its mode keeps them apart from a whole run's in the report.
         self.assertEqual(["selective", "slice 2/3", "whole"], [line["mode"] for line in lines])
         self.assertEqual([(True, None), (False, (2, 3)), (False, None)], asked)
+
+
+class ARunOverAnUnchangedTreeIsSkipped(unittest.TestCase):
+    """`main` over a stand-in suite and checkout: what it runs, what it skips and what each leaves for the next."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.timings = Path(temp.name) / "t.jsonl"
+        self.tree, self.code, self.left, self.during = "a" * 40, 0, None, None
+        self.greens, self.locks = [], 0
+        self.enterContext(mock.patch.dict(
+            os.environ,
+            {SHARD.harness_timings.ENV: str(self.timings), "GITHUB_ACTIONS": ""}))
+        self.enterContext(mock.patch.object(SHARD, "discover_and_run", self.ran))
+        self.enterContext(mock.patch.object(SHARD, "host_lock", self.lock))
+        self.enterContext(mock.patch.object(
+            SHARD.suite_select,
+            "standing",
+            lambda _root: {"tree": self.tree, "fork": "f" * 40}))
+
+    @contextlib.contextmanager
+    def lock(self):
+        self.locks += 1
+        yield 0.0
+
+    def ran(self, selective, facts, part, green):
+        self.greens.append(green and green["tree"])
+        facts["tests"] = 3
+        if self.left:
+            facts["left"] = self.left
+        self.tree = self.during or self.tree
+        return self.code
+
+    def run_main(self, *args):
+        """(the exit, whether the suite ran, what was said)."""
+        before = len(self.greens)
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            code = SHARD.main(["shard-harness-suite.py", *args])
+        return code, len(self.greens) > before, said.getvalue()
+
+    def test_a_second_run_is_skipped_says_so_and_waits_for_no_lock(self):
+        self.assertEqual((0, True, ""), self.run_main("--selective"))
+        code, ran, said = self.run_main("--selective")
+        self.assertEqual((0, False), (code, ran))
+        self.assertRegex(said, r"skipped: nothing changed since the green selective run of .* over tree a{12}, 3 tests")
+        self.assertEqual(1, self.locks)
+        lines = [json.loads(line) for line in self.timings.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(
+            [("selective", "a" * 40), ("unchanged", None)],
+            [(line["mode"], line["tree"]) for line in lines])
+
+    def test_what_the_green_run_left_to_ci_is_said_again(self):
+        self.left = ["test_far"]
+        self.run_main("--selective")
+        self.assertIn("left to CI, whole or in part: test_far", self.run_main("--selective")[2])
+
+    def test_a_changed_tree_runs_from_the_green_one(self):
+        self.run_main("--selective")
+        self.tree = "b" * 40
+        self.assertTrue(self.run_main("--selective")[1])
+        self.assertEqual([None, "a" * 40], self.greens)
+
+    def test_a_red_run_is_never_skipped_over(self):
+        self.code = 1
+        self.assertEqual((1, True), self.run_main("--selective")[:2])
+        self.assertEqual((1, True), self.run_main("--selective")[:2])
+
+    def test_a_tree_edited_during_its_run_was_read_whole_by_none(self):
+        self.during = "b" * 40
+        self.run_main("--selective")
+        self.assertTrue(self.run_main("--selective")[1])
+
+    def test_a_selection_skips_no_whole_run_and_a_whole_run_skips_both(self):
+        self.run_main("--selective")
+        self.assertTrue(self.run_main()[1])
+        self.assertFalse(self.run_main()[1])
+        self.assertFalse(self.run_main("--selective")[1])
+
+    def test_ci_and_a_slice_always_run(self):
+        self.run_main()
+        self.assertTrue(self.run_main("--slice", "1/2")[1])
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            self.assertTrue(self.run_main()[1])
+
+    def test_a_checkout_git_cannot_read_always_runs(self):
+        with mock.patch.object(SHARD.suite_select, "standing", return_value=None):
+            self.assertTrue(self.run_main()[1])
+            self.assertTrue(self.run_main()[1])
 
 
 class OneRunAtATime(unittest.TestCase):

@@ -554,6 +554,18 @@ def row_branch(row):
     return token if BRANCH_NAME.fullmatch(token) else None
 
 
+# How a branch says its whole work is a document: `/branch` names one so, and no other kind of branch says it.
+DOCS_BRANCH = "docs/"
+
+
+def documents_alone(branch, paths):
+    """Whether a branch that changed `paths` is about documents and nothing more: it is named `docs/…` and each path is
+    under `docs/`, or a Markdown file outside `.claude/`, whose Markdown is commands. One that changed nothing yet has
+    only begun, so nothing says what it will hold."""
+    return bool(paths) and (branch or "").startswith(DOCS_BRANCH) and all(
+        f"{path}/".startswith("docs/") or path.endswith(".md") and ".claude" not in path.split("/") for path in paths)
+
+
 def in_progress_claim(row, bodies, branch_paths=frozenset()):
     # Another session's row often names no file; what its branch already changed is the best claim there is.
     task, body = row.cells[TASK_AT["In progress"]], bodies.get(row.number, "")
@@ -563,6 +575,9 @@ def in_progress_claim(row, bodies, branch_paths=frozenset()):
     unknown = row.number is not None and row.number not in bodies
     if isinstance(branch_paths, Part):
         paths, unknown = branch_paths, EVERYWHERE in branch_paths
+    elif not dispatched and documents_alone(row_branch(row), branch_paths):
+        # Code its issue names is what the document is about, and a change to any ends this reading.
+        paths, unknown = frozenset(branch_paths) | {"docs"}, False
     left = unshared(paths)
     # Another session asks nothing, so where shared documents are all its row names, the rest of its work is unknown.
     unknown = unknown or not (paths if dispatched else left) or EVERYWHERE in paths
@@ -1227,6 +1242,10 @@ def _reserves(group, claim, by, ours, rests):
     return rests.get(group.id, 0) >= REST_PASSES and not claim.unknown and bool(by) and set(by) <= ours
 
 
+# Why a ready group of unknown paths waits, whoever holds it.
+PATHS_UNKNOWN = "its paths are unknown, so it runs beside nothing"
+
+
 def held_back(
     candidates,
     ready_map,
@@ -1269,7 +1288,7 @@ def held_back(
         turn = "it yielded its seat" if yielded else f"a rest passed over {REST_PASSES} times"
         out[group.id] = (f"{merges[0]} goes next, it is ready to merge" if merges and not by
                          else f"{after[0]} goes next, {turn}" if after and not by
-                         else "no slot left" if not by else "its paths are unknown, so it runs beside nothing"
+                         else "no slot left" if not by else PATHS_UNKNOWN
                          if claim.unknown else f"overlaps {', '.join(dict.fromkeys(by))}")
     return out
 
@@ -3309,7 +3328,7 @@ def main(
     root = args.root
     bodies_from = body_source or (lambda number: issue_body(root, number))
     open_from = open_source or (lambda: open_issues(root))
-    branch_from = branch_source or (lambda branch: branch_paths(root, branch))
+    branch_from = branch_source or (lambda branch: dispatch_run.row_paths(root, branch))
     owned_from = owned_source or (lambda: owned_issues(root))
     red_from = red_source or (lambda: main_red(root))
     issues_from_ = issues_source or (lambda: all_issues(root))

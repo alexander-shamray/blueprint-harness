@@ -7,8 +7,11 @@ the whole suite, which the runner cuts to its bound, and CI runs the whole suite
 import fnmatch
 import importlib.util
 import json
+import os
 import re
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -43,7 +46,9 @@ PAYLOAD_TREE_READERS = (
             "test_harness_legs.WhatTheDecisionLooksAtTests",
             "test_sweep_slices.TheCheckout",
             "test_sweep_slices.TheCheckoutReadsEachFileOnce")),
-    (".claude/scripts/test_*.py", ("test_suite_select.TheTablesNameWhatTheSuitesHold",)),
+    (
+        ".claude/scripts/test_*.py",
+        ("test_suite_select.TheTablesNameWhatTheSuitesHold", "test_suite_side.WhatTestsWindowsStaysThere")),
     ("**/test_*.py", ("test_ci_suites",)),
     (".github/workflows/*", ("test_ci_suites",)),
     ("**/.gitignore", ("test_root_ignore_covers_nested",)),
@@ -127,11 +132,12 @@ def matches(pattern, path):
     return walk(pattern.split("/"), path.split("/"))
 
 
-def _git(root, *args):
+def _git(root, *args, env=None):
     try:
         done = subprocess.run(
             ["git", *args],
             cwd=root,
+            env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -154,9 +160,66 @@ def changed(root=ROOT, base=BASE):
     return sorted({path for path in (tracked + untracked).split("\0") if path})
 
 
-def config_keys(root=ROOT, base=BASE):
-    """The top-level keys of `CONFIG` that differ from the fork off `base`; None where either side is no object."""
+def standing(root=ROOT, base=BASE):
+    """The `tree` the checkout's files make, edits and untracked files included, and its `fork` off `base`, or None.
+
+    The checkout's own index is left alone. No commit names the objects written, so git's clean-up takes them in about
+    two weeks, and until then a later run can be compared with this tree.
+    """
     fork = _git(root, "merge-base", base, "HEAD")
+    index = _git(root, "rev-parse", "--path-format=absolute", "--git-path", "index")
+    if fork is None or index is None:
+        return None
+    with tempfile.TemporaryDirectory(prefix="suite-select-") as temp:
+        copy = Path(temp) / "index"
+        try:
+            # Its mtime too, by which git knows an entry to read again: an edit of the same size in the same tick.
+            shutil.copy2(index.rstrip("\n"), copy)
+        except OSError:
+            return None
+        env = {**os.environ, "GIT_INDEX_FILE": str(copy)}
+        if _git(root, "add", "--all", env=env) is None:
+            return None
+        tree = _git(root, "write-tree", env=env)
+    return tree and {"tree": tree.strip(), "fork": fork.strip()}
+
+
+def since(tree, now, root=ROOT):
+    """The paths that differ between two trees `standing` named; None where git no longer holds the older."""
+    found = _git(root, "diff-tree", "-r", "--name-only", "--no-renames", "-z", tree, now)
+    return None if found is None else sorted(path for path in found.split("\0") if path)
+
+
+# What an earlier run has to share with this one for its green to say anything here. The fork is among them, since a
+# selection leaves out what the change against it did not reach.
+SAME = ("repository", "branch", "fork", "host", "python")
+
+
+def last_green(runs, now, modes):
+    """The newest of `runs`, oldest first, that passed in one of `modes` and whose tree no later run failed on.
+
+    A selection may leave out what a whole run failed on, so after that red its green counts only once a whole one has
+    passed.
+    """
+    greens, broken = [], False
+    for run in runs:
+        tree, mode = run.get("tree"), str(run.get("mode")).partition(" ")[0]
+        if not tree or any(run.get(key) != now[key] for key in SAME):
+            continue
+        if run.get("exit") != 0:
+            greens = [green for green in greens if green["tree"] != tree]
+            broken = broken or mode == "whole"
+            continue
+        broken = broken and mode != "whole"
+        if mode in modes and not broken:
+            greens.append(run)
+    return greens[-1] if greens else None
+
+
+def config_keys(root=ROOT, base=BASE, tree=None):
+    """The top-level keys of `CONFIG` that differ from `tree`, or with none from the fork off `base`; None where either
+    side is no object."""
+    fork = _git(root, "merge-base", base, "HEAD") if tree is None else tree
     was = None if fork is None else _git(root, "show", f"{fork.strip()}:{CONFIG}")
     try:
         was, now = json.loads(was or ""), json.loads((Path(root) / CONFIG).read_text(encoding="utf-8"))

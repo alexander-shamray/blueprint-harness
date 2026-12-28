@@ -82,6 +82,8 @@ def jobs(*named: tuple[str, str], steps: tuple[tuple[str, str], ...] = (("Set up
 class GuardRun(unittest.TestCase):
     """The helper behind the stub, and what it asked of `gh`."""
 
+    helper = HELPER
+
     def setUp(self) -> None:
         self.dir = Path(tempfile.mkdtemp(prefix="ghstub-"))
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
@@ -110,13 +112,13 @@ class GuardRun(unittest.TestCase):
         ):
             (self.dir / name).write_text("".join(f"{a}\n" for a in answers), encoding="utf-8", newline="\n")
         env = {
-            **os.environ,
+            **{name: value for name, value in os.environ.items() if name != "HARNESS_DISPATCHED"},
             "PATH": str(self.dir) + os.pathsep + os.environ["PATH"],
             "STUB_DIR": str(self.dir),
             "MAIN_RED_GUARD_INTERVAL": "0",
             "STUB_LOG": "",
             **env_extra}
-        argv = [BASH, str(HELPER), *args]
+        argv = [BASH, str(self.helper), *args]
         try:
             code, out, err = run_bounded(argv, self.dir, LIMIT, env=env)
         except subprocess.TimeoutExpired:
@@ -132,6 +134,48 @@ class GuardRun(unittest.TestCase):
 
     def reads(self, command: str) -> int:
         return sum(call.startswith(command) for call in self.calls())
+
+
+class MergeTurn(GuardRun):
+    """A dispatched group asks whether a sync beside it merges first, before the guard starts."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        beside = self.dir / "scripts"
+        beside.mkdir()
+        for name in (HELPER.name, "gh-read-bound.sh", "pick-python.sh"):
+            shutil.copy(SCRIPTS / name, beside)
+        self.helper = beside / HELPER.name
+
+    def board(self, code: int) -> None:
+        (self.dir / "scripts" / "dispatch_board.py").write_text(
+            "import os, sys\n"
+            "with open(os.path.join(os.environ['STUB_DIR'], 'calls'), 'a') as calls:\n"
+            "    calls.write(' '.join(sys.argv[1:]) + '\\n')\n"
+            f"sys.exit({code})\n",
+            encoding="utf-8",
+            newline="\n")
+
+    def test_the_turn_is_asked_before_the_guard_starts_and_only_by_a_dispatched_session(self) -> None:
+        self.board(0)
+        self.assertEqual(0, self.run_helper("12", OID).returncode)
+        self.assertNotIn("merge-turn", self.calls())
+        result = self.run_helper("12", OID, HARNESS_DISPATCHED="1")
+        self.assertEqual((0, ""), (result.returncode, result.stderr))
+        calls = self.calls()
+        self.assertLess(calls.index("merge-turn"), calls.index(self.dispatched()[1]))
+
+    def test_the_turn_is_asked_where_there_is_no_guard_to_run(self) -> None:
+        self.board(0)
+        result = self.run_helper("12", OID, HARNESS_DISPATCHED="1", STUB_WORKFLOWS="")
+        self.assertIn("nothing to guard", result.stdout)
+        self.assertEqual("merge-turn", self.calls()[0])
+
+    def test_a_turn_that_cannot_be_read_is_said_and_the_guard_goes_on(self) -> None:
+        self.board(2)
+        result = self.run_helper("12", OID, HARNESS_DISPATCHED="1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("merge turn: whether a sync goes first could not be read", result.stderr)
 
 
 class MainRedGuard(GuardRun):

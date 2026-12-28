@@ -657,10 +657,15 @@ target*)
       .claude/scripts/dispatch_board.py held <group> <path>...` first,
       whose 1 or 2 files it so too, named in `decisions`, as is one the
       class refuses. Decide a judgement here, the recommended option
-      taken. Then rerun the step 2 checks that
-      apply to what changed, `/commit` **scoped to the paths the fixes
-      touched**, one commit per finding naming it, and push the branch by
-      name.
+      taken. Then rerun the step 2 checks that apply to what changed, **of a
+      suite only what the fix reaches**: its `--selective` run where it has
+      one, else the suites that name a changed file, never the whole set. Then
+      `/commit` **scoped to the paths the fixes touched**, one commit per
+      finding naming it. **No round waits for the checks**, which run beside
+      it: before the push read `pr-checks.sh <n>` once, whose exits are answers
+      here and no stop, mend in the same push what has failed over this change,
+      and push the branch by name. (why: docs/commands/ship.md, *Between
+      rounds*)
    3. **Choose the next round.** A recheck reads the diff since the round
       before and the findings still open, and nothing else. A **full pass**
       runs instead when a fix closed a finding the round that raised it labelled
@@ -763,6 +768,8 @@ target*)
      *Ship checks* naming none. Its exit 7, a stuck check, is the CI-not-green
      stop, its line the `reason` after `checks: `. One with no list or reason
      was ended from outside: read `pr-checks.sh <n>` once, its 8 that stop.
+     A suite *Ship checks* names that CI does not run is run whole meanwhile,
+     once, on this head; red, it is fixed as a finding is, and the head rechecked.
      (why: docs/commands/ship.md, *Step 6: the wait*)
    - **It reruns what the runner failed**, never do it by hand. Its 9 and the
      guard's 6 are no stop but a hand-back, the `runner:` line the `reason`,

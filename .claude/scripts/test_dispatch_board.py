@@ -994,6 +994,43 @@ class PathTests(unittest.TestCase):
         ok = {g.id: (True, "") for g in groups}
         self.assertNotIn("S3", db.pick(groups, ok, claims, [], [held], 5))
 
+    def test_a_docs_branch_that_changed_documents_alone_claims_them_and_docs_and_no_more(self):
+        self.with_shared("docs/readme.md")
+        design, source = "docs/superpowers/specs/design.md", "src/b/two.cs"
+
+        def claim(branch, *paths, state="started", bodies={1690: "about `src/a/one.cs`"}, kind=frozenset):  # noqa: B006
+            row = db._row("In progress", f"| — | 1690 | A design | `{branch}`, `x` | {state} |")
+            return db.in_progress_claim(row, bodies, kind(paths))
+        for paths, held in (
+                ((design,), {design, "docs"}),
+                (("docs/readme.md",), {"docs"}),
+                (("docs/logo.svg", "guide.md"), {"docs/logo.svg", "guide.md", "docs"})):
+            with self.subTest(paths=paths):
+                # Its issue's text is not read, and so not missed where it could not be.
+                for bodies in ({1690: "about `src/a/one.cs`"}, {}):
+                    found = claim("docs/design", *paths, bodies=bodies)
+                    self.assertEqual((held, False), (found.paths, found.unknown))
+        found = claim("docs/design", design)
+        self.assertFalse(self.over(self.claim({source}), found))
+        self.assertTrue(self.over(self.claim({"docs/other.md"}), found))
+        # A file outside the documents, a command's Markdown included, ends it: every path is claimed as before.
+        for outside in (source, ".claude/commands/ship.md"):
+            with self.subTest(outside=outside):
+                found = claim("docs/design", design, outside)
+                self.assertEqual(({design, outside, "src/a/one.cs"}, False), (found.paths, found.unknown))
+        self.assertTrue(claim("docs/design", design, db.EVERYWHERE).unknown)
+        silent = {1690: "no files named"}
+        self.assertTrue(claim("docs/design", bodies=silent).unknown, "it has only begun")
+        for branch in ("fix/design", "feat/docs/design"):
+            with self.subTest(branch=branch):
+                self.assertTrue(claim(branch, "docs/readme.md", bodies=silent).unknown)
+                self.assertEqual({design, "src/a/one.cs"}, claim(branch, design).paths)
+        # An executor asks before a path its texts leave out and not before one they name.
+        self.assertEqual(
+            {design, "src/a/one.cs"},
+            claim("docs/design", design, state="dispatched 20261101-220000").paths)
+        self.assertEqual({design}, claim("docs/design", design, kind=db.Part).paths)
+
     def test_an_in_progress_row_naming_a_branch_claims_what_the_branch_changed(self):
         foreign = "| — | 1690 | Another session's fix | `fix/other`, `.claude/worktrees/other` | started |"
         text = FIXTURE.replace(IN_PROGRESS.splitlines()[4], foreign)

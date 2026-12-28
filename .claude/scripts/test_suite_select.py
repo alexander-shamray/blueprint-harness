@@ -8,6 +8,7 @@ import ast
 import importlib
 import importlib.util
 import json
+import os
 import re
 import sys
 import tempfile
@@ -178,7 +179,8 @@ class WhatAChangeSelects(unittest.TestCase):
                 "test_python_hygiene",
                 "test_ship_sync.TheSyncRow",
                 "test_pr_helpers.NoHelperNeedsBash4",
-                "test_suite_select.TheTablesNameWhatTheSuitesHold"}
+                "test_suite_select.TheTablesNameWhatTheSuitesHold",
+                "test_suite_side.WhatTestsWindowsStaysThere"}
             | ANYWHERE,
             chosen)
 
@@ -481,6 +483,95 @@ class TheChangeIsReadAgainstTheBase(unittest.TestCase):
         self.assertIsNone(select_mod.changed(work, "no-such-base"))
 
 
+class TheTreeIsNamedByWhatTheFilesHold(unittest.TestCase):
+
+    def setUp(self):
+        self.work = Path(copy_template(
+            self,
+            fixture_template(BUILD, "R", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1"))) / "work"
+
+    def git(self, *args):
+        done = select_mod._git(self.work, *args)
+        self.assertIsNotNone(done, args)
+        return done.strip()
+
+    def tree(self):
+        return select_mod.standing(self.work, "base")["tree"]
+
+    def test_an_edit_a_new_file_and_a_removal_each_make_another_tree_and_leave_the_index_alone(self):
+        seen = [self.tree()]
+        self.assertEqual(self.git("rev-parse", "HEAD^{tree}"), seen[0])
+        (self.work / "edited.txt").write_text("changed\n", encoding="utf-8")
+        seen.append(self.tree())
+        (self.work / "new.txt").write_text("new\n", encoding="utf-8")
+        seen.append(self.tree())
+        (self.work / "kept.txt").unlink()
+        seen.append(self.tree())
+        self.assertEqual(4, len(set(seen)))
+        self.assertEqual("", self.git("diff", "--cached", "--name-only"))
+        self.assertEqual(["edited.txt"], select_mod.since(seen[0], seen[1], self.work))
+        self.assertEqual(["kept.txt", "new.txt"], select_mod.since(seen[1], seen[3], self.work))
+
+    def test_a_commit_of_what_was_there_keeps_the_tree(self):
+        (self.work / "new.txt").write_text("new\n", encoding="utf-8")
+        before = select_mod.standing(self.work, "base")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "new")
+        self.assertEqual(before, select_mod.standing(self.work, "base"))
+
+    def test_an_edit_of_the_same_size_in_the_tick_of_the_index_is_seen(self):
+        path, tick = self.work / "same.txt", (1_700_000_000, 1_700_000_000)
+        path.write_bytes(b"one\n")
+        os.utime(path, tick)
+        self.git("add", "same.txt")
+        os.utime(self.git("rev-parse", "--path-format=absolute", "--git-path", "index"), tick)
+        before = self.tree()
+        path.write_bytes(b"two\n")
+        os.utime(path, tick)
+        self.assertNotEqual(before, self.tree())
+
+    def test_what_git_cannot_say_is_unread(self):
+        self.assertIsNone(select_mod.standing(self.work, "no-such-base"))
+        self.assertIsNone(select_mod.since("0" * 40, self.tree(), self.work))
+
+
+class TheLastGreenRunIsOneOfThisChange(unittest.TestCase):
+
+    NOW = {"repository": "r", "branch": "b", "fork": "f", "host": "h", "python": "3", "tree": "t2"}
+
+    def last(self, *runs, modes=("whole", "selective")):
+        return select_mod.last_green(
+            [{**self.NOW, "mode": "selective", "exit": 0, **run} for run in runs],
+            self.NOW,
+            modes)
+
+    def test_the_newest_green_is_taken_and_a_red_over_another_tree_leaves_it(self):
+        self.assertEqual("t1", self.last({"tree": "t0"}, {"tree": "t1"}, {"tree": "t2", "exit": 1})["tree"])
+
+    def test_a_tree_a_later_run_failed_on_is_green_no_more(self):
+        self.assertEqual("t0", self.last({"tree": "t0"}, {"tree": "t2"}, {"tree": "t2", "exit": 1})["tree"])
+        self.assertEqual("t2", self.last({"tree": "t2", "exit": 1}, {"tree": "t2"})["tree"])
+
+    def test_a_selection_clears_no_red_of_a_whole_run(self):
+        red = {"tree": "t2", "mode": "whole", "exit": 1}
+        self.assertIsNone(self.last(red, {"tree": "t2"}))
+        self.assertEqual("t1", self.last({"tree": "t1"}, red, {"tree": "t2"}, {"tree": "t3"})["tree"])
+        whole = {"tree": "t2", "mode": "whole"}
+        self.assertEqual("t2", self.last(red, whole)["tree"])
+        self.assertEqual("t3", self.last(red, whole, {"tree": "t3"})["tree"])
+
+    def test_a_run_of_anything_else_says_nothing_here(self):
+        for key in select_mod.SAME:
+            with self.subTest(key=key):
+                self.assertIsNone(self.last({key: "other"}))
+        self.assertIsNone(self.last({"tree": None}))
+        self.assertIsNone(self.last({"mode": "slice 1/2"}))
+
+    def test_the_whole_suite_rests_on_a_whole_run_alone(self):
+        self.assertIsNone(self.last({}, modes=("whole",)))
+        self.assertEqual("whole in Ubuntu", self.last({"mode": "whole in Ubuntu"}, modes=("whole",))["mode"])
+
+
 # A target whose config names `viewer/` as its own, with a suite over a page only another file there reads.
 TARGET = """
 git init -q --initial-branch=base "$R/work"
@@ -520,6 +611,13 @@ class WhatIsReadFromTheTarget(unittest.TestCase):
             {"runner_steps", "private"},
             self.keys(json.dumps({"local": config["local"], "private": None})))
         self.assertEqual(set(), self.keys(json.dumps(config, indent=4)))
+
+    def test_the_keys_are_read_against_an_earlier_tree_where_one_is_given(self):
+        config = json.loads((self.work / ".harness/config.json").read_text(encoding="utf-8"))
+        self.keys(json.dumps({**config, "private": None}))
+        tree = select_mod.standing(self.work, "base")["tree"]
+        self.keys(json.dumps({**config, "private": None, "runner_steps": []}))
+        self.assertEqual({"runner_steps"}, select_mod.config_keys(self.work, tree=tree))
 
     def test_a_config_that_is_no_object_on_either_side_has_no_keys_to_go_by(self):
         for text in ("{", "[]"):

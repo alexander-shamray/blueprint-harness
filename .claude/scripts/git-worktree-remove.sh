@@ -121,6 +121,11 @@ fi
 # the removal failing.
 forget() {
   [ -z "$keyed" ] || rm -f "$keyed.lock" "$keyed.pending" 2>/dev/null || :
+  # So does its copy in a WSL distribution, where a machine has made any. One
+  # that cannot go now is on the record still, for the next removal or run.
+  if [ -d "${LOCALAPPDATA:-}/blueprint-harness/suite-copies" ] && pick_python; then
+    $python -I "$(dirname "$0")/suite_side.py" sweep </dev/null >&2 || :
+  fi
 }
 # Windows refuses a path past 260 characters unless git asks for long paths:
 # git then refuses a worktree holding files it cannot read, or, failing to
