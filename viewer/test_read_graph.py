@@ -1109,7 +1109,6 @@ class GraphTests(Case):
             {
                 "shop: GitHub": "HTTP 502",
                 "shop: обзор оркестратора": "ещё не прочитано",
-                "shed: список задач": "не читается",
                 "shed: GitHub": "давно не читалось",
                 "absent": "репозитория нет в списке",
                 "Минуты GitHub": "HTTP 403",
@@ -1120,6 +1119,8 @@ class GraphTests(Case):
                 "absent",
                 "Минуты GitHub",
                 "Раннер shop")})
+        # The run does not hold `shed`, so the list it may never have had is no source of it.
+        self.assertNotIn("shed: список задач", shown)
         self.assertIsNotNone(shown["shop: GitHub"]["at"])
         self.assertTrue(shown["Агенты"]["wrong"])
         self.assertTrue([name for name, each in shown.items() if name.startswith("Claude: ") and each["wrong"]])
@@ -1129,6 +1130,20 @@ class GraphTests(Case):
         for minutes, wrong in ((30, ""), (70, "давно не читалось")):
             self.survey((9, "ready", ""), read=ago(minutes))
             self.assertEqual(wrong, listed()["shop: обзор оркестратора"]["wrong"])
+        # The conductor reads the minutes and the runners as it wakes, so they are old after two hours only.
+        for minutes, wrong in ((110, ""), (130, "давно не читалось")):
+            self.put(
+                base / RUN / "minutes.json",
+                {"at": ago(minutes), "left": 5, "runners": {"own/shop": {"queued": 0, "running": 1}}})
+            shown = listed()
+            self.assertEqual([wrong] * 2, [shown[name]["wrong"] for name in ("Минуты GitHub", "Раннер shop")])
+        # Nobody surveys a repository on pause, so the age of its survey is told and is no fault.
+        self.planned(self.wait("s1"), self.run_of("s2", "shop", "s1"))
+        read = datetime.now().astimezone() - timedelta(days=3)
+        self.survey((9, "ready", ""), read=read.isoformat())
+        self.assertEqual(
+            (None, "", f"на паузе, прочитано {read:%d.%m %H:%M}"),
+            tuple(listed()["shop: обзор оркестратора"][key] for key in ("at", "wrong", "note")))
 
     @staticmethod
     def wait(sid, days=9, why=""):

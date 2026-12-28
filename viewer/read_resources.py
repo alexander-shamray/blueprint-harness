@@ -11,6 +11,9 @@ from harness_sync import weekly_limit
 from viewer.read_pulls import unasked
 from viewer.shared import BOARD, OLD, SURVEY_OLD, age_of, count, cut, read_json
 
+# After how many seconds the minutes and the runners are old. The conductor reads them as it wakes, which in a quiet hour is
+# seldom, and a reading by the viewer would spend GitHub's hourly limit on what changes little.
+MINUTES_OLD = 2 * 60 * 60
 # For how many seconds one answer about the executors is used again: it reads every task list of the run, in about half a
 # second, and the page asks every five.
 POOL_KEPT = 15
@@ -146,11 +149,18 @@ class Resources:
         resources."""
         found, scope = [], self._scope()
         for repo in repos:
-            name = repo["name"]
-            found += [
-                source(f"{name}: список задач", wrong="не читается" if repo["error"] else ""),
-                source(f"{name}: GitHub", repo["asked"], repo["unread"], OLD)]
-            if scope is not None and name in scope:
+            name, inside = repo["name"], scope is not None and repo["name"] in scope
+            # One the open run does not hold may have no list at all.
+            if inside or scope is None or not repo["error"]:
+                found.append(source(f"{name}: список задач", wrong="не читается" if repo["error"] else ""))
+            found.append(source(f"{name}: GitHub", repo["asked"], repo["unread"], OLD))
+            if inside and repo["start"] and repo["start"]["place"] == "held":
+                # Nobody surveys it until its pause ends, so its age is no fault.
+                read = conduct_board.moment(repo["read"])
+                found.append(source(
+                    f"{name}: обзор оркестратора",
+                    note="на паузе" + (f", прочитано {read:%d.%m %H:%M}" if read else "")))
+            elif inside:
                 found.append(source(f"{name}: обзор оркестратора", repo["read"], old=SURVEY_OLD))
             else:
                 found.append(source(
@@ -176,8 +186,8 @@ class Resources:
                 minutes["at"],
                 "" if minutes["left"] is not None else
                 str(minutes["why"] or "остаток неизвестен"),
-                OLD))
-            found += [source(f"Раннер {each['name']}", minutes["at"], str(each.get("why") or ""), OLD) for each in minutes["runners"]]
+                MINUTES_OLD))
+            found += [source(f"Раннер {each['name']}", minutes["at"], str(each.get("why") or ""), MINUTES_OLD) for each in minutes["runners"]]
         if pool:
             found += [
                 source("Агенты", wrong=str(pool.get("why") or "")),
