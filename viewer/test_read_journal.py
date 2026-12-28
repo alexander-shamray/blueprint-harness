@@ -149,7 +149,9 @@ class PieceTests(Case):
         with mock.patch.object(read_journal, "CHUNK", 600):
             got = self.log(at=place)
             seen = texts(got)
-            self.assertEqual((["n8", "n9", "n10"], True, True, True), (seen[:3], got["reset"], got["older"], got["more"]))
+            self.assertEqual(
+                (["n8", "n9", "n10"], True, True, True),
+                (seen[:3], got["reset"], got["older"], got["more"]))
             while got["more"]:
                 got = self.log(**{"from": got["next"]})
                 seen += texts(got)
@@ -195,11 +197,15 @@ class PieceTests(Case):
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(fold) + "\n")
         got = self.log(q="harbour", **{"from": got["next"]})
-        self.assertEqual((["compact", "fold"], 17), ([entry["kind"] for entry in got["entries"]], got["numbers"]["all"]))
+        self.assertEqual(
+            (["compact", "fold"], 17),
+            ([entry["kind"] for entry in got["entries"]], got["numbers"]["all"]))
 
     def test_a_sifted_piece_begins_with_a_line(self):
         self.transcript(*[
-            {"type": "assistant", "message": {"content": [{"type": "text", "text": f"needle {n}{part}"} for part in "ab"]}}
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "text", "text": f"needle {n}{part}"} for part in "ab"]}}
             for n in range(8)])
         got = self.log(q="needle")
         seen = texts(got)
@@ -218,7 +224,9 @@ class PieceTests(Case):
         self.assertEqual((["needel"], 1, False), (texts(got), got["numbers"]["found"], got["similar"]))
 
     def test_a_text_is_found_as_it_is_written_and_as_it_is_shown(self):
-        self.transcript(said("the **red** `panel` of [the *house*](https://a.b/c) 2*3"), *[said(f"n{n}") for n in range(8)])
+        self.transcript(
+            said("the **red** `panel` of [the *house*](https://a.b/c) 2*3"),
+            *[said(f"n{n}") for n in range(8)])
         for words in ('"the red panel of"', '"the **red**"', '"of the house"', '"the house 2*3"', '"a.b/c"'):
             self.assertEqual(1, self.log(q=words)["numbers"]["found"], words)
         self.assertEqual(0, self.log(q='"23"')["numbers"]["found"])

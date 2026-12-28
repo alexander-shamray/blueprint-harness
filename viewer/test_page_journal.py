@@ -249,10 +249,14 @@ class JournalPageTests(RunsCase):
     def test_an_exact_entry_puts_the_similar_ones_away(self):
         entry = lambda text: {"kind": "say", "title": "", "text": text, "place": text}
         about = {"sifted": True, "numbers": {"all": 9, "found": 1, "before": 0, "after": 0}}
-        shown = self.drive(SIFT_DRIVER, {"words": "needel", "answers": [
-            {**about, "reset": True, "similar": True, "entries": [entry("needle")]},
-            {**about, "reset": False, "similar": False, "entries": [entry("needel")]},
-            {**about, "reset": True, "similar": False, "entries": [entry("needel")]}]})
+        shown = self.drive(
+            SIFT_DRIVER,
+            {
+                "words": "needel",
+                "answers": [
+                   {**about, "reset": True, "similar": True, "entries": [entry("needle")]},
+                   {**about, "reset": False, "similar": False, "entries": [entry("needel")]},
+                   {**about, "reset": True, "similar": False, "entries": [entry("needel")]}]})
         self.assertEqual([[False, "needel"], [True, "needel"], [False, "needel"]], shown["asked"])
         self.assertEqual(["needel"], shown["rows"])
 
@@ -273,10 +277,14 @@ class JournalPageTests(RunsCase):
     def test_a_longer_journal_in_place_of_a_whole_one_is_sifted_as_it_was(self):
         entry = lambda text: {"kind": "say", "title": "", "text": text, "place": text}
         about = {"numbers": {"all": 9, "found": 1, "before": 0, "after": 0}}
-        shown = self.drive(SIFT_DRIVER, {"words": "needle", "answers": [
-            {"reset": True, "entries": [entry("needle")]},
-            {"reset": True, "older": True, "first": 5, "entries": [entry("hay")]},
-            {**about, "reset": True, "sifted": True, "entries": [entry("needle 2")]}]})
+        shown = self.drive(
+            SIFT_DRIVER,
+            {
+                "words": "needle",
+                "answers": [
+                   {"reset": True, "entries": [entry("needle")]},
+                   {"reset": True, "older": True, "first": 5, "entries": [entry("hay")]},
+                   {**about, "reset": True, "sifted": True, "entries": [entry("needle 2")]}]})
         self.assertEqual([[False, "needle"], [True, None], [False, "needle"]], shown["asked"])
         self.assertEqual(["needle 2"], shown["rows"])
 

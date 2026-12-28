@@ -351,7 +351,9 @@ class WhatIsIndexedTests(IndexCase):
             [("say", "the last lantern"), ("error", "a lantern"), ("tool", "ls lantern")],
             [(shown[hit["place"]]["kind"], shown[hit["place"]]["text"] or shown[hit["place"]]["title"]) for hit in hits])
         # The page shows a pull request named twice in a row once.
-        self.assertEqual([read[1]["place"]], [hit["place"] for group in self.look('"PR #5"')["groups"] for hit in group["hits"]])
+        self.assertEqual(
+            [read[1]["place"]],
+            [hit["place"] for group in self.look('"PR #5"')["groups"] for hit in group["hits"]])
 
 
 class SearchTests(IndexCase):
