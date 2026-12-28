@@ -101,6 +101,8 @@ from dispatch_board import (
     recurring,
     released,
     row_branch,
+    DOCS_BRANCH,
+    OWED,
     run_bounded,
     scope_lists,
     settled_lines,
@@ -1455,12 +1457,14 @@ def executor_paths(root, entry, branch_source):
 def checked_out(root, branch):
     """What `held` takes another In progress row's branch to hold: what it changed since it left origin/main and, in
     the worktree that has it checked out, what is uncommitted and the Touch set its pull request body declares. A group
-    on a later part works on another branch, so its worktree is the one whose part record names this one."""
+    on a later part works on another branch, so its worktree is the one whose part record names this one. A `docs/`
+    branch whose worktree git cannot read holds everything, since `documents_alone` would take its commits for all."""
     committed = branch_paths(root, branch)
+    unread = committed | {EVERYWHERE} if branch.startswith(DOCS_BRANCH) else committed
     try:
         porcelain = git(root, "worktree", "list", "--porcelain")
     except Refusal:
-        return committed
+        return unread
     listed = _worktree_branches(porcelain)
     # Every worktree and not `listed` alone, which leaves out one a rebase in progress has detached.
     for tree in (text[len("worktree "):] for text in porcelain.splitlines() if text.startswith("worktree ")):
@@ -1468,7 +1472,14 @@ def checked_out(root, branch):
         if record is not None:
             return _part_paths(tree, record)
     trees = [tree for tree, ref in listed.items() if ref == f"refs/heads/{branch}"]
-    return next((own for own in (_made_own(tree, branch, committed) for tree in trees) if own is not None), committed)
+    return next((own for own in (_made_own(tree, branch, committed) for tree in trees) if own is not None),
+                unread if trees else committed)
+
+
+def row_paths(root, branch):
+    """What `board` and `wake` take a branch to hold: its commits, and for a `docs/` branch what its worktree holds
+    too, since a file outside the documents ends `documents_alone` before it is committed."""
+    return checked_out(root, branch) if branch.startswith(DOCS_BRANCH) else branch_paths(root, branch)
 
 
 def running_ids(entries, tasks):
