@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
-from harness_sync.apply import CONFIG, MANIFEST, apply
+from harness_sync.apply import CONFIG, MANIFEST, ApplyResult, apply
 from harness_sync.manifest import Manifest
 
 HARNESS = "alexander-shamray/blueprint-harness"
@@ -111,10 +111,39 @@ def _add_trailer(target: Path, branch: str, number: int, expected: str) -> str:
     return _git(target, "rev-parse", "HEAD").strip()
 
 
-def _restore(target: Path) -> None:
-    """The tree was clean before apply, so everything not in HEAD is apply's to take back."""
+def _ignored(target: Path) -> set[str]:
+    return set(filter(None, _git(target, "ls-files", "-z", "-o", "-i", "--exclude-standard").split("\0")))
+
+
+def _restore(target: Path, ignored: set[str]) -> None:
+    """The tree was clean before apply but for `ignored`, so everything else not in HEAD is apply's to take back."""
     _git(target, "reset", "-q", "--hard", "HEAD")
+    for rel in _ignored(target) - ignored:
+        (target / rel).unlink()
     _git(target, "clean", "-q", "-fd")
+
+
+def _stage(target: Path, result: ApplyResult) -> None:
+    """Exactly what apply changed, a path the target ignores included."""
+    _git(target, "add", "-f", "--", *result.written, MANIFEST)
+    if result.deleted:
+        _git(target, "rm", "-q", "--cached", "--ignore-unmatch", "--", *result.deleted)
+
+
+def _carries(target: Path, branch: str, result: ApplyResult) -> bool:
+    """Whether the sync branch just fetched holds what is staged, at every path apply judged or the sync commit changed.
+
+    The manifest is left out: it names the commit, and its file map is the caller's to compare.
+    """
+    ref = f"refs/remotes/origin/{branch}"
+    names = ("--no-renames", "--name-only", "-z")
+    judged = {*result.written, *result.deleted, *result.unchanged}
+    judged.update(_git(target, "diff", *names, f"{ref}^", ref).split("\0"))
+    return not (judged - {"", MANIFEST}) & set(_git(target, "diff", "--cached", *names, ref).split("\0"))
+
+
+def _fetch(target: Path, branch: str) -> None:
+    _git(target, "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
 
 
 def _manifest_files_at_head(target: Path) -> dict | None:
@@ -334,9 +363,11 @@ def _holding(
     target: Path,
     harness_commit: str,
     open_prs: list[tuple[int, str]],
-    branch: str
+    branch: str,
+    result: ApplyResult
 ) -> tuple[int, str, str] | None:
-    """The newest open sync for a released commit behind this one whose manifest maps every file as this apply did.
+    """The newest open sync for a released commit behind this one that holds every file as this apply wrote it, the
+    setup documents, which no manifest maps, included.
 
     The rendered tree is the test, not the payload's commit, so a change to the target's own config still opens one.
     """
@@ -349,14 +380,14 @@ def _holding(
             continue
         if _remote_tip(target, head) is None:
             continue
-        _git(target, "fetch", "-q", "origin", f"+refs/heads/{head}:refs/remotes/origin/{head}")
+        _fetch(target, head)
         shown = subprocess.run(
             ["git", "show", f"refs/remotes/origin/{head}:{MANIFEST}"],
             cwd=target,
             capture_output=True,
             encoding="utf-8",
             check=False)
-        if shown.returncode != 0 or _manifest_files(shown.stdout) != wanted:
+        if shown.returncode != 0 or _manifest_files(shown.stdout) != wanted or not _carries(target, head, result):
             continue
         if held is None or _is_ancestor(harness, held[1], theirs):
             held = (number, theirs, head)
@@ -412,7 +443,7 @@ def _ensure_trailer(target: Path, branch: str, number: int) -> str:
     remote = _remote_tip(target, branch)
     if remote is None:
         raise SyncError(f"#{number} is open for {branch} but origin has no such branch")
-    _git(target, "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+    _fetch(target, branch)
     if _has_trailer(target, _git(target, "log", "-1", "--format=%B", remote), f"PR: #{number}"):
         return remote
     _git(target, "checkout", "-q", "-B", branch, remote)
@@ -451,6 +482,7 @@ def open_sync_pr(
     # 1-2. Apply, then decide: a manifest whose only change is the commit it names is nothing to review, but a
     # first manifest is the drift gate's whole input and is.
     had_manifest = (target / MANIFEST).is_file()
+    ignored = _ignored(target)
     try:
         # The base's file list, read from HEAD rather than the tree: apply has not vetted the manifest's path yet.
         old_files = _manifest_files_at_head(target) if had_manifest else None
@@ -461,11 +493,11 @@ def open_sync_pr(
         landing = next(((number, why) for number, _ in open_prs if (why := _landing(gh, number))), None)
     except BaseException:
         # Nothing is committed before the branch exists, so a failure up to here hands the checkout back as found.
-        _restore(target)
+        _restore(target, ignored)
         raise
     if landing:
         # Not even a rerun's own pull request is touched: a push would move the head the night proved.
-        _restore(target)
+        _restore(target, ignored)
         return SyncOutcome("held", landing[0], [], landing[1])
     # A file that moves into or out of the manifest unwritten and undeleted, as one a config now keeps local, still
     # changes what the drift gate reads.
@@ -474,7 +506,7 @@ def open_sync_pr(
     branch = f"{PREFIX}{_short(harness_commit)}"
 
     if current:
-        _restore(target)
+        _restore(target, ignored)
         # Every open sync is stale now: merging one would move the target off a payload it already matches.
         note = (f"blueprint-harness {_short(harness_commit)} leaves this target current; this sync is stale "
                 f"(https://github.com/{HARNESS}/commit/{harness_commit}).")
@@ -486,9 +518,25 @@ def open_sync_pr(
 
     others = [number for number, head in open_prs if head != branch]
     mine = [number for number, head in open_prs if head == branch]
-    if mine:
+    try:
+        _stage(target, result)
+        if mine and _remote_tip(target, branch) is not None:
+            _fetch(target, branch)
+            stale = not _carries(target, branch, result)
+        else:
+            stale = False
+        replaced = (
+            f"Main has moved since this sync to blueprint-harness {harness_commit} was opened, and the same "
+            "payload now renders other files there; a new one replaces it.")
+        if stale and not _close(gh, mine, replaced):
+            _restore(target, ignored)
+            return SyncOutcome("held", mine[0], [], f"a night is landing #{mine[0]}, so it stays open")
+    except BaseException:
+        _restore(target, ignored)
+        raise
+    if mine and not stale:
         # A rerun for the same commit: the pull request exists, so finish its trailer, supersede and settle it.
-        _restore(target)
+        _restore(target, ignored)
         tip = _ensure_trailer(target, branch, mine[0])
         _git(target, "checkout", "-q", base)
         superseded = _supersede(gh, others, mine[0], harness_commit)
@@ -496,42 +544,39 @@ def open_sync_pr(
         return SyncOutcome("opened", mine[0], superseded)
 
     try:
-        held = _holding(harness, target, harness_commit, open_prs, branch)
+        held = None if stale else _holding(harness, target, harness_commit, open_prs, branch, result)
     except BaseException:
-        _restore(target)
+        _restore(target, ignored)
         raise
     if held is not None:
         number, theirs, head = held
-        _restore(target)
+        _restore(target, ignored)
         # A run that died past create left the held sync without its trailer, and no later run renames it.
         tip = _ensure_trailer(target, head, number)
         _git(target, "checkout", "-q", base)
-        stale = _supersede(gh, [n for n in others if n != number], number, theirs)
+        older = _supersede(gh, [n for n in others if n != number], number, theirs)
         _settle(target, gh, head, number, tip, base)
         return SyncOutcome(
             "held",
             number,
-            stale,
+            older,
             f"#{number} already carries this payload at {_short(theirs)}; nothing to open")
 
     try:
-        young = None if asked else _young(gh, others)
+        young = None if asked or stale else _young(gh, others)
     except BaseException:
-        _restore(target)
+        _restore(target, ignored)
         raise
     if young is not None:
-        _restore(target)
+        _restore(target, ignored)
         return SyncOutcome(
             "held",
             young,
             [],
             f"#{young} was opened within the hour, so a newer sync waits for a start after it")
 
-    # 3-5. Branch from the checkout's HEAD, commit exactly what apply changed, publish.
+    # 3-5. Branch from the checkout's HEAD, commit what is staged, publish.
     _git(target, "checkout", "-q", "-B", branch)
-    _git(target, "add", "-f", "--", *result.written, MANIFEST)
-    if result.deleted:
-        _git(target, "rm", "-q", "--cached", "--ignore-unmatch", "--", *result.deleted)
     message = commit_message(harness_commit, result.written, result.deleted, len(result.unchanged))
     _git(target, *IDENTITY, "commit", "-q", "-F", "-", stdin=message)
     _push(target, branch, _remote_tip(target, branch))  # a branch left by a run that died before create is ours
@@ -559,4 +604,4 @@ def open_sync_pr(
     # 8. Only now is there a newer pull request for the older ones to point at.
     superseded = _supersede(gh, others, number, harness_commit)
     _settle(target, gh, branch, number, tip, base)
-    return SyncOutcome("opened", number, superseded)
+    return SyncOutcome("opened", number, sorted([*superseded, *mine]))
