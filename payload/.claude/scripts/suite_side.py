@@ -648,15 +648,18 @@ fi
 
 def _wsl(*argv, shown=False, given=None, timeout=None):
     """(exit, output) of a `wsl.exe` call; one `shown` writes to this terminal as it goes."""
-    done = subprocess.run(
-        [shutil.which("wsl") or "wsl", *argv],
-        input=given,
-        stdin=subprocess.DEVNULL if given is None else None,
-        stdout=None if shown else subprocess.PIPE,
-        stderr=None if shown or given is not None else subprocess.STDOUT,
-        env=_wsl_environment(),
-        timeout=timeout,
-        check=False)
+    try:
+        done = subprocess.run(
+            [shutil.which("wsl") or "wsl", *argv],
+            input=given,
+            stdin=subprocess.DEVNULL if given is None else None,
+            stdout=None if shown else subprocess.PIPE,
+            stderr=None if shown or given is not None else subprocess.STDOUT,
+            env=_wsl_environment(),
+            timeout=timeout,
+            check=False)
+    except subprocess.TimeoutExpired:
+        raise NoSide(f"WSL did not answer in {timeout} s; run this again") from None
     return done.returncode, "" if shown else done.stdout.decode("utf-8", errors="replace").replace("\0", "")
 
 
@@ -761,7 +764,11 @@ def main(argv):
     if len(argv) != 2 or argv[1] not in commands:
         print("usage: suite_side.py setup | status | sweep", file=sys.stderr)
         return 2
-    return commands[argv[1]]() or 0
+    try:
+        return commands[argv[1]]() or 0
+    except NoSide as why:
+        say(why)
+        return 1
 
 
 if __name__ == "__main__":

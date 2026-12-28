@@ -607,6 +607,8 @@ class TheRunner(unittest.TestCase):
 
 
 class TheSetup(unittest.TestCase):
+    WSL = staticmethod(side._wsl)
+
     def setUp(self):
         self.root, self.calls = Path(temp_root(self)), []
         self.listed, self.wsl = ["docker-desktop"], 0
@@ -669,6 +671,14 @@ class TheSetup(unittest.TestCase):
             with self.subTest(step=step[:20]), mock.patch.object(side, "_wsl", failing):
                 self.assertEqual(1, self.run_setup()[0])
                 self.assertIsNone(side.setting())
+
+    def test_a_wsl_that_does_not_answer_is_said(self):
+        late = side.subprocess.TimeoutExpired("wsl", 60)
+        with mock.patch.object(side, "_wsl", self.WSL), mock.patch.object(side.subprocess, "run", side_effect=late), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(1, side.main(["suite_side.py", "setup"]))
+        self.assertIn("WSL did not answer in 60 s; run this again", said.getvalue())
+        self.assertIsNone(side.setting())
 
     def test_off_windows_it_does_nothing(self):
         with mock.patch.object(side, "WINDOWS", False):
