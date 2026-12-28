@@ -91,7 +91,7 @@ class Graph:
 
     def _links(self, ids):
         """{task: {"url": its issue's, None for a sync, "pulls": its pull requests in the order they were opened, "now" on
-        the one a live executor works on}} of each task of `ids` whose repository on GitHub is known. An address is made
+        the one a group in work is on}} of each task of `ids` whose repository on GitHub is known. An address is made
         of that repository and a number alone, and a state is "" where neither GitHub nor a group's record tells it."""
         links = {}
         for key in ids:
@@ -129,7 +129,7 @@ class Graph:
             for issue in each["issues"]:
                 pulls.setdefault(issue, {}).setdefault(pr, False)
         for key, (directory, gid, entry) in held.items():
-            if not re.fullmatch(r"#[1-9][0-9]*", key, re.ASCII) or not self._working(directory, gid, entry):
+            if not re.fullmatch(r"#[1-9][0-9]*", key, re.ASCII) or not self._in_work(path, directory, gid, entry):
                 continue
             file = self.transcript(path, directory, gid, entry)
             # A group that went on to another part has the last one's in its record, and its own in its transcript alone.
@@ -148,7 +148,7 @@ class Graph:
                 for pr in record["prs"] if type(pr) is int}
 
     def _end(self, path, key, directory, gid, entry):
-        alive = self._working(directory, gid, entry)
+        alive, at = self._in_work(path, directory, gid, entry), self._at(path, directory, gid, entry)
         # A sync's record is on no other card, so its log is led to after its end too.
         log = (alive or entry.get("kind") == "sync") and self.transcript(path, directory, gid, entry) is not None
         # Only a merge can leave a task to the owner with no failure to say why.
@@ -176,7 +176,8 @@ class Graph:
             (path.name, directory.name, gid),
             pr if type(pr) is int and failed else None,
             owed or (f"! {asks[1]}" if asks else ""),
-            task_graph.group_cell(entry, key, DEPENDS))
+            task_graph.group_cell(entry, key, DEPENDS),
+            at and at._asdict())
 
     @staticmethod
     def _script(path, entry):
@@ -331,7 +332,7 @@ class Graph:
             shown = said.keys() | {row.key for row in _rows(tasks)} if tasks else set()
             shown |= {f"#{sync.number}"} if sync else set()
             working = {key for key in {f"#{issue}" for issue in repairs.values()} if key in held
-                       and self._working(*held[key])}
+                       and self._in_work(path, *held[key])}
             bumps = [{
                 **bump,
                 "url": f"https://github.com/{slug}/pull/{bump['number']}",

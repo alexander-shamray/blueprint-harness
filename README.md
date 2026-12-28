@@ -251,6 +251,24 @@ compacted three times or more in the last 30 minutes, *память сжимае
 раз за 30 минут*, since it works slowly and reads the same files again;
 `conduct_board.py status` names it by the same rule.
 
+A running group whose process is not there is no failure by itself: both its
+launch and its closing last minutes. `viewer/group_state.py` alone says what such
+a group is at, and the cards, the graph, the number in work and the line `no
+process:` of `conduct_board.py status` go by it:
+
+| Shown | When |
+|---|---|
+| *запускается* | it was launched less than 2 minutes ago |
+| *процесса ещё нет*, grey | the same for 2 to 5 minutes |
+| *завершает: проверяет слияние* | its executor ended, or its process went less than 5 minutes ago, and the night has not read how |
+| *слит, закрывается* | the same with its pull request merged on GitHub |
+| *ночь не забрала результат, 15 мин*, red | nobody has read its end for 15 minutes |
+| *процесс не найден*, red | no process and no word of an end, 5 minutes after the last sign of life |
+
+A group in one of the first four is in work and counted so; one in the last two is
+not, but its task stays in work while its row is *In progress*, and its card in the
+graph says what is wrong.
+
 The page, a night's panel and a card on it are three grounds, each a step from
 the next in both themes, so a card is told from its panel without its frame.
 The dark theme of the skin Контраст alone has the panel as black as the page,
@@ -746,7 +764,7 @@ of its group included:
 
 | State | From |
 |---|---|
-| in work | an *In progress* row, or a group a live night runs |
+| in work | an *In progress* row, or a group a live night runs, one that starts or closes included |
 | error | the newest night that held it ended in a failure or a hand-back that is the owner's to settle, and its row is marked `OWNER` with no answer, below, or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
 | ready | nothing holds it or its group, its row is placed, no text a night has read leaves its paths unknown and `main` is not red; the card says so where it waits only for a free executor |
 | waits | the conductor's answer, a day agreed with the owner or the decision another issue of its group waits for, all as the list *Ждёт вас* judges them; an answer the next night is to take, below; an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends; a red `main` whose fix it is not; paths its issue's text does not name, by the texts the newest night read; or a night to give it a wave and a group |

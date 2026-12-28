@@ -18,7 +18,7 @@ from viewer.whole_page import whole
 # Each place that sets a warning, by a piece of its line, with the script that draws ordinary work there. Where the piece
 # itself is the condition, and the canvas or a whole view would have to be drawn, the piece stands alone.
 NIGHT = '{ repo: "shop", run: "r", open: true }'
-GROUP = '{ id: "A1", title: "t", status: "running", alive: true, issues: [1], launched: ago(200), activity: ago(3) / 1e3 }'
+GROUP = '{ id: "A1", title: "t", status: "running", issues: [1], launched: ago(200), activity: ago(3) / 1e3 }'
 PLACES = {
     'error: ["✗", "bad", "остановлена"': 'rows(TASKS, ["error", "conductor", "main"])',
     'conductor: ["◆", "wait"': 'rows(TASKS, ["error", "conductor", "main"])',
@@ -29,7 +29,7 @@ PLACES = {
     'late ? "wait" : "dim"': "[quiet(ago(14) / 1e3), quiet(ago(300) / 1e3, false)]",
     'green: ["⏳", "wait", "ждёт слияния"': 'rows(PULLS, ["green", "red"])',
     'red: ["✗", "bad", "проверки не прошли"': '[{ state: "red", now: true }, { state: "green", now: true }].map(p => el("b", pullState(p)[1], pullState(p)[0]))',
-    'g.alive === false ? ["✗", "bad"': f"groupTask({NIGHT}, {GROUP})",
+    'unread: ["✗", "bad"': 'rows(BETWEEN, ["unread", "lost"])',
     "g.squeezed ? `⚠": f'["checks", "merge"].map(stage => groupTask({NIGHT}, {{ ...{GROUP}, stage, activity: ago(90) / 1e3 }}))',
     't.late ? [" ", sketch("span", "bad"': '[lateFor({ since: ago(5) }), lateFor({ late: true, rerun: { try: 1, of: 3 } })]',
     'state === "refused" ? "bad"': None,

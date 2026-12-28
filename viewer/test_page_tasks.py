@@ -22,11 +22,32 @@ class TasksPageTests(RunsCase):
             "open": True,
             "groups": [
                 {"id": "B7", "title": "B7", "status": "yielded", "waits": "X3: 5 файлов", "activity": None},
-                {"id": "X3", "title": "X3", "status": "running", "alive": True, "activity": silent}]}
+                {"id": "X3", "title": "X3", "status": "running", "activity": silent}]}
         shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})
         self.assertIn("⏳B7ждёт X3: 5 файлов", shown["open"])
         self.assertEqual(1, shown["open"].count("⚠"))
         self.assertIn("X3⚠ ответ 49 мин назад", shown["open"])
+
+    def test_a_group_is_red_only_where_its_process_or_its_end_is_lost(self):
+        now = datetime.now(timezone.utc).timestamp()
+        for state, minutes, said in (
+            ("starting", 1, "●A1запускается"),
+            ("absent", 3, "⏳A1процесса ещё нет"),
+            ("closing", 2, "●A1завершает: проверяет слияние"),
+            ("merged", 2, "●A1слит, закрывается"),
+            ("unread", 15, "✗A1ночь не забрала результат, 15 мин"),
+            ("lost", 9, "✗A1процесс не найден")
+        ):
+            group = {
+                "id": "A1",
+                "title": "A1",
+                "status": "running",
+                "at": {"state": state, "since": now - 60 * minutes}}
+            with self.subTest(state):
+                night = {"repo": "shop", "run": RUN, "open": True, "groups": [group]}
+                shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})["open"]
+                self.assertIn(said, shown)
+                self.assertEqual(state in ("unread", "lost"), "✗" in shown)
 
     def test_a_sync_that_waits_for_a_fix_asks_nothing_of_the_owner(self):
         night = {
@@ -68,7 +89,7 @@ class TasksPageTests(RunsCase):
 
     def test_a_task_says_how_long_it_has_been_quiet_and_marks_one_that_may_hang(self):
         ago = lambda minutes: time.time() - minutes * 60
-        groups = [{"id": f"A{i}", "title": f"A{i}", "status": "running", "alive": True, "activity": ago(minutes)}
+        groups = [{"id": f"A{i}", "title": f"A{i}", "status": "running", "activity": ago(minutes)}
                   for i, minutes in enumerate((2, 14.7, 45))] + [{"id": "A9", "title": "A9", "status": "done"}]
         runs = [{**self.conduct("x", True), "activity": ago(150)}]
         shown = self.drive(QUIET_DRIVER, {"conducts": runs, "nights": [{**self.night("shop", True), "groups": groups}]})

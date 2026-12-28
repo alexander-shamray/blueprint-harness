@@ -190,6 +190,7 @@ UNGROUPED = "an In progress row"
 @dataclass
 class End:
     """How the newest night that held an issue left it."""
+    # Whether its group is in work, by `Runs._in_work`.
     alive: bool
     failed: bool
     # Whether the night gave the row back, so one in progress now was begun again since.
@@ -210,6 +211,8 @@ class End:
     pr: int | None = None
     command: str = ""
     depends: str = ""
+    # `group_state.At` of a group whose process is not there.
+    absent: dict | None = None
 
 
 @dataclass
@@ -716,6 +719,7 @@ def _node(repo, key, number, title, state, why, **more):
         "new": end is None and state not in ("work", "paused", "tracking"),
         "url": f"https://github.com/{repo.slug}/issues/{number}" if repo.slug and number else None,
         "log": end.log if end and state == "work" else None,
+        "at": end.absent if end and state == "work" else None,
         **graded(repo.labels.get(number)),
         "group": None,
         "waits": [],

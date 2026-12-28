@@ -1,5 +1,5 @@
 // The cards of tasks: a group of a night, its pull requests, its load and what it is at.
-import { el, sketch, TASKS, state, lasting, spent, quiet, plural, comma, number, gigabytes, leads } from "./words.js";
+import { el, sketch, TASKS, BETWEEN, state, lasting, spent, quiet, plural, comma, number, gigabytes, leads } from "./words.js";
 import { phone, unfolded, opens } from "./record.js";
 import { marksOf } from "./lists.js";
 import { chosen, bring, choose } from "./journal.js";
@@ -97,7 +97,7 @@ function takenOf(load) {
 // The tasks at work, the heaviest of the heavy ones, and what the machine does for none of them, by the newest reading. Those
 // with no figure yet are in the rest, which then says so.
 function loadLines(nights) {
-  const live = nights.flatMap(n => n.groups.filter(g => g.status === "running" && g.alive !== false).map(g => ({ ...g, ids: tasksOf(n, g) }))), read = live.filter(g => g.load);
+  const live = nights.flatMap(n => n.groups.filter(g => g.status === "running" && !g.at).map(g => ({ ...g, ids: tasksOf(n, g) }))), read = live.filter(g => g.load);
   // By the bound each is past: 8 GB weigh as a third of the threads.
   const share = ({ load }) => Math.max(load.threads / load.of, load.heavy.includes("memory") ? load.memory / 2 ** 33 / 3 : 0), [most] = read.filter(g => g.load.heavy.length).sort((a, b) => share(b) - share(a));
   const lines = { heavy: null, rest: null }, line = (text, title) => { const e = el("span", "", text); e.title = title; return e; };
@@ -111,16 +111,18 @@ function loadLines(nights) {
 // What the executor of each task in work is at and since when, by the task's id, as the last answer told it. What is not known is left out.
 const STAGES = { write: "пишется", review: "в ревью", checks: "ждёт проверок CI", merge: "ждёт слияния" };
 let doing = {};
-const doingOf = nights => Object.fromEntries(nights.filter(n => n.open).flatMap(n => n.groups.filter(g => g.status === "running" && !g.sync).flatMap(g => {
-  const lost = g.alive === false, word = lost ? groupState(g)[2] : STAGES[g.stage] ?? (g.launched ? TASKS.work[2] : ""), from = lost ? null : g.stage_since ?? g.launched;
-  return word ? tasksOf(n, g).map(id => [id, { word: g.stage === "review" && g.rounds && !lost ? `${word}, круг ${g.rounds}` : word, from }]) : []; })));
+const doingOf = nights => Object.fromEntries(nights.filter(n => n.open).flatMap(n => n.groups.filter(g => (g.status === "running" || g.at) && !g.sync).flatMap(g => {
+  const word = g.at ? groupState(g)[2] : STAGES[g.stage] ?? (g.launched ? TASKS.work[2] : ""), from = g.at ? g.at.since && g.at.since * 1e3 : g.stage_since ?? g.launched;
+  return word ? tasksOf(n, g).map(id => [id, { word: g.stage === "review" && g.rounds && !g.at ? `${word}, круг ${g.rounds}` : word, from }]) : []; })));
 function weigh(nights) { doing = doingOf(nights); }
 const tasksOf = (n, g) => (g.sync ? [g.pr] : g.issues || []).map(number => `${n.repo}#${number}`);
 
-const groupState = g => g.status === "running" && g.alive === false ? ["✗", "bad", "процесс не найден"] : state(g.status);
+const groupState = g => g.at ? BETWEEN[g.at.state] : state(g.status);
+// Its name on a card, with for how long nobody has read its end.
+const groupSaid = g => comma(groupState(g)[2], g.at?.state === "unread" && spent(g.at.since * 1e3));
 
 function groupTask(n, g) {
-  const [icon, cls, word] = groupState(g);
+  const [icon, cls] = groupState(g), word = groupSaid(g);
   const over = g.status !== "running", ids = tasksOf(n, g), key = `${n.repo}/${n.run}/${g.id}`, led = ids.length && ids.every(id => traced[id]);
   // A record whose rows cannot be read has no title for each task, and its card is as that of one.
   const rows = ids.length > 1 ? ids.map((id, at) => ({ id, name: id.slice(id.indexOf("#")), title: g.tasks?.[at]?.title, url: traced[id]?.url, waits: g.waited?.each?.[id], closed: g.tasks?.[at]?.closed })) : [], many = rows.length > 0 && rows.every(each => each.title);
@@ -153,6 +155,6 @@ function folded(key, rows, name = `Готово: ${rows.length}`) {
 }
 
 export {
-  task, traced, pullsOf, waysOf, waitedOf, waitedWords, loadLines, doing, weigh, tasksOf, groupState, groupTask,
+  task, traced, pullsOf, waysOf, waitedOf, waitedWords, loadLines, doing, weigh, tasksOf, groupState, groupSaid, groupTask,
   folded
 };

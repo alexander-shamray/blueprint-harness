@@ -2,7 +2,7 @@
 import { $, el, ICONS, sketch, TASKS, HELD, stateOf, FRESH, SYNC, BUMPS, titled, chip, icon, leads } from "./words.js";
 import { mem, phone } from "./record.js";
 import { lexicon, findable, searcher } from "./search.js";
-import { traced, pullsOf, waitedOf } from "./tasks.js";
+import { traced, pullsOf, waitedOf, groupState, groupSaid } from "./tasks.js";
 import { numbered, lateFor, resumes } from "./lists.js";
 import { bring, seek } from "./journal.js";
 import { go, lose, ask, GRAPH, breaks, panelled, turnTo } from "./frame.js";
@@ -519,6 +519,7 @@ function card() {
     li.append(link(`${other.repo === t.repo ? "" : other.repo}${other.number ? `#${other.number}` : ""} ${other.title}`, () => pick(id)), sketch("small", when ? "dim" : cls, ` ${sign} ${is}${when && `, ${when}`}`)); return li; };
   const list = (title, ids) => { if (!ids.length) return []; const ul = el("ul"); ul.append(...ids.map(named)); return [el("h2", "", title), ul]; };
   const rows = [el("h2", "", `${t.repo}${t.number ? `#${t.number}` : ""} ${t.title}`), sketch("p", color, `${mark} ${word}`)];
+  if (t.at) rows.push(sketch("p", groupState(t)[1], `${groupState(t)[0]} ${groupSaid(t)}`));
   if (start(t)) rows.push(el("p", "dim", start(t)));
   if (t.new) rows.push(sketch("p", FRESH[1], t.outside ? `${FRESH[0]} Новая: её ещё нет в списке задач` : `${FRESH[0]} Новая: ни одна ночь её ещё не брала`));
   if (t.note) rows.push(el("p", "", t.note));

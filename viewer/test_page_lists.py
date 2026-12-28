@@ -113,7 +113,11 @@ class ListsPageTests(RunsCase):
             "repo": "shop",
             "run": RUN,
             "open": True,
-            "groups": [{"id": key, "title": key, "status": status, "alive": key != "T0"} for key, status in statuses.items()]}
+            "groups": [{
+                "id": key,
+                "title": key,
+                "status": status,
+                "at": {"state": "lost", "since": None} if key == "T0" else None} for key, status in statuses.items()]}
         shown = self.drive(FOLD_DRIVER, {"conducts": [], "nights": [night]})
         # T0's process is gone, so it does not run.
         self.assertEqual(["T4", "T6", "T0", "T2", "T5", "T1", "T3"], re.findall(r"T\d", shown["order"]))

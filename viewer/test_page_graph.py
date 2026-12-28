@@ -485,6 +485,16 @@ class GraphPageTests(ScriptCase):
             [everything, everything | {"shop#3"}, {"shed#1"}, everything - {"shop#4"}, everything - {"shed#1"}],
             [set(shown[k]) for k in ("all", "tracking", "fresh", "chained", "shop")])
 
+    def test_the_card_of_a_task_in_work_says_what_its_group_is_at_with_no_process(self):
+        states = ("closing", "lost")
+        graph = self.graph(
+            {f"shop#{n}": [] for n, _ in enumerate(states, 1)},
+            **{f"shop#{n}": {"state": "work", "at": {"state": state, "since": None}} for n, state in enumerate(
+                states,
+                1)})
+        cards = self.drive(CARD_DRIVER, graph)["cards"]
+        self.assertIn("● в работе● завершает: проверяет слияние", cards["shop#1"])
+        self.assertIn("● в работе✗ процесс не найден", cards["shop#2"])
 
     def test_a_task_held_by_a_group_has_a_line_of_its_own_until_the_group_ends(self):
         ties = {"shop#1": [], "shop#2": [], "shop#3": ["shop#1"]}

@@ -49,7 +49,7 @@ class OwnerPageTests(RunsCase):
         self.assertEqual(["grade unread", "н/д", *["метки не прочитаны"] * 2], unread[0])
         self.assertEqual([[], []], [none, old])
         night = self.night("shop", True)
-        night["groups"] = [{**night["groups"][0], "status": "running", "alive": True, "tasks": tasks}]
+        night["groups"] = [{**night["groups"][0], "status": "running", "tasks": tasks}]
         self.assertIn("●high⛨shop task", self.drive(LIST_DRIVER, {"conducts": [], "nights": [night]})["open"])
         self.assertEqual(
             "high⛨shop <a https://example.test/4>#4</a>Title",
