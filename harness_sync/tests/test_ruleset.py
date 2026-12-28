@@ -49,15 +49,11 @@ def reported_checks(directory: Path) -> set[str]:
         lines = path.read_text(encoding="utf-8").splitlines()
         if "jobs:" not in lines:
             continue
-        job, include = "", False
-        entries: list[dict[str, str]] = []
-        for line in [*lines[lines.index("jobs:") + 1 :], "  end-of-jobs:"]:
+        job = ""
+        for line in lines[lines.index("jobs:") + 1 :]:
             found = re.fullmatch(r"  ([A-Za-z0-9_-]+):\s*", line)
             if found:
-                if entries:
-                    legs.discard(job)
-                    legs.update(f"{job} ({entry['os']})" for entry in entries if set(entry) == {"os"})
-                job, include, entries = found.group(1), False, []
+                job = found.group(1)
                 legs.add(job)
                 continue
             # gates.yml names a leg of its report job after each gate.
@@ -77,18 +73,6 @@ def reported_checks(directory: Path) -> set[str]:
             if pairs:
                 legs.update(re.findall(r"([a-z-]+)=", pairs.group(1)))
                 continue
-            if line.strip() == "include:":
-                include = True
-                continue
-            if include:
-                entry = re.fullmatch(r"          (- |  )(\w+): (\S+)\s*", line)
-                if entry:
-                    if entry.group(1) == "- ":
-                        entries.append({})
-                    if entries:
-                        entries[-1][entry.group(2)] = entry.group(3)
-                    continue
-                include = False
             named = re.fullmatch(r"    name: ([^$>|]+?)\s*", line)
             if named and job:
                 legs.discard(job)
@@ -163,8 +147,8 @@ class RulesetTests(unittest.TestCase):
         """A required check is a job id, a job's literal name, a matrix leg
         or a status the gates job posts; a renamed one leaves every pull
         request waiting for a check that never reports. Read from the
-        workflows, so the names cannot drift; an `include` leg listed by `os`
-        alone reports `<job> (<os>)`, as `test_legs.py` holds it to."""
+        workflows, so the names cannot drift; `payload-suites (<os>)` is the
+        literal name of a last job, and no slice reports it."""
         legs = reported_checks(ROOT / ".github" / "workflows")
         missing = set(self.data.checks[HARNESS]) - legs
         self.assertEqual(missing, set(), f"not a job id or matrix leg: {sorted(missing)}")
