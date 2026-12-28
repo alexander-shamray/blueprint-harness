@@ -1,5 +1,6 @@
 """The pull requests, the issues and the rerun runs of a repository, asked of GitHub."""
 
+import contextlib
 import functools
 import json
 import re
@@ -214,10 +215,13 @@ def guards(slug):
 
 def guarded_pulls(slug, known):
     """`linked_pulls`, each open one with the `guard` of its head from `guards`. A guard begins once every check has passed,
-    so with no such pull request nothing more is asked."""
+    so with no such pull request nothing more is asked, and a refused listing leaves the rest of the reading whole."""
     pulls = linked_pulls(slug, known)
     green = {number: pull for number, pull in pulls.items() if pull["state"] == "green"}
-    found = guards(slug) if green else {}
+    found = {}
+    if green:
+        with contextlib.suppress(sync_pr.Refusal):
+            found = guards(slug)
     for number, pull in green.items():
         if guard := found.get((number, pull.get("head"))):
             pull["guard"] = guard
