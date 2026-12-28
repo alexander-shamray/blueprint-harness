@@ -474,9 +474,16 @@ counts the ready groups that overlap neither a running group nor one another:
   first as its `pick` takes them.
 - A group no wake has judged counts: the raise it brings ends the night's
   `watch`, and the wake after that judges it.
-- An issue in no group yet does not count, since the night places it first,
-  and beside a sync nothing does until its merge is verified, since a night
-  launches nothing there.
+- An issue in no group yet does not count, since the night places it first.
+- Beside a sync the night runs, a group counts by the two tests the night's own
+  `wake` holds it to (`docs/commands/dispatch.md`, *Beside a sync*): the sync
+  changes no guard and no rule, and it shares no file with the group, by the
+  run's mode. `startable` reads both from what the sync's launch recorded, and
+  judges the files itself, since a sync may start after the wake that last
+  judged the groups. Nothing counts beside a sync that runs alone, before a
+  sync's merge is verified, or where this checkout's `dispatch_run.py` is still
+  a sync behind the tests. Until this rule no seat was given beside any sync, so
+  the night had none to start a group in (#1745).
 
 A night therefore often holds exactly what it runs, and gets the rest back one
 pool move after a landing rather than keeping it through the hours before.
