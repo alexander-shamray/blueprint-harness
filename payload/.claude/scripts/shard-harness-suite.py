@@ -34,6 +34,7 @@ if str(HERE.parent) not in sys.path:
 
 import harness_timings  # noqa: E402
 import suite_select  # noqa: E402
+import suite_side  # noqa: E402
 
 # The one tree every target holds. A gate's suite or a stack's root is that
 # target's to run beside this, and `test_harness_shards.py` holds the list to it.
@@ -336,19 +337,29 @@ def bounded(seconds):
         behind.cancel()
 
 
+def skipped_of(result, ids):
+    """Which of `ids`, one class's, `result` says skipped, whole or in one of their subtests: all of them where what
+    skipped is no test of the class, as its `setUpClass` or its module's is not."""
+    named = {getattr(test, "test_case", test).id() for test, _ in result.skipped}
+    return ids if named - set(ids) else [test_id for test_id in ids if test_id in named]
+
+
 def run_classes(tests, ids, times, bound=None):
     """Run `ids` one class at a time, each its own suite, and write each class's seconds to `times`; whether all passed.
 
     A class past `bound` seconds ends this process. Only a worker passes one, since it is the worker's own to end.
+    The tests that skipped themselves go beside the times, for a run whose other side may not skip them.
     """
-    rows, passed = [], True
+    rows, skips, passed = [], [], True
     for cls in dict.fromkeys(owner(test_id) for test_id in ids):
         began = time.monotonic()
         with bounded(bound):
             result = unittest.TextTestRunner(verbosity=2).run(
                 unittest.TestSuite(tests[i] for i in ids if owner(i) == cls))
         rows.append(f"{time.monotonic() - began:.1f}\t{cls}\n")
+        skips += skipped_of(result, [i for i in ids if owner(i) == cls])
         passed = passed and result.wasSuccessful()
+    times.with_suffix(".skips").write_text("".join(f"{test_id}\n" for test_id in skips), encoding="utf-8")
     times.write_text("".join(rows), encoding="utf-8")
     return passed
 
@@ -708,7 +719,25 @@ def unchanged(now, green):
     return True
 
 
+def run_given():
+    """Run the ids an order on stdin names over the workers it gives, and leave a record of it in the home directory.
+
+    `suite_side.py` starts this in the distribution, over a copy it has proved. The order's own process holds the
+    machine's locks and has checked its plan against discovery, and each worker still refuses an id it cannot find."""
+    order = json.loads(sys.stdin.readline())
+    suite_side.ends_with(0)
+    record = Path.home() / "run.json"
+    record.unlink(missing_ok=True)
+    facts = {}
+    units, tail = plan(order["ids"])
+    code = run_all(units, tail, max(1, min(order["workers"], len(units))), facts)
+    record.write_text(json.dumps({**facts, "exit": code, "tests": len(order["ids"])}), encoding="utf-8")
+    return code
+
+
 def main(argv):
+    if argv[1:] == ["--given"]:
+        return run_given()
     if len(argv) == 3 and argv[1] == "--ids":
         return run_listed(Path(argv[2]))
     if len(argv) == 3 and argv[1] == "--queue":
@@ -742,6 +771,7 @@ def main(argv):
             # A tree edited while the run went on is one no run has read whole.
             if now and standing() == now:
                 facts.update((key, now[key]) for key in ("tree", "fork", "python"))
+            facts.pop("skipped", None)
             # Inside the lock, so two runs' lines never interleave.
             harness_timings.record({
                 **facts,
@@ -957,7 +987,49 @@ def run_found(found, facts):
             f"shard-harness-suite.py: {len(found)} tests in {len(units)} units "
             f"over {count} parallel workers, then {len(tail)} serial",
             flush=True)
-        return run_all(units, tail, count, facts)
+        try:
+            side = suite_side.side_for(ROOT)
+        except suite_side.Mismatch as differs:
+            print(
+                f"shard-harness-suite.py: {differs}. Refusing the run rather than reporting on another tree.",
+                file=sys.stderr)
+            return 2
+        return run_sides(side, found, count, facts) if side else run_all(units, tail, count, facts)
+
+
+def run_sides(side, found, count, facts):
+    """Run `found` in the distribution, then here what is about Windows and what skipped itself there; the worse exit.
+
+    One side after the other, so the workers and the locks this process holds bound them both."""
+    sources = {source.stem: source.read_text(encoding="utf-8", errors="replace")
+               for source in HERE.parent.glob("test_*.py")}
+    here = suite_side.kept_here(found, sources)
+    there = [test_id for test_id in found if test_id not in here]
+    code, kept = 0, {}
+    if there:
+        print(f"shard-harness-suite.py: {len(there)} tests run in {side.name}", flush=True)
+        code, kept = side.run(there, count)
+        if code == 2:
+            return 2
+    skipped = set(kept.get("skipped", ()))
+    again = [test_id for test_id in found if test_id in here or test_id in skipped]
+    seconds = dict(kept.get("classes", {}))
+    if again:
+        print(
+            f"shard-harness-suite.py: {len(again)} tests run on Windows, {len(here)} for what they name of it and "
+            f"{len(again) - len(here)} that skipped themselves in {side.name}",
+            flush=True)
+        units, tail = plan(again)
+        ours = {}
+        code = max(code, run_all(units, tail, max(1, min(count, len(units))), ours))
+        for cls, took in ours.get("classes", {}).items():
+            seconds[cls] = round(seconds.get(cls, 0.0) + took, 1)
+    facts.update(classes=seconds, mode=f"{facts.get('mode', 'whole')} in {side.name}", there=len(there))
+    print(
+        f"shard-harness-suite.py: {len(there)} tests ran in {side.name} and {len(again)} on Windows: "
+        f"{'a test failed' if code else 'all green'}",
+        flush=True)
+    return code
 
 
 def queue_units(work, units):
@@ -1014,6 +1086,8 @@ def run_all(units, tail, count, facts=None):
         left = [f"{name} ({', '.join(classes_of(work, name))})" for name in unfinished(work, names)]
         times = slowest(work)
         facts["classes"] = {cls: seconds for seconds, cls in times}
+        facts["skipped"] = [test_id for path in [*(work / "done").glob("*.skips"), *work.glob("*.skips")]
+                            for test_id in path.read_text(encoding="utf-8").splitlines()]
     finally:
         # A worker still running here is one this process is abandoning, and
         # several of them drive `git worktree` against this checkout.
