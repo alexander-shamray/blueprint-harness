@@ -120,6 +120,10 @@ STEP_ID = re.compile(r"s[1-9][0-9]{0,3}")
 QUESTION_ID = re.compile(r"Q[1-9][0-9]{0,3}")
 NAMED_QUESTION = re.compile(rf"\b{QUESTION_ID.pattern}\b")
 QUESTION_KINDS = ("answer", "merge", "script")
+# Who gave an answer the session records, and how one the session gave itself opens on its issue, where a reader would
+# take it for the owner's: a sentence of its own, as the words of an answer are read by the sentence.
+ANSWERERS = ("owner", "conductor", "viewer")
+CONDUCTORS = "Answered by the conductor. "
 # Where the owner asked for a run's number of executors to change: `pairs` records which.
 ASKED_IN = {"terminal": "the owner in the terminal", "telegram": "the owner in Telegram"}
 REPO_NAME = re.compile(r"[A-Za-z0-9][\w.-]*", re.ASCII)
@@ -2471,14 +2475,15 @@ def new_step(steps, **fields):
 
 def owners_word(directory, name, steps, questions):
     """When the owner last spoke for nights in the repository, or None: they added it, or answered a question about it
-    or one that a night there names, but for a `no`, an answer that holds its issue and one a setting gave."""
+    or one that a night there names, but for a `no`, an answer that holds its issue and one a setting or the session
+    itself gave."""
     named = {ref for step in steps if (step["kind"], step["repo"]) == ("run", name)
              for ref in NAMED_QUESTION.findall(step["trigger"] or "")}
     said = [record["at"] for record in additions(directory)
             if (record["repo"], record["by"]) == (name, "the owner") and not record["dropped"]]
     said += [asked.get("approved") or asked["answered"] for qid, asked in questions.items()
-             if asked["answered"] and asked["answer"] != "no" and not asked.get("holds") and asked.get("by") != "automerge"
-             and (asked["repo"] == name or qid in named)]
+             if asked["answered"] and asked["answer"] != "no" and not asked.get("holds")
+             and asked.get("by") not in ("automerge", "conductor") and (asked["repo"] == name or qid in named)]
     return max(filter(moment, said), key=moment, default=None)
 
 
@@ -5015,16 +5020,18 @@ def _record(directory, qid, asked, text, unblock, close, holds):
 
 
 def answer(directory, qid, text, unblock=None, close=False, by=None, holds=False):
-    """Keep the owner's answer, on its issue first where it has one, and name the steps it lets go. `by` names what
-    gave it where the terminal or Telegram did not: the automerge setting, the owner's Allow at an approval's prompt, or
-    the run viewer, whose answer is told in Telegram before anything is recorded."""
+    """Keep an answer, on its issue first where it has one, and name the steps it lets go. `by` names what gave it: the
+    owner at the terminal or in Telegram, the session itself, the automerge setting, the owner's Allow at an approval's
+    prompt, or the run viewer, whose answer is told in Telegram before anything is recorded."""
     asked = load(directory, "questions.json").get(qid)
     if asked is None:
         raise Refusal(f"{qid} is no question of this run")
     if asked["answered"] is not None:
         raise Refusal(f"{qid} was answered before")
-    text = _part("answer", text)
+    text = _part("answer", f"{CONDUCTORS if by == 'conductor' else ''}{text}")
     if asked["kind"] != "answer":
+        if by == "conductor":
+            raise Refusal(f"{qid} is a {asked['kind']} question, and only the owner answers one")
         text = text.casefold()
         if text not in ("yes", "no"):
             raise Refusal(f"{qid} is a {asked['kind']} question, answered yes or no")
@@ -6595,6 +6602,7 @@ def report(directory):
         by = {
             "automerge": ", by the run's automerge setting",
             "prompt": ", at the prompt",
+            "conductor": ", by the conductor itself",
             "viewer": ", in the run viewer"}.get(asked.get("by"), "")
         off = f"Not answered, put off by the owner until {asked['until']}." if put_off(asked) else "Not answered."
         lines.append(f"- {qid}{about}: {asked['text']} " + (f"Answer: {asked['answer']}{by}" if asked["answered"]
@@ -6806,7 +6814,8 @@ def _parser():
     t.add_argument("--unblock", choices=issue_decisions.LABELS)
     t.add_argument("--close", action="store_true")
     t.add_argument("--holds", action="store_true")
-    t.add_argument("--by", choices=("viewer",))
+    # Named each time: an answer of the session's own that passed for the owner's word would let work go on by it.
+    t.add_argument("--by", choices=ANSWERERS, required=True)
     r = actions.add_parser("refuse")
     r.add_argument("question")
     p = actions.add_parser("postpone")
@@ -6925,7 +6934,7 @@ def main(argv=None):
                 by=args.by,
                 holds=args.holds)
             print(f"released {', '.join(freed) or 'none'}")
-            if aside and not args.by:
+            if aside and args.by != "viewer":
                 print(f"left aside: the run viewer's answer to {aside[0]}, since this one was not given --by viewer")
             unmoved = untaken(directory, args.question, args.unblock)
             if unmoved:

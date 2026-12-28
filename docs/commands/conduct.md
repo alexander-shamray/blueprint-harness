@@ -293,8 +293,8 @@ nothing, each started since the owner's last word there, are its last.
 `plan rewrite` refuses a further one, `wake` skips one already planned once it
 is due, and `status`, the free reason and the report name the three. The
 owner's word begins the count again: `scope add --owner`, or an answer, but a
-`no`, one that holds its issue or one `automerge` gave, to a question about the
-repository or one a night's trigger there names. A merge `automerge` approved
+`no`, one that holds its issue or one `automerge` or the conductor gave, to a
+question about the repository or one a night's trigger there names. A merge `automerge` approved
 starts the one night planned for it all the same. Three, since in that run's 94
 nights no repository had more in a row, and the one that had three merged four
 pull requests the night after.
@@ -1189,7 +1189,8 @@ listener ends once with `due <repo>#<n> paused (its day, <day>, has come: …)`,
 unless a question of the run names it. Where the line says that it may be lifted,
 which only the text of an issue the owner opened can bring, the session reads
 that text: where it says to lift the pause then, it records so by `question add`
-and `question answer --unblock paused`, and otherwise asks the owner.
+and `question answer --by conductor --unblock paused`, and otherwise asks the
+owner.
 
 A `ready` issue in a repository with no night ahead is a night planned for
 it, under *No idle relaunch*: GitHub changed it after the last night there
@@ -1374,6 +1375,16 @@ script's `--holds`, no night frees the row by it (blueprint-harness#1273), and
 it goes with neither `--unblock` nor `--close`. A repository whose sync has not
 brought the flag refuses it, and nothing is recorded there.
 
+**Every answer names who gave it.** `question answer` takes `--by owner`,
+`viewer` or `conductor` and refuses to run without one. An answer the session
+gave itself, after a hand-back it mended or a pause it lifted, was once kept
+like the owner's: it began the count of nights that merged nothing again, and
+its issue showed it under the owner's decisions. One `--by conductor` counts for
+no word of the owner's, opens on its issue with `Answered by the conductor.`,
+which every target's `issue_decisions.py` records as it does any text, and is
+named so in the report. A merge or a script question refuses it: those are the
+owner's alone.
+
 **An answer the running night cannot take is said.** `question answer` prints
 `not taken <repo>#<n>: <step>, run <run>, cannot free it: <why>` after its
 `released` line where that repository's night is ending on its stop file, was
@@ -1410,7 +1421,8 @@ a sync by its pull request's number, whatever question was answered before the
 night that handed it back began, until one is asked or answered since. After 30
 minutes the line ends `; late, <m> min with no answer`, and the page shows it as
 late. The conductor looks into it, mends or reruns what failed, and records what
-it did by `question add` and `question answer`, which frees the row; it asks the
+it did by `question add` and `question answer --by conductor`, which frees the
+row; it asks the
 owner only where its look finds something for them to decide. On 2026-12-24 a
 check a runner had cancelled stood among six issues the page said waited for the
 owner, who asked which of them were theirs (#1416).
@@ -1473,7 +1485,7 @@ the owner all the same*) is kept with its reason in the night's `state.json`,
 under `held`, and is printed ahead of the `unasked` lines as `held
 <repo>#<n>: <why>` while its row is marked and no question names it. It is a
 question at once; where the issue's own last comment says its rest waits on
-nothing, the conductor answers it itself, as its own tactical choice, which
+nothing, the conductor answers it `--by conductor`, its own tactical choice, which
 the report names, and the night's next wake frees the row.
 
 **A Dependabot pull request left to a person two `/deps` nights running is
