@@ -168,6 +168,7 @@ class PullsTests(unittest.TestCase):
         return {"data": {"repository": {
             "open": {"nodes": [{
                 "number": number,
+                "headRefOid": f"{number:040x}",
                 "commits": {"nodes": [{"commit": {"statusCheckRollup": state and {"state": state}}}]}}
                                for number, state in red]},
             "changed": {
@@ -239,6 +240,76 @@ class PullsTests(unittest.TestCase):
             with self.subTest(str(pages[-1])), self.assertRaises(sync_pr.Refusal):
                 self.linked(known, *pages)
             self.assertEqual(was, json.dumps(known))
+
+    HEAD = f"{5:040x}"
+
+    def guard(self, run, status, conclusion=None, pr=5, head=HEAD, took=30):
+        """A run of the guard as `gh api` gives it, begun at midnight and `took` seconds long."""
+        return [
+            run,
+            f"main-red-guard for pull request {pr} at {head} (1-2-{run})",
+            status,
+            conclusion,
+            "2026-01-01T00:00:00Z",
+            f"2026-01-01T00:{took // 60:02}:{took % 60:02}Z"]
+
+    def guarded(self, *runs, state="SUCCESS", answer=None):
+        """(the one open pull request as read with these runs of the guard, how many requests they took)."""
+        page = self.page((5, "OPEN", "5", []), red=((5, state),))
+        with mock.patch.object(sync_pr, "read_json", return_value=page), \
+                mock.patch.object(sync_pr, "run", return_value=answer or (0, json.dumps(runs), "")) as asked:
+            return read_pulls.guarded_pulls("own/shop", {})[5], asked.call_count
+
+    def test_a_pull_request_has_the_guard_of_its_head_while_it_runs_and_once_it_failed(self):
+        passed, failed = ("completed", "success"), ("completed", "failure")
+        for name, runs, state in (
+            ("none", (), None),
+            ("under way", ((2, "in_progress"),), "running"),
+            ("waits for a runner", ((2, "queued"),), "running"),
+            ("passed", ((2, *passed),), None),
+            ("failed", ((2, *failed),), "failed"),
+            ("cancelled", ((2, "completed", "cancelled"),), "failed"),
+            ("passed at the second try", ((1, *failed), (2, *passed)), None),
+            ("begun again", ((1, *failed), (2, "in_progress")), "running"),
+            ("of an old head", ((2, "in_progress", None, 5, "a" * 40),), None),
+            ("of another pull request", ((2, "in_progress", None, 6),), None)
+        ):
+            with self.subTest(name):
+                pull, asked = self.guarded(*(self.guard(*run) for run in runs))
+                self.assertEqual((state, 1), (pull.get("guard", {}).get("state"), asked))
+                if state:
+                    self.assertEqual((2, "2026-01-01T00:00:00Z"), (pull["guard"]["run"], pull["guard"]["since"]))
+
+    def test_the_usual_length_is_of_each_kind_and_of_enough_of_them(self):
+        now, passed = self.guard(99, "in_progress"), ("completed", "success", 5, "b" * 40)
+        said = lambda *took: self.guarded(  # noqa: E731
+            now,
+            *(self.guard(n, *passed, long) for n, long in enumerate(took, 1)))[0]["guard"]["usual"]
+        self.assertEqual([None, None], said())
+        self.assertEqual([None, None], said(30, 40, 500, 560))
+        self.assertEqual([40, None], said(30, 40, 20, 500, 560))
+        self.assertEqual([40, 560], said(30, 40, 20, 500, 560, 480))
+        # One of ten that was stuck does not count, and those before the newest ten neither; the first here is the oldest.
+        self.assertEqual([None, 509], said(3000, *range(500, 510), 2000))
+        failed = [self.guard(n, "completed", "failure", 5, "b" * 40, 30) for n in range(1, 9)]
+        self.assertEqual([None, None], self.guarded(now, *failed)[0]["guard"]["usual"])
+
+    def test_runs_are_asked_for_only_once_every_check_has_passed(self):
+        for state in ("PENDING", "FAILURE", None):
+            with self.subTest(state):
+                pull, asked = self.guarded(self.guard(2, "in_progress"), state=state)
+                self.assertEqual((False, 0), ("guard" in pull, asked))
+
+    def test_a_repository_without_a_guard_has_none_and_an_answer_out_of_shape_is_refused(self):
+        self.assertNotIn("guard", self.guarded(answer=(1, "", "gh: Not Found (HTTP 404)"))[0])
+        for answer in (
+            (1, "", "HTTP 502"),
+            (0, "no JSON", ""),
+            (0, "[5]", ""),
+            (0, '[[1, null, "queued", null, 1, 1]]', "")
+        ):
+            with self.subTest(answer), self.assertRaises(sync_pr.Refusal):
+                self.guarded(answer=answer)
 
     def test_what_is_known_of_one_repository_is_kept_from_one_reading_to_the_next_apart_from_anothers(self):
         seen = []

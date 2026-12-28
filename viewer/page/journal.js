@@ -1,5 +1,5 @@
 // The journal of a task: which one is open, its entries, its filters and the place in it.
-import { $, el, sketch, bones, clock, lapse, plural } from "./words.js";
+import { $, el, sketch, bones, clock, spent, lapse, plural } from "./words.js";
 import { mem, phone, inSight, rolls, listSpot } from "./record.js";
 import { lexicon, findable, searchFor, searcher, REST } from "./search.js";
 import { traced, waysOf, waitedWords, tasksOf } from "./tasks.js";
@@ -348,7 +348,8 @@ phone.onchange = () => { listAt = inSight($("list")) ? null : listAt ?? 0; if (!
 function showWays() {
   const { repo, run, group } = reading()?.query ?? {}, n = latest?.nights.find(each => each.repo === repo && each.run === run), g = n?.groups.find(each => each.id === group);
   $("whose").textContent = !reading() ? "" : g?.title || (reading().query.conduct ? "Оркестратор" : reading().key);
-  const said = JSON.stringify([group, g?.waited, g && tasksOf(n, g).map(id => traced[id])]);
+  // A guard's age is told here, so each minute of one is a new answer.
+  const told = g ? tasksOf(n, g).map(id => traced[id]) : [], said = JSON.stringify([group, g?.waited, told, told.flatMap(t => t?.pulls ?? []).map(p => p.guard && spent(p.guard.since))]);
   if ($("ways").dataset.said === said) return;
   const held = document.activeElement?.dataset?.key;
   $("ways").dataset.said = said; $("ways").replaceChildren(...g ? [...waysOf(tasksOf(n, g), "journal"), ...waitedWords(g.waited)] : []);

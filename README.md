@@ -469,6 +469,21 @@ harness sync has its own alone. The first reading takes every pull request of a
 repository, a later one those changed since. Where GitHub does not answer, what was
 last read stays; the line of the page's sources says how old that reading is.
 
+**The last check before the merge** is the merge-time guard: the checks once more
+over the pull request with the fresh `main`, in a run of its own that the pull
+request's page does not show. While it goes, the card says *последняя проверка перед
+слиянием, идёт 3 мин, обычно до 9 мин* with a link to the run, and a row of a list
+*последняя проверка* alone. Its tooltip says what a guard is, and a tap brings that
+out over the opened journal. The usual length is what nine of ten of the
+repository's newest ten passed guards kept within, those under two minutes, which
+had nothing to repeat, apart from the rest; a kind with fewer than three is left
+out. One that failed is *последняя проверка не прошла*, and with an executor still
+at work it is dim and says that the executor waits to start it again. One that
+passed is not shown. A guard is known by the pull request's number and head and read
+with the pull requests, by one request more and only while one of them has all its
+checks green, so a short one may come and go unseen; one read over 15 minutes ago is
+not shown.
+
 ![The links of made-up tasks on their cards and over a journal](docs/images/viewer-pulls-list-light.png)
 
 The whole run and a repository's card show the same numbers, from one function
