@@ -2144,6 +2144,33 @@ backticked `file:line`, is an item too: it holds the batch open until the body
 holds it, which a tick arranges. `dispatch_board.py` counts the body's items
 alone, so a comment's neither ages a batch nor counts towards its five.
 
+**One pull request takes one part, at most 15 open items.** On 2026-12-28 one
+session of blueprint-admin took every item of two projects from a batch of 83:
+84 files in one pull request, its context compacted 7 times in 1 h 24 min,
+where no other session of that day was compacted more than three times
+(blueprint-harness#1767). `dispatch_board.py batch` picks the part, so the
+choice has a test and costs the session no reading of the whole issue: it
+starts on the file most open items name, grows by the item that shares a file
+and adds the fewest others, and leaves an item naming no file for last, since
+nothing says where it belongs. 15 is an estimate: the compactions of a batch's
+session and the time from its start to its merge say whether it holds. It is
+`BATCH_PART`, beside the batch's other two numbers, and `batch_part` in
+`.harness/config.json` is a target's own.
+
+**A fix may settle an item outside its part**, and then ticks it too, since the
+finding is gone whoever took it; `batch` prints the opening of each item left
+on the part's files for that. Where two open items open on one `file:line`,
+each is ticked by its whole line, or the tick would settle both. So is an item
+that opens on none and names one later, since the tick would go to the item
+that opens on it.
+
+**A fresh session takes the next part**, dispatched or not. *When a session goes
+on to another part* (`docs/commands/dispatch.md`) keeps a session for the
+reading it saves, but here that reading is what filled the context, and a part
+gathers the items of its files, so the next one mostly reads others. A new
+session starts with none of the first's. The option rejected was asking
+`held --part`, as any other issue does.
+
 **A fixed item is ticked after the merge, a filed one at once.** A tick says
 the finding is settled. A fix on a branch that never lands settles nothing, and
 an item ticked early would then be lost, while a fix merged and not yet ticked

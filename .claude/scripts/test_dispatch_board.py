@@ -3913,6 +3913,153 @@ class BoardTests(unittest.TestCase):
                 {1: 3, 2: None, 3: None, 4: None},
                 {n: each.items for n, each in db.all_issues(".").items()})
 
+    @staticmethod
+    def batch_text(*items):
+        return "\n".join((db.BATCH_TITLE, "Left open.", "", *(f"- [ ] {item}" for item in items), "", "Filed by hand."))
+
+    def large_batch(self):
+        """83 open items: 20 on one file and 9 on another, scattered among 53 on a file each, and one naming none."""
+        items = [f"`src/One{n}/Alone{n}.cs:{n}` (bug): x{n}." for n in range(1, 54)]
+        for n in range(20):
+            items.insert(n * 3, f"`src/Hub/Hub.cs:{n + 1}` (bug): hub {n}.")
+        for n in range(9):
+            items.insert(n * 5, f"`src/Next/Next.cs:{n + 1}` (bug): next {n}.")
+        return [*items[:4], "the wording of the refusals drifts", *items[4:]]
+
+    def test_a_large_batch_gives_a_part_whose_files_overlap_most(self):
+        items = self.large_batch()
+        self.assertEqual(83, len(items))
+        part, left = db.batch_part(self.batch_text(*items), 15)
+        self.assertEqual((15, 68), (len(part), len(left)))
+        self.assertEqual({"src/hub/hub.cs"}, frozenset().union(*map(db.extract_paths, part)))
+        # An item bridging to another file goes on to that file before any other.
+        part, _ = db.batch_part(
+            self.batch_text(
+                "`c/c.cs:1` x",
+                "`c/c.cs:2` x",
+                "`b/b.cs:1` x",
+                "`a/a.cs:1` x",
+                "`a/a.cs:2` with `b/b.cs` x",
+                "`a/a.cs:3` x"),
+            4)
+        self.assertEqual({"a/a.cs", "b/b.cs"}, frozenset().union(*map(db.extract_paths, part)))
+        # Where no two share a file, the nearest directory is next.
+        part, _ = db.batch_part(self.batch_text("`a/x/1.cs:1` x", "`b/y/2.cs:1` x", "`a/x/3.cs:1` x"), 2)
+        self.assertEqual(("`a/x/1.cs:1` x", "`a/x/3.cs:1` x"), part)
+
+    def test_a_batch_lands_in_parts_with_no_item_lost_or_taken_twice(self):
+        items = self.large_batch()
+        text, sizes, landed = self.batch_text(*items), [], []
+        while (part := db.batch_part(text, 15)[0]):
+            sizes.append(len(part))
+            landed += part
+            for item in part:
+                text = text.replace(f"- [ ] {item}", f"- [x] {item}")
+        self.assertEqual([15, 15, 15, 15, 15, 8], sizes)
+        self.assertEqual(sorted(items), sorted(landed))
+        self.assertEqual(
+            "the wording of the refusals drifts",
+            next(item for item in landed[75:] if "`" not in item))
+
+    def test_a_batch_no_larger_than_the_cap_is_one_part(self):
+        items = self.large_batch()[:15]
+        self.assertEqual((tuple(items), ()), db.batch_part(self.batch_text(*items), 15))
+        self.assertEqual(((), ()), db.batch_part(self.batch_text(), 15))
+
+    def test_a_batch_as_long_as_an_issue_may_be_is_parted_quickly(self):
+        # Anyone may open an issue of this title: a comparison of every file with every other took minutes.
+        many = " ".join(f"a/{n}.cs" for n in range(3000))
+        text = self.batch_text(many, *(f"b/{n}.cs:1" for n in range(2000)))
+        started = time.monotonic()
+        self.assertEqual(15, len(db.batch_part(text, 15)[0]))
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_a_target_sets_the_size_of_its_own_part(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(db.BATCH_PART, db.part_size(tmp))
+            config = Path(tmp) / ".harness" / "config.json"
+            config.parent.mkdir()
+            for value, size in ((8, 8), (40, 40), (0, 15), (-1, 15), (True, 15), ("8", 15), (None, 15)):
+                with self.subTest(value=value):
+                    config.write_text(json.dumps({"batch_part": value}), encoding="utf-8")
+                    self.assertEqual(size, db.part_size(tmp))
+            config.write_text("[]", encoding="utf-8")
+            self.assertEqual(15, db.part_size(tmp))
+
+    def test_a_batch_claims_its_parts_files_and_not_the_whole_batchs(self):
+        text = self.batch_text(*self.large_batch())
+        with mock.patch.object(db, "part_size", return_value=15):
+            ready = db.group_claim(
+                group_of(line(task=db.BATCH_TITLE, conflicts="`src/`, `src/One1/Alone1.cs`")),
+                {1700: text})
+            self.assertEqual({"src/hub/hub.cs"}, ready.paths)
+            self.assertFalse(ready.unknown)
+            # A yield writes what it needs into Task, and that still claims.
+            needs = db.group_claim(group_of(line(task=f"{db.BATCH_TITLE}; needs `a/b.cs`")), {1700: text})
+            self.assertEqual({"src/hub/hub.cs", "a/b.cs"}, needs.paths)
+            # A part naming no file leaves the cell to say what the row touches.
+            bare = db.group_claim(
+                group_of(line(task="Batch", conflicts="`a/b.cs`")),
+                {1700: self.batch_text("the wording drifts")})
+            self.assertEqual({"a/b.cs"}, bare.paths)
+            # Nor does what a yield needs say it for the part.
+            bare = db.group_claim(
+                group_of(line(task="Batch; needs `c/d.cs`", conflicts="`a/b.cs`")),
+                {1700: self.batch_text("the wording drifts")})
+            self.assertEqual({"a/b.cs", "c/d.cs"}, bare.paths)
+            # An edit while it runs adds the new text's part to the one it started on, and nothing more.
+            later = self.batch_text(*(f"`src/Late/Late.cs:{n}` x" for n in range(30)))
+            both = db.group_claim(group_of(line(task=db.BATCH_TITLE)), {1700: text + db.TEXT_BREAK + later})
+            self.assertEqual({"src/hub/hub.cs", "src/late/late.cs"}, both.paths)
+            # Any other issue's checklist claims whole.
+            other = db.group_claim(group_of(line(task="x")), {1700: text.replace(db.BATCH_TITLE, "A sweep's list")})
+            self.assertIn("src/one53/alone53.cs", other.paths)
+
+    def test_a_running_batchs_row_claims_its_part_too(self):
+        text = self.batch_text(*self.large_batch())
+        for state in ("dispatched 20261228-094606", "in work"):
+            with self.subTest(state=state), mock.patch.object(db, "part_size", return_value=15):
+                cells = ("Z1", "#1700", db.BATCH_TITLE, "`fix/batch`", state)
+                row = db.Row("In progress", None, "Z1", 1700, "#1700", cells, "")
+                self.assertEqual({"src/hub/hub.cs"}, db.in_progress_claim(row, {1700: text}).paths)
+
+    def run_batch(self, text):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(db, "part_size", return_value=15),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err)
+        ):
+            code = db.main(["batch", "1700"], body_source=lambda number: text)
+        return code, out.getvalue().splitlines(), err.getvalue()
+
+    def test_batch_prints_the_part_and_what_is_left_on_its_files(self):
+        items = self.large_batch()
+        items[-1] = "`src/Hub/Hub.cs:1` a second finding there"
+        code, lines, _ = self.run_batch(self.batch_text(*items))
+        self.assertEqual((0, "part of #1700: 15 of 83 open items, 68 left for later parts"), (code, lines[0]))
+        self.assertEqual([True] * 15 + [False], [ln.startswith("- [ ] `src/Hub/Hub.cs:") for ln in lines[1:17]])
+        self.assertIn("tick by its whole line, since two open items open so: src/Hub/Hub.cs:1", lines)
+        beside = lines[lines.index("left on the same files, for a fix of the part that settles one too:") + 1:]
+        self.assertEqual(6, len(beside))
+        self.assertTrue(all("src/Hub/Hub.cs" in ln for ln in beside))
+        # Two items left that open alike, or open on no line, are printed whole, since only that ticks one of them.
+        long = "y" * 300
+        code, lines, _ = self.run_batch(self.batch_text(
+            *(f"`a/a.cs:{n}` x" for n in range(1, 16)),
+            f"`a/a.cs:90` {long}",
+            f"`a/a.cs:91` {long}",
+            f"`a/a.cs:91` again {long}",
+            f"in `a/a.cs:1` {long}"))
+        self.assertIn("tick by its whole line, since two open items open so: a/a.cs:91", lines)
+        self.assertEqual([False, True, True, True], [ln.endswith("y") for ln in lines[-4:]])
+        self.assertEqual([False, True, True, True], [ln.startswith("- [ ] ") for ln in lines[-4:]])
+        self.assertEqual(
+            (0, ["#1700 holds no open item in its body: what the owner's comments hold is the part"]),
+            self.run_batch(self.batch_text())[:2])
+        code, _, err = self.run_batch("Another issue\n- [ ] `a.py:1` x")
+        self.assertEqual((2, "refused: #1700 is not a `Low findings batch`\n"), (code, err))
+
     def test_a_dry_run_prints_what_the_flag_releases(self):
         with open(self.path, "w", encoding="utf-8", newline="") as handle:
             handle.write(FIXTURE.replace(

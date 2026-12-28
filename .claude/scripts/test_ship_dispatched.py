@@ -112,6 +112,8 @@ TASK_GRANTS = tuple(f"Bash(py -3.14 .claude/scripts/dispatch_board.py tasks {act
 HANDOFF_GRANTS = ("Bash(py -3.14 .claude/scripts/dispatch_board.py handoff:*)",)
 # The other: under the token, step 5.2's widening of an open pull request's Touch set first asks what the night holds.
 HELD_GRANTS = ("Bash(py -3.14 .claude/scripts/dispatch_board.py held:*)",)
+# What one pull request takes of the `Low findings batch`.
+PART_GRANTS = ("Bash(py -3.14 .claude/scripts/dispatch_board.py batch:*)",)
 # Step 6's wait on the checks.
 CHECKS_GRANTS = ("Bash(bash .claude/scripts/pr-checks.sh:*)",)
 # Step 6's repair of a red commit or closure gate, which a dispatched run makes rather than hand the change back.
@@ -361,7 +363,7 @@ class TheDispatchedTokenChangesOnlyWhatTheSpecLists(unittest.TestCase):
         self.assertEqual(
             grants(SHIP),
             GRANTS_BEFORE + SYNC_GRANTS + DROP_GRANTS + MAIN_RED_GRANTS + INDEX_GRANTS
-            + TASK_GRANTS + HANDOFF_GRANTS + HELD_GRANTS + CHECKS_GRANTS + REPAIR_GRANTS + BRIEF_GRANTS
+            + TASK_GRANTS + HANDOFF_GRANTS + HELD_GRANTS + PART_GRANTS + CHECKS_GRANTS + REPAIR_GRANTS + BRIEF_GRANTS
             + HEAVY_GRANTS + LIMIT_GRANTS)
         self.assertEqual(grants(BRANCH), BRANCH_GRANTS_BEFORE + TASK_GRANTS[:1])
         self.assertIn("Write", GRANTS_BEFORE, "the result is written with a tool the command already holds")

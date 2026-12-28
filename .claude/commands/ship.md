@@ -1,7 +1,7 @@
 ---
 description: Start from a clean main, fork a worktree where one can be forked, branch, commit, push and open a PR, run the local review until a round has nothing open, then merge the PR and tear the workspace down. Decides for itself rather than stopping to ask
 argument-hint: "[what the change does | sync #<n>] [--sleep] [--dispatched <run-dir>] [--berserk] — omit and each step derives its own"
-allowed-tools: Read, Grep, Glob, Write, Skill, Agent(branch-reviewer), Agent(check-auditor), EnterWorktree, ExitWorktree, Bash(git status:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git log:*), Bash(git fetch origin:*), Bash(bash .claude/scripts/git-branch-create.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(bash .claude/scripts/git-switch-existing.sh:*), Bash(bash .claude/scripts/git-rebase-onto-main.sh:*), Bash(git rev-parse:*), Bash(git worktree list:*), Bash(ls:*), Bash(git add:*), Bash(git commit:*), Bash(bash .claude/scripts/git-unstage.sh:*), Bash(git push -u origin:*), Bash(git push origin:*), Bash(wc:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-state.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(gh pr checks:*), Bash(bash .claude/scripts/gh-pr-merge.sh:*), Bash(git pull --ff-only), Bash(git merge-base --is-ancestor:*), Bash(bash .claude/scripts/git-worktree-remove.sh:*), Bash(git worktree prune:*), Bash(bash .claude/scripts/pr-locality.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.14 .claude/scripts/sync_pr.py:*), Bash(bash .claude/scripts/git-worktree-sync.sh:*), Bash(bash .claude/scripts/gh-issue-harness.sh:*), Bash(bash .claude/scripts/gh-issue-sibling.sh:*), Bash(bash .claude/scripts/gh-issue-batch.sh:*), Bash(py -3.14 .claude/scripts/shard-harness-suite.py), Bash(py -3.14 .claude/scripts/shard-harness-suite.py --selective), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-suppresses.sh:*), Bash(bash .claude/scripts/git-branch-drop.sh:*), Bash(bash .claude/scripts/main-red-open.sh), Bash(bash .claude/scripts/main-red-guard.sh:*), Bash(bash .claude/skills/codebase-index/scripts/cbx search:*), Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*), Bash(bash .claude/skills/codebase-index/scripts/cbx impact:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks start:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks state:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks done:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks back:*), Bash(py -3.14 .claude/scripts/dispatch_board.py handoff:*), Bash(py -3.14 .claude/scripts/dispatch_board.py held:*), Bash(bash .claude/scripts/pr-checks.sh:*), Bash(bash .claude/scripts/commit-form.sh:*), Bash(bash .claude/scripts/git-reword-pr.sh:*), Bash(bash .claude/scripts/gh-pr-body.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(py -3.14 .claude/scripts/review_brief.py:*), Bash(py -3.14 .claude/scripts/heavy_work.py:*), Bash(py -3.14 .claude/scripts/gh_limit.py:*)
+allowed-tools: Read, Grep, Glob, Write, Skill, Agent(branch-reviewer), Agent(check-auditor), EnterWorktree, ExitWorktree, Bash(git status:*), Bash(git diff:*), Bash(git branch --list:*), Bash(git branch --show-current), Bash(git branch -a), Bash(git log:*), Bash(git fetch origin:*), Bash(bash .claude/scripts/git-branch-create.sh:*), Bash(bash .claude/scripts/git-worktree-fork.sh:*), Bash(bash .claude/scripts/git-switch-existing.sh:*), Bash(bash .claude/scripts/git-rebase-onto-main.sh:*), Bash(git rev-parse:*), Bash(git worktree list:*), Bash(ls:*), Bash(git add:*), Bash(git commit:*), Bash(bash .claude/scripts/git-unstage.sh:*), Bash(git push -u origin:*), Bash(git push origin:*), Bash(wc:*), Bash(bash .claude/scripts/gh-pr-create.sh:*), Bash(bash .claude/scripts/pr-state.sh:*), Bash(bash .claude/scripts/pr-for-branch.sh:*), Bash(bash .claude/scripts/git-trailer-pr.sh:*), Bash(gh pr checks:*), Bash(bash .claude/scripts/gh-pr-merge.sh:*), Bash(git pull --ff-only), Bash(git merge-base --is-ancestor:*), Bash(bash .claude/scripts/git-worktree-remove.sh:*), Bash(git worktree prune:*), Bash(bash .claude/scripts/pr-locality.sh:*), Bash(bash .claude/scripts/gh-issue-hand.sh:*), Bash(bash .claude/scripts/system-sleep.sh), Bash(py -3.14 .claude/scripts/sync_pr.py:*), Bash(bash .claude/scripts/git-worktree-sync.sh:*), Bash(bash .claude/scripts/gh-issue-harness.sh:*), Bash(bash .claude/scripts/gh-issue-sibling.sh:*), Bash(bash .claude/scripts/gh-issue-batch.sh:*), Bash(py -3.14 .claude/scripts/shard-harness-suite.py), Bash(py -3.14 .claude/scripts/shard-harness-suite.py --selective), Bash(bash .claude/scripts/gh-issue-list.sh), Bash(bash .claude/scripts/gh-issue-suppresses.sh:*), Bash(bash .claude/scripts/git-branch-drop.sh:*), Bash(bash .claude/scripts/main-red-open.sh), Bash(bash .claude/scripts/main-red-guard.sh:*), Bash(bash .claude/skills/codebase-index/scripts/cbx search:*), Bash(bash .claude/skills/codebase-index/scripts/cbx refs:*), Bash(bash .claude/skills/codebase-index/scripts/cbx impact:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks start:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks state:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks done:*), Bash(py -3.14 .claude/scripts/dispatch_board.py tasks back:*), Bash(py -3.14 .claude/scripts/dispatch_board.py handoff:*), Bash(py -3.14 .claude/scripts/dispatch_board.py held:*), Bash(py -3.14 .claude/scripts/dispatch_board.py batch:*), Bash(bash .claude/scripts/pr-checks.sh:*), Bash(bash .claude/scripts/commit-form.sh:*), Bash(bash .claude/scripts/git-reword-pr.sh:*), Bash(bash .claude/scripts/gh-pr-body.sh:*), Bash(bash .claude/scripts/pr-closure-input.sh:*), Bash(py -3.14 .claude/scripts/review_brief.py:*), Bash(py -3.14 .claude/scripts/heavy_work.py:*), Bash(py -3.14 .claude/scripts/gh_limit.py:*)
 disallowed-tools: Agent(claude-code-guide), Agent(statusline-setup), Agent(bug-auditor), Agent(security-auditor), Agent(team-peer)
 ---
 
@@ -81,20 +81,29 @@ checkout and removes the worktree, however the review ended.
   <why>`. The rest merge; with none left, the group hands back. (why:
   docs/commands/dispatch.md, *Low batches*)
 - **An issue titled `Low findings batch`**, dispatched or not, is drained item
-  by item, and the PR names it `Refs #<n>`, never closing it. An item this run
+  by item, and the PR names it `Refs #<n>`, never closing it. A run takes one
+  part, at most 15 open items or the target's `batch_part`, printed before any
+  code is read:
+
+  ```bash
+  py -3.14 .claude/scripts/dispatch_board.py batch <n>
+  ```
+
+  An item left out that a fix settles too is ticked as well. One this run
   cannot fix is filed as an issue of its own at its severity, with
   `gh-issue-hand.sh` as step 5's ceiling says, and ticked with that number at
   once, as is one found fixed on `main`, with no number; those its PR fixes are
   ticked once step 6's line 1 reads `MERGED`, each one's `file:line`, or its
-  whole line where it has none, a line on stdin:
+  whole line where it opens on none or `batch` says so, a line on stdin:
 
   ```bash
   bash .claude/scripts/gh-issue-batch.sh tick <n> [<issue>]
   ```
 
   The last tick closes the batch. One it says keeps items open is, under
-  `--dispatched`, a part landed, as below, and a tick that fails `#<n> left
-  open: <why>`. (why: docs/commands/ship.md, *Draining the low findings batch*)
+  `--dispatched`, a part landed, as below, `left:` naming no file, and a
+  tick that fails `#<n> left open: <why>`. (why: docs/commands/ship.md,
+  *Draining the low findings batch*)
 - **A dispatched issue too large for one PR** lands as a part that stands
   alone on `main`, named with `Refs` and no closing keyword, and `decisions`
   says `#<n> part landed: <what landed>; left: <what is left, and any issue
@@ -102,8 +111,8 @@ checkout and removes the worktree, however the review ended.
   comments it on the issue. A rest that needs a human is `#<n> left open:
   <why>` instead; one left for the group's next PR is a part. (why:
   docs/commands/dispatch.md, *An issue landed in parts*)
-- **Before a dispatched session starts another part**, the last merged and the
-  tree clean, it asks, naming every path that part touches:
+- **Before a dispatched session starts another part**, never a batch's, the
+  last merged and the tree clean, it asks, naming every path that part touches:
 
   ```bash
   py -3.14 .claude/scripts/dispatch_board.py held <group> <path>... --part <run-dir>
@@ -147,7 +156,8 @@ checkout and removes the worktree, however the review ended.
 - **Under `--dispatched`, a path outside the group's claim asks `held`
   as the change is planned, before its first edit**, every such path in one
   call, and again for one found later. It is a path the branch has not changed
-  and neither its issues' text, its rows nor its Touch set names; a top-level
+  and neither its issues' text (a batch's: its part), its rows nor its Touch
+  set names; a top-level
   directory the text or title names beside a path that may lie under it, a bare
   file name or partial path included, names nothing by itself; once
   `artifacts/pr/part.json` exists, its `paths` replace text and rows. `py -3.14

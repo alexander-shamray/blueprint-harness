@@ -115,9 +115,10 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       (why: docs/commands/dispatch.md, *The conducted token*) Run
       `board --run` again, re-cut the groups by `docs/harness/task-list.md`,
       placing each unplaced row, batching the lows as its *A low batch* says,
-      a `Low findings batch` issue in a group of its own, which `board` and
-      `wake` hold while it is small and other work is ready (why:
-      docs/commands/dispatch.md, *The low findings batch*), and
+      a `Low findings batch` issue in a group of its own, 15 items a part
+      or the target's `batch_part`, which `board` and `wake` hold while it is
+      small and other work is ready (why: docs/commands/dispatch.md, *The low
+      findings batch*), and
       write `OWNER` into *Depends on* of every row step 1 asks about.
       *In progress* is left exactly as it is: its rows change
       only through `tasks move`, `done` and `back`; step 6 names another
@@ -374,8 +375,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `heavy:` one, to split, and `waits on the owner` from `place` go in the
    report.
    For a `part landed #<n>` line of `tasks done`, `depends` is what is left's
-   own, or `none`, and `task` names what is left: write it to
-   `<dir>/interview/<g>-<n>-left.txt` and `comment` as step 3 does.
+   own, or `none`, and `task` names what is left, but no file of a findings
+   batch: write it to `<dir>/interview/<g>-<n>-left.txt` and `comment` as
+   step 3 does.
    A `place` refused for a row already there: leave it. (why:
    docs/commands/dispatch.md, *An issue landed in parts*)
    Then the loop again, the sync before `wake`. (why:

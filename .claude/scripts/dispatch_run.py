@@ -29,7 +29,6 @@ from pathlib import Path
 
 from dispatch_board import (
     BATCH_HELD,
-    BATCH_TITLE,
     BRANCH_NAME,
     Claim,
     DATE,
@@ -116,7 +115,9 @@ from dispatch_board import (
     _normalise,
     branch_paths,
     issue_body,
-    issue_paths)
+    issue_paths,
+    is_batch,
+    part_text)
 import awake
 import gh_limit
 import hang_watch
@@ -846,7 +847,7 @@ def ticked_since(merges, issue, bodies_from):
     if now_ticked is None:
         return None
     found = max(0, now_ticked - before)
-    if not found and text.split("\n", 1)[0].strip() != BATCH_TITLE:
+    if not found and not is_batch(text):
         return None
     kept = merges[last].get("ticked")
     merges[last]["ticked"] = {**(kept if isinstance(kept, dict) else {}), str(issue): found}
@@ -1399,7 +1400,7 @@ def launch_paths(directory, group):
     texts = [(row, Path(directory) / "bodies" / f"{row.number}.txt") for row in group.rows]
     if not all(path.is_file() for _, path in texts):
         return None
-    return sorted(frozenset().union(*(issue_paths(row.cells[TASK], _read(path)) for row, path in texts)))
+    return sorted(frozenset().union(*(issue_paths(row.cells[TASK], part_text(_read(path))) for row, path in texts)))
 
 
 # What `held --part` leaves in an executor's worktree as it starts a later part, for every reader of its claim.
@@ -1477,6 +1478,17 @@ def checked_out(root, branch):
     return next(
         (own for own in (_made_own(tree, branch, committed) for tree in trees) if own is not None),
         unread if trees else committed)
+
+
+def held_by(root, branch):
+    """What `held` takes another In progress row's branch to hold: `checked_out`'s, and what the issues of its running
+    group named as it launched, since a batch's text cuts to another part once an item is added or ticked."""
+    own = checked_out(root, branch)
+    if isinstance(own, Part):
+        return own
+    starts = [entry.get("launch_paths") for entry in _run_entries(main_checkout(root))
+              if entry.get("branch") == branch and entry.get("status") in ACTIVE]
+    return own.union(*filter(_texts, starts))
 
 
 def row_paths(root, branch):
