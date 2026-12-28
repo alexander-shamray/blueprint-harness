@@ -43,6 +43,13 @@ from test_conduct_board import (
 CLAUDE_SESSIONS = cb.claude_sessions
 
 
+def ignoring(tree, pattern):
+    """Make `tree` a repository whose git ignores `pattern`."""
+    tree.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "--quiet", str(tree)], check=True, capture_output=True)
+    (tree / ".gitignore").write_text(pattern + "\n", encoding="utf-8")
+
+
 class TheApprovals(Workspace):
     """What the owner's recorded yes lets the helper do, and what it still refuses."""
 
@@ -228,6 +235,12 @@ class TheApprovals(Workspace):
                 # The owner ran it there, and the yes after that is only read back.
                 self.put(self.tree / record["receipt"], f"head {HEAD}\napplied\n")
                 self.assertEqual((0, "already applied"), self.apply())
+
+    def test_a_file_git_ignores_in_the_worktree_is_one_of_its_files(self):
+        ignoring(self.tree, "artifacts/")
+        self.handed_back(paths=("artifacts/notes.txt", (self.tree / "artifacts" / "more.txt").as_posix()))
+        self.assertEqual((0, "applied"), self.apply())
+        self.assertEqual(["once"], self.edits())
 
     def test_a_script_that_asks_for_an_administrator_needs_the_terminal(self):
         for word in ("sudo", "Start-Process pwsh -Verb RunAs", "gsudo"):
@@ -1400,6 +1413,13 @@ class TheConductorsOwnScripts(Workspace):
         cb.save(self.run_dir, "questions.json", {})
         self.own(self.written(), "--paths", (self.parent / BACKEND / "notes.md").as_posix())
         self.assertEqual((0, "applied"), self.apply())
+
+    def test_a_file_git_ignores_in_a_checkout_of_the_run_is_the_conductors_to_edit(self):
+        sibling = self.parent / BACKEND
+        ignoring(sibling, "settings.local.json")
+        self.own(self.written(), "--paths", (sibling / ".claude" / "settings.local.json").as_posix())
+        self.assertEqual((0, "applied"), self.apply())
+        self.assertEqual(["once"], self.edits())
 
     def test_a_hand_back_question_an_older_helper_kept_is_still_reported(self):
         cb.save(

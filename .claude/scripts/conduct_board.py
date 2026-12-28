@@ -88,7 +88,6 @@ from dispatch_run import (
     _receipt_lines,
     _resume_fields,
     _sha256,
-    _tree_paths,
     load_state,
     now,
     open_run,
@@ -6050,14 +6049,29 @@ def _denied_command(text):
     return None
 
 
+def _within(tree, path):
+    """`path` as `tree` names it, or None outside it. A file git ignores is in its tree too, though the dispatcher's
+    resume rule leaves it out."""
+    top = os.path.realpath(tree)
+    # A relative path is read from the tree as it is spelled; only an absolute one can reach it through a link.
+    full = (os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)) if os.path.isabs(path)
+            else os.path.join(top, path))
+    try:
+        relative = os.path.relpath(full, top).replace(os.sep, "/")
+    except ValueError:
+        # Another drive, on Windows.
+        return None
+    return None if relative.split("/")[0] == os.pardir else relative
+
+
 def _terminal_only(trees, record, text):
     """Why a chat cannot approve the script, or None. Each path it edits is to be a file of one of `trees`."""
     if not record["script"].endswith((".py", ".sh")):
         return "it is neither Python nor a shell script"
     for path in record["paths"]:
-        inside = next((found for tree in trees if (found := _tree_paths(tree, [path]))), None)
+        inside = next((found for tree in trees if (found := _within(tree, path))), None)
         # The core's `.git/**` reaches any depth, a nested worktree's included.
-        if not inside or any(".git" in each.casefold().split("/") for each in inside):
+        if not inside or ".git" in inside.casefold().split("/"):
             where = "its worktree" if len(trees) == 1 else "a checkout of the run"
             return f"it edits {one_line(path, 100)}, which is not a file of {where}"
     denied = _denied_command(text)
