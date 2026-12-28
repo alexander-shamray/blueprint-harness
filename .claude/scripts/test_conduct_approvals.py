@@ -592,6 +592,30 @@ class TheAutomerge(Workspace):
         self.assertEqual("--remove-label", self.labelled()[-1][-2])
         self.assertEqual("no", cb.load(self.run_dir, "questions.json")["Q1"]["answer"])
 
+    def test_a_label_whose_call_failed_is_taken_off_unless_the_repository_has_none(self):
+        self.automerge()
+        self.planned(step("s1"))
+        self.wake()
+        self.ended("s1")
+        kept = self.child
+        ends = (
+            ((0, "", ""), "the label was taken off", False),
+            ((1, "", "failed to update: 'agent-merge-ok' not found"), "the label was taken off", False),
+            ((1, "", "HTTP 502"), f"may stand on {BACKEND}#7", True))
+        for number, (taken, left, stands) in enumerate(ends, 1):
+            def child(argv, *rest, **options):
+                if argv[1:3] != ["issue", "edit"]:
+                    return kept(argv, *rest, **options)
+                self.calls.append(argv[1:])
+                return taken if "--remove-label" in argv else (1, "", "HTTP 502")
+            with self.subTest(taken=taken), mock.patch.object(cb, "_child", child):
+                self.calls.clear()
+                said = self.ask("Merge?", "--issue", f"{BACKEND}#7", "--pr", 5, kind="merge")[1] if number == 1 else (
+                    cb.automerge(self.run_dir, "Q1"))
+                self.assertIn(left, said)
+                self.assertEqual(["--add-label", "--remove-label"], [call[-2] for call in self.labelled()])
+                self.assertEqual(stands, "labelled" in cb.load(self.run_dir, "questions.json")["Q1"])
+
     def test_the_night_an_automerged_answer_plans_starts_where_the_last_merged_nothing(self):
         self.automerge()
         with mock.patch.object(cb, "BARREN", 1):
@@ -940,7 +964,7 @@ class TheAutomerge(Workspace):
     def test_a_label_that_did_not_land_leaves_the_question_open(self):
         self.automerge()
         self.label = 1
-        self.refused("was not added, gh exited 1: HTTP 403", tried=1)
+        self.refused("was not added, gh exited 1: HTTP 403", tried=2)
 
     def test_a_deny_a_guard_settings_or_a_ruleset_is_the_owners(self):
         for path in (
