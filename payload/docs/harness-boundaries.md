@@ -1730,7 +1730,7 @@ Python recompiles it when the source's recorded size or time differs, and a hand
 that could plant a matching `.pyc` could rewrite the hook. Hash-checked bytecode
 would not narrow that: the hash is of the source, which the planter can read,
 and the loader trusts the flags the `.pyc` itself carries. `path_grammar.py`
-stays compiled in place, since its 36 lines cost nothing to compile.
+stays compiled in place, since a file that short costs little to compile.
 
 The `--upload-pack`, `--receive-pack` and `--exec` denies stay beside it as
 defence in depth; the `--output` deny went on 2026-12-06, when the hook began
@@ -4025,7 +4025,8 @@ an operand's braces are expanded to 201 words at most, made one at a time,
 and its globs share one walk of 201 entries, so a `{1..1000000}` costs
 what is read of it.
 
-**Which git it runs.** The first on `PATH` by the hook's own search, the
+**Which git it runs.** The first on `PATH` by the hooks' own search,
+`git_on_path` in `path_grammar.py`, which the rescue hook shares, the
 rule *Index refresh and worktree seeding* gives its console script but for
 the main checkout, which it does not fence, and never
 `shutil.which`: on Windows that looks in the current directory first, where
