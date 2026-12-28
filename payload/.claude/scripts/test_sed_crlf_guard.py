@@ -171,6 +171,23 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
             with self.subTest(command=command):
                 self.assertRefused(command, "crlf.txt")
 
+    def test_an_operator_in_an_unquoted_expansion_ends_no_command(self):
+        for command in (
+            "x=${x/;/ } sed -i s/one/uno/ crlf.txt",
+            "x=${x/ && / } sed -i s/one/uno/ crlf.txt",
+            "x=${x/(/<} sed -i s/one/uno/ crlf.txt",
+            "x=${x:-${y/|/ }>} sed -i s/one/uno/ crlf.txt",
+            "x=${x:-$((1 << 2))} sed -i s/one/uno/ crlf.txt",
+            "echo $${x; sed -i s/one/uno/ crlf.txt",
+            # A command line inside one is still read.
+            "x=${x:-$(true; sed -i s/one/uno/ crlf.txt)}",
+            "x=${x:-<(true; sed -i s/one/uno/ crlf.txt )}",
+            "${ true; sed -i s/one/uno/ crlf.txt; }",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, "crlf.txt")
+        self.assertAdmitted("x=${x:-; sed -i s/one/uno/ crlf.txt }")
+
     def test_a_substitution_leaves_the_operands_after_it_judged(self):
         # The parentheses of an unquoted `$(…)` were read as a subshell, so the `sed` lost every word after it and its
         # literal file operand went unjudged.
