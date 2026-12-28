@@ -2517,10 +2517,14 @@ class WriteTests(unittest.TestCase):
         # Backend's batch was held twice in run 20261227-160903, though its open items fell from 98 to 71 to 53.
         batch, form = self.batch, "### What is wanted"
         plain = functools.partial(batch, still_open=9, title="Move each service")
-        none_ticked = ("OWNER", "#1683 waits on the owner: the last part of this run to land ticked no item of its "
-                                "checklist\n")
-        by_words = ("OWNER", "#1683 waits on the owner: 2 parts of this run landed and the last left no less to do "
-                             "than the one before it\n")
+        none_ticked = (
+            "OWNER",
+            "#1683 waits on the owner: the last part of this run to land ticked no item of its "
+            "checklist\n")
+        by_words = (
+            "OWNER",
+            "#1683 waits on the owner: 2 parts of this run landed and the last left no less to do "
+            "than the one before it\n")
         for name, parts, expected in (
             ("fewer items, more words", [(3, batch(0, 9), batch(4, 5)), (8, batch(4, 5), batch(5, 4))], ("none", "")),
             ("more items filed than ticked", [(3, batch(0, 9), batch(1, 20))], ("none", "")),
