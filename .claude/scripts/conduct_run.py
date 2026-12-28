@@ -275,7 +275,7 @@ def _launch(directory, step, entry):
                 creationflags=APART)
         # A night gone on with has one a launch, and its executors may still work in an earlier one.
         kept, scratch = [*_scratches(entry), str(scratch)], None
-        _note(directory, sid, **_process(child.pid), launched=stamp(), scratches=kept)
+        _note(directory, sid, ("counted",), **_process(child.pid), launched=stamp(), scratches=kept)
         with contextlib.suppress(OSError), child.stdin as prompt:
             prompt.write(f"/dispatch --pairs {entry['pairs']} --lang en --conducted".encode())
         return True
@@ -1075,11 +1075,13 @@ def _absorb_night(directory, step, entry):
     night, (end, said) = night_result(repo, entry), _session(directory, sid, entry)
     # Read before anything is written, so a refused read leaves this whole step to be absorbed again.
     unproved = [item["pr"] for item in night["merged"] if _pull(repo, item["pr"]) != "MERGED"] if night else []
-    counts = [end.usage.get(key, 0) for key in TOKEN_KEYS]
-    earlier = entry.get("tokens") or [0, 0, 0.0]
-    spent = [earlier[0] + sum(counts[:-1]), earlier[1] + counts[-1], earlier[2] + (end.cost_usd or 0.0)]
-    _note(directory, sid, tokens=spent, ran=step["repo"])
-    entry = {**entry, "tokens": spent}
+    # `resume` has a dead night absorbed again, whose envelope was added the first time.
+    if not entry.get("counted"):
+        counts = [end.usage.get(key, 0) for key in TOKEN_KEYS]
+        earlier = entry.get("tokens") or [0, 0, 0.0]
+        spent = [earlier[0] + sum(counts[:-1]), earlier[1] + counts[-1], earlier[2] + (end.cost_usd or 0.0)]
+        _note(directory, sid, tokens=spent, counted=True, ran=step["repo"])
+        entry = {**entry, "tokens": spent, "counted": True}
     if night is None:
         if entry.get("settled"):
             _note(directory, sid, ended=entry.get("ended") or stamp())
