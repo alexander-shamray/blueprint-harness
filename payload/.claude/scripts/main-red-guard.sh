@@ -34,6 +34,15 @@ cannot_say() {
   exit 2
 }
 
+# A dispatched group lets a sync beside it merge first, in a target with no guard too, and before one, so what is guarded
+# is a merge onto the `main` the sync left. It is a turn and no gate: one that cannot be read is said and stops nothing.
+if [ -n "${HARNESS_DISPATCHED+set}" ]; then
+  here=$(dirname "${BASH_SOURCE[0]}")
+  # shellcheck source=/dev/null
+  { . "$here/pick-python.sh" && pick_python && $python "$here/dispatch_board.py" merge-turn; } ||
+    echo "merge turn: whether a sync goes first could not be read, so the guard goes on" >&2
+fi
+
 # `workflow_dispatch` starts only a workflow the default branch holds, so a target without one has no guard yet.
 # A list as long as its limit may be cut, and a cut one would read as no guard, so it is refused.
 LIST_LIMIT=1000

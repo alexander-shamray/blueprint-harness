@@ -140,7 +140,7 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
       (why: docs/commands/dispatch.md, *Ready and free*)
    7. Under `--dry-run`, show the rebuild's differences, the `board` lines and
       the groups that would launch first — a verified `take`'s `sync-<n>`,
-      alone, then those ready and free, earliest wave, `released:` after the
+      then those ready and free, earliest wave, `released:` after the
       rest of it, table order, weight and overlap aside, at most `--pairs` — and
       stop: nothing is written to the list or GitHub, nothing launches, and a
       red `main` goes unread. (why: docs/commands/dispatch.md, *Ready and free*)
@@ -205,12 +205,12 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `transcript` line prints. (why: docs/commands/dispatch.md, *The
    interview*)
 
-2. **The night loop.** **On a night that starts with no group active, a sync
-   found at step 0 goes first and alone.** Before each `wake`, where the last
+2. **The night loop.** **A sync goes first, and nothing starts beside one that
+   changes a rule or a group's files.** Before each `wake`, where the last
    `take` verified, `<sha7>` being the end of its `<head>`:
 
    ```bash
-   py -3.12 .claude/scripts/dispatch_board.py sync-ready <run> <n>
+   py -3.12 .claude/scripts/dispatch_board.py sync-ready <run> <n> --oid <oid>
    bash .claude/scripts/git-worktree-sync.sh .claude/worktrees/sync-<sha7> <head>
    py -3.12 .claude/scripts/dispatch_board.py sync-launch <run> <n> --branch <head> --worktree .claude/worktrees/sync-<sha7> --oid <oid>
    ```
@@ -219,12 +219,11 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    hand-back leaves both; `sync-ready` says whether this run takes its own
    again. A refusal ends it and goes in *Syncs*; one naming a running group,
    an open issue, a red `main` or a group ready to merge only
-   waits for a later exit: a sync opening mid-night, or found by a resumed run
-   with a group active, waits for the running groups, new launches can
-   overtake it, and the morning's list shows it.
+   waits for a later exit: new launches can overtake it, and the morning's
+   list shows it. Once it is launched, `wake` names what starts beside it.
    Then start **one background task**,
    `dispatch_board.py run <run> sync-<n>`, the same on a relaunch. (why:
-   docs/commands/dispatch.md, *Sync pull requests*)
+   docs/commands/dispatch.md, *Sync pull requests*, *Beside a sync*)
 
    Then run
    `py -3.12 .claude/scripts/dispatch_board.py wake <run> --tasks <list>`. It
