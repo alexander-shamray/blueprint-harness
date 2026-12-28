@@ -84,6 +84,21 @@ $("kind").value = "say"; $("search").value = ""; $("follow").checked = false; ch
   process.stdout.write(JSON.stringify(seen));
 })();
 """
+KEEP_DRIVER = r"""
+globalThis.Option = class extends Node { constructor() { super("option"); } };
+Node.prototype.getBoundingClientRect = () => ({ top: 0 }); Node.prototype.offsetHeight = 10; $("log").scrollTop = 0;
+$("kind").value = ""; $("search").value = "needel"; $("follow").checked = false; chosen = { key: "x", query: {} }; session = "s"; readAt = { at: "5.0", by: 0 };
+const asked = [], pause = () => new Promise(done => setImmediate(done));
+(async () => {
+  let turn = 0;
+  fetch = async path => { const ask = new URLSearchParams(path.split("?")[1]); asked.push([ask.get("q"), ask.has("from"), ask.get("at")]);
+    if (turn === 0 && given.typed) $("search").value = given.typed;
+    return { ok: true, json: async () => ({ next: 1, session: "s", agents: [], agent: "", ...given.answers[turn++] }) }; };
+  await log(); for (let n = 0; n < 9; n++) await pause();
+  if (!given.typed) { await log(); for (let n = 0; n < 9; n++) await pause(); }
+  process.stdout.write(JSON.stringify({ asked, follow: $("follow").checked }));
+})();
+"""
 
 
 class MarkdownTests(ScriptCase):
@@ -264,6 +279,22 @@ class JournalPageTests(RunsCase):
             {**about, "reset": True, "sifted": True, "entries": [entry("needle 2")]}]})
         self.assertEqual([[False, "needle"], [True, None], [False, "needle"]], shown["asked"])
         self.assertEqual(["needle 2"], shown["rows"])
+
+    def test_a_journal_sifted_anew_keeps_the_place_that_is_read(self):
+        def answer(similar=False, **more):
+            return {
+                "sifted": True,
+                "reset": True,
+                "similar": similar,
+                "numbers": {"all": 9, "found": 1, "before": 0, "after": 0},
+                "entries": [{"kind": "say", "title": "", "text": "needle", "place": "5.0"}],
+                **more}
+        typed = self.drive(KEEP_DRIVER, {"typed": "needle", "answers": [answer(), answer()]})
+        self.assertEqual({"asked": [["needel", False, "5.0"], ["needle", False, "5.0"]], "follow": False}, typed)
+        met = self.drive(KEEP_DRIVER, {"answers": [answer(True), answer(reset=False, entries=[]), answer()]})
+        self.assertEqual(
+            {"asked": [["needel", False, "5.0"], ["needel", True, None], ["needel", False, "5.0"]], "follow": False},
+            met)
 
     def test_a_log_that_starts_over_opens_at_its_newest_entry(self):
         # A long log comes in several answers, and only the first of them starts it over.
