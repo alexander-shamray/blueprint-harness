@@ -4501,6 +4501,37 @@ WRITING_VERBS = {
     "sed": "in-place",
     "dd": "of",
 }
+# Programs whose `install` is a subcommand, and not the coreutils verb.
+PACKAGE_MANAGERS = frozenset({
+    "apt",
+    "apt-get",
+    "brew",
+    "bun",
+    "bundle",
+    "cargo",
+    "choco",
+    "composer",
+    "conda",
+    "dnf",
+    "dotnet",
+    "gem",
+    "go",
+    "npm",
+    "pip",
+    "pip3",
+    "pipx",
+    "playwright",
+    "pnpm",
+    "poetry",
+    "scoop",
+    "uv",
+    "winget",
+    "yarn",
+})
+# What may stand between one and its `install` beside options: `uv tool install`, `uv python install`.
+MANAGER_NAMESPACES = frozenset({"global", "python", "tool"})
+# The writers whose path git reads as a pathspec, so it expands a glob the shell was given quoted.
+PATHSPEC_WRITERS = ("`git rm`", "`git checkout`", "`git restore`")
 TARGET_OPTION_VERBS = frozenset({"cp", "install", "ln", "mv"})
 # Verbs that remove, move, fill or link a directory whole, so its parent is a write:
 # a link where a directory goes puts the files below its target where that directory's are read.
@@ -5029,7 +5060,15 @@ def written_path(word, cwd, command):
         return os.path.normpath(literal)
     if os.name == "nt" and GIT_BASH_ONLY.match(literal):
         return None
+    if device_name(literal):
+        # Windows makes a device of it, while Git Bash opens the file of that name where the shell stands.
+        return os.path.normpath(literal)
     return os.path.normpath(os.path.abspath(literal))
+
+
+def device_name(path):
+    """Whether Windows reads the last name of `path`, as `nul`, as a device, though `path` spells none."""
+    return not GRAMMAR.other_grammar(path) and GRAMMAR.other_grammar(os.path.abspath(path))
 
 
 def elsewhere(path):
@@ -5206,6 +5245,12 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, la
             "device spelling of a local file passes the denies. Run it yourself if "
             "it is meant (docs/harness-boundaries.md, *Paths on another machine*)."
         )
+    if path is not None and device_name(path):
+        # A removal is the clean-up of such a file, which no rule protects.
+        return None if not landing else (
+            f"{writer} would write `{path}`: Git Bash makes a file of that name, which Windows then takes for a device "
+            "and few programs can open or delete. To discard the output, write to `/dev/null`."
+        )
     if path is not None and any(dispatcher_state(place, whole) for place in (path, real_path(path))):
         return (
             f"{writer} would write `{path}`, under a main checkout's `artifacts/dispatch/`: the dispatcher's own "
@@ -5222,7 +5267,11 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, la
     # The glob is listed as well, since `> *.toml` writes the one `mise.toml` it matches; a removal lands nothing, so
     # what an earlier run staged under its glob is not asked of it, nor of a scratch place.
     staging = command if landing and not scratch_landing(path) else None
-    places = expanded_places(path, staging) if path is not None else []
+    if (path is not None and quoted_whole(word) and not writer.startswith(PATHSPEC_WRITERS)
+            and not any(mark in (inside or "") for mark in "*?[{")):
+        places = [path]
+    else:
+        places = expanded_places(path, staging) if path is not None else []
     if not isinstance(places, list):
         return unlisted_offence(path, writer, places is STAGED)
     if path is not None and (version_selector((path, real_path(path)), True) or expanded_selector(places)):
@@ -5606,6 +5655,19 @@ def verb_offence(verb, operands, cwd, command, writer):
     return None
 
 
+def manager_install(literals, index, past):
+    """Whether the `install` at `index` is a package manager's subcommand; `past` ends the words an `env` took."""
+    for position in range(index - 1, past - 1, -1):
+        before, ahead = literals[position], literals[position - 1] if position else ""
+        if program_name(before or "") in PACKAGE_MANAGERS:
+            # After an option it may be that option's value, as in `uv run --with pip install a b`.
+            return ahead == "-m" or not (ahead or "-").startswith("-")
+        option = (before or "").startswith("-") and before != "--" and before not in FIND_EXECUTORS
+        if not option and before not in MANAGER_NAMESPACES:
+            return False
+    return False
+
+
 def writing_verb_offence(words, cwd, command):
     """The reason to refuse a writing verb in the run `words`, or `None`.
 
@@ -5613,8 +5675,8 @@ def writing_verb_offence(words, cwd, command):
     `find -exec cp`); a run led by a reader or a printer cannot run those words.
     """
     literals = [target_literal(word) for word in words]
-    if program_name(leading_command([word or "" for word in literals])) in (
-            READING_COMMANDS | DATA_ONLY_COMMANDS):
+    lead = [word or "" for word in literals]
+    if runs_no_word(lead) or program_name(leading_command(lead)) == "git":
         return None
     finder, past = None, 0
     for index, literal in enumerate(literals):
@@ -5633,7 +5695,7 @@ def writing_verb_offence(words, cwd, command):
             refusal = find_offence(words[index + 1:], cwd, command)
             if refusal is not None:
                 return refusal
-        if verb not in WRITING_VERBS:
+        if verb not in WRITING_VERBS or verb == "install" and manager_install(literals, index, past):
             continue
         operands = words[index + 1:]
         if any(word in FIND_EXECUTORS for word in literals[:index]):
@@ -5750,29 +5812,57 @@ def _restore_source(options):
     return None
 
 
+def git_runs(words, cwd, command):
+    """`(words, literals, directory)` for each git the run `words` holds: what follows its global options, and where it
+    runs from `cwd`, `None` if unreadable.
+
+    Anywhere in the run, as `git_segments` finds one, since a wrapper leads it: `timeout 60 git …`, `env -C DIR git …`.
+    Where git leads, the rest are its own words."""
+    literals = [target_literal(word) for word in words]
+    lead = [word or "" for word in literals]
+    if runs_no_word(lead):
+        return
+    alone, past = program_name(leading_command(lead)) == "git", 0
+    for index, literal in enumerate(literals):
+        if index < past or literal is None or ASSIGNMENT.match(words[index]):
+            continue
+        name = program_name(literal)
+        if name == "env":
+            cwd, past = env_directory(words, literals, index, cwd, command)
+        if name != "git":
+            continue
+        here, position = cwd, index + 1
+        while position < len(words) and (literals[position] or "").startswith("-"):
+            if literals[position] == "-C" and position + 1 < len(words):
+                here = written_path(words[position + 1], here, command)
+            position += 2 if literals[position] in GLOBAL_VALUE_FLAGS else 1
+        yield words[position:], literals[position:], here
+        if alone:
+            return
+
+
 def output_offence(words, cwd, command):
     """The reason to refuse a git `--output` or `--output-directory` naming a denied path, or `None`.
 
     Judged as a `>` redirection is, by where it writes; git takes any unambiguous abbreviation, so a long option from
     `--ou` up that begins either name counts. An unreadable value is left to the same `None` a redirection's gets.
     """
-    literals = [target_literal(word) for word in words]
-    lead = leading_command([word or "" for word in literals])
-    if program_name(lead) != "git":
-        return None
-    position = literals.index(lead) + 1
-    while position < len(words) and (literals[position] or "").startswith("-"):
-        if literals[position] == "-C" and position + 1 < len(words):
-            cwd = written_path(words[position + 1], cwd, command)
-        position += 2 if literals[position] in GLOBAL_VALUE_FLAGS else 1
+    for run in git_runs(words, cwd, command):
+        refusal = _output_offence(*run, command)
+        if refusal is not None:
+            return refusal
+    return None
+
+
+def _output_offence(words, literals, cwd, command):
+    """`output_offence` for one git, as `git_runs` gives it."""
     if cwd is None:
         return None
     # `-o` is `--output` on `archive` and `--output-directory` on `format-patch`, and something else elsewhere.
-    short = position < len(words) and literals[position] in ("archive", "format-patch")
-    for index in range(position, len(words)):
-        word, literal = words[index], literals[index]
+    short = literals[:1] in (["archive"], ["format-patch"])
+    for index, (word, literal) in enumerate(zip(words, literals)):
         option = literal if literal is not None else word
-        if short and short_flag(option, literals[position], "o") == "o":
+        if short and short_flag(option, literals[0], "o") == "o":
             rest = option[option.index("o") + 1:]
             option = "--output=" + rest if rest else "--output"
         name, joined, value = option.partition("=")
@@ -5796,19 +5886,19 @@ def git_path_offence(words, cwd, command):
     `git rm`, `git mv` and a restore from another commit, from a literal `-C`. A
     restore from `HEAD` puts the file back, and a worktree's write is in its diff.
     """
-    literals = [target_literal(word) for word in words]
-    lead = leading_command([word or "" for word in literals])
-    if program_name(lead) != "git":
-        return None
-    position = literals.index(lead) + 1
-    while position < len(words) and (literals[position] or "").startswith("-"):
-        if literals[position] == "-C" and position + 1 < len(words):
-            cwd = written_path(words[position + 1], cwd, command)
-        position += 2 if literals[position] in GLOBAL_VALUE_FLAGS else 1
-    if position >= len(words) or cwd is None or (
+    for run in git_runs(words, cwd, command):
+        refusal = _git_path_offence(*run, command)
+        if refusal is not None:
+            return refusal
+    return None
+
+
+def _git_path_offence(words, literals, cwd, command):
+    """`git_path_offence` for one git, as `git_runs` gives it."""
+    if not words or cwd is None or (
             not elsewhere(cwd) and in_linked_worktree(os.path.abspath(cwd))):
         return None
-    verb, words, literals = literals[position], words[position + 1:], literals[position + 1:]
+    verb, words, literals = literals[0], words[1:], literals[1:]
     if verb in ("rm", "mv"):
         options, _, _ = _git_operands(words, literals, ())
         if set(options) & {"--cached", "--dry-run"} or _has_short_letter(options, "n"):

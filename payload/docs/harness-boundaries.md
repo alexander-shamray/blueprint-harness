@@ -1912,12 +1912,27 @@ its own name.
 A mount the first Git Bash process made under another `TEMP` is not seen, a
 residual. `rescue-snapshot.py` reads its paths through the same function.
 
+**A git a wrapper runs writes as a bare one does.** An `--output` and the
+three writes above are read from each git of a run, so `timeout 60 git …`
+is judged, and `env -C DIR git …` from `DIR`. A run a reader or a printer
+leads, as `grep -rn git docs`, runs none of its words and is not read for
+one.
+
+**Quotes and names are read as bash reads them.** A path quoted whole is the
+one file it spells, so `rm "a*.txt"` is not judged as a glob, but for a git
+pathspec, which git expands itself. The `install` a package manager in
+`PACKAGE_MANAGERS` takes as its own subcommand is no coreutils `install`;
+behind its `run` or `exec` it is. A write to a Windows device name, as `> nul`, is refused with
+`/dev/null` named instead: Git Bash makes a file of that name, which Windows
+then takes for a device. Its removal, the clean-up, is admitted.
+
 **What it cannot read it admits, and that is the narrowing, not a gap.** An
 unknown variable, a computed operand, or a relative target after `cd X &&`
 where nothing can read `X` is admitted: `> "$var…"` was typed 523 times,
 `cd x && … > y` 736 and `cp "$a" "$b"` 107, so refusing them is the false
 refusal *The guards' threat model* files. An expansion's readings, which
-exist to find a hidden program, place no file. The list of verbs trails the
+exist to find a hidden program, place no file, and neither does a script nested
+in one; the verdict cache keeps the two kinds of verdict apart. The list of verbs trails the
 programs that write: `curl -o`,
 `rsync`, `tar -x`, `patch` and an interpreter's own writes are not on it, and
 that is a residual. A write under `.claude/worktrees/<name>/` is judged as that
