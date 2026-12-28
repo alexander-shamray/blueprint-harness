@@ -282,7 +282,7 @@ async function dig() {
     const at = drawnAt.get(spot()?.at), was = at?.offsetTop, { rows, taken } = join(drawn, piece);
     if (at?.isConnected && at.offsetTop !== was) box.scrollTop += at.offsetTop - was;
     foot.before(...rows.toReversed());
-    begins = got.first; older = got.older; counts = got.numbers ?? (counts && { ...counts, before: Math.max(0, counts.before - rows.length) });
+    begins = got.first; older = got.older; counts = got.numbers ? { ...got.numbers, after: counts?.after ?? 0 } : (counts && { ...counts, before: Math.max(0, counts.before - rows.length) });
     for (const row of drawn) if (!rows.includes(row)) changed.delete(row);
     if (taken) changed.add(taken);
     sift(changed); tellEdges(); digging = false; reach();
