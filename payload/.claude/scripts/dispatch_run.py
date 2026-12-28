@@ -282,7 +282,8 @@ WORKFLOW = re.compile(r"workflow: (\.github/workflows/[A-Za-z0-9._-]+\.ya?ml)")
 VARIES = re.compile(r"\b[0-9a-f]{7,40}\b|(?<![#\d])\b\d{5,}\b|\b\d+:\d\d(?::\d\d)?\b")
 # How a hold on a group that came back for a reason it was answered for opens; the conductor's `wake` tells it once.
 LOOPS = "loops: "
-# What no session lands so, at any depth: the harness, CI, what a session loads, and a guard or ruleset by name.
+# What no session lands so, at any depth: the harness, CI, what a session loads, and a guard or ruleset by name; and at
+# the root alone CI's runner and the run viewer.
 GUARDED = re.compile(
     r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
     r"\.mcp\.json$|managed-settings[^/]*\.json$)|^(?:tools/ci-runner|viewer)/|guard|ruleset",
