@@ -817,7 +817,9 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         # Under the bound or past it, by what this system records.
         self.assertRegex(said, "CI(, which)? runs them all")
 
-    GREEN = {"tree": "old", "at": "10:00", "left": ["test_far"], "now": {"tree": "new"}}
+    # One suite the change below runs whole, and one it does not reach.
+    LEFT = ["test_harness_timings", "test_refresh_index"]
+    GREEN = {"tree": "old", "at": "10:00", "left": LEFT, "now": {"tree": "new"}}
 
     def test_after_a_green_run_the_change_is_what_differs_from_its_tree(self):
         facts, out = {}, io.StringIO()
@@ -828,8 +830,17 @@ class ASelectiveRunKeepsWhatTheChangeReaches(unittest.TestCase):
         self.assertEqual(("old", "new"), since.call_args.args[:2])
         self.assertTrue(any(test_id.startswith("test_harness_timings.") for test_id in kept))
         self.assertIn("1 changed path(s) since the green run of 10:00", out.getvalue())
-        # No run since has taken them on, so the next to be skipped still has to name them.
-        self.assertIn("test_far", facts["left"])
+
+    def test_what_a_green_run_left_to_ci_is_named_until_a_run_takes_it_whole(self):
+        for bound in (0.0, float("inf")):
+            facts, out = {}, io.StringIO()
+            with self.subTest(bound=bound), mock.patch.object(SHARD, "BOUND", bound), \
+                    mock.patch.object(SHARD.suite_select, "since", return_value=[".claude/scripts/harness_timings.py"]), \
+                    contextlib.redirect_stdout(out):
+                SHARD.selection(found(), self.GREEN, facts)
+                self.assertIn("test_refresh_index", facts["left"])
+                self.assertNotIn("test_harness_timings", facts["left"])
+                self.assertRegex(out.getvalue(), r"left to CI.*: .*test_refresh_index")
 
     def test_an_older_tree_git_no_longer_holds_leaves_the_branch_as_the_change(self):
         facts = {}

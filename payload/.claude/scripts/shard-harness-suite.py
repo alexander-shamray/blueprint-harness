@@ -775,6 +775,14 @@ def seconds_of(ids):
     return sum(WEIGHT.get(name, UNMEASURED * count) for name, count in counts.items())
 
 
+def still_left(earlier, found, run, suites, ran):
+    """What of `earlier`, the names a green run left to CI, no local run has read whole yet: `run` are the ids of
+    `found` this run keeps, and `ran` the ones it runs of `suites`, those outside."""
+    kept = set(run)
+    missed = {i.partition(".")[0] for i in found if i not in kept} | {suite for suite in suites if suite not in ran}
+    return [name for name in earlier if name in missed]
+
+
 def selection(found, green=None, facts=None):
     """The ids a `--selective` run keeps of `found` and the suites outside `ROOTS` it runs beside them, said with why.
 
@@ -792,8 +800,7 @@ def selection(found, green=None, facts=None):
     tree, after = (green["tree"], f" since the green run of {green['at']}") if paths else (None, "")
     if tree is None:
         paths = suite_select.changed(ROOT)
-    elif green.get("left"):
-        facts["left"] = list(green["left"])
+    earlier = green.get("left") or [] if tree else []
     keys = suite_select.config_keys(ROOT, tree=tree) if suite_select.CONFIG in (paths or ()) else None
     suites = suite_select.outside_suites(ROOT) if paths else {}
     placed = suite_select.outside(paths, suites, ROOT)
@@ -808,10 +815,13 @@ def selection(found, green=None, facts=None):
     costs = {suite: UNMEASURED * len(re.findall(r"(?m)^\s+def test_", suites[suite])) for suite in beside}
     total = seconds_of(kept) + sum(costs.values())
     if total <= BOUND:
+        facts["left"] = still_left(earlier, found, kept, suites, beside)
+        rest = f"\nshard-harness-suite.py: left to CI before and not run since: {', '.join(facts['left'])}"
         print(
             f"shard-harness-suite.py: --selective: {len(paths)} changed path(s){after} reach {reached}, {len(kept)} of "
             f"{len(found)} tests; CI runs them all: "
-            f"{', '.join([*(sorted(selectors) if selectors is not None else modules), *beside]) or 'none'}",
+            f"{', '.join([*(sorted(selectors) if selectors is not None else modules), *beside]) or 'none'}"
+            f"{rest if facts['left'] else ''}",
             flush=True)
         return kept, beside
 
@@ -825,7 +835,7 @@ def selection(found, green=None, facts=None):
     names = within_bound(tiers)
     run = {test_id for name in names for test_id in groups.get(name, ())}
     left = [*dict.fromkeys(i.partition(".")[0] for i in kept if i not in run), *(s for s in beside if s not in names)]
-    facts["left"] = list(dict.fromkeys([*facts.get("left", ()), *left]))
+    facts["left"] = left = list(dict.fromkeys([*still_left(earlier, found, run, suites, names), *left]))
     print(
         f"shard-harness-suite.py: --selective: {len(paths)} changed path(s){after} reach {reached}, {len(kept)} of "
         f"{len(found)} tests and {len(beside)} suite(s) outside, {total:.0f} recorded seconds, past the {BOUND:.0f} "
