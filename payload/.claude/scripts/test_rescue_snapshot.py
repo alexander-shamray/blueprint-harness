@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -331,6 +332,60 @@ class TheWorkingTreeClasses(Fixture):
             command = f"git commit -m \"$(cat <<'EOS'\n{text}\nEOS\n)\"\ngit reset --hard"
             with self.subTest(command=command):
                 self.assertEqual(["reset-hard"], [job[1] for job in hook.read_jobs(guard, command, (str(self.root),))])
+
+    def test_one_tree_reached_two_ways_is_saved_once(self):
+        self.dirty()
+        (self.root / "sub").mkdir()
+        (self.root / "sub" / "deep.txt").write_text("deep\n", encoding="utf-8")
+        place = self.root.as_posix()
+        for command, saved in (
+            (f"git reset --hard; git -C {place} reset --hard; git -C {place}/. reset --hard", 1),
+            ("cd sub; git reset --hard", 1),
+            ("cd sub; git clean -fdx", 2),
+            ("git clean -fdx; git clean -fdx .", 2),
+            ("git reset --hard; git clean -fd", 2),
+        ):
+            with self.subTest(command=command):
+                stdout, _ = self.fire(command)
+                self.assertEqual("", stdout)
+                refs = self.rescues()
+                self.assertEqual(saved, len(refs), refs)
+                for name in refs:
+                    git(self.root, "update-ref", "-d", name)
+
+    def test_a_git_planted_where_the_session_stands_is_not_run(self):
+        # Windows looks for a bare name in the current directory first, and a hook cannot rely on the variable that
+        # stops it, which Claude Code's own shells set.
+        self.dirty()
+        mark, nt = self.root / "planted-git-ran", os.name == "nt"
+        planted = self.root / ("git.exe" if nt else "git")
+        if nt:
+            # Any program will do: one that is run as git answers nothing git would, and no ref is written.
+            shutil.copyfile(os.path.join(os.environ["SystemRoot"], "System32", "whoami.exe"), planted)
+        else:
+            planted.write_text(f"#!/bin/sh\necho ran > '{mark}'\n", encoding="utf-8")
+            planted.chmod(0o755)
+        paths = os.environ["PATH"] if nt else os.pathsep.join([str(self.root), ".", os.environ["PATH"]])
+        environment = {name: value for name, value in os.environ.items()
+                       if name.upper() != "NODEFAULTCURRENTDIRECTORYINEXEPATH"}
+        event = {"tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": "git reset --hard"}}
+        done = subprocess.run(
+            [sys.executable, str(HOOK)],
+            input=json.dumps(event),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=TIMEOUT,
+            cwd=self.root,
+            env={**environment, "PATH": paths, "CLAUDE_PROJECT_DIR": str(self.root)})
+        self.assertEqual("", done.stdout, done.stderr)
+        self.assertFalse(mark.exists(), "the planted git ran")
+        self.only_rescue("reset-hard")
+
+    def test_no_git_outside_the_session_is_a_refusal(self):
+        hook = load_hook()
+        with self.assertRaisesRegex(hook.SnapshotError, "no git is on PATH"):
+            hook.git(str(self.root), (), "status")
 
     def test_a_snapshot_past_its_budget_is_refused_not_cut_short(self):
         self.dirty()
@@ -690,9 +745,7 @@ class TheWorktreeClass(Fixture):
             "echo wt | xargs -I% git worktree remove --force %",
             'git worktree remove --force -- "$w"',
             "git worktree remove --force $(cat list)",
-            "git worktree remove --force .claude/worktrees/?",
-            # git takes a worktree's last path components for its path.
-            "git worktree remove --force a"
+            "git worktree remove --force .claude/worktrees/?"
         ):
             with self.subTest(command=command):
                 stdout, stderr = self.fire(command)
@@ -710,13 +763,25 @@ class TheWorktreeClass(Fixture):
             self.dirty(place)
         for command in (
             "git worktree remove --force .claude/worktrees/a",
-            "git worktree remove --force -- .claude/worktrees/a"
+            "git worktree remove --force -- .claude/worktrees/a",
+            # git takes a worktree's last path components for its path.
+            "git worktree remove --force a",
+            "git worktree remove --force worktrees/a",
+            "cd .claude && git worktree remove --force a",
+            "w=a; git worktree remove --force \"$w\""
         ):
             with self.subTest(command=command):
                 _, stderr = self.fire(command)
                 name, _ = self.only_rescue("worktree-remove")
                 self.assertRegex(stderr, r"worktrees[\\/]a is saved as")
                 git(self.root, "update-ref", "-d", name)
+
+    def test_a_name_two_worktrees_end_in_saves_both(self):
+        # git refuses such a name, and the hook cannot say which one the line means.
+        for place in self.linked("one/a", "two/a", "ba"):
+            self.dirty(place)
+        self.fire("git worktree remove --force a")
+        self.assertEqual(3, len(self.rescues()))
 
     def test_a_detached_head_no_ref_holds_is_saved_where_its_worktree_goes(self):
         place, = self.linked("a")
@@ -764,7 +829,11 @@ class TheWorktreeClass(Fixture):
 
     def test_an_unspelled_path_that_cannot_be_saved_is_refused_and_asked_for_by_name(self):
         self.dirty(self.linked("a")[0])
-        for path, asked in (('"$w"', True), (".claude/worktrees/?", True), ("a", True), (".claude/worktrees/a", False)):
+        for path, asked in (
+                ('"$w"', True),
+                (".claude/worktrees/?", True),
+                ("a", False),
+                (".claude/worktrees/a", False)):
             for failure in ("SnapshotError", "TimeoutExpired"):
                 with self.subTest(path=path, failure=failure):
                     hook = load_hook()
