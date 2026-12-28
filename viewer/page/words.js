@@ -47,7 +47,7 @@ const STATES = { running: ["●", "run", "идёт"], done: ["✓", "ok", "го�
   yielded: ["⏳", "dim", "ждёт"],
   // What became of a group that was handed back: its issues are closed, it is decided, or a later group has it.
   unchanged: ["✓", "dim", "закрыта без изменений в коде"], shut: ["✓", "dim", "закрыта"], decided: ["✓", "dim", "решено, ждёт следующей ночи"], retaken: ["↷", "dim", "снова взята в работу"],
-  date: TASKS.date, paused: TASKS.paused, tracking: TASKS.tracking,
+  held: ["‖", "dim", "отложена вашим ответом"], main: [TASKS.main[0], "dim", TASKS.main[2]], tasks: TASKS.tasks, date: TASKS.date, paused: TASKS.paused, tracking: TASKS.tracking,
   stopped: ["✗", "bad", "остановлено"], "crash-hand-back": ["✗", "bad", "упало"], "crashed-before-launch": ["✗", "bad", "не запустилось"],
   pending: ["○", "dim", "в очереди"], failed: ["✗", "bad", "не вышло"],
   superseded: ["↷", "dim", "заменена следующей синхронизацией"] };

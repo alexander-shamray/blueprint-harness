@@ -1223,8 +1223,8 @@ class HandedBackTests(Case):
     def github(self, *still, at="2026-01-01T03:00:00+00:00", **pulls):
         self.pulls["own/shop"] = {"labels": {number: [] for number in still}, "at": at, "pulls": pulls.get("made", {})}, ""
 
-    def asked(self, *questions):
-        """Questions about issues, each (issue, whether it is answered)."""
+    def asked(self, *questions, **more):
+        """Questions about issues, each (issue, whether it is answered), with `more` in each."""
         numbered = enumerate(questions, 1)
         self.put(
             self.conductor / RUN / "questions.json",
@@ -1234,7 +1234,8 @@ class HandedBackTests(Case):
                 "repo": "shop",
                 "issue": number,
                 "answer": "yes" if answered else None,
-                "answered": "2026-01-01T02:30:00+00:00" if answered else None} for at, (number, answered) in numbered})
+                "answered": "2026-01-01T02:30:00+00:00" if answered else None,
+                **more} for at, (number, answered) in numbered})
 
     def told(self):
         group = self.group()
@@ -1278,6 +1279,14 @@ class HandedBackTests(Case):
         self.github(4, 5)
         self.asked((4, True), (5, True))
         self.assertEqual((("decided", ["Q1", "Q2"], []), ([], [])), (self.told(), self.waiting()))
+
+    def test_one_answered_and_still_held_is_not_said_to_wait_for_a_night(self):
+        self.github(4, 5, 8)
+        self.asked((4, True), (5, True), holds=True)
+        self.assertEqual(("held", ["Q1", "Q2"], []), self.told())
+        self.asked((4, True), (5, True))
+        self.tasks(self.row(4, "OWNER; #8"), self.row(5, "OWNER; #8"), self.row(8, group="B1"))
+        self.assertEqual(("tasks", ["Q1", "Q2"], []), self.told())
 
     def test_one_asked_of_the_owner_is_theirs_with_what_it_asked(self):
         self.github(4, 5)

@@ -31,8 +31,10 @@ from viewer.shared import FINISHED, SESSION, NotFound, age_of, asked_of, count, 
 
 # An issue as a hand-back names it, with its repository or without, and the word that makes it a pull request's number.
 NAMED = re.compile(r"(\b(?:PR|pull request|sync) )?(?:[\w.-]+/)?([\w.-]*#\d+)\b", re.IGNORECASE)
-# How the graph says that a task waits for the decision about another, and what a decided one may wait for in place of a night.
-SAME, PUT_OFF = re.compile(r"ждёт того же решения, что и (#\d+)"), {"date", "paused", "tracking"}
+# How the graph says that a task waits for the decision about another, and what a decided one may wait for in place of a night,
+# what ends the soonest first.
+SAME = re.compile(r"ждёт того же решения, что и (#\d+)")
+PUT_OFF = ("main", "tasks", "date", "held", "paused", "tracking")
 # An executor's pid file is written as it starts, its transcript a moment later, by clocks that may round apart.
 START_SLACK = 5
 # The file `task_load.py` writes a running task's figures to beside its pid, and the seconds past which one is no longer
@@ -620,7 +622,9 @@ class Nights:
             if "conductor" in now:
                 group["status"] = "conductor"
                 return
-            group["status"] = "retaken" if "work" in now else now.pop() if len(now) == 1 and now <= PUT_OFF else "decided"
+            # One the next night can take is enough for it to take the group.
+            waits = next((each for each in PUT_OFF if each in now), "") if now <= {*PUT_OFF} else ""
+            group["status"] = "retaken" if "work" in now else waits or "decided"
         else:
             links = self._links({f"{name}{task['id']}" for task in closed}).values()
             merged = any(pull["state"] in ("merged", "") for link in links for pull in link["pulls"])
@@ -628,15 +632,16 @@ class Nights:
         # What it asked is asked no more.
         group["reason"] = ""
         answers = self.answered.get(name, {})
-        group["answers"] = sorted({answers[task["id"]] for task in left or closed if answers.get(task["id"])})
+        group["answers"] = sorted({answers[task["id"]][0] for task in left or closed if task["id"] in answers})
 
-    @staticmethod
-    def _standing(name, key, nodes):
-        """The part of what stands an issue is, or its state where it is of none, "" where no list holds it. One that
-        waits for the decision about another is where that one is."""
+    def _standing(self, name, key, nodes):
+        """The part of what stands an issue is, or its state where it is of none, "" where no list holds it, and `held`
+        where its answer is what holds it. One that waits for the decision about another is where that one is."""
         node = nodes.get(f"{name}{key}")
         if node and (lead := SAME.fullmatch(node["why"])):
-            node = nodes.get(f"{name}{lead[1]}", node)
+            key, node = lead[1], nodes.get(f"{name}{lead[1]}", node)
+        if node and node["part"] == "answered" and self.answered.get(name, {}).get(key, ("", ""))[1]:
+            return "held"
         return (node["part"] or node["state"]) if node else ""
 
     def night(self, name, run, lists):
