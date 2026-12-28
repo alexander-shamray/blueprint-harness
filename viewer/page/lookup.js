@@ -75,9 +75,9 @@ function showHits({ groups, cut, full }, text) {
   }));
 }
 // A filter of the log would hide the entry it is opened at, or those about it.
-function openHit({ repo, run, group }, { agent, session, nth }) {
+function openHit({ repo, run, group }, { agent, session, place: at }) {
   $("kind").value = $("search").value = "";
-  if (phone.matches) bring(true); turnTo("log"); seek(group ? `${repo}/${run}/${group}` : `conduct/${run}`, { agent, session, read: { n: -1, by: 0, nth } });
+  if (phone.matches) bring(true); turnTo("log"); seek(group ? `${repo}/${run}/${group}` : `conduct/${run}`, { agent, session, read: { at, by: 0, led: true } });
 }
 // The field stands over every page, and its words, Enter in it or its key open the search.
 $("look").oninput = () => { if (place() === "search") lookSoon(); else if ($("look").value.trim()) turnTo("search"); };

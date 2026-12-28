@@ -333,7 +333,7 @@ class WhatIsIndexedTests(IndexCase):
             return [len(got["nights"]), len(got["conducts"])]
         self.assertEqual([[1, 1], [4, 3]], [listed(1), listed(1, True)])
 
-    def test_an_entry_is_told_by_its_number_in_the_log_the_page_reads(self):
+    def test_an_entry_is_told_by_its_place_in_the_log_the_page_reads(self):
         pull = {"type": "pr-link", "prNumber": 5, "timestamp": ago(hours=1)}
         path = self.transcript(
             said("one"),
@@ -344,13 +344,14 @@ class WhatIsIndexedTests(IndexCase):
         with open(path, "a", encoding="utf-8") as handle:
             handle.write("not json\n" + json.dumps(said("the last lantern")) + "\n")
         self.index.refresh(self.runs.journals())
-        shown = self.runs.log(self.ask)["entries"]
+        read = self.runs.log(self.ask)["entries"]
+        shown = {entry["place"]: entry for entry in read}
         hits = [hit for group in self.look("lantern")["groups"] for hit in group["hits"]]
         self.assertEqual(
             [("say", "the last lantern"), ("error", "a lantern"), ("tool", "ls lantern")],
-            [(shown[hit["nth"]]["kind"], shown[hit["nth"]]["text"] or shown[hit["nth"]]["title"]) for hit in hits])
+            [(shown[hit["place"]]["kind"], shown[hit["place"]]["text"] or shown[hit["place"]]["title"]) for hit in hits])
         # The page shows a pull request named twice in a row once.
-        self.assertEqual([1], [hit["nth"] for group in self.look('"PR #5"')["groups"] for hit in group["hits"]])
+        self.assertEqual([read[1]["place"]], [hit["place"] for group in self.look('"PR #5"')["groups"] for hit in group["hits"]])
 
 
 class SearchTests(IndexCase):

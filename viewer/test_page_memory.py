@@ -91,8 +91,8 @@ def given():
             "severity": "low" if n > 9 else "high",
             "kind": "bug"} for n, key in enumerate(able)},
         "shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
-    # What the search over every journal finds of the log above: a command and a line, by their numbers in it.
-    hits = [{"at": 1767225600000, "kind": kind, "nth": nth, "session": "s1", "agent": "", "about": "", "text": text}
+    # What the search over every journal finds of the log above: a command and a line, by their places in it.
+    hits = [{"at": 1767225600000, "kind": kind, "place": f"{nth}.0", "session": "s1", "agent": "", "about": "", "text": text}
             for kind, nth, text in (("tool", 30, "Bash command 30 output"), ("say", 33, "  line 33"))]
     search = {
         "groups": [{"repo": "shop", "run": RUN, "group": "A1", "title": "task 1", "more": True, "hits": hits}],
@@ -185,20 +185,26 @@ class Runs:
             "groups": [{**group, "title": asked or group["title"]} for group in found["groups"]] if query.get("q") else []}
 
     def log(self, query):
-        """A log in parts of forty entries, or ten parts of a long one, the oldest first."""
+        """A log each entry of which is a byte long. It is one piece, or as many entries to a piece as `piece` says."""
         agent, session = query.get("agent", ""), self.given["session"]
         if agent and agent not in [each["id"] for each in self.given["agents"]]:
             raise shared.NotFound("журнал не читается")
-        start = 0 if query.get("session", "") not in ("", session) else int(query.get("from", 0))
-        after = min(start + max(40, len(self.given["log"]) // 10), len(self.given["log"]))
+        log, moved = self.given["log"], query.get("session", "") not in ("", session)
+        start, end = (None if moved or name not in query else int(query[name]) for name in ("from", "before"))
+        first = max(0, (len(log) if end is None else end) - self.given.get("piece", len(log))) if start is None else start
+        after = len(log) if end is None else end
         return {
             "session": session,
             "agent": agent,
             "agents": self.given["agents"],
-            "reset": start == 0,
+            "reset": start is None and end is None,
+            "sifted": False,
+            "first": first,
+            "older": first > 0,
             "next": after,
-            "more": start < after < len(self.given["log"]),
-            "entries": self.given["log"][start:after]}
+            "more": False,
+            "entries": [{**entry, "place": f"{n}.0"} for n, entry in enumerate(log[first:after], first)],
+            "numbers": {"all": len(log), "found": len(log), "before": first, "after": 0}}
 
 
 # What a page asked for with the word does before its own script: its storage fails, or its runs come last.
@@ -377,7 +383,7 @@ const KEPT = {
 };
 // Each chip of the filters is a control of its own.
 const FILTERS = "#states button, #islands button";
-const PASSED = { "a": "leads out of the page", ".lack": "opens the sources, kept as #data's", "#themes": "opens the menu, which closes by itself", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#back": "leads back a step", "#sifts": "unfolds the journal's selects, which are kept as their own", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
+const PASSED = { "a": "leads out of the page", ".lack": "opens the sources, kept as #data's", "#themes": "opens the menu, which closes by itself", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#back": "leads back a step", "#log .edge": "brings the rest of the journal, whose place is kept", "#sifts": "unfolds the journal's selects, which are kept as their own", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
 const CONTROL = "button, input, select, textarea, summary, a, canvas, [tabindex], [contenteditable]";
 const unnamed = () => $$(CONTROL).filter(e => ![...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].some(names => e.matches(names)));
 """
@@ -479,6 +485,7 @@ cases["every control is kept or named as not kept"] = async () => {
   await open(); await run(); const seen = new Set(), look = () => { same(unnamed().map(e => e.outerHTML), [], "controls named nowhere");
     for (const names of [...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)]) if ($(names)) seen.add(names); };
   $("#runs button.num").click(); $$("#runs button.num")[1].click(); $("#yours h2 button").click(); $("#yours .job .name").click(); look(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); look(); await toGraph(); look(); pick("shop#1"); look(); button("#card", "Только").click(); await pause(60); look(); $("#foot button").click(); look();
+  const { fetch } = win; win.fetch = path => path.includes("before=") ? new Promise(() => {}) : fetch(path); await post("/given", { piece: 100 }); await toLog(); $('[data-key$="/A3"]').click(); await until(() => $("#log .edge"), "the edge"); look();
   same([...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].filter(names => !seen.has(names)), [], "names of no control");
   $("#sift").append(doc.createElement("button")); same(unnamed().length, 1, "a control added");
 };
@@ -563,10 +570,10 @@ cases["row: a click anywhere on it but on a link opens it"] = async () => {
   row.querySelector(".grade").click(); same(is(), "false", "folded"); name.click(); same(is(), "true", "by its title once");
 };
 cases["following wins over the scroll"] = async () => {
-  await open("/", { run: `shop/${RUN}/A1`, session: "s1", follow: true, read: { n: 20, by: 5 } }); same([top("#log"), $("#follow").checked], [0, true], "the log");
+  await open("/", { run: `shop/${RUN}/A1`, session: "s1", follow: true, read: { at: "20.0", by: 5 } }); same([top("#log"), $("#follow").checked], [0, true], "the log");
 };
 cases["a log begun anew is read from its newest entry"] = async () => {
-  await open("/", { run: `shop/${RUN}/A1`, session: "s0", follow: false, read: { n: 20, by: 5 } }); same([top("#log"), $("#follow").checked], [0, true], "the log");
+  await open("/", { run: `shop/${RUN}/A1`, session: "s0", follow: false, read: { at: "20.0", by: 5 } }); same([top("#log"), $("#follow").checked], [0, true], "the log");
 };
 cases["back returns to the task, the run and the page"] = async () => {
   await open(); const start = history.length; await run("A1"); await run("A2"); await toGraph(); pick("shop#1"); await pause(60); pick("shed#1"); await pause(60);

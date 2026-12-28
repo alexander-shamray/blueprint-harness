@@ -52,7 +52,7 @@ $("kind").value = $("search").value = ""; chosen = { key: "x", query: {} };
   for (const { texts, follow, top, reset } of given) {
     $("follow").checked = follow ?? $("follow").checked; box.scrollTop = top;
     fetch = async () => ({ ok: true, json: async () => ({ reset, next: 1, session: "s", agents: [], agent: "",
-      entries: texts.map(text => ({ kind: "say", title: "", text })) }) });
+      entries: texts.map(text => ({ kind: "say", title: "", text, place: text })) }) });
     await log();
     seen.push([box.kids.map(row => row.kids[1].textContent), box.scrollTop]);
   }

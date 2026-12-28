@@ -13,3 +13,4 @@
 .say :is(code, pre) { background: var(--bg); border: 1px solid var(--hair); border-radius: var(--round-s); }
 .say code { padding: 0 var(--s1); font: var(--type-s) ui-monospace, Consolas, monospace; } .say pre { padding: var(--s2) var(--s2); }
 .entry.at { outline: 2px solid var(--accent); outline-offset: -1px; }
+#log .edge { display: block; width: 100%; padding: var(--s2) 0; color: var(--dim); text-align: center; }

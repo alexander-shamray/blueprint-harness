@@ -1,5 +1,6 @@
 """A compaction of an executor's context, and the other lines nobody wrote, in its journal and on its card."""
 
+import itertools
 import json
 import os
 import shutil
@@ -77,7 +78,7 @@ const line = body => (body.tag === "details" ? body.kids[0] : body).textContent;
     seen[`${kind}/${words}`] = rows().map(line);
   }
   const folds = rows().filter(body => /^Память/.test(line(body)));
-  process.stdout.write(JSON.stringify({ seen, folds: folds.map(body => body.kids.slice(1).map(kid => kid.textContent)), within: [...within.keys()] }));
+  process.stdout.write(JSON.stringify({ seen, folds: folds.map(body => body.kids.slice(1).map(kid => kid.textContent)), within: [...drawnAt].filter(([, row]) => /^Память/.test(line(row.kids[1]))).map(([place]) => place) }));
 })();
 """
 
@@ -175,10 +176,14 @@ class EntryTests(unittest.TestCase):
 @unittest.skipUnless(shutil.which("node"), "needs node")
 class JournalTests(ScriptCase):
     def drawn(self, parts, *asked):
+        at = itertools.count()
         return self.drive(
             FOLD_DRIVER,
             {
-                "parts": [[e for record in part for e in read_journal.entries(record)] for part in parts],
+                "parts": [
+                    [
+                        {**entry, "place": f"{line}.{number}"} for record, line in zip(part, at)
+                        for number, entry in enumerate(read_journal.entries(record))] for part in parts],
                 "asked": asked or [["say prompt pr compact", ""], ["", ""]]})
 
     def test_the_messages_are_what_was_said_and_given_and_a_line_for_each_compaction(self):
@@ -274,7 +279,7 @@ const cases = {};
 cases["a hit in what stands under a compaction opens its line"] = async () => {
   const log = [{ kind: "say", title: "", text: "one" }, { kind: "compact", title: "Память сжата", text: "" }, { kind: "fold", tool: "Сводка", title: "", text: "the **red** panel" },
     { kind: "say", title: "", text: "two" }], { search } = given, [g] = search.groups;
-  await open("/", null, { log, search: { ...search, groups: [{ ...g, hits: [{ ...g.hits[0], kind: "fold", nth: 2, text: "Сводка the **red** panel" }] }] } });
+  await open("/", null, { log, search: { ...search, groups: [{ ...g, hits: [{ ...g.hits[0], kind: "fold", place: "2.0", text: "Сводка the **red** panel" }] }] } });
   await toSearch(); type($("#look"), "red"); (await until(() => $("#hits .hit"), "the hit")).click();
   const at = await until(() => $(".entry.at"), "the entry"); same([at.querySelector("details").open, at.querySelector("strong").textContent, entries().length], [true, "red", 3], "its line, opened");
 };

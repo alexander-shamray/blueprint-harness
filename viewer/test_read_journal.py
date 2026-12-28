@@ -1,8 +1,11 @@
 import json
+import time
 import unittest
+from unittest import mock
 
 from viewer import read_journal, shared
 from viewer.cases import OTHER, SESSION, Case, called, returned, said
+from viewer.test_compactions import compacted
 
 
 class LogTests(Case):
@@ -44,19 +47,6 @@ class LogTests(Case):
             got = self.runs.log({**self.ask, **query})
             self.assertEqual((True, 1), (got["reset"], len(got["entries"])), query)
 
-    def test_a_long_log_is_read_in_parts(self):
-        self.transcript(*[said("x" * 50) for _ in range(20)])
-        self.addCleanup(setattr, read_journal, "CHUNK", read_journal.CHUNK)
-        read_journal.CHUNK = 60
-        seen, query = 0, {**self.ask, "session": SESSION}
-        while True:
-            got = self.runs.log(query)
-            seen += len(got["entries"])
-            query["from"] = str(got["next"])
-            if not got["more"]:
-                break
-        self.assertEqual(20, seen)
-
     def test_one_entry_is_cut_at_the_limit(self):
         self.transcript(returned("y" * (shared.CUT + 5)))
         self.assertLess(len(self.runs.log(self.ask)["entries"][0]["text"]), shared.CUT + 40)
@@ -84,6 +74,134 @@ class LogTests(Case):
         self.state(session_id="../../secret", worktree="elsewhere")
         with self.assertRaises(shared.NotFound):
             self.runs.log(self.ask)
+
+
+def texts(got):
+    return [entry["text"] or entry["title"] for entry in got["entries"]]
+
+
+class PieceTests(Case):
+    """A journal longer than one answer, whose pieces are of five entries."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("PIECE", 5), ("BEFORE", 2)):
+            self.enterContext(mock.patch.object(read_journal, name, value))
+        self.enterContext(mock.patch.object(read_journal.earlier, "__defaults__", (None, 5)))
+
+    def log(self, **query):
+        return self.runs.log({**self.ask, "session": SESSION, **{name: str(value) for name, value in query.items()}})
+
+    def counted(self, **query):
+        """An answer with its numbers, which the first reading of a journal gives once it is over."""
+        for _ in range(500):
+            got = self.log(count=1, **query)
+            if got["numbers"]:
+                return got
+            time.sleep(0.01)
+        self.fail("never counted")
+
+    def test_the_newest_come_first_and_the_older_before_what_is_held(self):
+        self.transcript(*[said(f"n{n}") for n in range(12)])
+        got = self.log()
+        self.assertEqual([f"n{n}" for n in range(7, 12)], texts(got))
+        self.assertEqual((True, True, False), (got["reset"], got["older"], got["more"]))
+        seen = texts(got)
+        while got["older"]:
+            got = self.log(before=got["first"])
+            self.assertFalse(got["reset"])
+            seen = texts(got) + seen
+        self.assertEqual([f"n{n}" for n in range(12)], seen)
+
+    def test_a_piece_ends_at_its_bytes_and_a_longer_line_comes_whole(self):
+        path = self.transcript(said("a"), said("b" * 900), said("c"), said("d"))
+        with open(path, "ab") as handle:
+            handle.write(b'{"type": "assis')
+        with mock.patch.object(read_journal, "CHUNK", 400):
+            got, seen = self.log(), []
+            while True:
+                seen = [text[0] for text in texts(got)] + seen
+                if not got["older"]:
+                    break
+                got = self.log(before=got["first"])
+        self.assertEqual(["a", "b", "c", "d"], seen)
+
+    def test_an_entry_keeps_its_place_whatever_piece_it_comes_in(self):
+        self.transcript(*[
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": f"{n}{part}"} for part in "ab"]}}
+            for n in range(6)])
+        got = self.log()
+        places = {}
+        while True:
+            for entry in got["entries"]:
+                self.assertEqual(entry["text"], places.setdefault(entry["place"], entry["text"]))
+            if not got["older"]:
+                break
+            got = self.log(before=got["first"])
+        self.assertEqual(12, len(places))
+
+    def test_a_place_far_back_is_opened_with_what_is_about_it(self):
+        self.transcript(*[said(f"n{n}") for n in range(40)])
+        got = self.log()
+        while "n10" not in texts(got):
+            got = self.log(before=got["first"])
+        place = next(entry["place"] for entry in got["entries"] if entry["text"] == "n10")
+        with mock.patch.object(read_journal, "CHUNK", 600):
+            got = self.log(at=place)
+            seen = texts(got)
+            self.assertEqual((["n8", "n9", "n10"], True, True, True), (seen[:3], got["reset"], got["older"], got["more"]))
+            while got["more"]:
+                got = self.log(**{"from": got["next"]})
+                seen += texts(got)
+        self.assertEqual([f"n{n}" for n in range(8, 40)], seen)
+
+    def test_the_numbers_are_of_the_whole_journal(self):
+        link = {"type": "pr-link", "prNumber": 5}
+        self.transcript(link, *[said(f"n{n}") for n in range(10)], link)
+        got = self.log()
+        self.assertIsNone(got["numbers"])
+        got = self.counted(**{"from": got["next"], "first": got["first"]})
+        self.assertEqual({"all": 11, "found": 11, "before": 7, "after": 0}, got["numbers"])
+
+    def test_a_long_journal_is_sifted_here(self):
+        path = self.transcript(
+            *[said(f"{'needle' if n % 3 == 0 else 'hay'} n{n}") for n in range(30)],
+            called("Bash", command="needle"))
+        got = self.log(q="needle")
+        self.assertEqual([f"needle n{n}" for n in (18, 21, 24, 27)] + ["needle"], texts(got))
+        self.assertEqual({"all": 31, "found": 11, "before": 6, "after": 0}, got["numbers"])
+        got = self.log(q="needle", before=got["first"])
+        self.assertEqual([f"needle n{n}" for n in (3, 6, 9, 12, 15)], texts(got))
+        got = self.log(q="needle", before=got["first"])
+        self.assertEqual((["needle n0"], False), (texts(got), got["older"]))
+        self.assertEqual(["needle"], texts(self.log(q="needle", kind="tool result")))
+        got = self.log(q="needel")
+        self.assertEqual(11, got["numbers"]["found"])
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(said(text)) + "\n" for text in ("hay", "needle new"))
+        newer = self.log(q="needle", **{"from": got["next"]})
+        self.assertEqual((["needle new"], 12, 33), (texts(newer), newer["numbers"]["found"], newer["numbers"]["all"]))
+
+    def test_what_a_short_journal_is_sifted_by_is_left_to_the_page(self):
+        self.transcript(said("one"), said("two"))
+        got = self.log(q="one")
+        self.assertEqual((["one", "two"], False), (texts(got), got["sifted"]))
+
+    def test_what_comes_under_a_compaction_is_found_by_its_words(self):
+        fold = {"type": "user", "isCompactSummary": True, "message": {"content": "the harbour"}}
+        path = self.transcript(*[said(f"n{n}") for n in range(8)], compacted(), *[said(f"m{n}") for n in range(8)])
+        got = self.log(q="harbour")
+        self.assertEqual([], got["entries"])
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(fold) + "\n")
+        got = self.log(q="harbour", **{"from": got["next"]})
+        self.assertEqual((["compact", "fold"], 17), ([entry["kind"] for entry in got["entries"]], got["numbers"]["all"]))
+
+    def test_a_shorter_file_is_counted_anew(self):
+        self.transcript(*[said(f"needle{n}") for n in range(20)])
+        self.assertEqual(20, self.log(q="needle")["numbers"]["all"])
+        self.transcript(*[said(f"needle{n}") for n in range(9)])
+        self.assertEqual(9, self.log(q="needle")["numbers"]["all"])
 
 
 if __name__ == "__main__":

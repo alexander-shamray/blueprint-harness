@@ -319,7 +319,8 @@ class Index:
         # `next` is the byte the next pass reads from, `count` how many entries were met, `last` the last one's time and
         # `pull` the last pull request it named. An entry's number is that of its first piece, and the pieces are numbered
         # one after another, since the index keeps the steps between the numbers. An entry of a journal that is gone keeps
-        # its row until its day goes, with no file to it.
+        # its row until its day goes, with no file to it. `count` and `nth` are asked for by nothing, and go with the next
+        # VERSION, since that alone is no reason to read every journal again.
         db.executescript(f"""BEGIN;
             CREATE TABLE state(until INTEGER, remains INTEGER, floor INTEGER, pieces INTEGER);
             INSERT INTO state VALUES(NULL, 0, 0, 0);
@@ -598,7 +599,7 @@ class Reader:
                                         f"FROM day{day} WHERE day{day} MATCH ?"] * len(asked))
             # A cross join keeps SQLite from going through all the day's entries to look each up in what was found.
             rows = self.db.execute(
-                "SELECT DISTINCT e.id, at, file, kind, nth, place, part "
+                "SELECT DISTINCT e.id, at, file, kind, place, part "
                 f"FROM {f'({found}) f CROSS JOIN' if asked else ''} entries e "
                 f"WHERE {'e.id = f.id AND' if asked else ''} at >= ? AND at < ? ORDER BY at DESC, e.id DESC",
                 (*asked, max(day * DAY, self.asked.since), (day + 1) * DAY))
@@ -610,7 +611,7 @@ class Reader:
                 self._weigh(row, alike)
 
     def _weigh(self, row, alike):
-        number, at, file, kind, nth, place, part = row
+        number, at, file, kind, place, part = row
         file = self.files.get(file)
         if file is None or self.asked.kinds and kind not in self.asked.kinds:
             return
@@ -642,7 +643,7 @@ class Reader:
         group["hits"].append({
             "at": at,
             "kind": kind,
-            "nth": nth,
+            "place": f"{place}.{part}",
             "session": file["session"],
             "agent": file["agent"],
             "about": file["about"],

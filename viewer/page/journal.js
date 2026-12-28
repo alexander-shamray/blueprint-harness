@@ -1,7 +1,7 @@
 // The journal of a task: which one is open, its entries, its filters and the place in it.
-import { $, el, sketch, bones, clock, lapse } from "./words.js";
+import { $, el, sketch, bones, clock, lapse, plural } from "./words.js";
 import { mem, phone, inSight, rolls, listSpot } from "./record.js";
-import { lexicon, findable, searchFor, searcher } from "./search.js";
+import { lexicon, findable, searchFor, searcher, REST } from "./search.js";
 import { traced, waysOf, waitedWords, tasksOf } from "./tasks.js";
 import { save, place, screenNow, spotted, go, lose, ask, drawn, latest } from "./frame.js";
 
@@ -9,12 +9,18 @@ import { save, place, screenNow, spotted, go, lose, ask, drawn, latest } from ".
 // by the newest answer about the runs, once `drift` answers in a row have named another.
 let standing = null, drift = 0;
 const reading = () => chosen ?? standing;
-let met = 0, listed = "", chosen = null, cursor = 0, session = "", timer = 0, turn = 0, pull = "", missed = 0;
+let listed = "", chosen = null, session = "", timer = 0, turn = 0, missed = 0;
+// The page holds a part of the journal, from the byte `begins` to the byte `cursor`, which is none before the first answer. There
+// may be `older` entries, and `ahead` newer ones, that it was not given yet. `sifted` is what the server chose its entries by,
+// where they are not all, and `counts` how many there are in the whole journal. `view` is another for each part begun anew.
+let begins = 0, cursor = 0, older = false, ahead = false, sifted = null, counts = null, view = 0;
+// Whether an answer of what is older, or of what is newer, is on its way.
+let digging = false, fetching = false;
+const entire = () => !older && !ahead && !sifted;
 // Whether a phone has the journal on its screen and not the list.
 let opened = false;
-// Where the list and the log are to stand once they are there and shown; whether the whole log has come; the kept agent
-// the server has not yet answered for; and whether the run is to be found in the list, and older runs were asked for to.
-let listAt = mem.list, readAt = null, full = false, guest = "", sought = false, widened = false;
+// Where the list and the log are to stand once they are there and shown; the kept agent the server has not yet answered for; and whether the run is to be found in the list, and older runs were asked for to.
+let listAt = mem.list, readAt = null, guest = "", sought = false, widened = false;
 
 const INLINE = new RegExp([/(?<raw>\\[*~`\[])/, /(?<!`)(?<tick>`+)(?!`)(?<code>.+?)(?<!`)\k<tick>(?!`)/,
   /(?<!\*)\*\*(?=\S)(?!\*\*)(?<strong>(?:`[^`]*`|[^`])+?)(?<=[^\s\\])\*\*(?!\*)/, /(?<![\w*])\*(?=[^\s*])(?<em>(?:`[^`]*`|[^`*])+?)(?<=[^\s\\])\*(?![\w*])/,
@@ -101,14 +107,14 @@ function pieces(node, all = { text: "", at: [] }) {
 // What the search has of each entry drawn, and the words of the log that is open.
 const drawnRows = new WeakMap();
 let spoken = lexicon();
-function entryRow(e) {
-  const row = el("div", "entry"); row.dataset.kind = e.kind; row.dataset.nth = e.nth;
+function entryRow(e, held = span) {
+  const row = el("div", "entry"); row.dataset.kind = e.kind; row.dataset.place = e.place; drawnAt.set(e.place, row);
   // The search finds the text as it was written and as it is shown.
   let text = `${e.tool || ""} ${e.title} ${e.text}`;
   const shown = (cls, written) => { const box = markdown(el("div", cls), written.split("\n")); text += `\n${pieces(box).text}`; return box; };
   let body;
   if (e.kind === "say" || e.kind === "pr") body = shown(`say ${e.kind === "pr" ? "ok" : ""}`, e.text || e.title);
-  else if (e.kind === "compact") { body = el("details"); body.append(el("summary", "dim", e.title)); squeeze = { row, text }; }
+  else if (e.kind === "compact") { body = el("details"); body.append(el("summary", "dim", e.title)); held.squeeze = { row, text }; }
   else {
     const name = e.tool || { prompt: "Задание", error: "✗ Ошибка", result: "Вывод" }[e.kind];
     const first = e.title || e.text.split("\n", 1)[0].slice(0, 200);
@@ -123,15 +129,46 @@ function entryRow(e) {
   drawnRows.set(row, findable(text, spoken));
   return row;
 }
-// The newest compaction drawn, with all its row says, and the row of each entry that stands folded in one, by its number.
-let squeeze = null;
-const within = new Map();
+// What one row draws of several entries may come in two answers, so what is drawn has its ends kept: its newest compaction with
+// all its row says, the entries that go under one and have met none, and its newest and its oldest pull request.
+const pieceEnds = () => ({ squeeze: null, loose: [], pull: null, oldest: null });
+let span = pieceEnds();
+// The row each entry stands in, by its place.
+const drawnAt = new Map();
 // The summary a compaction leaves and the skill loaded again after it go under its line. Gives that line's row.
-function foldIn(e) {
+function foldIn(e, squeeze) {
   const written = markdown(el("div", "say"), e.text.split("\n")), { row } = squeeze;
-  row.lastChild.append(el("p", "dim", e.tool), written); within.set(e.nth, row);
+  row.lastChild.append(el("p", "dim", e.tool), written); drawnAt.set(e.place, row);
   squeeze.text += `\n${e.text}\n${pieces(written).text}`; drawnRows.set(row, findable(squeeze.text, spoken));
   return row;
+}
+
+// The rows of some entries in turn, whose ends are `held`, and those rows of before that say more by them.
+function rowsFor(entries, held) {
+  const rows = [], changed = new Set();
+  for (const e of entries) {
+    // Under a filter the server gives a compaction again once more stands under it.
+    if (sifted && drawnAt.has(e.place)) continue;
+    // A session records its pull request again at every push. What the server sifted has each once.
+    if (e.kind === "pr" && !sifted && held.pull?.title === e.title) { drawnAt.set(e.place, held.pull.row); continue; }
+    if (e.kind === "fold" && held.squeeze) { changed.add(foldIn(e, held.squeeze)); continue; }
+    const row = entryRow(e, held); rows.push(row); changed.add(row);
+    if (e.kind === "pr") { held.pull = { title: e.title, row }; held.oldest ??= held.pull; }
+    if (e.kind === "fold") held.loose.push({ e, row });
+  }
+  return { rows, changed };
+}
+// An older piece goes under what is drawn: a pull request both name stays where it stands, and what met no compaction goes
+// under the piece's last. Gives the piece's rows that are left and the row that took those in.
+function join(rows, piece) {
+  const twice = piece.pull && piece.pull.title === span.oldest?.title && !sifted ? piece.pull.row : null;
+  if (twice) for (const [at, row] of drawnAt) if (row === twice) drawnAt.set(at, span.oldest.row);
+  if (piece.oldest && piece.oldest.row !== twice) span.oldest = piece.oldest;
+  span.pull ??= piece.pull;
+  if (piece.squeeze) for (const { e, row } of span.loose) { row.remove(); foldIn(e, piece.squeeze); }
+  const taken = piece.squeeze && span.loose.length ? piece.squeeze.row : null;
+  span.loose = piece.squeeze ? piece.loose : [...piece.loose, ...span.loose]; span.squeeze ??= piece.squeeze;
+  return { rows: rows.filter(row => row !== twice), taken };
 }
 
 // The answer the log shows, to which new entries are judged as they come.
@@ -140,13 +177,17 @@ const ofKind = rows => { const kinds = $("kind").value.split(" ").filter(Boolean
 const hunt = searcher($("search"), () => ofKind($("log").querySelectorAll(".entry")), next => { quest = next; tell(); save(); });
 function sift(rows) { for (const _ of quest.over(ofKind(rows))); tell(); }
 function tell() {
-  const all = [...$("log").querySelectorAll(".entry")], found = quest.found(), rows = []; tellSifts();
+  const all = [...$("log").querySelectorAll(".entry")]; tellSifts();
+  // Of a journal the page holds a part of, the server has said what is found and how many there are.
+  if (!entire()) { tally(); $("alike").textContent = sifted ? quest.said() : ""; light(all); return; }
+  const found = quest.found(), rows = [];
   for (const row of all) { const out = !found.has(drawnRows.get(row)); if (row.hidden !== out) row.hidden = out; if (!out) rows.push(row); }
   $("count").textContent = `${rows.length} из ${all.length}`; $("alike").textContent = quest.said();
   light(rows);
 }
+const tally = () => { $("count").textContent = counts ? `${counts.found} из ${counts.all}` : ""; };
 // The log is another's: what is typed is looked for in it from the start.
-function anew() { hunt.stop(); squeeze = null; within.clear(); spoken = lexicon(); quest = searchFor($("search").value); $("alike").textContent = ""; light([]); tellSifts(); }
+function anew() { hunt.stop(); view++; begins = 0; older = ahead = digging = false; sifted = counts = null; span = pieceEnds(); drawnAt.clear(); spoken = lexicon(); quest = searchFor($("search").value); $("alike").textContent = ""; light([]); tellSifts(); }
 // What the journal is sifted by, in the one line a phone folds that into.
 function tellSifts() { $("sifts").firstChild.textContent = [...["agent", "kind"].map(name => $(name).selectedOptions[0]?.text), $("search").value.trim() && `«${$("search").value.trim()}»`].filter(Boolean).join(" · "); }
 $("sifts").onclick = () => $("sifts").setAttribute("aria-expanded", String($("sifts").ariaExpanded !== "true"));
@@ -177,69 +218,110 @@ function agents(list, shown) {
 
 // Whose journal it is, bar its agents'.
 const whose = () => chosen ? chosen.query.conduct ? "оркестратор" : "сама задача" : standing.name;
+const queryFor = more => new URLSearchParams({ ...reading().query, session, agent: $("agent").value, ...more });
+// What the journal is to be sifted by, as the server is asked for it, or null.
+const strain = () => { const q = $("search").value.trim(), kind = $("kind").value; return q || kind ? { q, kind } : null; };
+// The newest entries at first, or those about the place to be read at, and then what has come since.
 async function log() {
   clearTimeout(timer);
   if (!reading()) return;
-  const mine = ++turn;
-  let wait = 2000;
+  const mine = ++turn, opening = !cursor, by = opening ? strain() : sifted;
+  let wait = 2000, failed = false;
+  fetching = true;
   try {
-    const query = new URLSearchParams({ ...reading().query, from: cursor, session, agent: $("agent").value });
-    const got = await ask(`/api/log?${query}`);
+    const got = await ask(`/api/log?${queryFor({ ...by, ...opening ? readAt?.at && { at: readAt.at } : { from: cursor, first: begins, ...!entire() && { count: 1 } } })}`);
     if (mine !== turn) return;
     // What stood in place of the log goes with the first answer.
-    if (!cursor) $("log").replaceChildren();
+    if (opening) $("log").replaceChildren();
     // Nothing of a log that starts over is being read yet, but for one the page was opened again on.
-    if (got.reset) { met = 0; $("log").replaceChildren(); anew(); pull = ""; if (session !== got.session) readAt = null; $("follow").checked = !readAt; }
+    if (got.reset) {
+      $("log").replaceChildren(); anew(); if (session !== got.session) readAt = null; $("follow").checked = !readAt;
+      sifted = got.sifted ? by : null; begins = got.first ?? 0; older = !!got.older;
+    }
     if (guest && guest !== got.agent) lose("run", GUEST);
-    guest = ""; full = !got.more;
+    guest = ""; ahead = !!got.more; counts = got.numbers ?? counts;
     [cursor, session] = [got.next, got.session];
     agents(got.agents, got.agent);
-    const tall = $("log").scrollHeight, box = rolls($("log")), top = box.scrollTop, rows = [], changed = new Set();
-    for (const e of got.entries.map(e => ({ ...e, nth: met++ }))) {
-      // A session records its pull request again at every push.
-      if (e.kind === "pr" && pull === (pull = e.title)) continue;
-      if (e.kind === "fold" && squeeze) { changed.add(foldIn(e)); continue; }
-      rows.push(entryRow(e)); changed.add(rows.at(-1));
-    }
-    $("log").prepend(...rows.toReversed());
-    if (changed.size || got.reset) sift(changed);
+    const tall = $("log").scrollHeight, box = rolls($("log")), top = box.scrollTop, { rows, changed } = rowsFor(got.entries, span);
+    if (brow.isConnected) brow.after(...rows.toReversed()); else $("log").prepend(...rows.toReversed());
+    if (changed.size || got.reset) sift(changed); else if (!entire()) tally();
+    tellEdges();
     // What is being read stays where it is while newer entries come in above it.
     if (readAt) settleLog();
-    else if (rows.length) box.scrollTop = $("follow").checked ? 0 : top + $("log").scrollHeight - tall;
-    if (got.more) wait = 0;
+    else if ($("log").scrollHeight !== tall) box.scrollTop = $("follow").checked ? 0 : top + $("log").scrollHeight - tall;
+    // More has come than one answer holds: the newest are read, and not all of it in turn.
+    if (ahead && $("follow").checked) return begin();
+    // What was typed while the first answer was on its way is not what it was sifted by.
+    if (opening && !entire() && JSON.stringify(by) !== JSON.stringify(strain())) return resift(0);
   } catch (e) {
     if (mine !== turn) return;
     if (e.told && guest) { $("agent").value = guest = ""; readAt = null; lose("run", GUEST); return restart(); }
-    if (e.told) $("log").replaceChildren(el("p", "dim", e.message));
+    if (e.told) { anew(); $("log").replaceChildren(el("p", "dim", e.message)); }
     // The session stays: the next answer may be a relaunch's, and the server tells one by it.
     if (e.told) cursor = 0;
-    wait = 5000;
-  }
-  timer = setTimeout(log, wait);
+    wait = 5000; failed = true;
+  } finally { if (mine === turn) fetching = false; }
+  // What is newer than the part held waits for the reader to come near it.
+  if (!ahead || failed) timer = setTimeout(log, wait);
+  reach();
+}
+// The piece before the oldest entry held goes under it, where it moves nothing.
+async function dig() {
+  const mine = view;
+  digging = true;
+  try {
+    const got = await ask(`/api/log?${queryFor({ ...sifted, before: begins })}`);
+    if (mine !== view || !cursor) return;
+    if (got.reset) return begin();
+    const piece = pieceEnds(), { rows: drawn, changed } = rowsFor(got.entries, piece), box = rolls($("log"));
+    // A row over the reader may go under a compaction of the piece.
+    const at = drawnAt.get(spot()?.at), was = at?.offsetTop, { rows, taken } = join(drawn, piece);
+    if (at?.isConnected && at.offsetTop !== was) box.scrollTop += at.offsetTop - was;
+    foot.before(...rows.toReversed());
+    begins = got.first; older = got.older; counts = got.numbers ?? (counts && { ...counts, before: Math.max(0, counts.before - rows.length) });
+    for (const row of drawn) if (!rows.includes(row)) changed.delete(row);
+    if (taken) changed.add(taken);
+    sift(changed); tellEdges(); digging = false; reach();
+  } catch { if (mine === view) setTimeout(() => { if (mine === view) { digging = false; reach(); } }, 5000); }
+}
+// The lines at the ends of the part held say what is past them, and bring it for a reader with no wheel.
+const [brow, foot] = [() => { if (!fetching) log(); }, () => { if (!digging) dig(); }].map(act => { const b = el("button", "edge plain"); b.type = "button"; b.onclick = act; return b; });
+function tellEdges() {
+  const said = (word, n) => `${word}: ещё ${n == null ? "" : `${n.toLocaleString("ru")} `}${n == null ? "записи" : plural(n, "запись", "записи", "записей")}`;
+  if (ahead) { brow.textContent = said("новее", counts?.after); if (!brow.isConnected) $("log").prepend(brow); } else if (brow.isConnected) brow.remove();
+  if (older) { foot.textContent = said("раньше", counts?.before); if (!foot.isConnected) $("log").append(foot); } else if (foot.isConnected) foot.remove();
+}
+// What is past an end is asked for as the reader comes within two windows of it.
+function reach() {
+  if (!cursor || readAt || !inSight($("log"))) return;
+  const { scrollTop, clientHeight, scrollHeight } = rolls($("log"));
+  if (older && !digging && scrollHeight - scrollTop < 3 * clientHeight) dig();
+  if (ahead && !fetching && scrollTop < 2 * clientHeight) log();
 }
 
 const GUEST = "Журнала этого агента больше нет, показан журнал самой задачи";
-// Where the first line of a journal is on the page: under what stays over it.
-const brink = box => phone.matches ? $("top").offsetHeight : box.offsetTop;
-// The entry the reader has at the top, counted from the oldest, since newer ones come in above it, and how far into it.
+// How far each row is under the first line of its journal, which on a phone is under what stays over it. What is over the journal
+// may end between two pixels, and comes later than the rows, so the two are not rounded apart.
+const depths = box => { const from = phone.matches ? $("top").offsetHeight - scrollY : box.getBoundingClientRect().top - box.scrollTop; return row => Math.round(row.getBoundingClientRect().top - from); };
+// The entry the reader has at the top, by its place in the file, since newer ones come in above it, and how far into it.
 function spot() {
   if ($("follow").checked) return null;
-  const box = $("log"), rows = [...box.querySelectorAll(".entry")], top = row => row.offsetTop - brink(box), { scrollTop } = rolls(box);
-  const at = rows.findIndex(row => !row.hidden && top(row) + row.offsetHeight > scrollTop);
-  return at < 0 ? { n: -1, by: 0 } : { n: rows.length - 1 - at, by: scrollTop - top(rows[at]) };
+  const box = $("log"), top = depths(box), { scrollTop } = rolls(box);
+  const row = [...box.querySelectorAll(".entry")].find(row => !row.hidden && top(row) + row.offsetHeight > scrollTop);
+  return row ? { at: row.dataset.place, by: scrollTop - top(row) } : { at: "", by: 0 };
 }
-// What is hidden has no scroll, so a page the reader comes back to is put where it was. An entry a search led to is known
-// by its number among all the session's own, and is marked and opened.
+// What is hidden has no scroll, so a page the reader comes back to is put where it was. An entry a search `led` to is marked and
+// opened. One that is not among the rows has the next older one in its place.
 function settleLog() {
-  if (!inSight($("log")) || !full) return;
-  const box = $("log"), roll = rolls(box), rows = [...box.querySelectorAll(".entry")], row = readAt && rows.at(-1 - readAt.n);
-  const led = readAt?.nth != null && (within.get(readAt.nth) ?? rows.find(each => each.dataset.nth === String(readAt.nth)));
-  if (led) {
-    const fold = led.querySelector("details"); if (fold) fold.open = true;
-    led.className = "entry at"; roll.scrollTop = led.offsetTop - brink(box) - 40;
+  if (!inSight($("log")) || !cursor) return;
+  const box = $("log"), roll = rolls(box), top = depths(box), same = readAt?.at && drawnAt.get(readAt.at), rows = [...box.querySelectorAll(".entry")].filter(row => !row.hidden);
+  const row = same && !same.hidden ? same : readAt?.at && (rows.find(each => parseInt(each.dataset.place) <= parseInt(readAt.at)) ?? rows.at(-1));
+  if (readAt?.led && row && row === same) {
+    const fold = row.querySelector("details"); if (fold) fold.open = true;
+    row.className = "entry at"; roll.scrollTop = top(row) - 40;
   } else if ($("follow").checked) roll.scrollTop = 0;
-  else if (row && readAt.n >= 0) roll.scrollTop = row.offsetTop - brink(box) + readAt.by;
-  readAt = null;
+  else if (row) roll.scrollTop = top(row) + (row === same ? readAt.by : 0);
+  readAt = null; reach();
 }
 function settleList() { if (listAt == null || !inSight($("list")) || !drawn) return; rolls($("list")).scrollTop = !phone.matches ? listAt : listAt > 0 ? listAt + $("list").offsetTop - $("top").offsetHeight : -listAt; listAt = null; }
 function leavePlaces() { listAt ??= listSpot(); readAt ??= spot(); }
@@ -278,7 +360,7 @@ function leave() {
   empty(); stand(); showWays();
 }
 function empty() {
-  clearTimeout(timer); turn++; $("agent").replaceChildren(); $("count").textContent = ""; anew();
+  clearTimeout(timer); turn++; cursor = 0; $("agent").replaceChildren(); $("count").textContent = ""; anew();
   $("log").replaceChildren(el("p", "dim", latest ? "Журналов ещё нет." : "Запуски ещё читаются."), ...latest ? [] : [bones(6)]);
 }
 // The journal for a reader who has chosen none: the open conductor's, else the newest run's. A run with no conductor, or none
@@ -303,7 +385,21 @@ function stand() {
   if (!next) { empty(); return; }
   const kept = next.key === mem.stand ? mem : {}; mem.stand = ""; unroll(kept);
 }
-function restart(from = "") { [cursor, session, full] = [0, from, false]; $("log").replaceChildren(bones(6)); $("count").textContent = ""; anew(); log(); }
+// The part held is begun anew, and stands until the first answer comes.
+function begin() { cursor = 0; log(); }
+function restart(from = "") { session = from; anew(); $("log").replaceChildren(el("p", "dim", "читаю журнал…"), bones(6)); $("count").textContent = ""; begin(); }
+// What is typed or chosen is looked for in the rows the page has, where they are the whole journal, and by the server where not.
+let straining = 0;
+function resift(wait) {
+  clearTimeout(straining);
+  if (cursor && entire()) return hunt.soon(wait);
+  const mine = view;
+  straining = setTimeout(() => {
+    if (mine !== view || !reading()) return;
+    if (!$("follow").checked) readAt ??= spot();
+    $("count").textContent = "читаю журнал…"; begin();
+  }, wait ?? REST);
+}
 // With what is `kept` of a log it is opened again as it was: its agent, and the place in it while the session is the same.
 function choose(next, kept = {}) {
   chosen = next; standing = null; mem.stand = ""; missed = 0; sought = widened = false; lose("run"); go("pushState");
@@ -347,13 +443,13 @@ function letGo() {
 // A toggle does not bubble, so the list hears its folds on the way down. A fold drawn open sends one too.
 $("list").addEventListener("toggle", e => { if (!e.target.open && away()) leave(); }, true);
 $("agent").onchange = () => { readAt = null; restart(); };
-$("search").oninput = () => hunt.soon();
-$("kind").onchange = () => hunt.soon(0);
+$("search").oninput = () => resift();
+$("kind").onchange = () => resift(0);
 // Scrolling down to read stops the jumps to the newest entry; coming back to the top starts them again. The margin is
 // less than an entry's height, so one that comes in above the reader does not start them.
-const followed = () => { if (inSight($("log"))) $("follow").checked = rolls($("log")).scrollTop < 10; };
+const followed = () => { if (inSight($("log"))) $("follow").checked = rolls($("log")).scrollTop < 10 && !ahead; reach(); };
 $("log").onscroll = () => { if (!phone.matches) followed(); }; document.onscroll = () => { if (phone.matches) followed(); };
-$("follow").onchange = () => { if ($("follow").checked) rolls($("log")).scrollTop = 0; };
+$("follow").onchange = () => { if (!$("follow").checked) return; if (ahead) { readAt = null; begin(); } else rolls($("log")).scrollTop = 0; };
 
 // What is kept is the width the list came out at, since the window bounds it.
 function widen(width) {
