@@ -1353,7 +1353,14 @@ class LaunchTests(InRoot):
     def test_a_pull_requests_runs_are_over_only_once_each_completed_in_time(self):
         oid = "c" * 40
         # blueprint-backend's run 49251992665 as GitHub answered it on 2026-12-14, its last write after a rerun.
-        done = {"id": 49251992665, "status": "completed", "conclusion": "success", "updated_at": "2026-12-14T10:04:19Z"}
+        ours = {"full_name": "o/r"}
+        done = {
+            "id": 49251992665,
+            "status": "completed",
+            "conclusion": "success",
+            "updated_at": "2026-12-14T10:04:19Z",
+            "head_repository": ours,
+            "repository": ours}
         at = datetime(2026, 12, 14, 10, 4, 19, tzinfo=timezone.utc).timestamp()
 
         def over(runs, by=at, total=None, head=oid, code=0):
@@ -1375,6 +1382,12 @@ class LaunchTests(InRoot):
         self.assertEqual(["pr", "view", "2771"], asked[0][0][:3])
         self.assertIn(f"head_sha={oid}", asked[1][0][1])
         self.assertEqual({"root"}, {cwd for _, cwd in asked})
+        # A fork's pull request at the same commit has runs of its own, which end when they end.
+        for theirs in ({"full_name": "someone/r"}, None):
+            with self.subTest(theirs=theirs):
+                going = {**done, "status": "in_progress", "head_repository": theirs}
+                self.assertTrue(over([done, going])[0])
+                self.assertFalse(over([going])[0])
         for name, given in {
             "one goes on": dict(runs=[done, {**done, "status": "in_progress"}]),
             "one completed later": dict(runs=[done], by=at - 1),

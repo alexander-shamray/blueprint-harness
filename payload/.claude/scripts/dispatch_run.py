@@ -4289,8 +4289,8 @@ def _end_heavy(step):
 
 
 def _runs_over(root, pr, by):
-    """Whether every workflow run on the pull request's head had completed by `by`, in epoch seconds. No run, more
-    than one page of them, or a read that fails or is not its shape says no, so the wait goes on. So does a limit of
+    """Whether every workflow run on the pull request's head had completed by `by`, in epoch seconds, a fork's run at
+    the same commit aside. No run, more than one page of them, or a read that fails or is not its shape says no, so the wait goes on. So does a limit of
     GitHub's spent since: the wait slept until its reset and has yet to read what ended meanwhile."""
     if gh_limit.met_since(by):
         return False
@@ -4308,9 +4308,13 @@ def _runs_over(root, pr, by):
             return False
         page = json.loads(read("api", f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={oid}&per_page=100"))
         runs = page["workflow_runs"]
-        return bool(runs) and len(runs) == page["total_count"] and all(
+        if len(runs) != page["total_count"]:
+            return False
+        own = [run for run in runs
+               if (run["head_repository"] or {}).get("full_name") == run["repository"]["full_name"]]
+        return bool(own) and all(
             run["status"] == "completed" and datetime.fromisoformat(run["updated_at"]).timestamp() <= by
-            for run in runs)
+            for run in own)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
