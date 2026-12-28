@@ -922,9 +922,9 @@ documents alone, paths under `docs/` or Markdown outside `.claude/`, claims
 those and `docs/`, and the code its issue names is not read, being what the
 document is about. `documents_alone` is the one rule. A file outside them ends
 the reading, committed or not, so `board` and `wake` read such a branch's
-worktree too, and one git cannot read claims every path. A `docs/…` branch
-that changed nothing yet, any other branch and a dispatched executor's row
-read as before.
+worktree too, whoever's row names it, and one git cannot read claims every
+path. The narrower claim itself is not for a `docs/…` branch that changed
+nothing yet, for any other branch or for a dispatched executor's row.
 
 The heaviest group goes first: the one whose merge unblocks the most open
 rows, counted across the task lists of every checkout beside the main
