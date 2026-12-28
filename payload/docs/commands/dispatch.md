@@ -331,15 +331,16 @@ each:
 - the last group of the run to merge with the issue names no part of it in its
   result, or names it as left open too, and the issue holds no answer the run
   had not read by that merge;
-- the result was lost, or kept no such line, and the merge read from GitHub
-  (*Waking*), so nothing says what landed;
+- the result of that last merge was lost, or kept no such line, and the merge
+  read from GitHub (*Waking*), so nothing says what landed, with no such answer
+  either;
 - the cell the dispatcher gave is missing or holds `OWNER`, until a decision the
   merged group did not have is recorded (*The conducted token*);
 - a part left no less to do than the part before it, counted in the words of
   each `left:`, or `PARTS_A_NIGHT` merges of the run, six, have left the issue
   open.
 
-The first asks once. A later part with a record says what is left, and an
+The first two ask once. A later part with a record says what is left, and an
 answer says that the rest goes on, so neither leaves the earlier merge anything
 to ask: backend's run 20261227-160903 asked about one merge again after both
 (blueprint-harness#1727). `tasks place` reads the issue for that answer, and one
