@@ -133,9 +133,19 @@ def _stage(target: Path, result: ApplyResult) -> None:
 def _carries(target: Path, branch: str, result: ApplyResult) -> bool:
     """Whether the sync branch just fetched holds what is staged, at every path apply judged or the sync commit changed.
 
-    The manifest is left out: it names the commit, and its file map is the caller's to compare.
+    Of the manifest only the file map counts, since it also names the commit: a file a config has since kept local moves
+    in that map alone.
     """
     ref = f"refs/remotes/origin/{branch}"
+    shown = subprocess.run(
+        ["git", "show", f"{ref}:{MANIFEST}"],
+        cwd=target,
+        capture_output=True,
+        encoding="utf-8",
+        check=False)
+    wanted = _manifest_files((target / MANIFEST).read_text(encoding="utf-8"))
+    if shown.returncode != 0 or _manifest_files(shown.stdout) != wanted:
+        return False
     names = ("--no-renames", "--name-only", "-z")
     judged = {*result.written, *result.deleted, *result.unchanged}
     judged.update(_git(target, "diff", *names, f"{ref}^", ref).split("\0"))
@@ -371,7 +381,6 @@ def _holding(
 
     The rendered tree is the test, not the payload's commit, so a change to the target's own config still opens one.
     """
-    wanted = _manifest_files((target / MANIFEST).read_text(encoding="utf-8"))
     main = _main(harness) if open_prs else ""
     held: tuple[int, str, str] | None = None
     for number, head in open_prs:
@@ -381,13 +390,7 @@ def _holding(
         if _remote_tip(target, head) is None:
             continue
         _fetch(target, head)
-        shown = subprocess.run(
-            ["git", "show", f"refs/remotes/origin/{head}:{MANIFEST}"],
-            cwd=target,
-            capture_output=True,
-            encoding="utf-8",
-            check=False)
-        if shown.returncode != 0 or _manifest_files(shown.stdout) != wanted or not _carries(target, head, result):
+        if not _carries(target, head, result):
             continue
         if held is None or _is_ancestor(harness, held[1], theirs):
             held = (number, theirs, head)
