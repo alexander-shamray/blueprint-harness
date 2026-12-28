@@ -610,14 +610,16 @@ the week's mean where the readings of that day span less than six hours, and
 when it resets. A night that meets a limit waits for its reset and goes on by
 itself, so the colour is by the hours lost before that reset and not by the
 percent used: grey with none, grey with a pause sign `‖` up to six hours, and
-amber with a longer pause. Red is for an open run that does not go on by itself:
-the account refused, a reset whose time is unknown, or one that passed over 15
-minutes ago with its night still waiting. A mark on the bar is where an even use
-over the window would stand by now. The five hours' window and GitHub's hour go
-by the same rule. The five hours' window is a line under its name, and takes
-the card, name and all, while its state is the worse of the two; each says its
-own age. The page asks no service for it: the
-owner's status line writes the readings to the file that `usage_file` in
+amber with a longer pause. Below 70 % used the card has neither sign nor amber
+whatever the pace, and says when the window resets, with the forecast only once
+the readings since the reset span a day. Red is for an open run that does not go
+on by itself: the account refused, a reset whose time is unknown, or one that
+passed over 15 minutes ago with its night still waiting. A mark on the bar is
+where an even use over the window would stand by now. The five hours' window goes
+by the same rule, and GitHub's hour by the same colours at any percent. The five
+hours' window is a line under its name, and takes the card, name and all, while
+its state is the worse of the two; each says its own age. The page asks
+no service for it: the owner's status line writes the readings to the file that `usage_file` in
 `.harness/conduct.json` names, by default `~/.claude/usage-latest.json`. An idle
 session writes an old reading there again under the present time, and use only
 grows within a window, so the card goes by the lowest percent left seen of its

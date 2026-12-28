@@ -24,6 +24,9 @@ STALE = 15 * MINUTE
 EVERY, KEPT, PACE, ENOUGH = HOUR, 14 * DAY, DAY, 6 * HOUR
 # A night that meets a limit waits for its reset and goes on by itself, so a pause up to this long loses little.
 SHORT = 6 * HOUR
+# Below this percent used a window is `ok` whatever its pace says: early in it the average rests on a few hours, and the
+# forecast swings by days. The forecast is then told only once the readings since the reset span a day.
+WARNED = 70
 # Two answers of one session that come out of order differ by a point or so; an early reset gives back more.
 RISE = 5
 WINDOWS = {"seven_day": ("неделя", 7 * DAY), "five_hour": ("5 часов", 5 * HOUR)}
@@ -178,13 +181,16 @@ def record(root, now=None):
         _save(root, {**_history(root)[0], **found}, [*points, {key: week[key] for key in ("at", "left", "resets_at")}])
 
 
-def _ends(kept, at, left, reset, span, first=None):
-    """(when a window of `span` seconds runs out at the last day's pace, None where that pace never spends it; whether
-    the pace is the window's mean instead, for want of history). `first` is the first reading after an early reset, and
-    nothing before it counts."""
+def _since_reset(kept, at, reset, first=None):
+    """The readings of `kept` before `at` in the window that ends at `reset`. `first` is the first reading after an early
+    reset, and nothing before it counts."""
     week = [each for each in kept if each["at"] < at and abs(each["resets_at"] - reset) < HOUR]
-    if first:
-        week = [first, *(each for each in week if each["at"] > first["at"])]
+    return [first, *(each for each in week if each["at"] > first["at"])] if first else week
+
+
+def _ends(week, at, left, reset, span, first=None):
+    """(when a window of `span` seconds runs out at the last day's pace, None where that pace never spends it; whether
+    the pace is the window's mean instead, for want of history). `week` and `first` are as `_since_reset` has them."""
     day = [each for each in week if at - PACE <= each["at"]]
     mean = not day or at - day[0]["at"] < ENOUGH
     since, had = ((first["at"], first["left"]) if first else (reset - span, 100)) if mean else (
@@ -213,7 +219,7 @@ def _lasting(seconds):
 
 def pause(ends, reset, now):
     """(the level of a window whose tokens end at `ends`, None where they do not; what to say of it). What is lost is the
-    time from there to the reset, and it alone gives the colour."""
+    time from there to the reset, and it alone gives the level."""
     if ends is None or ends >= reset:
         return "ok", f"хватит до сброса {_clock(reset)}"
     near = reset - now < DAY and now - ends < DAY
@@ -251,10 +257,15 @@ def _window(key, newest, kept, now):
         level, said[1] = pause(newest.get("since", at), reset, now)
     # Within a window's first hour there is no pace to go by.
     elif at - start >= HOUR:
-        ends, mean = _ends(kept if key == WEEK else [], at, left, reset, span, first)
-        level, said[1] = pause(ends, reset, now)
+        week, warned = _since_reset(kept if key == WEEK else [], at, reset, first), 100 - left >= WARNED
+        ends, mean = _ends(week, at, left, reset, span, first)
+        told, forecast = pause(ends, reset, now)
         if mean:
-            said[1] += f" (по среднему {'с досрочного сброса' if first else 'за неделю' if key == WEEK else f'за {name}'})"
+            forecast += f" (по среднему {'с досрочного сброса' if first else 'за неделю' if key == WEEK else f'за {name}'})"
+        if warned:
+            level = told
+        if warned or week and at - week[0]["at"] >= DAY:
+            said[1] = forecast
     shown = _shown(level, name, said, left, at, even(start, reset, at))
     return {**shown, "text": f"{shown['text']}, замер {_age(now - at)} назад"} if now - at > STALE else shown
 
