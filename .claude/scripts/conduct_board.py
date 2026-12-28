@@ -4454,7 +4454,7 @@ def viewed(directory):
 
 
 def held_lines(found):
-    """Each repository on pause, once, in the words the run viewer's line has for it, with the wait's own."""
+    """Each repository on pause, once, in the words the run viewer's ready tasks have for it, with the wait's own."""
     held = found["held"] if found else {}
     return [one_line(f"{name}: {place['say']} ({place['why']})") for name, place in held.items()]
 
