@@ -9396,6 +9396,7 @@ class StateLockTests(InRoot):
                 "_note_released",
                 "_note_split",
                 "_note_standing",
+                "_note_ticked",
                 "_record_move",
                 "_unrecorded",
                 "_wake",

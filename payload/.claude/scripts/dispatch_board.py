@@ -907,6 +907,7 @@ BATCH_DAYS = 3
 # What opens the reason a batch is held for, by which `wake` tells it from a row's own.
 BATCH_HELD = "a low findings batch"
 OPEN_ITEM = re.compile(r"^[ \t]*[-*+][ \t]+\[ \][ \t]+(\S.*)$", re.MULTILINE)
+TICKED_ITEM = re.compile(r"^[ \t]*[-*+][ \t]+\[[xX]\][ \t]+\S", re.MULTILINE)
 # The date that helper ends an item on.
 ITEM_ADDED = re.compile(r"\(added (\d{4}-\d{2}-\d{2})\)\s*$")
 
@@ -921,6 +922,19 @@ def batch_items(text):
         except ValueError:
             days.append(None)
     return days
+
+
+def ticked_items(text):
+    """How many items of an issue's checklist are ticked, or None where its text is no checklist: one holds items and no
+    heading above the owner's decisions, as a batch does. A form's answers may hold boxes too, which no merge ticks."""
+    from issue_decisions import ANY_HEADING, HEADING
+    lines = [line.rstrip("\r") for line in text.split("\n")]
+    above = lines[:lines.index(HEADING)] if HEADING in lines else lines
+    own = "\n".join(above)
+    if any(map(ANY_HEADING.match, above)) or not (OPEN_ITEM.search(own) or TICKED_ITEM.search(own)):
+        return None
+    # The whole text, since a tick adds an item only a comment held at the end, below the decisions.
+    return len(TICKED_ITEM.findall(text))
 
 
 def _small_batch(group, open_issues, today):
@@ -2601,6 +2615,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         _field,
         _note_held,
         _note_placed,
+        _note_ticked,
         _record_move,
         _split_records,
         _texts,
@@ -2610,6 +2625,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         cut_short,
         left_open,
         load_state,
+        launch_ticks,
         looped,
         note_loop,
         part_lines,
@@ -2621,7 +2637,8 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         run_dir,
         split_issue,
         split_placed,
-        still_blocked)
+        still_blocked,
+        ticked_since)
     directory = run_dir(args.root, args.run)
     # Only a run `start` opened is written to, so a mistyped name leaves no phantom state.json behind.
     state = load_state(directory)
@@ -2643,6 +2660,9 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         left_open(state.get("groups", {}), args.issue),
         args.issue,
         bodies_from)
+    # Kept in this copy of the state, which `parts_spent` reads below, and in the file once the list is written.
+    ticked = (ticked_since(left_open(state.get("groups", {}), args.issue), args.issue, bodies_from)
+              if args.action == "place" else None)
     if args.action == "lift":
         # Step 0.5's release, made here so a dispatcher that skips reading an answer cannot leave its row held.
         if state.get("conducted") is not True:
@@ -2680,6 +2700,8 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
             cells = _placement(directory, args.issue)
             merges = left_open(state.get("groups", {}), args.issue)
             if merges:
+                if ticked is not None:
+                    after.append(lambda: _note_ticked(directory, next(reversed(merges)), args.issue, ticked))
                 why = rest_held(merges, args.issue, answered_since)
                 if why:
                     after.append(lambda: print(f"#{args.issue} waits on the owner: {why}"))
@@ -2714,6 +2736,9 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
                 args.worktree or f".claude/worktrees/dispatch-{slug}",
                 today)
             moved = {"keys": [r.key for r in group.rows], "rows": [r.line for r in group.rows]}
+            ticks = launch_ticks(directory, group)
+            if ticks:
+                moved["launch_ticks"] = ticks
             undo.append(_record_move(directory, args.group, moved))
             return result
         # Another session's row may carry the same letter, so only the keys this run's move recorded are touched.

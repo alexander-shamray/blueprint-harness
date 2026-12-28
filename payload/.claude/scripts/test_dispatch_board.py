@@ -2489,6 +2489,63 @@ class WriteTests(unittest.TestCase):
                                                      "and the last left no less to do than the one before it\n")
                 self.assertEqual((depends, said), self.placed("P9"))
 
+    def batch(self, ticked, still_open, head="Low findings, one item each."):
+        boxes = ["- [x] `a.py:1` done"] * ticked + ["- [ ] `b.py:2` to do"] * still_open
+        return "\n".join(["Low findings batch", head, "", *boxes, "", "## Owner decisions", ""])
+
+    def parts_of(self, *parts):
+        """What `tasks place` gives after `parts`, each the words left and the issue's text before and after it."""
+        self.start()
+        self.write(FIXTURE)
+        (self.run_dir / "bodies").mkdir(exist_ok=True)
+        given = None
+        for n, (words, before, after) in enumerate(parts):
+            self.assertIn(given, (None, ("none", "")))
+            (self.run_dir / "bodies" / "1683.txt").write_text(before, encoding="utf-8")
+            self.merge(f"P{n}" if n else "S1", [self.left(words)])
+
+            def read(_root, _number, text=after):
+                if text is None:
+                    raise db.Refusal("no answer from GitHub")
+                return text
+            with mock.patch.object(db, "issue_body", read):
+                given = self.placed(f"P{n + 1}")
+        return given
+
+    def test_a_checklists_part_is_judged_by_the_items_it_ticked_and_not_by_the_words_of_its_rest(self):
+        # Backend's batch was held twice in run 20261227-160903, though its open items fell from 98 to 71 to 53.
+        batch, form = self.batch, "### What is wanted"
+        none_ticked = ("OWNER", "#1683 waits on the owner: the last part of this run to land ticked no item of its "
+                                "checklist\n")
+        by_words = ("OWNER", "#1683 waits on the owner: 2 parts of this run landed and the last left no less to do "
+                             "than the one before it\n")
+        for name, parts, expected in (
+            ("fewer items, more words", [(3, batch(0, 9), batch(4, 5)), (8, batch(4, 5), batch(5, 4))], ("none", "")),
+            ("more items filed than ticked", [(3, batch(0, 9), batch(1, 20))], ("none", "")),
+            ("none ticked, fewer words", [(8, batch(0, 9), batch(4, 5)), (3, batch(4, 5), batch(4, 5))], none_ticked),
+            ("none ticked by the first part", [(8, batch(2, 9), batch(2, 9))], none_ticked),
+            (
+                "no checklist: a form with boxes",
+                [(3, batch(0, 9, form), batch(1, 8, form)), (3, batch(1, 8, form), batch(2, 7, form))],
+                by_words),
+            ("unread", [(3, batch(0, 9), None), (3, batch(4, 5), None)], by_words)
+        ):
+            with self.subTest(name):
+                self.assertEqual(expected, self.parts_of(*parts))
+
+    def test_a_checklist_that_shrinks_with_each_part_still_stops_at_the_nights_limit(self):
+        limit = dr.PARTS_A_NIGHT
+        depends, said = self.parts_of(*((3, self.batch(n, 20 - n), self.batch(n + 1, 19 - n)) for n in range(limit)))
+        self.assertEqual("OWNER", depends)
+        self.assertIn(f"{limit} merges of this run left it open", said)
+
+    def test_the_items_a_part_ticked_are_kept_for_the_reports_that_read_no_issue(self):
+        text = self.batch(2, 7)
+        self.parts_of((3, text, text))
+        merges = dr.left_open(dr.load_state(self.run_dir)["groups"], 1683)
+        self.assertEqual({"1683": 0}, merges["S1"]["ticked"])
+        self.assertIn("ticked no item", dr.parts_spent(merges, 1683))
+
     def test_a_conducted_night_keeps_a_held_rest_where_its_conductor_reads_it(self):
         # The conductor's wake reads the night's state while it runs; the task list reaches it only after.
         for conducted in (False, True):
