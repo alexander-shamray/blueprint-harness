@@ -11,6 +11,7 @@ import getpass
 import importlib
 import json
 import os
+import platform
 import re
 import stat
 import subprocess
@@ -664,6 +665,49 @@ def host_lock(path=None, poll=5.0, bound=LOCK_WAIT):
             unlock(handle)
 
 
+def standing():
+    """What this run is matched to an earlier one by, or None where it may neither skip nor be skipped for: on CI, whose
+    run is the proof the local ones rest on, and where git cannot say what the checkout holds."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return None
+    found = suite_select.standing(ROOT)
+    return found and {
+        **harness_timings.checkout(ROOT),
+        "host": platform.node(),
+        "python": platform.python_version(),
+        **found}
+
+
+def green_before(now, selective):
+    """The last green run whose result still stands for what `now` did not change, from the recorded lines, or None.
+
+    A selection rests on a whole run or a selection; the whole suite, on a whole run alone.
+    """
+    if now is None:
+        return None
+    try:
+        text = harness_timings.timings_path().read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    runs, _ = harness_timings.entries("\n".join(line for line in text.splitlines() if now["fork"] in line))
+    return suite_select.last_green(runs, now, ("whole", "selective") if selective else ("whole",))
+
+
+def unchanged(now, green):
+    """Whether `green` ran over the very tree `now` names: said, and recorded as a run that was not made."""
+    if green is None or green["tree"] != now["tree"]:
+        return False
+    left = green.get("left")
+    print(
+        f"shard-harness-suite.py: skipped: nothing changed since the green {green['mode']} run of {green['at']} over "
+        f"tree {now['tree'][:12]}, {green.get('tests', 0)} tests"
+        f"{', which left to CI, whole or in part: ' + ', '.join(left) if left else ''}. One suite still runs by itself "
+        f"with `-m unittest`",
+        flush=True)
+    harness_timings.record({"script": HERE.name, "mode": "unchanged", **now, "wall": 0.0, "exit": 0, "tree": None})
+    return True
+
+
 def main(argv):
     if len(argv) == 3 and argv[1] == "--ids":
         return run_listed(Path(argv[2]))
@@ -683,10 +727,21 @@ def main(argv):
     selective = argv[1:] == ["--selective"]
     mode = "selective" if selective else f"slice {part[0]}/{part[1]}" if part else "whole"
     facts = {"script": HERE.name, "mode": mode}
+    # Asked before the lock too, since a run with nothing to do has no reason to wait for another's.
+    now = None if part else standing()
+    if unchanged(now, green_before(now, selective)):
+        return 0
     try:
         with host_lock() as waited:
             began = time.monotonic()
-            code = discover_and_run(selective=selective, facts=facts, part=part)
+            now = None if part else standing()
+            green = green_before(now, selective)
+            if unchanged(now, green):
+                return 0
+            code = discover_and_run(selective=selective, facts=facts, part=part, green=green and {**green, "now": now})
+            # A tree edited while the run went on is one no run has read whole.
+            if now and standing() == now:
+                facts.update((key, now[key]) for key in ("tree", "fork", "python"))
             # Inside the lock, so two runs' lines never interleave.
             harness_timings.record({
                 **facts,
@@ -720,19 +775,26 @@ def seconds_of(ids):
     return sum(WEIGHT.get(name, UNMEASURED * count) for name, count in counts.items())
 
 
-def selection(found):
+def selection(found, green=None, facts=None):
     """The ids a `--selective` run keeps of `found` and the suites outside `ROOTS` it runs beside them, said with why.
 
-    Past `BOUND` it keeps what is nearest the change and names what is left to CI; with no change read, all of `found`.
-    `suite_select.py` decides; the runner only filters, so every check below still holds over what it kept.
+    The change is what differs from `green`, the last green run, or with none from the fork off `main`; with no change
+    read, all of `found`. `suite_select.py` decides and names what is left to CI, in `facts` too; the runner only filters.
     """
     modules = {}
     for module in dict.fromkeys(test_id.partition(".")[0] for test_id in found):
         source = HERE.parent / f"{module}.py"
         if module.startswith("test_") and source.is_file():
             modules[module] = source.read_text(encoding="utf-8", errors="replace")
-    paths = suite_select.changed(ROOT)
-    keys = suite_select.config_keys(ROOT) if suite_select.CONFIG in (paths or ()) else None
+    facts = {} if facts is None else facts
+    paths = suite_select.since(green["tree"], green["now"]["tree"], ROOT) if green else None
+    # Git may have cleaned the older tree away, and the whole branch is then the change again.
+    tree, after = (green["tree"], f" since the green run of {green['at']}") if paths else (None, "")
+    if tree is None:
+        paths = suite_select.changed(ROOT)
+    elif green.get("left"):
+        facts["left"] = list(green["left"])
+    keys = suite_select.config_keys(ROOT, tree=tree) if suite_select.CONFIG in (paths or ()) else None
     suites = suite_select.outside_suites(ROOT) if paths else {}
     placed = suite_select.outside(paths, suites, ROOT)
     selectors, why = suite_select.select(paths, modules, ROOT, keys=keys, placed=placed)
@@ -747,7 +809,7 @@ def selection(found):
     total = seconds_of(kept) + sum(costs.values())
     if total <= BOUND:
         print(
-            f"shard-harness-suite.py: --selective: {len(paths)} changed path(s) reach {reached}, {len(kept)} of "
+            f"shard-harness-suite.py: --selective: {len(paths)} changed path(s){after} reach {reached}, {len(kept)} of "
             f"{len(found)} tests; CI runs them all: "
             f"{', '.join([*(sorted(selectors) if selectors is not None else modules), *beside]) or 'none'}",
             flush=True)
@@ -763,8 +825,9 @@ def selection(found):
     names = within_bound(tiers)
     run = {test_id for name in names for test_id in groups.get(name, ())}
     left = [*dict.fromkeys(i.partition(".")[0] for i in kept if i not in run), *(s for s in beside if s not in names)]
+    facts["left"] = list(dict.fromkeys([*facts.get("left", ()), *left]))
     print(
-        f"shard-harness-suite.py: --selective: {len(paths)} changed path(s) reach {reached}, {len(kept)} of "
+        f"shard-harness-suite.py: --selective: {len(paths)} changed path(s){after} reach {reached}, {len(kept)} of "
         f"{len(found)} tests and {len(beside)} suite(s) outside, {total:.0f} recorded seconds, past the {BOUND:.0f} "
         f"a local run takes. It runs what is nearest the change, {len(run)} tests: "
         f"{', '.join(sorted(names)) or 'none'}\n"
@@ -802,7 +865,7 @@ def sliced(found, part):
     return mine
 
 
-def discover_and_run(selective=False, facts=None, part=None):
+def discover_and_run(selective=False, facts=None, part=None, green=None):
     """Discover, select under `--selective` or slice under `--slice`, and run what was kept."""
     facts = {} if facts is None else facts
     try:
@@ -816,7 +879,7 @@ def discover_and_run(selective=False, facts=None, part=None):
     facts["discovered"] = len(found)
     outside = []
     if selective:
-        found, outside = selection(found)
+        found, outside = selection(found, green, facts)
         if not found and not outside:
             print("shard-harness-suite.py: no changed path reaches a test, so nothing ran", flush=True)
             facts["tests"] = 0
