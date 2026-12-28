@@ -46,7 +46,9 @@ PAYLOAD_TREE_READERS = (
             "test_harness_legs.WhatTheDecisionLooksAtTests",
             "test_sweep_slices.TheCheckout",
             "test_sweep_slices.TheCheckoutReadsEachFileOnce")),
-    (".claude/scripts/test_*.py", ("test_suite_select.TheTablesNameWhatTheSuitesHold",)),
+    (
+        ".claude/scripts/test_*.py",
+        ("test_suite_select.TheTablesNameWhatTheSuitesHold", "test_suite_side.WhatTestsWindowsStaysThere")),
     ("**/test_*.py", ("test_ci_suites",)),
     (".github/workflows/*", ("test_ci_suites",)),
     ("**/.gitignore", ("test_root_ignore_covers_nested",)),
