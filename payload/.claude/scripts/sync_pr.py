@@ -832,13 +832,14 @@ def required_checks(number, pin):
     required = required_contexts()
     reported, pending = reported_checks(number, oid)
     missing = sorted(required - reported)
-    # A failed check ends the read as failed whatever still runs, and what one of those starts is not listed yet.
-    if missing and pending:
-        raise Refusal(f"#{number}: {', '.join(missing)} not reported on {oid} while {', '.join(pending)} still pending; "
-                      "read again once they settle")
     code, _, err = run(["git", "merge-base", "--is-ancestor", MAIN, oid])
     if code not in (0, 1):
         raise Refusal(f"git merge-base --is-ancestor failed: {_line(err)}")
+    # A failed check ends the read as failed whatever still runs, and what one of those starts is not listed yet. A
+    # head behind main is answered all the same, since the rebase is owed whichever it is.
+    if missing and pending and code == 0:
+        raise Refusal(f"#{number}: {', '.join(missing)} not reported on {oid} while {', '.join(pending)} still pending; "
+                      "read again once they settle")
     report = {"head": oid, "required": sorted(required), "missing": missing, "behind_main": code == 1}
     return missing, json.dumps(report)
 
