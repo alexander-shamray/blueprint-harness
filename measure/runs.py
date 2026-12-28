@@ -23,7 +23,9 @@ _ONE_FILE = re.compile(r"-p[ =]?[\"']?(?!test_?\*\.py)[\w*.]+")
 _CLASS = re.compile(r"\btest_\w+(?:\.py)?[. ][A-Z]\w*|\s-k\s")
 _WAIT = re.compile(r"\bpr-checks\.sh\b[^\n;|&]*--(?:watch|rerun)")
 _MOVES = re.compile(r"\bgit push\b|git-push-force\.sh|git-rebase-onto-main\.sh|git-reword-pr\.sh|git-trailer-pr\.sh")
-_OPENS, _LANDS = "gh-pr-create.sh", "gh-pr-merge.sh"
+# The helper run with its arguments, not a search for its name.
+_OPENS = re.compile(r"\bbash\s+\S*gh-pr-create\.sh[\"']?\s+\w")
+_LANDS = re.compile(r"\bbash\s+\S*gh-pr-merge\.sh[\"']?\s+\d+\s+\w")
 _ENDED = re.compile(r"<tool-use-id>([\w-]+)</tool-use-id>")
 KINDS = ("class", "module", "suite", "selective", "whole")
 
@@ -51,7 +53,7 @@ def _seconds(entry):
 def read(transcript):
     """What one session ran: `{"runs": [(kind, seconds)], "waits": [(seconds, replaced)], "landing": seconds}`, or None
     where it merged nothing. A run whose end is not in the transcript has None for its seconds."""
-    calls, ends, notices = {}, {}, {}
+    calls, ends, notices, refused = {}, {}, {}, set()
     for entry in stops._lines(transcript):
         at = _seconds(entry)
         if at is None or entry.get("isSidechain"):
@@ -64,15 +66,18 @@ def read(transcript):
                 calls[part.get("id")] = (at, str(given.get("command", "")), bool(given.get("run_in_background")))
             elif part.get("type") == "tool_result":
                 ends.setdefault(part.get("tool_use_id"), at)
+                if part.get("is_error"):
+                    refused.add(part.get("tool_use_id"))
         # A background task's result comes at once and its end in a notice.
         kinds = {part.get("type") for part in stops._parts(entry) if isinstance(part, dict)}
         if entry.get("type") == "user" and "tool_result" not in kinds:
             for name in _ENDED.findall(stops._flatten((entry.get("message") or {}).get("content") or "")):
                 notices.setdefault(name, at)
-    lands = [at for at, command, _ in calls.values() if _LANDS in command]
+    done = [(at, command) for name, (at, command, _) in calls.items() if name in ends and name not in refused]
+    lands = [at for at, command in done if _LANDS.search(command)]
     if not lands:
         return None
-    opens = [at for at, command, _ in calls.values() if _OPENS in command]
+    opens = [at for at, command in done if _OPENS.search(command)]
     moves = [at for at, command, _ in calls.values() if _MOVES.search(command)]
     runs, waits = [], []
     for name, (at, command, behind) in calls.items():
