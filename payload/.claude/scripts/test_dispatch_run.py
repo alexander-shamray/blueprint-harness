@@ -4592,7 +4592,12 @@ class WakeTests(InRoot):
         with mock.patch.object(dr, "main_checkout", return_value=self.root):
             own = dr.checked_out(self.root, "feat/a1")
             self.assertNotIn("src/hub.cs", own)
-            self.assertEqual(own | {"src/hub.cs"}, dr.held_by(self.root, "feat/a1"))
+            # `run` starts one again after a crash or a window's limit without a word in the state.
+            for status in dr.ACTIVE:
+                with self.subTest(status=status):
+                    entry["status"] = status
+                    dr.save_state(state_dir(), state)
+                    self.assertEqual(own | {"src/hub.cs"}, dr.held_by(self.root, "feat/a1"))
             # A group that ended holds its branch's files alone.
             entry["status"] = "done"
             dr.save_state(state_dir(), state)
