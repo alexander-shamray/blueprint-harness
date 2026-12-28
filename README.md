@@ -1053,6 +1053,10 @@ The viewer's suites go with its parts: `test_page_<part>.py` holds what
 `viewer/page/<part>.js` shows, and `test_read_<part>.py` what
 `viewer/read_<part>.py` reads. After a change to a part run its own suite first,
 as `py -3.12 -m unittest viewer.test_page_tasks`, and the whole before the push.
+A part with no suite of its name is held by others: `read_resources.py` by
+`test_page_resources.py`, `test_api_limit.py` and `test_read_nights.py`,
+`lookup.js` by `test_page_memory.py` and `test_page_screens.py`, and `words.js`,
+`record.js` and `start.js`, which every page draws with, by the whole.
 
 `test_page_memory.py` runs the page in a headless Chrome or Edge,
 four at once and in about two minutes, and is skipped where a machine outside
