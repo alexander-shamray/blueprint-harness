@@ -783,6 +783,14 @@ after an end its night has not read, and `lost`, no process and no word of an
 end, are a night to look at. A merge is not asked of GitHub here, so a group the
 card calls merged is `closing`.
 
+**A row that holds a night is said.** On 2026-12-28 another session's row
+stood a backend night's every executor still, and only the night's report said
+so, once it had ended (#1747). So `status` prints `held by a row: <step> <repo>
+<issue> on <branch> holds <group>, … since <time>` for each *In progress* row no
+group of a running night works on, by the night's `row_holds`
+(`docs/commands/dispatch.md`, *Waking*), while its last wake's `held_back` still
+has a group of it. The row is another session's, to finish or to end.
+
 **The tasks are said in four numbers.** `status` prints `tasks: <n> ready; <n> in
 work; <n> standing (<n> <reason>, …); <n> done`, from `Runs.totals`, the function
 the run viewer leads with (`README.md`, *The run viewer*), so the two count

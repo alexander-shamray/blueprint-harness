@@ -1717,6 +1717,25 @@ class WhatANightCanStart(Workspace):
         self.assertIsNone(cb.free_change(self.run_dir))
         self.assertEqual((2, 0), tuple(cb.load(self.run_dir, "state.json")["idle"][key] for key in ("idle", "usable")))
 
+    def test_status_names_the_row_of_another_session_that_holds_a_night_while_it_does(self):
+        self.held_night()
+        since = cb.now() - timedelta(hours=2)
+        row = {"#1690 on docs/design": {"since": since.isoformat(timespec="seconds"), "holds": ["C1", "F11"]}}
+
+        def said(**state):
+            self.night("s1", BACKEND, 4, running=("X3", "B7"), **state)
+            return [line for line in self.main("status", "--run", self.run_name)[1].splitlines()
+                    if line.startswith("held by a row: ")]
+        stamp = since.astimezone().isoformat(timespec="minutes")
+        held = {"C1": "overlaps an In progress row", "F11": "overlaps an In progress row"}
+        self.assertEqual(
+            [f"held by a row: s1 {BACKEND} #1690 on docs/design holds C1, F11 since {stamp}"],
+            said(held_back=held, row_holds=row))
+        # A wake that ended before its pick cleared what is held and left the row's span.
+        self.assertEqual([], said(held_back={}, row_holds=row))
+        self.assertEqual([], said(held_back={"C1": "no slot left"}, row_holds=row))
+        self.assertEqual([], said(held_back=held), "a night whose /dispatch names no row yet")
+
     def test_a_night_takes_back_what_its_overlaps_held_once_they_clear(self):
         backend, _ = self.held_night()
         self.wake()
