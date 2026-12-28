@@ -50,8 +50,8 @@ against a throwaway repository. The testing document `docs/harness-local.md`
 
 The `gates` job in [`gates.yml`](../workflows/gates.yml), which posts this
 gate's verdict on the head as the `commit-gate` commit status, the
-`commit-gate` check, on every pull request event with no path filter; a
-stand-down concludes as a pass. Dependabot's
+`commit-gate` check, on every event of a pull request into `main` with no path
+filter; a stand-down concludes as a pass. Dependabot's
 commits carry no trailer, so the gate stands down only where Dependabot
 opened the pull request and every commit's author and committer are
 Dependabot's. The

@@ -121,7 +121,7 @@ network. The live invocation is in [`gates.yml`](../workflows/gates.yml) and in 
 The `gates` job in [`gates.yml`](../workflows/gates.yml), which runs every
 gate of that workflow but the duplication gate and posts this one's verdict
 on the head as the `closure-gate` commit status, the `closure-gate` check,
-on every pull request with no path filter, and on `edited` as well as
+on every pull request into `main` with no path filter, and on `edited` as well as
 pushes, because a description edit with no push behind it can break the
 claim; each run marks the check pending before it judges, so the verdict on
 the old description does not stand meanwhile. **The gate that judges is read
