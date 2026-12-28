@@ -49,8 +49,8 @@ const box = $("log"), seen = [];
 Object.defineProperty(box, "scrollHeight", { get: () => 100 * box.kids.length });
 $("kind").value = $("search").value = ""; chosen = { key: "x", query: {} };
 (async () => {
-  for (const { texts, follow, top, reset } of given) {
-    $("follow").checked = follow ?? $("follow").checked; box.scrollTop = top;
+  for (const { texts, follow, top, reset, anew } of given) {
+    $("follow").checked = follow ?? $("follow").checked; box.scrollTop = top; if (anew) cursor = 0;
     fetch = async () => !texts ? { ok: false, json: async () => ({ error: "none" }) } : ({ ok: true, json: async () => ({ reset, next: 1, session: "s", agents: [], agent: "",
       entries: texts.map(text => ({ kind: "say", title: "", text, place: text })) }) });
     await log();
@@ -250,6 +250,9 @@ class JournalPageTests(RunsCase):
         drawn, refused = {"texts": ["a"], "follow": True, "top": 0}, {"texts": None, "follow": True, "top": 0}
         shown = self.drive(LOG_DRIVER, [{**drawn, "reset": True}, refused, {**drawn, "texts": ["b"]}, refused, refused])
         self.assertEqual([["a"], ["a"], ["b", "a"], ["b", "a"], ["none"]], [rows for rows, _ in shown])
+        # As one sifted by another word is asked for from its start, with the old entries still there.
+        shown = self.drive(LOG_DRIVER, [refused, {**drawn, "reset": True}, {**refused, "anew": True}])
+        self.assertEqual([["none"], ["a"], ["a"]], [rows for rows, _ in shown])
 
     def test_an_exact_entry_puts_the_similar_ones_away(self):
         entry = lambda text: {"kind": "say", "title": "", "text": text, "place": text}
