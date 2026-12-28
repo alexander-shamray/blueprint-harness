@@ -356,7 +356,7 @@ class TheRun(Workspace):
         self.assertEqual([f"the machine slept {kept[0]['from'][:10]} 03:41 to 04:32; 03:41 to 04:32"], slept())
 
     def test_status_counts_the_tasks_as_the_run_viewer_does(self):
-        from viewer import run_viewer
+        from viewer import read_nights, run_viewer
         self.start()
         self.tasks(
             BACKEND,
@@ -367,7 +367,7 @@ class TheRun(Workspace):
         now = cb.now()
         self.put(night / "A1.session.json", json.dumps({"ended": now.isoformat()}))
         # One day for the stamp and every reader of it, so a midnight between them changes nothing.
-        self.enterContext(mock.patch.object(run_viewer, "date", mock.Mock(wraps=date, today=now.date)))
+        self.enterContext(mock.patch.object(read_nights, "date", mock.Mock(wraps=date, today=now.date)))
         found = run_viewer.Runs(self.root, pulls=run_viewer.Unasked).totals(self.run_name)
         self.assertEqual(
             [1, 0, 3, 2, 2],

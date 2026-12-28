@@ -19,7 +19,15 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from viewer import read_journal, read_pulls, read_resources, run_viewer as rv, search_index, shared, task_graph
+from viewer import (
+    read_journal,
+    read_nights,
+    read_pulls,
+    read_resources,
+    run_viewer as rv,
+    search_index,
+    shared,
+    task_graph)
 from viewer.whole_page import IMPORT, part, whole
 import conduct_board
 import gh_limit
@@ -63,7 +71,7 @@ def brief(counts):
 def fixed_day():
     day = date.today()
     with contextlib.ExitStack() as held:
-        for each in (read_pulls, rv):
+        for each in (read_nights, read_pulls, rv):
             held.enter_context(mock.patch.object(each, "date", mock.Mock(wraps=date, today=lambda: day)))
         yield day
 
@@ -197,7 +205,7 @@ class OverviewTests(Case):
         later, at = self.working(said("the owner's"), session=SESSION.replace("1", "2"), started=timedelta(minutes=1))
         began[later] = at
         self.state(status="relaunch", session_id=SESSION)
-        with mock.patch.object(rv, "_created", began.get):
+        with mock.patch.object(read_nights, "_created", began.get):
             group = self.group()
             self.assertEqual(("running", True, "alive"), tuple(group[k] for k in ("status", "alive", "last")))
             # The page was reading the dead session, and an agent of it.
@@ -386,7 +394,7 @@ class OverviewTests(Case):
         self.put(self.night / "A1.pid", "0")
         self.transcript(said("the launch before"))
         path, at = self.working(said("last words"), session=OTHER)
-        with mock.patch.object(rv, "_created", {path: at}.get):
+        with mock.patch.object(read_nights, "_created", {path: at}.get):
             for status, session in (
                 ("running", None),
                 ("relaunch", SESSION),
