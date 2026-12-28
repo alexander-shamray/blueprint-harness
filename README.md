@@ -246,7 +246,10 @@ line of its card says in words what the session does now: `/branch`,
 *открывает pull request*), any other skill as *команда /<name>*, the agents it
 waits for by their number (*ждёт проверяющих: 2*), and a shell command by the
 description its call has. One with no description is *выполняет команду*, its
-text in the tooltip.
+text in the tooltip. A line above it warns of an executor whose context was
+compacted three times or more in the last 30 minutes, *память сжимается часто: 7
+раз за 30 минут*, since it works slowly and reads the same files again;
+`conduct_board.py status` names it by the same rule.
 
 The page, a night's panel and a card on it are three grounds, each a step from
 the next in both themes, so a card is told from its panel without its frame.
@@ -271,6 +274,13 @@ conductor, and its search, its kinds and its agents act on that. With no such
 run it is the last task of the newest open night, and with nothing open the
 newest finished run's conductor, or that run's last task where it had none. A
 newer one takes its place, but not while the reader has scrolled down in it.
+
+A compaction is one dim line of the journal, *Память сжата: 172 → 32 тыс.
+токенов, 1 мин 33 с*, with its summary and the skill loaded again after it folded
+under it. Of the kinds of entry, *сообщения* is what the session said, what it was
+given and the compactions. What Claude Code writes itself is no task and stands
+under *всё* alone, a background task's end as one line with its name and how it
+ended.
 
 **What waits for the owner is one list**, *Ждёт вас*, at the top of the journal.
 Its length stands at the right of the header, over every view, as a link that
