@@ -155,7 +155,7 @@ class Resources:
                 found.append(source(f"{name}: список задач", wrong="не читается" if repo["error"] else ""))
             found.append(source(f"{name}: GitHub", repo["asked"], repo["unread"], OLD))
             if inside and repo["start"] and repo["start"]["place"] == "held":
-                # Nobody surveys it until its pause ends, so its age is no fault.
+                # No night there needs its survey fresh until the pause ends, so its age is no fault.
                 read = conduct_board.moment(repo["read"])
                 found.append(source(
                     f"{name}: обзор оркестратора",

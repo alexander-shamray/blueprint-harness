@@ -1137,7 +1137,7 @@ class GraphTests(Case):
                 {"at": ago(minutes), "left": 5, "runners": {"own/shop": {"queued": 0, "running": 1}}})
             shown = listed()
             self.assertEqual([wrong] * 2, [shown[name]["wrong"] for name in ("Минуты GitHub", "Раннер shop")])
-        # Nobody surveys a repository on pause, so the age of its survey is told and is no fault.
+        # No night needs the survey of a repository on pause fresh, so its age is told and is no fault.
         self.put(self.night / "report.md", "x")
         self.planned(self.wait("s1"), self.run_of("s2", "shop", "s1"))
         read = datetime.now().astimezone() - timedelta(days=3)
