@@ -247,7 +247,7 @@ def public_address(url):
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname:
         return None
-    return f"https://{parts.hostname}{parts.path}"
+    return f"https://{parts.netloc.rpartition('@')[2]}{parts.path}"
 
 
 def snapshot(root, objects):
