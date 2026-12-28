@@ -20,8 +20,8 @@ def call(minute, name, command, behind=False):
     return {"type": "assistant", "timestamp": at(minute), "message": {"content": [part]}}
 
 
-def result(minute, name):
-    part = {"type": "tool_result", "tool_use_id": name, "content": "ok"}
+def result(minute, name, error=False):
+    part = {"type": "tool_result", "tool_use_id": name, "content": "ok", "is_error": error}
     return {"type": "user", "timestamp": at(minute), "message": {"content": [part]}}
 
 
@@ -66,13 +66,15 @@ class OneSession(unittest.TestCase):
         call(0, "a", "py -3.12 -m unittest test_x"),
         result(2, "a"),
         call(3, "b", "bash .claude/scripts/gh-pr-create.sh x"),
+        result(3, "b"),
         call(4, "c", "bash .claude/scripts/pr-checks.sh 7 --rerun", behind=True),
         result(4, "c"),
         call(6, "d", "git push origin fix/x"),
         notice(10, "c"),
         call(12, "e", "bash .claude/scripts/pr-checks.sh 7 --rerun", behind=True),
         notice(20, "e"),
-        call(23, "f", "bash .claude/scripts/gh-pr-merge.sh 7 abc"))
+        call(23, "f", "bash .claude/scripts/gh-pr-merge.sh 7 abc"),
+        result(24, "f"))
 
     def test_a_wait_ends_at_its_notice_and_one_pushed_over_is_on_a_replaced_head(self):
         self.assertEqual(
@@ -80,16 +82,24 @@ class OneSession(unittest.TestCase):
             runs.read(self.write(*self.SESSION)))
 
     def test_a_session_that_merged_nothing_is_not_counted(self):
-        self.assertIsNone(runs.read(self.write(*self.SESSION[:-1])))
+        self.assertIsNone(runs.read(self.write(*self.SESSION[:-2])))
+
+    def test_a_merge_only_named_or_refused_is_no_merge_and_a_create_only_named_opens_nothing(self):
+        named = call(23, "f", "grep -n oid .claude/scripts/gh-pr-merge.sh")
+        for landing in ((named, result(24, "f")), (self.SESSION[-2], result(24, "f", error=True))):
+            with self.subTest(landing=landing):
+                self.assertIsNone(runs.read(self.write(*self.SESSION[:-2], *landing)))
+        early = (call(0, "g", "cat .claude/scripts/gh-pr-create.sh"), result(1, "g"))
+        self.assertEqual(1200.0, runs.read(self.write(*early, *self.SESSION))["landing"])
 
     def test_a_run_with_no_end_is_counted_with_no_time(self):
-        row = runs.read(self.write(call(0, "a", "py -m unittest test_x"), self.SESSION[-1]))
+        row = runs.read(self.write(call(0, "a", "py -m unittest test_x"), *self.SESSION[-2:]))
         self.assertEqual(([("module", None)], None), (row["runs"], row["landing"]))
         self.assertEqual({"calls": 1, "hours": 0.0}, runs.summarise([row])["runs"]["module"])
 
     def test_the_command_sums_the_newest_sessions_that_merged(self):
         self.write(*self.SESSION, name="one")
-        self.write(*self.SESSION[:-1], name="unmerged")
+        self.write(*self.SESSION[:-2], name="unmerged")
         for more, counted in (([], 1), (["--last", "1"], 1), (["--until", "2026-12-27", "--since", "2026-12-27"], 0)):
             with self.subTest(more=more), contextlib.redirect_stdout(io.StringIO()) as said:
                 runs.main(["--project", "p", "--root", str(self.root), "--since", "2026-12-28", *more])

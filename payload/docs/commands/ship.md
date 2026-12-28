@@ -984,21 +984,21 @@ a lease would be satisfied by them because they have been fetched.
 
 **A fix runs what it reaches, and the whole set runs once, on the head that
 merges.** A round's fixes are replaced by the next round's, so a whole run
-after each proves heads nobody merges. Over 153 sessions that merged in
+after each proves heads nobody merges. Over 143 sessions that merged in
 blueprint-harness from 2026-12-25 to 2026-12-28, a session ran suites 8 times
-at the median and 19 at the ninetieth percentile, 47 hours in all
-(blueprint-harness#1746). Told apart, most of that was already narrow: 453
-calls of one class took 11.6 hours and 865 of whole modules 27.1, against 65
-of a directory's suites or the runner's whole one with 6.7. So the rule holds
+at the median and 19 at the ninetieth percentile, 45 hours in all
+(blueprint-harness#1746). Told apart, most of that was already narrow: 430
+calls of one class took 10.9 hours and 822 of whole modules 26.2, against 57
+of a directory's suites or the runner's whole one with 6.0. So the rule holds
 what sessions mostly do, and names the tool for it: `--selective`, which after a
 green run takes only what changed since and skips a tree that did not change
 (`docs/harness-boundaries.md`, *The suite's shard runner*). What a fix breaks
 further off is CI's to find, on each push and on the head that merges.
 
 **A round and the checks of its head run side by side.** The reviewer reads the
-diff, which no check changes, so waiting first only adds the wait. Of the 341
-waits of those sessions 181 were on a head pushed over later. They are mostly
-short, 4.1 of 22.2 hours, since the push ended them, but each is a wake that
+diff, which no check changes, so waiting first only adds the wait. Of the 318
+waits of those sessions 169 were on a head pushed over later. They are mostly
+short, 3.6 of 20.5 hours, since the push ended them, but each is a wake that
 sends the whole context again. The checks are read once before a push, so a
 failure CI has found already is mended in that push and costs no round of its
 own. That read's exits, 8 for one pending included, are answers and not the
