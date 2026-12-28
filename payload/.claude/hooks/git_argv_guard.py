@@ -3735,11 +3735,26 @@ def foreign_git(name, script):
     empty string where it runs no git."""
     cmd = name == "cmd"
     quotes, ends, escape = ('"', "&|()\n", "^") if cmd else ("'\"", ";&|(){}\n", "`")
-    pieces, piece, quote, joined, index = [], "", "", ";", 0
+    pieces, piece, quote, joined, index, nested = [], "", "", ";", 0, []
     while index < len(script):
         char, following = script[index], script[index + 1:index + 2]
         index += 1
-        if char == escape and following and not (quote and (cmd or quote == "'")):
+        opens_word = not quote and piece[-1:].strip() == ""
+        if not cmd and opens_word and (char == "#" or char + following == "<#"):
+            # A comment, whose apostrophe opens no quote.
+            end = script.find("\n" if char == "#" else "#>", index)
+            index = len(script) if end < 0 else end + 2 * (char == "<")
+        elif not cmd and quote == '"' and char + following == "$(":
+            # A string's subexpression runs whatever the string is for.
+            end = _closing_paren(script, index + 1)
+            end = len(script) if end is None else end
+            nested.append(foreign_git(name, script[index + 1:end]))
+            piece += script[index - 1:end + 1]
+            index = end + 1
+        elif not cmd and opens_word and char + following == "*>":
+            # Every stream at once, which bash spells with no `*`.
+            continue
+        elif char == escape and following and not (quote and (cmd or quote == "'")):
             index += 1
             piece += " " if following == "\n" else (
                 "\\" + following if not quote or following in "\"$`" else following)
@@ -3748,7 +3763,7 @@ def foreign_git(name, script):
             piece += char
         elif char == "\\":
             piece += "/"
-        elif cmd and (char in "$`" or char == "'" and not quote):
+        elif cmd and (char in "$`" or char in "';" and not quote or char == "#" and opens_word):
             piece += "\\" + char
         elif char in ends and not quote and not (char == "&" and piece.endswith(">")):
             pieces.append((joined, piece))
@@ -3788,7 +3803,7 @@ def foreign_git(name, script):
             runs_git = True
         kept += (f" {'&&' if joined == '&&' and not broken else ';'} " if kept else "") + piece
         broken = False
-    return kept if runs_git else ""
+    return "; ".join(filter(None, [kept if runs_git else "", *nested]))
 
 
 def evaluated_scripts(tokens, feeders=None):
