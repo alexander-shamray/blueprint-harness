@@ -6,7 +6,7 @@ from viewer import run_viewer as rv
 
 
 class PartReasonTests(unittest.TestCase):
-    def test_each_reason_the_parts_of_an_issue_are_held_for_is_in_russian(self):
+    def test_each_reason_the_parts_of_an_issue_are_held_for_is_the_conductors_and_in_russian(self):
         for reason in (
             "S1 merged without saying that a part of it landed",
             "6 merges of this run left it open, and a night takes at most 6",
@@ -17,6 +17,7 @@ class PartReasonTests(unittest.TestCase):
                 said = rv.task_graph.ended(reason)
                 self.assertNotRegex(said, "записала: |part|merge")
                 self.assertRegex(said, "[а-я]")
+                self.assertRegex(reason, rv.task_graph.CONDUCTORS)
 
 
 if __name__ == "__main__":

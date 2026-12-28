@@ -77,7 +77,7 @@ ON_OWNER, YOURS = "waits on a human", "ждёт вас"
 CONDUCTORS = re.compile(
     r"(?:(?:it yielded its seat \d+ times in a row and is held again|stopped mid-run): )?"
     r"(?:runner:|network:|checks:|CI is (?:not green|red)\b|main-red-guard\b).*|stopped mid-run: .*|\S+ merged without saying that a part .*"
-    r"|\d+ (?:merges|parts) of this run .*",
+    r"|(?:\d+ (?:merges|parts)|the last part) of this run .*",
     re.DOTALL)
 AT_CONDUCTOR, UNSAID = "ответ нужен оркестратору", "помечена OWNER, но не сказано, что вам решать"
 # After how long such a one with no answer is late.
