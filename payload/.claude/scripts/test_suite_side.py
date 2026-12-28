@@ -336,6 +336,9 @@ class Child(Base):
 class Fixture(unittest.TestCase):
     def setUp(self): self.on = sys.platform
     def test_a(self): pass
+class Over(Fixture):
+    def setUp(self): super().setUp()
+    def test_b(self): pass
 '''
 
 
@@ -352,7 +355,8 @@ class WhatTestsWindowsStaysThere(unittest.TestCase):
             ("Mixed", "test_path"),
             ("Child", "test_inherited"),
             ("Child", "test_plain"),
-            ("Fixture", "test_a")) if judge(cls, test)}
+            ("Fixture", "test_a"),
+            ("Over", "test_b")) if judge(cls, test)}
         self.assertEqual(
             {
                 "Whole.test_a",
@@ -362,7 +366,8 @@ class WhatTestsWindowsStaysThere(unittest.TestCase):
                 "Mixed.test_under_an_if",
                 "Mixed.test_path",
                 "Child.test_inherited",
-                "Fixture.test_a"},
+                "Fixture.test_a",
+                "Over.test_b"},
             kept)
 
     def test_a_module_nobody_could_read_stays_on_windows(self):
