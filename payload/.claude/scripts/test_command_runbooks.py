@@ -205,7 +205,7 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         drain = ship[ship.index("- **An issue titled `Low findings batch`**"):ship.index("- **A dispatched issue too large")]
         for said in (
             "the PR names it `Refs #<n>`, never closing it",
-            "A run takes one part, at most 15 open items, printed before any code is read",
+            "A run takes one part, at most 15 open items or the target's `batch_part`, printed before any code is read",
             "py -3.14 .claude/scripts/dispatch_board.py batch <n>",
             "An item left out that a fix settles too is ticked as well",
             "filed as an issue of its own at its severity",
