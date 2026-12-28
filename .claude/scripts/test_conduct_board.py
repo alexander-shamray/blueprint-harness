@@ -515,6 +515,29 @@ class TheRun(Workspace):
         self.enterContext(mock.patch.object(cb, "_ended_unseen", lambda *_: True))
         self.assertEqual([], self.squeezes())
 
+    def test_a_relaunched_executor_is_at_work_under_the_status_its_last_session_ended_with(self):
+        self.start()
+        [night] = nights = [self.running("s1", BACKEND, "A1")]
+        self.enterContext(mock.patch.object(cb, "holding", lambda *_: nights))
+        at = (cb.now() - timedelta(hours=2)).isoformat(timespec="milliseconds")
+        self.compacted(BACKEND, ".claude/worktrees/a1", 9, 5, 1)
+        self.put(night.path / "A1.pid", f"{os.getpid()}\n")
+        ended = night.path / "A1.session.json"
+        silent = lambda: [said for key, (_, _, said) in cb._standing(self.run_dir, [], {}, {}).items() if key == "s1 A1"]  # noqa: E731
+        for status in ("relaunch", "window", "week", "account"):
+            with self.subTest(status):
+                entry = {"status": status, "worktree": ".claude/worktrees/a1", "launched": at, "absorbed": at}
+                self.put(night.path / "state.json", json.dumps({"groups": {"A1": entry}}))
+                ended.unlink(missing_ok=True)
+                self.assertEqual(1, len(self.squeezes()))
+                self.assertEqual([f"s1 {BACKEND} A1 has written nothing"], silent())
+                # Its last session's end is read, and nothing has launched it again.
+                self.put(ended, json.dumps({"started": at}))
+                self.assertEqual(([], []), (self.squeezes(), silent()))
+                # The relaunch ended too, which no wake has read.
+                self.put(ended, json.dumps({"started": "later"}))
+                self.assertEqual(([], [f"s1 {BACKEND} A1 ended unseen"]), (self.squeezes(), silent()))
+
     def test_the_compactions_of_a_long_transcript_are_all_counted(self):
         # What an executor writes between two of them is over a megabyte.
         self.start()

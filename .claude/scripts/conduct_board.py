@@ -864,6 +864,17 @@ def _ended_unseen(night, gid, entry):
     return False
 
 
+def _launched(night, gid, entry):
+    """Whether a group has an executor at work, or one whose end its night has not read. A relaunch keeps the status its
+    last session ended with while the new one runs, so for those the pid file tells."""
+    status = entry.get("status") if isinstance(entry, dict) else None
+    if status == "running" or status not in ACTIVE:
+        return status == "running"
+    with contextlib.suppress(Refusal):
+        return dispatch_run._running(night.path, gid) or _ended_unseen(night, gid, entry)
+    return False
+
+
 def _standing(directory, steps, entries, questions):
     """{what stands now: (since when where that is known, for how many minutes it may, what to say of it)}"""
     state, held, found = load(directory, "state.json"), holding(directory, steps, entries), {}
@@ -882,7 +893,7 @@ def _standing(directory, steps, entries, questions):
         repo = scope(directory).get(night.repo) or repository(night.repo)
         with contextlib.suppress(Refusal, OSError):
             for gid, entry in load_state(night.path).get("groups", {}).items():
-                since = _wrote(repo, entry) if isinstance(entry, dict) and entry.get("status") == "running" else None
+                since = _wrote(repo, entry) if _launched(night, gid, entry) else None
                 if since:
                     said = "ended unseen" if _ended_unseen(night, gid, entry) else "has written nothing"
                     found[f"{night.sid} {gid}"] = (
@@ -4499,7 +4510,7 @@ def _compactions(path):
 
 
 def _at_work(directory, steps, entries):
-    """(the night, its repository, the group's id, its entry) of each group a running night's record has as running."""
+    """(the night, its repository, the group's id, its entry) of each group of the running nights that is `_launched`."""
     repos = scope(directory)
     for night in (night for night in holding(directory, steps, entries) if night.path):
         try:
@@ -4507,7 +4518,7 @@ def _at_work(directory, steps, entries):
         except (Refusal, OSError):
             continue
         for gid, entry in kept.items():
-            if isinstance(entry, dict) and entry.get("status") == "running":
+            if _launched(night, gid, entry):
                 yield night, repos.get(night.repo) or repository(night.repo), gid, entry
 
 
