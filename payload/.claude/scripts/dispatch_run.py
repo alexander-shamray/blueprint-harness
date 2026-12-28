@@ -1487,7 +1487,7 @@ def held_by(root, branch):
     if isinstance(own, Part):
         return own
     starts = [entry.get("launch_paths") for entry in _run_entries(main_checkout(root))
-              if entry.get("branch") == branch and entry.get("status") == "running"]
+              if entry.get("branch") == branch and entry.get("status") in ACTIVE]
     return own.union(*filter(_texts, starts))
 
 
