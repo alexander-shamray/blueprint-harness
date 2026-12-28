@@ -9752,5 +9752,147 @@ class VerdictLineTests(InRoot):
         self.assertIn("artifacts/handoff/verdict-s1.sh runs it once the owner approves", line_)
 
 
+class ReadTests(InRoot):
+    """What a read of a shared file does while another process replaces it, and what the command line says of one that
+    fails."""
+
+    def test_a_read_inside_another_processs_replace_is_made_again_on_windows(self):
+        Path("x.txt").write_text("text", encoding="utf-8")
+        real, met = open, []
+
+        def busy(times):
+            def opened(*args, **kwargs):
+                met.append(args)
+                if len(met) <= times:
+                    raise PermissionError(13, "Permission denied")
+                return real(*args, **kwargs)
+            met.clear()
+            return mock.patch("builtins.open", opened)
+        with mock.patch.object(db, "REPLACE_PAUSE", 0), mock.patch.object(db, "os", mock.Mock(wraps=os)) as system:
+            system.name = "nt"
+            with busy(2):
+                self.assertEqual("text", db._read("x.txt"))
+            with busy(db.REPLACE_TRIES), self.assertRaises(PermissionError):
+                db._read("x.txt")
+            system.name = "posix"
+            with busy(1), self.assertRaises(PermissionError):
+                db._read("x.txt")
+
+    def held(self, **sources):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = db.main(["held", "S1", "a/b.py", "--tasks", "todo.md"], branch_source=NO_BRANCH, **sources)
+        return code, out.getvalue()
+
+    def test_held_never_answers_a_failed_read_with_the_exit_that_says_held(self):
+        self.assertEqual(2, self.held()[0], "no list")
+        Path("todo.md").write_bytes(tasks_of(line(task="caf\u00e9")).encode("cp1252", errors="replace"))
+        code, said = self.held()
+        self.assertEqual(2, code)
+        self.assertRegex(said, "refused: could not read todo.md")
+        started = db.start_issue(tasks_of(line(gid="Z2")), 1700, "fix/z", ".claude/worktrees/z")[0]
+        Path("todo.md").write_text(started, encoding="utf-8")
+        code, said = self.held(body_source=mock.Mock(side_effect=PermissionError(13, "Permission denied")))
+        self.assertEqual((2, True), (code, said.startswith("refused: PermissionError")))
+
+    def test_a_branch_git_never_answered_for_claims_everything_and_a_missing_one_nothing(self):
+        for failure, claimed in (
+            (db.Unanswered("git diff took over 120 s"), {db.EVERYWHERE}),
+            (db.Refusal("git diff exited 128: bad revision"), set())
+        ):
+            with self.subTest(failure=failure), mock.patch.object(db, "git", side_effect=failure):
+                self.assertEqual(claimed, db.branch_paths(".", "fix/other"))
+        with mock.patch.object(db, "run_bounded", side_effect=subprocess.TimeoutExpired("git", 120)):
+            self.assertEqual({db.EVERYWHERE}, db.branch_paths(".", "fix/other"))
+        with mock.patch.object(db, "run_bounded", side_effect=OSError("no such file")):
+            self.assertEqual({db.EVERYWHERE}, db.branch_paths(".", "fix/other"))
+
+
+class DayRowTests(unittest.TestCase):
+    """The task list's rows a day session writes."""
+
+    def issue(self, number=1700, **fields):
+        return db.Issue(**{"number": number, "title": "A title", "open": True, "labels": (), **fields})
+
+    def test_an_issue_reference_ends_in_no_length_of_time_but_a_whole_unit(self):
+        for cell, number in (
+            ("#71 Minimal docs", 71),
+            ("#71 Monthly report", 71),
+            ("after #71 Daylight saving", 71),
+            ("after 71 Minimal docs", 71),
+            ("after #71 days of work", 71),
+            ("after 71 days", None),
+            ("after 71 min", None),
+            ("waits on 71 minutes", None),
+            ("after 71 weeks", None),
+            ("after 71 hour", None)
+        ):
+            with self.subTest(cell=cell):
+                self.assertEqual(
+                    [] if number is None else [number],
+                    [int("".join(found)) for found in db.ISSUE_REF.findall(cell)])
+
+    def test_a_label_holding_a_pipe_leaves_the_row_one_a_parser_reads(self):
+        text = db.settle(tasks_of(line()), self.issue(1701, labels=("a|b", "code")), new=True)[0]
+        row = next(r for r in db.parse_tasks(text).remaining if r.number == 1701)
+        self.assertEqual("a\\|b, code", row.cells[db.LABELS])
+
+    def test_a_state_that_marks_a_dispatched_row_is_refused(self):
+        text = db.start_issue(tasks_of(line()), 1700, "fix/z", ".claude/worktrees/z")[0]
+        with self.assertRaisesRegex(db.Refusal, "opens on `dispatched`"):
+            db.set_issue_state(text, 1700, "dispatched it to review")
+        self.assertIn("| in review |", db.set_issue_state(text, 1700, "in review"))
+
+    def test_back_takes_the_wave_and_model_its_group_was_re_cut_to(self):
+        text, saved = db.start_issue(tasks_of(line(), line(number=1701)), 1700, "fix/z", ".claude/worktrees/z")
+        recut = text.replace(line(number=1701), line(number=1701, wave=3).replace("| Opus |", "| Sonnet |"))
+        self.assertNotEqual(text, recut)
+        rows = {r.number: r for r in db.parse_tasks(db.return_issue(recut, 1700, saved)).remaining}
+        self.assertEqual((3, "Sonnet"), (rows[1700].wave, rows[1700].cells[db.MODEL]))
+        # With no such group left, the row goes back as it was saved.
+        alone = db.return_issue(text.replace(line(number=1701), line(number=1701, gid="Z2")), 1700, saved)
+        self.assertIn(saved, alone.splitlines())
+
+
+class DeletedIssueTests(InRoot):
+    """A row whose issue was deleted, which stops every night until a documented call removes it."""
+
+    def sync(self, *extra, issues=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                mock.patch.object(db, "task_list", lambda root: Path("todo.md")):
+            code = db.main(
+                ["tasks", "sync", "1700", *extra],
+                issues_source=lambda: {1701: db.Issue(1701, "Other", True, ())} if issues is None else issues,
+                owned_source=OWNED)
+        return code, out.getvalue()
+
+    def test_sync_deletes_the_row_and_reconcile_and_the_nights_refusal_name_that_call(self):
+        Path("todo.md").write_text(tasks_of(line(), line(number=1701)), encoding="utf-8", newline="")
+        gone = db.Refusal("gh-issue-text.sh 1700 exited 1: HTTP 410: This issue was deleted")
+        with self.assertRaisesRegex(db.Refusal, "HTTP 410.*; if #1700 was deleted, tasks sync 1700 deletes its row"):
+            db._bodies(db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")), None, mock.Mock(side_effect=gone))
+        self.assertIn(
+            "kept #1700 in Remaining: no such issue here; tasks sync 1700 deletes its row",
+            db.reconcile(tasks_of(line()), {})[2])
+        self.assertEqual((0, "deleted #1700: no such issue here\n"), self.sync())
+        left = db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining
+        self.assertEqual([1701], [r.number for r in left])
+        code, said = self.sync()
+        self.assertEqual((2, True), (code, "#1700 is not an issue in this repository" in said))
+
+    def test_an_empty_list_a_cell_and_a_row_in_progress_delete_nothing(self):
+        before = tasks_of(line())
+        Path("todo.md").write_text(before, encoding="utf-8", newline="")
+        self.assertEqual(2, self.sync(issues={})[0])
+        self.assertEqual(2, self.sync("--task", "Other words")[0])
+        self.assertEqual(before, Path("todo.md").read_text(encoding="utf-8"))
+        started = db.start_issue(before, 1700, "fix/z", ".claude/worktrees/z")[0]
+        Path("todo.md").write_text(started, encoding="utf-8", newline="")
+        code, said = self.sync()
+        self.assertEqual((2, True), (code, "tasks done 1700 ends its In progress row" in said))
+        self.assertEqual(started, Path("todo.md").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()
