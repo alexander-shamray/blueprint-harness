@@ -89,7 +89,9 @@ cases["a command with no description is in the tooltip of what the card is at"] 
 };
 cases["the tooltip of the graph tells a task's pull request in the same words"] = async () => {
   sized(1400); const { graph } = given, pull = { number: 1234, title: "p", url: "https://example.com/pull/1234", state: "red", now: true };
-  await open("/", null, { graph: { ...graph, links: Object.fromEntries(graph.nodes.map(t => [t.id, { url: null, pulls: [{ ...pull, number: 8, url: "https://example.com/pull/8" }, pull] }])) } }); await toGraph(); await until(() => $("#blank").hidden, "the islands");
+  // The runs' answer tells the links too, and the later of the two answers is the one the page keeps.
+  const links = Object.fromEntries(graph.nodes.map(t => [t.id, { url: null, pulls: [{ ...pull, number: 8, url: "https://example.com/pull/8" }, pull] }]));
+  await open("/", null, { runs: { ...given.runs, links: { ...given.runs.links, ...links } }, graph: { ...graph, links } }); await toGraph(); await until(() => $("#blank").hidden, "the islands");
   const space = $("#space"), at = space.getBoundingClientRect(), over = (x, y) => { space.dispatchEvent(new win.PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true })); return !$("#tip").hidden; };
   let met = false; for (let y = at.top + 4; y < at.bottom && !met; y += 6) for (let x = at.left + 4; x < at.right && !met; x += 6) met = over(x, y);
   same([met, $("#tip .pulls").innerText.replace(/\s+/g, " ").trim(), $$("#tip button").length], [true, "PR #1234 проверки не прошли, исправляет текущий", 0], "the tooltip");
