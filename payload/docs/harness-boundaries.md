@@ -854,7 +854,8 @@ changes a call: it adds `additionalContext` to a result already failed.
 
 **`Stop` runs `.claude/hooks/result-owed.sh`, a plain `sh` script too.** It
 keeps a dispatched executor from ending its turn while its result is not
-written and nothing would wake it (`docs/commands/dispatch.md`, *A turn ended
+written, or names a landed part in a form the dispatcher cannot read, and
+nothing would wake it (`docs/commands/dispatch.md`, *A turn ended
 with no result*). A session outside an executor leaves on its first test, since
 only `run` sets `HARNESS_RESULT` and `HARNESS_EXECUTOR_SESSION`; a `claude` the
 executor started inherits both and leaves on its session id. It guards no

@@ -2000,6 +2000,14 @@ with the next step, with no table and no apply line, or, where no step is
 left that the session may take, to write the result as `/ship`'s table of
 endings says, since a run that merged can end on a report too, and end.
 
+**It holds a written result too, where a line of its `decisions` names a part
+that landed and the dispatcher cannot read it** (blueprint-harness#1727). The
+form is *An issue landed in parts*'s, and `; left, by the count: …` is not it,
+so the rest of a verified merge waited on the owner. The session that wrote the
+line can still put it right. The dispatcher refusing the result would cost the
+record of its rounds and decisions, or a relaunch, so it does not. Nothing else
+in the result is checked here.
+
 **It acts only in the executor itself.** `run` starts each one with a
 `--session-id` of its own and names that id in `HARNESS_EXECUTOR_SESSION` and
 the result's path in `HARNESS_RESULT`. `HARNESS_DISPATCHED` would not do: it
