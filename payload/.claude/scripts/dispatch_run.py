@@ -6111,7 +6111,8 @@ def _wake(
     running, held_claims, narrow, wide = running_claims(root, directory, tasks, bodies, branch_source)
     claims.update(held_claims)
     synced = [sync_claim(gid, entry["changes"]) for gid, entry in syncs.items()]
-    taken = synced + [claim for claim, _ in _held(tasks, wide, branch_source, narrow, bodies)]
+    in_progress = _held(tasks, wide, branch_source, narrow, bodies)
+    taken = synced + [claim for claim, _ in in_progress]
     # Even one that has only to be merged waits for a sync that changes its files.
     unknown = Claim(frozenset(), frozenset(), frozenset(), True)
     lands -= {g.id for g in candidates if any(MODES[mode](
@@ -6194,7 +6195,17 @@ def _wake(
     held.update({gid: why for gid, (_, why) in ready_map.items() if why.startswith((BATCH_HELD, LOOPS, READY_TO_MERGE))})
     held = {gid: why if not red or gid in fixes or gid in stuck or why.startswith(READY_TO_MERGE)
             else "main is red, and only its fix launches" for gid, why in held.items()}
-    _note_held_back(directory, held, waited, counts)
+    ours = {row.key for g in running for row in g.rows}
+    rows = row_holds(
+        [(claim, row) for claim, row in in_progress if row.key not in ours],
+        [g for g in candidates if held.get(g.id, "").startswith("overlaps ")],
+        claims,
+        mode,
+        state.get("row_holds"),
+        stamp)
+    _note_held_back(directory, held, waited, counts, rows)
+    out += [f"row {name} holds {', '.join(hold['holds'])} since "
+            f"{_parse_stamp(hold['since']).astimezone().isoformat(timespec='minutes')}" for name, hold in rows.items()]
     # An approval stands while its group is not launched, whatever resumes it: the label, a script or a passed check.
     for group in candidates:
         for number in _labelled(_own_issues(group), open_set):
@@ -6228,11 +6239,41 @@ def _wake(
     return out + ["end: held" if ready else "end: drained"]
 
 
-def _note_held_back(directory, held, waited, passed):
-    """Write `held`, {group id: why}, as the state's `held_back`, `waited`, {group id: since when}, as its `waiting` and
-    `passed`, {issue: times}, as its `passed_over`, under the run's lock."""
+def row_holds(rows, held, claims, mode, before, stamp):
+    """{the In progress row, by its issue and branch: since when, and which groups of `held` it holds} for each of
+    `rows`, (claim, row) of the rows no group of this run works on. Since is the first wake of the unbroken run of them
+    that found it holding any, kept in `before`, or `stamp`."""
+    found, before = {}, before if isinstance(before, dict) else {}
+    for claim, row in rows:
+        gids = [g.id for g in held if MODES[mode](
+            claims[g.id],
+            g.id,
+            _own_issues(g),
+            claim,
+            claim.ident,
+            set(claim.issues))]
+        if gids:
+            branch = row_branch(row)
+            what = OWED if row.number is None else row.key
+            name = f"{what} on {branch}" if branch else what
+            kept = before.get(name)
+            since = kept.get("since") if isinstance(kept, dict) else None
+            found[name] = {"since": since if _parse_stamp(since) else stamp, "holds": gids}
+    return found
+
+
+def _note_held_back(directory, held, waited, passed, rows):
+    """Write `held`, {group id: why}, as the state's `held_back`, `waited`, {group id: since when}, as its `waiting`,
+    `passed`, {issue: times}, as its `passed_over` and `rows`, as `row_holds` gives them, under the run's lock."""
     with state_lock(directory):
-        save_state(directory, {**load_state(directory), "held_back": held, "waiting": waited, "passed_over": passed})
+        save_state(
+            directory,
+            {
+                **load_state(directory),
+                "held_back": held,
+                "waiting": waited,
+                "passed_over": passed,
+                "row_holds": rows})
 
 
 def _note_loops(directory, loops):

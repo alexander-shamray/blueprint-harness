@@ -4106,9 +4106,11 @@ class WakeTests(InRoot):
     def test_a_ready_group_only_another_sessions_row_holds_is_not_drained(self):
         # FIXTURE's In progress row is another session's and names the dispatch plan, so a group on it is held.
         held = line(task="Fix `docs/superpowers/plans/2026-11-01-dispatch.md`")
+        said = self.wake(tasks_of(held))
+        self.assertRegex(said.pop(4), r"^row owed \(not filed\) on chore/dispatch-command holds Z1 since \d{4}-")
         self.assertEqual(
             ["stop file: no", "running: none", "free slots: 2", "weekly: not read, no source is set", "end: held"],
-            self.wake(tasks_of(held)))
+            said)
         self.assertEqual("launch: Z1", self.wake(tasks_of(line()))[-1])
         self.assertEqual("end: drained", self.wake(tasks_of(line(depends="OWNER")))[-1])
 
@@ -4592,6 +4594,39 @@ class WakeTests(InRoot):
             self.assertEqual({"src/a/one.cs"}, dr.checked_out(self.root, "feat/a1"))
         with mock.patch.object(dr, "git", side_effect=db.Refusal("unread")):
             self.assertIn(db.EVERYWHERE, dr.row_paths(self.root, "docs/design"))
+
+    def test_a_wake_names_the_row_of_another_session_that_holds_a_night_and_since_when(self):
+        foreign = "| — | 1690 | A design | `docs/design`, `x` | started |"
+        a1, b1 = line(number=1711, gid="A1", task="Fix `a.cs`"), line(number=1712, gid="B1", task="Fix `docs/b.md`")
+
+        def wake(*rows, row=foreign, at=0, changed=("docs/design.md",)):
+            text = tasks_of(*rows).replace("| started |\n\n", f"| started |\n{row}\n\n", 1)
+            Path("todo.md").write_text(text, encoding="utf-8", newline="")
+            moment = datetime(2026, 11, 1, 9, 50 + at, tzinfo=timezone.utc)
+            with mock.patch.object(dr, "now", lambda: moment):
+                return run_cli(
+                    ["wake", RUN, "--tasks", "todo.md", "--today", "2026-11-01"],
+                    body_source=lambda _n: "",
+                    open_source=set,
+                    branch_source=lambda branch: frozenset(changed if branch == "docs/design" else ())).splitlines()
+        since = datetime(2026, 11, 1, 9, 50, tzinfo=timezone.utc)
+        said = f"since {since.astimezone().isoformat(timespec='minutes')}"
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        self.assertEqual([f"row #1690 on docs/design holds B1 {said}", "launch: A1"], wake(a1, b1)[-2:])
+        hold = {"#1690 on docs/design": {"since": since.isoformat(timespec="seconds"), "holds": ["B1"]}}
+        self.assertEqual(hold, dr.load_state(state_dir())["row_holds"])
+        # It holds on, with every path once the branch has changed nothing, and since the same moment.
+        self.assertEqual(
+            [f"row #1690 on docs/design holds A1, B1 {said}", "end: held"],
+            wake(a1, b1, at=5, changed=())[-2:])
+        # A wake that finds it holding nothing ends the span.
+        self.assertEqual("launch: A1", wake(a1, at=6)[-1])
+        self.assertEqual({}, dr.load_state(state_dir())["row_holds"])
+        later = since.replace(minute=57).astimezone().isoformat(timespec="minutes")
+        self.assertIn(f"row #1690 on docs/design holds B1 since {later}", wake(a1, b1, at=7))
+        # A group that overlaps one of this run's names no row.
+        apart = wake(a1, line(number=1712, gid="B1", task="Fix `a.cs`"), at=8)
+        self.assertFalse([each for each in apart if each.startswith("row ")], apart)
 
     def parts_night(self):
         """A1 at work on 1711 in a real worktree, its first part merged, with B1 and C1 in Remaining beside it."""

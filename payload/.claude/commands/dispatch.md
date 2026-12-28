@@ -254,8 +254,8 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
      `end: stop-file` — below a `held #<n>` line, `wake` once more first; then
      launch nothing more, handle each executor's exit as below, then
      step 3 once none is left. `end: held` is a
-     ready group only an *In progress* row holds: the report says so, never
-     that the backlog drained. (why: docs/commands/dispatch.md, *When the
+     ready group only an *In progress* row holds: the report names the row
+     from the `row …` line, never says the backlog drained. (why: docs/commands/dispatch.md, *When the
      night ends*)
 
    At `parts landed #<n>: …`, a split issue's every part merged: write what
