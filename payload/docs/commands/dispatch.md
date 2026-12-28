@@ -913,6 +913,19 @@ what its branch has changed counting with what its text names (spec §4). That
 can hold a night back; running over another session's half-finished files
 is the anti-goal it prevents (spec §2).
 
+A branch that changed nothing yet, or shared documents alone, says nothing of
+what it will touch, so its row claims every path unless its text names some.
+For a branch whose whole purpose is a document that never ended: on 2026-12-28
+one open design session held a backend night's every ready group
+(blueprint-harness#1747). So a row whose branch is `docs/…` and has changed
+documents alone, paths under `docs/` or Markdown outside `.claude/`, claims
+those and `docs/`, and the code its issue names is not read, being what the
+document is about. `documents_alone` is the one rule. A file outside them ends
+the reading, committed or not, so `board` and `wake` read such a branch's
+worktree too, and one git cannot read claims every path. A `docs/…` branch
+that changed nothing yet, any other branch and a dispatched executor's row
+read as before.
+
 The heaviest group goes first: the one whose merge unblocks the most open
 rows, counted across the task lists of every checkout beside the main
 checkout, the rows that wait on it through others included, a row of another
@@ -1471,6 +1484,14 @@ waiting with the group or *In progress* row its paths overlap, its own paths
 unknown, no slot left, a red `main`, a rest that goes next (*When a session goes
 on to another part*), or a small low findings batch other work goes ahead of,
 and a conductor's `status` names it beside the night's ready count.
+
+**A row that holds a night is named.** `wake` prints `row <issue> on <branch>
+holds <group>, … since <time>` for each *In progress* row no group of this run
+works on that a ready group overlaps, and keeps the same as `row_holds` in
+`state.json`, which a conductor's `status` reads. Before, the night's report
+was the first to say it, hours after the hold began (blueprint-harness#1747).
+Since is the first of the unbroken run of wakes that found the row holding any
+group, not when the other session began.
 
 **An executor that ended unseen ends the watch.** An exit wakes the dispatcher
 once, and a turn the usage limit refuses loses that wake: on 2026-12-28 a
