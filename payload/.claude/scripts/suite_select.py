@@ -193,17 +193,24 @@ SAME = ("repository", "branch", "fork", "host", "python")
 
 
 def last_green(runs, now, modes):
-    """The newest of `runs`, oldest first, that passed in one of `modes` and whose tree no later run failed on."""
-    failed = set()
-    for run in reversed(runs):
-        tree = run.get("tree")
+    """The newest of `runs`, oldest first, that passed in one of `modes` and whose tree no later run failed on.
+
+    A selection may leave out what a whole run failed on, so after that red its green counts only once a whole one has
+    passed.
+    """
+    greens, broken = [], False
+    for run in runs:
+        tree, mode = run.get("tree"), str(run.get("mode")).partition(" ")[0]
         if not tree or any(run.get(key) != now[key] for key in SAME):
             continue
         if run.get("exit") != 0:
-            failed.add(tree)
-        elif tree not in failed and str(run.get("mode")).partition(" ")[0] in modes:
-            return run
-    return None
+            greens = [green for green in greens if green["tree"] != tree]
+            broken = broken or mode == "whole"
+            continue
+        broken = broken and mode != "whole"
+        if mode in modes and not broken:
+            greens.append(run)
+    return greens[-1] if greens else None
 
 
 def config_keys(root=ROOT, base=BASE, tree=None):
