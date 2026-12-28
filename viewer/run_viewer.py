@@ -50,7 +50,18 @@ APP = {f"/{name}": (HERE / "app" / name, kind) for name, kind in (
 # The parts of the page by what they show, in `page/`: the script of each at its own address and none beside them, in the
 # order the page names them, and the style of each, which goes into the page itself in the order of the cascade.
 PARTS = {f"/page/{name}.js": (HERE / "page" / f"{name}.js", "text/javascript") for name in (
-    "words", "record", "search", "tasks", "lists", "owner", "resources", "journal", "graph", "lookup", "frame", "start")}
+    "words",
+    "record",
+    "search",
+    "tasks",
+    "lists",
+    "owner",
+    "resources",
+    "journal",
+    "graph",
+    "lookup",
+    "frame",
+    "start")}
 STYLES = ("look", "resources", "frame", "lists", "owner", "tasks", "journal", "lookup", "graph", "screens")
 KEY_KEPT = 400 * 24 * 60 * 60
 
@@ -106,7 +117,9 @@ def phone_of(root):
 def paged(nonce, token):
     """The page with the style of its parts in it, for one answer."""
     page = (HERE / "page.html").read_text(encoding="utf-8").replace("NONCE", nonce).replace("ANSWER-TOKEN", token)
-    return page.replace("STYLE", "".join((HERE / "page" / f"{name}.css").read_text(encoding="utf-8") for name in STYLES))
+    return page.replace(
+        "STYLE",
+        "".join((HERE / "page" / f"{name}.css").read_text(encoding="utf-8") for name in STYLES))
 
 
 def link(port, key, phone=""):
