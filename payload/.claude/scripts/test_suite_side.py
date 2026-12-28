@@ -262,6 +262,11 @@ class NoSecretCrosses(ACopy):
         self.assertEqual("https://example.com/o/r.git", git(self.copy(), "remote", "get-url", "origin").strip())
         self.assertNotIn(b"a-token", self.sent[0].partition(b"\n")[0])
 
+    def test_a_port_stays_in_the_address_and_the_login_does_not(self):
+        self.assertEqual(
+            "https://example.com:8443/o/r.git",
+            side.public_address("https://someone:a-token@example.com:8443/o/r.git"))
+
     def test_an_address_of_another_kind_is_left_out(self):
         for url in ("git@example.com:o/r.git", "ssh://git@example.com/o", "C:/a/b", ""):
             with self.subTest(url=url):
