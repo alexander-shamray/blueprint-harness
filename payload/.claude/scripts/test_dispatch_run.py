@@ -8965,14 +8965,17 @@ class ReadyToMergeTests(TwoAtWork):
         first = "refused: B1 is ready to merge and goes before a sync\n"
         self.came_back()
         self.assertEqual((first, first), sync())
-        # What its launch would not do now holds no sync: the red main stands, or the conductor left the night no seat.
+        # What its launch would not do now holds no sync: the red main stands, or it was refused.
         past = ("", "refused: 'x' is not a sync head\n")
         self.assertEqual(past, sync(70))
         state = dr.load_state(state_dir())
-        for left in ({"pairs": 0}, {"groups": {"B1": {**state["groups"]["B1"], "launch_refused": "no"}}}):
-            dr.save_state(state_dir(), {**state, **left})
-            with self.subTest(left):
-                self.assertEqual(past, sync())
+        refused = {**state["groups"]["B1"], "launch_refused": "no"}
+        dr.save_state(state_dir(), {**state, "groups": {"B1": refused}})
+        self.assertEqual(past, sync())
+        # The conductor left the night no seat, for a group or for a sync.
+        dr.save_state(state_dir(), {**state, "pairs": 0})
+        for said in sync():
+            self.assertIn("refused: pool: the conductor lowered this night to 0", said)
         state["groups"]["B1"]["reviewed"] = None
         dr.save_state(state_dir(), state)
 
