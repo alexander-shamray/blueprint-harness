@@ -30,6 +30,23 @@ const PULLS = { open: ["", "dim", "", "Открыт"], checks: ["⟳", "run", "�
   merged: ["✓", "ok", "слит", "Слит в main"], closed: ["⊘", "dim", "закрыт без слияния", "Закрыт без слияния"], "": ["…", "dim", "неизвестен", "GitHub ещё не сказал, что с ним"] };
 // Red checks are the ordinary work of an executor that is at them, and one it still works on does not wait for its merge.
 const pullState = p => PULLS[p.now ? { red: "mending", green: "open" }[p.state] ?? p.state : p.state] ?? PULLS[""];
+// The merge-time guard of a pull request, by its state: a sign, a colour, what a row says and what a card adds. One that failed
+// under a live executor waits to be started again, since a failure of the change itself ends that executor.
+const GUARDS = { running: ["⟳", "run", "последняя проверка", " перед слиянием"], again: ["●", "dim", "последняя проверка не прошла", ", агент ждёт, чтобы начать её снова"], failed: ["✗", "bad", "последняя проверка не прошла", ""] };
+const GUARD = "Последняя проверка перед слиянием: проверки ещё раз, над pull request вместе со свежим main. Она идёт отдельным запуском, и на странице pull request её нет";
+// How long one is usually, by those that had nothing to repeat and those that ran checks: past the first bound it is of the others.
+function usually([short, whole], since) {
+  const least = short && Math.ceil(short / 60), most = whole && Math.ceil(whole / 60);
+  if (least && (new Date() - new Date(since)) / 6e4 <= least) return `обычно до ${lasting(least)}${most ? `, с повтором проверок до ${lasting(most)}` : ""}`;
+  return most ? `обычно до ${lasting(most)}` : "";
+}
+function guardOf(p, key) {
+  const { state, since, usual, url } = p.guard, [icon, cls, word, more] = GUARDS[state === "failed" && p.now ? "again" : state] ?? GUARDS.failed;
+  const tail = more + (state === "running" ? `, ${comma(`идёт ${spent(since)}`, usually(usual, since))}` : "");
+  const box = el("span", "guard"), said = sketch("span", cls, icon), rest = el("span", "rest"), run = leads("запуск", url);
+  run.dataset.key = `${key}/guard`; said.append(el("span", "says", ` ${word}`)); rest.append(`${tail} · `, run); box.append(said, rest);
+  box.title = `${word}${tail}\n${GUARD}`; return box;
+}
 // The pull requests of these tasks: the newest, and at a press of the button after it the older ones before it, so that
 // all stand in the order they were opened. Tasks with none have nothing here. Without a `key` there is no button, for a tooltip.
 function pullsOf(ids, key) {
@@ -40,7 +57,7 @@ function pullsOf(ids, key) {
     const [icon, cls, word, says] = pullState(p), a = leads(`PR #${p.number}`, p.url), told = [a];
     a.title = [says, p.title, p.now && "Работа идёт в нём сейчас"].filter(Boolean).join("\n"); a.dataset.key = `${own}/${p.number}`;
     const say = (tag, cls, sign, word) => { const e = sketch(tag, cls, sign); e.append(el("span", "says", ` ${word}`)); told.push(" ", e); };
-    if (word) say("span", cls, icon, word);
+    if (p.guard) told.push(" ", guardOf(p, a.dataset.key)); else if (word) say("span", cls, icon, word);
     // Of one alone there is nothing to tell it from.
     if (p.now && older.length) say("b", "run", "◂", "текущий");
     return told; };

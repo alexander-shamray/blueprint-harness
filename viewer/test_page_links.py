@@ -8,7 +8,7 @@ LINKS_DRIVER = r"""
 const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))];
 const text = node => typeof node === "string" ? node : node.hidden ? "" : (node.kids || []).map(text).join("");
 const look = box => ({ text: text(box).replace(/\s+/g, " ").trim(), links: all(box, node => node.href).map(a => a.href), titles: all(box, node => node.href).map(a => a.title), names: all(box, node => node.href).map(text),
-  buttons: all(box, node => node.tag === "button").map(text), inside: all(box, node => node.tag === "button").flatMap(b => all(b, node => node.href)).length });
+  guards: all(box, node => node.className === "guard").map(e => e.title), buttons: all(box, node => node.tag === "button").map(text), inside: all(box, node => node.tag === "button").flatMap(b => all(b, node => node.href)).length });
 Object.assign(traced, given.links); const seen = {}, wrap = parts => { const box = el("div"); box.append(...parts); return box; };
 for (const [name, ids] of Object.entries(given.pulls ?? {})) {
   const box = wrap(pullsOf(ids, name)), more = all(box, node => node.tag === "button")[0]; seen[name] = [look(box)];
@@ -82,6 +82,37 @@ class LinksPageTests(ScriptCase):
             {name: text for name, (_, text) in given.items()},
             {name: each[0]["text"] for name, each in seen.items()})
         self.assertEqual({"PR #5"}, {text for each in seen.values() for text in each[0]["names"]})
+
+    clock = "2026-01-01T12:03:00Z"
+
+    def test_a_guard_is_told_with_its_age_its_usual_length_and_its_run(self):
+        run = f"{self.HOME}/actions/runs/77"
+        for state, now, usual, said in (
+            ("running", True, [40, 525], "⟳ последняя проверка перед слиянием, идёт 3 мин, обычно до 9 мин"),
+            ("running", False, [None, 525], "⟳ последняя проверка перед слиянием, идёт 3 мин, обычно до 9 мин"),
+            (
+                "running",
+                True,
+                [170, 525],
+                "⟳ последняя проверка перед слиянием, идёт 3 мин, обычно до 3 мин, с повтором проверок до 9 мин"),
+            ("running", True, [170, None], "⟳ последняя проверка перед слиянием, идёт 3 мин, обычно до 3 мин"),
+            ("running", True, [40, None], "⟳ последняя проверка перед слиянием, идёт 3 мин"),
+            ("running", True, [None, None], "⟳ последняя проверка перед слиянием, идёт 3 мин"),
+            ("failed", True, [40, 525], "● последняя проверка не прошла, агент ждёт, чтобы начать её снова"),
+            ("failed", False, [40, 525], "✗ последняя проверка не прошла")
+        ):
+            with self.subTest(state=state, now=now, usual=usual):
+                link = self.link(1, (5, "green", *["now"] * now))
+                link["pulls"][0]["guard"] = {
+                    "state": state,
+                    "since": "2026-01-01T12:00:00Z",
+                    "usual": usual,
+                    "url": run}
+                shown, = self.drive(LINKS_DRIVER, {"links": {"shop#1": link}, "pulls": {"one": ["shop#1"]}})["one"]
+                self.assertEqual(f"PR #5 {said} · запуск", shown["text"])
+                self.assertEqual([f"{self.HOME}/pull/5", run], shown["links"])
+                self.assertIn("вместе со свежим main", shown["guards"][0])
+                self.assertIn(said[2:], shown["guards"][0])
 
     def test_a_pull_request_is_shown_once_after_the_tasks_it_carries(self):
         links = {

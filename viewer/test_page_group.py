@@ -135,6 +135,17 @@ cases["one task is as it was, and nothing that waits is not told"] = async () =>
   for (const id of ["A2", "A3"]) { const card = cardOf(id); same([card.querySelector("b").textContent, card.parentElement.querySelectorAll(".line").length, card.textContent.includes("ждут")], ["alone", 0, false], id);
     same(card.parentElement.querySelector(".led-by a").textContent, "#7", "its number"); }
 };
+for (const width of [360, 1400]) cases[`the merge-time guard is told whole on the card and in short in a row at ${width}`] = async () => {
+  sized(width); const { runs } = shown(three, one), of = runs.links["shop#7"], begun = new Date(Date.now() - 3 * 6e4).toISOString(), url = "https://example.com/actions/runs/77";
+  const pulls = of.pulls.map(p => p.now ? { ...p, state: "green", guard: { state: "running", since: begun, usual: [40, 525], url } } : p);
+  await open("/", null, { runs: { ...runs, links: { ...runs.links, "shop#7": { ...of, pulls }, "shop#3": { ...of, pulls } } } }); const card = cardOf("A2").closest(".deal"), guard = card.querySelector(".guard");
+  same([/последняя проверка перед слиянием, идёт [34] мин, обычно до 9 мин · запуск$/.test(guard.innerText.trim()), guard.querySelector("a").href], [true, url], `its words, ${guard.innerText}`);
+  same([uncut(guard), edge(guard).right <= edge(card).right, guard.title.includes("вместе со свежим main")], [true, true, true], "none of it is cut");
+  $("#yours h2 button").click(); const short = await until(() => $("#yours .job .guard"), "the row");
+  same([short.querySelector(".rest").checkVisibility(), edge(short).right <= doc.documentElement.clientWidth, doc.documentElement.scrollWidth], [false, true, doc.documentElement.clientWidth], "in a row");
+  await run("A2"); const ways = await until(() => $("#ways .guard"), "over the journal"); same(ways.checkVisibility(), true, "in sight");
+  ways.dispatchEvent(new win.PointerEvent("click", { bubbles: true, pointerType: "touch" })); same([$("#hint").hidden, $("#hint").textContent], [false, ways.title], "a tap says what it is");
+};
 cases["a group whose rows have no titles keeps its own"] = async () => {
   sized(1400); await open("/", null, shown({ ...three, title: "joined", tasks: three.tasks.map(({ title, ...rest }) => rest) }));
   same([cardOf("A1").querySelector("b").textContent, cardOf("A1").parentElement.querySelectorAll(".line").length], ["joined", 0], "as before");
@@ -152,7 +163,7 @@ PARTS = ("name => name.includes('at 360')", "name => !name.includes('at 360')")
 @unittest.skipUnless(pages.BROWSER or os.environ.get("CI"), "needs Chrome")
 class GroupPageTests(InParts, unittest.TestCase):
     def test_the_card_of_a_group(self):
-        self.hold(24, CASES, PARTS)
+        self.hold(26, CASES, PARTS)
 
 
 class RedMainTests(cases.Case):

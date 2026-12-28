@@ -2,6 +2,7 @@
 
 import functools
 import json
+import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -102,7 +103,7 @@ def moved(slug, start=None):
 # `updatedAt`, so the open ones are asked for beside the latest changed.
 LINKED = """query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) {
   open: pullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
-    nodes { number commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } }
+    nodes { number headRefOid commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } }
   changed: pullRequests(first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
     pageInfo { hasNextPage endCursor }
     nodes { number title state updatedAt
@@ -115,10 +116,12 @@ CHECKED = {"FAILURE": "red", "ERROR": "red", "PENDING": "checks", "EXPECTED": "c
 
 def linked_pulls(slug, known):
     """{number: {"title", "state", "issues"}} of every pull request of a repository: `state` is "merged", "closed" or
-    "open", and of an open one with checks what `CHECKED` calls them; `issues` those of the repository it closes. `known`
-    keeps each as last read, so that only the first reading takes them all. Raises `sync_pr.Refusal`."""
+    "open", and of an open one with checks what `CHECKED` calls them; `issues` those of the repository it closes; an open
+    one has its `head` too. `known` keeps each as last read, so that only the first reading takes them all. Raises
+    `sync_pr.Refusal`."""
     owner, name = slug.split("/")
     newest, found, checks, after = max((each["updated"] for each in known.values()), default=""), {}, {}, None
+    heads = {}
     try:
         while True:
             read = sync_pr.read_json([
@@ -133,6 +136,7 @@ def linked_pulls(slug, known):
                 f"name={name}",
                 *(["-f", f"after={after}"] if after else [])])["data"]["repository"]
             for pull in read["open"]["nodes"]:
+                heads[int(pull["number"])] = str(pull["headRefOid"])
                 for last in pull["commits"]["nodes"]:
                     said = (last["commit"]["statusCheckRollup"] or {}).get("state")
                     checks[int(pull["number"])] = CHECKED.get(said, "open")
@@ -158,15 +162,73 @@ def linked_pulls(slug, known):
     return {number: {
         "title": pull["title"],
         "issues": pull["issues"],
-        "state": checks.get(number, "open") if pull["state"] == "open" else pull["state"]}
+        "state": checks.get(number, "open") if pull["state"] == "open" else pull["state"],
+        **({"head": heads[number]} if pull["state"] == "open" and number in heads else {})}
             for number, pull in known.items()}
+
+
+# The merge-time guard: a run on `main`, which no pull request's page shows, so it is known by the name it gives itself.
+GUARD = "main-red-guard.yml"
+GUARDED = re.compile(r"main-red-guard for pull request ([1-9][0-9]*) at ([0-9a-f]{40}) \([0-9-]+\)")
+# In seconds, what a guard that had nothing to repeat stays under: it is two short jobs, and any check takes minutes.
+GUARD_SHORT = 120
+# Of how many newest guards of a kind the usual length is taken, and with how many it is not yet known.
+GUARD_NEWEST, GUARD_FEW = 10, 3
+
+
+def usual(lengths):
+    """What nine of ten of the newest `lengths` keep within, so that one stuck run does not count; None of too few."""
+    newest = sorted(lengths[:GUARD_NEWEST])
+    return newest[(len(newest) * 9 + 9) // 10 - 1] if len(newest) >= GUARD_FEW else None
+
+
+def guards(slug):
+    """{(pull request, head): {"state": "running" or "failed", "run": its number, "since", "usual": the usual seconds of one
+    that had nothing to repeat and of one that ran checks}} of each head whose newest guard has not passed, {} in a
+    repository that has none. Raises `sync_pr.Refusal`."""
+    # Not filtered by event in the request: such a listing can go minutes without a run that has begun.
+    code, out, err = sync_pr.run([
+        "gh",
+        "api",
+        f"repos/{slug}/actions/workflows/{GUARD}/runs?per_page=100",
+        "--jq",
+        '[.workflow_runs[] | select(.event == "workflow_dispatch")'
+        " | [.id, .display_title, .status, .conclusion, .run_started_at, .updated_at]]"])
+    if code and "HTTP 404" in err:
+        return {}
+    newest, lengths = {}, ([], [])
+    try:
+        if code:
+            raise ValueError
+        for run, title, status, conclusion, began, ended in sorted(json.loads(out), key=lambda row: -row[0]):
+            if status == "completed" and conclusion == "success":
+                took = round((datetime.fromisoformat(ended) - datetime.fromisoformat(began)).total_seconds())
+                lengths[took >= GUARD_SHORT].append(took)
+            if named := GUARDED.fullmatch(title):
+                state = "running" if status != "completed" else "" if conclusion == "success" else "failed"
+                newest.setdefault((int(named[1]), named[2]), {"state": state, "run": int(run), "since": str(began)})
+    except (ValueError, TypeError):
+        raise sync_pr.Refusal(f"the runs of {GUARD} did not read: {(err or out)[:200]}") from None
+    return {key: {**each, "usual": [usual(kind) for kind in lengths]} for key, each in newest.items() if each["state"]}
+
+
+def guarded_pulls(slug, known):
+    """`linked_pulls`, each open one with the `guard` of its head from `guards`. A guard begins once every check has passed,
+    so with no such pull request nothing more is asked."""
+    pulls = linked_pulls(slug, known)
+    green = {number: pull for number, pull in pulls.items() if pull["state"] == "green"}
+    found = guards(slug) if green else {}
+    for number, pull in green.items():
+        if guard := found.get((number, pull.get("head"))):
+            pull["guard"] = guard
+    return pulls
 
 
 def open_pulls(root, path, slug, known=None):
     """What the graph shows of a repository's open pull requests into `main`: {"sync": the newest sync's number, commit
     and how far the repository is behind, or None, "bumps": Dependabot's, "approved": the issues whose pull request the
     owner has approved, by the label that says so, "labels": {open issue: its labels}, "today": `moved`, "pulls":
-    `linked_pulls`, whose `known` this repository keeps in `known`}. Raises `sync_pr.Refusal`."""
+    `guarded_pulls`, whose `known` this repository keeps in `known`}. Raises `sync_pr.Refusal`."""
     rows = sync_pr.read_json([
         "gh",
         "pr",
@@ -216,7 +278,7 @@ def open_pulls(root, path, slug, known=None):
         "approved": [number for number, names in labels.items() if MERGE_OK in names],
         "labels": labels,
         "today": moved(slug, begun(root)),
-        "pulls": linked_pulls(slug, {} if known is None else known.setdefault(slug, {}))}
+        "pulls": guarded_pulls(slug, {} if known is None else known.setdefault(slug, {}))}
 
 
 def rerun_end(_root, _path, asked):

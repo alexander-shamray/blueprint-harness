@@ -91,8 +91,9 @@ class Graph:
 
     def _links(self, ids):
         """{task: {"url": its issue's, None for a sync, "pulls": its pull requests in the order they were opened, "now" on
-        the one a group in work is on}} of each task of `ids` whose repository on GitHub is known. An address is made
-        of that repository and a number alone, and a state is "" where neither GitHub nor a group's record tells it."""
+        the one a group in work is on, "guard" on one whose merge-time guard runs or failed}} of each task of `ids` whose
+        repository on GitHub is known. An address is made of that repository and a number alone, and a state is ""
+        where neither GitHub nor a group's record tells it."""
         links = {}
         for key in ids:
             name, _, number = key.rpartition("#")
@@ -109,6 +110,10 @@ class Graph:
                         "url": f"{home}/pull/{pr}",
                         "title": told.get(pr, {}).get("title", ""),
                         "state": told[pr]["state"] if pr in told else "merged" if pulls[pr] else "",
+                        **({"guard": {
+                            "url": f"{home}/actions/runs/{guard['run']}",
+                            **{name: guard[name] for name in ("state", "since", "usual")}}}
+                           if (guard := told.get(pr, {}).get("guard")) else {}),
                         # The next part of a group's work has no pull request until it opens one.
                         **({"now": True} if now.get(number) == pr and told.get(pr, {}).get("state") not in (
                             "merged",
@@ -121,6 +126,9 @@ class Graph:
         it merged}} by the groups' records and by GitHub, what GitHub tells of each, {issue: the pull request worked on
         now} and the syncs, the open one `sync` among them, whose number is their pull request's own."""
         told = pulls.get("pulls", {})
+        if (age_of(pulls.get("at")) or 0) > OLD:
+            # A guard takes minutes, so one read that long ago has ended since.
+            told = {pr: {name: each[name] for name in each if name != "guard"} for pr, each in told.items()}
         pulls, now, syncs = {}, {}, held_syncs(held) | ({sync.number} if sync else set())
         for key, each in made.items():
             if re.fullmatch(r"#[1-9][0-9]*", key, re.ASCII):
