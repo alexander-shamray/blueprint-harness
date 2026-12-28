@@ -50,6 +50,7 @@ bash payload/.github/setup-gate/doctor.sh smoke --role developer
 | jq | Merges the configs in the local run of the payload's suites and reads JSON in the workflows' steps. | any | nothing | Windows, macOS, Linux |
 | Node.js and npm | Runs jscpd, the duplication gate's counter, when the gate is run locally. It brings `npm`, `npx`. | 22.12.0 or newer | `payload/.github/duplication-gate/package-lock.json` | Windows, macOS, Linux |
 | Claude Code | The sessions the harness exists to run. | any | nothing | Windows, macOS, Linux |
+| Ubuntu for the suites | Optional. The WSL distribution the harness's Python suites run in, several times faster than on Windows; without it they run on Windows. | any | nothing | Windows |
 | codebase-index | Optional. The local code index the `cbx` wrapper under `.claude/skills/codebase-index/` queries; a session falls back to plain search without it. | any | nothing | Windows, macOS, Linux |
 | dotnet-coverage | Optional. Collects line coverage when `measure/coverage.py` measures a .NET target; nothing else runs it. | any | nothing | Windows, macOS, Linux |
 | actionlint | Optional. Lints the payload's workflows as CI's `sync-tool` job does, when it is run locally on `payload/.github/workflows/*.yml`. | any | nothing | Windows, macOS, Linux |
@@ -65,6 +66,7 @@ winget install --id GitHub.cli -e
 winget install --id jqlang.jq -e
 winget install --id OpenJS.NodeJS.LTS -e
 winget install --id Anthropic.ClaudeCode -e
+py -3.12 payload/.claude/scripts/suite_side.py setup
 py -3.12 -m pip install codebase-index
 dotnet tool install --global dotnet-coverage
 winget install --id rhysd.actionlint -e
@@ -118,6 +120,9 @@ sudo apt install shellcheck
   download page instead. Download page: <https://nodejs.org/en/download>.
 - Claude Code: A winget or Homebrew install does not update itself: run `winget upgrade Anthropic.ClaudeCode` or `brew
   upgrade claude-code` now and then. Download page: <https://code.claude.com/docs/en/setup>.
+- Ubuntu for the suites: It installs the distribution under WSL 2, or completes one that is there, with git, jq and the
+  pinned Python, and no sign-in of any kind; run again, it changes nothing. Where WSL itself is missing it names the
+  administrator's command and stops.
 - codebase-index: On macOS and Linux the system's Python refuses a pip install outside a virtual environment (PEP 668),
   so pipx installs it into one of its own; `pipx ensurepath` puts pipx's command directory on PATH, where `cbx` looks
   for `codebase-index` first, once a new terminal opens.
@@ -149,6 +154,7 @@ py -3.12 payload/.github/setup-gate/setup_docs.py check-tools --role developer
 | jq | `jq --version` | `jq-<version>` |
 | Node.js and npm | `node --version` | `v<version>`, version 22.12.0 or newer |
 | Claude Code | `claude --version` | `<version> (Claude Code)` |
+| Ubuntu for the suites | `py -3.12 payload/.claude/scripts/suite_side.py status` | `the suites run in Ubuntu-<version>` |
 | codebase-index | `py -3.12 -m pip show codebase-index` (Windows); `pipx runpip codebase-index show codebase-index` (macOS, Linux) | `Version: <version>` |
 | dotnet-coverage | `dotnet-coverage --version` | `<version>` |
 | actionlint | `actionlint -version` | `<version>` |
