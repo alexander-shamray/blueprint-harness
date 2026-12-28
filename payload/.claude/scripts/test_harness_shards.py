@@ -53,6 +53,19 @@ def found():
     return _found
 
 
+def run_nested(*cases):
+    """Whether `run_classes` passes `cases` in this process.
+
+    Their classes are named out of this module: a suite that ends on a class of it runs its module cleanups, and
+    `setUpModule`'s setting would be gone for every later case.
+    """
+    for case in cases:
+        type(case).__module__ = "m"
+    tests = {f"m.{type(case).__name__}.{case._testMethodName}": case for case in cases}
+    with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+        return SHARD.run_classes(tests, list(tests), Path(tmp) / "times")
+
+
 def queued(tmp, units):
     """A queue directory holding <units>, laid out as `run_all` lays one."""
     work = Path(tmp)
@@ -325,10 +338,16 @@ class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
             def test_it(self):
                 Passes.ran = True
 
-        tests = {"m.Fails.test_it": Fails("test_it"), "m.Passes.test_it": Passes("test_it")}
-        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
-            self.assertFalse(SHARD.run_classes(tests, list(tests), Path(tmp) / "times"))
+        self.assertFalse(run_nested(Fails("test_it"), Passes("test_it")))
         self.assertTrue(Passes.ran)
+
+    def test_a_nested_run_leaves_the_distribution_off(self):
+        class Passes(unittest.TestCase):
+            def test_it(self):
+                pass
+
+        self.assertTrue(run_nested(Passes("test_it")))
+        self.assertEqual(os.devnull, os.environ.get(SHARD.suite_side.ENV))
 
     def test_an_id_discovery_does_not_hold_stops_the_worker(self):
         # The runtime half of the coverage rule. A worker told to run a name
