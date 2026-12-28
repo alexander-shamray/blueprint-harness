@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 import dispatch_board
-from conduct_board import GREEN_AGAIN, LOOPS, OWNERS_LABEL, _class, _group_class, owners_days, owners_words
+from conduct_board import GREEN_AGAIN, LOOPS, OWNERS_LABEL, _class, _group_class, owners_days, owners_words, put_to_a_day
 from dispatch_board import (
     DEPENDS,
     LABELS,
@@ -463,11 +463,12 @@ def seat_wait(entry):
     return str((sent or entry).get("launched") or ""), said
 
 
-def holds(tasks, state, text, runner):
+def holds(tasks, state, text, runner, claim=group_claim):
     """{row key: Hold} of the *Remaining* rows, from the open night's `state` and `text`, its copy of an issue's text by
     number. The last `wake` judged every ready group, by the run's mode, so a conflicts cell counts only where it
     held the group back, and then with no file to name; a group that ended since then holds nothing either. `runner` is
-    the `seat_wait` of each row key's last launch in any night, as such a wait outlives the night it began in."""
+    the `seat_wait` of each row key's last launch in any night, as such a wait outlives the night it began in. `claim`
+    is `group_claim`, by the repository's own checkout."""
     entries, back = (state.get(key) if isinstance(state.get(key), dict) else {} for key in ("groups", "held_back"))
     entries = {gid: entry for gid, entry in entries.items() if isinstance(entry, dict)}
     progress, waiting, found = {}, {}, {}
@@ -486,7 +487,7 @@ def holds(tasks, state, text, runner):
         by = [each for each in dict.fromkeys(holders + over) if each in active]
         if by:
             texts = {row.number: text(row.number) for row in rows if row.number is not None}
-            own = group_claim(Group(gid, rows[0].wave, tuple(rows), ""), texts).paths
+            own = claim(Group(gid, rows[0].wave, tuple(rows), ""), texts).paths
             # What a holder's branch changed since its launch is not in the state, so the count is the least there is.
             theirs = [path for each in by for path in strings(entries.get(each, {}).get("launch_paths"))]
             shared = {path for path in own if any(_touch(path, other) for other in theirs)}
@@ -600,9 +601,12 @@ def _state(section, title, end, kind, depends=""):
     return "work" if section == "In progress" else STATES[kind]
 
 
-def part(state, kind=""):
+def part(state, kind="", said=None):
     """Whether a task is `ready` or which part of what stands it is, for the graph, the journal and `status` alike: by
-    its state and, where it waits, by the class it was judged. None for one in work or tracked."""
+    its state and, where it waits, by the class it was judged. One paused until a day to come waits for a date, by what
+    the survey `said` of its issue. None for one in work or tracked."""
+    if state == "paused" and said and put_to_a_day(said):
+        return "date"
     return WAITING.get(kind, "tasks") if state == "waits" else PARTS.get(state)
 
 
@@ -742,9 +746,10 @@ def _late(since, now):
 def _time(text):
     try:
         found = datetime.fromisoformat(text)
-    except (TypeError, ValueError):
+        # Windows knows no local time of a day before 1970.
+        return found if found.tzinfo else found.astimezone()
+    except (TypeError, ValueError, OverflowError, OSError):
         return None
-    return found if found.tzinfo else found.astimezone()
 
 
 def _sync_state(repo, repos):
@@ -877,7 +882,7 @@ def _nodes(repo, repos, today):
             waits=waits,
             held=held,
             need=need,
-            part=_of_owner(need, part(state, kind)),
+            part=_of_owner(need, part(state, kind, repo.said.get(row.number))),
             **graded(repo.labels.get(row.number, labels.split(",") if labels else None)),
             group=group,
             **more)
@@ -898,7 +903,7 @@ def _nodes(repo, repos, today):
             state,
             why,
             need=need,
-            part=_of_owner(need, part(state, kind)),
+            part=_of_owner(need, part(state, kind, issue)),
             outside=True)
     if repo.sync:
         yield _sync_node(repo, repos)
