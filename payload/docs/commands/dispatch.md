@@ -295,7 +295,7 @@ batch named nearly the whole tree, so it held back every other group while it
 ran (blueprint-harness#1767). `part_text` cuts the issue's text to what
 `dispatch_board.py batch` will print, by the same function, wherever a claim is
 read from it, and what a running group launched on it keeps
-(*An issue landed in parts*). The files its conflicts cell names claim nothing
+(*Ready and free*). The files its conflicts cell names claim nothing
 while the part names one, since that cell was written of the whole batch or of
 an earlier part; its *Task* cell still claims, as a yield's `needs` is written
 there, so a rest's names no file. A path outside the part asks `held`, as any
