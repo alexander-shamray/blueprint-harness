@@ -178,9 +178,8 @@ def without_bodies(command):
 
 
 def prepared(command, substitutions=None):
-    """The command as bash reads its lines, continuations joined and comments dropped, and its heredoc bodies.
-
-    Each body is lifted out and its opener replaced by `<< <BODY><n>`, so a shell reading it can still be handed it.
+    """The command as bash reads its lines, continuations joined and comments dropped, and its heredoc bodies, each
+    lifted out and its opener replaced by `<< <BODY><n>`, so a shell reading it can still be handed it.
     Each `$(…)`, in double quotes or outside quotes and arithmetic, goes by number into `substitutions` where one is
     given, leaving `SUBSTITUTION`'s placeholder: bash reads it as a context whose quotes close none around it.
     An operator or a blank in an unquoted `${…}` ends no command and no word there, so it is escaped."""
