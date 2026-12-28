@@ -5,6 +5,9 @@ import io
 import json
 import os
 import re
+import subprocess
+import sys
+import time
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -915,6 +918,27 @@ class TheCommandLinesBehindTools(InRoot):
         child.process.wait(timeout=60)
         self.assertEqual(2, child.poll())
         self.assertEqual(["waited 0 s", "refused: x"], child.output().splitlines())
+
+    def test_a_spawned_command_outlives_the_night_that_left_it(self):
+        # The night ends while the child runs, and the child still says something before it saves its record.
+        self.script(
+            "dispatch_board.py",
+            "import pathlib, sys, time\n"
+            "deadline = time.monotonic() + 60\n"
+            "while not pathlib.Path('gone').exists() and time.monotonic() < deadline:\n    time.sleep(0.05)\n"
+            "print('a warning', file=sys.stderr, flush=True)\nprint('a line', flush=True)\n"
+            "pathlib.Path('record').write_text('saved')\n")
+        night = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport deps_run\n"
+                 "deps_run.Tools(sys.argv[2]).spawn('dispatch_board.py', 'run', 'r', 'D1')\n")
+        subprocess.run(
+            [sys.executable, "-P", "-c", night, str(Path(deps.__file__).parent), str(self.root)],
+            check=True,
+            timeout=60)
+        (self.root / "gone").touch()
+        record, deadline = self.root / "record", time.monotonic() + 30
+        while not record.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(record.exists(), "the child ended on its first write after the night")
 
     def test_an_executor_is_alive_by_its_pid_file(self):
         run = deps.start_night(self.root, 2, NOW)
