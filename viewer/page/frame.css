@@ -1,6 +1,6 @@
 /* One stroke tells what opens and what is open. */
-:is(.cap .plain, button.num .line, #yours h2 button, #sifts)::after { content: ""; display: inline-block; width: .4em; height: .4em; margin: 0 .15em .2em .45em; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
-:is(.cap .plain[aria-expanded="true"], button.num[aria-expanded="true"] .line, #yours h2 button[aria-expanded="true"], #sifts[aria-expanded="true"])::after { margin-bottom: -.05em; rotate: 225deg; }
+:is(.cap .plain, button.num .line, .part, #yours h2 button, #sifts)::after { content: ""; display: inline-block; width: .4em; height: .4em; margin: 0 .15em .2em .45em; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+:is(.cap .plain[aria-expanded="true"], button.num[aria-expanded="true"] .line, .part[aria-expanded="true"], #yours h2 button[aria-expanded="true"], #sifts[aria-expanded="true"])::after { margin-bottom: -.05em; rotate: 225deg; }
 .plain:hover { text-decoration: underline; } :where(header, #resources) button { cursor: pointer; }
 /* The head stays over what scrolls under it. */
 header { grid-column: 1 / -1; position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; padding: var(--s3) var(--s4);

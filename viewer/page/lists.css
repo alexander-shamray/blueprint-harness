@@ -8,6 +8,9 @@
 .figures { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 -8px 0 0; } .figures:has(.day) { padding-bottom: 20px; }
 .num { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-content: start; align-items: baseline; gap: 0 var(--s1); padding: 2px 0; border: 0; border-radius: var(--round); background: none; color: var(--dim); font-size: 11px; text-align: left; white-space: nowrap; }
 .num b { color: var(--text); font-size: var(--type-xl); font-weight: 500; line-height: 1.2; } .num .line { grid-area: 2 / 1 / auto / -1; } .num small { font-size: inherit; } .num, .chip b { font-variant-numeric: tabular-nums; }
+.num .open { grid-area: 3 / 1 / auto / -1; } .part { display: block; margin-top: var(--s2); font-weight: 600; cursor: pointer; }
+/* What a pause holds is there to be seen and asks for nothing. */
+.job.faint > * { color: var(--dim); } .job.faint .grade { background: none; border-color: currentColor; color: var(--dim); }
 /* What can start now leads by its weight, and what is done asks for nothing. */
 .num.lead b { font-weight: 800; } .num.quiet b { color: var(--dim); font-weight: normal; } .crew { grid-area: 1 / 2; } .crew::before { content: "· "; }
 /* Letters wider than these, or longer counts, are cut and widen nothing: the tooltip has them whole. */

@@ -29,6 +29,20 @@ fetch = async () => ({ ok: true, json: async () => given });
   process.stdout.write(JSON.stringify(seen));
 })();
 """
+STARTS_DRIVER = r"""
+const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))], cls = name => node => node.className?.split(" ").includes(name);
+fetch = async () => ({ ok: true, json: async () => given });
+(async () => {
+  const seen = {}, head = () => all($("runs"), cls("num")).find(n => n.dataset.key?.endsWith("/ready")), press = text => all($("runs"), node => node.tag === "button" && node.textContent.startsWith(text))[0].onclick();
+  const box = () => all($("runs"), cls("parts"))[0], look = () => ({ pressed: all(box(), node => node.attrs?.["aria-pressed"] === "true").map(b => b.textContent)[0],
+    parts: all(box(), cls("part")).map(b => [b.textContent, b.attrs["aria-expanded"]]),
+    rows: all(box(), node => ["cause", "job"].includes(node.className?.split(" ")[0])).map(li => cls("cause")(li) ? li.textContent : [li.kids[2].textContent, cls("faint")(li)]) });
+  await runs(); seen.head = [head().textContent, head().title];
+  head().onclick(); seen.near = look(); press("все доступные"); seen.all = look();
+  press("в плане"); drawn = ""; await runs(); seen.again = look(); press("в работе ближайшее"); seen.back = look();
+  process.stdout.write(JSON.stringify(seen));
+})();
+"""
 JOBS_DRIVER = r"""
 const all = (node, test) => [...test(node) ? [node] : [], ...(node.kids || []).flatMap(kid => all(kid, test))], text = node => node.textContent;
 const seen = given.lists.map(({ ids, presses = [] }) => { const box = taskList("k", ids, given.tasks), [tally, ...rest] = box.kids, rows = rest.find(kid => kid.tag === "ul"), more = rest.at(-1);
@@ -582,6 +596,106 @@ class ListsPageTests(RunsCase):
         self.assertLess(shown["open"].index("shop task"), shown["open"].index("в очереди"))
         shown = self.drive(ONCE_DRIVER, {"conducts": [self.conduct("x", True)], "nights": []})
         self.assertEqual([], shown["queue"])
+
+    def starting(self, able, places, **parts):
+        """An open run with these ready tasks, whose repositories stand in these places."""
+        about = lambda severity, **more: {
+            "title": "T",
+            "severity": severity,
+            "kind": "bug",
+            "why": "",
+            "url": None,
+            **more}  # noqa: E731
+        return {
+            "conducts": [{
+                **self.conduct("x", True),
+                "counts": {"ready": len(able), "running": 0, "standing": 0, "done": 0, "able": able, "parts": parts}}],
+            "nights": [],
+            "places": places,
+            "tasks": {
+                "shop#1": about("low"),
+                "shop#2": about("high"),
+                "shop#3": about("critical", why="ждёт #9", held=["shop#9"]),
+                "shed#4": about("medium"),
+                "barn#5": about("critical"),
+                "yard#6": about("high")}}
+
+    def test_what_is_ready_is_parted_by_when_it_starts_under_a_switch_that_is_kept(self):
+        places = {
+            "shop": {"place": "soon", "say": "", "why": "", "red": []},
+            "shed": {"place": "planned", "say": "в плане: после s2, до 10.01", "why": "", "red": []},
+            "barn": {"place": "held", "say": "на паузе по решению от 27.12", "why": "s1", "red": ["7"]},
+            "yard": {"place": "none", "say": "без плана", "why": "", "red": []}}
+        able = ["shop#1", "shop#2", "shed#4", "barn#5", "yard#6"]
+        seen = self.drive(STARTS_DRIVER, self.starting(able, places, files=["shop#3"]))
+        self.assertIn("2", seen["head"][0])
+        self.assertIn("скоро", seen["head"][0])
+        self.assertIn("5 доступно", seen["head"][0])
+        self.assertIn("в плане: 2, без плана: 1", seen["head"][1])
+        soon = [
+            "ждут свободного места",
+            ["shop #2", False],
+            ["shop #1", False],
+            "пока #9 освободит файлы",
+            ["shop #3", False]]
+        near = {"pressed": "в работе ближайшее", "parts": [["скоро начнутся: 2, ждут файлов: 1", "true"]], "rows": soon}
+        self.assertEqual(near, seen["near"])
+        # The one on pause is the gravest, and stands dim after what can start before it, with its pause said once.
+        planned = [
+            "shed: после s2, до 10.01",
+            ["shed #4", False],
+            "barn: на паузе по решению от 27.12, main красный, #7",
+            ["barn #5", True]]
+        heads = [near["parts"][0], ["в плане: 2", "true"], ["без плана: 1", "true"]]
+        self.assertEqual(
+            {"pressed": "все доступные", "parts": heads, "rows": [*soon, *planned, ["yard #6", False]]},
+            seen["all"])
+        # Each part folds by itself, and that and the switch outlive the next answer.
+        self.assertEqual(
+            {
+                "pressed": "все доступные",
+                "parts": [heads[0], ["в плане: 2", "false"], heads[2]],
+                "rows": [*soon, ["yard #6", False]]},
+            seen["again"])
+        self.assertEqual(near, seen["back"])
+
+    def test_one_number_says_what_is_ready_where_a_night_that_runs_takes_it_all(self):
+        soon = {"place": "soon", "say": "", "why": "", "red": []}
+        for name, able, places in (
+            ("every one is soon", ["shop#1", "shed#4"], {"shop": soon, "shed": soon}),
+            ("one repository", ["shop#1", "shop#2"], {"shop": {**soon, "place": "planned", "say": "в плане: s2"}}),
+            ("a server not yet restarted", ["shop#1", "shed#4"], None)):
+            with self.subTest(name):
+                shown = self.drive(LIST_DRIVER, self.starting(able, places))
+                self.assertEqual("", shown["net"])
+                for word in ("скоро", "доступно", "в плане"):
+                    self.assertNotIn(word, shown["open"])
+
+    def test_a_night_behind_a_pause_is_in_no_queue_and_its_repository_is_named_with_the_pause(self):
+        date = {"type": "date", "until": "2099-01-10"}
+        steps = [
+            {"id": "s1", "repo": None, "kind": "wait", "status": "running", "cond": date},
+            {"id": "s2", "repo": "barn", "kind": "run", "status": "pending", "after": ["s1"], "behind": ["s1"]},
+            {"id": "s3", "repo": "shop", "kind": "run", "status": "pending", "after": [], "behind": []},
+            {"id": "s4", "repo": "shed", "kind": "wait", "status": "running", "cond": date}]
+        place = lambda name, why="", red=(): {"place": name, "say": "", "why": why, "red": list(red)}  # noqa: E731
+        run = {**self.conduct("x", True), "steps": steps}
+        given = {
+            "conducts": [run],
+            "nights": [],
+            "places": {
+                "shop": place("planned"),
+                "barn": place("held", "s1, до 10.01: by the owner's word", ["7"]),
+                "yard": place("none", red=["8"]),
+                "shed": place("none")}}
+        self.assertEqual(
+            [
+                ["в очереди: shop", ["s3 ждёт своей очереди"]],
+                ["на паузе по вашему слову: barn: main красный, #7", ["s1, до 10.01: by the owner's word"]],
+                ["ночей нет: yard: main красный, #8", ["Его починку не ведёт и не ждёт ни одна ночь"]],
+                # The day that is the pause's alone is told by it, and any other stays.
+                ["ждут даты: shed 10.01.2099, 00:00", ["s4 ждёт 10.01.2099, 00:00"]]],
+            self.drive(ONCE_DRIVER, given)["queue"])
 
     def test_a_night_from_a_server_not_yet_restarted_is_shown(self):
         # The page is read from disk at each load, and the server that answers it may be an older one.

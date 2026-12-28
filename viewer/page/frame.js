@@ -2,7 +2,7 @@
 import { $, el, signed, sketch, day, spent, hinted, hush, lapse, icon, leads } from "./words.js";
 import { NEW, LOOKS, mem, phone, inSight, tops, steady, listSpot, unfolded, opens } from "./record.js";
 import { traced, weigh } from "./tasks.js";
-import { conductPart, nightly, ran, startingPart, queueLines, nightPart } from "./lists.js";
+import { conductPart, nightly, ran, startingPart, queueLines, nightPart, setPlaces } from "./lists.js";
 import { seenYours, drafts, showYours } from "./owner.js";
 import { warmed, showHeat, showResources } from "./resources.js";
 import {
@@ -121,7 +121,7 @@ let latest = null, drawn = "";
 async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
-    latest = all; Object.assign(traced, all.links); weigh(all.nights);
+    latest = all; Object.assign(traced, all.links); weigh(all.nights); setPlaces(all.places);
     const { heat, ...rest } = all, text = JSON.stringify(rest) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
       drawn = text;
