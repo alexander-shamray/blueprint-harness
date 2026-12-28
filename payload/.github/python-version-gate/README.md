@@ -37,9 +37,12 @@ to the old version refuses the target's files moved first. So the sync that
 brings the new version brings `.harness/python-version-before`, one line with
 the old one, and while it is there the gate passes both and says how many
 places still name the old. `--strict` refuses those too, a line each, which is
-the list to work from. Once no target has any left, the file is deleted in the
-payload, the next sync takes it from each target, and one version is passed
-again. `blueprint-harness` is held to the new one alone from the start.
+the list to work from. The managed settings keep their `ask` rules for a
+hand-back script under the old version for as long as the file is there, so a
+target is done when the list holds those rules alone. Once every target is, the
+file and the rules are deleted in the payload, the next sync takes both from
+each target, and one version is passed again. `blueprint-harness` is held to
+the new one from the start, but for those rules.
 
 ## What it does not claim
 
