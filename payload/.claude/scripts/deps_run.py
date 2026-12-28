@@ -1030,11 +1030,12 @@ def bundles(found: dict[str, list[dict]]) -> list[dict[str, list[dict]]]:
     return out
 
 
-def cause_state(cause: str, issues: list[dict]) -> tuple[str, int | None]:
+def cause_state(cause: str, issues: list[dict], owned) -> tuple[str, int | None]:
     """`new`, or `open`, `closed` or `declined` with the newest issue whose title names the cause whole; open outranks
-    the others, and `declined` is one closed with nothing landed."""
+    the others, and `declined` is one closed with nothing landed. Only the owner's issues, `owned`, count, since a title
+    is anyone's to type."""
     prefix = ISSUE_TITLE.format(cause="")
-    found = [i for i in issues if isinstance(i, dict) and board._number(i.get("number"))
+    found = [i for i in issues if isinstance(i, dict) and board._number(i.get("number")) and i["number"] in owned
              and str(i.get("title")).startswith(prefix) and cause in i["title"][len(prefix):].split(JOIN)]
     # Anything but a closed issue holds the cause: a state nobody named must not read as never tried.
     for word, numbers in (
@@ -1307,7 +1308,7 @@ class Repairs:
         return code
 
     def __call__(self, run_pass, reds):
-        issues, fresh, filed = None, {}, {}
+        issues, owned, fresh, filed = None, frozenset(), {}, {}
         for cause, prs in causes(reds).items():
             record = self._record(cause)
             if record and record.get("state") != "given":
@@ -1315,7 +1316,7 @@ class Repairs:
                 continue
             if issues is None and not self.closed:
                 try:
-                    issues = self.tools.issues()
+                    issues, owned = self.tools.issues(), self.tools.owned()
                 except Unread as error:
                     issues = error
             if record and (self.closed or isinstance(issues, Unread)):
@@ -1325,7 +1326,7 @@ class Repairs:
             elif isinstance(issues, Unread):
                 self._tell(run_pass, prs, "report", f"not repaired: the issues could not be read: {issues}")
             else:
-                word, number = cause_state(cause, issues)
+                word, number = cause_state(cause, issues, owned)
                 # GitHub's list can lag a filing, and a cause this night filed must not be filed again.
                 if number is None and record:
                     word, number = "open", record["issue"]
@@ -1490,20 +1491,6 @@ class Repairs:
             # Every cause the title names, red yet or not: the one repair is for them all, and closes the issue on all.
             name = next(item["title"] for item in issues if item.get("number") == number)
             name = name.removeprefix(ISSUE_TITLE.format(cause=""))
-            # A title is anyone's to type: a stranger's issue under it is reported, and is no earlier repair.
-            try:
-                if number not in self.tools.owned():
-                    return self._tell(
-                        run_pass,
-                        prs,
-                        "report",
-                        f"not repaired: #{number} carries the cause's title and is not the owner's")
-            except Unread as error:
-                return self._tell(
-                    run_pass,
-                    prs,
-                    "report",
-                    f"not repaired: whether #{number} is the owner's could not be read: {error}")
             record = {"issue": number, "run": self.run, "prs": [], "state": "given", "why": "", "notes": []}
         if word == "declined":
             why = f"#{number} was closed with nothing landed"

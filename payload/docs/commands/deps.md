@@ -361,8 +361,8 @@ closed as not planned or as a duplicate is the owner's no, with nothing
 landed to rebase onto, and is reported as that. A newer version is a new
 cause.
 Only an issue the repository's owner opened counts as either: a title is
-anyone's to type, so a stranger's issue under it is reported as that and
-neither stands for a repair nor starts one.
+anyone's to type, so a stranger's issue under it stops no repair, stands for
+none and hides none of the owner's, and the night files its own.
 
 At most `--pairs` executors run at once. None starts after the cutoff or
 the stop file, and one already running is left to finish, the report
