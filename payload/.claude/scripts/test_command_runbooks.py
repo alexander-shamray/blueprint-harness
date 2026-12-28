@@ -15,12 +15,12 @@ ARGUMENTS = COMMANDS.parent.parent / "docs" / "commands"
 # each at most about a tenth over its landed size: a runbook past it has regrown its argument.
 # The payload's split commands; a target declares its own in `CEILINGS` in its `local_commands.py`.
 CEILINGS = {
-    "ship.md": 64200,
+    "ship.md": 64400,
     "bug-sweep.md": 19000,
     "security-sweep.md": 15000,
     "branch.md": 9300,
     "team.md": 6300,
-    "dispatch.md": 27300,
+    "dispatch.md": 27400,
     "deps.md": 2900,
 }
 
@@ -205,6 +205,9 @@ class ShipStopsAndContinuesWhereTheHelpersSay(unittest.TestCase):
         drain = ship[ship.index("- **An issue titled `Low findings batch`**"):ship.index("- **A dispatched issue too large")]
         for said in (
             "the PR names it `Refs #<n>`, never closing it",
+            "A run takes one part, at most 15 open items, printed before any code is read",
+            "py -3.14 .claude/scripts/dispatch_board.py batch <n>",
+            "An item left out that a fix settles too is ticked as well",
             "filed as an issue of its own at its severity",
             "at once, as is one found fixed on `main`, with no number",
             "those its PR fixes are ticked once step 6's line 1 reads `MERGED`",

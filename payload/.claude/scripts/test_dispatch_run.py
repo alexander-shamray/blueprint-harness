@@ -4490,6 +4490,16 @@ class WakeTests(InRoot):
         group = dr._entry_group("A1", state["groups"]["A1"])
         self.assertEqual(["src/a/x.cs"], dr.launch_paths(state_dir(), group))
         self.assertIsNone(dr.launch_paths(self.root / "elsewhere", group))
+        # A batch's executor starts on the files of its part alone.
+        items = "".join(f"- [ ] `src/One{n}/{n}.cs:1` x\n- [ ] `src/Hub.cs:{n}` x\n" for n in range(1, 21))
+        batch = self.root / "batch" / "bodies" / f"{group.rows[0].number}.txt"
+        batch.parent.mkdir(parents=True)
+        batch.write_text(f"{db.BATCH_TITLE}\n{items}", encoding="utf-8")
+        with mock.patch.object(db, "part_size", return_value=15):
+            self.assertEqual(
+                ["src/hub.cs"],
+                [path for path in dr.launch_paths(self.root / "batch", group)
+                 if path.startswith("src/") and path != "src/a/x.cs"])
         state["groups"]["A1"].update(status="running", worktree=".claude/worktrees/dispatch-a1", launch_paths=[])
         dr.save_state(state_dir(), state)
         make_worktree(tree)

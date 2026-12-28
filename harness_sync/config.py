@@ -20,7 +20,8 @@ _TOP_KEYS = (
     "shared_documents",
     "runner_steps",
     "local_suites",
-    "battery_floor")
+    "battery_floor",
+    "batch_part")
 
 
 class ConfigError(Exception):
@@ -40,6 +41,7 @@ class Config:
     runner_steps: tuple[str, ...] = ()
     local_suites: dict = field(default_factory=dict)
     battery_floor: int = 30
+    batch_part: int = 15
 
 
 def _strings(key: str, value: object) -> list[str]:
@@ -104,6 +106,13 @@ def _battery_floor(value: object) -> int:
     return value
 
 
+def _batch_part(value: object) -> int:
+    # dispatch_board.py takes its own number for one out of shape, so a part of none is refused here.
+    if type(value) is not int or value < 1:
+        raise ConfigError(f"'batch_part' {value!r} must be a whole number of items, 1 or more")
+    return value
+
+
 def _own_words(value: object) -> list[str]:
     # private_names.py hashes each word of a text and compares. A public copy under targets/ leaves the list out,
     # since a guessed word is confirmed by its digest; a digest keeps a copy made by mistake from spelling the word.
@@ -154,4 +163,5 @@ def load_config(path: Path) -> Config:
         runner_steps=tuple(_runner_steps(raw.get("runner_steps", []))),
         local_suites=_local_suites(raw.get("local_suites", {})),
         battery_floor=_battery_floor(raw.get("battery_floor", 30)),
+        batch_part=_batch_part(raw.get("batch_part", 15)),
     )

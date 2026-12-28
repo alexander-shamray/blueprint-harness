@@ -531,12 +531,16 @@ def group_claim(group, bodies, own=frozenset(), alone=False):
         named |= set(ROW_GROUP.findall(row.cells[CONFLICTS])) - {group.id}
         issues |= _numbers(row.cells[CONFLICTS]) - own
         firm |= _firm(row.cells[CONFLICTS]) - own - {group.id}
-        names |= code_names(f"{row.cells[TASK]}\n\n{bodies.get(row.number, '')}")
+        body = part_text(bodies.get(row.number, ""))
+        names |= code_names(f"{row.cells[TASK]}\n\n{body}")
         if later:
             continue
-        paths |= extract_paths(row.cells[CONFLICTS])
         unknown = unknown or (row.number is not None and row.number not in bodies)
-        paths |= issue_paths(row.cells[TASK], bodies.get(row.number, ""))
+        named_here = issue_paths(row.cells[TASK], body)
+        paths |= named_here
+        # A batch's cell was written of the whole batch, or of a part landed since.
+        if not (named_here and is_batch(body)):
+            paths |= extract_paths(row.cells[CONFLICTS])
     return Claim(
         unshared(paths),
         frozenset(named),
@@ -568,7 +572,7 @@ def documents_alone(branch, paths):
 
 def in_progress_claim(row, bodies, branch_paths=frozenset()):
     # Another session's row often names no file; what its branch already changed is the best claim there is.
-    task, body = row.cells[TASK_AT["In progress"]], bodies.get(row.number, "")
+    task, body = row.cells[TASK_AT["In progress"]], part_text(bodies.get(row.number, ""))
     # Only an executor asks `held` before a file `issue_paths` leaves out, so another session's row claims every path.
     dispatched = row.cells[HEADERS["In progress"].index("State")].startswith("dispatched")
     paths = (issue_paths(task, body) if dispatched else extract_paths(task) | extract_paths(body)) | set(branch_paths)
@@ -919,6 +923,8 @@ def runnable(group, owned, open_issues, today, berserk=False, kept=frozenset(), 
 BATCH_TITLE = "Low findings batch"
 BATCH_ITEMS = 5
 BATCH_DAYS = 3
+# The most open items one pull request takes, unless `.harness/config.json` sets its own under `batch_part`.
+BATCH_PART = 15
 # What opens the reason a batch is held for, by which `wake` tells it from a row's own.
 BATCH_HELD = "a low findings batch"
 OPEN_ITEM = re.compile(r"^[ \t]*[-*+][ \t]+\[ \][ \t]+(\S.*)$", re.MULTILINE)
@@ -937,6 +943,99 @@ def batch_items(text):
         except ValueError:
             days.append(None)
     return days
+
+
+# What `gh-issue-batch.sh tick` knows an item by where it opens on one.
+ITEM_KEY = re.compile(r"`?([\w./][^`\s]*:\d+)`?(?!\d)")
+
+
+def _item_key(item):
+    match = ITEM_KEY.match(item)
+    return match[1] if match else None
+
+
+def is_batch(text):
+    """Whether an issue's text, its title the first line, is the `Low findings batch`."""
+    return text.split("\n", 1)[0].strip() == BATCH_TITLE
+
+
+def part_size(root):
+    """The most items a part takes: `BATCH_PART`, or the target's own. One out of shape is the drift gate's to refuse."""
+    try:
+        own = json.loads(_read(Path(root) / ".harness" / "config.json")).get("batch_part")
+    except (Refusal, OSError, ValueError, AttributeError):
+        own = None
+    return own if type(own) is int and own > 0 else BATCH_PART
+
+
+def _above(paths):
+    """Every directory over a file of `paths`, so that how near two sets lie is one intersection however many files a
+    text names."""
+    parted = [path.split("/")[:-1][:SEGMENT_CAP] for path in paths]
+    return {"/".join(parts[:n]) for parts in parted for n in range(1, len(parts) + 1)}
+
+
+@functools.lru_cache(maxsize=64)
+def batch_part(text, size):
+    """(the open items of a batch's text one pull request takes, those it leaves), each in the text's order. A part
+    starts on the file most items name and grows by the item that shares a file with it and adds the fewest others;
+    where none shares one, it starts so again, on the nearest directory of files named as often. An item naming no
+    file comes after every one that does."""
+    items = tuple(item.rstrip() for item in OPEN_ITEM.findall(text))
+    files = [extract_paths(item) for item in items]
+    above = [_above(paths) for paths in files]
+    left, taken, held, near = list(range(len(items))), set(), set(), set()
+    while left and len(taken) < size:
+        named = collections.Counter(path for i in left for path in files[i])
+
+        def worth(i):
+            shares, new = bool(files[i] & held), -len(files[i] - held)
+            most = max((named[path] for path in files[i]), default=0)
+            deepest = max((each.count("/") + 1 for each in above[i] & near), default=0)
+            return (shares, new, most, -i) if shares else (shares, most, deepest, new, -i)
+        best = max(left, key=worth)
+        left.remove(best)
+        taken.add(best)
+        held |= files[best]
+        near |= above[best]
+    return tuple(items[i] for i in sorted(taken)), tuple(items[i] for i in left)
+
+
+def part_text(text):
+    """What of an issue's text its claim is read from: of a batch, the items its next pull request takes, and of any
+    other issue all of it. Each text a `TEXT_BREAK` joined has a part of its own, since an executor started on one."""
+    if not is_batch(text):
+        return text
+    parts = [(each, batch_part(each, part_size(ROOT))[0]) for each in text.split(TEXT_BREAK)]
+    return TEXT_BREAK.join("\n\n".join((BATCH_TITLE, *part)) if part else each for each, part in parts)
+
+
+def part_lines(number, text, size):
+    """What `batch` prints: the part's items whole, then the opening of each item left on a file of theirs, which one
+    fix may settle too, and each `file:line` that two open items open on, by which `tick` would settle both."""
+    if not is_batch(text):
+        raise Refusal(f"#{number} is not a `{BATCH_TITLE}`")
+    part, left = batch_part(text, size)
+    if not part:
+        return [f"#{number} holds no open item in its body: what the owner's comments hold is the part"]
+    held = frozenset().union(*map(extract_paths, part))
+    beside = [item for item in left if extract_paths(item) & held]
+    keys = collections.Counter(map(_item_key, (*part, *left)))
+    twice = sorted({key for item in (*part, *beside) if (key := _item_key(item)) and keys[key] > 1})
+    out = [f"part of #{number}: {len(part)} of {_items(len(part) + len(left))}, {len(left)} left for later parts"]
+    out += [f"- [ ] {item}" for item in part]
+    out += [f"tick by its whole line, since two open items open so: {key}" for key in twice]
+    if beside:
+        out += ["left on the same files, for a fix of the part that settles one too:"]
+        # One that only its whole line ticks is printed whole.
+        whole = [keys[key] > 1 if (key := _item_key(item)) else True for item in beside]
+        out += [f"  {item if all_of_it or len(item) <= ITEM_SHOWN else item[:ITEM_SHOWN] + '…'}"
+                for item, all_of_it in zip(beside, whole)]
+    return out
+
+
+# How much of an item left for a later part `batch` prints.
+ITEM_SHOWN = 160
 
 
 def ticked_items(text):
@@ -3261,6 +3360,8 @@ def _parser():
     # The run directory of an executor that has merged a part of its issue and would start the next on `paths`.
     h.add_argument("--part", metavar="RUN_DIR")
     h.add_argument("--today")
+    # What /ship takes of the `Low findings batch` before it reads any code.
+    sub.add_parser("batch").add_argument("issue", type=int)
     t = sub.add_parser("tasks")
     actions = t.add_subparsers(dest="action", required=True)
     # A day session's `done`, `back`, `place` and `rewrite` name no run; its list is the one the config names.
@@ -3411,6 +3512,8 @@ def main(
                 listed) if args.run else None
             text = _read(args.tasks)
             print("\n".join(to_place(text, listed, holds, scope_lists(root, parse_tasks(text))) or ["none"]))
+        elif args.command == "batch":
+            print("\n".join(part_lines(args.issue, bodies_from(args.issue), part_size(ROOT))))
         elif args.command == "held":
             # What another executor holds uncommitted, or declared in its Touch set, is held as its commits are.
             held_from = branch_source or (lambda branch: dispatch_run.checked_out(root, branch))
