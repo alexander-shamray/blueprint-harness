@@ -767,6 +767,15 @@ The rule, `squeezed`, is the card's too, so the two agree. It is read from the
 session's own transcript, not its subagents', each of which has a context of its
 own. It asks nothing of the session: such an executor is slow and not stuck.
 
+**A group with no process is said by what it is at.** `status` prints `no
+process: <step> <group> <what> since <time>, …` for each running group whose
+executor is not there, by `viewer/group_state.py`, which the run viewer's cards
+and its number in work go by too (#1699). `starting`, `has no process yet` and
+`closing` are an ordinary life and ask nothing; `ended and not read`, 15 minutes
+after an end its night has not read, and `lost`, no process and no word of an
+end, are a night to look at. A merge is not asked of GitHub here, so a group the
+card calls merged is `closing`.
+
 **The tasks are said in four numbers.** `status` prints `tasks: <n> ready; <n> in
 work; <n> standing (<n> <reason>, …); <n> done`, from `Runs.totals`, the function
 the run viewer leads with (`README.md`, *The run viewer*), so the two count

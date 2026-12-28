@@ -543,6 +543,27 @@ class TheRun(Workspace):
         self.enterContext(mock.patch.object(cb, "_ended_unseen", lambda *_: True))
         self.assertEqual([], self.squeezes())
 
+    def test_status_names_each_group_with_no_process_by_what_it_is_at(self):
+        self.start()
+        [night] = nights = [self.running("s1", BACKEND, "A1", "A2", "A3", "A4", "A5", "A6")]
+        self.enterContext(mock.patch.object(cb, "holding", lambda *_: nights))
+        ago = lambda minutes: (cb.now() - timedelta(minutes=minutes)).isoformat(timespec="milliseconds")  # noqa: E731
+        launched = {"A1": 1, "A2": 4, "A3": 60, "A4": 60, "A5": 60, "A6": 60}
+        self.put(
+            night.path / "state.json",
+            json.dumps({"groups": {
+                gid: {"status": "running", "worktree": f".claude/worktrees/{gid.lower()}", "launched": ago(minutes)}
+                for gid, minutes in launched.items()}}))
+        self.put(night.path / "A3.session.json", json.dumps({"started": ago(60), "ended": ago(2)}))
+        self.put(night.path / "A4.session.json", json.dumps({"started": ago(60), "ended": ago(20)}))
+        self.put(night.path / "A6.pid", f"{os.getpid()}\n")
+        [said] = [line for line in self.main("status", "--run", self.run_name)[1].splitlines()
+                  if line.startswith("no process: ")]
+        self.assertRegex(
+            said,
+            r"^no process: s1 A1 starting since \d\d:\d\d, s1 A2 has no process yet since \d\d:\d\d, "
+            r"s1 A3 closing since \d\d:\d\d, s1 A4 ended and not read since \d\d:\d\d, s1 A5 lost since \d\d:\d\d$")
+
     def test_a_relaunched_executor_is_at_work_under_the_status_its_last_session_ended_with(self):
         self.start()
         [night] = nights = [self.running("s1", BACKEND, "A1")]

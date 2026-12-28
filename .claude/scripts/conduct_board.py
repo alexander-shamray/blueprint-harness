@@ -4567,6 +4567,45 @@ def squeezed_lines(directory, steps, entries):
             "reads the same files again"] if said else []
 
 
+# How `status` words what a group with no process is at, by `group_state`.
+ABSENT = {
+    "starting": "starting",
+    "absent": "has no process yet",
+    "closing": "closing",
+    "unread": "ended and not read",
+    "lost": "lost"}
+
+
+def absent_lines(directory, steps, entries):
+    """One line naming each group of the running nights whose process is not there, and what it is at by the rule of the run
+    viewer's cards, but for a merge, which is not asked of GitHub here."""
+    try:
+        # As in `viewed`: a viewer that does not load costs `status` what it says and nothing more.
+        from viewer import group_state
+    except ImportError:
+        return []
+    repos, said = scope(directory), []
+    for night in (night for night in holding(directory, steps, entries) if night.path):
+        repo = repos.get(night.repo) or repository(night.repo)
+        with contextlib.suppress(Refusal, OSError):
+            for gid, entry in load_state(night.path).get("groups", {}).items():
+                if entry.get("status") not in ACTIVE or dispatch_run._running(night.path, gid):
+                    continue
+                wrote = _wrote(repo, entry)
+                at = group_state.at(
+                    repo.path,
+                    night.path,
+                    gid,
+                    entry,
+                    working=False,
+                    wrote=wrote and wrote.timestamp(),
+                    now=now().timestamp())
+                if at:
+                    since = f" since {datetime.fromtimestamp(at.since):%H:%M}" if at.since else ""
+                    said.append(f"{night.sid} {gid} {ABSENT[at.state]}{since}")
+    return [f"no process: {', '.join(said)}"] if said else []
+
+
 def wave_lines(directory, steps, entries):
     """One line where several executors had hooks cancelled at once: each alone looks merely slow, and what holds them
     all is the machine's."""
@@ -4600,6 +4639,7 @@ def status_lines(directory):
         *slept_lines(directory),
         *wave_lines(directory, steps, entries),
         *squeezed_lines(directory, steps, entries),
+        *absent_lines(directory, steps, entries),
         *priority_lines(directory),
         tasks_line(found, uncounted),
         *held_lines(found),
