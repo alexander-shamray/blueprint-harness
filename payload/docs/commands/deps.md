@@ -280,16 +280,17 @@ A release published by someone who took a package over is mostly found and
 pulled within days, so a bump is neither merged, repaired, prepared for the
 owner nor handed to the harness until its pull request is three days old: a
 repair and a preparation run it on this machine. The version it names is at
-least that old: Dependabot opens a new pull request for a newer one. A rebase
-may bring a lock file newer versions of what that package itself depends on,
-and their age is not read, a residual: a clock begun again at each head would
-never let a bump land behind a `main` that moves daily. GitHub gives that
-moment with the
-list, and no registry has to be asked for each ecosystem. The night does not
-stay awake for a young bump, which stands under *Still waiting* for a later
-one. A security fix is not told from any other bump, so one that cannot wait
-is the owner's to merge, and the report says so. Rebases and reruns are not
-held back: neither lands the version nor runs it here.
+least that old: Dependabot opens a new pull request for a newer one. A
+rebase may bring a lock file newer versions of what that package itself
+depends on, and their age is not read, a residual: a clock begun again at
+each head would never let a bump land behind a `main` that moves daily.
+GitHub gives that moment with the list, and no registry has to be asked for
+each ecosystem. The night does not stay awake for a young bump that is
+green, red, held or managed, which stands under *Still waiting* for a later
+one; one whose checks, rebase or rerun are still going holds it as an older
+one does. A security fix is not told from any other bump, so one that cannot
+wait is the owner's to merge, and the report says so. Rebases and reruns are
+not held back: neither lands the version nor runs it here.
 
 ## One cause, one repair
 
