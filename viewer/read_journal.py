@@ -345,6 +345,8 @@ class Shelf:
                 if place is not None:
                     high = min(high, max(0, begins(place) - BEFORE) + PIECE)
                 low = max(0, high - PIECE)
+                # What is before a piece is asked for by the byte it begins at, so none begins within a line.
+                low = begins(found[low].begins) if low < high else low
             shown, more = found[low:high], high < len(found)
             if start is None:
                 first = shown[0].begins if shown and low else 0
