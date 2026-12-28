@@ -171,7 +171,8 @@ def standing(root=ROOT, base=BASE):
     with tempfile.TemporaryDirectory(prefix="suite-select-") as temp:
         copy = Path(temp) / "index"
         try:
-            shutil.copyfile(index.rstrip("\n"), copy)
+            # Its mtime too, by which git knows an entry to read again: an edit of the same size in the same tick.
+            shutil.copy2(index.rstrip("\n"), copy)
         except OSError:
             return None
         env = {**os.environ, "GIT_INDEX_FILE": str(copy)}

@@ -8,6 +8,7 @@ import ast
 import importlib
 import importlib.util
 import json
+import os
 import re
 import sys
 import tempfile
@@ -516,6 +517,17 @@ class TheTreeIsNamedByWhatTheFilesHold(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", "new")
         self.assertEqual(before, select_mod.standing(self.work, "base"))
+
+    def test_an_edit_of_the_same_size_in_the_tick_of_the_index_is_seen(self):
+        path, tick = self.work / "same.txt", (1_700_000_000, 1_700_000_000)
+        path.write_bytes(b"one\n")
+        os.utime(path, tick)
+        self.git("add", "same.txt")
+        os.utime(self.git("rev-parse", "--path-format=absolute", "--git-path", "index"), tick)
+        before = self.tree()
+        path.write_bytes(b"two\n")
+        os.utime(path, tick)
+        self.assertNotEqual(before, self.tree())
 
     def test_what_git_cannot_say_is_unread(self):
         self.assertIsNone(select_mod.standing(self.work, "no-such-base"))
