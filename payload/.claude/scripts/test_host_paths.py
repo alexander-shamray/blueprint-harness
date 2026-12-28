@@ -256,6 +256,13 @@ class TheRescueHook(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root, True)
 
+    def test_an_empty_git_directory_hides_no_pointer_above_it(self):
+        inside = os.path.join(self.root, "sub")
+        os.makedirs(os.path.join(inside, ".git"))
+        write(os.path.join(self.root, ".git"), f"gitdir: {POINTERS[0]}\n")
+        with grammar_on(self.guard):
+            self.assertTrue(self.guard.GRAMMAR.pointed_elsewhere(inside, self.guard.elsewhere))
+
     def test_git_is_not_run_in_a_checkout_whose_gitdir_is_a_share(self):
         inside, given = os.path.join(self.root, "sub"), os.path.join(self.root, "given")
         os.makedirs(inside)
