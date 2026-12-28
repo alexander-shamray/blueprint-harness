@@ -51,10 +51,10 @@ $("kind").value = $("search").value = ""; chosen = { key: "x", query: {} };
 (async () => {
   for (const { texts, follow, top, reset } of given) {
     $("follow").checked = follow ?? $("follow").checked; box.scrollTop = top;
-    fetch = async () => ({ ok: true, json: async () => ({ reset, next: 1, session: "s", agents: [], agent: "",
+    fetch = async () => !texts ? { ok: false, json: async () => ({ error: "none" }) } : ({ ok: true, json: async () => ({ reset, next: 1, session: "s", agents: [], agent: "",
       entries: texts.map(text => ({ kind: "say", title: "", text, place: text })) }) });
     await log();
-    seen.push([box.kids.map(row => row.kids[1].textContent), box.scrollTop]);
+    seen.push([box.kids.map(row => row.kids[1]?.textContent ?? row.textContent), box.scrollTop]);
   }
   process.stdout.write(JSON.stringify(seen));
 })();
@@ -245,6 +245,11 @@ class JournalPageTests(RunsCase):
                 {"texts": ["c", "d"], "follow": True, "top": 5},
                 {"texts": ["e"], "follow": False, "top": 150}])
         self.assertEqual([[["b", "a"], 0], [["d", "c", "b", "a"], 0], [["e", "d", "c", "b", "a"], 250]], shown)
+
+    def test_one_refusal_leaves_the_journal_as_it_is_and_a_second_in_a_row_clears_it(self):
+        drawn, refused = {"texts": ["a"], "follow": True, "top": 0}, {"texts": None, "follow": True, "top": 0}
+        shown = self.drive(LOG_DRIVER, [{**drawn, "reset": True}, refused, {**drawn, "texts": ["b"]}, refused, refused])
+        self.assertEqual([["a"], ["a"], ["b", "a"], ["b", "a"], ["none"]], [rows for rows, _ in shown])
 
     def test_an_exact_entry_puts_the_similar_ones_away(self):
         entry = lambda text: {"kind": "say", "title": "", "text": text, "place": text}
