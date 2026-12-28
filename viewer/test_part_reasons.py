@@ -2,7 +2,7 @@
 
 import unittest
 
-from viewer import run_viewer as rv
+from viewer import task_graph
 
 
 class PartReasonTests(unittest.TestCase):
@@ -14,10 +14,10 @@ class PartReasonTests(unittest.TestCase):
             "the last part of this run to land ticked no item of its checklist"
         ):
             with self.subTest(reason):
-                said = rv.task_graph.ended(reason)
+                said = task_graph.ended(reason)
                 self.assertNotRegex(said, "записала: |part|merge")
                 self.assertRegex(said, "[а-я]")
-                self.assertRegex(reason, rv.task_graph.CONDUCTORS)
+                self.assertRegex(reason, task_graph.CONDUCTORS)
 
 
 if __name__ == "__main__":
