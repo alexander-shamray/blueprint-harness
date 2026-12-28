@@ -3938,38 +3938,113 @@ def _follow_landing(landing):
         print(f"landing mark: {type(error).__name__}: {error}", file=sys.stderr)
 
 
-# How many executors at once, over every night on the machine, hold the fast cores, and how many of those cores they
-# share. Four of an i9-12900HX's eight levelled off at 76 C under a full burn; six passed 80 C within seconds.
+# How many executors at once, over every night on the machine, hold a set of fast cores, how many cores a set is, and how
+# many sets there are. With boost on, four of an i9-12900HX's eight levelled off at 76 C under a full burn, and six
+# passed 80 C within seconds.
 FAST_SLOTS = 3
 FAST_CORES = 4
+FAST_SETS = 2
+# The second set is given up to this many degrees C and this percent of the base clock. With boost off a full burn on it
+# added 12 C, which stays under the bound of 80; a clock over its base is boost, which the bound does not stand.
+SECOND_HEAT, SECOND_CLOCK = 67, 100
+# How many readings of the two are taken, the highest of each counting, and how many seconds apart.
+HEAT_READS, HEAT_PAUSE = 3, 0.7
 FAST_SLOT_NAME = "Local\\blueprint-harness-fast-cores-{}"
 
 
-def _fast_mask(sets):
-    """The affinity mask of FAST_CORES cores of the fastest class in `sets`, SYSTEM_CPU_SET_INFORMATION records, or 0
-    where all are of one class, the fastest holds fewer than twice that many, or there is more than one group."""
+def _fast_masks(sets):
+    """The affinity masks of FAST_SETS sets of FAST_CORES cores each, of the fastest class in `sets`,
+    SYSTEM_CPU_SET_INFORMATION records; none where all are of one class, the fastest holds too few for them, or there is
+    more than one group."""
     cores, at = {}, 0
     while at + 20 <= len(sets):
         size, _, _, group, number, core, _, _, speed = struct.unpack_from("<IIIHBBBBB", sets, at)
         if group or not size:
-            return 0
+            return []
         cores.setdefault(speed, {}).setdefault(core, []).append(number)
         at += size
-    if len(cores) < 2 or len(cores[max(cores)]) < 2 * FAST_CORES:
-        return 0
+    if len(cores) < 2 or len(cores[max(cores)]) < FAST_SETS * FAST_CORES:
+        return []
     fastest = cores[max(cores)]
-    return sum(1 << number for core in sorted(fastest)[:FAST_CORES] for number in fastest[core])
+    order = sorted(fastest)
+    return [
+        sum(1 << number for core in order[first:first + FAST_CORES] for number in fastest[core])
+        for first in range(0, FAST_SETS * FAST_CORES, FAST_CORES)]
+
+
+def _heat():
+    """(the hottest thermal zone in degrees C, the processor's clock in percent of its base), the highest of HEAT_READS
+    readings each. An OSError where any of them is unread."""
+    import ctypes
+    from ctypes import wintypes
+    pdh = ctypes.WinDLL("pdh")
+
+    class Item(ctypes.Structure):
+        _fields_ = [("name", wintypes.LPWSTR), ("status", wintypes.DWORD), ("value", ctypes.c_double)]
+    pdh.PdhOpenQueryW.argtypes = (wintypes.LPCWSTR, ctypes.c_size_t, ctypes.c_void_p)
+    pdh.PdhAddEnglishCounterW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_size_t, ctypes.c_void_p)
+    pdh.PdhGetFormattedCounterArrayW.argtypes = (ctypes.c_void_p, wintypes.DWORD, *[ctypes.c_void_p] * 3)
+    pdh.PdhCollectQueryData.argtypes = pdh.PdhCloseQuery.argtypes = (ctypes.c_void_p,)
+    pdh_fmt_double, pdh_more_data = 0x200, 0x800007D2
+
+    def counted(code, *fine):
+        if code & 0xffffffff not in (0, *fine):
+            raise OSError(f"PDH error {code & 0xffffffff:#x}")
+
+    def highest(counter):
+        size, count = wintypes.DWORD(), wintypes.DWORD()
+        ask = (counter, pdh_fmt_double, ctypes.byref(size), ctypes.byref(count))
+        counted(pdh.PdhGetFormattedCounterArrayW(*ask, None), pdh_more_data)
+        # The names stand in the same buffer, behind the items.
+        held = ctypes.create_string_buffer(max(1, size.value))
+        counted(pdh.PdhGetFormattedCounterArrayW(*ask, held))
+        items = (Item * count.value).from_buffer(held)
+        if not count.value or any(item.status not in (0, 1) for item in items):
+            raise OSError("a counter gave no value")
+        return max(item.value for item in items)
+
+    query, zones, clock, seen = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p(), []
+    counted(pdh.PdhOpenQueryW(None, 0, ctypes.byref(query)))
+    try:
+        for name, counter in (
+            (r"\Thermal Zone Information(*)\High Precision Temperature", zones),
+            (r"\Processor Information(_Total)\% Processor Performance", clock)
+        ):
+            counted(pdh.PdhAddEnglishCounterW(query, name, 0, ctypes.byref(counter)))
+        # The clock is counted between two collections.
+        counted(pdh.PdhCollectQueryData(query))
+        for _ in range(HEAT_READS):
+            time.sleep(HEAT_PAUSE)
+            counted(pdh.PdhCollectQueryData(query))
+            # In tenths of a kelvin.
+            seen.append((highest(zones) / 10 - 273.15, highest(clock)))
+    finally:
+        pdh.PdhCloseQuery(query)
+    return tuple(map(max, zip(*seen)))
+
+
+def _second_set_heat():
+    """(whether the heat allows the second set, the reading or why there is none)"""
+    try:
+        heat, clock = _heat()
+    except (OSError, AttributeError) as error:
+        return False, f"the temperature is unread, {error}"
+    # A zone with no sensor behind it reads zero kelvin.
+    if not heat > 0:
+        return False, f"the temperature is unread, {heat:.0f} C is no reading"
+    return (
+        heat <= SECOND_HEAT and clock <= SECOND_CLOCK,
+        f"{heat:.1f} C and {clock:.1f} % of the base clock, given up to {SECOND_HEAT} C and {SECOND_CLOCK} %")
 
 
 @contextlib.contextmanager
 def fast_cores():
-    """Holds this process to the fast cores while one of the machine's slots is free; what it starts inherits that
-    (docs/commands/dispatch.md, *Cores*). Yields the mask, 0 where nothing was changed; no launch fails over it.
-
-    A slot is a named kernel object, which goes with its last handle, so it is free again however `run` ends. The mask
-    is no job limit, so whoever cools the machine can still move the executor."""
+    """Holds this process, and what it starts, to a set of fast cores while a slot of it is free, the second set's once
+    the first's are held and the heat allows it (docs/commands/dispatch.md, *Cores*). Yields the mask, 0 where nothing
+    was changed, and which set was given or why none, None off Windows; no launch fails over it. A slot is a kernel
+    object, free again however `run` ends. The mask is no job limit, so whoever cools the machine can still move it."""
     if os.name != "nt":
-        yield 0
+        yield 0, None
         return
     import ctypes
     from ctypes import wintypes
@@ -3990,17 +4065,37 @@ def fast_cores():
     sets = ctypes.create_string_buffer(size.value)
     known = (kernel.GetSystemCpuSetInformation(sets, size.value, ctypes.byref(size), None, 0)
              and kernel.GetProcessAffinityMask(this, ctypes.byref(own), ctypes.byref(system)))
-    mask, slot = _fast_mask(sets.raw) if known and own.value == system.value else 0, None
-    for number in range(FAST_SLOTS if mask else 0):
-        slot = kernel.CreateMutexW(None, False, FAST_SLOT_NAME.format(number))
-        if slot and ctypes.get_last_error() != ERROR_ALREADY_EXISTS:
-            break
-        if slot:
+
+    def slot_of(which):
+        for number in range(which * FAST_SLOTS, (which + 1) * FAST_SLOTS):
+            taken = kernel.CreateMutexW(None, False, FAST_SLOT_NAME.format(number))
+            if taken and ctypes.get_last_error() != ERROR_ALREADY_EXISTS:
+                return taken
+            if taken:
+                kernel.CloseHandle(taken)
+        return None
+
+    masks, mask, slot = _fast_masks(sets.raw) if known else [], 0, None
+    if not masks:
+        said = "no fast set: the processor has none to give, or could not be read"
+    elif own.value != system.value:
+        said = "no fast set: this run is already held to fewer cores"
+    elif slot := slot_of(0):
+        mask, said = masks[0], f"the first fast set, mask {masks[0]:#x}"
+    elif slot := slot_of(1):
+        cool, read = _second_set_heat()
+        if cool:
+            mask, said = masks[1], f"the second fast set, mask {masks[1]:#x}: {read}"
+        else:
             kernel.CloseHandle(slot)
-        slot = None
+            slot, said = None, f"no fast set: the first is full, and the second is not given: {read}"
+    else:
+        said = "no fast set: every slot of both is held"
     held = bool(slot and kernel.SetProcessAffinityMask(this, mask))
+    if slot and not held:
+        said = "no fast set: the affinity could not be set"
     try:
-        yield mask if held else 0
+        yield mask if held else 0, said
     finally:
         if held:
             kernel.SetProcessAffinityMask(this, own.value)
@@ -4051,8 +4146,13 @@ def share_environment(state):
     return dict.fromkeys((SHARE_ENV, *SHARE_TOOLS), str(share))
 
 
-@fast_cores()
 def run_session(root, run, gid, open_source=None):
+    """`_run_session` on the cores `fast_cores` gives."""
+    with fast_cores() as (_, cores):
+        _run_session(root, run, gid, open_source, cores)
+
+
+def _run_session(root, run, gid, open_source, cores):
     """The dispatcher's background task for one executor, ending with its session; a relaunch reads `open_source`.
 
     It writes only its own <group>.pid, <group>.load.json and <group>.session.json, a <group>.hang-notice.<id> for a
@@ -4098,6 +4198,9 @@ def run_session(root, run, gid, open_source=None):
         except Refusal as unwritten:
             raise Refusal(f"{refusal}; {unwritten}") from None
         raise
+    # Only once an executor started: a refusal's own line is all a refused `run` says.
+    if cores:
+        print(f"cores: {cores}", file=sys.stderr, flush=True)
     worktree = Path(root) / entry["worktree"]
     # The result `_start` cleared before the launch: once it is written, an executor alive past its final turn is ended.
     result = _result_path(worktree, run, gid)
@@ -4124,6 +4227,8 @@ def run_session(root, run, gid, open_source=None):
         "seconds": round((ended - started).total_seconds()),
         "stdout": out.decode("utf-8", errors="replace"),
         "stderr": err.decode("utf-8", errors="replace")}
+    if cores:
+        record["cores"] = cores
     # Only a session something was ended in carries the keys, so a record without them reads as it always did.
     if watch.hangs:
         record["hangs"] = watch.report()
