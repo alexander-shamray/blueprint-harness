@@ -4559,8 +4559,8 @@ index, runs on Windows, and the run says why.
 
 **What tests Windows is found by reading the tests.** A test stays on Windows
 when it, its class's fixtures or anything of its module it reaches names a mark
-of Windows: `os.name`, `sys.platform`, `msvcrt`, PowerShell, a job object, a
-path conversion. Whatever then skips itself in Linux is run on Windows as well,
+of Windows: `os.name`, `sys.platform`, `msvcrt`, `ctypes`, PowerShell, a path
+conversion. Whatever then skips itself in Linux is run on Windows as well,
 so a mark the reading does not know costs time and not a test. A module that
 cannot be read stays whole. `test_suite_side.py` holds the reading to every
 test the suites themselves mark as Windows', found by another pattern, and holds
