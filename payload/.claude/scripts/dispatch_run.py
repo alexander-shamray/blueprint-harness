@@ -285,7 +285,7 @@ LOOPS = "loops: "
 # What no session lands so, at any depth: the harness, CI, what a session loads, and a guard or ruleset by name.
 GUARDED = re.compile(
     r"(?:^|/)(?:\.claude/|\.harness/|harness_sync/|\.github/|CLAUDE[^/]*\.md$|\.claude\.json$|"
-    r"\.mcp\.json$|managed-settings[^/]*\.json$)|guard|ruleset",
+    r"\.mcp\.json$|managed-settings[^/]*\.json$)|^(?:tools/ci-runner|viewer)/|guard|ruleset",
     re.IGNORECASE)
 # One such path and how many: the next session's prompt carries them, so nothing in them may read as words, as a clause
 # only the dispatcher writes would.

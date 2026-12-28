@@ -889,6 +889,8 @@ class TheAutomerge(Workspace):
             ".github/workflows/ci.yml",
             "rulesets/main.json",
             "harness_sync/render.py",
+            "tools/ci-runner/ci-runner.py",
+            "viewer/task_graph.py",
             ".claude/scripts/conduct_board.py",
             ".claude/scripts/pr-checks.sh",
             "CLAUDE.md",
