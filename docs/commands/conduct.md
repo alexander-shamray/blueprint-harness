@@ -1398,9 +1398,9 @@ and it is the owner's from then on. It is printed and grows late by the same
 lines. The owner's unasked is one that owes them a command, one with `question`
 or `agent-skip` on any issue of its group, and one whose row says in words of its
 own what is to be decided; and so is a group that did not hand itself back but
-crashed, was refused before its launch or stopped, but for the causes above. The
-viewer's own function parts them, so the page and
-`status` agree. Only what GitHub alone tells is missed here: an issue closed
+crashed, was refused before its launch or stopped, but for the causes above and a
+group stopped mid-run, which are the conductor's. The viewer's own function parts
+them, so the page and `status` agree. Only what GitHub alone tells is missed here: an issue closed
 since its hand-back is off the page at its next reading, and stays in these
 lines until the task list drops its row.
 
