@@ -4429,7 +4429,8 @@ host and Python:
 - **Another tree** makes the change, for `--selective`, what differs from the
   green one. What the branch changed before is not selected again, since the
   suites it reaches passed over it and nothing they are known to read has
-  changed. After a red run the change is still counted from the last green, so
+  changed. A suite that run left to CI did not pass, so each run after it names
+  it again until one has run it whole. After a red run the change is still counted from the last green, so
   what failed is selected until it passes.
 
 A tree that a later run failed on is green no more, so a test that fails and
