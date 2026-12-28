@@ -281,7 +281,7 @@ issues, their rows and the run's questions say now:
 | *решает оркестратор* | the conductor is to, and the owner about none |
 | *решено, ждёт следующей ночи* | it is decided, and the next night can take an issue of it; the answer's id stands beside |
 | *отложена вашим ответом* | the answer itself puts it off, one given about another issue of its group included |
-| *ждёт зелёного main*, *ждёт задач*, *ждёт даты*, *на паузе*, *отслеживается* | it is decided, and each issue left is held so; of several reasons, what ends soonest |
+| *ждёт зелёного main*, *ждёт задач*, *ждёт даты*, *на паузе*, *отслеживается* | it is decided, and each issue left is held so; of several reasons, what ends soonest. *Ждёт даты* is also a decision the owner has agreed to take on a day to come |
 | *снова взята в работу* | an issue of it is in work again, and none waits for a decision |
 | *закрыта без изменений в коде* | every issue of it is closed, with no merged pull request |
 | *закрыта* | the same with one merged, or one whose state is not known |
