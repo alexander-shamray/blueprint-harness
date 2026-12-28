@@ -86,7 +86,11 @@ class LongJournalTests(InParts, unittest.TestCase):
             class Runs(pages.Runs):
                 def log(self, query):
                     moved = query.get("session", "") not in ("", "s1")
-                    return {"session": "s1", "agent": "", "agents": [], **read_journal.part(path, {} if moved else query)}
+                    return {
+                        "session": "s1",
+                        "agent": "",
+                        "agents": [],
+                        **read_journal.part(path, {} if moved else query)}
             self.hold(4, f'const DAWN = "{dawn}.0", ALL = {rows};{CASES}', PARTS, Runs=Runs)
 
 

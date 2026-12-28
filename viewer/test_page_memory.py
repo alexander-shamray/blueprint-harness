@@ -92,7 +92,14 @@ def given():
             "kind": "bug"} for n, key in enumerate(able)},
         "shop#2": {"title": "second", "why": "ждёт #1", "url": "https://example.com/2"}}
     # What the search over every journal finds of the log above: a command and a line, by their places in it.
-    hits = [{"at": 1767225600000, "kind": kind, "place": f"{nth}.0", "session": "s1", "agent": "", "about": "", "text": text}
+    hits = [{
+        "at": 1767225600000,
+        "kind": kind,
+        "place": f"{nth}.0",
+        "session": "s1",
+        "agent": "",
+        "about": "",
+        "text": text}
             for kind, nth, text in (("tool", 30, "Bash command 30 output"), ("say", 33, "  line 33"))]
     search = {
         "groups": [{"repo": "shop", "run": RUN, "group": "A1", "title": "task 1", "more": True, "hits": hits}],
