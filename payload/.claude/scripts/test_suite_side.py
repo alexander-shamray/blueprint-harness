@@ -308,6 +308,10 @@ class ACopyGoesWithItsWorktree(ACopy):
 
 JUDGED = '''
 import os, sys, unittest
+try:
+    from _winapi import CreateJunction as junction
+except ImportError:
+    junction = None
 if os.name == "nt":
     def locks(): pass
 else:
@@ -327,6 +331,9 @@ class Mixed(unittest.TestCase):
     def test_module(self):
         import msvcrt
         msvcrt.locking(1, 2, 3)
+    def test_import(self):
+        from _winapi import CreateJunction
+    def test_imported(self): junction("a", "b")
     def test_through(self): through()
     def test_under_an_if(self): locks()
     def test_path(self): self.assertIn("x", "MSYS_NO_PATHCONV=1")
@@ -350,6 +357,8 @@ class WhatTestsWindowsStaysThere(unittest.TestCase):
             ("Mixed", "test_plain"),
             ("Mixed", "test_marked"),
             ("Mixed", "test_module"),
+            ("Mixed", "test_import"),
+            ("Mixed", "test_imported"),
             ("Mixed", "test_through"),
             ("Mixed", "test_under_an_if"),
             ("Mixed", "test_path"),
@@ -362,6 +371,8 @@ class WhatTestsWindowsStaysThere(unittest.TestCase):
                 "Whole.test_a",
                 "Mixed.test_marked",
                 "Mixed.test_module",
+                "Mixed.test_import",
+                "Mixed.test_imported",
                 "Mixed.test_through",
                 "Mixed.test_under_an_if",
                 "Mixed.test_path",
@@ -369,6 +380,18 @@ class WhatTestsWindowsStaysThere(unittest.TestCase):
                 "Fixture.test_a",
                 "Over.test_b"},
             kept)
+
+    def test_what_a_module_sets_up_is_each_of_its_tests(self):
+        source = """
+import unittest
+def setUpModule():
+    global LINKERS
+    from _winapi import CreateJunction
+    LINKERS = [CreateJunction]
+class Any(unittest.TestCase):
+    def test_a(self): self.assertTrue(LINKERS)
+"""
+        self.assertTrue(side.of_windows(source)("Any", "test_a"))
 
     def test_a_module_nobody_could_read_stays_on_windows(self):
         self.assertEqual(
