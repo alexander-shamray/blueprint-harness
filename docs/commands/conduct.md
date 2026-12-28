@@ -1392,6 +1392,16 @@ owner only where its look finds something for them to decide. On 2026-12-24 a
 check a runner had cancelled stood among six issues the page said waited for the
 owner, who asked which of them were theirs (#1416).
 
+**So is any other hand-back nobody asked the owner about** (#1692), in a
+repository of the open run: the conductor settles it, or asks by `question add`,
+and it is the owner's from then on. It is printed and grows late by the same
+lines. The owner's unasked is one that owes them a command, one with `question`
+or `agent-skip` on any issue of its group, and one whose row says in words of its
+own what is to be decided. The viewer's own function parts them, so the page and
+`status` agree. Only what GitHub alone tells is missed here: an issue closed
+since its hand-back is off the page at its next reading, and stays in these
+lines until the task list drops its row.
+
 A rerun `conduct_checks.py` made since the hand-back is its answer while it goes
 (#1518). The line is then `rerun <repo>#<n>: <why>; its checks run again, try <k>
 of 2: nothing to do until they end`, and is never late. Once the rerun has ended
