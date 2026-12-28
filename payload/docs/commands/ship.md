@@ -2462,7 +2462,7 @@ executor's temp directory, which `dispatch_run.py` removes when it exits.
 The tree is committed clean first and the record names the `head` and the
 `paths`, because the dispatcher records the hand-back only from a clean
 tree at that head and resumes only that head plus exactly those edits, a
-path outside the worktree aside; anything else is work it cannot account
+path outside the worktree or one git ignores there aside; anything else is work it cannot account
 for. The executor writes the
 record through `dispatch_board.py handoff`, never by hand: one hand-written
 record named the receipt `<name>.receipt` for a script `<name>.py`, which
