@@ -2414,6 +2414,45 @@ class WriteTests(unittest.TestCase):
                         "landed\n"),
                     self.placed("S9"))
 
+    def test_a_later_part_with_a_record_ends_the_hold_of_a_merge_that_named_none(self):
+        # Backend's run 20261227-160903 asked about M12 again after M13, whose record had the form.
+        self.start()
+        self.write(FIXTURE)
+        self.merge("S1", ["#1683 part landed: the address; left, by the count: the migration"])
+        self.assertEqual("OWNER", self.placed("P1")[0])
+        self.merge("P1", [self.PART])
+        self.assertEqual(("none", ""), self.placed("P2"))
+        # A later merge that names none holds it again, and is the one named.
+        self.merge("P2", [])
+        depends, said = self.placed("P3")
+        self.assertEqual("OWNER", depends)
+        self.assertIn("P2 merged without saying", said)
+
+    def test_an_answer_since_a_merge_that_named_no_part_ends_its_hold(self):
+        old, new, held = (f"- 2026-11-0{day}{mark}: Q: Go on? A: Yes, {day}."
+                          for day, mark in ((1, ""), (2, ""), (3, " (holds)")))
+        waits = "#1683 waits on the owner: S1 merged without saying that a part of it landed\n"
+
+        def unread(_root, _number):
+            raise db.Refusal("no answer from GitHub")
+        for name, now, expected in (
+            ("answered since", [old, new], ("none", "")),
+            ("answered before alone", [old], ("OWNER", waits)),
+            ("answered to hold it", [old, new, held], ("OWNER", waits)),
+            ("unread", None, ("OWNER", waits))
+        ):
+            with self.subTest(name):
+                self.start()
+                self.write(FIXTURE)
+                (self.run_dir / "bodies").mkdir(exist_ok=True)
+                (self.run_dir / "bodies" / "1683.txt").write_text(
+                    f"T\n\n## Owner decisions\n\n{old}\n",
+                    encoding="utf-8")
+                self.merge("S1", [])
+                body = "\n".join(["T", "", "## Owner decisions", "", *(now or [])])
+                with mock.patch.object(db, "issue_body", unread if now is None else lambda _root, _number: body):
+                    self.assertEqual(expected, self.placed("S9"))
+
     def left(self, words):
         return f"#1683 part landed: the address; left: {' '.join(['step'] * words)}"
 

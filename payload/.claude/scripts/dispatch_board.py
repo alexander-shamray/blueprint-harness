@@ -2605,6 +2605,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         _split_records,
         _texts,
         answered,
+        bare_answered,
         berserk,
         cut_short,
         left_open,
@@ -2637,6 +2638,11 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         owned_from,
         branch_from) if args.action == "split" else [])
     settled, notes = {}, []
+    # Read before the list is, as every GitHub read is.
+    answered_since = args.action == "place" and bare_answered(
+        left_open(state.get("groups", {}), args.issue),
+        args.issue,
+        bodies_from)
     if args.action == "lift":
         # Step 0.5's release, made here so a dispatcher that skips reading an answer cannot leave its row held.
         if state.get("conducted") is not True:
@@ -2674,7 +2680,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
             cells = _placement(directory, args.issue)
             merges = left_open(state.get("groups", {}), args.issue)
             if merges:
-                why = rest_held(merges, args.issue)
+                why = rest_held(merges, args.issue, answered_since)
                 if why:
                     after.append(lambda: print(f"#{args.issue} waits on the owner: {why}"))
                     # Only the part limit: a merge that named no part left nothing for the conductor to read.

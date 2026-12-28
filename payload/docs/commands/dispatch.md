@@ -328,8 +328,9 @@ executor's group*).
 **The row waits on the owner all the same** in four cases, the cautious side of
 each:
 
-- a group of the run merged with the issue and its result names no part of it,
-  or names it as left open too;
+- the last group of the run to merge with the issue names no part of it in its
+  result, or names it as left open too, and no answer on the issue came after
+  that merge;
 - the result was lost, or kept no such line, and the merge read from GitHub
   (*Waking*), so nothing says what landed;
 - the cell the dispatcher gave is missing or holds `OWNER`, until a decision the
@@ -337,6 +338,13 @@ each:
 - a part left no less to do than the part before it, counted in the words of
   each `left:`, or `PARTS_A_NIGHT` merges of the run, six, have left the issue
   open.
+
+The first asks once. A later part with a record says what is left, and an
+answer says that the rest goes on, so neither leaves the earlier merge anything
+to ask: backend's run 20261227-160903 asked about one merge again after both
+(blueprint-harness#1727). `tasks place` reads the issue for that answer, and one
+it cannot read leaves the row waiting. A record the reader cannot match is
+stopped where it is written (*A turn ended with no result*).
 
 The last is what keeps an issue from going round for ever, with the rule that a
 part which merges nothing is a hand-back and goes `tasks back`. It judges
