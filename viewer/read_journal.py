@@ -1,10 +1,16 @@
 """The journals: the entries of a transcript, its parts as the page asks for them, and the search in all."""
 
+import contextlib
 import json
 import re
 import sqlite3
 import sys
+import threading
 import time
+import zlib
+from bisect import bisect_left
+from dataclasses import dataclass
+from functools import lru_cache
 
 from conduct_board import is_compaction
 from dispatch_run import RUN_NAME, _created, project_slug
@@ -15,6 +21,8 @@ from viewer.shared import SESSION, NotFound, count, cut, read_json
 AGENT = re.compile(r"agent-[A-Za-z0-9_-]+")
 # One answer reads this much of a transcript at most, and the page asks again from where it stopped.
 CHUNK = 4 * 1024 * 1024
+# The most entries one answer gives of what was written before, and how many of them stand before a place it is opened at.
+PIECE, BEFORE = 200, 50
 # Seconds between two passes of the search's index over the journals, and between two readings of the machine while one has
 # something to read.
 INDEX_EVERY, CALM_EVERY = 30, 60
@@ -170,6 +178,267 @@ def records(path, start):
     return found, start, start + len(data), size
 
 
+def told(line, at):
+    """The entries of the line at byte `at`, each with its place, by which the page knows it: that byte and its number in
+    the line."""
+    try:
+        found = entries(json.loads(line))
+    except (ValueError, RecursionError):
+        return []
+    return [{**entry, "place": f"{at}.{part}"} for part, entry in enumerate(found)]
+
+
+def earlier(path, end=None, most=PIECE):
+    """(the last entries before byte `end`, or of the file, `most` of them or what `CHUNK` bytes hold; the byte they begin
+    at; the one they end at). A line is given whole, however long it is."""
+    with open(path, "rb") as handle:
+        end, room = handle.seek(0, 2) if end is None else end, CHUNK
+        while True:
+            start = max(0, end - room)
+            handle.seek(start)
+            data = handle.read(end - start)
+            data = data[:data.rfind(b"\n") + 1]
+            # The first line read may have begun before `start`.
+            skipped = data.find(b"\n") + 1 if start else 0
+            if not start or skipped < len(data):
+                break
+            room *= 2
+    end = at = start + len(data)
+    found, count = [], 0
+    for line in reversed(data[skipped:].splitlines(keepends=True)):
+        at -= len(line)
+        found.append(told(line, at))
+        count += len(found[-1])
+        if count >= most:
+            break
+    return [entry for each in reversed(found) for entry in each], at, end
+
+
+def later(path, start):
+    """(the entries from byte `start` on, as far as `CHUNK` bytes go; where they end; whether there may be more)."""
+    found, after, more = search_index.lines(path, start, CHUNK)
+    return [entry for at, line in found for entry in told(line, at)], after, more
+
+
+@dataclass
+class Row:
+    """A row the page draws: the places of its entries, a compaction having those that stand under it too, and their
+    texts as the search compares them, packed."""
+    kind: str
+    places: list
+    texts: list
+
+    @property
+    def begins(self):
+        return self.places[0][0]
+
+    def data(self):
+        return b"\n".join(map(zlib.decompress, self.texts))
+
+
+class Shelf:
+    """All the rows of one journal, by which a page that holds a part of them is told how many there are and which are
+    found. It reads the file itself and not the search's index, which is behind it, and on a busy machine by hours."""
+
+    def __init__(self, path):
+        self.path, self.lock, self.reading = path, threading.Lock(), False
+        self._begin()
+
+    def _begin(self):
+        self.next, self.rows, self.pull, self.squeezed = 0, [], "", None
+        self.asked, self.words, self.worded = None, None, 0
+
+    def read(self):
+        """Take in what was written since the last time."""
+        size = self.path.stat().st_size
+        if size < self.next:
+            self._begin()
+        while self.next < size:
+            found, after, _ = search_index.lines(self.path, self.next, CHUNK)
+            if after == self.next:
+                break
+            for at, line in found:
+                for entry in told(line, at):
+                    self._add(entry)
+            self.next = after
+
+    def _add(self, entry):
+        # A session records its pull request again at every push.
+        if entry["kind"] == "pr":
+            if self.pull == entry["title"]:
+                return
+            self.pull = entry["title"]
+        place = tuple(map(int, entry["place"].split(".")))
+        text = zlib.compress(search_index.plain(search_index.shown_text(entry)).encode(), 1)
+        if entry["kind"] == "fold" and self.squeezed is not None:
+            self.rows[self.squeezed].places.append(place)
+            self.rows[self.squeezed].texts.append(text)
+            self._again(self.squeezed)
+            return
+        if entry["kind"] == "compact":
+            self.squeezed = len(self.rows)
+        self.rows.append(Row(entry["kind"], [place], [text]))
+
+    def _again(self, number):
+        """Row `number` says more than it did, so it and those after it are judged anew."""
+        self.worded = min(self.worded, number)
+        if self.asked:
+            for alike, found in self.found.items():
+                self.judged[alike] = min(self.judged[alike], number)
+                del found[bisect_left(found, number):]
+
+    def _near(self, terms):
+        """The beginnings of this journal's words that are similar to each of `terms`."""
+        if self.words is None:
+            self.words = sqlite3.connect(":memory:", check_same_thread=False)
+            self.words.execute("CREATE TABLE words(word TEXT PRIMARY KEY) WITHOUT ROWID")
+        runs = {run for row in self.rows[self.worded:] for run in search_index.RUN.findall(row.data().decode())}
+        self.words.executemany(
+            "INSERT OR IGNORE INTO words VALUES(?)",
+            ((word,) for run in runs for _, word in search_index.words_of(run)))
+        self.worded = len(self.rows)
+        for form in (form for term in terms for form in term):
+            form.near = search_index.similar(self.words, form.text, form.most) if form.most else ()
+
+    def sift(self, text, kinds):
+        """The numbers of the rows of `kinds` that hold every word of `text`, by the rules of README.md, *What a search
+        finds*. The rows come since the last time alone are judged where the same is asked again."""
+        if self.asked != (text, kinds):
+            self.asked, self.terms = (text, kinds), search_index.Asked(text).terms
+            self.found, self.judged = {False: [], True: []}, {False: 0, True: 0}
+        for alike in (False, True):
+            if alike:
+                if self.found[False] or not any(term[0].most for term in self.terms):
+                    break
+                self._near(self.terms)
+            self.found[alike] += [
+                number for number, row in enumerate(self.rows[self.judged[alike]:], self.judged[alike])
+                if (not kinds or row.kind in kinds) and search_index.holds(row.data(), self.terms, alike)]
+            self.judged[alike] = len(self.rows)
+        return self.found[False] or self.found[True]
+
+    def given(self, rows):
+        """The entries of `rows` as the page is given them."""
+        found = []
+        with open(self.path, "rb") as handle:
+            for at, part in (place for row in rows for place in row.places):
+                handle.seek(at)
+                found += told(handle.readline(), at)[part:part + 1]
+        return found
+
+    def sifted(self, text, kinds, first, place, before, start):
+        """An answer of the rows found alone: those after byte `start`, those before byte `before`, those about byte
+        `place`, or the last. `first` is where what the page holds begins."""
+        with self.lock:
+            self.read()
+            numbers = self.sift(text, kinds)
+            found = [self.rows[number] for number in numbers]
+            begins = lambda at: bisect_left(found, at, key=lambda row: row.begins)
+            if start is not None:
+                low = begins(start)
+                # A compaction the page may have is given again with what has come under it since.
+                again = [row for row in found[:low] if row.places[-1][0] >= start]
+                high = low + PIECE
+            else:
+                again = []
+                high = begins(before) if before is not None else len(found)
+                if place is not None:
+                    high = min(high, max(0, begins(place) - BEFORE) + PIECE)
+                low = max(0, high - PIECE)
+            shown, more = found[low:high], high < len(found)
+            if start is None:
+                first = shown[0].begins if shown and low else 0
+            return {
+                "sifted": True,
+                "first": first,
+                "older": low > 0,
+                "next": found[high].begins if more else self.next,
+                "more": more,
+                "entries": self.given(again + shown),
+                "numbers": {
+                    "all": len(self.rows),
+                    "found": len(found),
+                    "before": begins(first),
+                    "after": len(found) - min(high, len(found))}}
+
+    def numbers(self, first, after):
+        """How many rows there are, and how many before byte `first` and from byte `after` on. None while the journal is
+        read for the first time, which a long one takes seconds of and no answer waits for."""
+        if not self.lock.acquire(blocking=False):
+            return None
+        try:
+            if not self.next:
+                if not self.reading:
+                    self.reading = True
+                    threading.Thread(target=self._whole, daemon=True).start()
+                return None
+            self.read()
+            before, last = (bisect_left(self.rows, at, key=lambda row: row.begins) for at in (first, after))
+            return {"all": len(self.rows), "found": len(self.rows), "before": before, "after": len(self.rows) - last}
+        finally:
+            self.lock.release()
+
+    def _whole(self):
+        try:
+            with self.lock, contextlib.suppress(OSError):
+                self.read()
+        finally:
+            self.reading = False
+
+
+# The journals a few pages have open: what one of 100 MB takes here is some 5 MB.
+shelf = lru_cache(maxsize=8)(Shelf)
+
+
+def byte(query, name, size):
+    """A place of the file as it is asked for, or None for one it does not have."""
+    found = re.fullmatch(r"([0-9]{1,15})(\.[0-9]{1,6})?", query.get(name, ""), re.ASCII)
+    return int(found[1]) if found and int(found[1]) <= size else None
+
+
+def part(file, query):
+    """The part of a journal a page asks for. `from` a byte: what was written since. `before` one: the piece that ends
+    there. With neither it opens, about the place `at` or at its newest entries. Under a filter, which `q` and `kind` are,
+    a journal of one piece is given whole, since the page sifts that itself, and of a longer one what is found alone."""
+    size = file.stat().st_size
+    place, before, start = (byte(query, name, size) for name in ("at", "before", "from"))
+    first = byte(query, "first", size) or 0
+    text, kinds = query.get("q", ""), tuple(query.get("kind", "").split())
+    asked = bool(text.strip() or kinds)
+    if start is not None:
+        if asked:
+            return {"reset": False, **shelf(file).sifted(text, kinds, first, None, None, start)}
+        found, after, more = later(file, start)
+        return {
+            "reset": False,
+            "next": after,
+            "more": more and after > start,
+            "entries": found,
+            "numbers": shelf(file).numbers(first, after) if query.get("count") else None}
+    more = False
+    if before is not None:
+        if asked:
+            return {"reset": False, **shelf(file).sifted(text, kinds, 0, None, before, None)}
+        found, first, after = earlier(file, before)
+    else:
+        found, first, after = earlier(file)
+        if asked and first:
+            return {"reset": True, **shelf(file).sifted(text, kinds, 0, place, None, None)}
+        if place is not None and place < first:
+            found, first, after = earlier(file, place, BEFORE)
+            newer, after, more = later(file, after)
+            found += newer
+    return {
+        "reset": before is None,
+        "sifted": False,
+        "first": first,
+        "older": first > 0,
+        "next": after,
+        "more": more,
+        "entries": found,
+        "numbers": None}
+
+
 class Journal:
     def _conductor(self, run):
         sessions = read_json(self.root / "artifacts" / "conduct" / run / "state.json").get("sessions")
@@ -282,21 +551,9 @@ class Journal:
             if not AGENT.fullmatch(agent):
                 raise NotFound("нет такого агента")
             file = folder / f"{agent}.jsonl"
-        try:
-            start = int(query.get("from", "0"))
-        except ValueError:
-            start = 0
         if moved:
-            start = 0
+            query = {name: query[name] for name in ("q", "kind") if name in query}
         try:
-            found, begun, after, size = records(file, start)
+            return {"session": session, "agent": agent, "agents": agents, **part(file, query)}
         except OSError:
             raise NotFound("журнал не читается") from None
-        return {
-            "session": session,
-            "agent": agent,
-            "agents": agents,
-            "reset": begun == 0,
-            "next": after,
-            "more": begun < after < size,
-            "entries": [e for r in found for e in entries(r)]}
