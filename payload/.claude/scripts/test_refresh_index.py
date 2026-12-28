@@ -1790,6 +1790,247 @@ class TheIndexIsCompactedAfterARefresh(unittest.TestCase):
         self.assertEqual([True], seen)
 
 
+# The package's own tables, as `codebase-index` 2.0.0 writes them, cut to what a deleted symbol reaches.
+PACKAGE_SCHEMA = """
+CREATE TABLE symbols (
+    id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, name TEXT NOT NULL,
+    parent_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL);
+CREATE INDEX idx_symbols_file ON symbols(file_id);
+CREATE TABLE chunks (
+    id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL,
+    symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL, content TEXT NOT NULL);
+CREATE INDEX idx_chunks_file ON chunks(file_id);
+"""
+# What SQLite looks up for each symbol a changed file deletes, as its foreign keys word it.
+CASCADES = ("SELECT rowid FROM symbols WHERE parent_id = ?", "SELECT rowid FROM chunks WHERE symbol_id = ?")
+
+
+class ADeletedSymbolIsLookedUpByIndex(Base):
+    """The package indexes neither column a deleted symbol clears, so an update
+    read two whole tables per symbol and was ended at its limit every time."""
+
+    FILES, SYMBOLS = 100, 60
+
+    def package_index(self, root, schema=PACKAGE_SCHEMA):
+        """An index of `FILES` files with `SYMBOLS` symbols each, a chunk to each symbol."""
+        path = root / INDEX
+        path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(str(path))
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.executescript(schema)
+            if schema is PACKAGE_SCHEMA:
+                total = self.FILES * self.SYMBOLS
+                connection.executemany(
+                    "INSERT INTO symbols VALUES (?, ?, 'name', ?)",
+                    ((n, n // self.SYMBOLS, n - 1 if n % self.SYMBOLS else None)
+                     for n in range(total)))
+                connection.executemany(
+                    "INSERT INTO chunks VALUES (?, ?, ?, 'text')",
+                    ((n, n // self.SYMBOLS, n) for n in range(total)))
+            connection.commit()
+        finally:
+            connection.close()
+
+    def ask(self, root, question):
+        connection = sqlite3.connect(str(root / INDEX))
+        try:
+            return question(connection)
+        finally:
+            connection.close()
+
+    def plans(self, root):
+        return self.ask(
+            root,
+            lambda connection: [
+                " ".join(row[3] for row in connection.execute(f"EXPLAIN QUERY PLAN {lookup}", (1,)))
+                for lookup in CASCADES])
+
+    def indexes(self, root):
+        return self.ask(
+            root,
+            lambda connection: {
+                row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'index'")})
+
+    def deleting_a_file(self, root):
+        """How many thousands of SQLite's own steps deleting one file's symbols takes, whatever the machine's load."""
+        steps = []
+
+        def delete(connection):
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.set_progress_handler(lambda: steps.append(1), 1000)
+            connection.execute("DELETE FROM symbols WHERE file_id = 7")
+            connection.rollback()
+
+        self.ask(root, delete)
+        return len(steps)
+
+    def assert_indexed(self, root):
+        for plan in self.plans(root):
+            self.assertRegex(plan, r"^SEARCH .* INDEX idx_(symbols_parent|chunks_symbol) ")
+
+    def update(self, root):
+        self.mod.request(root)
+        self.assertEqual(0, self.mod.work(root))
+
+    def test_both_lookups_use_an_index_by_the_time_an_update_starts(self):
+        root = self.checkout("main", indexed=False)
+        self.package_index(root)
+        self.assertEqual(["SCAN symbols", "SCAN chunks"], self.plans(root))
+        seen = []
+
+        def start(*arguments, **keywords):
+            seen.append(self.plans(root))
+            return self.record_start(*arguments, **keywords)
+
+        self.patch(mock.patch.object(self.mod.subprocess, "Popen", side_effect=start))
+        self.update(root)
+
+        self.assertEqual(1, len(seen))
+        for plan in seen[0]:
+            self.assertIn("SEARCH", plan)
+        self.assert_indexed(root)
+
+    def test_a_file_of_many_symbols_is_deleted_in_bounded_work(self):
+        root = self.checkout("main", indexed=False)
+        self.package_index(root)
+        before = self.deleting_a_file(root)
+        self.mod.index_cascades(root)
+
+        after = self.deleting_a_file(root)
+
+        self.assertGreater(before, 1000, "the fixture is too small to show the whole-table reads")
+        self.assertLess(after, 20)
+
+    def test_a_seeded_worktree_ends_up_with_both(self):
+        main = self.checkout("main", indexed=False)
+        self.package_index(main)
+        worktree = self.linked(main)
+        self.run_event({"cwd": str(worktree)})
+
+        self.assertEqual(0, self.mod.work(worktree))
+
+        self.assert_indexed(worktree)
+
+    def test_an_index_a_full_build_wrote_anew_is_given_both_again(self):
+        root = self.checkout("main", indexed=False)
+        self.package_index(root)
+        self.update(root)
+        (root / INDEX).unlink()
+        self.package_index(root)
+
+        self.update(root)
+
+        self.assert_indexed(root)
+
+    def test_a_schema_without_a_column_is_left_as_it_is(self):
+        """Each is made on its own, so a schema that lost one still gets the other."""
+        root = self.checkout("main", indexed=False)
+        self.package_index(root, "CREATE TABLE symbols (id INTEGER); CREATE TABLE chunks (symbol_id INTEGER);")
+
+        self.update(root)
+
+        self.assertEqual({"idx_chunks_symbol"}, self.indexes(root))
+        self.assertEqual(1, len(self.ran))
+
+    def test_an_index_another_writer_holds_is_updated_without_them(self):
+        root = self.checkout("main", indexed=False)
+        self.package_index(root)
+        self.patch(mock.patch.object(self.mod, "CASCADE_WAIT", 0))
+        writer = sqlite3.connect(str(root / INDEX), isolation_level=None)
+        self.addCleanup(writer.close)
+        writer.execute("BEGIN IMMEDIATE")
+
+        self.update(root)
+
+        writer.execute("ROLLBACK")
+        self.assertNotIn("idx_symbols_parent", self.indexes(root))
+        self.assertEqual(1, len(self.ran))
+
+    def test_a_file_that_is_no_database_stops_nothing(self):
+        root = self.checkout("main", indexed=False)
+        (root / CACHE).mkdir(parents=True)
+        header = bytearray(b"not a database".ljust(200, b"x"))
+        header[18:20] = bytes((2, 2))
+        (root / INDEX).write_bytes(header)
+
+        self.update(root)
+
+        self.assertEqual(1, len(self.ran))
+
+
+class AnUpdateEndedAtItsLimitIsSaid(Base):
+    """The worker is detached with its streams gone, so an update ended at its
+    limit leaves a record, and the next call's own hook tells the session."""
+
+    def ended(self, root):
+        child = mock.Mock(pid=4242)
+        child.wait.side_effect = [subprocess.TimeoutExpired("codebase-index", 1), 0]
+        start = self.patch(mock.patch.object(self.mod.subprocess, "Popen", return_value=child))
+        self.patch(mock.patch.object(self.mod.time, "sleep", lambda _pause: None))
+        self.patch(mock.patch.object(self.mod, "console_script", lambda _root: None))
+        self.mod.request(root)
+        self.mod.work(root)
+        started = self.mod.subprocess.Popen.call_count
+        start.stop()
+        return started
+
+    def told(self, root, event="PostToolUse"):
+        out = io.StringIO()
+        with mock.patch.object(self.mod.sys, "stdout", out):
+            self.assertEqual(
+                0,
+                self.run_event({"cwd": str(root), "hook_event_name": event} if event
+                               else {"cwd": str(root)}))
+        return out.getvalue()
+
+    def test_the_next_call_is_told_once(self):
+        for event in ("PostToolUse", "SessionStart"):
+            with self.subTest(event):
+                root = self.checkout(event)
+                self.ended(root)
+
+                said = json.loads(self.told(root, event))["hookSpecificOutput"]
+
+                self.assertEqual(event, said["hookEventName"])
+                self.assertIn(f"limit of {self.mod.REFRESH_TIMEOUT} seconds", said["additionalContext"])
+                self.assertIn(str(root), said["additionalContext"])
+                self.assertEqual("", self.told(root, event))
+
+    def test_a_call_nobody_hears_leaves_the_record(self):
+        """`git-worktree-fork.sh` runs the hook with no event and its output discarded."""
+        root = self.checkout("main")
+        self.ended(root)
+
+        self.assertEqual("", self.told(root, event=None))
+
+        self.assertTrue(self.mod.ended_path(root).exists())
+
+    def test_an_update_that_finished_since_is_the_end_of_it(self):
+        root = self.checkout("main")
+        self.ended(root)
+        self.mod.work(root)
+
+        self.assertEqual("", self.told(root))
+
+    def test_an_ordinary_failure_is_not_said(self):
+        root = self.checkout("main")
+        self.run_status = 1
+        self.patch(mock.patch.object(self.mod.time, "sleep", lambda _pause: None))
+        self.mod.request(root)
+        self.mod.work(root)
+
+        self.assertEqual("", self.told(root))
+
+    def test_an_update_ended_at_its_limit_is_not_started_again_at_once(self):
+        """The same work would be ended there again, ten minutes of it each time; its request stays."""
+        root = self.checkout("main")
+
+        self.assertEqual(1, self.ended(root))
+
+        self.assertTrue(self.mod.pending_path(root).exists())
+
+
 class StateOutOfReach(Base):
     """The lock and the marker are the hook's own writes, so they live where
     no branch can aim them: a tracked link under the checkout's cache is

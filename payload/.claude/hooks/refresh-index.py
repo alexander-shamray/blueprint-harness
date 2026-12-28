@@ -92,6 +92,26 @@ FREE_SHARE = 0.5
 ROWS_PER_CHUNK = 10
 COMPACT_TIMEOUT = REFRESH_TIMEOUT
 
+# The package's schema has `symbols.parent_id` and `chunks.symbol_id` cleared
+# when a symbol goes, and indexes neither, so SQLite reads both tables whole
+# for each symbol a changed file deletes: 60 symbols took 36 seconds, and an
+# update over many files never ended. The seconds bound one wait for another
+# writer, and the making of both, which took 0.3 on 34,000 symbols.
+CASCADE_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_symbols_parent ON symbols(parent_id)",
+    "CREATE INDEX IF NOT EXISTS idx_chunks_symbol ON chunks(symbol_id)")
+CASCADE_WAIT = 5
+CASCADE_TIMEOUT = 60
+
+# The events whose output a session reads. `git-worktree-fork.sh` runs the
+# hook with no event and discards what it prints, so it is told nothing.
+HEARD = ("PostToolUse", "SessionStart")
+
+# How many refreshes run at once over the machine is not bounded, since with
+# those two indexes it need not be: an update is one thread, 4 to 9 seconds of
+# it on 4,800 files, and one runs per checkout. Over a week of 24,871 calls in
+# 423 checkouts, at 9 seconds each, three or more overlap 2 % of that time.
+
 # Every git call one process makes shares this many seconds, inside the hook's
 # own timeout, and git is run with nothing that aims it at another repository.
 GIT_BUDGET = 3
@@ -224,6 +244,52 @@ def lock_path(root: Path) -> Path | None:
 
 def pending_path(root: Path) -> Path | None:
     return state_path(root, "pending")
+
+
+def ended_path(root: Path) -> Path | None:
+    """Where an update ended at its limit is recorded until a session is told."""
+    return state_path(root, "ended")
+
+
+def record_ended(root: Path) -> None:
+    """Keep that an update of `root` was ended at its limit, and when."""
+    path = ended_path(root)
+    if path is None:
+        return
+    try:
+        path.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="ascii")
+    except OSError:
+        pass
+
+
+def take_ended(root: Path) -> str | None:
+    """When an update of `root` was ended at its limit, once, or None. A record
+    that will not go is not told, or every call would tell it again."""
+    path = ended_path(root)
+    if path is None:
+        return None
+    try:
+        when = path.read_text(encoding="ascii", errors="replace")
+        path.unlink()
+    except OSError:
+        return None
+    return when
+
+
+def tell_ended(root: Path, event: dict) -> None:
+    """Print, for the session whose call this is, that `root`'s last update was
+    ended at its limit: the worker is detached and has nobody to tell."""
+    name = event.get("hook_event_name")
+    if name not in HEARD:
+        return
+    when = take_ended(root)
+    if when is None:
+        return
+    text = (f"The code index of {root} is behind its files: the `codebase-index update` ended at {when} had run for "
+            f"its limit of {REFRESH_TIMEOUT} seconds, and all its work was lost. Until an update finishes, `cbx` "
+            "answers from the old index, so confirm with Grep. Say this in your report: an update that long is a "
+            "defect to file.")
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}}))
 
 
 def open_lock(root: Path):
@@ -744,8 +810,8 @@ def running_indexer(handle) -> int | None:
     return int(recorded) if alive(int(recorded)) else None
 
 
-def refresh(root: Path, handle=None) -> bool:
-    """One update, waited on and answered, because the streams are gone.
+def refresh(root: Path, handle=None) -> bool | None:
+    """One update, waited on and answered, because the streams are gone; None is one ended at its limit, and recorded.
 
     The script by its full path, then, where `-P` exists, the module through this interpreter:
     `docs/harness-boundaries.md`, *Index refresh and worktree seeding*. The
@@ -772,7 +838,8 @@ def refresh(root: Path, handle=None) -> bool:
         try:
             finished = child.wait(timeout=REFRESH_TIMEOUT) == 0
         except subprocess.TimeoutExpired:
-            finished = False
+            finished = None
+            record_ended(root)
             try:
                 child.kill()
             except OSError:
@@ -789,6 +856,32 @@ def refresh(root: Path, handle=None) -> bool:
         return finished
     note(handle, "")
     return False
+
+
+def index_cascades(root: Path) -> None:
+    """Make the indexes `CASCADE_INDEXES` names where they are missing, each on
+    its own. A schema without the column is left as it is, and any failure
+    leaves the update to run without them."""
+    try:
+        connection = sqlite3.connect(
+            sqlite_uri(root / INDEX, "rw"),
+            uri=True,
+            timeout=CASCADE_WAIT,
+            isolation_level=None)
+    except sqlite3.Error:
+        return
+    try:
+        if not locked_down(connection, time.monotonic() + CASCADE_TIMEOUT):
+            return
+        for statement in CASCADE_INDEXES:
+            try:
+                connection.execute(statement)
+            except sqlite3.Error:
+                pass
+    except sqlite3.Error:
+        pass
+    finally:
+        connection.close()
 
 
 def shaped(connection) -> bool:
@@ -905,9 +998,10 @@ def compact(root: Path) -> bool:
 
 
 def refreshed(root: Path, handle=None) -> bool | None:
-    """One request's update, tried again while it keeps failing; None when
-    the root stopped qualifying. The pause is what makes a retry worth
-    anything, and the root is judged again after it: an index can go."""
+    """One request's update, tried again while it keeps failing short of its
+    limit; None when the root stopped qualifying. The pause is what makes a
+    retry worth anything, and the root is judged again after it: an index can
+    go."""
     for attempt in range(REFRESH_ATTEMPTS):
         # The CLI opens the index and its sidecars before anything here could
         # look again, and a checkout since the last look can link either.
@@ -917,9 +1011,15 @@ def refreshed(root: Path, handle=None) -> bool | None:
         # would overwrite that and start a second beside it.
         if running_indexer(handle) is not None:
             return False
-        if refresh(root, handle):
+        index_cascades(root)
+        done = refresh(root, handle)
+        if done:
+            take_ended(root)
             compact(root)
             return True
+        # Ended at its limit, the same work would only be ended there again.
+        if done is None:
+            return False
         if attempt + 1 < REFRESH_ATTEMPTS:
             time.sleep(RETRY_PAUSE)
     return False
@@ -1011,9 +1111,11 @@ def main() -> int:
     except (json.JSONDecodeError, OSError, UnicodeDecodeError):
         event = {}
 
-    root = target(event if isinstance(event, dict) else {})
+    event = event if isinstance(event, dict) else {}
+    root = target(event)
     if root is None:
         return 0
+    tell_ended(root, event)
 
     # The marker first, so a worker that is already draining finds this edit
     # whether or not the spawn below happens.
