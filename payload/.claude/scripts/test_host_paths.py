@@ -247,6 +247,38 @@ class TheSedGuard(unittest.TestCase):
                 self.assertFalse(self.guard.tracked(target, "git"))
 
 
+class TheRescueHook(unittest.TestCase):
+    """The rescue hook runs git in no checkout whose git directory a `.git` file puts on a share."""
+
+    def setUp(self):
+        self.hook = load("rescue-snapshot.py")
+        self.guard = self.hook.guard_body()
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_git_is_not_run_in_a_checkout_whose_gitdir_is_a_share(self):
+        inside, given = os.path.join(self.root, "sub"), os.path.join(self.root, "given")
+        os.makedirs(inside)
+        refuse = mock.Mock(side_effect=AssertionError("git ran in the checkout"))
+        for pointer in POINTERS:
+            for marker in (os.path.join(self.root, ".git"), given):
+                write(marker, f"gitdir: {pointer}\n")
+            with self.subTest(pointer=pointer), grammar_on(self.guard), mock.patch.object(subprocess, "run", refuse):
+                for place in (self.root, inside):
+                    self.assertIsNone(self.hook.common_dir(self.guard, place, ()))
+                    for kind, what in (("tree", place), ("clean", ()), ("stash", place), ("revision", "HEAD")):
+                        self.assertEqual(
+                            [],
+                            self.hook.targets(self.guard, kind, what, place, (), "git x", "x", "project"))
+                    self.assertEqual(
+                        [],
+                        self.hook.worktree_targets(self.guard, (None, None), place, (), "git x", "x", self.root, set()))
+                self.assertEqual(
+                    [],
+                    self.hook.worktree_snapshots(self.guard, [self.root], True, "git x", "x", "project", set()))
+                self.assertIsNone(self.hook.common_dir(self.guard, tempfile.gettempdir(), (f"--git-dir={given}",)))
+
+
 class TheSearchHint(unittest.TestCase):
     """A search of a share gets no hint, and the share is never resolved to decide that."""
 

@@ -1121,6 +1121,7 @@ sed guards, the search hint and the index refresh — load it by path. The
 refresh runs after the call and at session start, not before the prompt,
 but it opens what a checkout's `.git` file points at, and an unpacked
 archive or a command can write that file, though no commit can carry it.
+The rescue hook reaches it through the git argv guard's functions.
 It is the grammar the
 edit-target guard refuses (*Edit guard path resolution*): any spelling
 opening with two
@@ -1148,6 +1149,9 @@ is foreign too.
 - `guard-sed-crlf.py` admits an operand or a `cd` it would have to open to
   place, since a file on another machine is not a checkout's CRLF file, and
   runs no git in a checkout whose `.git` file points at one.
+- `rescue-snapshot.py` admits such a target unsaved, and runs no git from a
+  checkout whose `.git` file, or a `--git-dir` file the line names, points at
+  one: both hooks ask `pointed_elsewhere` in the shared file.
 - `index-search-hint.py` gives no hint for a search of one, and follows no
   `gitdir:` pointer into one.
 - `refresh-index.py` refreshes no checkout an event places on one, and
@@ -1178,7 +1182,9 @@ that makes one (`ln -s`, `mklink`, a checkout carrying one), or the user's.
 What git follows past the first pointer — a `commondir`, a
 config `include`, a link whose target is a share — is git's own reading,
 which no hook sees before it runs; reaching it takes a file the session
-wrote first, in a checkout the sed guard then runs git in. A share the
+wrote first, in a checkout the sed guard or the rescue hook then runs git in,
+and so does a nested repository's `.git` file, which a snapshot of the tree
+around it follows. A share the
 user's `PATH` names is the user's configuration, not a call's, and the sed
 guard still resolves it. A worktree on a local drive whose main checkout is
 on a share points at that share, which none of the session's own places
@@ -1593,12 +1599,15 @@ config when it chooses, and `test_render.py` holds the list off the base.
   pops saves nothing.
 - **A worktree the line does not spell.** Where the path `git worktree
   remove` is given is unread, as from a loop's variable or `xargs`, or is no
-  linked worktree's, as with a glob or the last components git also takes,
-  every linked worktree that is not at rest is saved, under refs of its own.
+  linked worktree's, as with a glob, every linked worktree that is not at
+  rest is saved, under refs of its own.
   At rest is on a branch and clean, with no ignored file, none marked
   `skip-worktree` or `assume-unchanged` on the disk and no nested
   repository, and such a one costs three git calls. Past the budget below
   the removal is refused, and the reason asks for the worktree by its path.
+  The last components of one worktree's path name it as they do to git, which
+  reads them before a path, so a worktree of either reading is saved; where
+  they end several, git takes them for none and so does the hook.
 - **What it saves.** For a working tree, a commit of everything tracked and
   untracked but not ignored, save as the next entry says, built through a
   temporary index that starts as a copy of the real one (`GIT_INDEX_FILE`,
@@ -1610,7 +1619,8 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `refs/remotes/<remote>/<branch>` a push replaces, which is the tip this
   checkout last fetched rather than the server's. Each is stored as
   `refs/rescue/<UTC stamp>-<class>`, and a clean tree writes no ref but as
-  the next two entries say.
+  the next two entries say. One tree that a line spells two ways, or reaches
+  from two directories, is saved once for each class of command.
 - **The ignored files a command deletes** (#1466). `git clean` with `-x` or
   `-X` and `git worktree remove` delete them, so the commit holds them too:
   for a clean, those `git clean -n` lists under the line's own options and
@@ -1655,7 +1665,13 @@ config when it chooses, and `test_render.py` holds the list off the base.
   another repository is admitted unsaved: running that program would be
   the hook acting before the owner answers. A path on another machine, in
   `-C`, `--git-dir`, `--work-tree` or the worktree removed, is never
-  opened at all, as criterion 4 of *The guards' threat model* requires.
+  opened at all, as criterion 4 of *The guards' threat model* requires, nor
+  is one a `.git` file points at (*Paths on another machine*).
+- **Which git it runs.** The one the sed guard would (*The sed line-ending
+  guard*, *Which git it runs*): Windows looks for a bare `git` in the
+  current directory first, where a checkout can carry a `git.exe`. With none
+  on `PATH` outside the session's own directories nothing can be saved, so
+  the command is refused.
 - **Retention.** The `refs/rescue/*` of the newest 200 runs that wrote one
   in a repository are kept, and older ones are deleted in the same run. A run
   that saves every branch counts as one, so it pushes no earlier work out.
