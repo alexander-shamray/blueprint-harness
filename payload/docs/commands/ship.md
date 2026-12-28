@@ -1006,8 +1006,9 @@ stops of step 6. A failure the runner caused is left to step 6's wait, which
 reruns it.
 
 **What does not change is the last head.** Step 6 still waits for every
-required check on it, runs the merge-time guard, merges no head a round did not
-read and passes over no red.
+required check on it, runs the merge-time guard and passes over no red, and
+merges no head a round did not read, but for a plan's (*A plan is reviewed once,
+for contradiction*).
 
 **The reviewer gets the diff, not this session's conclusions**: a reviewer
 told what the author thinks is a second copy of the author. Step 6 refuses a
