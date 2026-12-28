@@ -448,8 +448,11 @@ def copied(named, root):
             COPY_TIMEOUT).strip()
     except NoSide as error:
         raise Mismatch(f"the copy was not made: {error}") from None
-    with tempfile.TemporaryDirectory(prefix="suite-side-") as objects:
-        now, _ = snapshot(root, objects)
+    try:
+        with tempfile.TemporaryDirectory(prefix="suite-side-") as objects:
+            now, _ = snapshot(root, objects)
+    except (RuntimeError, OSError) as error:
+        raise Mismatch(f"the worktree cannot be read again once it was copied: {error}") from None
     if proved != held["files"] or now != held:
         raise Mismatch(f"the copy in {named['distribution']} holds {proved or 'nothing'} and the worktree {now['files']}"
                        + (", which changed as it was copied" if now != held else ""))
