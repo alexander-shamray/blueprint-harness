@@ -38,18 +38,18 @@ def _written(path):
 
 
 def _end(path, directory, gid, entry):
-    """When the group's last executor ended, None where nothing says it did or the dispatcher has read that end already. An
-    executor writes its result before it exits, and its runner the session record after that."""
+    """When the group's last executor ended, None where nothing says it did, and whether the dispatcher has read that end.
+    An executor writes its result before it exits, and its runner the session record after that."""
     file = directory / f"{gid}.session.json"
     record = read_json(file)
     if record:
         read = record.get("started") is not None and record["started"] == entry.get("absorbed")
-        return None if read else _time(record.get("ended")) or _written(file)
+        return _time(record.get("ended")) or _written(file), read
     if not isinstance(entry.get("worktree"), str):
-        return None
+        return None, False
     written, launched = _written(_result_path(path / entry["worktree"], directory.name, gid)), _time(entry.get("launched"))
     # A group launched again in its worktree has its earlier session's result there until its executor starts.
-    return None if written is not None and launched is not None and written < launched else written
+    return None if written is not None and launched is not None and written < launched else written, False
 
 
 def at(path, directory, gid, entry, *, working, merged=False, wrote=None, now=None):
@@ -59,12 +59,15 @@ def at(path, directory, gid, entry, *, working, merged=False, wrote=None, now=No
     if working or entry.get("status") not in ACTIVE:
         return None
     now = time.time() if now is None else now
-    ended = _end(path, directory, gid, entry)
-    if ended is not None:
+    ended, read = _end(path, directory, gid, entry)
+    if ended is not None and not read:
         return At("unread" if now - ended >= UNREAD else "merged" if merged else "closing", ended)
     # Any other status is what the last session ended with, and stands until a relaunch.
     if entry["status"] != "running":
         return None
+    # A resumed night lifts a hold on the account by this status alone, and the group then waits for its relaunch.
+    if read:
+        return At("absent", ended)
     launched, began = _time(entry.get("launched")), _written(directory / f"{gid}.pid")
     life = max((each for each in (launched, began, wrote) if each is not None), default=None)
     if life is None or now - life > LOST:
