@@ -4042,6 +4042,13 @@ class TheQuestions(Workspace):
         self.run_dir.rename(self.run_dir.with_name("20200101-000000"))
         self.start()
         self.assertEqual([], asks())
+        # A file of that closed run which does not read is passed over, and one of the open run is not.
+        self.put(
+            self.parent / "blueprint-harness" / "artifacts" / "conduct" / "20200101-000000" / "questions.json",
+            "{")
+        asks()
+        self.put(self.run_dir / "questions.json", "{")
+        self.assertEqual(2, self.main("wake", "--run", self.run_name)[0])
 
     def test_a_repository_held_from_the_run_is_not_asked_about(self):
         self.stood("20261204-010000", {"pr": 7, "title": "Bump x", "oid": "a" * 40, "why": "blocked"})
