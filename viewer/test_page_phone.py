@@ -16,9 +16,9 @@ def handler(runs, port, script, done, made=pages.handler):
     class Handler(made(runs, port, script, done)):
         def _send(self, status, kind, body, policy="default-src 'none'", keep=False):
             if kind == "text/html" and self.path != "/suite":
-                body = re.sub('const TOKEN = "[^"]*"', 'const TOKEN = ""', body.decode()).encode()
-            elif kind == "text/css":
-                body = body.replace(b"(pointer: coarse)", b"all")
+                text = body.decode()
+                assert "(pointer: coarse)" in text
+                body = re.sub('const TOKEN = "[^"]*"', 'const TOKEN = ""', text.replace("(pointer: coarse)", "all")).encode()
             super()._send(status, kind, body, policy, keep)
 
     return Handler
