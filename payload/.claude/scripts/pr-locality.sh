@@ -507,6 +507,17 @@ if [ -e "$policy" ]; then
     owner_only+="$lowered"$'\n'
   done <"$policy"
 fi
+# Whether `$1` is an owner's path, at the root or below any directory: Claude Code started there reads its copy as the
+# root's.
+is_owners() {
+  local rest
+  to_lower "$1"
+  rest=$lowered
+  while :; do
+    case "$owner_only" in *$'\n'"$rest"$'\n'*) return 0 ;; esac
+    case "$rest" in */*) rest=${rest#*/} ;; *) return 1 ;; esac
+  done
+}
 [ "$class" != "A+D+E" ] || [ "$admit_ade" != false ] || refuse "the Class row is not a class"
 # The changed paths are the diff's own, each with the one word this script chooses: `filename`, and a rename's
 # `previous_filename`, since a move out of a tree changes that tree, as the CI gate judges it. Each is a JSON string, so
@@ -579,8 +590,7 @@ unanswered() { echo "git could not say which changed paths the tree ignores" >&2
 ignored=$'\n'
 asked=()
 for path in ${arriving[@]+"${arriving[@]}"}; do
-  to_lower "$path"
-  case "$owner_only" in *$'\n'"$lowered"$'\n'*) continue ;; esac
+  if is_owners "$path"; then continue; fi
   asked+=("$path")
 done
 if [ "${#asked[@]}" -gt 0 ]; then
@@ -609,8 +619,7 @@ for path in "${verdicts[@]}"; do
   [ -n "${class_hits[i]:-}" ] || verdict=outside-class
   # A path the policy keeps for the owner, or one the tree ignores, is refused by the gate whatever the rows declare,
   # so no row can make it `inside` either.
-  to_lower "$path"
-  case "$owner_only" in *$'\n'"$lowered"$'\n'*) verdict=outside-class ;; esac
+  if is_owners "$path"; then verdict=outside-class; fi
   case "$ignored" in *$'\n'"$path"$'\n'*) verdict=outside-class ;; esac
   printf '%s %s\n' "$verdict" "$path"
   i=$((i + 1))
