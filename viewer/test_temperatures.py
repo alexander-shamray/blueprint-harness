@@ -14,7 +14,7 @@ from viewer import temperatures
 from viewer import test_page_memory as pages
 from viewer import test_page_phone as phone
 from viewer.test_page_touch import InParts
-from viewer.test_run_viewer import RUN, ScriptCase
+from viewer.cases import RUN, ScriptCase
 
 GIB = 1 << 30
 

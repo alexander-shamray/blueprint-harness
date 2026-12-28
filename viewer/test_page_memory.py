@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 from viewer import run_viewer as rv, shared
-from viewer.test_run_viewer import RUN, sent
+from viewer.cases import RUN, sent
 
 ARCHIVED, OLD = "20251201-010101", "20251101-010101"
 PLACES = (

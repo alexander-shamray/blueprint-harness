@@ -2,7 +2,7 @@
 
 import unittest
 
-from viewer import test_run_viewer as base
+from viewer import cases, test_run_viewer as base
 
 AT = "2026-01-01T00:00:00+00:00"
 
@@ -11,7 +11,7 @@ def waits(**runner):
     return {"holders": [], "paths": [], "runner": {"pr": 9, "at": AT, **runner}}
 
 
-class JournalTests(base.Case):
+class JournalTests(cases.Case):
     def test_a_group_that_waits_on_the_runner_says_so_with_its_pull_request_and_the_cause(self):
         for held, said in (
             (waits(), "раннера для PR #9"),
@@ -60,34 +60,34 @@ class JournalTests(base.Case):
         self.assertIs(False, self.group()["landing"])
 
 
-class JournalPageTests(base.ScriptCase):
+class JournalPageTests(cases.ScriptCase):
     def test_the_page_says_that_a_reviewed_pull_request_is_ready_to_merge(self):
         group = {"id": "B7", "title": "B7", "status": "yielded", "waits": "зелёного main", "activity": None}
         for landing, said in ((True, "⏳B7готов к слиянию, ждёт зелёного main"), (False, "⏳B7ждёт зелёного main")):
-            night = {"repo": "shop", "run": base.RUN, "open": True, "groups": [{**group, "landing": landing}]}
+            night = {"repo": "shop", "run": cases.RUN, "open": True, "groups": [{**group, "landing": landing}]}
             with self.subTest(landing):
-                self.assertIn(said, self.drive(base.LIST_DRIVER, {"conducts": [], "nights": [night]})["open"])
+                self.assertIn(said, self.drive(cases.LIST_DRIVER, {"conducts": [], "nights": [night]})["open"])
 
     def test_the_page_shows_it_as_a_wait_and_not_as_a_failure(self):
         night = {
             "repo": "shop",
-            "run": base.RUN,
+            "run": cases.RUN,
             "open": True,
             "groups": [
                 {"id": "B7", "title": "B7", "status": "yielded", "waits": "раннера для PR #9", "activity": None}]}
-        shown = self.drive(base.LIST_DRIVER, {"conducts": [], "nights": [night]})["open"]
+        shown = self.drive(cases.LIST_DRIVER, {"conducts": [], "nights": [night]})["open"]
         self.assertIn("⏳B7ждёт раннера для PR #9", shown)
         self.assertNotIn("✗", shown)
 
 
-class GraphTests(base.Case):
+class GraphTests(cases.Case):
     row, tasks, nodes = staticmethod(base.GraphTests.row), base.GraphTests.tasks, base.GraphTests.nodes
 
     def shown(self, *fields, back=None, **entry):
         """These fields of the second task, whose group B1 the open night holds with the record `entry`."""
         self.put(
             self.night / "state.json",
-            {"run": base.RUN, "groups": {"B1": {"keys": ["#2"], **entry}}, "held_back": {"B1": back} if back else {}})
+            {"run": cases.RUN, "groups": {"B1": {"keys": ["#2"], **entry}}, "held_back": {"B1": back} if back else {}})
         return tuple(self.nodes()["shop#2"][key] for key in fields)
 
     def setUp(self):
@@ -146,7 +146,7 @@ class GraphTests(base.Case):
         self.put(
             self.night / "state.json",
             {
-                "run": base.RUN,
+                "run": cases.RUN,
                 "held_back": {},
                 "groups": {
                    "A1": {"keys": ["#2"], "status": "returned", "launched": "2025-12-31T00:00:00+00:00"},
