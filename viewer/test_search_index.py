@@ -13,8 +13,8 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from viewer import read_journal, run_viewer as rv, search_index as si
-from viewer.test_run_viewer import OTHER, RUN, SEARCH_DRIVER, SESSION, Case, ScriptCase, called, returned
-from viewer.test_run_viewer import said as said_at
+from viewer.cases import OTHER, RUN, SEARCH_DRIVER, SESSION, Case, ScriptCase, called, returned
+from viewer.cases import said as said_at
 from dispatch_run import project_slug
 
 NOW = datetime.now(timezone.utc)

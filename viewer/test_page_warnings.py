@@ -11,7 +11,8 @@ from unittest import mock
 from viewer import read_resources, run_viewer as rv
 import conduct_run
 from viewer import test_run_viewer as pages
-from viewer.test_run_viewer import RESOURCES_DRIVER, RUN, ScriptCase
+from viewer.cases import RUN, ScriptCase
+from viewer.test_run_viewer import RESOURCES_DRIVER
 from viewer.whole_page import whole
 
 # Each place that sets a warning, by a piece of its line, with the script that draws ordinary work there. Where the piece

@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from viewer import read_answers, test_page_memory as pages
-from viewer.test_run_viewer import RUN
+from viewer.cases import RUN
 
 ITEM = {
     "title": "",

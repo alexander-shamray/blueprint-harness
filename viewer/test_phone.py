@@ -9,7 +9,7 @@ import struct
 import unittest
 
 from viewer import run_viewer as rv
-from viewer.test_run_viewer import RUN, Case, ServerCase
+from viewer.cases import RUN, Case, ServerCase
 from viewer.whole_page import whole
 
 NAME = "laptop.example.ts.net"

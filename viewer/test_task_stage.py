@@ -4,7 +4,7 @@ import json
 import os
 import unittest
 
-from viewer.test_run_viewer import Case, called
+from viewer.cases import Case, called
 
 
 def at(minute, record):

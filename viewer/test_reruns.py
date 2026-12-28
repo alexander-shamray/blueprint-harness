@@ -8,7 +8,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from viewer import read_pulls, run_viewer as rv, test_run_viewer as base
+from viewer import cases, read_pulls, run_viewer as rv, test_run_viewer as base
 import sync_pr
 
 
@@ -16,7 +16,7 @@ def ago(minutes):
     return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
 
 
-class RerunTests(base.Case):
+class RerunTests(cases.Case):
     """A group of two issues handed back 50 minutes ago over a red check."""
     row, tasks = staticmethod(base.GraphTests.row), base.GraphTests.tasks
 
@@ -35,7 +35,7 @@ class RerunTests(base.Case):
             pr=9)
         self.put(self.night / "A1.session.json", {"ended": ago(50)})
         self.conductor = self.root / "artifacts" / "conduct"
-        self.put(self.conductor / "open", base.RUN)
+        self.put(self.conductor / "open", cases.RUN)
         self.github, self.asked = {}, []
         patch = mock.patch.object(sync_pr, "run", self.gh)
         patch.start()
@@ -49,7 +49,7 @@ class RerunTests(base.Case):
 
     def reran(self, *records):
         self.put(
-            self.conductor / base.RUN / "reruns.json",
+            self.conductor / cases.RUN / "reruns.json",
             [
                 {
                     "at": ago(40),
@@ -129,7 +129,7 @@ class RerunTests(base.Case):
         self.put(
             self.night / "state.json",
             {
-                "run": base.RUN,
+                "run": cases.RUN,
                 "groups": {"sync-9": {
                     **self.entry,
                     "kind": "sync",
@@ -144,11 +144,11 @@ class RerunTests(base.Case):
         self.assertEqual((9, False, {"try": 1, "of": 2}), tuple(each[key] for key in ("number", "late", "rerun")))
 
 
-class RerunPageTests(base.ScriptCase):
+class RerunPageTests(cases.ScriptCase):
     def test_a_rerun_is_said_in_the_colour_of_work_and_a_late_one_in_that_of_an_alarm(self):
         back = {"repo": "shop", "number": 8, "why": "checks: web", "minutes": 45, "late": True}
         given = {
-            "conducts": [{"run": base.RUN, "open": True, "questions": [], "steps": []}],
+            "conducts": [{"run": cases.RUN, "open": True, "questions": [], "steps": []}],
             "nights": [],
             "tasks": {},
             "yours": {

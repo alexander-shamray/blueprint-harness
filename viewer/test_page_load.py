@@ -9,7 +9,7 @@ import unittest
 from datetime import datetime
 from unittest import mock
 
-from viewer import read_nights, run_viewer as rv, test_page_memory as pages, test_run_viewer as base
+from viewer import cases, read_nights, run_viewer as rv, test_page_memory as pages
 from viewer.test_page_touch import InParts
 
 GB = 1 << 30
@@ -38,7 +38,7 @@ def record(**fields):
         **fields}
 
 
-class RecordTests(base.Case):
+class RecordTests(cases.Case):
     def setUp(self):
         super().setUp()
         self.put(self.night / "A1.pid", f"{os.getpid()}\n")
