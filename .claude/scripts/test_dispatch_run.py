@@ -9,6 +9,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -288,7 +289,7 @@ class InRoot(unittest.TestCase):
         self.addCleanup(os.chdir, here)
         self.root = Path(self.tmp.name)
         # A fake executor's `run` would hold a slot a night's own wants.
-        slots = mock.patch.object(dr, "FAST_SLOTS", 0)
+        slots = mock.patch.object(dr, "fast_cores", lambda: contextlib.nullcontext((0, None)))
         slots.start()
         self.addCleanup(slots.stop)
         self.clock = NOW
@@ -1634,6 +1635,8 @@ def cpu_sets(*cores, group=0):
     return made
 
 
+# Kept here, since `InRoot` puts a stand-in in its place.
+FAST_CORES = dr.fast_cores
 # An i9-12900HX: eight fast cores of two threads each, then eight slow ones.
 HYBRID = cpu_sets(*[(1, 2)] * 8, *[(0, 1)] * 8)
 MASK_NOW = """import ctypes
@@ -1756,15 +1759,19 @@ class FastCoreTests(InRoot):
 
     def setUp(self):
         super().setUp()
-        for name, value in (("FAST_SLOTS", 2), ("FAST_SLOT_NAME", f"Local\\test-{uuid.uuid4()}-{{}}")):
+        for name, value in (
+            ("fast_cores", FAST_CORES),
+            ("FAST_SLOTS", 2),
+            ("FAST_SLOT_NAME", f"Local\\test-{uuid.uuid4()}-{{}}")
+        ):
             patch = mock.patch.object(dr, name, value)
             patch.start()
             self.addCleanup(patch.stop)
 
-    def test_the_mask_is_four_fast_cores_and_only_a_hybrid_with_eight_has_one(self):
-        self.assertEqual(0xFF, dr._fast_mask(HYBRID))
+    def test_the_masks_are_four_fast_cores_each_and_only_a_hybrid_with_eight_has_them(self):
+        self.assertEqual([0xFF, 0xFF00], dr._fast_masks(HYBRID))
         # Slow cores numbered first, and fast ones of one thread each.
-        self.assertEqual(0xF0, dr._fast_mask(cpu_sets(*[(0, 1)] * 4, *[(1, 1)] * 8)))
+        self.assertEqual([0xF0, 0xF00], dr._fast_masks(cpu_sets(*[(0, 1)] * 4, *[(1, 1)] * 8)))
         for name, sets in (
             ("one class", cpu_sets(*[(0, 2)] * 16)),
             ("nothing read", b""),
@@ -1772,33 +1779,61 @@ class FastCoreTests(InRoot):
             ("a second group", cpu_sets(*[(1, 2)] * 8, *[(0, 1)] * 8, group=1))
         ):
             with self.subTest(name):
-                self.assertEqual(0, dr._fast_mask(sets))
+                self.assertEqual([], dr._fast_masks(sets))
+
+    def hold(self, name):
+        """What lets go of the slot `name`, taken here."""
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.CreateMutexW.restype = ctypes.c_void_p
+        kernel.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p)
+        kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+        handle = kernel.CreateMutexW(None, False, name)
+        self.assertTrue(handle)
+        return lambda: kernel.CloseHandle(handle)
+
+    @unittest.skipUnless(os.name == "nt", "the counters are Windows'")
+    def test_the_heat_is_a_reading_or_an_error_and_never_a_guess(self):
+        # A runner may have no thermal zone, which is the unread case itself.
+        with mock.patch.object(dr, "HEAT_PAUSE", 0.2):
+            try:
+                heat, clock = dr._heat()
+            except OSError as error:
+                self.assertTrue(str(error))
+                return
+        self.assertLess(-274, heat)
+        self.assertLess(heat, 130)
+        self.assertLess(0, clock)
 
     @unittest.skipUnless(os.name == "nt", "affinity by slot is Windows'")
     def test_a_slot_is_held_once_inherited_and_free_again(self):
         whole = child_mask()
         lowest = whole & -whole
-        with mock.patch.object(dr, "_fast_mask", lambda sets: lowest):
-            with dr.fast_cores() as first:
+        with mock.patch.object(dr, "_fast_masks", lambda sets: [lowest, lowest]):
+            with dr.fast_cores() as (first, said):
                 if not first:
                     self.skipTest("this suite is itself held to fewer cores")
                 self.assertEqual((lowest, lowest), (first, child_mask()))
+                self.assertIn("the first fast set", said)
                 # Held to fewer cores already, as a night cooled down is: no slot is taken and nothing is moved.
-                with dr.fast_cores() as nested:
+                with dr.fast_cores() as (nested, said):
                     self.assertEqual((0, lowest), (nested, child_mask()))
+                    self.assertIn("already held to fewer cores", said)
             self.assertEqual(whole, child_mask())
-            with dr.fast_cores() as again:
+            with dr.fast_cores() as (again, _):
                 self.assertEqual(lowest, again)
 
     @unittest.skipUnless(os.name == "nt", "affinity by slot is Windows'")
-    def test_a_full_count_leaves_the_next_executor_alone_until_a_holder_dies(self):
+    def test_a_full_first_set_gives_the_second_by_the_heat_until_a_holder_dies(self):
         whole = child_mask()
         lowest = whole & -whole
+        second = (whole ^ lowest) & -(whole ^ lowest)
         holder = "\n".join((
             "import sys",
             "import dispatch_run as dr",
-            f"dr.FAST_SLOTS, dr.FAST_SLOT_NAME, dr._fast_mask = 2, {dr.FAST_SLOT_NAME!r}, lambda sets: {lowest}",
-            "with dr.fast_cores() as mask:",
+            f"dr.FAST_SLOTS, dr.FAST_SLOT_NAME = 2, {dr.FAST_SLOT_NAME!r}",
+            f"dr._fast_masks = lambda sets: [{lowest}, {second}]",
+            "with dr.fast_cores() as (mask, _):",
             "    print(mask, flush=True)",
             "    sys.stdin.read()"))
         # Each a `run` of its own, as two nights' are, killed rather than ended.
@@ -1813,13 +1848,33 @@ class FastCoreTests(InRoot):
             masks = [int(child.stdout.readline()) for child in holders]
             if 0 in masks:
                 self.skipTest("this suite is itself held to fewer cores")
-            with mock.patch.object(dr, "_fast_mask", lambda sets: lowest):
-                with dr.fast_cores() as third:
-                    self.assertEqual((0, whole), (third, child_mask()))
+            with mock.patch.object(dr, "_fast_masks", lambda sets: [lowest, second]), \
+                    mock.patch.object(dr, "_heat") as heat:
+                for name, read, given in (
+                    ("cool", (67, 100), second),
+                    ("hot", (67.5, 98), 0),
+                    ("boost on", (50, 125), 0),
+                    ("no sensor", (-273.15, 98), 0),
+                    ("unread", OSError("PDH error 0xc0000bb8"), 0)
+                ):
+                    heat.side_effect = [read]
+                    with self.subTest(name), dr.fast_cores() as (third, said):
+                        self.assertEqual((given, given or whole), (third, child_mask()))
+                        self.assertIn("the second fast set" if given else "the first is full", said)
+                        self.assertEqual(name in ("no sensor", "unread"), "temperature is unread" in said)
+                heat.reset_mock()
+                with contextlib.ExitStack() as held:
+                    for number in (2, 3):
+                        held.callback(self.hold(dr.FAST_SLOT_NAME.format(number)))
+                    with dr.fast_cores() as (none, said):
+                        self.assertEqual((0, whole), (none, child_mask()))
+                        self.assertIn("every slot of both is held", said)
                 holders[0].kill()
                 holders[0].wait()
-                with dr.fast_cores() as freed:
+                with dr.fast_cores() as (freed, _):
                     self.assertEqual(lowest, freed)
+                # Neither a full machine nor the first set asks for the heat.
+                heat.assert_not_called()
         finally:
             for child in holders:
                 child.kill()
@@ -1831,15 +1886,17 @@ class FastCoreTests(InRoot):
         lowest = whole & -whole
         record(RUN, "S1", status="running", branch=BRANCH, worktree=WORKTREE)
         task_text()
-        with mock.patch.object(dr, "_fast_mask", lambda sets: lowest), dr.fast_cores() as free:
+        with mock.patch.object(dr, "_fast_masks", lambda sets: [lowest, lowest]), dr.fast_cores() as (free, _):
             pass
         if not free:
             self.skipTest("this suite is itself held to fewer cores")
-        with mock.patch.object(dr, "_fast_mask", lambda sets: lowest), \
+        with mock.patch.object(dr, "_fast_masks", lambda sets: [lowest, lowest]), \
                 mock.patch.object(dr, "CLAUDE_COMMAND", [sys.executable, "-P", "-c", MASK_NOW]):
-            run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683})
+            log = run_cli(["run", RUN, "S1"], open_source=lambda: {1682, 1683})
         session = json.loads((state_dir() / "S1.session.json").read_text(encoding="utf-8"))
         self.assertEqual(str(lowest), session["stdout"].strip())
+        self.assertIn("the first fast set", session["cores"])
+        self.assertIn(f"cores: {session['cores']}", log)
         self.assertEqual(whole, child_mask())
 
 
@@ -7296,13 +7353,17 @@ class ResumeTests(InRoot):
         self.assertIn(f"no {SCRIPT}.receipt", self.held())
         self.receipt(f"head {HEAD}\napplied\n")
         self.status = f" M {EDITED}\0"
-        self.assertIn(f"{RESUMED_TREE} changes {EDITED}, though {SCRIPT} edits nothing in it", self.held())
+        self.assertIn(
+            f"{RESUMED_TREE} changes {EDITED}, though {SCRIPT} edits nothing in it that git names",
+            self.held())
         self.status = ""
         self.assertEqual("launch: Z1", self.wake()[-1])
         self.assertEqual("", self.relaunch("--resumed"))
         (state_dir(NEXT) / "Z1.task.txt").write_text("Say it\n", encoding="utf-8")
         prompt = dr._prompt_for(state_dir(NEXT), "Z1", group_state(NEXT, "Z1"), NEXT, True)
-        self.assertIn(f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits no file in it", prompt)
+        self.assertIn(
+            f"(resumed: the owner ran {SCRIPT} in this worktree, and it edits no file in it that git names,",
+            prompt)
         self.assertNotIn("uncommitted", prompt)
 
     def verdict_record(self):
@@ -7653,7 +7714,8 @@ class ResumeTests(InRoot):
             self.assertIn(RESUMED_TREE, self.store(), "a refused launch spent the hand-back's record")
             code = 0
             self.assertEqual("", self.relaunch("--resumed", opened=opened))
-        self.assertEqual([["gh", "issue", "edit", "1700", "--remove-label", dr.MERGE_OK]] * 2, calls)
+        asked = [argv for argv in calls if argv[0] == "gh"]
+        self.assertEqual([["gh", "issue", "edit", "1700", "--remove-label", dr.MERGE_OK]] * 2, asked)
         self.assertNotIn("approved", group_state(NEXT, "Z1"))
 
     def test_a_refused_back_or_any_launch_of_the_worktree_leaves_no_record(self):
@@ -9750,6 +9812,371 @@ class VerdictLineTests(InRoot):
         with mock.patch.object(dr, "git", self.git):
             line_ = self.absorb(None, self.envelope(command, refused=command))[0]
         self.assertIn("artifacts/handoff/verdict-s1.sh runs it once the owner approves", line_)
+
+
+class ReadTests(InRoot):
+    """What a read of a shared file does while another process replaces it, and what the command line says of one that
+    fails."""
+
+    def test_a_read_inside_another_processs_replace_is_made_again_on_windows(self):
+        Path("x.txt").write_text("text", encoding="utf-8")
+        real, met = open, []
+
+        def busy(times):
+            def opened(*args, **kwargs):
+                met.append(args)
+                if len(met) <= times:
+                    raise PermissionError(13, "Permission denied")
+                return real(*args, **kwargs)
+            met.clear()
+            return mock.patch("builtins.open", opened)
+        with mock.patch.object(db, "REPLACE_PAUSE", 0), mock.patch.object(db, "os", mock.Mock(wraps=os)) as system:
+            system.name = "nt"
+            with busy(2):
+                self.assertEqual("text", db._read("x.txt"))
+            with busy(db.REPLACE_TRIES), self.assertRaises(PermissionError):
+                db._read("x.txt")
+            system.name = "posix"
+            with busy(1), self.assertRaises(PermissionError):
+                db._read("x.txt")
+
+    def test_a_state_that_stays_unread_is_a_refusal(self):
+        record(RUN, "S1")
+        with mock.patch.object(dr, "_read", side_effect=PermissionError(13, "Permission denied")), \
+                self.assertRaisesRegex(db.Refusal, "could not read .*state.json"):
+            dr.load_state(state_dir())
+
+    def held(self, **sources):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = db.main(["held", "S1", "a/b.py", "--tasks", "todo.md"], branch_source=NO_BRANCH, **sources)
+        return code, out.getvalue()
+
+    def test_held_never_answers_a_failed_read_with_the_exit_that_says_held(self):
+        self.assertEqual(2, self.held()[0], "no list")
+        Path("todo.md").write_bytes(tasks_of(line(task="caf\u00e9")).encode("cp1252", errors="replace"))
+        code, said = self.held()
+        self.assertEqual(2, code)
+        self.assertRegex(said, "refused: could not read todo.md")
+        started = db.start_issue(tasks_of(line(gid="Z2")), 1700, "fix/z", ".claude/worktrees/z")[0]
+        Path("todo.md").write_text(started, encoding="utf-8")
+        code, said = self.held(body_source=mock.Mock(side_effect=PermissionError(13, "Permission denied")))
+        self.assertEqual((2, True), (code, said.startswith("refused: PermissionError")))
+
+    def test_a_branch_git_never_answered_for_claims_everything_and_a_missing_one_nothing(self):
+        for failure, claimed in (
+            (db.Unanswered("git diff took over 120 s"), {db.EVERYWHERE}),
+            (db.Refusal("git diff exited 128: bad revision"), set())
+        ):
+            with self.subTest(failure=failure), mock.patch.object(db, "git", side_effect=failure):
+                self.assertEqual(claimed, db.branch_paths(".", "fix/other"))
+        with mock.patch.object(db, "run_bounded", side_effect=subprocess.TimeoutExpired("git", 120)):
+            self.assertEqual({db.EVERYWHERE}, db.branch_paths(".", "fix/other"))
+        with mock.patch.object(db, "run_bounded", side_effect=OSError("no such file")):
+            self.assertEqual({db.EVERYWHERE}, db.branch_paths(".", "fix/other"))
+
+
+class DayRowTests(unittest.TestCase):
+    """The task list's rows a day session writes."""
+
+    def issue(self, number=1700, **fields):
+        return db.Issue(**{"number": number, "title": "A title", "open": True, "labels": (), **fields})
+
+    def test_an_issue_reference_ends_in_no_length_of_time_but_a_whole_unit(self):
+        for cell, number in (
+            ("#71 Minimal docs", 71),
+            ("#71 Monthly report", 71),
+            ("after #71 Daylight saving", 71),
+            ("after 71 Minimal docs", 71),
+            ("after #71 days of work", 71),
+            ("after 71 days", None),
+            ("after 71 min", None),
+            ("waits on 71 minutes", None),
+            ("after 71 weeks", None),
+            ("after 71 hour", None)
+        ):
+            with self.subTest(cell=cell):
+                self.assertEqual(
+                    [] if number is None else [number],
+                    [int("".join(found)) for found in db.ISSUE_REF.findall(cell)])
+
+    def test_a_label_holding_a_pipe_leaves_the_row_one_a_parser_reads(self):
+        text = db.settle(tasks_of(line()), self.issue(1701, labels=("a|b", "code")), new=True)[0]
+        row = next(r for r in db.parse_tasks(text).remaining if r.number == 1701)
+        self.assertEqual("a\\|b, code", row.cells[db.LABELS])
+
+    def test_a_state_that_marks_a_dispatched_row_is_refused(self):
+        text = db.start_issue(tasks_of(line()), 1700, "fix/z", ".claude/worktrees/z")[0]
+        with self.assertRaisesRegex(db.Refusal, "opens on `dispatched`"):
+            db.set_issue_state(text, 1700, "dispatched it to review")
+        self.assertIn("| in review |", db.set_issue_state(text, 1700, "in review"))
+
+    def test_back_takes_the_wave_and_model_its_group_was_re_cut_to(self):
+        text, saved = db.start_issue(tasks_of(line(), line(number=1701)), 1700, "fix/z", ".claude/worktrees/z")
+        recut = text.replace(line(number=1701), line(number=1701, wave=3).replace("| Opus |", "| Sonnet |"))
+        self.assertNotEqual(text, recut)
+        rows = {r.number: r for r in db.parse_tasks(db.return_issue(recut, 1700, saved)).remaining}
+        self.assertEqual((3, "Sonnet"), (rows[1700].wave, rows[1700].cells[db.MODEL]))
+        # With no such group left, the row goes back as it was saved.
+        alone = db.return_issue(text.replace(line(number=1701), line(number=1701, gid="Z2")), 1700, saved)
+        self.assertIn(saved, alone.splitlines())
+
+
+class DeletedIssueTests(InRoot):
+    """A row whose issue was deleted, which stops every night until a documented call removes it."""
+
+    def sync(self, *extra, issues=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                mock.patch.object(db, "task_list", lambda root: Path("todo.md")):
+            code = db.main(
+                ["tasks", "sync", "1700", *extra],
+                issues_source=lambda: {1701: db.Issue(1701, "Other", True, ())} if issues is None else issues,
+                owned_source=OWNED)
+        return code, out.getvalue()
+
+    def test_sync_deletes_the_row_and_reconcile_and_the_nights_refusal_name_that_call(self):
+        Path("todo.md").write_text(tasks_of(line(), line(number=1701)), encoding="utf-8", newline="")
+        gone = db.Refusal("gh-issue-text.sh 1700 exited 1: HTTP 410: This issue was deleted")
+        with self.assertRaisesRegex(db.Refusal, "HTTP 410.*; if #1700 was deleted, tasks sync 1700 deletes its row"):
+            db._bodies(db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")), None, mock.Mock(side_effect=gone))
+        self.assertIn(
+            "kept #1700 in Remaining: no such issue here; tasks sync 1700 deletes its row",
+            db.reconcile(tasks_of(line()), {})[2])
+        self.assertEqual((0, "deleted #1700: no such issue here\n"), self.sync())
+        left = db.parse_tasks(Path("todo.md").read_text(encoding="utf-8")).remaining
+        self.assertEqual([1701], [r.number for r in left])
+        code, said = self.sync()
+        self.assertEqual((2, True), (code, "#1700 is not an issue in this repository" in said))
+
+    def test_an_empty_list_a_cell_and_a_row_in_progress_delete_nothing(self):
+        before = tasks_of(line())
+        Path("todo.md").write_text(before, encoding="utf-8", newline="")
+        self.assertEqual(2, self.sync(issues={})[0])
+        self.assertEqual(2, self.sync("--task", "Other words")[0])
+        self.assertEqual(before, Path("todo.md").read_text(encoding="utf-8"))
+        started = db.start_issue(before, 1700, "fix/z", ".claude/worktrees/z")[0]
+        Path("todo.md").write_text(started, encoding="utf-8", newline="")
+        code, said = self.sync()
+        self.assertEqual((2, True), (code, "tasks done 1700 ends its In progress row" in said))
+        self.assertEqual(started, Path("todo.md").read_text(encoding="utf-8"))
+        # A run's row is refused `tasks done`, so its refusal names no such call.
+        group = next(g for g in db.groups(db.parse_tasks(before)) if g.id == "Z1")
+        moved = db.move_to_in_progress(before, group, "fix/z", ".claude/worktrees/z", NOW.date())
+        Path("todo.md").write_text(moved, encoding="utf-8", newline="")
+        code, said = self.sync()
+        self.assertEqual((2, True), (code, "was moved by a /dispatch run, which ends it" in said), said)
+
+
+class DatedResetTests(unittest.TestCase):
+    def test_a_notice_that_names_a_day_is_read_with_its_zone(self):
+        def at(text, year=2026, month=10, day=3):
+            found = dr._text_reset(text, datetime(year, month, day, 20, 0, tzinfo=timezone.utc))
+            return found and found.replace(tzinfo=None).isoformat(timespec="minutes")
+        with mock.patch.object(dr, "_zone", lambda name: timezone(timedelta(hours=2)) if name else timezone.utc):
+            for text, expected in (
+                ("resets Oct 6, 1pm", "2026-10-06T13:00"),
+                ("Your limit resets October 6 at 1:30pm (Europe/Paris)", "2026-10-06T11:30"),
+                ("resets on Sept. 30, 1pm", None),
+                ("resets Oct 6, 13", None),
+                ("resets Feb 30, 1pm", None),
+                ("resets 11pm", "2026-10-03T23:00")
+            ):
+                with self.subTest(text=text):
+                    self.assertEqual(expected, at(text))
+            # A notice names no year: the nearest day is meant.
+            self.assertEqual("2027-01-02T13:00", at("resets Jan 2, 1pm", month=12, day=30))
+            self.assertIsNone(at("resets Dec 30, 1pm", year=2027, month=1, day=2))
+
+
+class MovedAgainTests(InRoot):
+    def test_a_later_launch_sent_back_and_moved_again_still_spends_an_earlier_nights_yield(self):
+        waits = {"holders": ["B2"], "paths": ["a/b.py"]}
+        record(
+            RUN,
+            "S1",
+            status="returned",
+            closed_from=dr.YIELDED,
+            waits=waits,
+            launched="2026-11-01T22:00:00+00:00")
+        entry = group_state(RUN, "S1")
+        own = set(entry["issues"])
+        self.assertIsNotNone(dr._last_sent(dr._run_entries("."), own, dr._yield_of))
+        record(NEXT, "S1", status="returned", closed_from="handed-back", launched="2026-11-02T22:00:00+00:00")
+        self.assertIsNone(dr._last_sent(dr._run_entries("."), own, dr._yield_of))
+        dr._record_move(state_dir(NEXT), "S1", {"keys": entry["keys"], "rows": entry["rows"]})
+        self.assertNotIn("launched", group_state(NEXT, "S1"))
+        self.assertIsNone(dr._last_sent(dr._run_entries("."), own, dr._yield_of))
+
+    def test_a_group_this_run_closed_holds_nothing_another_session_took(self):
+        record(RUN, "S1", status="running")
+        entry = group_state(RUN, "S1")
+        text = tasks_of(*S1_ROWS)
+        group = next(g for g in db.groups(db.parse_tasks(text)) if g.id == "S1")
+        tasks = db.parse_tasks(db.move_to_in_progress(text, group, BRANCH, WORKTREE, NOW.date()))
+        self.assertEqual(["S1"], dr.running_ids({"S1": entry}, tasks))
+        for status in dr.CLOSED:
+            with self.subTest(status=status):
+                self.assertEqual([], dr.running_ids({"S1": {**entry, "status": status}}, tasks))
+
+
+class HandbackStoreTests(InRoot):
+    """handbacks.json has every night and the owner's `replace` as its writers."""
+
+    def setUp(self):
+        super().setUp()
+        (self.root / dr.HANDBACKS).parent.mkdir(parents=True)
+
+    def test_a_change_keeps_what_another_process_recorded_since(self):
+        dr._save_handbacks(".", {"a": {"n": 1}, "b": {"n": 1}})
+        dr._change_handback(".", "a", {"n": 2}, was={"n": 1})
+        self.assertEqual({"a": {"n": 2}, "b": {"n": 1}}, dr._handbacks("."))
+        with self.assertRaisesRegex(db.Refusal, "a changed meanwhile; nothing was written"):
+            dr._change_handback(".", "a", {"n": 3}, was={"n": 1})
+        dr._change_handback(".", "a", None)
+        dr._change_handback(".", "gone", None)
+        self.assertEqual({"b": {"n": 1}}, dr._handbacks("."))
+
+    def test_every_change_waits_for_the_stores_one_lock(self):
+        dr._save_handbacks(".", {"a": {}})
+        seen, real = [], dr._save_handbacks
+
+        def saved(root, store):
+            seen.append(try_lock_elsewhere((self.root / dr.HANDBACKS).parent, 0.2))
+            real(root, store)
+        with mock.patch.object(dr, "_save_handbacks", saved):
+            dr._change_handback(".", "b", {"n": 1})
+            self.assertEqual(["a", "b"], sorted(dr._handbacks(".")))
+            dr.gone_records(".", True)
+        self.assertEqual({}, dr._handbacks("."))
+        self.assertEqual(2, len(seen))
+        for said in seen:
+            self.assertRegex(said, "^refused: .*was held by another writer")
+        source = Path(dr.__file__).read_text(encoding="utf-8")
+        callers = {function.name for function, call, _ in _call_sites(ast.parse(source))
+                   if _named(call, "_save_handbacks")}
+        self.assertEqual({"_change_handback", "gone_records"}, callers, "a writer past the lock")
+
+
+class SpelledPathTests(InRoot):
+    """The paths a hand-back names, against real git and the disk's own spelling."""
+
+    def setUp(self):
+        super().setUp()
+        self.tree = self.root / "tree"
+        (self.tree / "docs").mkdir(parents=True)
+        (self.tree / "docs" / "Guide.md").write_text("text\n", encoding="utf-8")
+        (self.tree / ".gitignore").write_text("local/\n*.secret\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q", str(self.tree)], check=True, capture_output=True)
+
+    def test_an_ignored_file_is_none_git_status_will_name(self):
+        self.assertEqual(
+            {"docs/Guide.md"},
+            dr._tree_paths(self.tree, ["docs/Guide.md", "local/settings.json", "a.secret"]))
+        self.assertEqual(set(), dr._tree_paths(self.tree, ["local/settings.json"]))
+        # Where git cannot say, every path stays, which holds the group.
+        with mock.patch.object(dr, "_child", return_value=(128, "", "fatal")):
+            self.assertEqual({"a.secret"}, dr._tree_paths(self.tree, ["a.secret"]))
+
+    def test_an_applied_receipt_already_there_is_refused_for_a_script_of_ignored_files_alone(self):
+        receipt = "artifacts/handoff/x.py.receipt"
+        (self.tree / receipt).parent.mkdir(parents=True)
+        (self.tree / receipt).write_text(f"{dr.APPLIED}\n", encoding="utf-8")
+        dr._applied_early(self.tree, {"script": "x.py", "receipt": receipt, "paths": ["docs/Guide.md"]})
+        with self.assertRaises(db.Refusal):
+            dr._applied_early(self.tree, {"script": "x.py", "receipt": receipt, "paths": ["local/settings.json"]})
+
+    def test_a_directory_and_another_case_are_refused(self):
+        dr._spelled_paths(self.tree, ["docs/Guide.md", "docs/new.md", "new/x.md", "../outside.md"])
+        with self.assertRaisesRegex(db.Refusal, "docs is a directory"):
+            dr._spelled_paths(self.tree, ["docs"])
+        if not (self.tree / "DOCS").exists():
+            return
+        for path in ("docs/guide.md", "Docs/new.md"):
+            with self.subTest(path=path), self.assertRaisesRegex(db.Refusal, "another case"):
+                dr._spelled_paths(self.tree, [path])
+
+
+class WatchPidTests(InRoot):
+    def test_a_pid_handed_out_again_is_no_running_watch(self):
+        directory = state_dir()
+        directory.mkdir(parents=True)
+        pid = os.getppid()
+        started = dr._started(pid)
+        self.assertIsNotNone(started)
+        for text, running in (
+            (f"{pid} {started:.0f}\n", True),
+            (f"{pid} {started - 3600:.0f}\n", False),
+            (f"{pid}\n", True),
+            (f"{pid} soon\n", False),
+            ("999999999 1\n", False)
+        ):
+            with self.subTest(text=text):
+                (directory / dr.WATCH_PID).write_text(text, encoding="utf-8")
+                self.assertIs(running, dr._watching(directory))
+        (directory / dr.WATCH_PID).write_text(f"{pid} 1\n", encoding="utf-8")
+        with mock.patch.object(dr.hang_watch, "processes", dict):
+            self.assertTrue(dr._watching(directory), "a start nobody can read leaves the pid's word")
+
+    def test_a_watch_records_when_it_started(self):
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "groups": {}})
+        record(RUN, "S9", status="running", pid=os.getpid())
+        Path("todo.md").write_text(tasks_of(line(depends="OWNER")), encoding="utf-8")
+        seen = []
+        with mock.patch.object(dr, "WATCH_LIMIT", dr.WATCH_STEP), \
+                mock.patch.object(dr, "SLEEP", lambda _: seen.append((state_dir() / dr.WATCH_PID).read_text("utf-8"))):
+            run_cli(["watch", RUN, "--tasks", "todo.md"])
+        self.assertEqual(f"{os.getpid()} {dr._started(os.getpid()):.0f}".split()[0], seen[0].split()[0])
+        self.assertAlmostEqual(dr._started(os.getpid()), float(seen[0].split()[1]), delta=dr.WATCH_TOLERANCE)
+
+
+class StateLockWaitTests(unittest.TestCase):
+    def test_a_waiter_outlasts_the_reads_a_launch_may_hold_the_lock_over(self):
+        one = (len(db.READ_RETRIES) + 1) * db.CHILD_TIMEOUT + sum(db.READ_RETRIES)
+        self.assertGreaterEqual(dr.STATE_LOCK_SECONDS, 8 * one)
+
+
+class OwnSessionTests(InRoot):
+    """An executor in a session of its own, which ends with the `run` that waits on it."""
+
+    CODE = """import subprocess, sys
+import dispatch_run as dr
+child = subprocess.Popen([sys.executable, "-P", "-c", "import time; time.sleep(60)"], **dr.OWN_SESSION)
+print(child.pid, flush=True)
+with dr._ended_with_run(child):
+    child.wait()
+"""
+
+    @unittest.skipUnless(os.name == "posix", "Windows has no process group a signal reaches")
+    def test_the_executor_leads_its_own_group_and_ends_with_the_run(self):
+        run = subprocess.Popen(
+            [sys.executable, "-P", "-c", self.CODE],
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+            env={**os.environ, "PYTHONPATH": str(Path(dr.__file__).resolve().parent)})
+        self.addCleanup(run.stdout.close)
+        self.addCleanup(run.kill)
+        pid = int(run.stdout.readline())
+        self.assertEqual(pid, os.getpgid(pid))
+        time.sleep(0.5)
+        run.send_signal(signal.SIGTERM)
+        self.assertEqual(128 + signal.SIGTERM, run.wait(20))
+        until = time.monotonic() + 10
+        while dr.alive(pid) and time.monotonic() < until:
+            time.sleep(0.05)
+        self.assertFalse(dr.alive(pid))
+
+    def test_the_executor_is_started_so_and_left_alone_once_it_ended(self):
+        make_worktree(WORKTREE)
+        started, real = [], dr.subprocess.Popen
+
+        def popen(argv, **kwargs):
+            started.append(kwargs)
+            return real(argv, **kwargs)
+        with mock.patch.object(dr.subprocess, "Popen", popen):
+            run_fake_claude()
+        launched = [kwargs for kwargs in started if "cwd" in kwargs and kwargs.get("stdin") == subprocess.PIPE]
+        self.assertEqual([os.name != "nt"], [kwargs.get("start_new_session", False) for kwargs in launched])
 
 
 if __name__ == "__main__":
