@@ -207,14 +207,30 @@ class Graph:
         if tasks is None:
             return {}
         found = {}
-        if night and not (night / "report.md").is_file():
-            found = task_graph.holds(tasks, state, lambda number: read_text(night / "bodies" / f"{number}.txt"), runner)
         bodies = next((base / run / "bodies" for run in self._names(base) if (base / run / "bodies").is_dir()), None)
-        for key, hold in self._pathless(path, tasks, bodies).items() if bodies else ():
+        # Before the night's holds, which take the claims it reads.
+        pathless = self._pathless(path, tasks, bodies) if bodies else {}
+        if night and not (night / "report.md").is_file():
+            found = task_graph.holds(
+                tasks,
+                state,
+                lambda number: read_text(night / "bodies" / f"{number}.txt"),
+                runner,
+                lambda group, texts: self._claim(path, group, texts))
+        for key, hold in pathless.items():
             # Under a red `main` a night records that alone for every row, one it could not start for its paths included.
             if key not in found or not found[key].waits or found[key].kind == "main":
                 found[key] = hold
         return found
+
+    def _claim(self, path, group, texts):
+        """What the group claims by its `texts`, judged by its repository's own checkout: as `_pathless` read it, where it
+        read the same texts, since each reading walks the checkout."""
+        said, claim = self.claims.get(path, {}).get(group.id, (None, None))
+        if claim and said == ([tuple(row.cells) for row in group.rows], texts):
+            return claim
+        with conduct_board.paths_of(path):
+            return group_claim(group, texts)
 
     def _pathless(self, path, tasks, bodies):
         """{row key: Hold} of the groups whose texts under `bodies` name no path. One with a text missing there is left
@@ -228,15 +244,15 @@ class Graph:
             said = [tuple(row.cells) for row in rows], texts
             if texts and all(texts.values()):
                 judged[gid] = kept[gid] if gid in kept and kept[gid][0] == said else (said, None)
-        if any(unknown is None for _, unknown in judged.values()):
+        if any(claim is None for _, claim in judged.values()):
             with conduct_board.paths_of(path):
-                for gid, (said, unknown) in judged.items():
-                    if unknown is None:
+                for gid, (said, claim) in judged.items():
+                    if claim is None:
                         group = Group(gid, waiting[gid][0].wave, tuple(waiting[gid]), "")
-                        judged[gid] = said, group_claim(group, said[1]).unknown
+                        judged[gid] = said, group_claim(group, said[1])
         self.claims[path] = judged
-        for gid, (_, unknown) in judged.items():
-            if unknown:
+        for gid, (_, claim) in judged.items():
+            if claim.unknown:
                 hold = task_graph.held_for(task_graph.UNKNOWN_HOLD)
                 found.update((row.key, hold) for row in waiting[gid])
         return found

@@ -281,6 +281,31 @@ class GraphTests(Case):
         self.put(self.night / "report.md", "")
         self.assertEqual("ready", self.states()["shop#2"])
 
+    def test_the_files_a_task_shares_are_judged_by_its_own_repositorys_checkout(self):
+        self.put(self.root.parent / "shop" / "gadgets" / "parts" / "a.py", "")
+        self.tasks(("In progress", "| A1 | 1 | T | b | s |"), self.row(2, group="B1"))
+        self.waiting(A1={"keys": ["#1"], "status": "running", "launch_paths": ["gadgets/parts/a.py"]})
+        self.put(self.night / "bodies" / "2.txt", "T\n\nChange `gadgets/parts`.")
+        self.assertEqual("держит A1: 1 общий файл или больше", self.nodes()["shop#2"]["why"])
+
+    def test_a_time_the_machine_cannot_place_is_not_known(self):
+        early = mock.Mock(tzinfo=None, astimezone=mock.Mock(side_effect=OSError(22, "Invalid argument")))
+        with mock.patch.object(task_graph, "datetime", mock.Mock(fromisoformat=mock.Mock(return_value=early))):
+            self.assertIsNone(task_graph._time("1970-01-01"))
+
+    def test_a_task_paused_until_a_day_to_come_stands_with_those_that_wait_for_a_date(self):
+        self.tasks(
+            ("Paused", "| 5 | T | bug | cold | after 2099-01-01 |"),
+            ("Paused", "| 6 | T | bug | cold | after 2000-01-01 |"),
+            ("Paused", "| 7 | T | bug | cold | warm |"))
+        self.survey(
+            *((n, "paused", "") for n in (5, 6, 7, 8)),
+            issues=[{"number": n, "class": "paused", "title": "T", "why": "", "day": day}
+                    for n, day in ((5, "2099-01-01"), (6, "2000-01-01"), (7, ""), (8, "2099-01-01"))])
+        found = self.runs.graph()["repos"][0]["summary"]["parts"]
+        self.assertEqual({"date": ["shop#5", "shop#8"], "paused": ["shop#6", "shop#7"]}, found)
+        self.assertEqual("paused", self.states()["shop#5"])
+
     def test_another_sessions_row_holds_a_task_too(self):
         self.tasks(
             ("In progress", "| C1 | 1 | T | b | s |"),

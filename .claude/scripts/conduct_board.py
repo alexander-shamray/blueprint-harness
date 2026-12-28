@@ -4436,23 +4436,6 @@ STANDS_FOR = {
     "conductor": "on the conductor"}
 
 
-def _by_day(found, read):
-    """The run's numbers with each issue paused until a day to come among those `on a date`, where the viewer, which
-    reads no issue's text, has it among the paused."""
-    if found is None:
-        return None
-    listed, parts = by_key(read), found["parts"]
-    dated = [key for key in parts.get("paused", ()) if key in listed and put_to_a_day(listed[key])]
-    if not dated:
-        return found
-    parts = {
-        **parts,
-        "paused": [key for key in parts["paused"] if key not in dated],
-        "date": [*parts.get("date", ()), *dated]}
-    parts = sorted(((part, ids) for part, ids in parts.items() if ids), key=lambda each: -len(each[1]))
-    return {**found, "parts": dict(parts)}
-
-
 def _by_start(found, places):
     """The run's numbers with, under `starts`, how many of the ready tasks a night that runs will take, how many stand in
     the plan, a paused repository's among them, and how many are in no night, by the viewer's `places`. None where one
@@ -4482,8 +4465,7 @@ def viewed(directory):
         from viewer import run_viewer
         runs = run_viewer.Runs(ROOT, pulls=run_viewer.Unasked, reruns=run_viewer.AtOnce)
         lists = runs._lists()
-        found = _by_day(runs.totals(directory.name, lambda: lists), load(directory, "survey.json"))
-        return _by_start(found, runs._starts()), lists[2], ""
+        return _by_start(runs.totals(directory.name, lambda: lists), runs._starts()), lists[2], ""
     except (ImportError, Refusal, OSError, LookupError, TypeError, ValueError, AttributeError) as error:
         return None, None, one_line(f"not counted: {type(error).__name__}: {error}")
 
