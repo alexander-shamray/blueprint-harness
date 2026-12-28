@@ -220,6 +220,17 @@ def later(path, start):
     return [entry for at, line in found for entry in told(line, at)], after, more
 
 
+# The marks of the Markdown a session writes, and a link's address: what `inline` of `journal.js` does not show.
+MARKS = re.compile(r"\*\*|~~|`+|(?<!\w)\*(?=\S)|(?<=\S)\*(?!\w)|\[(?=[^\[\]\n]+\]\()|(?<=\w)\]\(https?://[^\s()]*\)")
+
+
+def both(entry):
+    """An entry's text as it was written and, where that is another, as the page shows it."""
+    written = search_index.shown_text(entry)
+    shown = MARKS.sub("", written) if entry["kind"] in ("say", "prompt", "fold") else written
+    return written if shown == written else f"{written}\n{shown}"
+
+
 @dataclass
 class Row:
     """A row the page draws: the places of its entries, a compaction having those that stand under it too, and their
@@ -269,7 +280,7 @@ class Shelf:
                 return
             self.pull = entry["title"]
         place = tuple(map(int, entry["place"].split(".")))
-        text = zlib.compress(search_index.plain(search_index.shown_text(entry)).encode(), 1)
+        text = zlib.compress(search_index.plain(both(entry)).encode(), 1)
         if entry["kind"] == "fold" and self.squeezed is not None:
             self.rows[self.squeezed].places.append(place)
             self.rows[self.squeezed].texts.append(text)
