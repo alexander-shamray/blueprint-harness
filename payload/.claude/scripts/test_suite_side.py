@@ -304,6 +304,7 @@ class NoSecretCrosses(ACopy):
             ["sh", "-c", side.LACKS, "sh", "cat", "no-such-program-here"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=True)
         self.assertEqual("no-such-program-here", done.stdout.strip())
 
