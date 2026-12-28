@@ -20,7 +20,7 @@ from unittest import mock
 from harness_sync.__main__ import main
 from harness_sync.apply import apply
 from harness_sync.manifest import Manifest
-from harness_sync.pr import HOLD, SyncError, _ensure_trailer, open_sync_pr
+from harness_sync.pr import HOLD, SyncError, _ensure_trailer, open_sync_pr, pr_body
 
 PAYLOAD_GATES = Path(__file__).resolve().parents[2] / "payload/.github"
 RUN_URL = "https://github.com/alexander-shamray/blueprint-harness/actions/runs/123"
@@ -342,6 +342,11 @@ class OpenedTests(SyncTestCase):
         # The run that opened it, not a session: no session writes a sync.
         self.assertTrue(body.endswith(f"\n\nOpened by the blueprint-harness sync workflow, in run {RUN_URL}.\n"))
         self.assertNotIn("claude.ai/code/session", body)
+        self.assertNotIn("**Replaced", body)
+
+    def test_a_file_of_the_targets_own_the_sync_replaces_is_named_in_the_body(self) -> None:
+        body = pr_body("a" * 40, ["docs/a.md", "docs/b.md"], [], None, ["docs/b.md"])
+        self.assertIn("**Replaced (1), the target's own until now**\n\n- `docs/b.md`\n\n**Deleted (0)**", body)
 
     def test_body_without_a_run_names_the_workflow_alone(self) -> None:
         gh = FakeGh(self.origin)

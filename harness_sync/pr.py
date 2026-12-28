@@ -184,7 +184,13 @@ def commit_message(harness_commit: str, written: list[str], deleted: list[str], 
     return f"{subject}\n\n{body}\n"
 
 
-def pr_body(harness_commit: str, written: list[str], deleted: list[str], run_url: str | None = None) -> str:
+def pr_body(
+    harness_commit: str,
+    written: list[str],
+    deleted: list[str],
+    run_url: str | None = None,
+    replaced: list[str] | tuple[str, ...] = (),
+) -> str:
     link = f"https://github.com/{HARNESS}/commit/{harness_commit}"
     opening = textwrap.fill(
         f"A sync from the harness repository: this pull request rewrites the managed paths to the payload "
@@ -202,9 +208,10 @@ def pr_body(harness_commit: str, written: list[str], deleted: list[str], run_url
     )
     touch = ", ".join(f"`{rel}`" for rel in sorted({*written, *deleted, MANIFEST}))
 
-    def listing(paths: list[str]) -> str:
+    def listing(paths: list[str] | tuple[str, ...]) -> str:
         return "\n".join(f"- `{rel}`" for rel in paths) if paths else "None."
 
+    taken = f"**Replaced ({len(replaced)}), the target's own until now**\n\n{listing(replaced)}\n\n" if replaced else ""
     return (
         f"{opening}\n\n"
         "| | |\n|---|---|\n| Class | D |\n"
@@ -212,6 +219,7 @@ def pr_body(harness_commit: str, written: list[str], deleted: list[str], run_url
         "| Closes | — |\n\n"
         "## What changed\n\n"
         f"**Written ({len(written)})**\n\n{listing(written)}\n\n"
+        f"{taken}"
         f"**Deleted ({len(deleted)})**\n\n{listing(deleted)}\n\n"
         f"{FOOTER}{f', in run {run_url}' if run_url else ''}.\n"
     )
@@ -596,7 +604,7 @@ def open_sync_pr(
         "--title",
         subject,
         "--body",
-        pr_body(harness_commit, result.written, result.deleted, run_url)])
+        pr_body(harness_commit, result.written, result.deleted, run_url, result.replaced)])
     found = re.search(r"/pull/(\d+)\s*$", url.strip())
     if found is None:
         raise SyncError(f"gh pr create printed no pull request URL: {url.strip()!r}")

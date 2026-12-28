@@ -155,6 +155,19 @@ class ApplyTests(unittest.TestCase):
         self.assertIn(".harness/settings.base.json", manifest.files)
         self.assertNotIn(".harness/manifest.json", manifest.files)
 
+    def test_a_file_of_the_targets_own_the_payload_starts_to_deliver_is_named(self) -> None:
+        self.put(self.payload, "docs/kept.md", b"kept\n")
+        apply(self.payload, self.target, COMMIT)
+        for name in ("docs/theirs.md", "docs/same.md", "docs/new.md"):
+            self.put(self.payload, name, b"ours\n")
+        self.put(self.payload, "docs/kept.md", b"moved on\n")
+        self.put(self.target, "docs/theirs.md", b"theirs\n")
+        self.put(self.target, "docs/same.md", b"ours\r\n")
+        result = apply(self.payload, self.target, "b" * 40)
+        self.assertEqual(result.replaced, ["docs/theirs.md"])
+        self.assertIn("docs/theirs.md", result.written)
+        self.assertEqual(apply(self.payload, self.target, "c" * 40).replaced, [])
+
     def test_apply_deletes_file_dropped_from_payload(self) -> None:
         self.put(self.payload, "docs/old.md", b"old\n")
         self.put(self.payload, "docs/keep.md", b"keep\n")

@@ -4,7 +4,7 @@ import json
 import os
 import re
 import types
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -53,6 +53,8 @@ class ApplyResult:
     written: list[str]
     deleted: list[str]
     unchanged: list[str]
+    # Of `written`, each path new to the manifest where the target held a file of its own with other content.
+    replaced: list[str] = field(default_factory=list)
 
 
 def _glob_regex(glob: str) -> re.Pattern[str]:
@@ -342,6 +344,14 @@ def apply(
         _check_inside(target, rel)
     _check_no_conflicts(target, writes, set(dropped))
 
+    # Said, not refused: a target that takes the harness replaces its own copies, but whoever reviews must see which.
+    known = {rel.lower() for rel in old_files}
+    replaced = sorted(
+        rel
+        for rel, data in {**managed, SETTINGS: rendered}.items()
+        if rel.lower() not in known and (target / rel).is_file() and not _is_current(target / rel, data)
+    )
+
     # Deletions come first: a case-only rename or a file/directory swap needs the old path gone before the new write.
     deleted = []
     for rel in dropped:
@@ -375,7 +385,7 @@ def apply(
         written.append(SETTINGS)
     if SETUP_GENERATOR in managed:
         written += _regenerate_setup(target, cfg, managed[SETUP_GENERATOR], write)
-    return ApplyResult(sorted(written), deleted, sorted(unchanged))
+    return ApplyResult(sorted(written), deleted, sorted(unchanged), replaced)
 
 
 def _regenerate_setup(target: Path, cfg: Config, source: bytes, write: Callable[[Path, bytes], None]) -> list[str]:

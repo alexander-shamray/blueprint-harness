@@ -524,6 +524,10 @@ def review_text(number, head):
     if setup:
         lines += ["", f"## Setup documents regenerated ({len(setup)}), by name only; the setup gate judges them", ""]
         lines += [f"- {p}" for p in setup]
+    # A path new to the manifest that the base's tree already held, with other content.
+    replaced = [p for p in written if p not in old and p != MANIFEST and changed[p] != "A"]
+    if replaced:
+        lines += ["", f"## Replaced ({len(replaced)}), the target's own until now", ""] + [f"- {p}" for p in replaced]
     lines += ["", f"## Managed paths deleted ({len(deleted)})", ""]
     for path in deleted:
         lines.append(f"- {path}")
