@@ -29,6 +29,7 @@ from pathlib import Path
 
 from dispatch_board import (
     BATCH_HELD,
+    BATCH_TITLE,
     BRANCH_NAME,
     DATE,
     DEPENDS,
@@ -826,18 +827,22 @@ def _of_issue(entry, key, issue):
 def ticked_since(merges, issue, bodies_from):
     """How many items of `issue`'s checklist were ticked since the last of `merges` was moved, read now and kept in its
     entry, or None where that merge names no part, no count was kept at its move or the text cannot be read: the words
-    then judge it. Ticks are counted and not open items, so one filed meanwhile takes nothing from the part."""
+    then judge it. Ticks are counted and not open items, so one filed meanwhile takes nothing from the part. None too
+    where nothing was ticked and the issue is no batch, the one checklist `/ship` can tick."""
     last = next(reversed(merges), None)
     before = _of_issue(merges[last], "launch_ticks", issue) if last is not None else None
     if before is None or bare_merge(merges, issue) is not None:
         return None
     try:
-        now_ticked = ticked_items(bodies_from(issue))
+        text = bodies_from(issue)
     except Refusal:
         return None
+    now_ticked = ticked_items(text)
     if now_ticked is None:
         return None
     found = max(0, now_ticked - before)
+    if not found and text.split("\n", 1)[0].strip() != BATCH_TITLE:
+        return None
     kept = merges[last].get("ticked")
     merges[last]["ticked"] = {**(kept if isinstance(kept, dict) else {}), str(issue): found}
     return found
