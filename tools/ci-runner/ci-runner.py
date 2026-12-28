@@ -38,6 +38,8 @@ OVERFLOW, OVERFLOW_VALUE = "CI_OVERFLOW_ON", json.dumps("ubuntu-latest")
 README = "tools/ci-runner/README.md, *Before a repository is opened*"
 CONDUCT = HERE.parents[1] / ".harness" / "conduct.json"
 API = "https://api.github.com"
+# The most rows GitHub gives in one page of a list.
+PAGE = 100
 ONLINE_WAIT = 300
 POLL = 5
 # Each pass of the drain reads every queued and running run's jobs, so it polls less often, for a gate's length.
@@ -228,14 +230,27 @@ class GitHub:
         runners = self._expect("GET", f"/repos/{repo}/actions/runners?per_page=100", (200,))[1]["runners"]
         return next((runner["status"] for runner in runners if runner["name"] == name), None)
 
+    def _listed(self, path: str, key: str) -> list[dict]:
+        """Every row of a list GitHub gives in pages, or `Failed` where fewer came than it counts."""
+        found, page, rows = {}, 0, [None]
+        while rows:
+            page += 1
+            answer = self._expect("GET", f"{path}per_page={PAGE}&page={page}", (200,))[1]
+            rows = answer[key]
+            # A row that moved to the next page as the list changed comes twice.
+            found.update((row["id"], row) for row in rows)
+            if len(rows) < PAGE:
+                break
+        if answer["total_count"] > len(found):
+            raise Failed(f"GET {path}: {len(found)} of {answer['total_count']} rows came")
+        return list(found.values())
+
     def label_jobs(self, repo: str) -> int:
         """The jobs queued for this runner's label or running on it, which a stopped runner would strand or cut off."""
         count = 0
         for state in ("queued", "in_progress"):
-            runs = self._expect("GET", f"/repos/{repo}/actions/runs?status={state}&per_page=100", (200,))[1]
-            for run in runs["workflow_runs"]:
-                jobs = self._expect("GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100", (200,))[1]
-                count += sum(1 for job in jobs["jobs"]
+            for run in self._listed(f"/repos/{repo}/actions/runs?status={state}&", "workflow_runs"):
+                count += sum(1 for job in self._listed(f"/repos/{repo}/actions/runs/{run['id']}/jobs?", "jobs")
                              if job["status"] in ("queued", "in_progress", "waiting", "pending")
                              and LABEL in job["labels"])
         return count
@@ -472,25 +487,42 @@ def turn_on(github, repo: str, name: str, run_docker, sleep, clock) -> None:
         print(f"{repo}: on, {VARIABLE}={VALUE}, its runner already running")
         return
     carry_caches(repo, name, held, run_docker)
+    try:
+        start(github, repo, name, listed, run_docker, sleep, clock)
+    except Failed as failure:
+        # An earlier `on` may have set it, and no job is to queue for a runner that is not online.
+        try:
+            github.delete_variable(repo)
+        except Failed as kept:
+            raise Failed(f"{failure}; {VARIABLE} may still be set: {kept}") from None
+        raise Failed(f"{failure}; {VARIABLE} is unset") from None
+    offer(github, repo, name, run_docker)
+    github.set_variable(repo)
+    print(f"{repo}: on, {VARIABLE}={VALUE}")
+
+
+def start(github, repo: str, name: str, listed: str | None, run_docker, sleep, clock) -> None:
+    """Replace the runner's container and wait until it runs and GitHub, which `listed` it so before, says `online`."""
     # A registration GitHub no longer lists, removed after two weeks offline, is cleared so the runner registers anew.
     if listed is None:
         run_docker(compose("rm", "--stop", "--force", name))
         run_docker(["volume", "rm", "--force", f"{PROJECT}_{name}"])
     run_docker(compose("up", "--detach", "--build", name), {"RUNNER_TOKEN": github.registration_token(repo)})
     deadline = clock() + ONLINE_WAIT
-    while github.runner_status(repo, runner_name(name)) != "online":
+    # An `online` from before the start may be the last session's, so one more pass has to find the container running.
+    stale = listed == "online"
+    while True:
+        online = github.runner_status(repo, runner_name(name)) == "online"
         state = container_state(name, run_docker)
+        if state == "running" and online and not stale:
+            return
         if state != "running" or clock() >= deadline:
-            # An earlier `on` may have set it, and no job is to queue for a runner that is not online.
-            github.delete_variable(repo)
             why = (f"its container is {state}" if state != "running"
                    else f"GitHub did not list it online within {ONLINE_WAIT} s")
-            raise Failed(f"{repo}: the runner was started but {why}; {VARIABLE} is unset. "
-                         f"`docker compose -p {PROJECT} logs {name}` says why")
+            raise Failed(f"{repo}: the runner was started but {why} "
+                         f"(`docker compose -p {PROJECT} logs {name}` says why)")
+        stale = False
         sleep(POLL)
-    offer(github, repo, name, run_docker)
-    github.set_variable(repo)
-    print(f"{repo}: on, {VARIABLE}={VALUE}")
 
 
 def stop(name: str, run_docker) -> None:

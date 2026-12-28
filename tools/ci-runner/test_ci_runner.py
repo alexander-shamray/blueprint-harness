@@ -64,7 +64,10 @@ class FakeGitHub:
         mounted: tuple[str, ...] = (),
         uncarried: bool = False,
         left: tuple[str, ...] = (),
-        unwritable: bool = False
+        unwritable: bool = False,
+        stale: bool = False,
+        lives: int | None = None,
+        breaks: str = ""
     ) -> None:
         self.log, self.private, self.listed, self.public = log, private, listed, public
         self.online_after = online_after
@@ -82,6 +85,9 @@ class FakeGitHub:
         self.mounted, self.uncarried = mounted, uncarried
         # The services that still have a container, and whether the token may not write the variable.
         self.left, self.unwritable = left, unwritable
+        # Whether GitHub lists the last session as online whatever the container does, how many reads of a started
+        # container find it running before it dies, and the one step that fails.
+        self.stale, self.lives, self.breaks = stale, lives, breaks
         # The minutes each private target used this month, or what reading them raises.
         self.used = used
 
@@ -105,6 +111,10 @@ class FakeGitHub:
 
     def runner_status(self, repo, name):
         self.log.append(("runner_status", repo, name))
+        if self.started and self.breaks == "poll":
+            raise ci_runner.Failed("GET /actions/runners: GitHub answered 502")
+        if self.stale:
+            return "online"
         if not self.started:
             return "offline" if self.listed else None
         self.polls += 1
@@ -120,6 +130,8 @@ class FakeGitHub:
 
     def registration_token(self, repo):
         self.log.append(("registration_token", repo))
+        if self.breaks == "token":
+            raise ci_runner.Failed("POST /registration-token: GitHub answered 502")
         return REGISTRATION
 
     def variable(self, repo, name=ci_runner.VARIABLE):
@@ -152,6 +164,8 @@ def run(argv, github=None, environ=None):
 
     def run_docker(args, env=None):
         log.append(("docker", tuple(args), env))
+        if "up" in args and getattr(fake, "breaks", "") == "up":
+            raise ci_runner.Failed("docker compose: exit 1: the image does not build")
         if "up" in args:
             fake.started = True
             fake.container = "exited" if fake.dies else "running"
@@ -159,6 +173,9 @@ def run(argv, github=None, environ=None):
             return "".join(f"{name}\n" for name in getattr(fake, "left", ()))
         if args[0] == "stop":
             fake.container = "exited"
+        if "ps" in args and getattr(fake, "lives", None) is not None and fake.started:
+            fake.lives -= 1
+            fake.container = "running" if fake.lives >= 0 else "exited"
         if "ps" in args:
             return "" if fake.container == "absent" else f'{{"ID":"c1","State":"{fake.container}"}}\n'
         if args[0] == "inspect":
@@ -280,6 +297,28 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(2, kinds(log).count("runner_status"))
         self.assertEqual("delete_variable", kinds(log)[-1])
         self.assertIn("its container is exited", text)
+
+    def test_an_online_the_last_session_left_is_not_taken_for_the_new_runners(self):
+        # A container that dies at once, and one that is still up when GitHub is first asked.
+        for died in ({"dies": True}, {"lives": 1}):
+            with self.subTest(died=died):
+                code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, stale=True, **died))
+                self.assertEqual(1, code)
+                self.assertNotIn("set_variable", kinds(log))
+                self.assertEqual("delete_variable", kinds(log)[-1])
+                self.assertIn("its container is exited", text)
+        code, log, _ = run(["on", BACKEND], github=lambda log: FakeGitHub(log, stale=True))
+        self.assertEqual((0, "set_variable"), (code, kinds(log)[-1]))
+
+    def test_any_step_that_fails_once_the_runner_is_being_replaced_unsets_the_variable(self):
+        for step in ("token", "up", "poll"):
+            with self.subTest(step=step):
+                code, log, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, breaks=step))
+                self.assertEqual((1, "delete_variable"), (code, kinds(log)[-1]))
+                self.assertIn("CI_RUNS_ON is unset", text)
+        _, _, text = run(["on", BACKEND], github=lambda log: FakeGitHub(log, breaks="up", unwritable=True))
+        self.assertIn("does not build", text)
+        self.assertIn("CI_RUNS_ON may still be set", text)
 
     def test_the_registration_token_reaches_docker_in_its_environment_alone(self):
         _, log, _ = run(["on", BACKEND])
@@ -899,23 +938,55 @@ class GitHubTest(unittest.TestCase):
             code, log, text = run(["off", BACKEND], github=lambda log: github)
         self.assertEqual(1, code)
         self.assertEqual(
-            [("GET", f"/repos/{BACKEND}"), ("GET", f"/repos/{BACKEND}/actions/runs?status=queued&per_page=100")],
+            [("GET", f"/repos/{BACKEND}"), ("GET", f"/repos/{BACKEND}/actions/runs?status=queued&per_page=100&page=1")],
             calls)
         self.assertEqual(["docker ps"], kinds(log))
         self.assertIn("403", text)
 
     def test_label_jobs_counts_the_jobs_queued_for_or_running_on_this_runner_alone(self):
-        runs, jobs = "/repos/r/actions/runs", lambda run: f"/repos/r/actions/runs/{run}/jobs?per_page=100"
+        runs, jobs = "/repos/r/actions/runs", lambda run: f"/repos/r/actions/runs/{run}/jobs?per_page=100&page=1"
         ours, hosted = ["self-hosted", "ci-runner"], ["ubuntu-latest"]
         answers = {
-            f"{runs}?status=queued&per_page=100": {"workflow_runs": [{"id": 1}]},
-            f"{runs}?status=in_progress&per_page=100": {"workflow_runs": [{"id": 2}]},
-            jobs(1): {"jobs": [{"status": "queued", "labels": ours}, {"status": "queued", "labels": hosted}]},
-            jobs(2): {"jobs": [{"status": "in_progress", "labels": ours}, {"status": "completed", "labels": ours}]},
+            f"{runs}?status=queued&per_page=100&page=1": {"total_count": 1, "workflow_runs": [{"id": 1}]},
+            f"{runs}?status=in_progress&per_page=100&page=1": {"total_count": 1, "workflow_runs": [{"id": 2}]},
+            jobs(1): {
+                "total_count": 2,
+                "jobs": [
+                    {"id": 1, "status": "queued", "labels": ours},
+                    {"id": 2, "status": "queued", "labels": hosted}]},
+            jobs(2): {
+                "total_count": 2,
+                "jobs": [
+                    {"id": 3, "status": "in_progress", "labels": ours},
+                    {"id": 4, "status": "completed", "labels": ours}]},
         }
         github = ci_runner.GitHub(TOKEN)
         with mock.patch.object(github, "_call", side_effect=lambda method, path, body=None: (200, answers[path])):
             self.assertEqual(2, github.label_jobs("r"))
+
+    def test_label_jobs_reads_every_page_and_fails_on_a_list_that_came_short(self):
+        ours = {"status": "queued", "labels": ["ci-runner"]}
+
+        def counted(held, total=None):
+            """The count over one queued run whose jobs GitHub gives in pages of a hundred."""
+            def call(method, path, body=None):
+                page = int(path.rpartition("&page=")[2])
+                if "/jobs?" in path:
+                    rows, key = [{"id": n, **ours} for n in range(held)], "jobs"
+                else:
+                    rows, key = [{"id": 1}] if "status=queued" in path else [], "workflow_runs"
+                of = total if total is not None and key == "jobs" else len(rows)
+                return 200, {"total_count": of, key: rows[(page - 1) * 100:page * 100]}
+
+            github = ci_runner.GitHub(TOKEN)
+            with mock.patch.object(github, "_call", side_effect=call):
+                return github.label_jobs("r")
+
+        for held in (0, 99, 100, 101, 250):
+            with self.subTest(held=held):
+                self.assertEqual(held, counted(held))
+        with self.assertRaisesRegex(ci_runner.Failed, "100 of 1500 rows"):
+            counted(100, total=1500)
 
 
 class RepositoriesTest(unittest.TestCase):
