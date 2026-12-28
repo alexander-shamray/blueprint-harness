@@ -475,6 +475,7 @@ class TheRecorder(unittest.TestCase):
                 'jqarg() { while [ $# -gt 0 ]; do [ "$1" != --jq ] || { jq -r "$2" | tr -d "\\r"; return; }; shift;'
                 ' done; cat; }\n'
                 'case "$1 $2" in\n'
+                '  "api --help") [ "${STUB_GH:-}" = old ] || echo "      --allow-escape-sequences   Allow them" ;;\n'
                 # The open bugs a recurrence is looked for in, apart from the tracker list where a case sets them.
                 '  "issue list") case "$*" in *"--label bug"*) [ "${STUB_BUGS:-}" != fail ] || exit 1;'
                 ' printf "%s" "${STUB_BUGS:-$STUB_TRACKER}" ;; *) printf "%s" "$STUB_TRACKER" ;; esac ;;\n'
@@ -497,7 +498,11 @@ class TheRecorder(unittest.TestCase):
                 ' printf "%s" "$STUB_COMMENTS" | jqarg "$@" ;;\n'
                 '    */compare/*) [ "$STUB_COMPARE" != fail ] || exit 1; printf "%s" "$STUB_COMPARE" | jqarg "$@" ;;\n'
                 '    */jobs/*/logs) id=${2%/logs}; id=${id##*/}; f="$STUB_DIR/log$id";'
-                ' [ -f "$f" ] || exit 1; cat "$f" ;;\n'
+                ' [ -f "$f" ] || exit 1; case "${STUB_GH:-new} $*" in'
+                ' old*--allow-escape-sequences*) echo "unknown flag: --allow-escape-sequences" >&2; exit 1 ;;'
+                ' old*|*--allow-escape-sequences*) ;;'
+                " *) ! grep -q $'\\033' \"$f\" || { echo \"the response contains terminal escape sequences;"
+                ' pass --allow-escape-sequences to output it anyway" >&2; exit 1; } ;; esac; cat "$f" ;;\n'
                 '  esac ;;\n'
                 "esac\n",
                 encoding="utf-8",
@@ -756,6 +761,26 @@ class TheRecorder(unittest.TestCase):
                     "--label test --label medium --body-file -",
                     log)
                 self.assertIn(f"- `{key}`: 2 records in all, 2 within seven days, this one and #1090", log)
+
+    def test_a_log_holding_escape_sequences_is_read_by_either_gh_and_posted_without_them(self) -> None:
+        # A newer gh refuses such a log without its flag, and an older one refuses the flag.
+        jobs = json.dumps({"jobs": [{"id": 1, "name": "payload-suites", "conclusion": "failure"}]})
+        logs = {"1": "2026-12-10T21:00:00.0000000Z \x1b[36;1mpy -m unittest\x1b[0m\n"
+                     "2026-12-10T21:00:01.0000000Z \x1b]0;title\x07\x1b[1;31mFAIL\x1b[0m\x1b(B: \x1b[1m"
+                     "test_x (test_dispatch_sync.Retake.test_x)\x1b[0m\x1b[K\x08\n"
+                     "2026-12-10T21:00:02.0000000Z ##[error]Process completed with exit code 1.\n"}
+        for gh in ("new", "old"):
+            with self.subTest(gh=gh):
+                code, log, out = self.record(
+                    self.TRACKER,
+                    "1104",
+                    comments=[self.earlier(1090, 3)],
+                    logs=logs,
+                    env={"STUB_JOBS": jobs, "STUB_GH": gh})
+                self.assertEqual(0, code, out)
+                self.assertIn(f"- `payload-suites` (failure): `{self.KEY}`\n", log)
+                self.assertIn(f"- `{self.KEY}`: 2 records in all", log)
+                self.assertNotRegex(log, r"[\x00-\x08\x0b-\x1f\x7f]")
 
     def test_a_test_whose_line_is_past_the_cut_is_counted_and_its_id_shown_whole(self) -> None:
         name = "test_" + "x" * 120

@@ -107,6 +107,16 @@ else
   why='- the pull requests could not be read, so none to ask about'$'\n'
 fi
 
+# A newer gh refuses a log that holds terminal escape sequences, as nearly every one does, unless told to allow
+# them, and an older one knows no such flag.
+allow=''
+[[ $(gh api --help 2>/dev/null) != *--allow-escape-sequences* ]] || allow=--allow-escape-sequences
+# Stdin without its escape sequences, a title's, a colour's and any other, and without every control character but tabs
+# and newlines: a log's line is matched from its start and posted.
+plain() {
+  LC_ALL=C sed -E $'s#\033\\][^\007\033]*(\007|\033\\\\)?##g; s#(\033\\[|\302\233)[0-?]*[ -/]*[@-~]##g
+    s#\033[ -/]*[0-~]?##g' | LC_ALL=C tr -d '\000-\010\013-\037\177'
+}
 first_line() {
   # The test runner's own verdict first, unittest's or a .NET runner's less its indent, then an error annotation, then
   # the exit the runner reported.
@@ -143,7 +153,8 @@ if jobs=$(run_jobs); then
       continue
     fi
     # Each log line opens with its timestamp, which the record does not need.
-    if log=$(gh api "repos/$GH_REPO/actions/jobs/$id/logs" 2>/dev/null | sed -E 's/^[0-9]{4}-[0-9T:.-]+Z //'); then
+    if log=$(gh api "repos/$GH_REPO/actions/jobs/$id/logs" ${allow:+"$allow"} 2>/dev/null | plain |
+        sed -E 's/^[0-9]{4}-[0-9T:.-]+Z //'); then
       line=$(first_line "$log")
     else
       line='its log could not be read'
