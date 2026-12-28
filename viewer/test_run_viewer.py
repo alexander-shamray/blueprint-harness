@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from viewer import read_pulls, run_viewer as rv, search_index, shared, task_graph
+from viewer import read_journal, read_pulls, run_viewer as rv, search_index, shared, task_graph
 from viewer.whole_page import IMPORT, part, whole
 import conduct_board
 import gh_limit
@@ -1265,8 +1265,8 @@ class LogTests(Case):
         self.assertEqual("2 failed", shown[2]["text"])
 
     def test_a_call_with_no_known_field_keeps_its_input(self):
-        self.assertEqual(("", '{\n "n": 1\n}'), rv.headline("Odd", {"n": 1}))
-        self.assertEqual(("", ""), rv.headline("Odd", {}))
+        self.assertEqual(("", '{\n "n": 1\n}'), read_journal.headline("Odd", {"n": 1}))
+        self.assertEqual(("", ""), read_journal.headline("Odd", {}))
 
     def test_the_next_read_starts_after_the_last_whole_line(self):
         path = self.transcript(said("one"))
@@ -1289,8 +1289,8 @@ class LogTests(Case):
 
     def test_a_long_log_is_read_in_parts(self):
         self.transcript(*[said("x" * 50) for _ in range(20)])
-        self.addCleanup(setattr, rv, "CHUNK", rv.CHUNK)
-        rv.CHUNK = 60
+        self.addCleanup(setattr, read_journal, "CHUNK", read_journal.CHUNK)
+        read_journal.CHUNK = 60
         seen, query = 0, {**self.ask, "session": SESSION}
         while True:
             got = self.runs.log(query)
