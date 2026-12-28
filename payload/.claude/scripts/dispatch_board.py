@@ -54,10 +54,11 @@ BLOCK_BREAK = re.compile(r"\n[^\S\n]*\n|\n(?=[ \t]*(?:(?:[-*+]|\d{1,9}[.)]|#{1,6
 # An issue in Depends on is written #n, after n, waits on n or n's; a bare number is a count, not an issue.
 # Without a # it takes two digits, so a count of 3 is none; after an explicit # one digit names an issue.
 # A #n written straight after a name is another repository's, `FOREIGN_REF`'s to read or left as text, and the far end
-# of a range, `#n-#m`, is left as text too, since its two ends are not every issue it names.
+# of a range, `#n-#m`, is left as text too, since its two ends are not every issue it names. Only a bare number may be
+# a length of time, whose unit is a whole word: `after 71 Minimal` names an issue.
 ISSUE_REF = re.compile(
-    r"(?:(?<![\w-])#(\d{1,6})|\b(?:after|waits on|wait on|waiting on|blocked by)\s+#?(\d{2,6}))\b"
-    r"(?!\s*(?:day|week|hour|month|min))"
+    r"(?:(?<![\w-])#(\d{1,6})|\b(?:after|waits on|wait on|waiting on|blocked by)\s+"
+    r"(?:#(\d{2,6})|(\d{2,6})\b(?!\s*(?:days?|weeks?|hours?|months?|min(?:ute)?s?)\b)))\b"
     r"|(?<![\w/#-])(\d{2,6})'s\b",
     re.IGNORECASE)
 # The one form of another repository's issue the board reads. A range or a `/#m` after it is no such form, since what
@@ -120,6 +121,10 @@ def __getattr__(name):
 
 class Refusal(Exception):
     pass
+
+
+class Unanswered(Refusal):
+    """A child that never answered, timed out or not started, which says nothing of what it was asked."""
 
 
 class GitHubDown(Refusal):
@@ -1787,7 +1792,12 @@ def return_issue(text, number, saved, issue=None, cells=None, owned=frozenset())
     row = _row("Remaining", saved)
     if row.key != key:
         raise Refusal(f"the row saved for {key} is {row.key}'s")
-    _place(lines, _line(row.cells, _cr(lines)))
+    # A re-cut since the start may have moved its group, which spans no wave and no model, so the row follows it.
+    group = next((g for g in groups(parse_tasks("\n".join(lines))) if g.id == row.group), None)
+    kept = list(row.cells)
+    if group is not None:
+        kept[WAVE], kept[MODEL] = str(group.wave), group.model
+    _place(lines, _line(kept, _cr(lines)))
     # A row someone wrote for the issue since its start is a clash `board`'s parser names here.
     return _checked("\n".join(lines), text)
 
@@ -1795,6 +1805,8 @@ def return_issue(text, number, saved, issue=None, cells=None, owned=frozenset())
 def set_issue_state(text, number, state, branch=None):
     """The list with only `#number`'s State cell changed, or None when it already reads `state`."""
     state = _one_line(state, "state")
+    if state.startswith("dispatched"):
+        raise Refusal(f"state {state!r} opens on `dispatched`, which marks a /dispatch run's row, no day session's")
     held = _in_progress_row(parse_tasks(text), _key(number), branch)
     if held is None:
         raise Refusal(f"{_name(number, branch)} has no In progress row; tasks start writes one")
@@ -1864,12 +1876,16 @@ def where(issue):
     return "Tracking" if "tracking" in issue.labels else "Remaining"
 
 
+def _piped(text):
+    # A title or a label can hold a pipe, which would split the row; `_cells` reads an escaped one as text.
+    return text.replace("|", "\\|")
+
+
 def _title_cell(title):
-    # A title can hold a pipe, which would split the row; `_cells` reads an escaped one as text.
     text = " ".join(title.split())
     if not text:
         raise Refusal("the issue's title is empty")
-    return text.replace("|", "\\|")
+    return _piped(text)
 
 
 ITEM_COUNT = re.compile(r" \(\d+ open items?\)$")
@@ -1951,7 +1967,7 @@ def _cells_for(section, issue, tasks, cells, old=None, owned=frozenset()):
     then what the issue says. A row nobody placed waits as unplaced, and a `question` as OWNER. A title neither the
     owner nor an admitted workflow wrote never reaches the list, which the dispatcher reads: the cell says whose it is
     instead."""
-    labels = ", ".join(issue.labels) or "none"
+    labels = _piped(", ".join(issue.labels)) or "none"
     title = _title_cell(issue.title) if issue.number in owned else f"Issue #{issue.number}, {NOT_OWNERS}"
     task = _counted(cells.get("task") or (old.cells[TASK_AT[old.section]] if old else title), issue)
     if section == "Paused":
@@ -1995,6 +2011,19 @@ def _insert(lines, section, cells):
         _append(lines, section, [line])
     else:
         _place(lines, line, section)
+
+
+def drop_gone(text, number):
+    """The list without the row of `#number`, which the whole issue list does not hold, a deleted issue's; None where it
+    has no row. An In progress one is its session's to end with `done`."""
+    row = next((r for r in _rows(parse_tasks(text)) if r.number == number), None)
+    if row is None:
+        return None
+    if row.section == "In progress":
+        raise Refusal(f"#{number} is not an issue in this repository; tasks done {number} ends its In progress row")
+    lines = _lines(text)
+    _remove(lines, row.section, {row.key})
+    return _checked("\n".join(lines), text)
 
 
 def _rewrite_cells(text, row, issue, cells, owned):
@@ -2213,7 +2242,7 @@ def reconcile(
             if row.number is None:
                 continue
             if row.number not in issues:
-                kept.append(f"kept {row.key} in {section}: no such issue here")
+                kept.append(f"kept {row.key} in {section}: no such issue here; tasks sync {row.number} deletes its row")
                 continue
             result, done = settle(text, issues[row.number], owned=owned)
             if result is not None:
@@ -2282,7 +2311,7 @@ def init(text):
 def _read_or_refuse(path):
     try:
         return _read(path)
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         raise Refusal(f"could not read {path}: {error}") from None
 
 
@@ -2408,10 +2437,17 @@ def _day_command(args, issues_source, merged_source, owned_source, sections_sour
         return
     if args.action in ("place", "sync"):
         number = _issue(args.issue)
-        issue = issues_source().get(number)
-        if issue is None:
-            raise Refusal(f"#{number} is not an issue in this repository")
+        issues = issues_source()
+        issue = issues.get(number)
         cells = {name: getattr(args, name, None) for name in CALLER_CELLS}
+        if issue is None:
+            # gh-issue-list.sh refuses a list that may be cut, but one with nothing in it says nothing of any row.
+            if args.action == "sync" and issues and not any(cells.values()) and _swap(
+                    path,
+                    lambda text: drop_gone(text, number)):
+                print(f"deleted #{number}: no such issue here")
+                return
+            raise Refusal(f"#{number} is not an issue in this repository")
         owned, said = owned_source(), []
 
         def settled(text):
@@ -2490,17 +2526,25 @@ def _day_command(args, issues_source, merged_source, owned_source, sections_sour
 
 # Command line
 
-def _read(path):
-    with open(path, encoding="utf-8", newline="") as handle:
-        return handle.read()
-
-
 # Windows refuses a replace while any other handle on the target withholds delete sharing, which Python's own `open`
 # always does, so a process reading the file for a moment fails the write with ERROR_ACCESS_DENIED or
-# ERROR_SHARING_VIOLATION. The replace is tried again this many times, this far apart, before that is a refusal.
+# ERROR_SHARING_VIOLATION. The replace is tried again this many times, this far apart, before that is a refusal, and so
+# is a read, which meets the same refusal where it lands inside another process's replace.
 REPLACE_TRIES = 10
 REPLACE_PAUSE = 0.1
 HELD_OPEN = (5, 32)
+
+
+def _read(path):
+    for attempt in range(1, REPLACE_TRIES + 1):
+        try:
+            with open(path, encoding="utf-8", newline="") as handle:
+                return handle.read()
+        except PermissionError:
+            # `open` gives no winerror, so a directory, refused the same way, is told apart here.
+            if os.name != "nt" or attempt == REPLACE_TRIES or os.path.isdir(path):
+                raise
+        time.sleep(REPLACE_PAUSE)
 
 
 def _replace(source, target):
@@ -2533,6 +2577,10 @@ def _kept(cache, number, now):
     return _read(copy) if copy.is_file() and (now is None or (stamp.is_file() and _read(stamp) == now)) else None
 
 
+# How gh answers for an issue that is deleted, or a number no issue holds.
+ISSUE_GONE = re.compile(r"HTTP 410|Could not resolve to an? issue|issue was deleted", re.IGNORECASE)
+
+
 def _bodies(tasks, run, fetch, updated=None):
     """Each row's issue text, from the run's copy while the list's `updatedAt` for it is the one the copy was read
     at, and read again once it moves: an edit made during the night, adding a file another group claims, reaches the
@@ -2549,7 +2597,12 @@ def _bodies(tasks, run, fetch, updated=None):
         if kept is not None:
             found[n] = kept
             continue
-        found[n] = fetch(n)
+        try:
+            found[n] = fetch(n)
+        except Refusal as refused:
+            if type(refused) is Refusal and ISSUE_GONE.search(str(refused)):
+                raise Refusal(f"{refused}; if #{n} was deleted, tasks sync {n} deletes its row") from None
+            raise
         if cached:
             cached.parent.mkdir(parents=True, exist_ok=True)
             earlier = cache / f"{n}.earlier.txt"
@@ -2788,7 +2841,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         if state.get("conducted") is not True:
             raise Refusal("tasks lift frees what a conductor's answers settle, and this run is not --conducted")
         # Every GitHub read is made on a first copy of the list, since another session may write it meanwhile.
-        text = _read(args.tasks)
+        text = _read_or_refuse(args.tasks)
         tasks, listed = parse_tasks(text), OpenIssues.of(open_from())
         bodies = _bodies(tasks, directory, bodies_from, listed.updated)
         freed, kept = answered(args.root, tasks, bodies, listed)
@@ -2920,7 +2973,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
 
     # The file is read here, at the moment of the write, so another session's edit since `board` is kept. A move's
     # record is written first and undone if the list write is refused, so neither is left without the other.
-    before = _read(args.tasks)
+    before = _read_or_refuse(args.tasks)
     text = update(before)
     try:
         if text != before:
@@ -3133,10 +3186,10 @@ def _child(argv, cwd):
     try:
         code, out, err = run_bounded(argv, cwd, CHILD_TIMEOUT)
     except subprocess.TimeoutExpired:
-        raise Refusal(f"{' '.join(Path(a).name if i == 0 else a for i, a in enumerate(argv))} "
-                      f"took over {CHILD_TIMEOUT} s") from None
+        raise Unanswered(f"{' '.join(Path(a).name if i == 0 else a for i, a in enumerate(argv))} "
+                         f"took over {CHILD_TIMEOUT} s") from None
     except OSError as error:
-        raise Refusal(f"could not start {Path(argv[0]).name}: {error}") from None
+        raise Unanswered(f"could not start {Path(argv[0]).name}: {error}") from None
     # Never text=True: on Windows that is cp1252, which drops an em dash or Cyrillic from the output.
     return code, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
 
@@ -3179,13 +3232,16 @@ def git(root, *args):
 
 
 def branch_paths(root, branch):
-    """What a branch has changed since it left origin/main, local first, then its remote copy; none if neither."""
+    """What a branch has changed since it left origin/main, local first, then its remote copy; none if neither
+    is there, and `EVERYWHERE` where git never answered, since then nothing says what it changed."""
     if not branch or not BRANCH_NAME.fullmatch(branch):
         return frozenset()
     for ref in (branch, f"origin/{branch}"):
         try:
             # --no-renames lists a move's vacated path too, and -z leaves a non-ASCII name unquoted.
             out = git(root, "diff", "--name-only", "--no-renames", "-z", f"origin/main...{ref}", "--")
+        except Unanswered:
+            return frozenset({EVERYWHERE})
         except Refusal:
             continue
         return frozenset(path for path in (_normalise(p) for p in out.split("\0")) if path)
@@ -3460,7 +3516,7 @@ def main(
                 if args.berserk:
                     raise Refusal("--berserk is a dry run's: a run holds its own in state.json")
                 flag = dispatch_run.berserk(dispatch_run.load_state(directory))
-            text = _read(args.tasks)
+            text = _read_or_refuse(args.tasks)
             if directory is not None:
                 # What this board read is the only base `tasks rewrite` accepts a rebuild from, so it is kept
                 # before anything below can refuse: a list the board refuses is the one a rebuild must repair.
@@ -3512,14 +3568,14 @@ def main(
             holds = dispatch_run.filing_holds(
                 dispatch_run.load_state(dispatch_run.run_dir(root, args.run)),
                 listed) if args.run else None
-            text = _read(args.tasks)
+            text = _read_or_refuse(args.tasks)
             print("\n".join(to_place(text, listed, holds, scope_lists(root, parse_tasks(text))) or ["none"]))
         elif args.command == "batch":
             print("\n".join(part_lines(args.issue, bodies_from(args.issue), part_size(ROOT))))
         elif args.command == "held":
             # What another executor holds uncommitted, or declared in its Touch set, is held as its commits are.
             held_from = branch_source or (lambda branch: dispatch_run.held_by(root, branch))
-            text = _read(args.tasks or task_list(root))
+            text = _read_or_refuse(args.tasks or task_list(root))
             lines = held_paths(text, args.group, args.paths, bodies_from, held_from)
             if args.part is not None and not lines:
                 lines = dispatch_run.next_part(
@@ -3561,6 +3617,10 @@ def main(
                 red_from)
     except Refusal as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
+        return 2
+    except (OSError, UnicodeDecodeError) as error:
+        # A traceback exits 1, which is `held`'s answer that a path is held.
+        print(f"refused: {type(error).__name__}: {error}", file=sys.stderr)
         return 2
     return 0
 
