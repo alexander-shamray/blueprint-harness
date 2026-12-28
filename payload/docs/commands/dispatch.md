@@ -337,9 +337,10 @@ each:
 - the cell the dispatcher gave is missing or holds `OWNER`, until a decision the
   merged group did not have is recorded (*The conducted token*);
 - a part left no less to do than there was before it, or `PARTS_A_NIGHT` merges
-  of the run, six, have left the issue open. Where the issue is a checklist, as
-  a `Low findings batch` is, a part that ticked no item left no less; for any
-  other issue the words of each `left:` are counted against the part before.
+  of the run, six, have left the issue open. Where the issue is a checklist, a
+  part that ticked an item left less, and a part of a `Low findings batch` that
+  ticked none did not. Otherwise the words of each `left:` are counted against
+  the part before: `/ship` ticks no checklist but a batch.
 
 The first two ask once. A later part with a record says what is left, and an
 answer says that the rest goes on, so neither leaves the earlier merge anything

@@ -1,6 +1,7 @@
 import argparse
 import contextlib
 import ctypes
+import functools
 import hashlib
 import io
 import json
@@ -2489,9 +2490,9 @@ class WriteTests(unittest.TestCase):
                                                      "and the last left no less to do than the one before it\n")
                 self.assertEqual((depends, said), self.placed("P9"))
 
-    def batch(self, ticked, still_open, head="Low findings, one item each."):
+    def batch(self, ticked, still_open, head="Low findings, one item each.", title=db.BATCH_TITLE):
         boxes = ["- [x] `a.py:1` done"] * ticked + ["- [ ] `b.py:2` to do"] * still_open
-        return "\n".join(["Low findings batch", head, "", *boxes, "", "## Owner decisions", ""])
+        return "\n".join([title, head, "", *boxes, "", "## Owner decisions", ""])
 
     def parts_of(self, *parts):
         """What `tasks place` gives after `parts`, each the words left and the issue's text before and after it."""
@@ -2515,6 +2516,7 @@ class WriteTests(unittest.TestCase):
     def test_a_checklists_part_is_judged_by_the_items_it_ticked_and_not_by_the_words_of_its_rest(self):
         # Backend's batch was held twice in run 20261227-160903, though its open items fell from 98 to 71 to 53.
         batch, form = self.batch, "### What is wanted"
+        plain = functools.partial(batch, still_open=9, title="Move each service")
         none_ticked = ("OWNER", "#1683 waits on the owner: the last part of this run to land ticked no item of its "
                                 "checklist\n")
         by_words = ("OWNER", "#1683 waits on the owner: 2 parts of this run landed and the last left no less to do "
@@ -2528,6 +2530,8 @@ class WriteTests(unittest.TestCase):
                 "no checklist: a form with boxes",
                 [(3, batch(0, 9, form), batch(1, 8, form)), (3, batch(1, 8, form), batch(2, 7, form))],
                 by_words),
+            ("a checklist no session ticks", [(8, plain(0), plain(0)), (3, plain(0), plain(0))], ("none", "")),
+            ("a checklist ticked by hand", [(3, plain(0), plain(0)), (8, plain(0), plain(1))], ("none", "")),
             ("unread", [(3, batch(0, 9), None), (3, batch(4, 5), None)], by_words)
         ):
             with self.subTest(name):
