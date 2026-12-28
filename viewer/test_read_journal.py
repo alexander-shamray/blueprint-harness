@@ -219,7 +219,7 @@ class PieceTests(Case):
 
     def test_a_text_is_found_as_it_is_written_and_as_it_is_shown(self):
         self.transcript(said("the **red** `panel` of [the *house*](https://a.b/c) 2*3"), *[said(f"n{n}") for n in range(8)])
-        for words in ('"the red panel of"', '"the **red**"', '"of the house"', '"2*3"', '"a.b/c"'):
+        for words in ('"the red panel of"', '"the **red**"', '"of the house"', '"the house 2*3"', '"a.b/c"'):
             self.assertEqual(1, self.log(q=words)["numbers"]["found"], words)
         self.assertEqual(0, self.log(q='"23"')["numbers"]["found"])
 
