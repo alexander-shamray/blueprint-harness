@@ -219,6 +219,7 @@ def prepared(command, substitutions=None):
             # The shell's own number, so the `(` in `"$$("` and the `{` in `$${` open nothing.
             out.append("$$")
             index += 2
+            word_start = False
             continue
         # Inside quotes a `$((…))` is lifted as well, and its body read as a subshell, so a `$(…)` in it is judged.
         if (substitutions is not None and command.startswith("$(", index)
