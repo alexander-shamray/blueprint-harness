@@ -255,8 +255,9 @@ async function log() {
     else if ($("log").scrollHeight !== tall) box.scrollTop = $("follow").checked ? 0 : top + $("log").scrollHeight - tall;
     // More has come than one answer holds: the newest are read, and not all of it in turn.
     if (ahead && $("follow").checked) return begin();
-    // What was typed while the first answer was on its way is not what it was sifted by.
-    if (opening && !entire() && JSON.stringify(by) !== JSON.stringify(strain())) return resift(0);
+    // What was typed while the first answer was on its way is not what it was sifted by, nor is a whole journal the page sifted
+    // itself once a longer one is in its place.
+    if ((opening || got.reset) && !entire() && JSON.stringify(by) !== JSON.stringify(strain())) return begin();
   } catch (e) {
     if (mine !== turn) return;
     if (e.told && guest) { $("agent").value = guest = ""; readAt = null; lose("run", GUEST); return restart(); }
