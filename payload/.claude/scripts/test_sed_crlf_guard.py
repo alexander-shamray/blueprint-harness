@@ -180,6 +180,9 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
             "x=${x:-$((1 << 2))} sed -i s/one/uno/ crlf.txt",
             "echo $${x; sed -i s/one/uno/ crlf.txt",
             "echo $$#x; sed -i s/one/uno/ crlf.txt",
+            "x=\"${a:-\"b c\"}\" sed -i s/one/uno/ crlf.txt",
+            "x=\"${a:-\"it's ; b\"}\" sed -i s/one/uno/ crlf.txt",
+            "x=\"${a:-${b}}\" sed -i s/one/uno/ crlf.txt",
             # A command line inside one is still read.
             "x=${x:-$(true; sed -i s/one/uno/ crlf.txt)}",
             "x=${x:-<(true; sed -i s/one/uno/ crlf.txt )}",

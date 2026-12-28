@@ -193,7 +193,8 @@ def prepared(command, substitutions=None):
     quote = None
     word_start = True
     arithmetic = 0
-    # The unquoted `${…}` open here, and what opens a command line inside one: a `(` of `$(`, `<(` or `>(`, a backtick.
+    # What is open here: an unquoted `${…}`, one in double quotes as `"{`, whose own inner quotes end none around it,
+    # and what opens a command line inside either: a `(` of `$(`, `<(` or `>(`, a backtick.
     frames = []
     index = 0
     while index < len(command):
@@ -232,6 +233,10 @@ def prepared(command, substitutions=None):
             word_start = False
             continue
         if quote == '"':
+            if EXPANSION.match(command, index):
+                frames.append('"{')
+            elif character == "}" and frames and frames[-1] == '"{':
+                frames.pop()
             out.append(character)
             index += 1
             quote = None if character == '"' else quote
@@ -242,7 +247,7 @@ def prepared(command, substitutions=None):
             index += 2
             word_start = False
             continue
-        if frames and frames[-1] == "{" and character not in "'\"":
+        if frames and (frames[-1] == "{" and character not in "'\"" or frames[-1] == '"{' and character != '"'):
             if character == "}":
                 frames.pop()
             elif character == "`":
@@ -252,7 +257,7 @@ def prepared(command, substitutions=None):
                 out.append(character)
                 index += 1
                 character = "("
-            elif character in " \t" or character in PUNCTUATION:
+            elif character in " \t'" or character in PUNCTUATION:
                 character = f"\\{character}"
             out.append(character)
             index += 1
