@@ -87,7 +87,8 @@ QUIET = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_
 
 def git_in(cwd, *args):
     done = subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        # An executor's temporary directory is long enough that a rebase's own files pass Windows' 260 characters.
+        ["git", "-c", "core.longpaths=true", "-c", "user.name=t", "-c", "user.email=t@t", *args],
         cwd=cwd,
         capture_output=True,
         encoding="utf-8",
