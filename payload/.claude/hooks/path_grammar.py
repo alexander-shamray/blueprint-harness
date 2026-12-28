@@ -51,19 +51,17 @@ def pointer_elsewhere(marker, elsewhere):
 
 
 def pointed_elsewhere(directory, elsewhere):
-    """Whether the checkout holding `directory` names its git directory on a share `elsewhere` refuses, which git
-    would open."""
+    """Whether a `.git` file at or above `directory` names its git directory on a share `elsewhere` refuses, which git
+    would open. Every one is read, since git walks on past a `.git` directory that is no repository."""
     current = directory
-    # A `.git` directory with no `HEAD` is no repository, and git walks on past it.
-    while not os.path.isfile(os.path.join(current, ".git", "HEAD")):
+    while True:
         marker = os.path.join(current, ".git")
-        if os.path.isfile(marker):
-            return pointer_elsewhere(marker, elsewhere)
+        if os.path.isfile(marker) and pointer_elsewhere(marker, elsewhere):
+            return True
         parent = os.path.dirname(current)
         if parent == current:
             return False
         current = parent
-    return False
 
 
 def resolved(path):
