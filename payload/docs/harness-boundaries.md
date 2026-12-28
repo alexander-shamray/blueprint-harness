@@ -4575,9 +4575,9 @@ the run in the distribution ends itself and its workers once the pipe its order
 came by closes: none goes on after the lock is let go.
 
 **The record is one run's.** Its mode names the side, as `whole in
-Ubuntu-26.04`, so the report keeps the two apart, and its green is one a later
-run rests on wherever that one runs, since each test passed on one of the
-sides.
+Ubuntu-26.04`, so the report keeps the two sides' wall times apart; its table
+of the slowest classes is over both. Its green is one a later run rests on
+wherever that one runs, since each test passed on one of the sides.
 
 **No secret crosses.** A suite there starts with an empty environment but for
 `HOME`, `TMPDIR`, `PATH` and `LANG`. The home is an empty directory of the
