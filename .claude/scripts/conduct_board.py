@@ -4639,7 +4639,7 @@ def row_hold_lines(directory, steps, entries):
         rows, held = (state.get(key) if isinstance(state.get(key), dict) else {} for key in ("row_holds", "held_back"))
         for name, hold in sorted(rows.items()):
             # A wake that ended before its pick judged no row and cleared `held_back` alone.
-            gids = [gid for gid in hold["holds"] if str(held.get(gid)).startswith(OVERLAPS)]
+            gids = [gid for gid in hold["holds"] if gid in held]
             if gids:
                 since = moment(hold["since"]).astimezone().isoformat(timespec="minutes")
                 said.append(one_line(f"held by a row: {night.sid} {night.repo} {name} holds {', '.join(gids)} since {since}"))

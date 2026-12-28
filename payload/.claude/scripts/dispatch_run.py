@@ -103,6 +103,7 @@ from dispatch_board import (
     row_branch,
     DOCS_BRANCH,
     OWED,
+    PATHS_UNKNOWN,
     run_bounded,
     scope_lists,
     settled_lines,
@@ -6199,7 +6200,7 @@ def _wake(
     ours = {row.key for g in running for row in g.rows}
     rows = row_holds(
         [(claim, row) for claim, row in in_progress if row.key not in ours],
-        [g for g in candidates if held.get(g.id, "").startswith("overlaps ")],
+        [g for g in candidates if g.id in claims and held.get(g.id, "").startswith(("overlaps ", PATHS_UNKNOWN))],
         claims,
         mode,
         state.get("row_holds"),
