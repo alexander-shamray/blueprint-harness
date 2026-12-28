@@ -613,16 +613,25 @@ class Nights:
         # refused before its launch or stopped on its way to a merge, whose pull request that sync's opening closed as
         # stale. A claimed merge `verify` could not confirm may have landed, and a hand-back naming no issue is
         # something only a human settles, a refused session say, which the next sync may meet again.
-        later = False
+        later = None
         for entry, group in reversed(shown):
             if entry.get("kind") != "sync":
                 continue
             # A stop the dispatcher has not closed yet is judged as one it has.
-            if (group["status"] == "stopped" and _superseded({**entry, "closed_from": "stopped"}, later)
-                    or later and group["status"] in ("unmerged", PRE_LAUNCH)):
-                group["status"] = "superseded"
-            later = True
+            newer = self._newer_sync(path.name, group["pr"])
+            if (group["status"] == "stopped" and _superseded({**entry, "closed_from": "stopped"}, bool(later or newer))
+                    or (later or newer) and group["status"] in ("unmerged", PRE_LAUNCH)):
+                group.update(status="superseded", replaced=newer or later and later["pr"])
+            later = group
         return directory, state, is_open, shown
+
+    def _newer_sync(self, name, pr):
+        """The sync opened next after the sync `pr`, whose opening closed it, or None where GitHub, as last read, does not
+        have `pr` closed or no later one is known: no night need have taken that one yet."""
+        _, _, told, _, syncs = self.linked.get(name, (None, {}, {}, {}, ()))
+        if type(pr) is not int or told.get(pr, {}).get("state") != "closed":
+            return None
+        return min((each for each in syncs if each > pr), default=None)
 
     def _settled(self, name, group, nodes):
         """Tell of a group a night handed back what its issues and questions say now, in place of how it ended: all of its
