@@ -337,7 +337,9 @@ untold, or a group a night handed back, whose issues are one item. While an open
 run holds its repository, such a group is the conductor's until the owner is
 asked about it. It is the owner's unasked where it owes them a command, where any
 of its issues is labelled `question` or `agent-skip`, or where its row says in
-words of its own what they are to decide.
+words of its own what they are to decide. One that ended in any other way, a crash,
+a refused launch or a stop, is the owner's unasked too, but for the causes below
+that are the conductor's.
 
 **An item is answered where it stands.** Opened, it says why it is asked and
 what each ready answer sets in motion, where the conductor gave these, and has
