@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest import mock
 
-from viewer import read_pulls, run_viewer as rv
+from viewer import read_pulls, read_resources, run_viewer as rv
 import conduct_board
 from harness_sync import weekly_limit
 import gh_limit
@@ -32,13 +32,13 @@ class TheLimit(unittest.TestCase):
         return entry, round(entry["due"] - time.monotonic())
 
     def test_its_row_has_the_shape_of_the_others_and_names_who_asked(self):
-        self.assertEqual([], rv.api_limit())
+        self.assertEqual([], read_resources.api_limit())
         # The window is 35 minutes old, so 26 percent last to its reset and 80 do not; past 95 only a merge's reads go on.
         lasts, short = "хватит до сброса ", "пауза около "
         for share, level, said in ((26, "ok", lasts), (80, "pause", short), (95, "pause", short), (100, "pause", short)):
             self.spend(share)
             with self.subTest(share=share):
-                row, = rv.api_limit()
+                row, = read_resources.api_limit()
                 self.assertEqual(set(weekly_limit._shown("ok", "x", ["y"])), set(row))
                 self.assertEqual((level, 100 - share, "GitHub за час"), (row["level"], row["left"], row["name"]))
                 self.assertTrue(row["detail"].startswith(said), row)
@@ -46,7 +46,7 @@ class TheLimit(unittest.TestCase):
 
     def test_a_refusal_that_names_no_reset_is_red(self):
         gh_limit.note("pr-checks.sh", 0, "unknown", 1, 1, self.reset)
-        [row] = rv.api_limit()
+        [row] = read_resources.api_limit()
         self.assertEqual(("bad", None), (row["level"], row["even"]))
         self.assertIn(
             f"не сказал, когда сбросит лимит, следующая попытка в {gh_limit.clock(self.reset)}",
