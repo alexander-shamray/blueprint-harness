@@ -92,7 +92,8 @@ class AScriptOfAnotherShell(quotes_suite.Judged):
         self.refused(
             f"pwsh -c 'Write-Output \u201cdone\u201d; {PUSH}; Write-Output \"a\"'",
             f"pwsh -c 'Write-Output \u201ca; b\"; {PUSH}; Write-Output \"c\u201d'",
-            "pwsh -c 'git \"$()push\" origin +HEAD:main'")
+            "pwsh -c 'git \"$()push\" origin +HEAD:main'",
+            f"pwsh -c '${{out}}={PUSH}'")
         self.admitted("pwsh -c 'git log ${branch} -1'", "pwsh -c 'Write-Output \"${env:X}\"; git status'")
 
     def test_a_redirection_of_every_stream_is_no_argument(self):

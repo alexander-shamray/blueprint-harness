@@ -3702,7 +3702,7 @@ FOREIGN_MOVES = {name: "cd" for name in ("cd", "chdir", "set-location", "sl")} |
     "popd": "popd",
     "pop-location": "popd"}
 # What may stand before a command in one of their runs: a variable it is assigned to, `@`, or `do`, `else` or `call`.
-FOREIGN_PREFIX = re.compile(r"(?i)(?:\$[\w:.]+\s*=\s*|@|(?:do|else|call)\s+)+")
+FOREIGN_PREFIX = re.compile(r"(?i)(?:\$(?:[\w:.]+|\{variable\})\s*=\s*|@|(?:do|else|call)\s+)+")
 # The commands of theirs whose words run nothing, though one is `git`.
 FOREIGN_READERS = re.compile(r"(?i)(?:rem|find|findstr|get|gcm|gci|gc|select|sls|test|where|write)(?:-|\Z)")
 FOREIGN_NULL = re.compile(r"(?i)>\s*(?:\\?\$null|nul)(?![\w.])")
