@@ -1026,10 +1026,13 @@ def part_lines(number, text, size):
     out += [f"tick by its whole line, since two open items open so: {key}" for key in twice]
     if beside:
         out += ["left on the same files, for a fix of the part that settles one too:"]
-        # One that only its whole line ticks is printed whole.
-        whole = [keys[key] > 1 if (key := _item_key(item)) else True for item in beside]
-        out += [f"  {item if all_of_it or len(item) <= ITEM_SHOWN else item[:ITEM_SHOWN] + '…'}"
-                for item, all_of_it in zip(beside, whole)]
+        for item in beside:
+            key = _item_key(item)
+            if key is None or keys[key] > 1:
+                # Only its whole line ticks it, so it is printed as `tick` takes one.
+                out.append(f"- [ ] {item}")
+            else:
+                out.append(f"  {item[:ITEM_SHOWN]}{'…' if len(item) > ITEM_SHOWN else ''}")
     return out
 
 

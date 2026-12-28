@@ -4053,6 +4053,7 @@ class BoardTests(unittest.TestCase):
             f"in `a/a.cs:1` {long}"))
         self.assertIn("tick by its whole line, since two open items open so: a/a.cs:91", lines)
         self.assertEqual([False, True, True, True], [ln.endswith("y") for ln in lines[-4:]])
+        self.assertEqual([False, True, True, True], [ln.startswith("- [ ] ") for ln in lines[-4:]])
         self.assertEqual(
             (0, ["#1700 holds no open item in its body: what the owner's comments hold is the part"]),
             self.run_batch(self.batch_text())[:2])
