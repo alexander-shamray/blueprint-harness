@@ -8,7 +8,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from viewer import cases, read_pulls, run_viewer as rv, test_run_viewer as base
+from viewer import cases, read_pulls, run_viewer as rv, test_read_graph
 import sync_pr
 
 
@@ -18,7 +18,7 @@ def ago(minutes):
 
 class RerunTests(cases.Case):
     """A group of two issues handed back 50 minutes ago over a red check."""
-    row, tasks = staticmethod(base.GraphTests.row), base.GraphTests.tasks
+    row, tasks = staticmethod(test_read_graph.GraphTests.row), test_read_graph.GraphTests.tasks
 
     def setUp(self):
         super().setUp()

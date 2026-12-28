@@ -2,7 +2,7 @@
 
 import unittest
 
-from viewer import cases, test_run_viewer as base
+from viewer import cases, test_read_graph
 
 AT = "2026-01-01T00:00:00+00:00"
 
@@ -81,7 +81,7 @@ class JournalPageTests(cases.ScriptCase):
 
 
 class GraphTests(cases.Case):
-    row, tasks, nodes = staticmethod(base.GraphTests.row), base.GraphTests.tasks, base.GraphTests.nodes
+    row, tasks, nodes = staticmethod(test_read_graph.GraphTests.row), test_read_graph.GraphTests.tasks, test_read_graph.GraphTests.nodes
 
     def shown(self, *fields, back=None, **entry):
         """These fields of the second task, whose group B1 the open night holds with the record `entry`."""
