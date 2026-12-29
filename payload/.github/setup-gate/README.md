@@ -82,7 +82,10 @@ where `site-requirements.in` holds the two `name==version` lines.
 `setup_docs.py links` asks every external URL the manifest and the
 documents name, download pages included, and passes one that answers 2xx
 after its redirects; one that does not on two tries 30 seconds apart is
-dead. With `--file` it files each dead one as an issue titled for its URL,
+dead. Where the manifest's own repository is private, its own URLs are left
+out, since they answer 404 to a probe that carries no token. The check exits 2,
+with nothing probed, where it names such a URL and cannot read whether the
+repository is private. With `--file` it files each dead one as an issue titled for its URL,
 labelled `bug`, `low` and `documentation`, unless an open `documentation`
 issue the owner or the workflow token opened already holds that title.
 `setup-links.yml` runs it every Monday, on
