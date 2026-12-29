@@ -246,7 +246,9 @@ class OneIssueACause(InMemory):
             [f"not done, filed `{RULE}` high: alert 61: no label", "filed #5 `minimatch` high: alert 4"],
             lines[1:])
         self.assertFalse(whole)
-        self.assertEqual([f"filed #1 `{RULE}` high: alert 61", "tracked #5 `minimatch` high: filed just now"], self.place())
+        self.assertEqual(
+            [f"filed #1 `{RULE}` high: alert 61", "tracked #5 `minimatch` high: filed just now"],
+            self.place())
 
     def test_a_filing_whose_answer_was_lost_waits_until_github_would_list_it(self):
         self.alert(61)
