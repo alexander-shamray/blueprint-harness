@@ -3744,6 +3744,22 @@ class TheScope(Workspace):
             self.main("survey", "--run", self.run_name)
             with self.subTest(day=day, ended=ended):
                 self.assertIn(said, self.plan(self.steps()["s1"], again)[1])
+        # One guard alone refuses each: a day gone by on an issue still blocked, and a day to come on one `ready_now`
+        # passes for a blocker the survey no longer lists.
+        self.issue(HARNESS, 7, updated="2019-01-01T00:00:00Z")
+        for day, closed in (("2020-01-02", False), ("2099-01-01", True)):
+            self.tasks(HARNESS, task_row(5, f"#7; {day}"), task_row(7))
+            self.main("survey", "--run", self.run_name)
+            if closed:
+                read = cb.load(self.run_dir, "survey.json")
+                read[HARNESS]["issues"] = [each for each in read[HARNESS]["issues"] if each["number"] != 7]
+                cb.save(self.run_dir, "survey.json", read)
+            with self.subTest(day=day, closed=closed):
+                self.assertEqual(closed, 5 in cb.ready_now(self.run_dir, HARNESS))
+                self.assertIn(refused, self.plan(self.steps()["s1"], again)[1])
+        self.issue(HARNESS, 7, is_open=False)
+        self.tasks(HARNESS, task_row(5, "2020-01-02"))
+        self.main("survey", "--run", self.run_name)
         self.assertEqual(f"launch s2 {HARNESS} --pairs 1", self.wake()[0])
 
     def test_the_owners_second_word_starts_no_idle_night(self):
