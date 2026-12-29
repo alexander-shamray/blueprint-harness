@@ -194,10 +194,13 @@ own_checks() {
   [ -n "$head" ] || { echo "- #$number: its head could not be read"; return; }
   [[ $workflow =~ ^[0-9]+$ ]] || { echo "- #$number: the red run's workflow could not be read"; return; }
   # The red run's workflow's `pull_request` runs on that head, newest first, so a rerun's verdict on a job is the one
-  # kept. Its first line is the total and the count listed, which differ when the list is cut.
+  # kept. A fork's run at the same commit is not one. The first line is the total and the count listed, a fork's among
+  # them, which differ when the list is cut.
   local query="head_sha=$head&event=pull_request&per_page=100"
   if ! listed=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?$query" \
-      --jq '"\(.total_count) \(.workflow_runs | length)", (.workflow_runs[] | "\(.id) \(.created_at)")' 2>/dev/null) ||
+      --jq '"\(.total_count) \(.workflow_runs | length)", (.workflow_runs[]
+        | select((.head_repository.full_name // "" | ascii_downcase) == ("'"$GH_REPO"'" | ascii_downcase))
+        | "\(.id) \(.created_at)")' 2>/dev/null) ||
       [ "$(awk 'NR == 1 { print ($1 == $2 ? "whole" : "cut") }' <<<"$listed")" != whole ]; then
     echo "- #$number: the runs on its head ${head:0:7} could not be read"
     return

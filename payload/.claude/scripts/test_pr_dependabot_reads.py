@@ -35,6 +35,7 @@ case "$1 $2" in
   "repo view") printf '%s' "${STUB_OWNER-acme/widgets}"; exit "${STUB_OWNER_EXIT:-0}" ;;
   "pr list") cat "$STUB_ROWS_FILE"; exit "${STUB_ROWS_EXIT:-0}" ;;
   "api repos/"*"/commits/heads/main") printf '%s' "${STUB_HEAD-$STUB_SHA}"; exit "${STUB_HEAD_EXIT:-0}" ;;
+  "api repos/"*"/actions/runs?"*) printf '%s' "$STUB_HEAD_RUNS"; exit 0 ;;
   "api repos/"*"/check-runs"*) cat "$STUB_RUNS_FILE"; exit "${STUB_RUNS_EXIT:-0}" ;;
   "api repos/"*"/status"*) cat "$STUB_STATUS_FILE"; exit "${STUB_STATUS_EXIT:-0}" ;;
 esac
@@ -63,6 +64,7 @@ class StubbedReads:
             **{f"STUB_{name}_FILE": (self.bin / f"{name}.json").as_posix() for name in files},
             "STUB_CALLS": self.calls.as_posix(),
             "STUB_SHA": SHA,
+            "STUB_HEAD_RUNS": json.dumps({"total_count": 0, "workflow_runs": []}),
             **more}
         return subprocess.run([BASH, str(helper), *args], capture_output=True, text=True, encoding="utf-8", env=env)
 
@@ -207,6 +209,25 @@ class TheOpenDependabotPullRequests(StubbedReads, unittest.TestCase):
                 "detailsUrl": f"https://github.com/acme/widgets/actions/runs/{run_id}/job/1"}
         printed = self.listed(row(1, checks=[of(11, "SUCCESS"), of(12, "CANCELLED")]))
         self.assertEqual([{"name": "gates", "state": "success"}], printed[0]["checks"])
+
+    def test_a_forks_run_at_the_head_is_left_out_before_the_newest_is_taken(self):
+        def of(run_id, conclusion):
+            return {
+                **check_run("gates", conclusion=conclusion),
+                "workflowName": "Gates",
+                "startedAt": f"2026-12-10T01:00:{run_id}Z",
+                "detailsUrl": f"https://github.com/acme/widgets/actions/runs/{run_id}/job/1"}
+
+        def runs(*owners):
+            listed = [{"id": 11 + n, "head_repository": {"full_name": owner}} for n, owner in enumerate(owners)]
+            return json.dumps({"total_count": len(listed), "workflow_runs": listed})
+
+        rows = [row(1, checks=[of(11, "FAILURE"), of(12, "SUCCESS")]), row(2, checks=[of(12, "SUCCESS")])]
+        result = self.listing(*rows, STUB_HEAD_RUNS=runs("Acme/widgets", "someone/widgets"))
+        self.assertEqual(0, result.returncode, result.stderr)
+        checks = [printed["checks"] for printed in json.loads(result.stdout)]
+        self.assertEqual([[{"name": "gates", "state": "failure"}], []], checks)
+        self.assert_exit(self.listing(*rows, STUB_HEAD_RUNS="oops"), 3, "cannot read the checks of")
 
     def test_no_rollup_is_no_checks(self):
         bare = row(1)

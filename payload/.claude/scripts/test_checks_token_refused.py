@@ -443,11 +443,13 @@ class AnUnfinishedJobNothingSettlesYet(AnUnfinishedJob):
         for helper in self.READS:
             self.calls.unlink(missing_ok=True)
             self.states(helper, STUB_OPEN="1")
-            self.assertEqual(3, self.called().count("actions/runs?head_sha"), helper)
+            # The listing reads the head's runs once more, for a fork's among them.
+            reads = 4 if "list" in helper else 3
+            self.assertEqual(reads, self.called().count("actions/runs?head_sha"), helper)
 
     def test_a_listing_out_of_time_leaves_it_pending_for_the_next(self):
         self.answered(left())
-        for route, reads in zip(self.ROUTES, (0, 1)):
+        for route, reads in zip(self.ROUTES, (1, 1)):
             with self.subTest(route=route):
                 self.calls.unlink(missing_ok=True)
                 self.assertEqual(
@@ -460,7 +462,7 @@ class AnUnfinishedJobNothingSettlesYet(AnUnfinishedJob):
         for helper in self.READS:
             self.assertEqual("pending", self.states(helper, STUB_OPEN="1")["e2e"], helper)
         self.assertIn("check e2e is not settled", self.merge(STUB_OPEN="1").stderr)
-        self.assertNotIn("actions/runs", self.called())
+        self.assertNotIn("/jobs", self.called())
 
     def test_jobs_that_cannot_be_read_are_an_unread_answer(self):
         self.answered(left())

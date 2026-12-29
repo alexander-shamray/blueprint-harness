@@ -97,6 +97,18 @@ if [ -n "$full" ]; then
     { echo "the listing of open pull requests did not arrive as the JSON expected" >&2; exit 3; }
 fi
 
+# A head's rollup holds a fork's runs at the same commit too, so each head's runs are read for the ones to leave out.
+: > "$by_head"
+while IFS= read -r one; do
+  [ -n "$one" ] || continue
+  head=$(printf '%s\n' "$one" | jq -r .head | tr -d '\r')
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] ||
+    { echo "a head in the listing of open pull requests did not arrive as a commit" >&2; exit 3; }
+  foreign_runs "$repo" "$head" "$(printf '%s\n' "$one" | jq -c .rollup)" >> "$by_head" ||
+    { echo "cannot read the checks of $head" >&2; exit 3; }
+done < <(printf '%s\n' "$rows" | jq -c '.[] | select(type == "object") | {head: .headRefOid, rollup: .statusCheckRollup}' \
+           2> /dev/null)
+
 # A finished job GitHub leaves unfinished is settled from its head's jobs, as pr-checks.sh settles it, or a green bump
 # would wait for a night that never sees it settle; a head with none costs no read.
 ended=$(printf '%s\n' "$rows" | jq -r "$ROLLUP_ENDED"'
@@ -120,7 +132,8 @@ done < <(printf '%s\n' "$ended")
 # Each row is `{number, title, headRefName, headRefOid, createdAt, isCrossRepository, mergeable, mergeStateStatus,
 # checks}`.
 printf '%s\n' "$rows" |
-  jq --arg repo "$repo" --arg author "$AUTHOR" --argjson jobs "$jobs" "$ROLLUP_NEWEST$ROLLUP_ENDED"'
+  jq --arg repo "$repo" --arg author "$AUTHOR" --argjson jobs "$jobs" --slurpfile foreign "$by_head" \
+    "$ROLLUP_NEWEST$ROLLUP_ENDED"'
   def known: if . == "success" or . == "skipped" or . == "neutral" or . == "failure" or . == "cancelled"
                 or . == "timed_out" or . == "action_required" or . == "startup_failure" or . == "stale"
                 or . == "error" or . == "pending" then . else error("state") end;
@@ -136,6 +149,7 @@ printf '%s\n' "$rows" |
     | { number, title, headRefName, headRefOid, createdAt,
         isCrossRepository: (.isCrossRepository != false or (.headRepository.nameWithOwner // "") != $repo),
         mergeable, mergeStateStatus,
-        checks: [ (.statusCheckRollup // [] | if type == "array" then map(settle($jobs)) | newest else . end)[]
+        checks: [ (.statusCheckRollup // []
+                   | if type == "array" then own_runs($foreign | add // []) | map(settle($jobs)) | newest else . end)[]
                   | {name: (.name // .context), state: state} ] } ]' 2> /dev/null ||
   { echo "the listing of open pull requests did not arrive as the JSON expected" >&2; exit 3; }

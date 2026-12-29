@@ -458,7 +458,8 @@ class TheRecorder(unittest.TestCase):
         workflow: str = '{"workflow_id": 9}',
         comments: list | str = (),
         logs: dict[str, str] | None = None,
-        env: dict[str, str] | None = None
+        env: dict[str, str] | None = None,
+        foreign: tuple[str, ...] = ()
     ) -> tuple[int, str, str]:
         runs = self.HEAD_RUNS if runs is None else runs
         # Five commits past the head: its two copied, two landed after its run was created, one it saw.
@@ -518,7 +519,11 @@ class TheRecorder(unittest.TestCase):
                 listed = json.dumps({
                     "total_count": len(runs) if total is None else total,
                     "workflow_runs": [
-                        {"id": int(run), "created_at": "2026-12-10T10:00:00Z"} for run in runs]})
+                        {
+                            "id": int(run),
+                            "created_at": "2026-12-10T10:00:00Z",
+                            "head_repository": {"full_name": "someone/r" if run in foreign else "O/r"}}
+                        for run in runs]})
             log = Path(directory) / "log"
             log.write_text("", encoding="utf-8")
             full = {
@@ -619,6 +624,17 @@ class TheRecorder(unittest.TestCase):
                 self.assertEqual(0, code, out)
                 self.assertIn(f"- #1100 at def4567, whose newest run never saw {line}", log)
                 self.assertIn("  - `payload-windows`: success on its head\n", log)
+
+    def test_a_forks_run_at_the_head_answers_for_no_job(self) -> None:
+        # Listed first, as the newest: its passes would hide that the head's own run failed, and alone it is no run.
+        (own, jobs), = self.PASSED.items()
+        failed = [{**job, "conclusion": "failure"} for job in jobs]
+        code, log, out = self.record(self.TRACKER, "1104", runs={"99": jobs, own: failed}, foreign=("99",))
+        self.assertEqual(0, code, out)
+        self.assertIn("  - `payload-windows`: failure on its head\n", log)
+        code, log, out = self.record(self.TRACKER, "1104", runs={"99": jobs}, foreign=("99",))
+        self.assertEqual(0, code, out)
+        self.assertIn("  - `payload-windows`: did not run on its head\n", log)
 
     def test_an_unread_head_or_run_is_written_and_the_record_still_made(self) -> None:
         cases = (

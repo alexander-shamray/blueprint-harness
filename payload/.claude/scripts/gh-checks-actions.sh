@@ -21,6 +21,22 @@ ACTIONS_KNOWN='def known: if . == "success" or . == "skipped" or . == "neutral" 
 # workflow and event, so it would answer for this repository's own; a deleted fork's run names no repository.
 ACTIONS_OWN='def own($repo): (.head_repository.full_name // "" | ascii_downcase) == ($repo | ascii_downcase);'
 
+# `commit_runs <repo> <oid>`: every workflow run at the commit, a fork's too, as the listing's pages; or a non-zero return
+# with one line on stderr: 3 a read that did not arrive as the JSON expected, 4 one short of GitHub's count.
+commit_runs() {
+  local listed whole
+  listed=$(gh_read api "repos/$1/actions/runs?head_sha=$2&per_page=100" --paginate) ||
+    { echo "cannot read the workflow runs of $2" >&2; return 3; }
+  whole=$(printf '%s\n' "$listed" | jq -s '
+    if length == 0 or any(.[]; type != "object" or (.total_count | type) != "number"
+                               or (.workflow_runs | type) != "array")
+    then error("shape") else .[0].total_count == ([.[].workflow_runs[]] | length) end' 2> /dev/null | tr -d '\r') ||
+    { echo "the workflow runs of $2 did not arrive as the JSON expected" >&2; return 3; }
+  [ "$whole" = true ] ||
+    { echo "the workflow runs of $2 are short of the count GitHub gave, so the listing may be cut" >&2; return 4; }
+  printf '%s\n' "$listed"
+}
+
 # A stuck job is one GitHub leaves unsettled though it is over: it holds a conclusion or a `completed_at`, or its run
 # has completed. `stuck($run)` is null for any other, and else `{as, why}`: `as` the conclusion it may be counted as,
 # a failing one as it stands and a passing one only once its run completed and passed too, or null where nothing says
@@ -40,6 +56,7 @@ ACTIONS_STUCK='def stuck($run): (.conclusion // "") as $end
 # `uncounted` first drops a cancelled duplicate, the rule in docs/commands/deps.md, *Green is settled green*.
 ROLLUP_NEWEST='def rollup_run: type == "object" and .__typename == "CheckRun" and has("startedAt");
   def rollup_id: [.detailsUrl // "" | tostring | match("/actions/runs/([0-9]+)").captures[0].string | tonumber] | first;
+  def own_runs($foreign): map(select((rollup_run and (rollup_id as $id | any($foreign[]; . == $id))) | not));
   def covers($name): . == $name or startswith($name + " / ") or startswith($name + " (");
   def uncounted: . as $all
     | ([ $all[] | select(rollup_run and (.workflowName // "") != "" and rollup_id != null) ]
@@ -58,34 +75,37 @@ ROLLUP_NEWEST='def rollup_run: type == "object" and .__typename == "CheckRun" an
                                                                            (.startedAt // "")])))
       + [ $all[] | select(rollup_run | not) ];'
 
+# `foreign_runs <repo> <oid> <rollup>`: the ids of the commit's runs whose head is in another repository, as one array;
+# `[]`, unread, where the rollup holds no check of a run. A rollup says no run's repository, so its reader drops these
+# first, with `own_runs`.
+foreign_runs() {
+  local listed
+  [ "$(printf '%s\n' "$3" | jq "$ROLLUP_NEWEST"'any(.[]?; rollup_run and rollup_id != null)' 2> /dev/null |
+       tr -d '\r')" = true ] || { echo "[]"; return 0; }
+  listed=$(commit_runs "$1" "$2") || return "$?"
+  printf '%s\n' "$listed" | jq -sc --arg repo "$1" "$ACTIONS_OWN"'[.[].workflow_runs[] | select(own($repo) | not) | .id]'
+}
+
 # `actions_reading <repo> <oid>`: every check of the commit as `[{name, state, key, what, stuck}]` on stdout, sorted by
 # name, in pr-dependabot-list.sh's vocabulary; or a non-zero return with one line on stderr: 3 a read that did not
 # arrive as the JSON expected or jobs short of their count, 4 the workflow runs short of GitHub's count, or none of the
 # repository's own listed beside statuses that all pass. A stuck check is `pending` here: `key` and `what` name its job
 # and run, so a caller that reads again can count it.
 actions_reading() {
-  local repo="$1" oid="$2" runs kept cut id jobs one status from_status all=""
-  runs=$(gh_read api "repos/$repo/actions/runs?head_sha=$oid&per_page=100" --paginate) ||
-    { echo "cannot read the workflow runs of $oid" >&2; return 3; }
+  local repo="$1" oid="$2" runs kept id jobs one status from_status all=""
+  runs=$(commit_runs "$repo" "$oid") || return "$?"
   # A workflow run again for the same head and event, as the gates are on a description edit, answers for the
   # newest run alone, which is the one GitHub requires. A caller that sets DUPLICATES_YIELD takes the newest that was
   # not cancelled instead, where there is one: the Dependabot reads, which ask GitHub for a CLEAN merge state too. A
   # cancelled run newer than that one is a `duplicate`, of which only the failed and the unsettled jobs count.
   kept=$(printf '%s\n' "$runs" | jq -s --arg yield "${DUPLICATES_YIELD:-}" --arg repo "$repo" \
            "$ACTIONS_KNOWN$ACTIONS_OWN"'
-    if length == 0 or any(.[]; type != "object" or (.total_count | type) != "number"
-                               or (.workflow_runs | type) != "array")
-    then error("shape") else . end
-    | { total: .[0].total_count, seen: ([.[].workflow_runs[]] | length),
-        runs: ([.[].workflow_runs[] | select(own($repo))] | group_by([.workflow_id, .event])
+      { runs: ([.[].workflow_runs[] | select(own($repo))] | group_by([.workflow_id, .event])
                | map(max_by([($yield != "" and settled != "cancelled"), .run_number]) as $kept
                      | ($kept | .duplicate = false),
                        (.[] | select(.run_number > $kept.run_number) | .duplicate = true))
                | map({id, name: (.name // "workflow"), state: settled, duplicate})) }' 2> /dev/null) ||
     { echo "the workflow runs of $oid did not arrive as the JSON expected" >&2; return 3; }
-  cut=$(printf '%s\n' "$kept" | jq '.total != .seen' | tr -d '\r')
-  [ "$cut" = false ] ||
-    { echo "the workflow runs of $oid are short of the count GitHub gave, so the listing may be cut" >&2; return 4; }
   while IFS= read -r id; do
     id="${id%$'\r'}"
     [ -n "$id" ] || continue

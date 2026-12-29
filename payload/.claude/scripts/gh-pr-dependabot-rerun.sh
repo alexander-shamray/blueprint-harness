@@ -6,32 +6,27 @@
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/dependabot-own.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/gh-checks-actions.sh"
 dependabot_bind gh-pr-dependabot-rerun.sh "$@" || exit "$?"
 oid="$2"
 repo="$DEPENDABOT_REPO"
 
-# A listing of exactly the limit may be a prefix, and a failed run past it would be left red unseen.
-LIMIT=100
-runs=$(gh_read run list --repo "$repo" --commit "$oid" --limit "$LIMIT" \
-         --json databaseId,conclusion,workflowDatabaseId,event,number) ||
-  { echo "cannot list the runs of $oid" >&2; exit 3; }
-# One line a run, `<id> <conclusion>`, and nothing at all unless every row has the shape asked for. A cancelled one is a
+runs=$(commit_runs "$repo" "$oid") || exit 3
+# One line a run whose head is in this repository, `<id> <conclusion>`, and nothing at all unless every row has the shape
+# asked for: a fork's run at the commit is not this pull request's to rerun or to wait for. A cancelled one is a
 # `duplicate` where a later run of its workflow and event, or one not cancelled, stands beside it.
-rows=$(printf '%s\n' "$runs" | jq -r '
-  if type != "array" or any(.[]; type != "object" or (.databaseId | type) != "number"
-                                 or (.conclusion | type | . != "string" and . != "null")
-                                 or (.workflowDatabaseId | type) != "number" or (.event | type) != "string"
-                                 or (.number | type) != "number")
-  then error("shape") else . as $all | .[] | . as $run
+rows=$(printf '%s\n' "$runs" | jq -rs --arg repo "$repo" "$ACTIONS_OWN"'
+  [.[].workflow_runs[]]
+  | if any(.[]; type != "object" or (.id | type) != "number"
+                or (.conclusion | type | . != "string" and . != "null")
+                or (.workflow_id | type) != "number" or (.event | type) != "string"
+                or (.run_number | type) != "number")
+  then error("shape") else map(select(own($repo))) | . as $all | .[] | . as $run
     | (.conclusion == "cancelled"
-       and any($all[]; .workflowDatabaseId == $run.workflowDatabaseId and .event == $run.event
-                       and .databaseId != $run.databaseId
-                       and (.number > $run.number or .conclusion != "cancelled"))) as $duplicate
-    | "\(.databaseId) \(if $duplicate then "duplicate" else .conclusion // "" end)" end' 2> /dev/null | tr -d '\r') ||
+       and any($all[]; .workflow_id == $run.workflow_id and .event == $run.event and .id != $run.id
+                       and (.run_number > $run.run_number or .conclusion != "cancelled"))) as $duplicate
+    | "\(.id) \(if $duplicate then "duplicate" else .conclusion // "" end)" end' 2> /dev/null | tr -d '\r') ||
   { echo "the runs of $oid did not arrive as the JSON expected" >&2; exit 3; }
-count=$(printf '%s\n' "$runs" | jq length | tr -d '\r')
-[ "$count" -lt "$LIMIT" ] ||
-  { echo "the listing of runs holds $LIMIT rows, so it may be cut" >&2; exit 3; }
 
 # An unfinished run has no conclusion. It may hold the failed job, and the night gives a head one rerun, so that rerun
 # waits until every run can be in it.

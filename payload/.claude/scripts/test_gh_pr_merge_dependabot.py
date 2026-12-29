@@ -258,6 +258,24 @@ class ACheckWithMoreThanOneRunIsReadAtItsNewest(ADependabotMerge):
             self.merge(checks=rollup(run(), self.started(self.OLDER), queued)),
             "check gates is not settled")
 
+    def test_a_forks_run_at_the_commit_answers_for_nothing(self):
+        def listed(*ids, owner="someone/widgets"):
+            return [{"id": id_, "head_repository": {"full_name": owner}} for id_ in ids]
+
+        # Its later pass hides no failure, its failure holds no green head, and by itself it is no check at all.
+        red = rollup(self.of(11, conclusion="FAILURE"), self.of(12))
+        self.assert_refused(self.merge(checks=red, runs=listed(12)), "check gates ended FAILURE")
+        self.assert_refused(self.merge(checks=rollup(self.of(12)), runs=listed(12)), "no check has run")
+        green = rollup(self.of(11), self.of(12, conclusion="FAILURE"))
+        own = listed(11, owner="Acme/Widgets")
+        result = self.merge(checks=green, runs=own + listed(12))
+        self.assertEqual((0, 1), (result.returncode, len(self.writes())), result.stderr)
+
+    def test_a_head_whose_runs_cannot_be_read_is_refused(self):
+        for more in ({"STUB_RUNS_EXIT": "1"}, {"runs": {"total_count": 2, "workflow_runs": []}}):
+            with self.subTest(more=more):
+                self.assert_refused(self.merge(checks=rollup(self.of(11)), **more), "cannot read the checks")
+
     def test_a_check_of_that_name_in_another_workflow_is_another_check(self):
         other = self.started(self.NEWER, workflow="ci", conclusion="FAILURE")
         self.assert_refused(
