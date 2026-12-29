@@ -110,6 +110,20 @@ jobs:
       # records.
       HARNESS_REPO: https://github.com/alexander-shamray/blueprint-harness
     steps:
+      # A runner that keeps its checkout keeps the filter a sparse one fetched
+      # with, and the checkout below would inherit it. A diff or a `git show`
+      # would then ask GitHub for a file it lacks, with no token to ask with.
+      # With no `.git` the action empties the directory and fetches it whole.
+      - name: Drop a kept checkout that is partial
+        id: whole
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -qiE '^[[:space:]]*(promisor|partialclone(filter)?)[[:space:]]*=' .git/config 2>/dev/null; then
+            echo "::notice::the kept checkout is a partial clone, so it is dropped and fetched whole"
+            rm -rf .git
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The enforcing copies come out of the base commit, the commit gate's
@@ -811,6 +825,17 @@ jobs:
     permissions:
       contents: read
     steps:
+      # As in the `gates` job, and for its reasons.
+      - name: Drop a kept checkout that is partial
+        id: whole
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -qiE '^[[:space:]]*(promisor|partialclone(filter)?)[[:space:]]*=' .git/config 2>/dev/null; then
+            echo "::notice::the kept checkout is a partial clone, so it is dropped and fetched whole"
+            rm -rf .git
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The checkout the suites ran on in the gates job, history included.
@@ -922,6 +947,17 @@ jobs:
     permissions:
       contents: read
     steps:
+      # As in the `gates` job, and for its reasons.
+      - name: Drop a kept checkout that is partial
+        id: whole
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -qiE '^[[:space:]]*(promisor|partialclone(filter)?)[[:space:]]*=' .git/config 2>/dev/null; then
+            echo "::notice::the kept checkout is a partial clone, so it is dropped and fetched whole"
+            rm -rf .git
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The gate comes out of the base commit, and it lists first the clones

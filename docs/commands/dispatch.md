@@ -1490,8 +1490,10 @@ closed would otherwise wait for the next exit beside a free pair
 issue in *Depends on*, or may be freed by an answer or an approval (*The
 conducted token*), each step reads the issue list once. Nothing else is read
 from GitHub but the text of a row that waits on an answer, and that only once
-the list says its issue changed, and another repository's issue, once a step,
-for a row nothing else holds. Left to the wake, a close there freed a row a
+the list says its issue changed; the owner's issue list, through
+`gh-issue-owned.sh`, only once an answer would free a row, and never on account
+of an issue already found not the owner's; and another repository's issue, once
+a step, for a row nothing else holds. Left to the wake, a close there freed a row a
 night already holding the executor did not see until an exit
 (blueprint-harness#1305). A failed read of the list is a step unread; another
 repository's issue that could not be read counts as open. The watch exits on
