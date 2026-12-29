@@ -1,4 +1,4 @@
-"""Draws the pictures of the viewer README.md links, and their other themes and skins, over a made-up run.
+"""Draws the pictures of the viewer README.md links, some in other themes and skins too, over a made-up run.
 
 `py -3.14 -m viewer.draw_pictures` draws every one of `PICTURES`, or those it names. A browser shows a sheet of the page's
 frames, each at its size, and takes the picture once every frame stands as it is to be shown.
