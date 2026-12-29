@@ -1019,6 +1019,19 @@ class RealProcessTests(unittest.TestCase):
         case.doCleanups()
         self.assert_gone(tree)
 
+    def test_a_birth_stays_the_same_and_is_its_process_s_own(self):
+        child, _ = self.spawn()
+        born = hw.birth(child.pid)
+        self.assertEqual(born, hw.birth(child.pid))
+        if os.name == "nt":
+            self.assertIsNone(born)
+        else:
+            self.assertTrue(born)
+            self.assertIsNone(hw.birth(2 ** 30))
+            if sys.platform != "darwin":
+                # macOS gives whole seconds, so it may be this process's too.
+                self.assertNotEqual(born, hw.birth(os.getpid()))
+
     def test_a_pid_that_now_belongs_to_another_process_is_not_ended(self):
         # Recorded with another start time, the pid is another process's by now, and it is left running.
         child, tree = self.spawn()

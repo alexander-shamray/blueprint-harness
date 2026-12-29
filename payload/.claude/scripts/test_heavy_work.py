@@ -38,7 +38,7 @@ class Machine(unittest.TestCase):
         self.addCleanup(held.cleanup)
         self.home, self.load, self.downs, self.code = Path(held.name).resolve() / "heavy-work", EASY, [], 0
         self.stacks, self.clock, self.on_sleep = set(OWNERS), 0.0, []
-        self.procs = {1: hang_watch.Proc(1, 0, 1.0, 0, "explorer.exe")}
+        self.procs, self.births = {1: hang_watch.Proc(1, 0, 1.0, 0, "explorer.exe")}, {}
         for pid in self.SESSIONS.values():
             self.live(pid)
         for patch in (
@@ -46,6 +46,7 @@ class Machine(unittest.TestCase):
             mock.patch.object(hw, "machine", lambda: {"at": hw.stamp(), **self.load}),
             mock.patch.object(hw, "alive", lambda pid: pid in self.procs),
             mock.patch.object(hang_watch, "processes", lambda: dict(self.procs)),
+            mock.patch.object(hang_watch, "birth", lambda pid: self.births.get(pid)),
             mock.patch.object(hw, "main_checkout", lambda root: Path("C:/dev/blueprint-admin")),
             mock.patch.object(hw, "path_which", lambda name: f"/bin/{name}"),
             mock.patch.object(hw, "run_bounded", self.docker),
@@ -412,6 +413,24 @@ class TheStack(Machine):
         self.live(self.SESSIONS["one"], started=9000.0)
         self.assertIn(f"{left} taken down", hw.sweep())
         self.assertIsNone(hw.sweep())
+
+    def test_a_clock_that_steps_takes_no_live_session_for_a_dead_one(self):
+        pid = self.SESSIONS["one"]
+        self.births[pid] = "boot 7"
+        project = self.raised()
+        # `ps` gives an age, so every start moves with the clock.
+        self.live(pid, started=pid + 3600.0)
+        self.assertIsNone(hw.sweep())
+        self.assertEqual(project, self.raised())
+        self.births.clear()
+        self.assertIsNone(hw.sweep())
+        self.assertEqual([], self.downs)
+
+    def test_a_birth_that_differs_is_another_process_however_near_its_start(self):
+        self.births[self.SESSIONS["one"]] = "boot 7"
+        left = self.raised()
+        self.births[self.SESSIONS["one"]] = "boot 8"
+        self.assertIn(f"{left} taken down", hw.sweep())
 
     def test_a_live_session_that_cannot_be_read_keeps_its_stack(self):
         self.raised()
