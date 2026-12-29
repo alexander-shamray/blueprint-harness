@@ -671,7 +671,8 @@ class GateTests(unittest.TestCase):
         self.assertIn(f"sed -E '/^ *--hash=/d; s/ *\\\\$//' {REQUIREMENTS} > ", steps[fetch])
         self.assertNotIn("--require-hashes", steps[fetch])
         self.assertIn(
-            '--require-hashes --no-deps --no-index --find-links "$RUNNER_TEMP/site-packages" \\\n', steps[fetch + 1])
+            '--require-hashes --no-deps --no-index --find-links "$RUNNER_TEMP/site-packages" \\\n',
+            steps[fetch + 1])
         self.assertIn(f"            -r {REQUIREMENTS}", steps[fetch + 1])
         self.assertIn("run: python -m mkdocs build --strict\n", text)
         self.assertIn(f"path: {setup_docs.SITE_DIR}\n", text)
