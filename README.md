@@ -993,8 +993,8 @@ the journal and the search are a screen each: a tap on a task opens its journal 
 the newest line, and the phone's own Back, or *Назад* at the top, returns to the
 same place in the list. The signs of the header stand at the top of each, and
 the resources over the list alone. The journal's selects, its search and *следить за
-новым* are one line that says what is chosen, and a tap on it unfolds them. The
-title in a night's row has a line of its own.
+новым* are one line that says what is chosen, and a tap on it unfolds them. Where a
+night's row is narrow, its title has a line of its own.
 
 A foldable that is opened has the list and the journal side by side. Where its
 column is narrow, a title has a line of its own there too, and a run's four numbers
