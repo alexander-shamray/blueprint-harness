@@ -4792,6 +4792,53 @@ class TheStrangersIssues(Workspace):
         self.said[7] = told
         self.assertEqual(self.ASKED, self.unasked())
 
+    def test_it_is_no_nights_once_the_issue_it_waited_on_elsewhere_closed(self):
+        for name, author in (("a workflow's", self.BOT), ("a person's", self.PERSON)):
+            with self.subTest(name):
+                self.issue(ADMIN, 1)
+                self.opened(author, updated=name)
+                self.issue(BACKEND, 8)
+                self.tasks(BACKEND, *(task_row(n, f"o/{ADMIN}#1") for n in (7, 8)))
+                cb.survey(self.run_dir)
+                self.assertNotIn(8, cb.ready_now(self.run_dir, BACKEND))
+                self.issue(ADMIN, 1, is_open=False)
+                cb.survey(self.run_dir, [ADMIN])
+                ready = cb.ready_now(self.run_dir, BACKEND)
+                self.assertEqual((True, False), (8 in ready, 7 in ready))
+
+    def test_its_answer_is_no_work_that_keeps_a_run_from_its_end(self):
+        self.issue(BACKEND, 9, is_open=False)
+        self.tasks(BACKEND)
+        for name, author in (("a workflow's", self.BOT), ("a person's", self.PERSON)):
+            cb.save(self.run_dir, "questions.json", {})
+            self.opened(author, updated=name)
+            self.unasked()
+            self.answered()
+            for spent in ({}, {BACKEND: 3}):
+                with self.subTest(name, spent=spent), mock.patch.object(cb, "_spent", lambda *_: spent), \
+                        mock.patch.object(cb, "unread_answers", lambda *_: {f"{BACKEND}#7"}):
+                    self.assertEqual(["end"], cb._idle(self.run_dir, [], {}))
+
+    def test_one_an_answer_settles_is_no_news_when_what_it_waited_on_closes(self):
+        for name, author in (("a workflow's", self.BOT), ("a person's", self.PERSON)):
+            for answered, news in ((False, [f"{BACKEND}#7"]), (True, [])):
+                with self.subTest(name, answered=answered):
+                    cb.save(self.run_dir, "questions.json", {})
+                    cb.save(self.run_dir, "news.json", [])
+                    self.issue(BACKEND, 9)
+                    self.tasks(BACKEND, task_row(7, f"o/{BACKEND}#9"))
+                    self.opened(author, updated=f"{name} {answered}")
+                    cb.survey(self.run_dir, [BACKEND])
+                    if answered:
+                        self.answered()
+                    self.issue(BACKEND, 9, is_open=False)
+                    self.tasks(BACKEND, task_row(7))
+                    cb.save(self.run_dir, "news.json", [])
+                    cb.save(self.run_dir, "owed.json", {})
+                    cb.survey(self.run_dir, [BACKEND], told=False)
+                    found = [record["issue"] for record in cb.waking(self.run_dir) if record["class"] == "owner"]
+                    self.assertEqual(news, found)
+
 
 class TheAnswersFromTheRunViewer(Workspace):
     def setUp(self):
