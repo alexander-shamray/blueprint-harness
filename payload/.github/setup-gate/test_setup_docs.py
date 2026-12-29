@@ -584,6 +584,8 @@ class LinkTests(Tree):
         filed = []
 
         def runner(args, body=""):
+            if args[0] == "api":
+                return 0, "false\n"
             if args[:2] == ["issue", "create"]:
                 filed.append(args[args.index("--title") + 1])
             return 0, "[]"
@@ -598,6 +600,32 @@ class LinkTests(Tree):
         self.assertEqual(filed, ["Dead link in the setup documents: https://brew.sh/"])
         urls["https://brew.sh/"] = [200]
         self.assertEqual(command(False), 0)
+
+    def test_a_private_repositorys_own_urls_are_not_probed_and_a_public_ones_are(self) -> None:
+        self.main("generate")
+        own = "https://github.com/Owner/blueprint-harness"
+        self.write("docs/setup/extra.md", f"See {own}/issues, {own}-more and {own}.\n")
+        found = setup_docs.links(self.root)
+        mine = {url for url in found if url.lower().startswith(own.lower()) and not url.endswith("-more")}
+        self.assertEqual({f"{own}/issues", own, "https://github.com/owner/blueprint-harness.git"}, mine)
+
+        def command(answer: tuple[int, str]) -> tuple[int, list[str]]:
+            probed = []
+
+            def urlopen(request, timeout):
+                probed.append(request.full_url)
+                return opener({request.full_url: [200]})(request, timeout=timeout)
+
+            def runner(args, body=""):
+                self.assertEqual("repos/owner/blueprint-harness", args[1])
+                return answer
+
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return setup_docs.check_link_command(self.root, True, "", urlopen, lambda _: None, runner), probed
+
+        self.assertEqual((0, [url for url in found if url not in mine]), command((0, "true\n")))
+        self.assertEqual((0, list(found)), command((0, "false\n")))
+        self.assertEqual((2, []), command((1, "HTTP 502")), "a visibility no one read files nothing")
 
 
 REQUIREMENTS = ".github/setup-gate/site-requirements.txt"
