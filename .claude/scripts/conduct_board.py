@@ -1909,12 +1909,13 @@ def _record_news(directory, before, read, told):
     """Append to news.json what changed in each repository of `read` since its read in `before`. A change the
     listener found is held for the session, but one in a repository whose night is running, which that night takes,
     and an issue opened and closed already: a new issue there that waits on the owner is not one a night takes, nor
-    is a row the night moved to the owner, but one `owe` told of already; and a red `main`, filed or reopened, holds
+    is a row the night moved to the owner, but one `owe` told of already; nor is a stranger's that an answer settles;
+    and a red `main`, filed or reopened, holds
     all that night could launch. One paused until a day to come is told with the next news (`waking`)."""
     records, at = load(directory, "news.json", list), stamp()
     owed = _owed(directory)
     owned = owed["rows"].union(*owed["handed"].values())
-    running = running_nights(plan(directory))
+    running, kept = running_nights(plan(directory)), kept_answers(_of_every_run("questions.json"))
     for name, found in read.items():
         old = before.get(name)
         # A first read, or one of a repository not conducted, which keeps no times, has nothing to compare with.
@@ -1925,7 +1926,8 @@ def _record_news(directory, before, read, told):
             # A row the night moved to the owner is a give-back the session may answer while the night still runs.
             asks = issue["class"] in ASKED if kind == "new" else (kind, issue["class"]) == ("changed", "owner")
             asks = asks or bool(RED.fullmatch(issue["title"])) and (kind == "new" or was == "closed")
-            seen = issue["class"] == "owner" and f"{name}#{issue['number']}" in owned
+            settled = is_stranger(issue) and answer_stands(issue, found["read"], kept.get((name, issue["number"])))
+            seen = issue["class"] == "owner" and (settled or f"{name}#{issue['number']}" in owned)
             quiet = told or seen or (kind, issue["class"]) == ("new", "closed") or (during and not asks)
             records.append({
                 "issue": f"{name}#{issue['number']}",
@@ -2274,7 +2276,7 @@ def blockers(key, issue, slugs):
 
 def movable(read, slugs, answered=()):
     """Each open issue the survey `read` shows that waits on none of SETTLED, itself or through what blocks it. One in
-    `answered` has an answer no night has read yet: its row says OWNER until one does."""
+    `answered` has an answer no night has read yet: its row says OWNER until one does. A stranger's is no night's."""
     listed = by_key(read)
 
     def waits(key, seen=()):
@@ -2282,6 +2284,8 @@ def movable(read, slugs, answered=()):
         if issue is None or key in seen:
             # Closed since, so its dependant is work; outside the scope, so no step here moves it.
             return key.rsplit("#", 1)[0] not in read
+        if is_stranger(issue):
+            return True
         if key in answered:
             return False
         if issue["class"] != "blocked":
@@ -3094,7 +3098,7 @@ def share_out(directory, nights, free, fit=False, total=None):
 
 def ready_now(directory, name, read=None):
     """The issues of `name` the last survey shows a night could take now: ready, or blocked only on issues it has seen
-    closed since, and not In progress in its task list as that reads now, which a night moves without GitHub knowing.
+    closed since, none of them a stranger's, and not In progress in its task list as that reads now, which a night moves without GitHub knowing.
     `read` stands in for that survey."""
     read = load(directory, "survey.json") if read is None else read
     found = read.get(name)
@@ -3105,6 +3109,8 @@ def ready_now(directory, name, read=None):
     slugs = {other.slug: other.name for other in repos.values() if other.slug}
 
     def cleared(issue):
+        if is_stranger(issue):
+            return False
         others = blockers(f"{name}#{issue['number']}", issue, slugs)
         return bool(others) and all(key not in listed and key.rsplit("#", 1)[0] in read for key in others)
     ready = {issue["number"] for issue in found["issues"] if issue["class"] == "ready" or cleared(issue)}
@@ -4397,9 +4403,11 @@ def unread_answers(directory, steps):
 
 
 def freeable(read, answered):
-    """`answered` less each issue the survey `read` shows labelled `agent-skip`, which no answer frees for a night."""
+    """`answered` less each issue the survey `read` shows labelled `agent-skip` or opened by a stranger, which no answer
+    frees for a night."""
     listed = by_key(read)
-    return {key for key in answered if listed.get(key, {}).get("why") != f"labelled {OWNERS_LABEL}"}
+    return {key for key in answered if listed.get(key, {}).get("why") != f"labelled {OWNERS_LABEL}"
+            and not is_stranger(listed.get(key, {}))}
 
 
 # Answers the owner gave in the run viewer
