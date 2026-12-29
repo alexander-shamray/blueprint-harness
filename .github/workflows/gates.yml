@@ -13,9 +13,14 @@ name: Gates
 # An edited description or a label runs the gates again, judged as a push is;
 # a status is the head's, and the newest one posted under a name is the one a
 # ruleset reads.
+
+# Into `main` alone: the judges are the base's, so a pull request into an
+# unreviewed branch would post that branch's verdicts on a head that one into
+# `main` may share. One retargeted to `main` is `edited`, and judged then.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    branches: [main]
 
 # None here: each job names its own, and a job added later inherits nothing.
 permissions: {}

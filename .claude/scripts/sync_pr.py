@@ -524,6 +524,10 @@ def review_text(number, head):
     if setup:
         lines += ["", f"## Setup documents regenerated ({len(setup)}), by name only; the setup gate judges them", ""]
         lines += [f"- {p}" for p in setup]
+    # A path new to the manifest that the base's tree already held, with other content.
+    replaced = [p for p in written if p not in old and p != MANIFEST and changed[p] != "A"]
+    if replaced:
+        lines += ["", f"## Replaced ({len(replaced)}), the target's own until now", ""] + [f"- {p}" for p in replaced]
     lines += ["", f"## Managed paths deleted ({len(deleted)})", ""]
     for path in deleted:
         lines.append(f"- {path}")
@@ -800,7 +804,8 @@ def required_contexts():
 
 
 def reported_checks(number, pin):
-    """The names of the checks pr-checks.sh reads on the pull request's head, which must be `pin`.
+    """(names, pending): the checks pr-checks.sh reads on the pull request's head, which must be `pin`, and those of
+    them still pending beside a failed one.
 
     Its read is the Actions jobs and the commit statuses, which a fine-grained token can read where check runs are
     refused, and other apps' check runs where they are not. A head whose checks are still pending is refused: a check not yet started is not yet listed."""
@@ -813,7 +818,8 @@ def reported_checks(number, pin):
     if code == 8:
         raise Refusal(f"#{number}: the checks of {pin} are pending or none has reported yet; read again once they "
                       "settle")
-    return {line.split("\t", 1)[0] for line in out.splitlines() if line.strip()}
+    rows = [line.split("\t") for line in out.splitlines() if line.strip()]
+    return {row[0] for row in rows}, sorted({row[0] for row in rows if row[1:2] == ["pending"]})
 
 
 def required_checks(number, pin):
@@ -824,11 +830,16 @@ def required_checks(number, pin):
     onto main is what would bring the job in."""
     oid = fetch_head(number, pin)
     required = required_contexts()
-    reported = reported_checks(number, oid)
+    reported, pending = reported_checks(number, oid)
     missing = sorted(required - reported)
     code, _, err = run(["git", "merge-base", "--is-ancestor", MAIN, oid])
     if code not in (0, 1):
         raise Refusal(f"git merge-base --is-ancestor failed: {_line(err)}")
+    # A failed check ends the read as failed whatever still runs, and what one of those starts is not listed yet. A
+    # head behind main is answered all the same, since the rebase is owed whichever it is.
+    if missing and pending and code == 0:
+        raise Refusal(f"#{number}: {', '.join(missing)} not reported on {oid} while {', '.join(pending)} still pending; "
+                      "read again once they settle")
     report = {"head": oid, "required": sorted(required), "missing": missing, "behind_main": code == 1}
     return missing, json.dumps(report)
 

@@ -60,6 +60,7 @@ def row(number, oid, login="app/dependabot"):
         "headRefName": f"dependabot/nuget/x-{number}",
         "headRefOid": oid,
         "headRepository": {"nameWithOwner": "acme/widgets"},
+        "createdAt": "2026-12-01T00:00:00Z",
         "isCrossRepository": False,
         "mergeable": "MERGEABLE",
         "mergeStateStatus": "CLEAN"}
@@ -197,6 +198,7 @@ class TheOpenDependabotPullRequests(APrivateRepository):
                 "title": "bump x to 1",
                 "headRefName": "dependabot/nuget/x-1",
                 "headRefOid": OID,
+                "createdAt": "2026-12-01T00:00:00Z",
                 "isCrossRepository": False,
                 "mergeable": "MERGEABLE",
                 "mergeStateStatus": "CLEAN",
@@ -218,8 +220,8 @@ class TheOpenDependabotPullRequests(APrivateRepository):
             {
                 "total_count": 2,
                 "workflow_runs": [
-                   {**run, "id": 1, "run_number": 1, "conclusion": "success"},
-                   {**run, "id": 2, "run_number": 2, "conclusion": "cancelled"}]})
+                    {**run, "id": 1, "run_number": 1, "conclusion": "success"},
+                    {**run, "id": 2, "run_number": 2, "conclusion": "cancelled"}]})
         r = self.helper("pr-dependabot-list.sh")
         self.assertEqual([{"name": "build", "state": "success"}], json.loads(r.stdout)[0]["checks"], r.stderr)
         # A job that failed before its run was cancelled is no part of the duplicate.

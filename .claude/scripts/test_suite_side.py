@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -281,6 +282,32 @@ class NoSecretCrosses(ACopy):
             [each.partition("=")[0] for each in argv[2:-2] if not each.startswith("--")])
         self.assertEqual([], list((self.copy().parent / "home").iterdir()))
 
+    def test_a_program_is_looked_for_on_the_path_a_suite_there_gets(self):
+        made, _ = self.copied()
+        self.answers["node"] = lambda _given: "node\n"
+        self.assertEqual({"node"}, made.lacks({"node", "git"}))
+        self.assertEqual(made.command("sh", "-c", side.LACKS, "sh", "git", "node"), self.asked[-1])
+        asked = len(self.asked)
+        self.assertEqual(set(), made.lacks(frozenset()))
+        self.assertEqual(asked, len(self.asked))
+
+        def silent(_given):
+            raise side.NoSide("it did not answer")
+        self.answers["node"] = silent
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual({"node"}, made.lacks({"node"}))
+        self.assertIn("it did not answer, so what needs node runs on Windows", said.getvalue())
+
+    @unittest.skipUnless(shutil.which("sh"), "no sh on this PATH")
+    def test_the_line_that_looks_prints_the_missing_alone(self):
+        done = subprocess.run(
+            ["sh", "-c", side.LACKS, "sh", "cat", "no-such-program-here"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True)
+        self.assertEqual("no-such-program-here", done.stdout.strip())
+
     def test_wsl_is_handed_no_list_of_variables_to_pass_on(self):
         with mock.patch.dict(os.environ, {"WSLENV": "GH_TOKEN", "GH_TOKEN": "a-token"}):
             self.assertNotIn("WSLENV", side._wsl_environment())
@@ -484,12 +511,15 @@ class TheRunner(unittest.TestCase):
 
     IDS = ["m.A.test_x", "m.A.test_y", "m.B.test_z"]
 
-    def ran(self, there=0, here=0, skipped=(), kept=("m.B.test_z",), prepared=None):
+    def ran(self, there=0, here=0, skipped=(), kept=("m.B.test_z",), prepared=None, lacking=(), needs=None):
         """(the exit, what ran on each side, what was said, the facts), the heavy-work lock watched throughout."""
         runner, held, sides, facts = self.runner, [], {"there": [], "here": []}, {}
 
         class Stand:
             name = "Stand-In"
+
+            def lacks(_self, programs):
+                return set(programs) & set(lacking)
 
             def run(_self, ids, count):
                 sides["there"].append((ids, count, list(held)))
@@ -508,6 +538,7 @@ class TheRunner(unittest.TestCase):
 
         with mock.patch.object(runner.suite_side, "side_for", prepared or (lambda _root: Stand())), \
                 mock.patch.object(runner.suite_side, "kept_here", return_value=set(kept)), \
+                mock.patch.object(runner, "local_programs", return_value=needs or {}), \
                 mock.patch.object(runner, "heavy", heavy), mock.patch.object(runner, "run_all", run_all), \
                 contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(said):
             code = runner.run_found(self.IDS, facts)
@@ -530,6 +561,14 @@ class TheRunner(unittest.TestCase):
         _, sides, said, _ = self.ran(skipped=["m.A.test_y"])
         self.assertEqual(["m.A.test_y", "m.B.test_z"], sides["here"][0][0])
         self.assertIn("1 that skipped themselves in Stand-In", said)
+
+    def test_a_module_whose_program_the_distribution_lacks_runs_here(self):
+        # blueprint-frontend's `test_mcp_launch.py` needs `node`, which its user installed under a home no suite sees.
+        for lacking, there in ((["node"], []), ([], [["m.A.test_x", "m.A.test_y"]])):
+            with self.subTest(lacking=lacking):
+                code, sides, _, _ = self.ran(lacking=lacking, needs={"m": frozenset({"node"}), "n": frozenset({"x"})})
+                self.assertEqual((0, there), (code, [ids for ids, _, _ in sides["there"]]))
+                self.assertEqual(self.IDS if lacking else ["m.B.test_z"], sides["here"][0][0])
 
     def test_a_red_on_either_side_is_the_runs(self):
         for there, here in ((1, 0), (0, 1), (1, 1)):

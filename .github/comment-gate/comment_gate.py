@@ -64,9 +64,9 @@ PATTERNS = [
     (
         "history",
         re.compile(
-           r"\b(used to|went stale|"
-           r"this (line|sentence|comment) (said|carried))\b",
-           re.IGNORECASE),
+            r"\b(used to|went stale|"
+            r"this (line|sentence|comment) (said|carried))\b",
+            re.IGNORECASE),
         ()),
     ("emphasis", re.compile(r"\*\*[^*]+\*\*|</?b>"), ()),
 ]

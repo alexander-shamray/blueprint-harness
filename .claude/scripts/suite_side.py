@@ -356,6 +356,9 @@ def opened(named, root, store):
     return said[0], [word for word in said[1:] if OID.fullmatch(word)]
 
 
+# Prints each program it is given that the PATH it runs under lacks.
+LACKS = 'for program; do command -v "$program" >/dev/null || echo "$program"; done'
+
 # What starts a program there with no variable but those named after it, and the system's own programs.
 CLEAN, SYSTEM_PATH = ("/usr/bin/env", "-i"), "/usr/local/bin:/usr/bin:/bin"
 
@@ -377,6 +380,16 @@ class Side:
             f"PATH={self.base}/bin:{SYSTEM_PATH}",
             "LANG=C.UTF-8",
             *argv]
+
+    def lacks(self, programs):
+        """Those of `programs` a suite there would not find; every one where the distribution does not answer."""
+        if not programs:
+            return set()
+        try:
+            return set(in_distribution(self.named, self.command("sh", "-c", LACKS, "sh", *sorted(programs))).split())
+        except NoSide as why:
+            say(f"{why}, so what needs {', '.join(sorted(programs))} runs on Windows")
+            return set(programs)
 
     def run(self, ids, count):
         """(the exit, what the run recorded) of `ids` over `count` workers, its output going where this process's goes.

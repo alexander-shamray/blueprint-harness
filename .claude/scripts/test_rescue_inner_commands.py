@@ -37,6 +37,19 @@ class ACommandInsideTheLine(rescue_suite.Fixture):
         ):
             self.saves_once(command, klass)
 
+    def test_a_script_for_powershell_or_cmd_is_read(self):
+        self.dirty()
+        for command, klass in (
+            ('powershell -NoProfile -Command "git reset --hard"', "reset-hard"),
+            ("pwsh -c 'Get-Date; git clean -fd'", "clean"),
+            ('cmd //c "git reset --hard"', "reset-hard"),
+        ):
+            self.saves_once(command, klass)
+
+    def test_a_quote_an_expansion_holds_as_text_hides_no_script(self):
+        self.dirty()
+        self.saves_once("""a="${a//'"'/}"; bash -c 'git reset --hard'""", "reset-hard")
+
     def test_a_hash_in_a_parameter_expansion_hides_no_command(self):
         self.dirty()
         for command, klass in (

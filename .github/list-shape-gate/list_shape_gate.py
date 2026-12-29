@@ -408,6 +408,25 @@ _CS_BEFORE_CALL = frozenset((
     "readonly",
     "static",
     "this"))
+_CS_BUILT_IN = frozenset((
+    "bool",
+    "byte",
+    "char",
+    "decimal",
+    "double",
+    "dynamic",
+    "float",
+    "int",
+    "long",
+    "nint",
+    "nuint",
+    "object",
+    "sbyte",
+    "short",
+    "string",
+    "uint",
+    "ulong",
+    "ushort"))
 _TS_NAMES = frozenset(("let", "const", "var"))
 _TS_STATEMENTS = _TS_NAMES | {
     "return",
@@ -427,6 +446,8 @@ _TS_STATEMENTS = _TS_NAMES | {
     "@"}
 _TS_HUGS = frozenset(("=>", "{", "[", "function", "class"))
 _PY_HEADERS = frozenset(("def", "class", "async", "if", "elif", "while", "for", "with", "match", "case", "except"))
+# The headers that are names too, and head a block only where their statement ends in a colon.
+_PY_SOFT = frozenset(("match", "case"))
 _PY_WORDS = frozenset((
     "and",
     "assert",
@@ -480,6 +501,8 @@ class Finding:
     message: str
     shape: Shape
     long: bool = False
+    # The list is a column already, which the author's break keeps from being joined.
+    column: bool = False
 
 
 class Source:
@@ -713,7 +736,7 @@ class Source:
         words = _PY_WORDS if self.lang == "py" else _CS_BEFORE_CALL
         called = back and (name and name not in words or back[0].text in (")", "]", ">", "}"))
         if opener == "[":
-            against = back and back[0].end == self.tokens[frame.open].start
+            against = back and back[0].end == self.tokens[frame.open].start and not self._casts(parent, at)
             return f"the subscripts{of}" if called and against else "the elements of a collection"
         if name == "import":
             return "the names imported"
@@ -724,10 +747,26 @@ class Source:
             back[1].kind == "word" or ahead in (">", "]", "?"))
         return f"the {'parameters' if named or typed else 'arguments'}{of}"
 
+    def _casts(self, parent, at):
+        """Whether the parentheses right before a C# bracket are a cast: they hold what can only be a type."""
+        if self.lang != "cs" or at < 2 or [self.tokens[k].text for k in parent.level[at - 2:at]] != ["(", ")"]:
+            return False
+        opens, closes = parent.level[at - 2:at]
+        called = self.tokens[parent.level[at - 3]] if at > 2 else Token("punct", 0, 0, "")
+        # `typeof(int[])[…]` hands the type to a call.
+        if called.kind == "word" and called.text not in _CS_BEFORE_CALL or called.text in (")", "]", ">", "}"):
+            return False
+        last = self.significant(closes - 1, -1)
+        if last - 1 == opens:
+            return self.tokens[last].text in _CS_BUILT_IN
+        before = self.before(last).text
+        return self.tokens[last].text == "?" or last in self.angles.values() or (
+            self.tokens[last].text == "]" and before in ("[", ","))
+
     # Judging
 
-    def findings(self):
-        """Every list out of shape, in the file's order."""
+    def findings(self, tail=True):
+        """Every list out of shape, in the file's order; with `tail`, what follows its closer counts in its width."""
         found, wide = [], -1
         for shape in self.shapes:
             if self._left_alone(shape):
@@ -740,25 +779,53 @@ class Source:
                 *(self.first_line(comma) for comma in shape.commas),
             ])
             line = self.first_line(shape.open)
+            column = False
             if line == self.last_line(shape.close):
                 # Prettier decides the width of a line of TypeScript.
-                over = self.column(self.tokens[shape.close].end) > WIDTH_LIMIT and self.lang != "ts"
+                end = self._tail(shape.close) if tail else self.tokens[shape.close].end
+                over = self.column(end) > WIDTH_LIMIT and self.lang != "ts"
                 if not over or shape.open < wide:
                     continue
                 wide = shape.close
                 what = f"past {WIDTH_LIMIT} columns on one line"
             elif names:
                 what = "over several lines"
-            elif self._in_column(shape) or self.lang == "ts" and self._as_prettier(shape):
+            elif self._in_column(shape):
+                column = True
+                if self._shallow(shape):
+                    what = "in a column less than one step past the line it opens on"
+                elif self._contained(shape) and not self._leads_line(shape.close):
+                    what = "over several lines with the closer beside the last of them"
+                else:
+                    continue
+            elif self.lang == "ts" and self._as_prettier(shape):
                 continue
             else:
                 what = "over several lines and not one to a line"
             if names:
                 message = f"one declaration of several names runs {what}: one line, or one declaration for each name"
+            elif column:
+                message = f"{shape.kind} run {what}: one step for each element, and the closer as the rule gives it"
             else:
                 message = f"{shape.kind} run {what}: one line, or one line for each"
-            found.append(Finding(line, lines, message, shape, long=line == self.last_line(shape.close)))
+            long = line == self.last_line(shape.close)
+            found.append(Finding(line, lines, message, shape, long=long, column=column))
         return found
+
+    def _tail(self, k):
+        """The end of the closers, the comma and the semicolon that follow a list on its line, which move with it."""
+        while k + 1 < len(self.tokens) and "\n" not in self.gap(k) and (
+                self.tokens[k + 1].text in (")", "]", "}", ",", ";")):
+            k += 1
+        return self.tokens[k].end
+
+    def _shallow(self, shape):
+        """Whether an element of a column stands less than one step past the line its list opens on."""
+        base = self.indent(self.tokens[shape.open].start)
+        indents = [self.indent(self.tokens[first].start) for first, _ in shape.items]
+        # What a tab is worth is the editor's.
+        return not any("\t" in indent for indent in (base, *indents)) and (
+            min(map(len, indents)) < len(base) + INDENT[self.lang])
 
     def _in_column(self, shape):
         return all(self.last_line(self.significant(first - 1, -1)) < self.first_line(first)
@@ -805,12 +872,38 @@ class Source:
         shape = finding.shape
         if shape.kind == "names" and (finding.long or self.lang == "ts"):
             return None
-        edits = None if finding.long else self._join(shape)
+        edits = None if finding.long or finding.column else self._join(shape)
         if edits is None and shape.kind != "names":
             edits = self._split(shape)
         if edits is None or any(self.text[start:end].strip() for start, end, _ in edits):
             return None
         return [edit for edit in edits if self.text[edit[0]:edit[1]] != edit[2]] or None
+
+    def displaced(self, shape, edits):
+        """The trailing comments, by token, that a split leaves beside one element, or none, of the several before."""
+        if not any("\n" in new for _, _, new in edits):
+            return set()
+        found = set()
+        ends = self.last_line(shape.close)
+        for k in range(shape.open, len(self.tokens)):
+            line = self.first_line(k)
+            if line > ends:
+                break
+            trails = self.tokens[k].kind == "comment" and not self._leads_line(k) and (
+                k + 1 == len(self.tokens) or "\n" in self.gap(k))
+            if trails and sum(first < k and self.last_line(last) >= line and self.first_line(first) <= line
+                              for first, last in shape.items) > 1:
+                found.add(k)
+        return found
+
+    def moved(self, k):
+        """The finding that hands a comment a split has moved to a hand."""
+        line = self.first_line(k)
+        return Finding(
+            line,
+            frozenset([line]),
+            "this comment ended a line of several elements that is split now: put it beside what it is about",
+            None)
 
     def _join(self, shape):
         """The list on one line, or None where something in it holds a line of its own or the line is too long."""
@@ -904,14 +997,44 @@ class Source:
         if shape.close - last > 1 or self.lang == "ts" or self._contained(shape):
             return True
         if self.lang == "cs":
-            return False
+            return self._ends_in_block(shape, last)
         if shape.trailing or self._leads_line(shape.close):
             return True
         # A statement that opens a block keeps its last elements apart from the block's first line.
         head = shape.open
         while head and "\n" not in self.gap(head - 1):
             head -= 1
-        return shape.depth == 0 and self.tokens[head].text in _PY_HEADERS
+        word = self.tokens[head].text
+        return shape.depth == 0 and word in _PY_HEADERS and (word not in _PY_SOFT or self._heads_block(shape.close))
+
+    def _heads_block(self, k):
+        """Whether the statement a closer outside every other bracket belongs to ends in a colon."""
+        depth = 0
+        while k + 1 < len(self.tokens):
+            if not depth and ("\n" in self.gap(k) or self.tokens[k + 1].kind == "comment"):
+                break
+            k += 1
+            depth += (self.tokens[k].text in _CLOSERS) - (self.tokens[k].text in (")", "]", "}"))
+        return self.tokens[k].text == ":"
+
+    def _ends_in_block(self, shape, last):
+        """Whether a C# tuple's last element ends in a lambda's block, whose brace the formatter lets no `)` follow."""
+        if shape.kind != "the elements of a tuple" or self.tokens[last].text != "}":
+            return False
+        k = self._opener(last)
+        if self.before(k).text == ")":
+            # An anonymous method's parameters, or the arguments of a constructor.
+            return self.before(self._opener(self.significant(k - 1, -1))).text == "delegate"
+        return self.before(k).text in ("=>", "delegate")
+
+    def _opener(self, k):
+        """The brace or parenthesis the closer at `k` closes."""
+        closer, opener = self.tokens[k].text, {"}": "{", ")": "("}[self.tokens[k].text]
+        depth = 1
+        while depth:
+            k -= 1
+            depth += (self.tokens[k].text == closer) - (self.tokens[k].text == opener)
+        return k
 
     def _own_lines(self, k, stop, indent, closer=None):
         """The blanks from token `k` to `stop`, each comment between them kept beside what it follows or leads."""
@@ -945,12 +1068,30 @@ class Source:
         if not inner:
             return []
         # Lines aligned under the element or under its list's bracket are moved from there, and others from the line's
-        # own indentation.
-        least = min(end - at for at, end in inner)
+        # own indentation, or from their own where that is less.
+        least, step = min(end - at for at, end in inner), INDENT[self.lang]
+        indent = min(least, len(self.indent(start)))
         aligned = (self.column(start), self.column(self.tokens[shape.open].end))
         old = max((place for place in aligned if place <= least), default=0)
-        old = max(old, len(self.indent(start)))
+        old = max(old, indent)
+        # One step in, a line stands under a short opening by chance, unless it is right under it or in its bracket.
+        if least == indent + step and least - old > 1:
+            old = indent
+        # What a bracket of the element's own holds, no deeper than the line that bracket opens on, goes a step past it.
+        if least == indent and all(self._inside(first, end) for at, end in inner if end - at == least):
+            old = least - step
         return [(at, end, " " * max(0, end - at + column - old)) for at, end in inner]
+
+
+    def _inside(self, first, offset):
+        """Whether the line whose text starts at `offset` opens inside a bracket opened from token `first` on."""
+        depth = 0
+        for k in range(first, len(self.tokens)):
+            token = self.tokens[k]
+            if token.start >= offset:
+                return depth > 0 and token.text not in (")", "]", "}")
+            depth += (token.text in _CLOSERS) - (token.text in (")", "]", "}")) if token.kind == "punct" else 0
+        return False
 
 
 def _apply(text, edits):
@@ -976,16 +1117,23 @@ def _moved(touched, old, new):
 
 
 def judge(lang, text, touched=None):
-    """The findings of one file: all, or those a touched line is one of the lines of."""
-    return [found for found in Source(lang, text).findings() if touched is None or found.lines & touched]
+    """The findings of one file: all, or those a touched line is one of the lines of.
+
+    The closers after a list count in the width of a touched line alone, as the comment gate counts them: a tree
+    declared clean holds such lines from before they counted.
+    """
+    found = Source(lang, text).findings(tail=touched is not None)
+    return [each for each in found if touched is None or each.lines & touched]
 
 
 def fix(lang, text, touched=None):
-    """The text with every list it can reshape in shape, and the findings left to a hand.
+    """The text with every list it can reshape in shape, and the findings left to a hand, a moved comment's among them.
 
     Each pass takes the outermost lists that share no line, since a list moved moves what is in it.
     """
     before = said(lang, text)
+    # By their place among the tokens, which no fix changes.
+    displaced = set()
     while True:
         source = Source(lang, text)
         found = [f for f in source.findings() if touched is None or f.lines & touched]
@@ -996,9 +1144,10 @@ def fix(lang, text, touched=None):
             if source.first_line(opens) <= taken or not (planned := source.edits(finding)):
                 continue
             edits += planned
+            displaced |= source.displaced(shape, planned)
             taken = source.last_line(shape.close)
         if not edits:
-            return text, found
+            return text, sorted([*found, *(source.moved(k) for k in displaced)], key=lambda finding: finding.line)
         fixed = _apply(text, edits)
         if said(lang, fixed) != before:
             raise Unreadable(f"a fix near line {found[0].line} would change more than blanks, so nothing is written")

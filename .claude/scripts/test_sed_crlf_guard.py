@@ -171,6 +171,27 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
             with self.subTest(command=command):
                 self.assertRefused(command, "crlf.txt")
 
+    def test_an_operator_in_an_unquoted_expansion_ends_no_command(self):
+        for command in (
+            "x=${x/;/ } sed -i s/one/uno/ crlf.txt",
+            "x=${x/ && / } sed -i s/one/uno/ crlf.txt",
+            "x=${x/(/<} sed -i s/one/uno/ crlf.txt",
+            "x=${x:-${y/|/ }>} sed -i s/one/uno/ crlf.txt",
+            "x=${x:-$((1 << 2))} sed -i s/one/uno/ crlf.txt",
+            "echo $${x; sed -i s/one/uno/ crlf.txt",
+            "echo $$#x; sed -i s/one/uno/ crlf.txt",
+            "x=\"${a:-\"b c\"}\" sed -i s/one/uno/ crlf.txt",
+            "x=\"${a:-\"it's ; b\"}\" sed -i s/one/uno/ crlf.txt",
+            "x=\"${a:-${b}}\" sed -i s/one/uno/ crlf.txt",
+            # A command line inside one is still read.
+            "x=${x:-$(true; sed -i s/one/uno/ crlf.txt)}",
+            "x=${x:-<(true; sed -i s/one/uno/ crlf.txt )}",
+            "${ true; sed -i s/one/uno/ crlf.txt; }",
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(command, "crlf.txt")
+        self.assertAdmitted("x=${x:-; sed -i s/one/uno/ crlf.txt }")
+
     def test_a_substitution_leaves_the_operands_after_it_judged(self):
         # The parentheses of an unquoted `$(…)` were read as a subshell, so the `sed` lost every word after it and its
         # literal file operand went unjudged.
@@ -544,6 +565,13 @@ class ARewriteOfATrackedCrlfFileIsRefused(ACheckout):
         msys = "/" + drive[0].lower() + rest.replace("\\", "/")
         self.assertRefused(f"sed -i 's/one/uno/' '{msys}/crlf.txt'", f"{msys}/crlf.txt")
         self.assertRefused(f"cd '{msys}/sub' && sed -i 's/one/uno/' inner.txt", "inner.txt")
+
+    @unittest.skipUnless(os.name == "nt", "`/tmp` is a mount of Git Bash's on Windows alone")
+    def test_git_bashs_tmp_is_the_users_temp_directory(self):
+        with mock.patch.object(GUARD.GRAMMAR, "git_bash_tmp", lambda: self.root):
+            self.assertRefused("sed -i 's/one/uno/' /tmp/crlf.txt", "/tmp/crlf.txt")
+            self.assertRefused("cd /tmp/sub && sed -i 's/one/uno/' inner.txt", "inner.txt")
+            self.assertAdmitted("sed -i 's/one/uno/' /tmp/lf.txt")
 
     def test_a_glob_is_expanded_as_bash_would(self):
         # Review R7: the refusal names the file the glob matched, since the pattern is not what is tracked.

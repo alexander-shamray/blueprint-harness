@@ -1353,7 +1353,14 @@ class LaunchTests(InRoot):
     def test_a_pull_requests_runs_are_over_only_once_each_completed_in_time(self):
         oid = "c" * 40
         # blueprint-backend's run 49251992665 as GitHub answered it on 2026-12-14, its last write after a rerun.
-        done = {"id": 49251992665, "status": "completed", "conclusion": "success", "updated_at": "2026-12-14T10:04:19Z"}
+        ours = {"full_name": "o/r"}
+        done = {
+            "id": 49251992665,
+            "status": "completed",
+            "conclusion": "success",
+            "updated_at": "2026-12-14T10:04:19Z",
+            "head_repository": ours,
+            "repository": ours}
         at = datetime(2026, 12, 14, 10, 4, 19, tzinfo=timezone.utc).timestamp()
 
         def over(runs, by=at, total=None, head=oid, code=0):
@@ -1375,6 +1382,12 @@ class LaunchTests(InRoot):
         self.assertEqual(["pr", "view", "2771"], asked[0][0][:3])
         self.assertIn(f"head_sha={oid}", asked[1][0][1])
         self.assertEqual({"root"}, {cwd for _, cwd in asked})
+        # A fork's pull request at the same commit has runs of its own, which end when they end.
+        for theirs in ({"full_name": "someone/r"}, None):
+            with self.subTest(theirs=theirs):
+                going = {**done, "status": "in_progress", "head_repository": theirs}
+                self.assertTrue(over([done, going])[0])
+                self.assertFalse(over([going])[0])
         for name, given in {
             "one goes on": dict(runs=[done, {**done, "status": "in_progress"}]),
             "one completed later": dict(runs=[done], by=at - 1),
@@ -4797,6 +4810,37 @@ class WakeTests(InRoot):
         self.assertEqual(before, (state_dir() / "state.json").read_bytes())
         self.assertFalse((state_dir() / "bodies").exists())
 
+    def test_a_part_record_no_reader_can_take_leaves_the_claim_as_it_was(self):
+        self.parts_night()
+        kept = self.tree / dr.PART_RECORD
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shaped = {"branch": "feat/a1", "head": "x", "paths": ["src/a.cs"]}
+        kept.write_text(json.dumps(shaped), encoding="utf-8")
+        self.assertEqual(shaped, dr._part_record(self.tree, "feat/a1"))
+        for name, text in {
+            "nested past the reader": "[" * 100_000,
+            "larger than a record": json.dumps(shaped) + " " * dr.RESULT_CAP
+        }.items():
+            with self.subTest(name):
+                kept.write_text(text, encoding="utf-8")
+                self.assertIsNone(dr._part_record(self.tree, "feat/a1"))
+        if hasattr(os, "mkfifo"):
+            kept.unlink()
+            os.mkfifo(kept)
+            self.assertIsNone(dr._part_record(self.tree, "feat/a1"))
+
+    def test_a_resume_record_nested_past_the_reader_is_refused_and_not_a_crash(self):
+        self.parts_night()
+        kept = self.tree / dr.RESUME_RECORD
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text("[" * 100_000, encoding="utf-8")
+        self.assertFalse(dr._yields_from(self.tree, dr.git(self.tree, "branch", "--show-current").strip()))
+        entry = {"worktree": os.path.relpath(self.tree).replace("\\", "/"), "branch": "feat/a1", "issues": [1]}
+        said = dr.record_handback(".", RUN, "A1", entry, "")
+        self.assertIn(f"resume not recorded A1: {dr.RESUME_RECORD} could not be read", said)
+        with self.assertRaisesRegex(dr.Refusal, "the executor's own"):
+            dr.verdict_script(self.tree, "A1", [1], ["true"])
+
     def test_the_question_is_refused_outside_a_merged_part_of_a_running_group(self):
         self.parts_night()
         code, said = self.ask("src/a/four.cs", merged=lambda _branch: False)
@@ -7137,8 +7181,8 @@ class ResumeTests(InRoot):
                 "line 2 has a .receipt ending no spelled name: \"RECEIPT = Path(__file__).with_suffix('.receipt')\""),
             (
                 lambda: (self.root / RESUMED_TREE / SCRIPT).write_text(
-                   f'"""Writes {own}."""\nRECEIPT = f"{{STEM}}.receipt"\n',
-                   encoding="utf-8"),
+                    f'"""Writes {own}."""\nRECEIPT = f"{{STEM}}.receipt"\n',
+                    encoding="utf-8"),
                 {},
                 "line 2 has a .receipt ending no spelled name"),
             # The line quoted is the one numbered, though a form feed above it breaks lines for splitlines.
@@ -7560,8 +7604,8 @@ class ResumeTests(InRoot):
                 f"{REPLACEMENT} is not a file"),
             (
                 lambda: (self.root / RESUMED_TREE / REPLACEMENT).write_text(
-                   f"RECEIPT = '{Path(REPLACEMENT).name}.receipt'\nif ANCHOR not in body:\n    fail()\n",
-                   encoding="utf-8"),
+                    f"RECEIPT = '{Path(REPLACEMENT).name}.receipt'\nif ANCHOR not in body:\n    fail()\n",
+                    encoding="utf-8"),
                 REPLACEMENT,
                 (),
                 "tests an anchor before any line tests whether the edit is already"),
@@ -7582,8 +7626,8 @@ class ResumeTests(InRoot):
                 f"{RESUMED_TREE} is at {OID}, not the hand-back's {HEAD}"),
             (
                 lambda: (self.root / RESUMED_TREE / f"{REPLACEMENT}.receipt").write_text(
-                   f"head {HEAD}\napplied\n",
-                   encoding="utf-8"),
+                    f"head {HEAD}\napplied\n",
+                    encoding="utf-8"),
                 REPLACEMENT,
                 (str(self.root / "run-locally.md"),),
                 f"{REPLACEMENT}.receipt already reads applied"),
@@ -8921,14 +8965,17 @@ class ReadyToMergeTests(TwoAtWork):
         first = "refused: B1 is ready to merge and goes before a sync\n"
         self.came_back()
         self.assertEqual((first, first), sync())
-        # What its launch would not do now holds no sync: the red main stands, or the conductor left the night no seat.
+        # What its launch would not do now holds no sync: the red main stands, or it was refused.
         past = ("", "refused: 'x' is not a sync head\n")
         self.assertEqual(past, sync(70))
         state = dr.load_state(state_dir())
-        for left in ({"pairs": 0}, {"groups": {"B1": {**state["groups"]["B1"], "launch_refused": "no"}}}):
-            dr.save_state(state_dir(), {**state, **left})
-            with self.subTest(left):
-                self.assertEqual(past, sync())
+        refused = {**state["groups"]["B1"], "launch_refused": "no"}
+        dr.save_state(state_dir(), {**state, "groups": {"B1": refused}})
+        self.assertEqual(past, sync())
+        # The conductor left the night no seat, for a group or for a sync.
+        dr.save_state(state_dir(), {**state, "pairs": 0})
+        for said in sync():
+            self.assertIn("refused: pool: the conductor lowered this night to 0", said)
         state["groups"]["B1"]["reviewed"] = None
         dr.save_state(state_dir(), state)
 

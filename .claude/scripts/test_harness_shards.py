@@ -474,6 +474,15 @@ class ATargetPinsItsOwnClasses(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(TypeError):
                 self.declared(body)
 
+    def test_the_programs_a_targets_suites_need_are_read_and_another_shape_is_refused(self):
+        with mock.patch("importlib.import_module", return_value=types.SimpleNamespace(PROGRAMS={"test_x": ["node"]})):
+            self.assertEqual({"test_x": {"node"}}, SHARD.local_programs())
+        self.assertEqual({}, SHARD.local_programs("no_such_local_module_here"))
+        for programs in (["node"], {"test_x": "node"}, {"test_x": ["$(id)"]}, {3: ["node"]}):
+            with self.subTest(programs=programs), self.assertRaises(TypeError), \
+                    mock.patch("importlib.import_module", return_value=types.SimpleNamespace(PROGRAMS=programs)):
+                SHARD.local_programs()
+
     def test_a_module_whose_own_import_fails_is_raised(self):
         with self.assertRaises(ModuleNotFoundError):
             self.declared("import a_module_nobody_has\n")
@@ -1080,6 +1089,12 @@ class TheRecordedSeconds(unittest.TestCase):
         for system in ("darwin", "linux", "win32"):
             with self.subTest(system=system):
                 self.assertGreater(len(classes & set(SHARD.recorded(system))), len(classes) / 2)
+
+    def test_the_committed_file_times_each_serial_class_on_each_ci_system(self):
+        # Such a class weighs `SERIAL_WORKERS` times its seconds in a slice, so one costed by its count skews the cut.
+        for system in ("darwin", "linux", "win32"):
+            with self.subTest(system=system):
+                self.assertEqual(set(), SHARD._SERIAL - set(SHARD.recorded(system)))
 
     def test_a_file_that_gives_no_times_is_said_and_loses_no_test(self):
         for text in (
