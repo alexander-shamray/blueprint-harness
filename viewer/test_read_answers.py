@@ -154,7 +154,10 @@ class AnswerTests(ServerCase):
     def test_the_card_says_why_it_is_asked_and_whether_a_conductor_is_there(self):
         found, desk = self.replies()
         self.assertEqual(self.asked["Q1"]["card"], found["Q1"]["reply"]["card"])
-        self.assertEqual((RUN, 500, False, {"Q3": "elsewhere", "shop#3": "elsewhere"}), tuple(desk.values()))
+        at = self.asked["Q3"]["answered"]
+        self.assertEqual(
+            (RUN, 500, False, {"Q3": "elsewhere", "shop#3": "elsewhere"}, {"Q3": at, "shop#3": at}),
+            tuple(desk.values()))
         self.put(self.run / "lock.json", {"pid": 10, "started": 1.0})
         self.assertTrue(self.replies()[1]["conductor"])
 
@@ -166,13 +169,12 @@ class AnswerTests(ServerCase):
         self.assertEqual(("refused", "неясно", "Первый"), (found["state"], found["refused"], found["text"]))
         self.assertEqual(200, self.post(text="Второй")[0])
         self.assertEqual("sent", self.replies()[0]["Q1"]["reply"]["state"])
+        at = conduct_board.stamp()
         self.put(
             self.run / "questions.json",
-            {
-                **self.asked,
-                "Q1": {**self.asked["Q1"], "answered": conduct_board.stamp(), "answer": "x", "by": "viewer"}})
+            {**self.asked, "Q1": {**self.asked["Q1"], "answered": at, "answer": "x", "by": "viewer"}})
         found, desk = self.replies()
-        self.assertEqual((False, "viewer"), ("Q1" in found, desk["given"]["Q1"]))
+        self.assertEqual((False, "viewer", at), ("Q1" in found, desk["given"]["Q1"], desk["recorded"]["Q1"]))
 
     def test_a_question_put_off_stands_among_the_days_to_come(self):
         ahead = (date.today() + timedelta(days=3)).isoformat()
@@ -189,7 +191,10 @@ class AnswerTests(ServerCase):
         recorded = (conduct_board.now() + timedelta(seconds=1)).isoformat(timespec="milliseconds")
         off = {**self.asked["Q1"], "until": "2099-01-01", "put_off": [{"at": recorded}]}
         self.put(self.run / "questions.json", {**self.asked, "Q1": off})
-        self.assertEqual("viewer", self.replies()[1]["given"]["Q1"])
+        found, desk = self.replies()
+        self.assertEqual(
+            ("viewer", recorded, recorded),
+            (desk["given"]["Q1"], desk["recorded"]["Q1"], found["Q1"]["reply"]["recorded"]))
         self.put(
             self.run / "questions.json",
             {**self.asked, "Q1": {**off, "answered": conduct_board.stamp(), "answer": "x"}})

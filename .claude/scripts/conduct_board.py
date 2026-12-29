@@ -4297,7 +4297,7 @@ TOLD_UNTIL = {"ru": ", отложить до {until}", "en": ", put off until {u
 
 def inbox(directory):
     """{what it answers: an answer as the run viewer sent it, with its `state`: `sent`, `refused`, `recorded`, or
-    `elsewhere` where another answer came first}. A file out of shape is no answer."""
+    `elsewhere` where another answer came first, and when that was `recorded`}. A file out of shape is no answer."""
     questions, found = load(directory, "questions.json"), {}
     for path in sorted((Path(directory) / INBOX).glob("*.json")):
         key = path.stem
@@ -4314,7 +4314,7 @@ def inbox(directory):
         given = [asked for asked in about if asked["answered"] and (key in questions or later(
             asked["answered"],
             sent["at"]))]
-        off = any(later(each["at"], sent["at"]) for asked in about for each in asked.get("put_off", ()))
+        off = [each["at"] for asked in about for each in asked.get("put_off", ()) if later(each["at"], sent["at"])]
         state = ("recorded" if off or any(asked.get("by") == "viewer" for asked in given) else
                  "elsewhere" if given else "refused" if sent.get("refused") else "sent")
         found[key] = {
@@ -4322,6 +4322,7 @@ def inbox(directory):
             "until": sent["until"],
             "at": sent["at"],
             "state": state,
+            "recorded": max([*off, *(asked["answered"] for asked in given)], key=moment, default=""),
             "refused": sent["refused"] if isinstance(sent.get("refused"), str) else ""}
     return found
 

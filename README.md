@@ -364,10 +364,10 @@ a field for an answer of up to 500 characters, a day to put it off to and
 *Отправить*, which Ctrl+Enter presses too. What is typed stays through every
 refresh and a reload until it is taken. The page then says `отправлено`, and
 whether a conductor is there to take it; `принято` once the conductor has
-recorded it; or why it was refused, with the text kept. Where another answer
-came first it says that, and gives the text back. A question put off stands
-under *К дате* until its day, and its issue goes on being counted as waiting
-for the owner. With no conductor run open, on an issue outside its repositories
+recorded it, and when that was; or why it was refused, with the text kept.
+Where another answer came first it says that and when, and gives the text back.
+A question put off stands under *К дате* until its day, and its issue goes on
+being counted as waiting for the owner. With no conductor run open, on an issue outside its repositories
 and on `agent-skip` work nobody asked about, the page takes no answer. It
 approves nothing: a merge or a script is approved at Claude Code's own prompt
 alone. How an answer travels, and what it does not prove, is

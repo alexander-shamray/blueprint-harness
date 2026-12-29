@@ -32,10 +32,11 @@ REPLY = {
     "text": "",
     "until": "",
     "refused": "",
+    "recorded": "",
     "card": {
         "why": "a night asks",
         "choices": [{"answer": "The first", "then": "a night takes it"}, {"answer": "The second", "then": ""}]}}
-DESK = {"run": RUN, "limit": 500, "conductor": True, "given": {}}
+DESK = {"run": RUN, "limit": 500, "conductor": True, "given": {}, "recorded": {}}
 
 
 class Runs(pages.Runs):
@@ -105,6 +106,14 @@ cases["one taken says so, and one answered elsewhere says so and gives the text 
     $(".given button").click(); await until(() => $("#yours").hidden, "put away"); await pause(3 * POLL); same($$(".given").length, 0, "for good"); }
   await opened([item()]); await post("/given", { ...given, ...listed([], { given: { Q1: "elsewhere" } }) }); await until(() => $(".given"), "an open card with no text");
 };
+cases["an answer the conductor recorded is told with its time"] = async () => {
+  const at = "2026-01-02T19:41:00", time = "02.01.2026, 19:41";
+  for (const [reply, want] of [[{ state: "recorded" }, `принято, записано ${time}`], [{ state: "recorded", until: "2099-01-02" }, `принято: отложено до 02.01.2099, записано ${time}`],
+    [{ state: "elsewhere" }, `уже есть ответ, данный не здесь, записано ${time}`]]) { await opened([item({ ...reply, recorded: at })]); same(says(), want, "on a card that stays"); }
+  for (const [how, want] of [["viewer", `Which of the two: принято, записано ${time}`], ["elsewhere", `Which of the two: уже есть ответ, данный не здесь, записано ${time}. Ваш текст: mine`]]) {
+    await opened([item()]); type(text(), "mine"); await post("/given", { ...given, ...listed([], { given: { Q1: how }, recorded: { Q1: at } }) }); await until(() => $(".given"), "the word");
+    same($(".given span").textContent, want, how); $(".given button").click(); await until(() => $("#yours").hidden, "put away"); }
+};
 cases["what was typed about an issue goes on in the question it got"] = async () => {
   const issue = { id: "shop#3", question: "", title: "Third", what: "say which" };
   await opened([item({ to: "shop#3", issue: "shop#3", card: {} }, issue)]); type(text(), "mine");
@@ -133,7 +142,7 @@ class AnswerPageTests(unittest.TestCase):
         for name, wrong in found.items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertEqual(8, len(found))
+        self.assertEqual(9, len(found))
 
 
 if __name__ == "__main__":
