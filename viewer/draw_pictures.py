@@ -1,6 +1,6 @@
-"""Draws the viewer's pictures under docs/images/ from the page as it is, over a made-up run.
+"""Draws the pictures of the viewer README.md links, and their other themes and skins, over a made-up run.
 
-`py -3.14 -m viewer.draw_pictures` draws every one, and with names, as `resources-light`, those alone. A browser shows a
+`py -3.14 -m viewer.draw_pictures` draws every one of `PICTURES`, and with names, as `resources-light`, those alone. A browser shows a
 sheet of the page's frames, each at its size, and takes the picture of it once every frame stands as it is to be shown.
 """
 
