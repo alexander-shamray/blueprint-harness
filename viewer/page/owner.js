@@ -14,6 +14,8 @@ const drafts = mem.drafts ?? {};
 // them. An opened row takes an answer where the server says so in its `reply`, and the conductor records it.
 const dayOnly = at => /^\d{4}-\d\d-\d\d$/.test(at), since = at => dayOnly(at) ? new Date(`${at}T00:00`).toLocaleDateString("ru") : day(at);
 const waited = at => { const m = Math.max(0, Math.round((Date.now() - new Date(dayOnly(at) ? `${at}T00:00` : at)) / 6e4)); return m < 2880 ? lasting(m) : `${Math.floor(m / 1440)} дн`; };
+// When the conductor recorded an answer; a server started before the page was changed does not say.
+const written = at => at ? `, записано ${since(at)}` : "";
 const ASKS = { answer: "Нужен ваш ответ", hand: "Сделать самому", day: "К дате" };
 // What an opened row says under its title.
 function askedOf(item, tasks, desk) {
@@ -64,14 +66,14 @@ function replyCard() {
     if (text.value || day.value || draft.went) drafts[key] = draft; else delete drafts[key];
     draw(); };
   const draw = () => {
-    const { state, refused, until } = item.reply, went = drafts[key]?.went ?? 0;
+    const { state, refused, until, recorded } = item.reply, went = drafts[key]?.went ?? 0;
     // Until the next answer about the runs says so itself, the page goes by its own sending.
     const sent = state === "sent" || Date.now() - went < 15e3, busy = sending || sent;
     for (const e of [text, day, ...choices.querySelectorAll("button")]) e.disabled = busy;
     send.disabled = busy || !text.value.trim() && !day.value; left.textContent = `${text.value.length} из ${desk.limit}`;
     says.className = sent ? "" : wrong || state === "refused" ? "bad" : "dim";
     says.textContent = sending ? "отправляется" : sent ? `отправлено: ${desk.conductor ? "оркестратор запишет ответ" : "оркестратор сейчас не работает, и ответ его дождётся"}` : wrong ? `не отправлено: ${wrong}`
-      : state === "refused" ? `не принято: ${refused}` : state === "recorded" && until ? `принято: отложено до ${since(until)}` : ""; };
+      : state === "refused" ? `не принято: ${refused}` : state === "recorded" || state === "elsewhere" ? `${state === "elsewhere" ? "уже есть ответ, данный не здесь" : until ? `принято: отложено до ${since(until)}` : "принято"}${written(recorded)}` : ""; };
   const post = async () => {
     if (send.disabled) return;
     sending = true; wrong = ""; draw();
@@ -114,7 +116,7 @@ function settledRows(items, desk) {
     if (run !== desk.run) { forget(); return []; }
     draft.over ??= Date.now();
     if (how === "viewer" && Date.now() - draft.over > LINGER) { forget(); return []; }
-    const row = el("div", "given"), gone = el("button", "", "Убрать"), says = how === "viewer" ? "принято" : how ? "уже есть ответ, данный не здесь" : "ответа больше не ждёт";
+    const row = el("div", "given"), gone = el("button", "", "Убрать"), says = how === "viewer" ? `принято${written(desk.recorded?.[to])}` : how ? `уже есть ответ, данный не здесь${written(desk.recorded?.[to])}` : "ответа больше не ждёт";
     gone.type = "button"; gone.dataset.key = `given/${key}`; gone.onclick = () => { forget(); showYours(latest.yours, latest.tasks); };
     row.append(el("span", "", `${draft.title}: ${says}${draft.text && how !== "viewer" ? `. Ваш текст: ${draft.text}` : ""}`), gone); return [row]; });
 }

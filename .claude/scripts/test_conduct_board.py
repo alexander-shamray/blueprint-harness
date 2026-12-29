@@ -4681,6 +4681,9 @@ class TheAnswersFromTheRunViewer(Workspace):
         self.assertEqual(
             ("recorded", "viewer"),
             (self.state("Q1"), cb.load(self.run_dir, "questions.json")["Q1"]["by"]))
+        self.assertEqual(
+            cb.load(self.run_dir, "questions.json")["Q1"]["answered"],
+            cb.inbox(self.run_dir)["Q1"]["recorded"])
         self.assertIn("answered before", self.answer("Q1", "The first.", "--by", "viewer")[1])
         self.assertFalse([line for line in self.wake() if line.startswith("answer ")])
         self.main("report", "--run", self.run_name)

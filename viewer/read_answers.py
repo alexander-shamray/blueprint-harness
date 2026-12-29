@@ -131,15 +131,17 @@ class Answers:
                 "issue": about if asked else to,
                 "closed": closed,
                 "card": asked.get("card") or {},
-                **{name: sent.get(name) or "" for name in ("state", "text", "until", "refused")}}
+                **{name: sent.get(name) or "" for name in ("state", "text", "until", "refused", "recorded")}}
         put_off = [item for item in yours["now"] if item["day"]]
         yours["now"] = [item for item in yours["now"] if not item["day"]]
         yours["dated"] = sorted([*yours["dated"], *put_off], key=lambda each: (each["day"], -each["holds"], each["id"]))
+        given = self._given(directory, inbox) if directory else {}
         yours["desk"] = directory and {
             "run": directory.name,
             "limit": ANSWER_LIMIT,
             "conductor": self._conducted(directory),
-            "given": self._given(directory, inbox)}
+            "given": {key: how for key, (how, _) in given.items()},
+            "recorded": {key: at for key, (_, at) in given.items()}}
 
     @staticmethod
     def _conducted(directory):
@@ -149,16 +151,17 @@ class Answers:
 
     @staticmethod
     def _given(directory, inbox):
-        """{what was asked, a question or its issue: `viewer` or `elsewhere`, by where its newest answer came from}."""
-        found, at = {}, {}
+        """{what was asked, a question or its issue: (`viewer` or `elsewhere`, by where its newest answer came from; when
+        that was recorded)}."""
+        found = {}
         for qid, asked in read_json(directory / "questions.json").items():
             if not isinstance(asked, dict) or not isinstance(asked.get("answered"), str):
                 continue
             for key in (qid, f"{asked.get('repo')}#{asked.get('issue')}"):
-                if key not in at or launched_after(asked["answered"], at[key]):
-                    found[key], at[key] = "viewer" if asked.get("by") == "viewer" else "elsewhere", asked["answered"]
+                if key not in found or launched_after(asked["answered"], found[key][1]):
+                    found[key] = "viewer" if asked.get("by") == "viewer" else "elsewhere", asked["answered"]
         # One put off here may have been answered elsewhere since, and where it was answered is what counts.
-        return {key: "viewer" for key, each in inbox.items() if each["state"] == "recorded"} | found
+        return {key: ("viewer", each["recorded"]) for key, each in inbox.items() if each["state"] == "recorded"} | found
 
     def answer(self, given):
         """Put the owner's answer to one thing that waits for them into the run's inbox, where the conductor finds it, or

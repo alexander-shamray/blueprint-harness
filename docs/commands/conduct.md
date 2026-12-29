@@ -1539,6 +1539,8 @@ start. `report` closes no run over one, but for a run the owner stopped.
 
 An answer given in another way in the meantime wins: the page then says so, and
 `question answer` without `--by viewer` prints that it left the page's aside.
+Either way the page says when the answer was recorded, by the question's
+`answered` or, for one put off, its `put_off`.
 
 **The first write of a server that only read** is taken under these conditions,
 each checked before the inbox is touched: the page's own `Host` and `Origin`,
