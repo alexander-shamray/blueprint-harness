@@ -1320,7 +1320,7 @@ class Repairs:
         # A record no line above names runs nowhere: its group ended, or never began, as an earlier attempt died.
         for cause, record in self.records.items():
             if self.unresumed:
-                if record.get("state") in (*ACTIVE, "limit"):
+                if record.get("state") in (*ACTIVE, "limit", "filed"):
                     record.update(state="limit", why=f"not resumed: {self.unresumed}")
             elif cause not in named and record.get("state") in (*ACTIVE, "limit", "filed"):
                 record.update(state="failed", why="an earlier attempt at the night ended before its repair did")
@@ -1947,7 +1947,7 @@ class Repairs:
                 f"no repair starts, until the owner runs `dispatch_board.py resume {run}`")
             self.closed = self.closed or "an earlier night's repair is held on the account the API refused"
             for cause in mine:
-                if self.records[cause].get("state") in ACTIVE:
+                if self.records[cause].get("state") in (*ACTIVE, "filed"):
                     self.records[cause].update(state="limit", why="held on the account the API refused")
             return mine
         code, out, err = self._board("resume", run)
@@ -1956,7 +1956,7 @@ class Repairs:
             self.notes.setdefault("repair_notes", []).append(why)
             for cause in mine:
                 # Not `verify`: a claimed merge is asked about again without a `resume`.
-                if self.records[cause].get("state") in ("running", "waiting"):
+                if self.records[cause].get("state") in ("running", "waiting", "filed"):
                     self.records[cause].update(state="limit", why=why)
             return mine
         if run != self.run and not self.halted():
