@@ -7,8 +7,10 @@
 .deal:has(> .task:enabled) { cursor: pointer; } .deal > .task { margin: 0; padding: 0; border: 0; background: none; }
 /* The keyboard's focus is one frame, the card's own, and never one within the other. */
 :is(.task:focus-visible, .deal:has(> .task:focus-visible)) { outline: 2px solid var(--focus); outline-offset: -1px; } .deal > .task:focus-visible { outline: none; }
-.task:disabled { cursor: default; }
+.task { container-type: inline-size; } .task:disabled { cursor: default; }
 .top { display: flex; align-items: flex-start; gap: var(--s2); } .top b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+/* Where it is narrow the title has a line of its own under the signs, and is no column of a few letters beside them. */
+@container (max-width: 420px) { .task .top { flex-wrap: wrap; } .task .top b { order: 1; flex: 1 0 100%; } }
 /* A long title is whole in its tooltip and in the open task. */
 .task:not([aria-current="true"]) .top b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .dim, small { color: var(--dim); font-size: var(--type-s); } .last { display: block; white-space: nowrap; overflow: hidden;

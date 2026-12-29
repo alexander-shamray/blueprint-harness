@@ -5,18 +5,28 @@
 /* A foldable that is opened has room for the list beside the journal. */
 @media (min-width: 600px) and (max-width: 760px) { body { grid: auto auto minmax(0, 1fr) / clamp(240px, var(--side, 46vw), 100vw - 320px) 7px minmax(0, 1fr); }
   main { margin: var(--s2) var(--s2) var(--s2) 0; } #split { display: block; } }
-/* A phone scrolls the page and nothing in it but the graph, so the list, the open journal and the search are a screen each. */
-@media (max-width: 599px) { html { scroll-padding-top: calc(env(safe-area-inset-top) + 68px); } body { display: block; height: auto; min-height: 100vh; min-height: 100dvh; } #resources, #sources, #sift, #foot, #card { max-height: none; }
-  nav, #log, #hits { overflow: visible; } nav, main, #lookup, #resources { overflow-anchor: none; } main { margin: var(--s2); } #scene { height: 72vh; height: 72dvh; } #seek, #search { flex: 1 1 100%; } kbd { display: none; }
+/* Where the graph is under its filters, those are a line until they are asked for, or they would leave it no room, and the
+   resources are the list's alone. */
+@media (max-width: 950px) { [data-screen="graph"] #resources { display: none; } #graph { grid-row: 3 / -1; } #filters { display: flex; align-items: center; } #sift:has(#filters[aria-expanded="false"]) > :is(#states, #islands) { display: none; } #find { flex: 1 1 180px; } }
+/* A phone, upright or on its side, scrolls the page and nothing in it but the graph, so the list, the open journal and the search
+   are a screen each. `phone` in record.js asks the same. */
+@media (max-width: 599px), (max-height: 559px) and (max-width: 950px) { html { scroll-padding-top: calc(env(safe-area-inset-top) + 68px); } body { display: block; height: auto; min-height: 100vh; min-height: 100dvh; } #resources, #sources, #sift, #foot, #card { max-height: none; }
+  nav, #log, #hits { overflow: visible; } nav, main, #lookup, #resources { overflow-anchor: none; } main { margin: var(--s2); } #scene { height: 72vh; height: 72dvh; } #seek, #search { flex: 1 1 100%; } kbd, #split { display: none; }
   [data-screen="list"] main, [data-screen="journal"] nav, :is([data-screen="journal"], [data-screen="search"]) :is(h1, #resources), [data-screen="journal"] #seek { display: none; }
   :is([data-screen="journal"], [data-screen="search"]) #back { display: block; }
-  #ways > .waited { display: block; margin-top: var(--s1); }
+  #ways { flex: 1 0 100%; } #ways > .waited { display: block; margin-top: var(--s1); }
   #whose { display: block; flex: 1 0 100%; margin: 0; font-size: 15px; overflow-wrap: anywhere; } #sifts { display: flex; flex: 1; align-items: center; min-width: 0; } #sifts span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #sifts::after { flex: none; } #sifts[aria-expanded="true"] { flex: 1 0 100%; }
   #bar:has(#sifts[aria-expanded="false"]) > :is(select, #search, label) { display: none; }
-  .task .top { flex-wrap: wrap; } .task .top b { order: 1; flex: 1 0 100%; }
   /* The name, the pages and the menu alone stay, or the head would take a third of the screen. */
   header { display: contents; } #top, [data-screen] #rest { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; padding: var(--s2) var(--s4); background: var(--card); } #themes { margin-left: auto; }
+  #top { flex-wrap: nowrap !important; } #top > * { flex: none; } #top h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #top { position: sticky; top: 0; z-index: 1; margin-top: calc(-1 * env(safe-area-inset-top)); padding-top: calc(env(safe-area-inset-top) + var(--s2)); box-shadow: var(--lift); } }
+/* On its side it has the width for the search and what is said beside it and no height to give them a line each. */
+@media (min-width: 600px) and (max-height: 559px) and (max-width: 950px) { #seek { flex: 1 1 200px; } }
+/* A phone's row gives its title the rest of the line, where one line for all of it would leave a few letters. */
+@media (max-width: 599px), (max-height: 559px) and (max-width: 950px) { @container (min-width: 480.02px) and (max-width: 760px) { #runs .job > .name { grid-column: 4 / -1; } #runs .job > .doing { grid-column: 4 / 6; } } }
+/* The narrowest: a closed foldable whose system writes larger. */
+@media (max-width: 319px) { #top { gap: var(--s1) !important; padding-inline: var(--s1) !important; } }
 /* Short, and none for a reader who asked for none: what is opened unrolls, and a number that has changed drops in. */
 @media (prefers-reduced-motion: no-preference) {
   :is(#theme:popover-open, #how, #found, [data-opened]), :is(#resources, #archive)[open] > :not(summary) { animation: unroll var(--quick) ease-out; } .changed { display: inline-block; animation: drop var(--slow) ease-out; }
@@ -28,7 +38,8 @@
   button, input:not([type="checkbox"], [type="radio"]), select, summary, #finds li { min-width: 44px; min-height: 44px; } summary { padding-block: 12px; }
   label:has([type="checkbox"], [type="radio"]), #archive > label { display: flex; align-items: center; gap: 8px; min-height: 44px; } [type="checkbox"], [type="radio"] { width: 24px; height: 24px; }
   :is(#red, #sources, .tasks, .traced, .rest-of, #card, #foot) a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
-  #finds li { align-content: center; }
+  #finds li { align-content: center; } kbd { display: none; }
+  .tally button { text-align: center; } #card ul { padding: 0; list-style: none; } #card li small { display: block; }
   #views { grid: repeat(auto-fit, 44px) / auto-flow 44px; } #views button { width: 44px; height: 44px; }
   #how { right: 60px; width: min(420px, 100% - 68px); } @container (max-height: 299px) { #how { right: 108px; width: min(420px, 100% - 116px); } } @container (max-height: 155px) { #how { right: 156px; width: min(420px, 100% - 164px); } }
   #split { position: relative; } #split::after { content: ""; position: absolute; z-index: 1; inset: 0 -19px; }

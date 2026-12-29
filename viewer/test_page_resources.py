@@ -98,24 +98,24 @@ class ResourcesPageTests(RunsCase):
             (
                 "Неделя Claude",
                 None,
-                "использовано 70,5 %",
+                "использовано 70,5\u00a0%",
                 ["fill dim", "70.5%"],
                 "хватит до сброса, сброс 28.12 02:00",
-                ["5 часов: использовано 37,5 %, сброс 13:00"]),
+                ["5 часов: использовано 37,5\u00a0%, сброс 13:00"]),
             tuple(card[key] for key in ("name", "sign", "figure", "bar", "line", "rest")))
-        self.assertEqual("Неделя Claude использовано 70,5 %", quiet["strip"])
+        self.assertEqual("Неделя Claude использовано 70,5\u00a0%", quiet["strip"])
         card = near["cards"]["limit"]
         # The worse window has the card whole, so no sign stands beside a figure that is well.
         self.assertEqual(
             (
                 ["sign bad", "✗"],
                 "5 часов Claude",
-                "использовано 95 %",
+                "использовано 95\u00a0%",
                 ["fill bad", "95%"],
                 "сброс 13:00",
-                ["неделя: использовано 70 %, хватит до сброса, сброс 28.12 02:00"]),
+                ["неделя: использовано 70\u00a0%, хватит до сброса, сброс 28.12 02:00"]),
             tuple(card[key] for key in ("sign", "name", "figure", "bar", "line", "rest")))
-        self.assertEqual("✗5 часов Claude использовано 95 %", near["strip"])
+        self.assertEqual("✗5 часов Claude использовано 95\u00a0%", near["strip"])
         card = unread["cards"]["limit"]
         self.assertEqual(
             ("нет данных", None, None, "файла нет"),
@@ -134,7 +134,7 @@ class ResourcesPageTests(RunsCase):
         [shown] = self.resources(given, limits=[self.week()])
         self.assertEqual(["agents", "machine", "limit", "checks"], list(shown["cards"]))
         self.assertEqual(
-            "Агенты 4 из 5 работают · Ноутбук загружен на 40 % · Неделя Claude использовано 70 % · Проверки GitHub ждут до 4 мин",
+            "Агенты 4 из 5 работают · Ноутбук загружен на 40 % · Неделя Claude использовано 70\u00a0% · Проверки GitHub ждут до 4 мин",
             shown["strip"])
         self.assertEqual("4 из 5 агентов", shown["pool"])
         # Each is one line until its name is pressed, says nothing twice, and has no sign while all is well.
@@ -192,7 +192,7 @@ class ResourcesPageTests(RunsCase):
                     week,
                     {"level": "ok", "left": 62.5, "name": "5 часов", "detail": "сброс 13:00", "at": self.ago(five)}])
             return shown["cards"]["limit"]["age"], shown["cards"]["limit"]["rest"]
-        line = "5 часов: использовано 37,5 %, сброс 13:00"
+        line = "5 часов: использовано 37,5\u00a0%, сброс 13:00"
         self.assertEqual(("", [f"{line}, данные 40 минут назад"]), said(self.week(), 40))
         self.assertEqual(("данные 40 минут назад", [line]), said(self.week(at=self.ago(40)), 40))
         self.assertEqual(("", [f"{line}, данные 40 минут назад"]), said(self.week(None, "dim", at=None), 40))

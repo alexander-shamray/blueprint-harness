@@ -391,7 +391,7 @@ const KEPT = {
 };
 // Each chip of the filters is a control of its own.
 const FILTERS = "#states button, #islands button";
-const PASSED = { "a": "leads out of the page", ".lack": "opens the sources, kept as #data's", "#themes": "opens the menu, which closes by itself", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#back": "leads back a step", "#log .edge": "brings the rest of the journal, whose place is kept", "#sifts": "unfolds the journal's selects, which are kept as their own", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
+const PASSED = { "a": "leads out of the page", ".lack": "opens the sources, kept as #data's", "#themes": "opens the menu, which closes by itself", "#mine": "leads to the journal, which is kept as #view's", "#pool": "opens the panel, which is kept as its summary's", "#yours": "takes the focus alone", "#back": "leads back a step", "#log .edge": "brings the rest of the journal, whose place is kept", "#sifts": "unfolds the journal's selects, which are kept as their own", "#filters": "unfolds the graph's filters, which are kept as their own", "#yours .owed button": "copies", "#log .entry summary": "one entry's own output, of thousands" };
 const CONTROL = "button, input, select, textarea, summary, a, canvas, [tabindex], [contenteditable]";
 const unnamed = () => $$(CONTROL).filter(e => ![...Object.keys(KEPT), FILTERS, ...Object.keys(PASSED)].some(names => e.matches(names)));
 """

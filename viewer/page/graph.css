@@ -1,6 +1,6 @@
 #graph { grid-column: 1 / -1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
 #sift { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: center; padding: var(--s2) var(--s3); min-width: 0; max-height: 40vh; overflow: auto; }
-#sift > span { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; } #sift > #states { flex: 1 0 100%; }
+#sift > span { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; } #sift > #states { flex: 1 0 100%; } #filters { display: none; }
 /* A chip of a filter is as the journal's while it lets its tasks through; let go, it recedes. The new alone are asked for. */
 .chip[aria-pressed="false"]:not(.sole) { border-style: dashed; color: var(--dim); text-decoration: line-through; } .chip[aria-pressed="false"]:not(.sole) span { color: inherit; }
 .chip.sole[aria-pressed="true"] { background: var(--dim); border-color: var(--dim); color: var(--bg); } .chip.sole[aria-pressed="true"] span { color: inherit; }
