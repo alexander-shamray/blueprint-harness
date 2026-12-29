@@ -352,7 +352,6 @@ class AGreenTryCloses(Simulated):
         left = self.start(state=tried, now=tried["now"] + 30 * MINUTE, runs=pushed)
         self.assertIn("red at abc123 until attempt 3 passed", left["closed"])
 
-
     def test_an_issue_the_retry_closed_and_a_person_reopened_is_not_closed_again(self) -> None:
         tried = self.start(now=RED_AT + 15 * MINUTE, outage_ends=RED_AT)
         closed = self.start(state=tried, now=tried["now"] + 30 * MINUTE)
@@ -396,6 +395,79 @@ class AGreenTryCloses(Simulated):
         again = "Red again at abc123 on attempt 2: https://github.com/o/r/actions/runs/41"
         left = self.green_try(run(60, "success", event="schedule"), comments=(again,))
         self.assertIn("Cause: ", left["closed"], left["out"])
+
+
+class AGreenTryOfALaterRun(Simulated):
+    """The one try reran run 50, a newer push's or schedule's, and the issue's own run is 41."""
+    PULLED = {"name": "Pull the images", "conclusion": "success"}
+    GREEN = [{"name": "smoke (published images)", "conclusion": "success", "steps": [PULLED]}]
+    DUE = RED_AT + 15 * MINUTE
+
+    def after(self, *newer: dict, jobs: dict | None = None, event: str = "push", again: str = "50") -> dict:
+        tried = self.start(
+            now=self.DUE,
+            outage_ends=RED_AT,
+            runs=[run(50, sha="def456", event=event), run(event=event)],
+            jobs=TheRunnersRed.PULL)
+        self.assertEqual(50, tried["reruns"][0][0], tried["out"])
+        said = {
+            "user": BOT,
+            "created_at": "2026-12-15T00:00:00Z",
+            "body": f"Red again at def456 on attempt 2: https://github.com/o/r/actions/runs/{again}"}
+        return self.start(
+            state=tried,
+            now=self.DUE + 30 * MINUTE,
+            runs=[*newer, *tried["runs"]],
+            comments=[*tried["comments"], said],
+            jobs_of={"50": self.GREEN, **(jobs or {})})
+
+    def assert_left(self, left: dict, *named: str) -> None:
+        self.assertEqual("", left["closed"], left["out"])
+        said = self.written(left)[-1]
+        self.assertTrue(said.startswith("Left open: "), left["out"])
+        for part in named:
+            self.assertIn(part, said)
+        later = self.start(state=left)
+        self.assertEqual((0, len(left["comments"]), ""), (later["exit"], len(later["comments"]), later["closed"]))
+
+    def test_it_closes_where_it_did_what_the_issues_own_run_left_undone(self) -> None:
+        for event in ("push", "schedule"):
+            with self.subTest(event):
+                left = self.after(event=event)
+                for part in ("runs/41 at abc123", f"newer {event} run", "red at def456 until attempt 3 passed"):
+                    self.assertIn(part, left["closed"], left["out"])
+
+    def test_it_leaves_an_issue_whose_own_red_job_it_did_not_run(self) -> None:
+        skipped = [{**self.GREEN[0], "conclusion": "skipped", "steps": []}]
+        self.assert_left(self.after(jobs={"50": skipped}), "runs/50", " 41,")
+
+    def test_it_leaves_an_issue_whose_own_red_was_a_failed_test(self) -> None:
+        self.assert_left(self.after(jobs={"41": TheRunnersRed.TEST}), " 41,")
+
+    def test_a_later_red_again_needs_a_green_after_it(self) -> None:
+        red = run(60, sha="fed789", ends=self.DUE)
+        stray = run(70, "success", 1, "fff000", self.DUE)
+        # The newest run answers for the later red where it did its job, and not where it skipped it.
+        self.assertIn("runs/60 at fed789", self.after(stray, red, again="60", jobs={"70": self.GREEN})["closed"])
+        skipped = [{**self.GREEN[0], "conclusion": "skipped", "steps": []}]
+        self.assert_left(self.after(stray, red, again="60", jobs={"70": skipped}), " 41, 60,")
+
+    def test_a_run_still_going_between_is_waited_for(self) -> None:
+        left = self.after(run(70, "success", 1, "fff000", self.DUE), run(60, sha="fed789", ends=RED_AT + 600 * MINUTE))
+        self.assertEqual("", left["closed"], left["out"])
+        self.assertFalse([body for body in self.written(left) if body.startswith("Left open: ")])
+
+
+class TheRunnersRed:
+    """A job red at a step the target names, and one red at a step of its own."""
+    PULL = [{
+        "name": "smoke (published images)",
+        "conclusion": "failure",
+        "steps": [{"name": "Pull the images", "conclusion": "failure"}]}]
+    TEST = [{
+        "name": "smoke (published images)",
+        "conclusion": "failure",
+        "steps": [{"name": "Run the suite", "conclusion": "failure"}]}]
 
 
 class ANewerGreenPushRunCloses(Simulated):
