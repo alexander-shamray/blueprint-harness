@@ -741,7 +741,10 @@ root check or refresh from 16 to 10. The file is then cleared by `exec rm`,
 which takes the place of the wrapper's shell where an exit trap forked one
 for it: one process, not two, at the price of leaving with `rm`'s status,
 0 or 1 and never 2, rather than a certain 0, and a 1 then drops the hook's
-output. The trap stays for a wrapper that leaves early. The bound is the
+output. The trap stays for a wrapper that leaves early. One the harness kills
+at the limit runs neither, so under Git Bash the next wrapper of that name
+hands the same `rm` each file whose name holds the pid of a process that has
+ended, up to 50 a run: 163 had gathered in three days. The bound is the
 watchdog of `gh-read-bound.sh`'s `bounded`, on every host, because what runs
 under it is `run_hook`, a shell function: `timeout` would need a second bash
 to run one. It takes the hook's name from
