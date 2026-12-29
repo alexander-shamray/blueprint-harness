@@ -439,7 +439,7 @@ class AGreenTryOfALaterRun(Simulated):
 
     def test_it_leaves_an_issue_whose_own_red_job_it_did_not_run(self) -> None:
         skipped = [{**self.GREEN[0], "conclusion": "skipped", "steps": []}]
-        self.assert_left(self.after(jobs={"50": skipped}), "runs/50", " 41,")
+        self.assert_left(self.after(jobs={"50": skipped}), "runs/50", "of this issue, 41, so the close")
 
     def test_it_leaves_an_issue_whose_own_red_was_a_failed_test(self) -> None:
         self.assert_left(self.after(jobs={"41": TheRunnersRed.TEST}), " 41,")
