@@ -638,6 +638,27 @@ class DependsFormTests(unittest.TestCase):
         self.assertIn("#2's date to look again on, 2026-10-01, has come: one release", found[1])
 
 
+class TouchSetTests(unittest.TestCase):
+    def test_the_row_is_read_in_the_grammar_the_locality_verdict_reads(self):
+        for cell, paths in (
+            ("`src/a.py`, `docs/b.md`", {"src/a.py", "docs/b.md"}),
+            ("src/a.py, docs/b.md", {"src/a.py", "docs/b.md"}),
+            ("`src/{a,b}.py`", {"src/a.py", "src/b.py"}),
+            ("src/{a,b/{c,d}}.py, x.md", {"src/a.py", "src/b/c.py", "src/b/d.py", "x.md"}),
+            ("`{src,tests}/x/*.py`", {"src/x", "tests/x"}),
+            ("tests/Ordering.*", {"tests"}),
+            ("`src/a.py` (needed by docs/b.md, too), c.md", {"src/a.py", "c.md"}),
+            ("`payload`", {"payload"}),
+            ("*.md", {db.EVERYWHERE}),
+            ("none yet", set())
+        ):
+            with self.subTest(cell=cell), tempfile.TemporaryDirectory() as tree:
+                body = Path(tree) / db.PR_BODY
+                body.parent.mkdir(parents=True)
+                body.write_text(f"| Class | D |\n| Touch set | {cell} |\n", encoding="utf-8")
+                self.assertEqual(paths, db.touch_set(tree))
+
+
 class PathTests(unittest.TestCase):
     def claim(self, paths, gid="Z1", groups=(), issues=(), unknown=False):
         return db.Claim(frozenset(paths), frozenset(groups), frozenset(issues), unknown)
