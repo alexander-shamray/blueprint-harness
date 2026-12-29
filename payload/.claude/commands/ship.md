@@ -540,8 +540,9 @@ target*)
    ```
 
    Raise the stack as `docker compose -p <project>`, the project `take`
-   printed and no other; `release` takes it down. Its 3, an hour waited, and
-   its 2 are no stop: go without, and the PR body says so.
+   printed and no other; `release` takes it down with the images it built.
+   Its 3, an hour waited, and its 2 are no stop: go without, and the PR body
+   says so.
    (why: docs/commands/ship.md, *Step 2: a whole stack*)
 
    **One check holds whatever the class: a fix to a script under
