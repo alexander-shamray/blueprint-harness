@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 
+import gh_limit
 from dispatch_board import (
     CHILD_TIMEOUT,
     DISPATCHED,
@@ -24,14 +25,16 @@ from dispatch_board import (
 
 CREATE = "gh-issue-create.sh"
 # The exits CREATE gives before it calls GitHub's create: its arguments or the text refused, a failed read, and a
-# private target named.
-NOTHING_FILED = (2, 3, 5)
+# private target named; and the hourly limit's own, which it gives in place of any of them, or of the create's where
+# GitHub refused that call, so nothing is filed then either.
+NOTHING_FILED = (2, 3, 5, gh_limit.CODE)
 FILED = re.compile(r"https://github\.com/(?P<slug>[\w.-]+/[\w.-]+)/issues/(?P<number>[1-9][0-9]*)", re.ASCII)
 
 
 class NotFiled(Refusal):
     """The issue was refused before anything reached GitHub. Any other Refusal of `create` leaves that unknown.
-    `code` is the exit CREATE gives for it: 2 for its arguments or the text, 3 for a failed read, 5 for a private name."""
+    `code` is the exit CREATE gives for it: 2 for its arguments or the text, 3 for a failed read, 5 for a private name,
+    gh_limit.CODE for a call GitHub's hourly limit refused."""
 
     def __init__(self, why, code=2):
         super().__init__(why)
