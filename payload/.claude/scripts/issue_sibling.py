@@ -1,7 +1,7 @@
 """File one defect once, in the sibling repository whose code it is; gh-issue-sibling.sh is its entry point.
 
-Exit 2: refused; 3: a read failed; 5: the text names a private target; each with nothing published. 1: GitHub's answer
-is not known, so look there first. Why: docs/harness-boundaries.md, *Grant inventory and push helpers*."""
+Exit 2: refused; 3: a read failed; 5: the text names a private target; 75: GitHub's hourly limit refused a call; each
+with nothing published. 1: GitHub's answer is not known, so look there first. Why: docs/harness-boundaries.md, *Grant inventory and push helpers*."""
 
 import json
 import os

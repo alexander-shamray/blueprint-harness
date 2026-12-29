@@ -17,6 +17,7 @@ from unittest import mock
 
 import dispatch_board
 import dispatch_run
+import issue_filing
 import issue_sibling
 from review_helpers import BASH, ISSUE_HELPERS, SCRIPTS, setUpModule  # noqa: F401
 
@@ -27,10 +28,12 @@ GH = """#!/usr/bin/env bash
 here=$(cd "$(dirname "$0")" && pwd)
 printf '%s\\n' "$*" >> "$here/log"
 case "$*" in
+  "repo view ${LIMITED_READ-none} "*) echo "API rate limit exceeded for user ID 1" >&2; exit 1 ;;
   "repo view o/"*"--json visibility"*) grep "^$3 " "$here/visibility" | cut -d' ' -f2 | grep . ;;
   "repo view "*) [ -z "${NO_REPO-}" ] || exit 1; echo "o/$(basename "$PWD")" ;;
   "label list"*) printf '%s\\n' security bug test-gap critical high medium low harness code documentation test ;;
   "issue list"*) cat "$here/list" ;;
+  "issue create"*"${LIMITED_CREATE-none}"*) echo "API rate limit exceeded for user ID 1" >&2; exit 1 ;;
   "issue comment"*|"issue create"*) cat > "$here/published"; echo "${GH_SAYS-https://github.com/$SAID/issues/12}"
     exit "${GH_EXIT-0}" ;;
   *) echo "stub gh: unexpected: $*" >&2; exit 99 ;;
@@ -290,6 +293,16 @@ class TheSibling(unittest.TestCase):
             self.stops(1, "whether it was filed is not known")
             self.open({"number": 9, "title": "A total is short"})
             self.stops(1, "shop#9 did not end well, so look there first")
+
+    def test_a_create_the_hourly_limit_refused_is_nothing_filed_and_keeps_its_exit(self):
+        limits = str(self.parent / "limits")
+        with mock.patch.dict(os.environ, {"LIMITED_CREATE": "--title", "GH_LIMIT_DIR": limits}):
+            self.stops(75, "limit until")
+        # A read the limit refused before a create whose answer was lost says nothing of the create.
+        lost = {"LIMITED_READ": "o/vault", "GH_EXIT": "1", "GH_LIMIT_DIR": limits}
+        with mock.patch.dict(os.environ, lost), self.assertRaises(dispatch_board.Refusal) as raised:
+            issue_filing.create(self.parent / "shop", "o/shop", text(), "bug", "medium", "code", "hand")
+        self.assertNotIsInstance(raised.exception, issue_filing.NotFiled)
 
     def test_what_is_left_at_home_waits_on_the_sibling_and_not_on_the_owner(self):
         depends = self.file()[1].split("Depends on ")[1]
