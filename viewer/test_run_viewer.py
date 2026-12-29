@@ -138,6 +138,10 @@ class ServerTests(ServerCase):
                     style.write("\n")
                 self.assertNotEqual(was, named())
                 self.assertEqual(built(), named())
+                # A server started before a script was added serves none of it, and a page that took it would be dead.
+                with open(here / "page.html", "a", encoding="utf-8") as page:
+                    page.write('<script type="module" src="/page/added.js"></script>')
+                self.assertEqual("", named())
 
     def test_a_client_that_stalls_is_sent_nothing_more(self):
         with mock.patch.object(rv.Runs, "graph", side_effect=TimeoutError), self.assertRaises(ConnectionError):

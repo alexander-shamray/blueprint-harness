@@ -121,8 +121,16 @@ def phone_of(root):
 
 
 def page_version():
-    """What tells one state of the page's files from another. They are read anew, as they are for each answer."""
-    files = [HERE / "page.html", *(file for file, _ in PARTS.values()), *(HERE / "page" / f"{name}.css" for name in STYLES)]
+    """What tells one state of the page's files from another. They are read anew, as they are for each answer.
+
+    Empty while the page names a script this server, started before it, does not serve: no open page is to take that one.
+    """
+    if not set(re.findall(r'src="(/page/[^"]*)"', (HERE / "page.html").read_text(encoding="utf-8"))) <= set(PARTS):
+        return ""
+    files = [
+        HERE / "page.html",
+        *(file for file, _ in PARTS.values()),
+        *(HERE / "page" / f"{name}.css" for name in STYLES)]
     return hashlib.sha256(b"".join(hashlib.sha256(file.read_bytes()).digest() for file in files)).hexdigest()[:16]
 
 
