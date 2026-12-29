@@ -1,7 +1,8 @@
 """Draws the pictures of the viewer README.md links, and their other themes and skins, over a made-up run.
 
-`py -3.14 -m viewer.draw_pictures` draws every one of `PICTURES`, and with names, as `resources-light`, those alone. A browser shows a
-sheet of the page's frames, each at its size, and takes the picture of it once every frame stands as it is to be shown.
+`py -3.14 -m viewer.draw_pictures` draws every one of `PICTURES`, and with names, as `resources-light`, those alone. A
+browser shows a sheet of the page's frames, each at its size, and takes the picture of it once every frame stands as it
+is to be shown.
 """
 
 import argparse
@@ -80,7 +81,11 @@ LOG = (
     ("prompt", "", "", "Сделай задачу #1: корзина помнит выбранный магазин."),
     ("say", "", "", "Читаю, как корзина хранит **магазин** сейчас, и какие проверки это держат."),
     ("tool", "Grep", "store_id в src/cart", "src/cart/state.py:14"),
-    ("say", "", "", "Магазин живёт только в памяти. Сохраню его рядом с корзиной:\n\n```\ncart.store = store.id\ncart.save()\n```"),
+    (
+        "say",
+        "",
+        "",
+        "Магазин живёт только в памяти. Сохраню его рядом с корзиной:\n\n```\ncart.store = store.id\ncart.save()\n```"),
     ("tool", "Edit", "src/cart/state.py", "+ cart.store = store.id"),
     ("tool", "Bash", "py -3.14 -m unittest cart", "Ran 12 tests"),
     ("error", "", "test_store_is_kept: None != 7", "AssertionError: None != 7"),
@@ -189,7 +194,11 @@ def made_up():
     tasks = {
         key: {"title": title, "severity": severity, "kind": kind, "url": address(key), "why": ""}
         for key, (title, _, severity, kind, *_) in TASKS.items()}
-    tasks |= {f"{repo}#{n}": {"title": f"Готовая задача {n}", "severity": "medium", "kind": "bug", "url": address(f"{repo}#{n}")}
+    tasks |= {f"{repo}#{n}": {
+        "title": f"Готовая задача {n}",
+        "severity": "medium",
+        "kind": "bug",
+        "url": address(f"{repo}#{n}")}
               for repo, numbers in DONE.items() for n in numbers}
     nights = [{
         "repo": repo,
@@ -247,7 +256,8 @@ def made_up():
                 "open": True,
                 "started": ago(205),
                 "questions": [],
-                "steps": [{"id": f"S{n}", "status": "running", "kind": "run", "repo": repo} for n, repo in enumerate(GROUPS, 1)],
+                "steps": [{"id": f"S{n}", "status": "running", "kind": "run", "repo": repo}
+                          for n, repo in enumerate(GROUPS, 1)],
                 "log": True,
                 "counts": whole,
                 "pool": pool}],
@@ -267,10 +277,11 @@ def busy(answers):
         working=5,
         limit=6,
         free=1,
-        machine=machine(use=99, queue=112, marks={"use": "wait", "queue": "bad", "start": "ok"}, trouble={
-            "level": "wait",
-            "by": "queue",
-            "value": 112}),
+        machine=machine(
+            use=99,
+            queue=112,
+            marks={"use": "wait", "queue": "bad", "start": "ok"},
+            trouble={"level": "wait", "by": "queue", "value": 112}),
         idle=[{
             "seats": 1,
             "night": None,
@@ -296,8 +307,13 @@ def hot(answers):
 
 # Titles of several lengths for the hundred tasks.
 NAMES = (
-    "Держать бронь посылки, пока переносят окно доставки", "Сверка остатков", "Повторная отправка письма о возврате",
-    "Адрес без номера дома", "Печать накладной на узкой ленте", "Вес коробки с упаковкой", "Пропуск пустых строк при загрузке прайса")
+    "Держать бронь посылки, пока переносят окно доставки",
+    "Сверка остатков",
+    "Повторная отправка письма о возврате",
+    "Адрес без номера дома",
+    "Печать накладной на узкой ленте",
+    "Вес коробки с упаковкой",
+    "Пропуск пустых строк при загрузке прайса")
 
 
 def hundred(answers):
@@ -440,7 +456,10 @@ def handler(answers, port, sheet, stood):
                 return self._send(200, "text/html", sheet.encode(), "default-src 'self' 'unsafe-inline'", keep=True)
             if self.path == "/drawn":
                 stood.wait(120)
-                return self._send(200, "image/svg+xml", b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
+                return self._send(
+                    200,
+                    "image/svg+xml",
+                    b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
             return super().do_GET()
 
         def do_POST(self):
@@ -505,7 +524,11 @@ def draw(name, into=IMAGES):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("names", nargs="*", metavar="name", help="a picture's file name without .png; with none, every one")
+    parser.add_argument(
+        "names",
+        nargs="*",
+        metavar="name",
+        help="a picture's file name without .png; with none, every one")
     parser.add_argument("--into", type=Path, default=IMAGES, help="the directory the pictures go to")
     args = parser.parse_args(argv)
     if unknown := [name for name in args.names if name not in PICTURES]:
