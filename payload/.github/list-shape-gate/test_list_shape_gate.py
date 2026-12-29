@@ -87,6 +87,33 @@ class CSharp(Shapes):
             f"int[] x =\n[\n    {LONG},\n    {LONG},\n    c\n];\n",
         )
 
+    def test_an_initialiser_of_one_member_opens_where_a_list_in_it_splits(self):
+        # Its member on a line of its own may leave room for the list.
+        name = "a" * 36
+        for head in ("new P", "new", "new Of<P>(b)", "y with", "new N.P[]"):
+            with self.subTest(head=head):
+                self.fixes(
+                    "cs",
+                    f"    var request = {head} {{ Content = new StringContent({name}, {name}, type) }};\n",
+                    f"    var request = {head}\n    {{\n        Content = new StringContent({name}, {name}, type)\n"
+                    "    };\n")
+        opened = f"var x = new P\n{{\n    A = Of(\n        {LONG},\n        {LONG})\n}};\n"
+        for before in (f"Of({LONG}, {LONG})", f"Of({LONG},\n    {LONG})"):
+            with self.subTest(before=before):
+                self.fixes("cs", f"var x = new P {{ A = {before} }};\n", opened)
+        self.fixes(
+            "cs",
+            f"Send(new P {{ A = new Q {{ B = Of({LONG}, {LONG}) }} }});\n",
+            "Send(new P\n{\n    A = new Q\n    {\n        B = Of(\n"
+            f"            {LONG},\n            {LONG})\n    }}\n}});\n")
+
+    def test_an_initialiser_of_one_member_stays_where_its_list_joins_and_no_other_brace_opens(self):
+        self.fixes("cs", "var x = new P { A = Of(a,\n    b) };\n", "var x = new P { A = Of(a, b) };\n")
+        self.fixes(
+            "cs",
+            f"if (x is P {{ A: Of({LONG}, {LONG}) }})\n{{\n}}\n",
+            f"if (x is P {{ A: Of(\n    {LONG},\n    {LONG}) }})\n{{\n}}\n")
+
     def test_a_column_that_would_fit_one_line_is_kept(self):
         self.keeps("cs", "Send(\n    a,\n    b);\n")
 
