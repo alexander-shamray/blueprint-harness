@@ -3951,6 +3951,30 @@ class WakeTests(InRoot):
                 lines = cli("wake", RUN, "--today", "2026-11-01")
                 self.assertEqual((woken, ending), ([text for text in lines if text.startswith("freed ")], lines[-1]))
 
+    def test_no_text_of_an_issue_the_owner_did_not_open_frees_its_row(self):
+        # Its author, a workflow or another person, could write the section, and the lift read it as the owner's word.
+        dr.save_state(state_dir(), {"run": RUN, "pairs": 2, "lang": "en", "conducted": True, "groups": {}})
+        answer = "\n\n## Owner decisions\n\n- 2026-11-01: Q: Take it? A: Yes\n"
+        texts = {
+            1711: f"main went red\nRed at 1234567, by github-actions{answer}",
+            1712: f"Please take this\nWritten by another person{answer}",
+            1713: f"The owner's own\nBody{answer}",
+            1714: "Please\nAnother person's\n\n## Owner decisions\n\n- 2026-11-01 (holds): Q: Take it? A: No\n"}
+        listed = tasks_of(*(line(depends="OWNER", number=n, gid=f"A{n - 1710}") for n in texts))
+
+        def cli(*argv):
+            Path("todo.md").write_text(listed, encoding="utf-8", newline="")
+            return run_cli(
+                [*argv, "--tasks", "todo.md"],
+                body_source=texts.get,
+                open_source=lambda: db.OpenIssues(texts, labels={n: {"bug"} for n in texts}),
+                branch_source=NO_BRANCH,
+                owned_source=lambda: frozenset({1713})).splitlines()
+        freed = ["freed #1713: depends on none"]
+        self.assertEqual(freed, cli("tasks", "lift", "--run", RUN))
+        lines = cli("wake", RUN, "--today", "2026-11-01")
+        self.assertEqual((freed, "launch: A3"), ([text for text in lines if text.startswith("freed ")], lines[-1]))
+
     def test_no_answer_frees_a_row_labelled_agent_skip(self):
         # `wake` printed `freed` for a history rewrite whose issue says no agent takes it, and wrote its OWNER away.
         body = "Title\nBody\n\n## Owner decisions\n\n- 2026-11-01: Q: Rewrite it? A: By hand\n"
@@ -5752,6 +5776,18 @@ class WatchTests(InRoot):
                 state = dr.load_state(state_dir())
                 state["groups"].pop("S7", None)
                 dr.save_state(state_dir(), state)
+
+    def test_an_answer_in_a_strangers_issue_ends_it_never_and_its_author_is_read_once(self):
+        # Ended on, the wake it starts would free nothing, and the next watch would end at once.
+        reads = []
+
+        def none():
+            reads.append(1)
+            return frozenset()
+        self.conduct()
+        with mock.patch.dict(globals(), {"OWNED": none}):
+            self.assertEqual(self.NOTHING, self.answering(1))
+        self.assertEqual([1], reads)
 
     def test_a_question_still_on_the_issue_is_no_answer(self):
         self.conduct()

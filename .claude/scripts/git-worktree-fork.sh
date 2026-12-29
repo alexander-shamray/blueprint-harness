@@ -90,8 +90,10 @@ if [ "$added" -ne 0 ]; then
   fi
   exit "$added"
 fi
-# pick-python.sh's choice, the one rule every launcher takes; with none, the
-# approval is not copied and the index is not seeded, each said below.
+# pick-python.sh's choice, the one rule every launcher takes. With none, a
+# checkout holding `.harness/config.json` or `targets.json` was refused above,
+# exit 6, since the branch's name could not be judged; elsewhere the fork goes
+# on, the approval not copied, which is said below, and the index not seeded.
 . "$(dirname "$0")/pick-python.sh"
 pick_python || :
 # A session started in the worktree reads that directory's own untracked local

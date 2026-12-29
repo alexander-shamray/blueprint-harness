@@ -1144,6 +1144,12 @@ a copy read again after it. A row it would have freed, still in *Remaining* but
 changed by another session in between, is printed `held #<n>` and left to the
 next lift (blueprint-harness#1474).
 
+Neither it, nor a `wake`, nor the `watch` frees a row whose issue
+`gh-issue-owned.sh` does not admit, one a workflow or another person opened:
+its author can write a `## Owner decisions` section too, so none there is read
+as the owner's word (blueprint-harness#1800). No night takes such an issue, so
+its row keeps `OWNER`, whatever the owner answered to it.
+
 A decision may also be on a row that waits on another issue, which no mark on
 the row says: one conductor recorded that a wait was over, and the night
 started for that issue freed no row and ended `drained`
@@ -2555,7 +2561,10 @@ not hide: a group is ready, and only an *In progress* row holds it, another
 session's or one this run could not close. Nothing this dispatcher waits on
 will free that row, so it cannot wake past it, and `wake` says `held`
 rather than `drained` so that a blocked backlog is never reported as an
-empty one.
+empty one. A `lent` night, one with no slot, ends so with no such row: where
+`wake` printed a `pool:` line saying nothing launches, the report says the
+night's last executor was lent, in that line's words, and names a row only
+where a `row …` line does.
 
 No script can read the weekly figure, so `usage` says `not read` and the
 limit is ignored, by the owner's decision in the spec's §8. Token Weather's

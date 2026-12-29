@@ -209,6 +209,19 @@ class ForkShape(unittest.TestCase):
         self.assertNotEqual(0, self.probe_settings(root).returncode)
         self.assertFalse(log.exists(), "an interpreter below the floor ran")
 
+    def test_no_python_on_the_floor_refuses_where_a_private_name_could_be_listed(self):
+        root = self.fixture()
+        self.assertEqual(0, run_bash('mkdir "$R/checkout/.harness"', R=root).returncode)
+        self.checkout_file(root, ".harness/config.json", "{}")
+        log, result = self.fork_with(root, py={"-3": (3, 11, 0)}, python3=(3, 11, 0), python=(3, 10, 0))
+        self.assertEqual(6, result.returncode, result.stderr)
+        self.assertIn("no Python 3.12 to look for a private target's name in feat/probe", result.stderr)
+        left = run_bash(
+            'cd "$R/checkout" && git branch --list feat/probe; ls -A .claude/worktrees 2> /dev/null',
+            R=root)
+        self.assertEqual("", left.stdout.strip())
+        self.assertFalse(log.exists(), "an interpreter below the floor ran")
+
     def test_a_checkout_approving_nothing_gives_the_worktree_no_settings(self):
         root = self.fixture()
         self.local_settings(root, json.dumps({"permissions": {"allow": ["Bash(ls:*)"]}}))
