@@ -342,9 +342,9 @@ class TheChecks(unittest.TestCase):
         # while this run judges it again, and a run that died before posting would leave it standing.
         # Next after the checkout, which runs nothing of the head, and on whatever the checkout concluded.
         steps = steps_of(GATES_YML.read_text(encoding="utf-8"))
-        self.assertIn("actions/checkout", steps[0])
-        self.assertRegex(steps[1], r"(?m)^        id: pending$")
-        self.assertRegex(steps[1], r"(?m)^        if: \$\{\{ !cancelled\(\) \}\}$")
+        self.assertIn("actions/checkout", steps[1])
+        self.assertRegex(steps[2], r"(?m)^        id: pending$")
+        self.assertRegex(steps[2], r"(?m)^        if: \$\{\{ !cancelled\(\) \}\}$")
 
     def test_an_edited_run_posts_every_gate(self) -> None:
         # The job carries no condition an event can turn off, and no step reads the event's action or another job's
@@ -470,6 +470,83 @@ class TheGrants(unittest.TestCase):
 def git(cwd: Path, *args: str) -> str:
     done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=True)
     return done.stdout.strip()
+
+
+class TheWholeCheckout(unittest.TestCase):
+    """The step ahead of each checkout, run as written: a kept partial clone goes, and any other checkout stays."""
+
+    GATE = ROOT / "payload" / ".github" / "comment-gate" / "comment_gate.py"
+
+    def setUp(self) -> None:
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.root = Path(held.name)
+        self.origin = self.root / "origin"
+        self.origin.mkdir()
+        git(self.origin, "init", "-q", "-b", "main")
+        for key, value in (("user.name", "t"), ("user.email", "t@example.com"), ("uploadpack.allowFilter", "true")):
+            git(self.origin, "config", key, value)
+        # The pull request and its base each change one file, so the merge holds a third version of it.
+        lines = [f"line = {n}\n" for n in range(9)]
+        self.commit([*lines])
+        git(self.origin, "checkout", "-q", "-b", "topic")
+        self.commit(["head = 0\n", *lines[1:]])
+        git(self.origin, "checkout", "-q", "main")
+        self.commit([*lines[:-1], "base = 8\n"])
+        git(self.origin, "merge", "-q", "--no-edit", "topic")
+
+    def commit(self, lines: list[str]) -> None:
+        (self.origin / "both.py").write_text("".join(lines), encoding="utf-8", newline="\n")
+        git(self.origin, "add", "both.py")
+        git(self.origin, "commit", "-q", "-m", "a change")
+
+    def kept(self, *options: str) -> Path:
+        kept = self.root / "kept"
+        git(self.root, "clone", "-q", *options, self.origin.as_uri(), str(kept))
+        return kept
+
+    def judge(self, checkout: Path) -> subprocess.CompletedProcess:
+        # Out of reach, as GitHub is with no token, so a blob the checkout lacks is refused.
+        git(checkout, "remote", "set-url", "origin", "./gone")
+        return subprocess.run(
+            [sys.executable, str(self.GATE), "--base", "HEAD^1", "--head", "HEAD^2"],
+            cwd=checkout,
+            capture_output=True,
+            text=True,
+            encoding="utf-8")
+
+    def test_the_comment_gate_judges_where_a_kept_partial_checkout_lacked_a_blob(self) -> None:
+        kept = self.kept("--filter=blob:none")
+        refused = self.judge(kept)
+        self.assertEqual(2, refused.returncode, "the premise")
+        self.assertIn("promisor remote", refused.stdout)
+        rc, out, _ = run_step(step_script("whole"), {}, cwd=kept)
+        self.assertEqual(0, rc, out)
+        self.assertIn("::notice::", out)
+        self.assertFalse((kept / ".git").exists())
+        # What the action does with a directory holding no `.git`.
+        shutil.rmtree(kept)
+        judged = self.judge(self.kept())
+        self.assertEqual(0, judged.returncode, judged.stdout + judged.stderr)
+
+    def test_a_whole_checkout_and_an_empty_directory_are_left_as_they_are(self) -> None:
+        whole, empty = self.kept(), self.root / "empty"
+        empty.mkdir()
+        for name, cwd in (("whole", whole), ("empty", empty)):
+            with self.subTest(name):
+                rc, out, _ = run_step(step_script("whole"), {}, cwd=cwd)
+                self.assertEqual((0, ""), (rc, out))
+        self.assertTrue((whole / ".git").is_dir())
+
+    def test_the_step_comes_first_in_every_job_that_checks_out(self) -> None:
+        text = GATES_YML.read_text(encoding="utf-8")
+        for job in jobs_of(text):
+            with self.subTest(job=job):
+                steps = steps_of(text, job)
+                self.assertIn("actions/checkout@", steps[1])
+                self.assertEqual(step_script("whole"), step_script("whole", job))
+                self.assertRegex(steps[0], r"(?m)^        id: whole$")
+                self.assertNotRegex(steps[0], r"(?m)^        if:")
 
 
 class TheBase(unittest.TestCase):
