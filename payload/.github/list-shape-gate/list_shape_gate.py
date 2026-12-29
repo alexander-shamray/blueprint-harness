@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tokenize
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 WIDTH_LIMIT = 120
@@ -386,6 +386,7 @@ _CS_NO_NAMES = _CS_TYPES | {
     "from",
     "orderby"}
 _CS_QUERY = frozenset(("ascending", "descending", "from", "group", "join", "let", "orderby", "select", "where"))
+_CS_BEFORE_PATTERN = frozenset(("and", "case", "is", "not", "or", "switch"))
 _CS_BEFORE_CALL = frozenset((
     "and",
     "as",
@@ -515,6 +516,8 @@ class Source:
         self.eol = "\r\n" if re.search(r"^[^\n]*\r\n", text) else "\n"
         self.angles = {} if lang == "py" else self._angles()
         self.shapes = []
+        # The C# initialisers of one member: no list, and what a list inside one opens when it splits.
+        self.singles = []
         self._pair()
 
     def line(self, offset):
@@ -636,6 +639,22 @@ class Source:
         if len(frame.items) > 1:
             frame.kind = self._kind(frame, parent)
             self.shapes.append(frame)
+        elif frame.items and opener == "{" and self._initialises(parent):
+            self.singles.append(frame)
+
+    def _initialises(self, parent):
+        """Whether a C# brace about to close is an initialiser's: after `with` or `=`, or a `new` and its type."""
+        if self.lang != "cs":
+            return False
+        before = [self.tokens[k] for k in reversed(parent.level[:-1])]
+        if before and before[0].text in ("with", "="):
+            return True
+        for token in before:
+            if token.text == "new" or token.text in _CS_BEFORE_PATTERN:
+                return token.text == "new"
+            if token.kind != "word" and token.text not in (".", "::", "?", "<", ">", "(", ")", "[", "]"):
+                return False
+        return False
 
     def _is_block(self, frame, parent, texts):
         if ";" in texts:
@@ -878,6 +897,19 @@ class Source:
         if edits is None or any(self.text[start:end].strip() for start, end, _ in edits):
             return None
         return [edit for edit in edits if self.text[edit[0]:edit[1]] != edit[2]] or None
+
+    def opened(self, finding):
+        """The finding, or where its list is about to be split inside C# initialisers of one member, each on that list's
+        lines, the outermost of them: an initialiser that runs over lines has its brackets on lines of their own."""
+        shape = finding.shape
+        if shape.kind == "names" or not (finding.long or finding.column) and self._join(shape):
+            return finding
+        lines = self.first_line(shape.open), self.last_line(shape.close)
+        for single in sorted(self.singles, key=lambda single: single.open):
+            if single.open < shape.open and shape.close < single.close and \
+                    (self.first_line(single.open), self.last_line(single.close)) == lines:
+                return replace(finding, shape=single, column=True)
+        return finding
 
     def displaced(self, shape, edits):
         """The trailing comments, by token, that a split leaves beside one element, or none, of the several before."""
@@ -1138,7 +1170,7 @@ def fix(lang, text, touched=None):
         source = Source(lang, text)
         found = [f for f in source.findings() if touched is None or f.lines & touched]
         edits, taken = [], 0
-        for finding in found:
+        for finding in map(source.opened, found):
             shape = finding.shape
             opens = max(0, shape.open - 1)
             if source.first_line(opens) <= taken or not (planned := source.edits(finding)):
