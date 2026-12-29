@@ -10,6 +10,7 @@ import re
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)(?:\s+#\s*(\S+))?")
@@ -22,6 +23,8 @@ TITLE = "Action pins are behind their newest release"
 AUTHOR = "app/github-actions"
 LIMIT = 1000
 TRIES = 3
+# How old a published release is before it is offered: a bad one is most often found, and withdrawn, in its first days.
+AGE = timedelta(days=7)
 
 
 class PinError(Exception):
@@ -72,8 +75,22 @@ def ls_remote(repo: str) -> str:
     return done.stdout
 
 
-def newest(listing: str) -> tuple[str, str] | None:
-    """The highest release a tag listing holds, as its tag and commit; an annotated tag's commit is its `^{}` line."""
+def published(repo: str) -> dict[str, datetime]:
+    """When each of the repository's last hundred releases was published, by its tag; no draft and no prerelease."""
+    try:
+        listed = run_gh([
+            "api",
+            f"repos/{repo}/releases?per_page=100",
+            "--jq",
+            '.[] | select((.draft or .prerelease) | not) | "\\(.published_at) \\(.tag_name)"'])
+    except subprocess.TimeoutExpired:
+        raise PinError(f"{repo}: its releases took over 60 s") from None
+    return {tag: datetime.fromisoformat(at) for at, tag in (line.split(" ", 1) for line in listed.splitlines())}
+
+
+def newest(listing: str, dates: dict[str, datetime], now: datetime) -> tuple[str, str, dict[str, str]] | None:
+    """The highest version a tag listing holds that was published as a release `AGE` or longer ago, as its tag and
+    commit, and the commit of each higher tag, held back; an annotated tag's commit is its `^{}` line."""
     commits, versions = {}, {}
     for line in listing.splitlines():
         found = RELEASE.fullmatch(line)
@@ -82,51 +99,64 @@ def newest(listing: str) -> tuple[str, str] | None:
             versions[tag] = tuple(map(int, version))
             if peeled or tag not in commits:
                 commits[tag] = commit
-    if not versions:
+    aged = [tag for tag in versions if tag in dates and now - dates[tag] >= AGE]
+    if not aged:
         return None
-    tag = max(versions, key=versions.__getitem__)
-    return tag, commits[tag]
+    tag = max(aged, key=versions.__getitem__)
+    return tag, commits[tag], {one: commits[one] for one in versions if versions[one] > versions[tag]}
 
 
-def released(repo: str, tags, sleep) -> tuple[str, str] | None:
+def released(repo: str, tags, dates, now, sleep) -> tuple[str, str, dict[str, str]] | None:
     for attempt in range(1, TRIES + 1):
         try:
-            return newest(tags(repo))
+            return newest(tags(repo), dates(repo), now)
         except PinError:
             if attempt < TRIES:
                 sleep(attempt * 5)
     return None
 
 
-def behind(root: Path, tags=ls_remote, sleep=time.sleep) -> list[str]:
-    """A line a pin that is not its action's newest release, and one an action whose releases could not be read."""
+def behind(root: Path, tags=ls_remote, dates=published, now=None, sleep=time.sleep) -> list[str]:
+    """A line a pin that is not its action's newest release of `AGE` or older, and one an action whose releases could
+    not be read. A pin already on a tag held back is left alone, never moved down."""
+    now = now or datetime.now(timezone.utc)
     found = pins(root)
     if not found:
         raise PinError("no pinned action was found, so nothing was compared")
     lines, repos = [], sorted({repo for _, repo, _, _ in found})
     # Read together: each is a wait on GitHub, and none depends on another.
     with ThreadPoolExecutor(max_workers=4) as pool:
-        releases = list(pool.map(lambda repo: released(repo, tags, sleep), repos))
+        releases = list(pool.map(lambda repo: released(repo, tags, dates, now, sleep), repos))
     for repo, release in zip(repos, releases):
         if release is None:
-            lines.append(f"`{repo}`: no release could be read")
+            lines.append(f"`{repo}`: no release {AGE.days} days old or older could be read")
             continue
-        tag, commit = release
-        lines += [f"`{where}`: `{repo}` at {named or 'no tag'}, newest {tag} (`{commit}`)"
-                  for where, one, pinned, named in found if one == repo and (pinned, named) != (commit, tag)]
+        tag, commit, held = release
+        known = {**held, tag: commit}
+        for where, one, pinned, named in found:
+            if one != repo or pinned and pinned == known.get(named):
+                continue
+            # A tag moved after its release keeps the release's date, so the commit now under it is nobody's to take.
+            if pinned and named in known:
+                line = f"at {named}, whose tag is now `{known[named]}`: the pin is wrong or the tag was moved"
+            else:
+                line = f"at {named or 'no tag'}, newest {tag} (`{commit}`)"
+            lines.append(f"`{where}`: `{repo}` {line}")
     return lines
 
 
 def body(lines: list[str], run_url: str) -> str:
     rows = "\n".join(f"- {line}" for line in lines)
-    return f"""Pins that are not their action's newest release, or whose releases could not be read:
+    return f"""Pins that are not their action's newest release published {AGE.days} days ago or longer, or whose releases \
+could not be read:
 
 {rows}
 
 Severity: medium.
 
 Move every copy of a pin together, the commit and the tag beside it, and leave the rendered root to the next sync \
-(docs/harness-local.md, *Residuals*). Read the release notes between the two versions first.
+(docs/harness-local.md, *Residuals*). Read the release notes between the two versions first. Leave a pin whose line says \
+its tag was moved: the owner decides that one.
 
 Filed by `.github/workflows/action-pins.yml`, which rewrites this list each week while the issue is open: {run_url}
 """
@@ -190,7 +220,7 @@ def run(root: Path, run_url: str | None) -> int:
     """Print what is behind; with a run's URL, file it. 0 when nothing is behind or it was filed, 1 otherwise."""
     try:
         lines = behind(root)
-        print("\n".join(lines) or "every action pin is its action's newest release")
+        print("\n".join(lines) or f"no action pin is behind a release {AGE.days} days old or older")
         if lines and run_url:
             print(file(lines, run_url))
             return 0

@@ -80,12 +80,15 @@ Beyond `docs/harness-boundaries.md`'s own, three:
   names `actions/upload-pages-artifact` and `actions/deploy-pages`, each
   with its tag in a trailing comment (#715). `.github/workflows/action-pins.yml`
   compares each with its action's newest release every Monday, by `py -3.14 -m
-  harness_sync action-pins`, and files the ones behind as one issue, which
-  `/dispatch` may launch and which it rewrites while open; a target's night
-  files the bump it met first (`docs/commands/deps.md`, *A bump of managed
-  files is the harness's*). One pull request moves every copy of a pin but the
-  rendered root workflows, which the next sync renders from the payload's
-  (#724). A Dependabot entry could read `/payload/.github/workflows`, but its
+  harness_sync action-pins`, and files the ones behind as one issue; it offers
+  only a release published at least seven days ago, and leaves a newer one to a
+  later week. Accepted: a tag moved to another commit after its release keeps
+  the release's date, so it is caught only where a pin here already names that
+  tag. `/dispatch` may launch the issue, and the workflow rewrites it while it
+  is open; a target's night files the bump it met first
+  (`docs/commands/deps.md`, *A bump of managed files is the harness's*). One
+  pull request moves every copy of a pin but the rendered root workflows, which
+  the next sync renders from the payload's (#724). A Dependabot entry could read `/payload/.github/workflows`, but its
   pull requests could not land: GitHub gives Dependabot's runs no repository
   secret, so the required `rulesets` check is red on each (#1354).
 - **The jscpd pin moves by hand.**
