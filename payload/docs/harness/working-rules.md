@@ -398,12 +398,13 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   limit, and stands (*CI*, above).
 - **Nothing published in a public repository names a private target**: no
   issue, comment, batch item, recorded decision, pull request title or
-  description, or commit message holds its repository or a word its
-  `.harness/config.json` lists under `own_words`; write `a private target`
-  in its place. GitHub keeps every earlier text, so a later edit hides
-  nothing. `gh-issue-create.sh`, `gh-issue-harness.sh`,
-  `gh-issue-sibling.sh` and `gh-issue-batch.sh` refuse such a text with exit
-  5 before anything is published, `gh-pr-create.sh` and `gh-pr-body.sh` with
+  description, branch name or commit message holds its repository or a word
+  its `.harness/config.json` lists under `own_words`, inside a compound
+  identifier or in the plural either; write `a private target` in its place.
+  GitHub keeps every earlier text, so a later edit hides nothing.
+  `gh-issue-create.sh`, `gh-issue-harness.sh`, `gh-issue-sibling.sh` and
+  `gh-issue-batch.sh` refuse such a text with exit 5 before anything is
+  published, `gh-pr-create.sh` and `gh-pr-body.sh` with
   4, `commit-form.sh` with 1, `git-reword-pr.sh` with 9 and
   `issue_decisions.py` with 2, taking the
   private targets, by each repository's visibility, from this checkout's

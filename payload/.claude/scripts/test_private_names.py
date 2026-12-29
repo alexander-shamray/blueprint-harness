@@ -480,6 +480,39 @@ class EveryWriterRefusesTheName(unittest.TestCase):
                             self.put(f"{run}/{name}.txt", text if name == part else own))]))
 
 
+    def test_a_pull_requests_branch(self):
+        def create(branch):
+            self.git("branch", "-M", branch)
+            return self.run_it("gh-pr-create.sh", self.put("pr/t.txt", "fix: x"), self.put("pr/b.md", "body\n"))
+        self.judged(4, lambda text: create("fix/" + text.replace(" ", "/")))
+
+    def test_a_branch_as_it_is_made(self):
+        self.git("checkout", "-q", "-b", "main")
+        (self.root / ".gitignore").write_text("*\n", encoding="utf-8")
+        for at, make in enumerate((
+            lambda name: self.run_it("git-branch-create.sh", name, "HEAD"),
+            lambda name: self.run_it("git-worktree-fork.sh", f".claude/worktrees/w{len(name)}", name)
+        )):
+            with self.subTest(helper=at):
+                self.at(PUBLIC_REPO)
+                refused = make(f"fix/{at}/secret-shop")
+                self.assertEqual(5, refused.returncode, refused.stderr)
+                self.assertIn('names "secret-shop"', refused.stderr)
+                self.assertEqual("", self.git("branch", "--list", "fix/*/*"))
+                self.at(PUBLIC_REPO, unread=True)
+                self.assertEqual(6, make(f"fix/{at}/secret-shop").returncode)
+                # A name that holds none asks GitHub nothing.
+                made = make(f"fix/{at}/plain")
+                self.assertEqual(0, made.returncode, made.stderr)
+                self.at(PRIVATE_REPO)
+                made = make(f"fix/{at}/secret-shop")
+                self.assertEqual(0, made.returncode, made.stderr)
+                self.git("checkout", "-q", "main")
+                self.git("branch", "-D", f"fix/{at}/plain") if not at else None
+                self.git("branch", "-D", f"fix/{at}/secret-shop") if not at else None
+                self.git("update-ref", "-d", f"refs/heads/fix/{at}/x")
+
+
 class ACompoundIdentifier(unittest.TestCase):
     """A name is found inside an identifier made of several words, and never inside a longer word."""
     WORDS = frozenset(map(private_names.word_hash, ("Bluefin", "tuna_flow", "acme2")))
