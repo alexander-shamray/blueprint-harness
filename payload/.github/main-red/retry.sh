@@ -254,7 +254,7 @@ cut_off() {
 # in each attempt, but $8, which a try made green. That green answers for all: a newer commit that contains theirs, each
 # red job green with every step the red left undone in success, since a job passes too with its publish skipped by a
 # filter, and each job a red run cut off in success, as `cut_off` judges. A later step skipped on every run reads as one
-# not reached, so it keeps the issue open.
+# not reached, so it keeps the issue open. Sets `settled` of `look` where it closed or a later look may.
 newer_green() {
   local issue=$1 workflow=$2 first=$3 green=$4 green_sha=$5 green_url=$6 again=$7 tried=${8:-0} cleared=${9:-}
   local reds id of sha url held ran did undone name red_jobs red_steps red_rows other='' said='' path cut cuts=() ran_before=()
@@ -265,7 +265,7 @@ newer_green() {
         and (.conclusion // \"\" | IN(\"failure\", \"cancelled\", \"timed_out\", \"startup_failure\"))) | .id end") || return 1
   case $reds in
     cut) echo "#$issue: run $first is past the runs listed, so its cause is a person's to state"; return 0 ;;
-    going) echo "#$issue: a $own run since run $first is still going"; waiting=1; return 0 ;;
+    going) echo "#$issue: a $own run since run $first is still going"; waiting=1 settled=1; return 0 ;;
   esac
   other_red "$workflow" "$own" "$again" || return 1
   [ -z "$other" ] || { echo "#$issue: a red of a run of another event stands, so the close is the owner's"; return 0; }
@@ -316,14 +316,14 @@ newer_green() {
 
 $SIGNED" || return 1
   echo "#$issue: closed on the newer green $own run $green"
-  answered=1
+  settled=1
 }
 
 # Sets `waiting` where a later look may still try or close.
 look() {
   local issue=$1 body first own red_jobs red_steps red_rows elsewhere='' withdrawn='' beside workflow newest run status conclusion attempt sha url ended comments tries last_run last_at
   local jobs_tried due failed try_conclusion='' try_attempt='' try_sha try_url kind at tried number jobs last_attempt
-  local again='' left='' closed='' other='' event others id green answered=''
+  local again='' left='' closed='' other='' event others id green settled=''
   local spent='' reason='' total=${#WAITS[@]}
   body=$(gh issue view "$issue" --json body,state --jq 'select(.state == "OPEN") | .body') || return 1
   [[ $body =~ github\.com/"$GH_REPO"/actions/runs/([0-9]+) ]] ||
@@ -430,7 +430,7 @@ $SIGNED" || return 1
       newer_green "$issue" "$workflow" "$first" "$green" "$sha" "$url" "$again" "$last_run" "
 
 Of the run tried, $jobs_tried was red at $try_sha until attempt $try_attempt passed on that same commit: $try_url" || return 1
-      [ -n "$answered$waiting" ] || gh issue comment "$issue" --body "Left open: the try at $try_url is green, and by itself it does not answer for every red run of this issue, $(paste -sd , <<<"$others" | sed 's/,/, /g'), so the close is the owner's.
+      [ -n "$settled" ] || gh issue comment "$issue" --body "Left open: the try at $try_url is green, and by itself it does not answer for every red run of this issue, $(paste -sd , <<<"$others" | sed 's/,/, /g'), so the close is the owner's.
 
 $SIGNED" || return 1
       return 0

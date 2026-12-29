@@ -80,7 +80,7 @@ else:
         answer([] if state["closed"] and not state["stale"] else state["issues"])
     elif args[:2] == ["issue", "view"]:
         answer({
-            "body": state["body"],
+            "body": state["body_of"].get(args[2], state["body"]),
             "state": "CLOSED" if state["closed"] or state["stale"] else "OPEN",
             "stateReason": state["reason"]})
     elif args[:2] == ["issue", "comment"]:
@@ -174,6 +174,7 @@ class Simulated(unittest.TestCase):
             "outage_ends": 10 ** 12,
             "issues": [issue()],
             "body": FILED,
+            "body_of": {},
             "comments": [],
             "runs": [run()],
             "closed": "",
@@ -403,7 +404,7 @@ class AGreenTryOfALaterRun(Simulated):
     GREEN = [{"name": "smoke (published images)", "conclusion": "success", "steps": [PULLED]}]
     DUE = RED_AT + 15 * MINUTE
 
-    def after(self, *newer: dict, jobs: dict | None = None, event: str = "push", again: str = "50") -> dict:
+    def after(self, *newer: dict, jobs: dict | None = None, event: str = "push", again: str = "50", **changes) -> dict:
         tried = self.start(
             now=self.DUE,
             outage_ends=RED_AT,
@@ -419,7 +420,8 @@ class AGreenTryOfALaterRun(Simulated):
             now=self.DUE + 30 * MINUTE,
             runs=[*newer, *tried["runs"]],
             comments=[*tried["comments"], said],
-            jobs_of={"50": self.GREEN, **(jobs or {})})
+            jobs_of={"50": self.GREEN, **(jobs or {})},
+            **changes)
 
     def assert_left(self, left: dict, *named: str) -> None:
         self.assertEqual("", left["closed"], left["out"])
@@ -450,7 +452,19 @@ class AGreenTryOfALaterRun(Simulated):
         # The newest run answers for the later red where it did its job, and not where it skipped it.
         self.assertIn("runs/60 at fed789", self.after(stray, red, again="60", jobs={"70": self.GREEN})["closed"])
         skipped = [{**self.GREEN[0], "conclusion": "skipped", "steps": []}]
-        self.assert_left(self.after(stray, red, again="60", jobs={"70": skipped}), " 41, 60,")
+        self.assert_left(
+            self.after(stray, red, again="60", jobs={"70": skipped}),
+            "of this issue, 41, 60, so the close")
+
+    def test_another_issue_that_waits_does_not_keep_this_one_from_being_left(self) -> None:
+        going = run(80, sha="aaa111", ends=RED_AT + 600 * MINUTE, event="schedule")
+        self.assert_left(
+            self.after(
+                going,
+                jobs={"41": TheRunnersRed.TEST},
+                issues=[issue(6), issue()],
+                body_of={"6": FILED.replace("runs/41", "runs/80")}),
+            "of this issue, 41, so the close")
 
     def test_a_run_still_going_between_is_waited_for(self) -> None:
         left = self.after(run(70, "success", 1, "fff000", self.DUE), run(60, sha="fed789", ends=RED_AT + 600 * MINUTE))
