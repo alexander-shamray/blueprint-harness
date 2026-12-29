@@ -246,10 +246,12 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   so on the issue and labels it `agent-skip`, so no night launches a fix or a
   revert for it, until a run of another event is red. The retry leaves a green
   try's close to the owner while a run of another event of that workflow is red,
-  or a `Red again` comment on the issue names one. A green try of a run other
-  than the issue's own, or beside a red of a later one, closes only where that
-  green, or the event's newest, answers for the other reds as a newer green
-  push run must, below; else the retry comments `Left open:`. It closes a push
+  or a `Red again` comment on the issue names one. An issue the retry closed
+  before and a person reopened is theirs to close, after a green try too. A
+  green try of a run other than the issue's own, or beside a red of a later
+  one, closes only where that green, or the event's newest, answers for the
+  other reds as a newer green push run must, below; else the retry comments
+  `Left open:`. It closes a push
   run's issue on a newer green push run too, with no try, where GitHub's record
   shows all of this: in every attempt of each push run red since, the runner or
   the network alone made each job red, by the same rule; the newer commit
