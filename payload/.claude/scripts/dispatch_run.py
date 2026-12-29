@@ -6487,8 +6487,8 @@ def _wake(
     ready = any(ok for ok, _ in ready_map.values())
     if active or until and ready:
         return out + ["launch: none"]
-    # With nothing running every slot is free, so a ready group left unchosen is held by an In progress row, or by a
-    # conductor that gave the night's last seat away.
+    # With nothing running every slot is free, so a ready group left unchosen is held by an In progress row; but a night
+    # whose last executor is lent has no slot, and ends here with no such row, its `pool:` line above saying why.
     return out + ["end: held" if ready else "end: drained"]
 
 

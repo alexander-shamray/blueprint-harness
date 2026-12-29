@@ -2555,7 +2555,10 @@ not hide: a group is ready, and only an *In progress* row holds it, another
 session's or one this run could not close. Nothing this dispatcher waits on
 will free that row, so it cannot wake past it, and `wake` says `held`
 rather than `drained` so that a blocked backlog is never reported as an
-empty one.
+empty one. A `lent` night, one with no slot, ends so with no such row: where
+`wake` printed a `pool:` line saying nothing launches, the report says the
+night's last executor was lent, in that line's words, and names a row only
+where a `row …` line does.
 
 No script can read the weekly figure, so `usage` says `not read` and the
 limit is ignored, by the owner's decision in the spec's §8. Token Weather's
