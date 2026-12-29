@@ -9,7 +9,6 @@ import functools
 import glob
 import json
 import os
-import posixpath
 import re
 import shlex
 import sys
@@ -510,7 +509,7 @@ def moved_file(value, tail, path, cwd=None, whole=False):
     A relative value is from `cwd`. `whole` counts the directories holding it, short of the first
     that also holds the home and of the filesystem's root, as a move, a copy or a link puts them whole.
     """
-    value = windows_spelling(value)
+    value = GRAMMAR.windows_spelling(value)
     if not (os.path.isabs(value) or value.startswith(("/", "\\"))):
         value = os.path.join(cwd or os.getcwd(), value)
     target = os.path.normpath(os.path.join(os.path.abspath(value), *tail))
@@ -1467,11 +1466,11 @@ def _opens_expansion(command, index):
     return EXPANSION.match(command, index) is not None
 
 
-def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=(), inside=None):
+def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=(), inside=None, quoted=None):
     """Yield `(index, state, escaped)` per character of `command`; `data` is spans read as data, and `inside` the
     unquoted `${…}` that `start` stands in, where a `#` opens a comment only in a `$(…)`. A `$(…)` in double quotes
     opens a context of its own: its unquoted text is `"nested"`, and `nests` holds each one open at the character
-    yielded."""
+    yielded, as `quoted` does each `${` open in double quotes."""
 
     # `data` is neither copied nor sorted: `heredoc_spans` appends to it while consuming the generator, and each span it
     # appends starts ahead of the cursor, so the order holds by construction.
@@ -1491,7 +1490,7 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=(), insid
     scans = [64] if scans == () else scans
     ticks = []  # Each backtick open in one of `nests`: where it closes, and how many were open around it.
     # Each `${` open in double quotes: how many `nests` are around it, and which quote of its own is open in it.
-    quoted = []
+    quoted = [] if quoted is None else quoted
     # Where the `$` just read stands, if it may open a `${`, as the second of `$$` may not.
     sigil = None
     while index < len(command):
@@ -1499,7 +1498,7 @@ def _quoting(command, quotes=True, data=(), start=0, nests=None, scans=(), insid
         if ticks and index >= ticks[-1][0]:
             del nests[ticks.pop()[1]:]
             single = double = comment = ansi_c = dollar = at_word_start = False
-            quoted = [entry for entry in quoted if entry[0] <= len(nests)]
+            quoted[:] = [entry for entry in quoted if entry[0] <= len(nests)]
             yield index, "nested" if nests else "", False
             index += 1
             continue
@@ -2679,10 +2678,11 @@ def expandable_regions(command):
     return [(strip_comments("".join(line)), True)] + regions
 
 
-def substitutions(command, quotes=True):
+def substitutions(command, quotes=True, sums=True):
     """Every `$(...)` and backtick body in `command`, innermost included.
     `shlex` returns each as one quoted token with no `git` to find, so they are
-    judged in their own right. `quotes` is false for a heredoc body.
+    judged in their own right. `quotes` is false for a heredoc body. With `sums`
+    false a `$((...))` gives only what it runs, the substitutions it holds.
     """
     found = []
     index = 0
@@ -2709,7 +2709,13 @@ def substitutions(command, quotes=True):
             end = _closing_paren(command, index + 2)
             if end is None:
                 break
-            found.append(command[index + 2:end])
+            body = command[index + 2:end]
+            # One holding a quote, a backslash or a newline is still read as a command, which can only refuse more.
+            if (not sums and body.startswith("(") and not re.search(r"['\"\\\n]", body)
+                    and _closing_paren(body, 1) == len(body) - 1):
+                found.extend(substitutions(body, quotes=False, sums=False))
+            else:
+                found.append(body)
             index = end + 1
             continue
         if (quotes and states[index] != "double"
@@ -3352,9 +3358,10 @@ def marked(command):
     if any(chr(mark) in command for mark in UNMARKS):
         raise ValueError("a private character stands for syntax here")
     out = list(command)
-    nests = []
-    for index, state, escaped in _quoting(command, nests=nests):
-        marks = NESTED_MARKS if nests else MARKS
+    nests, quoted = [], []
+    for index, state, escaped in _quoting(command, nests=nests, quoted=quoted):
+        # A quote a `"${…}"` holds as text ends no word, though `shlex`, which knows no `${`, would pair it.
+        marks = NESTED_MARKS if nests or quoted and command[index] == '"' and not escaped else MARKS
         if (state or escaped) and ord(command[index]) in marks:
             out[index] = chr(marks[ord(command[index])])
         elif (state == "single" or escaped) and ord(command[index]) in LITERALS:
@@ -3673,6 +3680,183 @@ def substitution_fed_shells(command):
     return False
 
 
+# The shells of another grammar, whose inline script is read for its git runs alone: refusing what bash would make of a
+# `$_` or a `C:\\x` in the rest would be a false refusal (`docs/harness-boundaries.md`, *Git argv guard hook*).
+FOREIGN_SHELLS = frozenset({"cmd", "powershell", "pwsh"})
+# PowerShell's options that take no value; it reads any prefix of one.
+POWERSHELL_SWITCHES = (
+    "interactive",
+    "login",
+    "mta",
+    "noexit",
+    "nologo",
+    "noninteractive",
+    "noprofile",
+    "noprofileloadtime",
+    "sta",
+)
+FOREIGN_MOVES = {name: "cd" for name in ("cd", "chdir", "set-location", "sl")} | {
+    "pushd": "pushd",
+    "push-location": "pushd",
+    "popd": "popd",
+    "pop-location": "popd"}
+# What may stand before a command in one of their runs: a variable it is assigned to, `@`, or `do`, `else` or `call`.
+FOREIGN_PREFIX = re.compile(r"(?i)(?:\$(?:[\w:.]+|\{variable\})\s*=\s*|@|(?:do|else|call)\s+)+")
+# The commands of theirs whose words run nothing, though one is `git`.
+FOREIGN_READERS = re.compile(r"(?i)(?:rem|find|findstr|get|gcm|gci|gc|select|sls|test|where|write)(?:-|\Z)")
+FOREIGN_NULL = re.compile(r"(?i)>\s*(?:\\?\$null|nul)(?![\w.])")
+
+
+def foreign_script(name, argv):
+    """The inline script `argv` hands `name`, one of `FOREIGN_SHELLS`, or an empty string where it hands none."""
+    for position, word in enumerate(argv):
+        if name == "cmd":
+            # Git Bash rewrites a lone `/c` as a path, so `//c` is the spelling that works there.
+            option = re.match(r"(?i)//?[ck]", word)
+            if option:
+                return " ".join([word[option.end():], *argv[position + 1:]])
+            continue
+        option = word[1:].lower() if word[0:1] in ("-", "/") else ""
+        if option and "command".startswith(option) or option in ("commandwithargs", "cwa"):
+            return " ".join(argv[position + 1:])
+        if option and "file".startswith(option):
+            return ""
+        valued = position and argv[position - 1][0:1] in ("-", "/") and not any(
+            switch.startswith(argv[position - 1][1:].lower()) for switch in POWERSHELL_SWITCHES)
+        if not option and not valued:
+            # Windows PowerShell takes a bare first word for the script, and `pwsh` for a file.
+            return " ".join(argv[position:]) if name == "powershell" else ""
+    return ""
+
+
+# The curly quotes PowerShell reads as the plain ones, by code point.
+CURLY_QUOTES = dict.fromkeys(range(0x2018, 0x201C), "'") | dict.fromkeys(range(0x201C, 0x201F), '"')
+
+
+def comment_end(script, index):
+    """Where the PowerShell comment opening at `index`, a `#` or a `<#`, ends."""
+    if script[index] == "#":
+        line = re.compile(r"[\r\n]").search(script, index)
+        return line.start() if line else len(script)
+    end = script.find("#>", index + 2)
+    return len(script) if end < 0 else end + 2
+
+
+def subexpression_end(script, index):
+    """The `)` that closes the PowerShell `$(` whose body starts at `index`, or `None`: a backtick escapes there, and a
+    backslash does not."""
+    opened, opens_word = [")"], True
+    while index < len(script):
+        char, inner = script[index], opened[-1]
+        if inner == ")" and opens_word and (char == "#" or script.startswith("<#", index)):
+            index = comment_end(script, index)
+            continue
+        opens_word = inner == ")" and (char.isspace() or char in ";&|(){}")
+        if char == "`" and inner != "'":
+            index += 1
+            # An escaped line end is white space.
+            opens_word = inner == ")" and script[index:index + 1] in ("\r", "\n")
+        elif inner != "'" and script.startswith("${", index):
+            index = max(index, script.find("}", index))
+        elif char == inner:
+            opened.pop()
+            if not opened:
+                return index
+        elif inner == ")" and char in "'\"(":
+            opened.append(")" if char == "(" else char)
+        elif inner == '"' and script.startswith("$(", index):
+            opened.append(")")
+            opens_word = True
+            index += 1
+        index += 1
+    return None
+
+
+def foreign_git(name, script):
+    """`script`, in the grammar of `name`, cut to its runs of git and its directory changes and respelled for bash; an
+    empty string where it runs no git."""
+    cmd = name == "cmd"
+    quotes, ends, escape = ('"', "&|()\n", "^") if cmd else ("'\"", ";&|(){}\r\n", "`")
+    if not cmd:
+        script = script.translate(CURLY_QUOTES)
+    pieces, piece, quote, joined, index, nested, boundary = [], "", "", ";", 0, [], True
+    while index < len(script):
+        char, following = script[index], script[index + 1:index + 2]
+        index += 1
+        # Kept beside `piece`, whose last character may be a space that was escaped.
+        opens_word, boundary = boundary and not quote, not quote and (char.isspace() or char in ends)
+        if not cmd and opens_word and (char == "#" or char + following == "<#"):
+            # A comment, whose apostrophe opens no quote.
+            index, boundary = comment_end(script, index - 1), True
+        elif not cmd and quote == '"' and char + following == "$(":
+            # A string's subexpression runs whatever the string is for.
+            end = subexpression_end(script, index + 1)
+            if end is None:
+                # An open quote, which the judge refuses: nothing here can say what runs.
+                return "git '"
+            nested.append(foreign_git(name, script[index + 1:end]))
+            piece += "${subexpression}"
+            index = end + 1
+        elif not cmd and quote != "'" and char + following == "${" and "}" in script[index:]:
+            # A variable, whose brace opens no block.
+            piece += "${variable}"
+            index, boundary = script.index("}", index) + 1, False
+        elif not cmd and opens_word and char + following == "*>":
+            # Every stream at once, which bash spells with no `*`.
+            continue
+        elif char == escape and following and not (quote and (cmd or quote == "'")):
+            index += 2 if script.startswith("\r\n", index) else 1
+            boundary = following in "\r\n"
+            piece += " " if boundary else (
+                "\\" + following if not quote or following in "\"$`" else following)
+        elif char in quotes and quote in ("", char):
+            quote = "" if quote else char
+            piece += char
+        elif char == "\\":
+            piece += "/"
+        elif cmd and (char in "$`" or char in "';" and not quote or char == "#" and opens_word):
+            piece += "\\" + char
+        elif char in ends and not quote and not (char == "&" and piece.endswith(">")):
+            pieces.append((joined, piece))
+            joined = "&&" if char == following == "&" else ";"
+            index += following == char and char in "&|"
+            piece = ""
+        else:
+            piece += char
+    pieces.append((joined, piece))
+    kept, runs_git, broken = "", False, False
+    for joined, piece in pieces:
+        piece = FOREIGN_NULL.sub(">/dev/null", FOREIGN_PREFIX.sub("", piece.strip(), count=1))
+        lexer = shlex.shlex(piece, posix=True, punctuation_chars="")
+        lexer.whitespace_split, lexer.commenters = True, ""
+        words, starts = [], [0]
+        try:
+            for word in lexer:
+                words.append(word)
+                starts.append(lexer.instream.tell())
+        except ValueError:
+            # Kept whole where it names git, for the judge to refuse as the text bash cannot read either.
+            words = piece.split()
+            starts = [0] * len(words)
+        lead = program_name(words[0]) if words else ""
+        if lead in FOREIGN_MOVES:
+            places = [word for word in words[1:] if word.lower() not in ("/d", "-path", "-literalpath")]
+            piece = " ".join([FOREIGN_MOVES[lead], *map(shlex.quote, places[:1])])
+        else:
+            # Behind a wrapper too, as `start /wait git …` or `if exist x git …`.
+            runners = FOREIGN_SHELLS | EVALUATORS | {"git"}
+            run = next((at for at, word in enumerate(words) if program_name(word) in runners), None)
+            if lead != "git" and (run is None or FOREIGN_READERS.match(lead) or runs_no_word(words)):
+                broken = True
+                continue
+            # As spelled from there on: a word quoted again would hide its redirection or its variable.
+            piece = piece[starts[run]:]
+            runs_git = True
+        kept += (f" {'&&' if joined == '&&' and not broken else ';'} " if kept else "") + piece
+        broken = False
+    return "; ".join(filter(None, [kept if runs_git else "", *nested]))
+
+
 def evaluated_scripts(tokens, feeders=None):
     """Every token a shell evaluator in `tokens` will execute as a command, `feeders` being `runs_feeding_a_shell`'s.
     `shlex` returns a quoted script as one data token, so the inner pass would
@@ -3680,7 +3864,7 @@ def evaluated_scripts(tokens, feeders=None):
     `stdin_scripts` reads a here-string or heredoc one.
     """
     for run in command_runs(tokens):
-        if not run or program_name(run[0]) in DATA_ONLY_COMMANDS:
+        if runs_no_word(run):
             continue
         for index, token in enumerate(run):
             name = program_name(token)
@@ -3694,6 +3878,10 @@ def evaluated_scripts(tokens, feeders=None):
                 argv = run[index + 1:]
                 if argv:
                     yield " ".join(argv)
+            elif name in FOREIGN_SHELLS:
+                script = foreign_git(name, foreign_script(name, run[index + 1:]))
+                if script:
+                    yield script
 
     # A shell with no script of its own reads one from the pipe, and the run
     # before it is where that text is written: `echo 'git push origin
@@ -3734,6 +3922,11 @@ READING_COMMANDS = frozenset({
     "tail",
     "wc",
 })
+
+
+def runs_no_word(run):
+    """Whether the run `run`, as words, is led by a printer or by a reader other than git, so no word of it runs."""
+    return program_name(leading_command(run)) in (READING_COMMANDS | DATA_ONLY_COMMANDS) - {"git"}
 
 
 # `shlex(punctuation_chars=True)` emits a maximal run of these as one token, so
@@ -3783,7 +3976,7 @@ def git_segments(tokens):
     covers the whole run, as a wrapper puts the real command in the middle.
     """
     for run in command_runs(tokens):
-        if not run or program_name(run[0]) in DATA_ONLY_COMMANDS:
+        if runs_no_word(run):
             continue
         for index, token in enumerate(run):
             if program_name(token) != "git":
@@ -4324,49 +4517,9 @@ VARIABLE_REFERENCE = re.compile(
 # such a directory with no `.git` left, it resolves up to the main checkout.
 WORKTREE_BELOW = re.compile(r"(?i)^\.claude[\\/]worktrees[\\/][^\\/]+[\\/](.*)$")
 
-# Bash on Windows spells `C:\x` as `/c/x`, which `abspath` reads as `C:\c\x`.
-DRIVE_SPELLING = re.compile(r"^/([A-Za-z])(?=/|$)")
-# Its `/tmp` is a mount of its own, whose case it folds.
-TMP_SPELLING = re.compile(r"(?i)^/tmp(?=/|$)")
-# Any other `/name` is in Git's own install, not on the current drive as `abspath` reads it. The root itself and a glob
+# A `/name` that is neither a drive nor `/tmp` is in Git's own install, not on the current drive as `abspath` reads it. The root itself and a glob
 # or brace of its names stay judged as the drive's root, so `rm -rf /*` is refused.
 GIT_BASH_ONLY = re.compile(r"^/[^/\\*?\[{]+(?=/|$)")
-
-
-@functools.lru_cache(maxsize=None)
-def git_bash_tmp():
-    """The directory Git Bash mounts as `/tmp`: the user's temp directory as the registry names it.
-
-    `tempfile.gettempdir()` alone would name an executor's private scratch, since `dispatch_run.py` moves `TEMP`; the
-    mount is made once for the user and does not follow it. It answers only where the registry names none.
-    """
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ) as handle:
-            for name in ("TMP", "TEMP"):
-                try:
-                    value = winreg.QueryValueEx(handle, name)[0]
-                except OSError:
-                    continue
-                if isinstance(value, str) and value.strip():
-                    return winreg.ExpandEnvironmentStrings(value.strip())
-    except (ImportError, OSError):
-        pass
-    return tempfile.gettempdir()
-
-
-def windows_spelling(path):
-    """`path` with Git Bash's `/c` or `/tmp` ahead of it spelled as Windows does; any other, and off Windows, as is."""
-    if os.name != "nt":
-        return path
-    # Before a mount is read, as Git Bash does, a backslash separating too: `/usr/../*` is the root's. Two separators
-    # open a share, which keeps its spelling.
-    if re.match(r"/(?![/\\])", path):
-        path = posixpath.normpath(path.replace("\\", "/"))
-    if TMP_SPELLING.match(path):
-        return git_bash_tmp() + path[len("/tmp"):]
-    # `abspath("C:")` is that drive's working directory, not the drive.
-    return DRIVE_SPELLING.sub(lambda match: match.group(1) + ":" + (os.sep if match.end() == len(path) else ""), path)
 
 
 # What each verb writes: `destination` the last operand or a `-t` value, `every`
@@ -4388,6 +4541,37 @@ WRITING_VERBS = {
     "sed": "in-place",
     "dd": "of",
 }
+# Programs whose `install` is a subcommand, and not the coreutils verb.
+PACKAGE_MANAGERS = frozenset({
+    "apt",
+    "apt-get",
+    "brew",
+    "bun",
+    "bundle",
+    "cargo",
+    "choco",
+    "composer",
+    "conda",
+    "dnf",
+    "dotnet",
+    "gem",
+    "go",
+    "npm",
+    "pip",
+    "pip3",
+    "pipx",
+    "playwright",
+    "pnpm",
+    "poetry",
+    "scoop",
+    "uv",
+    "winget",
+    "yarn",
+})
+# What may stand between one and its `install` beside options: `uv tool install`, `uv python install`.
+MANAGER_NAMESPACES = frozenset({"global", "python", "tool"})
+# The writers whose path git reads as a pathspec, so it expands a glob the shell was given quoted.
+PATHSPEC_WRITERS = ("`git rm`", "`git checkout`", "`git restore`")
 TARGET_OPTION_VERBS = frozenset({"cp", "install", "ln", "mv"})
 # Verbs that remove, move, fill or link a directory whole, so its parent is a write:
 # a link where a directory goes puts the files below its target where that directory's are read.
@@ -4498,17 +4682,13 @@ def staging_counts(command, depth=0):
 def substitution_stages(text, depth, quotes=True):
     """How many runs of the substitutions `text` holds may write a file; `$((...))` is arithmetic, and runs only what
     it holds, where a backtick's or a `<(`'s `(...)` is a subshell."""
-    bodies = substitutions(text, quotes=quotes)
+    bodies = substitutions(text, quotes=quotes, sums=False)
     if bodies and depth > MAX_NESTING:
         return 1
     count = 0
     for body in bodies:
-        if (body.startswith("(") and not re.search(r"['\"\\\n]", body) and _closing_paren(body, 1) == len(body) - 1
-                and text.count(f"$({body})") >= bodies.count(body)):
-            count += substitution_stages(body, depth + 1)
-        else:
-            anywhere, runs = staging_counts(body, depth + 1)
-            count += anywhere + sum(runs)
+        anywhere, runs = staging_counts(body, depth + 1)
+        count += anywhere + sum(runs)
     return count
 
 
@@ -4910,7 +5090,7 @@ def written_path(word, cwd, command):
         literal = expanded_target(literal, command, word)
         if literal is None:
             return None
-    literal = windows_spelling(literal)
+    literal = GRAMMAR.windows_spelling(literal)
     if not (os.path.isabs(literal) or literal.startswith(("/", "\\"))):
         if cwd is None:
             return None
@@ -4920,7 +5100,15 @@ def written_path(word, cwd, command):
         return os.path.normpath(literal)
     if os.name == "nt" and GIT_BASH_ONLY.match(literal):
         return None
+    if device_name(literal):
+        # Windows makes a device of it, while Git Bash opens the file of that name where the shell stands.
+        return os.path.normpath(literal)
     return os.path.normpath(os.path.abspath(literal))
+
+
+def device_name(path):
+    """Whether Windows reads the last name of `path`, as `nul`, as a device, though `path` spells none."""
+    return not GRAMMAR.other_grammar(path) and GRAMMAR.other_grammar(os.path.abspath(path))
 
 
 def elsewhere(path):
@@ -5000,7 +5188,7 @@ def scratch_landing(path):
     """
     return path is not None and not elsewhere(path) and scratch_checkout(
         real_path(path),
-        (git_bash_tmp(),) if os.name == "nt" else ())
+        (GRAMMAR.git_bash_tmp(),) if os.name == "nt" else ())
 
 
 # `dispatch_run.py` sets it in each `/dispatch` executor's environment; set at all is the test, as the task list's.
@@ -5097,6 +5285,12 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, la
             "device spelling of a local file passes the denies. Run it yourself if "
             "it is meant (docs/harness-boundaries.md, *Paths on another machine*)."
         )
+    if path is not None and device_name(path):
+        # A removal is the clean-up of such a file, which no rule protects.
+        return None if not landing else (
+            f"{writer} would write `{path}`: Git Bash makes a file of that name, which Windows then takes for a device "
+            "and few programs can open or delete. To discard the output, write to `/dev/null`."
+        )
     if path is not None and any(dispatcher_state(place, whole) for place in (path, real_path(path))):
         return (
             f"{writer} would write `{path}`, under a main checkout's `artifacts/dispatch/`: the dispatcher's own "
@@ -5113,7 +5307,11 @@ def destination_offence(word, cwd, command, writer, whole=False, inside=None, la
     # The glob is listed as well, since `> *.toml` writes the one `mise.toml` it matches; a removal lands nothing, so
     # what an earlier run staged under its glob is not asked of it, nor of a scratch place.
     staging = command if landing and not scratch_landing(path) else None
-    places = expanded_places(path, staging) if path is not None else []
+    if (path is not None and quoted_whole(word) and not writer.startswith(PATHSPEC_WRITERS)
+            and not any(mark in (inside or "") for mark in "*?[{")):
+        places = [path]
+    else:
+        places = expanded_places(path, staging) if path is not None else []
     if not isinstance(places, list):
         return unlisted_offence(path, writer, places is STAGED)
     if path is not None and (version_selector((path, real_path(path)), True) or expanded_selector(places)):
@@ -5417,7 +5615,7 @@ def landings(destination, sources, into, cwd, command):
         last = re.split(r"[\\/]", spelled)[-1]
         found = written_path(source, cwd, command)
         # A source in Git's own install is no place to judge, and lands under the name it spells all the same.
-        named = os.name == "nt" and "$" not in spelled and GIT_BASH_ONLY.match(windows_spelling(spelled))
+        named = os.name == "nt" and "$" not in spelled and GIT_BASH_ONLY.match(GRAMMAR.windows_spelling(spelled))
         if last in ("", ".", "..") or (found is None and not named) or any(
                 mark in spelled for mark in "*?[{"):
             return [None]
@@ -5497,6 +5695,19 @@ def verb_offence(verb, operands, cwd, command, writer):
     return None
 
 
+def manager_install(literals, index, past):
+    """Whether the `install` at `index` is a package manager's subcommand; `past` ends the words an `env` took."""
+    for position in range(index - 1, past - 1, -1):
+        before, ahead = literals[position], literals[position - 1] if position else ""
+        if program_name(before or "") in PACKAGE_MANAGERS:
+            # After an option it may be that option's value, as in `uv run --with pip install a b`.
+            return ahead == "-m" or not (ahead or "-").startswith("-")
+        option = (before or "").startswith("-") and before != "--" and before not in FIND_EXECUTORS
+        if not option and before not in MANAGER_NAMESPACES:
+            return False
+    return False
+
+
 def writing_verb_offence(words, cwd, command):
     """The reason to refuse a writing verb in the run `words`, or `None`.
 
@@ -5504,8 +5715,8 @@ def writing_verb_offence(words, cwd, command):
     `find -exec cp`); a run led by a reader or a printer cannot run those words.
     """
     literals = [target_literal(word) for word in words]
-    if program_name(leading_command([word or "" for word in literals])) in (
-            READING_COMMANDS | DATA_ONLY_COMMANDS):
+    lead = [word or "" for word in literals]
+    if runs_no_word(lead) or program_name(leading_command(lead)) == "git":
         return None
     finder, past = None, 0
     for index, literal in enumerate(literals):
@@ -5524,7 +5735,7 @@ def writing_verb_offence(words, cwd, command):
             refusal = find_offence(words[index + 1:], cwd, command)
             if refusal is not None:
                 return refusal
-        if verb not in WRITING_VERBS:
+        if verb not in WRITING_VERBS or verb == "install" and manager_install(literals, index, past):
             continue
         operands = words[index + 1:]
         if any(word in FIND_EXECUTORS for word in literals[:index]):
@@ -5641,29 +5852,57 @@ def _restore_source(options):
     return None
 
 
+def git_runs(words, cwd, command):
+    """`(words, literals, directory)` for each git the run `words` holds: what follows its global options, and where it
+    runs from `cwd`, `None` if unreadable.
+
+    Anywhere in the run, as `git_segments` finds one, since a wrapper leads it: `timeout 60 git …`, `env -C DIR git …`.
+    Where git leads, the rest are its own words."""
+    literals = [target_literal(word) for word in words]
+    lead = [word or "" for word in literals]
+    if runs_no_word(lead):
+        return
+    alone, past = program_name(leading_command(lead)) == "git", 0
+    for index, literal in enumerate(literals):
+        if index < past or literal is None or ASSIGNMENT.match(words[index]):
+            continue
+        name = program_name(literal)
+        if name == "env":
+            cwd, past = env_directory(words, literals, index, cwd, command)
+        if name != "git":
+            continue
+        here, position = cwd, index + 1
+        while position < len(words) and (literals[position] or "").startswith("-"):
+            if literals[position] == "-C" and position + 1 < len(words):
+                here = written_path(words[position + 1], here, command)
+            position += 2 if literals[position] in GLOBAL_VALUE_FLAGS else 1
+        yield words[position:], literals[position:], here
+        if alone:
+            return
+
+
 def output_offence(words, cwd, command):
     """The reason to refuse a git `--output` or `--output-directory` naming a denied path, or `None`.
 
     Judged as a `>` redirection is, by where it writes; git takes any unambiguous abbreviation, so a long option from
     `--ou` up that begins either name counts. An unreadable value is left to the same `None` a redirection's gets.
     """
-    literals = [target_literal(word) for word in words]
-    lead = leading_command([word or "" for word in literals])
-    if program_name(lead) != "git":
-        return None
-    position = literals.index(lead) + 1
-    while position < len(words) and (literals[position] or "").startswith("-"):
-        if literals[position] == "-C" and position + 1 < len(words):
-            cwd = written_path(words[position + 1], cwd, command)
-        position += 2 if literals[position] in GLOBAL_VALUE_FLAGS else 1
+    for run in git_runs(words, cwd, command):
+        refusal = _output_offence(*run, command)
+        if refusal is not None:
+            return refusal
+    return None
+
+
+def _output_offence(words, literals, cwd, command):
+    """`output_offence` for one git, as `git_runs` gives it."""
     if cwd is None:
         return None
     # `-o` is `--output` on `archive` and `--output-directory` on `format-patch`, and something else elsewhere.
-    short = position < len(words) and literals[position] in ("archive", "format-patch")
-    for index in range(position, len(words)):
-        word, literal = words[index], literals[index]
+    short = literals[:1] in (["archive"], ["format-patch"])
+    for index, (word, literal) in enumerate(zip(words, literals)):
         option = literal if literal is not None else word
-        if short and short_flag(option, literals[position], "o") == "o":
+        if short and short_flag(option, literals[0], "o") == "o":
             rest = option[option.index("o") + 1:]
             option = "--output=" + rest if rest else "--output"
         name, joined, value = option.partition("=")
@@ -5687,19 +5926,19 @@ def git_path_offence(words, cwd, command):
     `git rm`, `git mv` and a restore from another commit, from a literal `-C`. A
     restore from `HEAD` puts the file back, and a worktree's write is in its diff.
     """
-    literals = [target_literal(word) for word in words]
-    lead = leading_command([word or "" for word in literals])
-    if program_name(lead) != "git":
-        return None
-    position = literals.index(lead) + 1
-    while position < len(words) and (literals[position] or "").startswith("-"):
-        if literals[position] == "-C" and position + 1 < len(words):
-            cwd = written_path(words[position + 1], cwd, command)
-        position += 2 if literals[position] in GLOBAL_VALUE_FLAGS else 1
-    if position >= len(words) or cwd is None or (
+    for run in git_runs(words, cwd, command):
+        refusal = _git_path_offence(*run, command)
+        if refusal is not None:
+            return refusal
+    return None
+
+
+def _git_path_offence(words, literals, cwd, command):
+    """`git_path_offence` for one git, as `git_runs` gives it."""
+    if not words or cwd is None or (
             not elsewhere(cwd) and in_linked_worktree(os.path.abspath(cwd))):
         return None
-    verb, words, literals = literals[position], words[position + 1:], literals[position + 1:]
+    verb, words, literals = literals[0], words[1:], literals[1:]
     if verb in ("rm", "mv"):
         options, _, _ = _git_operands(words, literals, ())
         if set(options) & {"--cached", "--dry-run"} or _has_short_letter(options, "n"):
@@ -5965,9 +6204,9 @@ TOO_MANY_STANDINGS = (
 
 def offence(command, depth=0, judged=None, reading=False, starts=None):
     """The reason to refuse `command`, or None to allow it.
-    `judged` caches verdicts, not visits, and is what keeps the cost finite; a
-    string reached inside its own evaluation is recorded as None first. Why:
-    `docs/harness-boundaries.md`, *Git argv guard hook*.
+    `judged` caches verdicts, not visits, and is what keeps the cost finite; a string reached inside its own evaluation
+    is recorded as None first. `reading` says the text is one reading of an expansion, whose writes, a nested script's
+    too, name no file bash opens. Why: `docs/harness-boundaries.md`, *Git argv guard hook*.
     """
     if GRAMMAR is None:
         raise RuntimeError(f"path_grammar.py did not load:\n{GRAMMAR_FAILURE}")
@@ -5981,12 +6220,12 @@ def offence(command, depth=0, judged=None, reading=False, starts=None):
     if starts is None:
         starts = (EVENT_CWD or os.getcwd(),)
     # A nested script is judged alone, so whether a line around it may stage a directory is part of its verdict.
-    key = (command, starts, any(map(around_staged, ENCLOSING)))
+    key = (command, starts, reading, any(map(around_staged, ENCLOSING)))
     if key in judged:
         return judged[key]
     routes = judged.setdefault(ROUTES, {})
-    routes[command] = routes.get(command, 0) + 1
-    if routes[command] > MAX_ROUTES:
+    routes[command, reading] = routes.get((command, reading), 0) + 1
+    if routes[command, reading] > MAX_ROUTES:
         judged[key] = (
             "this command reaches one script from more sets of directories "
             "than the guard will judge it from; refusing rather than reading "
@@ -6068,7 +6307,7 @@ def _offence(command, depth, judged, reading, starts):
                 "be read; refusing rather than judging the source instead of "
                 "the result." + STDIN_DATA_ROUTE
             )
-        refusal = too_many_standings() or offence(script, depth + 1, judged, starts=nested_starts())
+        refusal = too_many_standings() or offence(script, depth + 1, judged, reading, nested_starts())
         if refusal is not None:
             return f"in a script handed to a shell on stdin: {refusal}" + STDIN_DATA_ROUTE
 
@@ -6078,8 +6317,8 @@ def _offence(command, depth, judged, reading, starts):
         # `git log "$\<newline>(git push origin +HEAD:main)"` has a live `$(`.
         # A heredoc body arrives with `quotes` false and is not a command line.
         text = join_continuations(text, quotes=quotes)
-        for inner in substitutions(text, quotes=quotes):
-            refusal = too_many_standings() or offence(inner, depth + 1, judged, starts=nested_starts())
+        for inner in substitutions(text, quotes=quotes, sums=False):
+            refusal = too_many_standings() or offence(inner, depth + 1, judged, reading, nested_starts())
             if refusal is not None:
                 return f"inside a command substitution: {refusal}"
 
@@ -6151,7 +6390,7 @@ def _offence(command, depth, judged, reading, starts):
         )
 
     for script in evaluated_scripts(tokens, feeders):
-        refusal = too_many_standings() or offence(script, depth + 1, judged, starts=nested_starts())
+        refusal = too_many_standings() or offence(script, depth + 1, judged, reading, nested_starts())
         if refusal is not None:
             return f"inside a shell evaluator: {refusal}"
 

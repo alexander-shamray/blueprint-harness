@@ -45,8 +45,9 @@ this_repository
 judge 4 closure_gate --repository "$repo" --body "$checkout/$body"
 # The class is final once the pull request is open, so the target's locality gate, where it has one, judges it here.
 judge 4 run_python pr_locality_check.py "$checkout/$body"
-# GitHub keeps every earlier text of a description, so a private target's name is refused before the first one.
-judge 4 names_no_private "$repo" "$title"$'\n'"$(< "$checkout/$body")"
+# GitHub keeps every earlier text of a description, so a private target's name is refused before the first one,
+# and in the branch's, which the pull request shows for good.
+judge 4 names_no_private "$repo" "$title"$'\n'"$branch"$'\n'"$(< "$checkout/$body")"
 
 # The title is passed as a value, never spliced, so a leading `-` is a title
 # and not a flag. The body goes as a path relative to the checkout, which `gh`

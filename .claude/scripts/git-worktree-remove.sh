@@ -117,10 +117,10 @@ PY
     exit 5
   fi
 fi
-# The worktree's lock and marker go with it, and a file that will not go is not
-# the removal failing.
+# The worktree's lock, marker and record of an ended update go with it, and a
+# file that will not go is not the removal failing.
 forget() {
-  [ -z "$keyed" ] || rm -f "$keyed.lock" "$keyed.pending" 2>/dev/null || :
+  [ -z "$keyed" ] || rm -f "$keyed.lock" "$keyed.pending" "$keyed.ended" 2>/dev/null || :
   # So does its copy in a WSL distribution, where a machine has made any. One
   # that cannot go now is on the record still, for the next removal or run.
   if [ -d "${LOCALAPPDATA:-}/blueprint-harness/suite-copies" ] && pick_python; then

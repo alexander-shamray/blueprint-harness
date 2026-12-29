@@ -77,8 +77,8 @@ PAYLOAD_TREE_READERS = (
     (
         ".claude/scripts/pr-*.sh",
         (
-           "test_pr_helpers.NoCommandReadsAPullRequestFeedUnfiltered",
-           "test_pr_helpers.AStalledGhReadEndsAtTheBound")),
+            "test_pr_helpers.NoCommandReadsAPullRequestFeedUnfiltered",
+            "test_pr_helpers.AStalledGhReadEndsAtTheBound")),
     (".claude/hooks/*.sh", ("test_here_string_band",)),
     (".claude/hooks/*", ("test_run_guard",)),
     (".claude/scripts/**", ("test_pr_helpers.NoHelperNeedsBash4",)),

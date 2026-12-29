@@ -25,16 +25,7 @@ def message(text, opener="<<'EOS'"):
     return f'git commit -m "$(cat {opener}\n{text}\nEOS\n)"'
 
 
-class ASubstitutionInDoubleQuotes(unittest.TestCase):
-    TEXTS = (
-        'a 5" disk',
-        'a "quoted" word',
-        "it's one",
-        "it's two's",
-        'a ) and a "',
-        "a $( and a `",
-        "# it's \\",
-        "case x in")
+class Judged(unittest.TestCase):
 
     def setUp(self):
         self.guard = load_guard()
@@ -48,6 +39,18 @@ class ASubstitutionInDoubleQuotes(unittest.TestCase):
         for command in commands:
             with self.subTest(command=command):
                 self.assertIsNotNone(self.guard.offence(command))
+
+
+class ASubstitutionInDoubleQuotes(Judged):
+    TEXTS = (
+        'a 5" disk',
+        'a "quoted" word',
+        "it's one",
+        "it's two's",
+        'a ) and a "',
+        "a $( and a `",
+        "# it's \\",
+        "case x in")
 
     def reads_past(self, body):
         """The state is asserted too: a push is refused as unreadable where it is wrong, and a reset is not."""

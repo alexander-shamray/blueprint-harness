@@ -2,8 +2,8 @@
 
 **The claim: every file the harness manages in this repository is exactly
 what the harness put there.** A sync records a SHA-256 per managed file in
-`.harness/manifest.json`. The gate recomputes them on every pull request, so
-a hand edit to a managed file, or a stray file beside the managed ones, is
+`.harness/manifest.json`. The gate recomputes them on every pull request into
+`main`, so a hand edit to a managed file, or a stray file beside the managed ones, is
 caught where it is made and not at the next sync.
 
 ## What it refuses
@@ -138,8 +138,8 @@ harness repository tests that they agree.
 
 The `gates` job in [`gates.yml`](../workflows/gates.yml), which posts this
 gate's verdict on the head as the `harness-drift` commit status, the
-`harness-drift` check, on every pull request event with no path filter. It
-takes the gate from the base commit; when the base carries none, which is the
+`harness-drift` check, on every event of a pull request into `main` with no
+path filter. It takes the gate from the base commit; when the base carries none, which is the
 first sync into a target, the head's copy judges and the run says so. The base
 commit is the first parent of the merge commit the run checks out, the `main`
 the judged tree was merged with, once its second parent is shown to be the

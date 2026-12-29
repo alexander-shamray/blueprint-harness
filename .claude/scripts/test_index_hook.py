@@ -201,6 +201,61 @@ class TheLauncher(unittest.TestCase):
 
 
 
+@unittest.skipUnless(os.name == "nt", "every other host's file is mktemp's, whose name says nothing of its maker")
+class TheLeftOverFiles(unittest.TestCase):
+    """A wrapper killed at its hook's limit leaves its held-output file, which the next one clears."""
+
+    def sh(self, script, *args):
+        r = subprocess.run(
+            [BASH, "-c", script, "held", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60)
+        self.assertEqual(0, r.returncode, r.stderr)
+        return r.stdout.split()
+
+    def test_each_wrapper_clears_the_files_of_ended_processes_and_no_other(self):
+        for name in ("hint-bound", "index-hook"):
+            with self.subTest(wrapper=name):
+                wrapper = (SCRIPTS.parent / "hooks" / f"{name}.sh").as_posix()
+                hook = {"hint-bound": "index-query-hint.py", "index-hook": "index-mcp-root.py"}[name]
+                # The pid of a shell that has ended, and this one's, which lives until its wrapper's run is over. Several
+                # runs, since one takes fifty and the machine's own leftovers may come first.
+                said = self.sh(
+                    'dead=$(sh -c "echo \\$\\$"); d="/tmp/$1.$dead.7"; l="/tmp/$1.$$.7"; o="/tmp/$1.notes"; : > "$d"; : > "$l"; '
+                    ': > "$o"; for i in {1..20}; do [ -e "$d" ] || break; '
+                    'PATH=/usr/bin bash "$2" E "$3" < /dev/null > /dev/null 2>&1; done; '
+                    'for f in "$d" "$l" "$o"; do [ -e "$f" ] && echo kept || echo gone; done; rm -f "$d" "$l" "$o"',
+                    name,
+                    wrapper,
+                    hook)
+                self.assertEqual(["gone", "kept", "kept"], said)
+
+    def test_a_run_takes_at_most_fifty(self):
+        helper = (SCRIPTS.parent / "hooks" / "held-output.sh").as_posix()
+        name = f"held-{os.getpid()}-{os.urandom(4).hex()}"
+        said = self.sh(
+            'dead=$(sh -c "echo \\$\\$"); for i in {1..60}; do : > "/tmp/$2.$dead.$i"; done; . "$1"; hold_output "$2"; '
+            'echo "${#left_over[@]}"; rm -f "/tmp/$2".*',
+            helper,
+            name)
+        self.assertEqual(["50"], said)
+
+    def test_a_bash_built_for_cygwin_is_git_bash_where_msystem_is_set(self):
+        helper = (SCRIPTS.parent / "hooks" / "held-output.sh").as_posix()
+        for system, own in (("MINGW64", "own"), ("", "mktemp")):
+            with self.subTest(msystem=system):
+                name = f"held-{os.getpid()}-{os.urandom(4).hex()}"
+                said = self.sh(
+                    'OSTYPE=cygwin MSYSTEM="$3"; . "$1"; hold_output "$2"; '
+                    'case "$out" in "/tmp/$2."*) echo own ;; *) echo mktemp ;; esac; rm -f "$out"',
+                    helper,
+                    name,
+                    system)
+                self.assertEqual([own], said)
+
+
 class TheHeldStatus(unittest.TestCase):
     """held-output.sh's `held_status`: a failed run's status is the held file's last line, and anything else there,
     a run that could not write one, is `unknown` rather than a number read from the hook's own output."""

@@ -204,6 +204,22 @@ class TrailerHelper(TwoCommitBranch):
         self.assertEqual(0, again.returncode, again.stderr)
         self.assertEqual(self.git('rev-parse', 'HEAD'), self.git('ls-remote', 'origin', 'feat/x').split()[0])
 
+    def test_a_rerun_after_a_failed_push_publishes_a_message_whose_divider_is_right_under_its_text(self):
+        # git writes the trailer above the `---` and a blank line below it, which the message had not.
+        self.branch()
+        self.commit(
+            "one",
+            "chore(deps): bump",
+            trailer="\nBumps x.\n---\nupdated-dependencies:\n- dependency-name: x\n")
+        deny = 'git --git-dir="$ROOT/remote.git" config receive.denyNonFastForwards true'
+        self.assertEqual(0, sh(deny, ROOT=self.root).returncode)
+        failed = self.run_helper(TRAILER)
+        self.assertEqual(7, failed.returncode, failed.stderr)
+        self.assertEqual(0, sh(deny.replace(" true", " false"), ROOT=self.root).returncode)
+        again = self.run_helper(TRAILER)
+        self.assertEqual(0, again.returncode, again.stderr)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), self.git('ls-remote', 'origin', 'feat/x').split()[0])
+
     def test_a_remote_with_other_intermediate_trees_refuses_though_the_tip_tree_matches(self):
         self.two_commit_branch()
         self.git('reset', '-q', '--hard', 'main')

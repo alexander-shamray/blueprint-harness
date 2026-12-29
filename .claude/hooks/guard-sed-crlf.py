@@ -16,7 +16,6 @@ import subprocess
 import sys
 import traceback
 import types
-from pathlib import Path
 
 
 def path_grammar():
@@ -116,7 +115,8 @@ MAX_DEPTH = 3
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 # What follows a `<<`: the `-` that strips tabs, then the delimiter word, which quotes or a backslash may spell.
 HEREDOC = re.compile(r"(-?)[ \t]*((?:[A-Za-z0-9_.\-]|\\.|'[^'\n]*'|\"[^\"\n]*\")+)")
-MSYS_DRIVE = re.compile(r"^/([A-Za-z])(?=/|$)")
+# A parameter expansion's opening; Bash 5.3's `${ cmd; }` and `${| cmd; }` hold a command.
+EXPANSION = re.compile(r"\$\{(?![ \t\n|])")
 # What bash reads inside braces as a sequence: two integers or two letters, then an optional integer step.
 SEQUENCE = re.compile(r"([-+]?\d+|[A-Za-z])\.\.([-+]?\d+|[A-Za-z])(?:\.\.([-+]?\d+))?")
 
@@ -178,11 +178,11 @@ def without_bodies(command):
 
 
 def prepared(command, substitutions=None):
-    """The command as bash reads its lines, continuations joined and comments dropped, and its heredoc bodies.
-
-    Each body is lifted out and its opener replaced by `<< <BODY><n>`, so a shell reading it can still be handed it.
+    """The command as bash reads its lines, continuations joined and comments dropped, and its heredoc bodies, each
+    lifted out and its opener replaced by `<< <BODY><n>`, so a shell reading it can still be handed it.
     Each `$(…)`, in double quotes or outside quotes and arithmetic, goes by number into `substitutions` where one is
-    given, leaving `SUBSTITUTION`'s placeholder: bash reads it as a context whose quotes close none around it."""
+    given, leaving `SUBSTITUTION`'s placeholder: bash reads it as a context whose quotes close none around it.
+    An operator or a blank in an unquoted `${…}` ends no command and no word there, so it is escaped."""
     expands = "${" in command and "#" in command
     scanned = without_bodies(command) if expands or substitutions is not None and "$(" in command else command
     # A `#` in a `${…}` opens no comment, and only the guard's reader follows one, so there it says where comments stand.
@@ -193,6 +193,9 @@ def prepared(command, substitutions=None):
     quote = None
     word_start = True
     arithmetic = 0
+    # What is open here: an unquoted `${…}`, one in double quotes as `"{`, whose own inner quotes end none around it,
+    # and what opens a command line inside either: a `(` of `$(`, `<(` or `>(`, a backtick.
+    frames = []
     index = 0
     while index < len(command):
         character = command[index]
@@ -213,10 +216,11 @@ def prepared(command, substitutions=None):
             index = carried.end()
             word_start = False
             continue
-        if quote == '"' and command.startswith("$$", index):
-            # The shell's own number, so the `(` in `"$$("` opens nothing.
+        if command.startswith("$$", index):
+            # The shell's own number, so the `(` in `"$$("` and the `{` in `$${` open nothing.
             out.append("$$")
             index += 2
+            word_start = False
             continue
         # Inside quotes a `$((…))` is lifted as well, and its body read as a subshell, so a `$(…)` in it is judged.
         if (substitutions is not None and command.startswith("$(", index)
@@ -229,10 +233,41 @@ def prepared(command, substitutions=None):
             word_start = False
             continue
         if quote == '"':
+            if EXPANSION.match(command, index):
+                frames.append('"{')
+            elif character == "}" and frames and frames[-1] == '"{':
+                frames.pop()
             out.append(character)
             index += 1
             quote = None if character == '"' else quote
             continue
+        if EXPANSION.match(command, index):
+            frames.append("{")
+            out.append("${")
+            index += 2
+            word_start = False
+            continue
+        if frames and (frames[-1] == "{" and character not in "'\"" or frames[-1] == '"{' and character != '"'):
+            if character == "}":
+                frames.pop()
+            elif character == "`":
+                frames.append("`")
+            elif command[index:index + 2] in ("$(", "<(", ">(") and not command.startswith("$((", index):
+                frames.append("(")
+                out.append(character)
+                index += 1
+                character = "("
+            elif character in " \t'" or character in PUNCTUATION:
+                character = f"\\{character}"
+            out.append(character)
+            index += 1
+            word_start = character == "(" or character == "`"
+            continue
+        if frames and character in "()`":
+            if character == "(":
+                frames.append("(")
+            elif frames[-1] == ("`" if character == "`" else "("):
+                frames.pop()
         if character in "'\"":
             quote = character
             word_start = False
@@ -445,16 +480,6 @@ def option_width(option, valued):
     return 1
 
 
-def expansion_width(words):
-    """The words the first one spans: a blank in its `${…}` split it, up to the one that closes it, or 1 where none does."""
-    opened = 0
-    for width, word in enumerate(words, 1):
-        opened += word.count("${") - word.count("}")
-        if opened <= 0:
-            return width
-    return 1
-
-
 def command_word(words):
     """The index of the word this simple command runs, past assignments, prefix words and wrappers' options."""
     index, assigns = 0, False
@@ -464,7 +489,7 @@ def command_word(words):
         # but behind `env` that word may be an assignment.
         if (ASSIGNMENT.match(word) or word in PREFIXES
                 or (assigns or word[2:3] == "S") and SUBSTITUTION.fullmatch(word)):
-            index += expansion_width(words[index:]) if ASSIGNMENT.match(word) else 1
+            index += 1
         elif word in WRAPPERS:
             assigns = word == "env"
             index += 1
@@ -590,30 +615,12 @@ def elsewhere(path):
 
 def pointed_elsewhere(directory):
     """Whether the checkout holding `directory` names its git directory on such a share, which git would open."""
-    current = directory
-    while not os.path.isdir(os.path.join(current, ".git")):
-        marker = os.path.join(current, ".git")
-        if os.path.isfile(marker):
-            try:
-                with open(marker, encoding="utf-8") as handle:
-                    text = handle.read().strip()
-            except (OSError, ValueError):
-                return True
-            pointer = text[len("gitdir:"):].strip()
-            # As spelled too: a join puts the cwd drive before `\??\`, and git reads it unjoined.
-            return text.startswith("gitdir:") and (elsewhere(pointer) or elsewhere(os.path.join(current, pointer)))
-        parent = os.path.dirname(current)
-        if parent == current:
-            return False
-        current = parent
-    return False
+    return GRAMMAR.pointed_elsewhere(directory, elsewhere)
 
 
 def native(path):
-    """`path` as this platform's Python opens it: Git Bash's `/c/...` is `C:/...` on Windows."""
-    if os.name == "nt":
-        path = MSYS_DRIVE.sub(lambda match: match.group(1) + ":", path)
-    return os.path.expanduser(path)
+    """`path` as this platform's Python opens it: Git Bash's `/c/...` and `/tmp/...` as Windows spells them."""
+    return os.path.expanduser(GRAMMAR.windows_spelling(path))
 
 
 def closing_brace(word, opening):
@@ -749,33 +756,9 @@ def holds_crlf(path):
         return False
 
 
-def resolved(path):
-    return os.path.normcase(os.path.realpath(path))
-
-
-def inside(path, tree):
-    return path == tree or path.startswith(os.path.join(tree, ""))
-
-
 def git_on_path(cwd):
-    """git found on PATH alone, as a full path, or None.
-
-    Absolute PATH entries, nothing at or below where the session stands, and on Windows only `.exe` or `.com`:
-    `docs/harness-boundaries.md`, *The sed line-ending guard*."""
-    fenced = [resolved(tree) for tree in (os.getcwd(), cwd, os.environ.get("CLAUDE_PROJECT_DIR")) if tree]
-    names = ("git.exe", "git.com") if os.name == "nt" else ("git",)
-    for entry in os.environ.get("PATH", "").split(os.pathsep):
-        directory = entry.strip('"')
-        # `Path`, not `os.path.isabs`: before Python 3.13 that calls `\tools`, which has no drive, absolute on Windows.
-        if not Path(directory).is_absolute() or any(inside(resolved(directory), tree) for tree in fenced):
-            continue
-        for name in names:
-            path = os.path.join(directory, name)
-            if not (os.path.isfile(path) and os.access(path, os.X_OK)):
-                continue
-            if not any(inside(resolved(path), tree) for tree in fenced):
-                return path
-    return None
+    """git found on PATH alone, at or below nowhere the session stands, as a full path, or None."""
+    return GRAMMAR.git_on_path(os.getcwd(), cwd, os.environ.get("CLAUDE_PROJECT_DIR"))
 
 
 def tracked(path, git):

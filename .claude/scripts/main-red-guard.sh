@@ -73,19 +73,28 @@ ref=$(gh_read repo view --json defaultBranchRef --jq .defaultBranchRef.name | tr
 # held back is read again.
 stays_red() { [ -s "$GH_READ_DROPS" ] || [ -e "$LIMIT_MARK" ] || echo "$1, so it stays red" >&2; }
 
+# A log on stdin without its escape sequences, a title's, a colour's and any other, and without every control character,
+# C1's among them, but tabs and newlines, since a line of it is printed.
+plain() {
+  LC_ALL=C sed -E $'s#\033[]PX^_][^\007\033]*(\007|\033\\\\)?##g; s#(\033\\[|\302\233)[0-?]*[ -/]*[@-~]##g
+    s#\033[ -/]*[0-~]?##g; s#\302[\200-\237]##g' | LC_ALL=C tr -d '\000-\010\013-\037\177'
+}
+
 # `asks_rebase <run>`: prints the error by which a red run's `decide` job refused a merge GitHub built on an older
 # `main`, and fails for any other red. Every job that tests the change needs `decide`, so nothing but it and the
 # `verdict` over it may have failed. The log, since a fine-grained token reads no annotation in a private repository;
 # and an error line alone, since a step's own text is printed into the log too.
 asks_rebase() {
-  local job log
+  local job log allow=''
   job=$(gh_read run view "$1" --json jobs --jq '
           [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .name != "verdict")]
           | if length == 1 and .[0].name == "decide" and .[0].conclusion == "failure" then .[0].databaseId
             else empty end' | tr -d '\r') ||
     { stays_red "cannot read the jobs of run $1"; return 1; }
   [ -n "$job" ] || return 1
-  log=$(gh_read api "repos/{owner}/{repo}/actions/jobs/$job/logs" | tr -d '\r') ||
+  # A newer gh refuses a log that holds escape sequences unless told to allow them; an older one has no such flag.
+  [[ $(gh_read api --help 2> /dev/null) != *--allow-escape-sequences* ]] || allow=--allow-escape-sequences
+  log=$(gh_read api "repos/{owner}/{repo}/actions/jobs/$job/logs" ${allow:+"$allow"} | plain) ||
     { stays_red "cannot read the log of job $job"; return 1; }
   printf '%s\n' "$log" | sed -nE 's/^[0-9TZ:.-]+ ##\[error\](.*rebase the branch onto main.*)$/\1/p' | grep .
 }

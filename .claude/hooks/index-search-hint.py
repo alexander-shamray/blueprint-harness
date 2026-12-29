@@ -236,12 +236,9 @@ def prose_only(paths: list[str], filters: list[str]) -> bool:
 
 
 def located(cwd: str, path: str) -> Path:
-    """`path` as the shell that ran it would find it, Git Bash's `/c/…`
-    drive form included."""
-    text = os.path.expanduser(path.strip("'\""))
-    drive = re.match(r"^/([A-Za-z])(?=/|$)", text)
-    if sys.platform == "win32" and drive:
-        text = f"{drive.group(1)}:/{text[3:]}"
+    """`path` as the shell that ran it would find it, Git Bash's `/c/…` and
+    `/tmp/…` included."""
+    text = GRAMMAR.windows_spelling(os.path.expanduser(path.strip("'\"")))
     # Unjoined: a join puts the cwd drive before `\??\`, and no join moves a share to another host.
     return Path(text) if GRAMMAR.other_grammar(text) else Path(cwd or ".", text)
 

@@ -19,11 +19,12 @@ HAND = "gh-pr-dependabot-hand.sh"
 def runs(*conclusions, workflow=None, event="pull_request"):
     """A run a conclusion, oldest first: each of a workflow of its own, or all of `workflow`."""
     return [{
-        "databaseId": 100 + n,
+        "id": 100 + n,
         "conclusion": conclusion,
-        "workflowDatabaseId": workflow or 10 + n,
+        "workflow_id": workflow or 10 + n,
         "event": event,
-        "number": 1 + n} for n, conclusion in enumerate(conclusions)]
+        "run_number": 1 + n,
+        "head_repository": {"full_name": "Acme/widgets"}} for n, conclusion in enumerate(conclusions)]
 
 
 class BothWrites(StubbedGh, unittest.TestCase):
@@ -176,10 +177,26 @@ class TheRerun(StubbedGh, unittest.TestCase):
 
     def test_the_runs_are_read_for_this_head_in_this_repository(self):
         self.assertEqual(0, self.rerun(runs("failure")).returncode)
-        asked = [line for line in self.calls.read_text(encoding="utf-8").splitlines() if line.startswith("run list")]
+        asked = [line for line in self.calls.read_text(encoding="utf-8").splitlines() if "/actions/runs?" in line]
         self.assertEqual(1, len(asked), asked)
-        self.assertIn("--repo acme/widgets", asked[0])
-        self.assertIn(f"--commit {OID}", asked[0])
+        self.assertIn(f"repos/acme/widgets/actions/runs?head_sha={OID}&", asked[0])
+
+    def test_a_forks_run_at_the_commit_is_neither_rerun_nor_waited_for_nor_a_duplicates_cover(self):
+        def fork(conclusion, of=5):
+            foreign = {"id": 900, "run_number": 9, "head_repository": {"full_name": "someone/widgets"}}
+            return [{**runs(conclusion, workflow=of)[0], **foreign}]
+
+        for listed in (runs("failure") + fork("failure"), runs("failure") + fork(None)):
+            with self.subTest(runs=listed):
+                self.stub_gh()
+                self.assertEqual(0, self.rerun(listed).returncode)
+                self.assertEqual(["100"], [write[2] for write in self.writes()])
+        self.stub_gh()
+        self.assertEqual(0, self.rerun(runs("cancelled", workflow=5) + fork("success")).returncode)
+        self.assertEqual([["run", "rerun", "100", "--repo", "acme/widgets"]], self.writes())
+        gone = {**fork("failure")[0], "head_repository": None}
+        self.stub_gh()
+        self.assert_refused(self.rerun([gone]), "nothing to rerun", code=4)
 
     def test_a_cancelled_duplicate_is_left_alone_and_the_failed_run_is_rerun(self):
         for listed in (("cancelled", "failure", "cancelled"), ("failure", "cancelled"), ("cancelled", "failure")):
@@ -194,7 +211,7 @@ class TheRerun(StubbedGh, unittest.TestCase):
         self.assertEqual([["run", "rerun", "101", "--repo", "acme/widgets"]], self.writes())
 
     def test_a_run_of_another_event_is_no_duplicate(self):
-        listed = runs("cancelled", workflow=5) + [{**runs("success", workflow=5, event="push")[0], "databaseId": 900}]
+        listed = runs("cancelled", workflow=5) + [{**runs("success", workflow=5, event="push")[0], "id": 900}]
         self.assertEqual(0, self.rerun(listed).returncode)
         self.assertEqual(["100"], [write[2] for write in self.writes()])
 
@@ -249,16 +266,16 @@ class TheRerun(StubbedGh, unittest.TestCase):
         for body in (
             "oops",
             {"message": "Not Found"},
-            [{**runs("failure")[0], "databaseId": "1;id"}],
+            [{**runs("failure")[0], "id": "1;id"}],
             ["failure"],
-            [{"databaseId": 1, "conclusion": "failure"}]
+            [{"id": 1, "conclusion": "failure"}]
         ):
             with self.subTest(runs=body):
                 self.assert_refused(self.rerun(body), "did not arrive as")
-        self.assert_refused(self.rerun(runs("failure"), STUB_RUNS_EXIT="1"), "cannot list the runs")
+        self.assert_refused(self.rerun(runs("failure"), STUB_RUNS_EXIT="1"), "cannot read the workflow runs")
 
-    def test_a_run_list_at_its_limit_is_refused(self):
-        self.assert_refused(self.rerun(runs(*["failure"] * 100)), "may be cut")
+    def test_a_run_list_short_of_its_count_is_refused(self):
+        self.assert_refused(self.rerun({"total_count": 2, "workflow_runs": runs("failure")}), "may be cut")
 
     def test_a_rerun_that_fails_another_way_exits_1_once_every_run_was_tried(self):
         result = self.rerun(runs("failure", "failure"), STUB_WRITE_EXIT="9")

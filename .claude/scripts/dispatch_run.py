@@ -1430,8 +1430,8 @@ def _part_record(tree, branch):
     """The record of the later part a group recorded on `branch` works on in `tree`, or None where it is on its first
     or the file is out of shape, which leaves the claim as wide as it was."""
     try:
-        record = json.loads(_read(Path(tree) / PART_RECORD))
-    except (OSError, ValueError):
+        record = json.loads(_bounded_text(Path(tree) / PART_RECORD))
+    except (OSError, ValueError, Refusal, RecursionError):
         return None
     shaped = (isinstance(record, dict) and record.get("branch") == branch and _path_text(record.get("head"))
               and _texts(record.get("paths")) and record["paths"])
@@ -2202,7 +2202,7 @@ def verdict_script(tree, gid, issues, commands):
     if os.path.lexists(record):
         try:
             earlier = json.loads(_bounded_text(record)).get("script")
-        except (OSError, ValueError, AttributeError, Refusal):
+        except (OSError, ValueError, AttributeError, Refusal, RecursionError):
             earlier = None
         # Only the dispatcher's own earlier record of this script is replaced, with the receipt its run left.
         if earlier != script:
@@ -2359,7 +2359,7 @@ def record_handback(root, run, gid, entry, text):
             return None
         try:
             data = _resume_fields(json.loads(_bounded_text(tree / RESUME_RECORD)))
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, RecursionError) as error:
             raise Refusal(f"{RESUME_RECORD} could not be read: {one_line(error, 200)}") from None
         issues = sorted(_field(entry, gid, "issues", _numbers_list))
         if data["branch"] != branch or sorted(set(data["issues"])) != issues:
@@ -3646,6 +3646,8 @@ def _sync_may_launch(root, directory, state, gid, red_source, lands_first, chang
     holds = [(directory, here)] if here else []
     if (directory / "STOP").exists():
         raise Refusal("stop file: the owner ended the night, so nothing more launches")
+    if shared_pairs(state) == 0:
+        raise Refusal(f"pool: the conductor lowered this night to 0{_lowered_for(state, 0)}, so no sync launches either")
     # A sync holds no rows, so a report can close its run with the executor alive, in the worktree a re-take reuses.
     for earlier in sorted(p.parent for p in directory.parent.glob(f"*/{gid}.pid")):
         try:
@@ -4289,8 +4291,8 @@ def _end_heavy(step):
 
 
 def _runs_over(root, pr, by):
-    """Whether every workflow run on the pull request's head had completed by `by`, in epoch seconds. No run, more
-    than one page of them, or a read that fails or is not its shape says no, so the wait goes on. So does a limit of
+    """Whether every workflow run on the pull request's head had completed by `by`, in epoch seconds, a fork's run at
+    the same commit aside. No run, more than one page of them, or a read that fails or is not its shape says no, so the wait goes on. So does a limit of
     GitHub's spent since: the wait slept until its reset and has yet to read what ended meanwhile."""
     if gh_limit.met_since(by):
         return False
@@ -4308,9 +4310,13 @@ def _runs_over(root, pr, by):
             return False
         page = json.loads(read("api", f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={oid}&per_page=100"))
         runs = page["workflow_runs"]
-        return bool(runs) and len(runs) == page["total_count"] and all(
+        if len(runs) != page["total_count"]:
+            return False
+        own = [run for run in runs
+               if (run["head_repository"] or {}).get("full_name") == run["repository"]["full_name"]]
+        return bool(own) and all(
             run["status"] == "completed" and datetime.fromisoformat(run["updated_at"]).timestamp() <= by
-            for run in runs)
+            for run in own)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
@@ -5590,7 +5596,7 @@ def _yields_from(tree, branch):
         record = json.loads(_bounded_text(tree / RESUME_RECORD))
         return isinstance(record, dict) and _oid(record.get("head")) \
             and record["head"] != git(tree, "rev-parse", "HEAD").strip()
-    except (Refusal, OSError, ValueError):
+    except (Refusal, OSError, ValueError, RecursionError):
         return False
 
 

@@ -4600,9 +4600,9 @@ class TheInProcessVerdictIsTheProcesss(unittest.TestCase):
             (
                 hook,
                 {
-                   "tool_name": "Bash",
-                   "tool_input": {"command": "ls > artifacts/dispatch/handbacks.json"},
-                   "cwd": self.worktree},
+                    "tool_name": "Bash",
+                    "tool_input": {"command": "ls > artifacts/dispatch/handbacks.json"},
+                    "cwd": self.worktree},
                 None,
                 {**bare, "HARNESS_DISPATCHED": "1"}),
             (HOOK, {"tool_name": "Bash", "tool_input": "ls"}, None, None),
@@ -5658,7 +5658,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "`/tmp` is a mount of Git Bash's on Windows alone")
     def test_git_bashs_tmp_is_the_users_temp_directory(self):
         module = self.body()
-        mount = module.git_bash_tmp()
+        mount = module.GRAMMAR.git_bash_tmp()
         for word, place in (
             ("/tmp/x/y", os.path.join(mount, "x", "y")),
             ("/tmp", mount),
@@ -5735,7 +5735,7 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             winreg.QueryValueEx = query
             with self.subTest(held=held), mock.patch.dict(sys.modules, {"winreg": winreg}), \
                     mock.patch("tempfile.gettempdir", lambda: "moved"):
-                self.assertEqual(place, self.body().git_bash_tmp())
+                self.assertEqual(place, self.body().GRAMMAR.git_bash_tmp())
 
     def test_a_root_reads_as_an_empty_last_name(self):
         # A POSIX `/` folds to separators alone, which leave no component to read, and is judged rather than crashed on.
@@ -6173,6 +6173,63 @@ class AWriteIntoWhatTheTargetDenies(unittest.TestCase):
             "git archive -o out.zip HEAD",
             "git log -o .git/config",
             "git archive -vo out.zip HEAD")
+
+    def test_a_wrapped_git_is_judged_for_what_it_writes(self):
+        for wrapper in ("timeout 60", "command", "env", "env X=1", "nohup", "X=1 time -p"):
+            self.refused(
+                f"{wrapper} git diff --output=.git/config",
+                f"{wrapper} git -C .git log --output=config",
+                f"{wrapper} git format-patch -1 -o .git/hooks",
+                f"{wrapper} git rm -r .claude/hooks",
+                f"{wrapper} git mv notes/a .claude/hooks/x",
+                f"{wrapper} git checkout x -- .claude/settings.json")
+            self.admitted(
+                f"{wrapper} git diff --output=out.diff",
+                f"{wrapper} git rm notes/a",
+                f"{wrapper} git log -- .claude/settings.json")
+        self.refused("env -C docs git diff --output=../.git/config")
+        self.admitted(
+            "env -C docs git diff --output=.git/config",
+            "echo git diff --output=.git/config",
+            "grep git rm .claude/hooks/x",
+            "git log --grep git rm -- .claude/hooks/x")
+
+    def test_a_quoted_name_is_the_one_file_it_spells(self):
+        # A glob's matches cannot be listed where an earlier run may write; a quoted `[1]` is no glob.
+        for first in ("python x.py", "touch b"):
+            self.admitted(
+                f"{first}; cp a.txt 'x[1].txt'",
+                f"{first}; cp a.txt \"x*.txt\"",
+                f"{first}; echo x > 'a[1].txt'",
+                f"{first}; npm install 'a[b]'",
+                f"{first}; py -3.14 -m pip install 'uvicorn[standard]'")
+            self.refused(f"{first}; cp a.txt x[1].txt", f"{first}; install a 'b'[1]")
+        self.refused("cp a.txt '.git/config'", "install a.txt .git/config")
+
+    def test_only_a_managers_own_install_is_no_verb(self):
+        self.refused(
+            "uv run install a .git/config",
+            "uv run --with pip install a .git/config",
+            "bundle exec install a .git/config",
+            "npm -- install a .git/config",
+            "find npm -exec install a .git/config \\;",
+            "env -C go install a ../.git/config")
+        self.admitted("uv tool install .git/config", "py -3.14 -m pip -q install .git/config")
+
+    def test_git_expands_a_glob_the_shell_was_given_quoted(self):
+        with open(os.path.join(self.root, "mise.toml"), "w", encoding="utf-8"):
+            pass
+        for command in ("git checkout x -- '*.toml'", "git restore -s x '*.toml'", "git checkout x -- *.toml"):
+            with self.subTest(command=command):
+                self.assertIn("version file", self.assertRefused(command))
+
+    @unittest.skipUnless(os.name == "nt", "a device name is a file's anywhere but on Windows")
+    def test_a_device_name_is_a_file_git_bash_makes_and_is_removed_by_its_name(self):
+        for command in ("ls 2>nul", "ls > ./nul", "cp a nul"):
+            with self.subTest(command=command):
+                self.assertIn("/dev/null", self.assertRefused(command))
+        self.admitted("rm -f nul", "rm ./nul", "ls 2>/dev/null")
+        self.assertIn("share or device path", self.assertRefused("ls > //./nul"))
 
     def test_a_linked_worktree_writes_a_denied_path_in_its_own_diff(self):
         # The replay's four: a sync's local files, a config moved, a review's

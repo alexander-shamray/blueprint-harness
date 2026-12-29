@@ -64,9 +64,9 @@ PATTERNS = [
     (
         "history",
         re.compile(
-           r"\b(used to|went stale|"
-           r"this (line|sentence|comment) (said|carried))\b",
-           re.IGNORECASE),
+            r"\b(used to|went stale|"
+            r"this (line|sentence|comment) (said|carried))\b",
+            re.IGNORECASE),
         ()),
     ("emphasis", re.compile(r"\*\*[^*]+\*\*|</?b>"), ()),
 ]
@@ -580,9 +580,28 @@ def python(text):
 
 def shell(text):
     """`#` where a word begins, never in quotes, expansions or a heredoc."""
-    found = []
+    found = _ShellFound()
+    found.posix = bool(_SH_POSIX.match(text))
     _sh_code(text, 0, found, closing=None)
     return found
+
+
+class _ShellFound(list):
+    """The comments of one script, and whether a POSIX `sh` runs it, whose quotes in `"${x:-…}"` are not bash's."""
+    posix = False
+
+
+_SH_POSIX = re.compile(r"#! *\S*/(?:env +)?(?:sh|dash)(?:\s|$)")
+# What a parameter's word follows where it may stand in for the value, so quotes in it are the string's around it.
+_SH_DEFAULT = re.compile(r"(?:\w+|[@*#?$!-]):?[-=+?]")
+
+
+def _sh_quote(text, i):
+    """Past the single-quoted string opening at `i`. One that never closes would hide each comment after it."""
+    close = text.find("'", i + 1)
+    if close < 0:
+        raise Unreadable(f"shell with a quote that never closes at line {text.count(chr(10), 0, i) + 1}")
+    return close + 1
 
 
 _SH_WORD_BREAK = " \t\r\n;&|()"
@@ -649,8 +668,7 @@ def _sh_code(text, i, found, closing):
             found.append(_comment(i, end, 1))
             i = end
         elif c == "'":
-            close = text.find("'", i + 1)
-            i = n if close < 0 else close + 1
+            i = _sh_quote(text, i)
         elif text.startswith("$'", i):
             i = _sh_escaped(text, i + 2, "'")
         elif c == '"':
@@ -698,7 +716,8 @@ def _sh_arithmetic_at(text, i, found, bare=True):
         body = i + 2
     else:
         return None
-    inner = []
+    inner = _ShellFound()
+    inner.posix = found.posix
     end = _sh_arithmetic(text, body, inner)
     if end is not None:
         found.extend(inner)
@@ -760,13 +779,16 @@ def _sh_double(text, i, found):
         elif text.startswith("$(", i):
             i = _sh_code(text, i + 2, found, closing=")")
         elif text.startswith("${", i):
-            i = _sh_parameter(text, i + 2, found)
+            i = _sh_parameter(text, i + 2, found, quoted=True)
         else:
             i += 1
     return i
 
 
-def _sh_parameter(text, i, found):
+def _sh_parameter(text, i, found, quoted=False):
+    """Past the `}` closing a parameter. In a double-quoted string a POSIX `sh` reads an apostrophe in a default as
+    itself, where bash pairs it with the next one and refuses a script that holds none."""
+    literal = quoted and found.posix and _SH_DEFAULT.match(text, i) is not None
     depth = 0
     n = len(text)
     while i < n:
@@ -774,8 +796,9 @@ def _sh_parameter(text, i, found):
         if c == "\\":
             i += 2
         elif c == "'":
-            close = text.find("'", i + 1)
-            i = n if close < 0 else close + 1
+            i = i + 1 if literal else _sh_quote(text, i)
+        elif literal and text.startswith("${", i):
+            i = _sh_parameter(text, i + 2, found, quoted=True)
         elif c == '"':
             i = _sh_double(text, i + 1, found)
         elif c == "`":

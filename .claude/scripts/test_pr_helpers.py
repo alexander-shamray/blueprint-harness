@@ -568,7 +568,8 @@ class TheLocalityVerdictIsPerChangedPath(LocalityRun):
         # case-folded because a Windows checkout opens `.MCP.json` as `.mcp.json`; the helper printed `inside`.
         body = "| Class | D |\n| Touch set | .claude/**, .MCP.json, docs/x.md |\n"
         map_ = CLASSES.replace("  - '.claude/**'\n", "  - '.claude/**'\n  - '.MCP.json'\n")
-        files = ".MCP.json\n.claude/Settings.Local.json\ndocs/x.md\n"
+        # Claude Code started in a directory reads the copy there as the root's, so one at any depth is the owner's.
+        files = ".MCP.json\n.claude/Settings.Local.json\ndocs/x.md\n.claude/a/.mcp.json\n.claude/x.mcp.json\n"
         for policy, owners in ((self.POLICY, "outside-class"), (None, "inside")):
             with self.subTest(policy=policy is not None):
                 r = self._run_locality_with_gh(
@@ -576,7 +577,13 @@ class TheLocalityVerdictIsPerChangedPath(LocalityRun):
                     scripts=self._scripts_with_map(map_, policy))
                 self.assertEqual(0, r.returncode, r.stderr)
                 self.assertEqual(
-                    ["class D", f"{owners} .MCP.json", f"{owners} .claude/Settings.Local.json", "inside docs/x.md"],
+                    [
+                        "class D",
+                        f"{owners} .MCP.json",
+                        f"{owners} .claude/Settings.Local.json",
+                        "inside docs/x.md",
+                        f"{owners} .claude/a/.mcp.json",
+                        "inside .claude/x.mcp.json"],
                     r.stdout.splitlines())
 
     def test_a_three_member_class_stands_only_where_the_policy_admits_it(self):
