@@ -39,6 +39,15 @@ cases["renew: a page waits while the reader types, answers, chooses or reads a m
 cases["renew: an answer that was not sent holds the page"] = async () => {
   sized(390, 800); await open("/", { drafts: { [`${given.runs.yours.desk.run}/Q1`]: { text: "a", day: "", title: "t" } } }); if (!localStorage.getItem("viewer").includes('"text":"a"')) throw new Error("no draft"); mark(); await newer(); await holds("a draft");
 };
+cases["renew: an answer written anew after it was sent holds the page, and one that was only sent does not"] = async () => {
+  const draft = { text: "a", day: "", title: "t", typed: 1, went: 2 }, key = `${given.runs.yours.desk.run}/Q1`;
+  sized(390, 800); await open("/", { drafts: { [key]: { ...draft, typed: 3 } } }); mark(); await newer(); await holds("a new answer");
+  await open("/", { drafts: { [key]: draft } }); mark(); await newer(); await renewed();
+};
+cases["renew: an entry the reader unfolded holds the page until it is folded"] = async () => {
+  sized(390, 800); await open(); await chosenTask(); const fold = $('#log .entry:not([data-kind="error"]) details'); fold.open = true;
+  mark(); await newer(); await holds("an unfolded entry"); fold.open = false; await renewed();
+};
 cases["renew: a tab that can keep nothing takes no version, and one of the same version stays"] = async () => {
   sized(390, 800); await open("/?full"); mark(); await newer(); await holds("no storage"); await open(); mark(); await holds("its own version");
 };
@@ -54,9 +63,11 @@ class RenewPageTests(InParts, unittest.TestCase):
     maxDiff = None
 
     def test_an_open_page_takes_a_new_version_at_a_quiet_moment(self):
-        parts = ("name => /journal|version stands/.test(name)", "name => /waits|graph is/.test(name)",
-                 "name => !/journal|version stands|waits|graph is/.test(name)")
-        self.hold(7, CASES, parts, handler=phone.handler, given=given)
+        parts = (
+            "name => /journal|version stands/.test(name)",
+            "name => /waits|graph is|only sent/.test(name)",
+            "name => !/journal|version stands|waits|graph is|only sent/.test(name)")
+        self.hold(9, CASES, parts, handler=phone.handler, given=given)
 
 
 if __name__ == "__main__":
