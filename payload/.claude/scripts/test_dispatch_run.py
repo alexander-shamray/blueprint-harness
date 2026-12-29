@@ -336,9 +336,14 @@ class HeavyWorkTests(InRoot):
     def docker(self):
         """Each project taken down, by a docker that takes down nothing."""
         downs = []
+
+        def ran(argv, *rest):
+            if argv[1] == "compose":
+                downs.append(argv[3])
+            return 0, b"", b""
         for patch in (
             mock.patch.object(heavy_work, "path_which", lambda name: name),
-            mock.patch.object(heavy_work, "run_bounded", lambda argv, *rest: downs.append(argv[3]) or (0, b"", b""))
+            mock.patch.object(heavy_work, "run_bounded", ran)
         ):
             patch.start()
             self.addCleanup(patch.stop)
