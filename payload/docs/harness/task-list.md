@@ -204,9 +204,10 @@ refused then.
   rows moved by label, a low findings batch's items counted, and open issues
   with no row added unplaced. It names
   each change, and each row it leaves for a person: one naming no issue
-  here, as a deleted issue's does, which stops a night until `tasks sync <n>`
-  deletes it; an *In progress* row whose issue closed or whose owed work merged,
-  with the `done` that ends it; and an open issue whose pull request merged
+  here, as a deleted issue's does, which outside *In progress* stops a night
+  until `tasks sync <n>` deletes it, and there ends through `tasks done` or
+  its run's own call; an *In progress* row whose issue closed or whose owed
+  work merged, with the `done` that ends it; and an open issue whose pull request merged
   without closing it. Of the rows a `/dispatch` or `/deps` run moved it
   names only one whose issue closed and whose executor is not running:
   `done --run` for a merge the run verified, `verify` before it for one
