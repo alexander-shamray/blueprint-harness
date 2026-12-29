@@ -306,6 +306,23 @@ class ShellComments(unittest.TestCase):
         apart = "echo value \\@# yes@".replace("@", "\n")
         self.assertEqual(said(gate.shell, apart), ["yes"])
 
+    def test_an_apostrophe_in_a_quoted_default_is_a_character_to_sh_and_a_quote_to_bash(self):
+        for default in ("${x:-it's}", "${x?it's}", "${1:+it's}", "${x:-${y:=it's}}"):
+            text = f'echo "{default}" # first\necho \'a\' # second\n'
+            with self.subTest(default=default):
+                self.assertEqual(["first", "second"], said(gate.shell, "#!/bin/sh\n" + text)[-2:])
+                with self.assertRaises(gate.Unreadable):
+                    gate.shell("#!/usr/bin/env bash\n" + text)
+        for pattern in ("${x#'}'}", "${x%%'}'}", "${x:-${y#'}'}}"):
+            with self.subTest(pattern=pattern):
+                text = f'#!/usr/bin/env sh\necho "{pattern}" # yes\n'
+                self.assertEqual(["yes"], said(gate.shell, text)[-1:])
+
+    def test_a_quote_that_never_closes_refuses_the_file(self):
+        for text in ("echo 'a # no\n", "echo ${x:-it's} # no\n", "x=$(echo 'a)\n# no\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(gate.Unreadable, "never closes at line 1"):
+                gate.shell(text)
+
     def test_a_heredoc_word_is_read_whole(self):
         for opener in ["END-OF-FILE", "END-OF'-FILE'", 'EN"D"-OF-FILE']:
             with self.subTest(opener=opener):
