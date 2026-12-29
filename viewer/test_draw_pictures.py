@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from viewer import draw_pictures as dp, test_page_memory as pages
+from viewer.test_page_graph import CROWD
 
 README = dp.IMAGES.parent.parent / "README.md"
 
@@ -27,13 +28,14 @@ class TableTests(unittest.TestCase):
 
 class MadeUpTests(unittest.TestCase):
     def test_the_run_is_of_invented_repositories_and_addresses(self):
-        for change in (None, dp.busy, dp.hot):
+        invented = {"shop", "shed", "yard"}
+        for change in {picture.given for picture in dp.PICTURES.values()}:
             answers = dp.made_up()
             if change:
                 change(answers)
             with self.subTest(change):
-                self.assertEqual({"shop", "shed", "yard"}, {repo["name"] for repo in answers["graph"]["repos"]})
-                self.assertEqual({"shop", "shed", "yard"}, {night["repo"] for night in answers["runs"]["nights"]})
+                self.assertIn({repo["name"] for repo in answers["graph"]["repos"]}, (invented, set(CROWD)))
+                self.assertEqual(invented, {night["repo"] for night in answers["runs"]["nights"]})
                 hosts = set(re.findall(r"https?://([^/\"\s]+)", json.dumps(answers)))
                 self.assertEqual({"example.com"}, hosts)
 
