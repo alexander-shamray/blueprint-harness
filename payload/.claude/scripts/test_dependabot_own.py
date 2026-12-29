@@ -29,10 +29,10 @@ case "$1 $2" in
     case "$*" in *statusCheckRollup*) cat "$STUB_ROLLUP" ;; *) cat "$STUB_VIEW" ;; esac
     exit "${STUB_VIEW_EXIT:-0}" ;;
   "api repos/"*/files*) cat "$STUB_FILES"; exit "${STUB_FILES_EXIT:-0}" ;;
+  "api repos/"*"/actions/runs?"*) cat "$STUB_RUNS"; exit "${STUB_RUNS_EXIT:-0}" ;;
   "api repos/"*) cat "$STUB_COMMITS"; exit "${STUB_COMMITS_EXIT:-0}" ;;
   "run view") case " ${STUB_FAILED_JOBS-} " in *" $3 "*) echo true ;; *) echo false ;; esac
     exit "${STUB_JOBS_EXIT:-0}" ;;
-  "run list") cat "$STUB_RUNS"; exit "${STUB_RUNS_EXIT:-0}" ;;
   "pr merge"|"pr comment"|"pr close"|"run rerun")
     { echo --; printf '%s\\n' "$@"; } >> "$STUB_LOG"
     case " ${STUB_SPENT-} " in *" $3 "*)
@@ -73,6 +73,8 @@ class StubbedGh:
 
     def stub_env(self, view_body, commits_body, rollup=None, runs=None, files=None, **more):
         # The answers travel in files: a quote in an environment value does not survive every Windows launch.
+        if runs is None or isinstance(runs, list):
+            runs = {"total_count": len(runs or []), "workflow_runs": runs or []}
         bodies = {"view": view_body, "commits": commits_body, "rollup": rollup, "runs": runs, "files": files}
         for name, body in bodies.items():
             text = body if isinstance(body, str) else json.dumps(body)
