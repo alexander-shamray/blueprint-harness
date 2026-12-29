@@ -1,5 +1,5 @@
 {
-  "harness_commit": "a5dee462b9c64196f4311b2a4b26fb4c99270bd2",
+  "harness_commit": "d1eba11cc3025bf9c59124375191acd6b83d43b1",
   "files": {
     ".claude/agents/branch-reviewer.md": "34e95769be8ef8585f15763518ef057fb76904eb7bb812ff603f6fd9d99d7ed5",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -244,7 +244,7 @@
     ".github/comment-gate/test_comment_gate.py": "1301822dd47aca6d442e8a72094892280e9f8a636cc1e9d6669a8b438a69289f",
     ".github/commit-gate/README.md": "69e90524dc09b741dd87cf296f688ae05c3760ec256cd4480a00db1e3b560eaa",
     ".github/commit-gate/commit_gate.py": "b7612b0db367009031f5542f8a71974079dbcb7a8157d4670af03c7ada867761",
-    ".github/commit-gate/test_commit_gate.py": "3ff5402ff67b33dc7db9b062ae121d22b571d3f801b6172011283395c13af65f",
+    ".github/commit-gate/test_commit_gate.py": "9a0c83e90b1695570130208ed6bd7507fee133b032072b9c94cb137cda308f2f",
     ".github/duplication-gate/README.md": "7318ab6c1d61cc1ad141cb8960b0969fc96bf47f59b999e01f609a096956f873",
     ".github/duplication-gate/duplication_gate.py": "e119357ac33e8e830c99def9b90abe2dd2f3db3bd12b062e4f7b4ed785cb9403",
     ".github/duplication-gate/package-lock.json": "93d3c7c40a26232e2bc75e52d158fdc6b1b3e64a23d65151e9a3411953b35402",
@@ -280,7 +280,7 @@
     ".github/workflow-lint/README.md": "8628bb67cdd4392c8f883c7ef101e8d3edea71f9a63acdf92abe51e67705de30",
     ".github/workflow-lint/broken-reference.yml": "1c277e1b5b960ed6d05707695759ae3ab658b667a587a06194d29ac6601217d2",
     ".github/workflows/cache-cleanup.yml": "5da84a562dddb56b2e529ef746b812e2fd822f60aaf38c02fa3acda1e4f43d29",
-    ".github/workflows/gates.yml": "bf51da3973074d9b8de8dbbf071f53720d7fbad2e460810b38726c574882029b",
+    ".github/workflows/gates.yml": "f053a596e737eada6e82f1d7b2bda4385591cb76a5fcae20b6885e373e4f6372",
     ".github/workflows/main-red-retry.yml": "54b924f76e417fb2c3362d928ebac30d27ba053505d5398d07945fcc926922f7",
     ".github/workflows/setup-links.yml": "1c5bb8375f6ea8f304d7f5dbe64cd079fa0ab1e344472626dd4d311c9fde39e3",
     ".github/workflows/setup-site.yml": "1fed8d17e714b8fc4e714c0b1982f1269650069f1f057ad15236e1c96ac11ffa",
@@ -293,7 +293,7 @@
     "docs/commands/branch.md": "b51f121f82d90dcaaec9fff23582b680cdd092b6f14e55cda125505d94b6a941",
     "docs/commands/bug-sweep.md": "6ff4728689efa79251956d6ea1d784fdd2ccf1ac8a10a61460a9dd3ddb24de7d",
     "docs/commands/deps.md": "28e692c8f61a087e7a238b010f9c614eea8742b7e9b92b95718aa73c9a89b454",
-    "docs/commands/dispatch.md": "cb11d833c2ca37d3a563e1ff16dbc051d9f0ca4d7067b68061b495763d27f743",
+    "docs/commands/dispatch.md": "6451b767cff33112b7121b962391884574b92e8743ab2ef112838f1b9b07cb68",
     "docs/commands/security-sweep.md": "b7efd72ad054bb036cc0ac8cfa141fe3cf287d3606daedbddd6011bd822594ed",
     "docs/commands/ship.md": "7448f38f60afe3042aae3108c4fbe0748d492067929157ca8a222e3ae11f11fc",
     "docs/commands/team.md": "e310c5d54660856957995bf36e5600647680c1311df2fc6b70838278a6aed03f",
