@@ -271,10 +271,12 @@ run there before it:
 |---|---|
 | `s<n>` | The step is one this one is `after` and no night of the same repository, and after that night started it brought something: a night merged or filed, a wait's condition was seen unmet and then came, a `sync-pr-open` wait's sync was opened, or was found open after the owner added its repository, an `ask` was answered |
 | `Q<n>` | It was answered, or its merge approved, after that night started, or is open and in this step's `blocked_by` |
-| `<repo>#<n>` | The last survey shows GitHub changed the issue after that night ended |
+| `<repo>#<n>` | The last survey shows GitHub changed the issue after that night ended, or its row was dated when that night ended and is ready now (#1811) |
 
 The last is judged from the night's end because a dispatcher reads its issues
 until then, and from the survey, so one is owed before the plan is rewritten.
+A day that comes updates nothing on GitHub, so there the row's *Depends on* in
+the task list is read against the night's end too.
 A sync is judged from the night's launch instead (#1139): one opened during
 the night may be one it never read, and missing it leaves a target behind
 with nothing to wake it. The cost is one idle night where the night did read

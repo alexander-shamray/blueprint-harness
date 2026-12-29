@@ -2470,7 +2470,29 @@ def _newer(ref, step, earlier, known):
         return later(asked.get("approved") or asked["answered"], night.get("launched"))
     name, number = ref.rsplit("#", 1)
     # A night reads its issues until its end, so only a change after that is one it did not see.
-    return later(known.read.get(name, {}).get("updated", {}).get(number), night.get("ended"))
+    ended = night.get("ended")
+    return later(known.read.get(name, {}).get("updated", {}).get(number), ended) or _day_came(
+        name,
+        int(number),
+        ended,
+        known)
+
+
+def _day_came(name, number, ended, known):
+    """Whether the issue's row was dated when a night `ended` and a night could take it now: a day that comes updates
+    nothing on GitHub."""
+    end = moment(ended)
+    if end is None or number not in ready_now(known.directory, name, known.read):
+        return False
+    repo = scope(known.directory).get(name) or repository(name)
+    try:
+        rows = parse_tasks(_read(repo.tasks)).remaining
+        days = [date.fromisoformat(day) for row in rows if row.number == number
+                for day in DATE.findall(dispatch_board._judged(row.cells[DEPENDS]))]
+    except (OSError, TypeError, ValueError):
+        return False
+    # One still to come holds an issue `ready_now` passes for its closed blockers alone.
+    return bool(days) and end.date() < max(days) <= date.today()
 
 
 def _left_ready(step, refs, nights, known):
