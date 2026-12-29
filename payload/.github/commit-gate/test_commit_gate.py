@@ -1217,11 +1217,13 @@ class WorkflowShape(unittest.TestCase):
         job = gates_job(WORKFLOW.read_text(encoding="utf-8")).split("\n    steps:\n", 1)[0]
         self.assertEqual([], re.findall(r"(?m)^    (?:if|needs): (.*)$", job))
 
-    def test_the_checkout_runs_first_with_full_history_and_no_condition(self) -> None:
-        first = workflow_steps()[0]
-        self.assertIn("actions/checkout", first)
-        self.assertIn("fetch-depth: 0", first)
-        self.assertNotIn("if:", first)
+    def test_the_checkout_has_full_history_and_no_condition_after_the_drop_of_a_partial_one(self) -> None:
+        drop, checkout = workflow_steps()[:2]
+        self.assertRegex(drop, r"(?m)^        id: whole$")
+        self.assertIn("actions/checkout", checkout)
+        self.assertIn("fetch-depth: 0", checkout)
+        for step in (drop, checkout):
+            self.assertNotRegex(step, r"(?m)^(?:      - |        )if:")
 
     def test_the_base_is_the_first_parent_of_a_merge_of_the_head(self) -> None:
         # BASE_CONTEXT is trusted as the base's text, so the step behind it may write nothing else, in either job.
