@@ -637,7 +637,14 @@ class GateTests(unittest.TestCase):
                          if not line.lstrip().startswith("#"))
         self.assertNotIn("pull_request", text)
         self.assertIn("if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}", text)
-        self.assertIn(f"run: python -m pip install --require-hashes --no-deps -r {REQUIREMENTS}\n", text)
+        # The step a target may name under `runner_steps` refuses no hash; the install, off the network, refuses each.
+        steps = text.split("\n      - ")
+        fetch = next(at for at, step in enumerate(steps) if "python -m pip download " in step)
+        self.assertIn(f"sed -E '/^ *--hash=/d; s/ *\\\\$//' {REQUIREMENTS} > ", steps[fetch])
+        self.assertNotIn("--require-hashes", steps[fetch])
+        self.assertIn(
+            '--require-hashes --no-deps --no-index --find-links "$RUNNER_TEMP/site-packages" \\\n', steps[fetch + 1])
+        self.assertIn(f"            -r {REQUIREMENTS}", steps[fetch + 1])
         self.assertIn("run: python -m mkdocs build --strict\n", text)
         self.assertIn(f"path: {setup_docs.SITE_DIR}\n", text)
         for path in (setup_docs.SITE, f"{setup_docs.DOCS}/**"):
