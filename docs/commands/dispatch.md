@@ -1737,6 +1737,7 @@ files of blueprint-frontend, the nights running:
 | as Windows places it, at the same time | 1 | 132 s | as above |
 | four fast cores, shared | 3 | 98 s each | 79 C |
 | the second four fast cores, boost off, on 2026-12-28 | none: eight busy loops, beside six executors | 60 s | 70 C, from 58 C |
+| both sets of four, boost off, on 2026-12-29 | none: the nights' own work, in a pool of 6 | 44 min | 72 C |
 
 Three at once finish sooner than three in turn would, 98 s against 135, so a
 queue for full suites would gain nothing there (blueprint-harness#1265). Node
@@ -1752,7 +1753,18 @@ are the highest of three readings over two seconds, the temperature that of the
 hottest zone in Windows' own counters, `Thermal Zone Information`. A reading
 that fails, or of zero kelvin, gives no second set. It is read only once the
 first set is full, and not again: an executor keeps its set though the machine
-warms later. The peak with both sets held by executors is not measured yet.
+warms later.
+
+**With both sets given out the peak stayed under the bound.** The last row is
+90 readings of five seconds, from 02:57 to 03:41, with no load staged and not
+every seat at work all the time. The first set was in use 53 % on average, the
+second 57 % and the slow cores 73 %; for three and a half minutes all three
+stood at 93 to 100 % together, and the heat levelled off at 71 to 72 C. The
+second set had been given at 55.1 C and at 60.1 C. Threads waiting were 15 on
+average and 93 at most, against 104 to 200 before. That fall is not the second
+set's alone: about an hour earlier the code index's caches got the two SQLite
+indexes of blueprint-harness#1787, which ended refreshes that had held the slow
+cores, and the two were not measured apart.
 
 Once the executor has started, `run` says on its stderr which set was given or
 why none, with the reading, and keeps the same line as `cores` in

@@ -58,6 +58,58 @@ class ShellTests(unittest.TestCase):
     def test_a_substitution_inside_double_quotes_is_read(self) -> None:
         self.assertEqual(commands('echo "count: $(wc -l < f) at $(date +%s)"\n'), {"wc", "date"})
 
+    def test_a_quoted_substitution_ends_where_the_shell_ends_it(self) -> None:
+        for body in (
+            "cat <<EOF\nit's one) line\nEOF\n",
+            "cat f # don't stop :)\n",
+            "cat \"it's\"",
+            "case $x in a) cat f ;; b) : ;; esac",
+            "echo case; cat f",
+            " (cat f)"
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(commands(f'out="$({body})"\njq .\n'), {"cat", "jq"})
+
+    def test_a_substitution_among_words_that_start_nothing_is_read(self) -> None:
+        for script in (
+            "for x in a $(ls d) b; do wc $x; done",
+            'for x in "$(ls d)"; do wc $x; done',
+            "case $(ls d) in ls) wc f ;; esac",
+            "case `ls d` in ls) wc f ;; esac",
+            "[[ $(ls d) == git ]] && wc f",
+            'xs=(git "$(ls d)" tr)\nwc f',
+            "xs=(case $(ls d))\nwc f",
+            "xs+=($(ls d) git); wc f"
+        ):
+            with self.subTest(script=script):
+                self.assertEqual(commands(script), {"ls", "wc"})
+
+    def test_the_words_after_a_substitution_are_still_arguments(self) -> None:
+        self.assertEqual(commands("wc $(ls d) git\n$(ls d) git\nx=$(ls d) tr a b\n"), {"wc", "ls", "tr"})
+        self.assertEqual(
+            commands("diff <(ls a) <(ls b) git\nwhile read -r x; do :; done < <(tr a b)\n"),
+            {"diff", "ls", "tr"})
+
+    def test_a_runner_s_option_values_do_not_end_the_search(self) -> None:
+        for line in (
+            "timeout -s KILL 5 git x",
+            "timeout -k 5 10 git x",
+            "timeout --signal=KILL 5 git x",
+            'timeout "$t" git x',
+            "xargs -n 1 -P 4 git x",
+            "xargs -n1 -I {} git x",
+            "xargs -0rn 1 git x",
+            "xargs 2>/dev/null git x",
+            "sudo -u bob -E git x",
+            "env -u HOME -C dir A=b git x",
+            "env -P /usr/bin git x",
+            "env --argv0 other git x",
+            "nohup git x",
+            "exec 2>&1 git x"
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(commands(line) - set(setup_coverage.RUNNERS), {"git"})
+
 
 class WorkflowTests(unittest.TestCase):
     def test_bash_run_steps_are_read_and_a_step_in_another_shell_is_not(self) -> None:

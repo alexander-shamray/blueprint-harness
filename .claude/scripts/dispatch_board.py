@@ -609,6 +609,23 @@ TOUCH_ROW = re.compile(r"^\| *Touch set *\|(.*)$", re.MULTILINE)
 EVERYWHERE = ""
 
 
+def _touch_tokens(cell):
+    """The tokens of a Touch set cell in pr-locality.sh's grammar: in backticks or bare, parted by commas outside braces,
+    a reason in parentheses after a space left out, and a brace glob spelled out as each path it stands for."""
+    bare = re.sub(r"`[^`]+`|\s\((?:[^()]|\([^()]*\))*\)", " ", cell)
+    # A bare word holding neither is no path there, so it is prose.
+    tokens = [token for token in re.findall(r"(?:\{(?:[^{}]|\{[^{}]*\})*\}|[^,\s])+", bare)
+              if re.search(r"[/.]", token.rstrip("."))]
+    tokens += [token for span in re.findall(r"`([^`]+)`", cell) for token in span.split()]
+    while tokens:
+        token = tokens.pop()
+        group = re.search(r"\{([^{}]*)\}", token)
+        if group:
+            tokens += [token[:group.start()] + part + token[group.end():] for part in group[1].split(",")]
+        else:
+            yield token
+
+
 def touch_set(tree):
     """The paths the Touch set row of the body `/pr` wrote in `tree` declares, none before it wrote one. A glob is cut
     at its first wildcard segment, so it claims the whole directory it ranges over, and one cut at the root is
@@ -618,9 +635,9 @@ def touch_set(tree):
         return frozenset()
     found = set()
     for row in TOUCH_ROW.findall(_read(body)):
-        for piece in (piece for span in re.findall(r"`([^`]+)`", row) for piece in span.split()):
+        for piece in _touch_tokens(row):
             parts = _normalise(piece).split("/")
-            cut = next((i for i, part in enumerate(parts) if re.search(r"[*?\[]", part)), len(parts))
+            cut = next((i for i, part in enumerate(parts) if re.search(r"[*?\[{}]", part)), len(parts))
             found.add("/".join(parts[:cut]))
     return frozenset(found)
 

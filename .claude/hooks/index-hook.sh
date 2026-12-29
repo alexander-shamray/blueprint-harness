@@ -36,4 +36,4 @@ fi
 # The file is cleared by `rm` in place of this shell, saving the fork an exit trap takes; `rm -f` leaves 0 or 1,
 # never the 2 that refuses the call.
 trap - EXIT
-exec rm -f "$out"
+exec rm -f "$out" ${left_over[@]+"${left_over[@]}"}

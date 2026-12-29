@@ -41,10 +41,21 @@ jobs:
         with:
           python-version: '3.14'
 
+      # Only downloads, so a target may name this step under `runner_steps`: it
+      # reads no hash, and a file that differs from its own is refused by the
+      # install below.
+      - name: Download MkDocs and the Material theme
+        if: ${{ steps.site.outputs.site == 'true' }}
+        run: |
+          sed -E '/^ *--hash=/d; s/ *\\$//' .github/setup-gate/site-requirements.txt > "$RUNNER_TEMP/site-pins.txt"
+          python -m pip download --no-deps --only-binary :all: -d "$RUNNER_TEMP/site-packages" -r "$RUNNER_TEMP/site-pins.txt"
+
       # Every package hash-locked, so the build runs what was reviewed.
       - name: Install MkDocs and the Material theme at their pins
         if: ${{ steps.site.outputs.site == 'true' }}
-        run: python -m pip install --require-hashes --no-deps -r .github/setup-gate/site-requirements.txt
+        run: |
+          python -m pip install --require-hashes --no-deps --no-index --find-links "$RUNNER_TEMP/site-packages" \
+            -r .github/setup-gate/site-requirements.txt
 
       - name: Build the site, every warning an error
         if: ${{ steps.site.outputs.site == 'true' }}

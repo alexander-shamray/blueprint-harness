@@ -214,6 +214,31 @@ def processes():
     return _windows_processes() if os.name == "nt" else _posix_processes()
 
 
+def birth(pid):
+    """The start of a process as the system itself keeps it, a text that stays the same while the process lives; None
+    where it cannot be read, and on Windows, whose table already holds it. Linux counts it from the boot, so the boot's
+    own id is in it."""
+    if os.name == "nt":
+        return None
+    try:
+        if sys.platform.startswith("linux"):
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+            # The 22nd field; the name before the last ")" may hold spaces.
+            return f"{boot} {stat.rpartition(')')[2].split()[19]}"
+        done = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "lstart="],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+            env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+        return " ".join(done.stdout.split()) or None
+    except (OSError, IndexError, subprocess.SubprocessError):
+        return None
+
+
 def descendants(procs, root):
     """`root` and every process under it. A child is one started after its parent: a parent pid alone may be a
     process that exited and whose pid was handed out again, and a process then started under it is nobody's child

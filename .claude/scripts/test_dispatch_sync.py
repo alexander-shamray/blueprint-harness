@@ -87,7 +87,8 @@ QUIET = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_
 
 def git_in(cwd, *args):
     done = subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        # An executor's temporary directory is long enough that a rebase's own files pass Windows' 260 characters.
+        ["git", "-c", "core.longpaths=true", "-c", "user.name=t", "-c", "user.email=t@t", *args],
         cwd=cwd,
         capture_output=True,
         encoding="utf-8",
@@ -318,6 +319,13 @@ class SyncLaunch(Bound):
     def test_the_stop_file_launches_no_sync(self):
         (state_dir() / "STOP").write_text("", encoding="utf-8")
         self.refused("stop file: the owner ended the night, so nothing more launches")
+
+    def test_a_night_whose_last_executor_was_lent_launches_no_sync(self):
+        state = dr.load_state(state_dir())
+        dr.save_state(state_dir(), {**state, "conducted": True, "pairs": 1, "lent": True})
+        self.refused("pool: the conductor lowered this night to 0 for a repository the owner put first, so no sync")
+        dr.save_state(state_dir(), {**state, "conducted": True, "pairs": 1})
+        self.assertEqual("", self.sync_launch())
 
     def test_an_earlier_runs_live_executor_holds_its_sync(self):
         # Its empty keys let that run's report close it, and the head is still open, so a later night would take it.

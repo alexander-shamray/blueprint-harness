@@ -87,6 +87,33 @@ class CSharp(Shapes):
             f"int[] x =\n[\n    {LONG},\n    {LONG},\n    c\n];\n",
         )
 
+    def test_an_initialiser_of_one_member_opens_where_a_list_in_it_splits(self):
+        # Its member on a line of its own may leave room for the list.
+        name = "a" * 36
+        for head in ("new P", "new", "new Of<P>(b)", "y with", "new N.P[]"):
+            with self.subTest(head=head):
+                self.fixes(
+                    "cs",
+                    f"    var request = {head} {{ Content = new StringContent({name}, {name}, type) }};\n",
+                    f"    var request = {head}\n    {{\n        Content = new StringContent({name}, {name}, type)\n"
+                    "    };\n")
+        opened = f"var x = new P\n{{\n    A = Of(\n        {LONG},\n        {LONG})\n}};\n"
+        for before in (f"Of({LONG}, {LONG})", f"Of({LONG},\n    {LONG})"):
+            with self.subTest(before=before):
+                self.fixes("cs", f"var x = new P {{ A = {before} }};\n", opened)
+        self.fixes(
+            "cs",
+            f"Send(new P {{ A = new Q {{ B = Of({LONG}, {LONG}) }} }});\n",
+            "Send(new P\n{\n    A = new Q\n    {\n        B = Of(\n"
+            f"            {LONG},\n            {LONG})\n    }}\n}});\n")
+
+    def test_an_initialiser_of_one_member_stays_where_its_list_joins_and_no_other_brace_opens(self):
+        self.fixes("cs", "var x = new P { A = Of(a,\n    b) };\n", "var x = new P { A = Of(a, b) };\n")
+        self.fixes(
+            "cs",
+            f"if (x is P {{ A: Of({LONG}, {LONG}) }})\n{{\n}}\n",
+            f"if (x is P {{ A: Of(\n    {LONG},\n    {LONG}) }})\n{{\n}}\n")
+
     def test_a_column_that_would_fit_one_line_is_kept(self):
         self.keeps("cs", "Send(\n    a,\n    b);\n")
 
@@ -210,6 +237,73 @@ class CSharp(Shapes):
         )
         self.keeps("cs", "class A<T> where T : class\n{\n    int[] x = [1, 2]; int y;\n}\n")
 
+    def test_a_closer_beside_the_last_element_is_found_and_the_column_kept(self):
+        self.fixes("cs", "int[] x =\n[\n    a,\n    b];\n", "int[] x =\n[\n    a,\n    b\n];\n")
+        self.fixes(
+            "cs",
+            "var x = new P\n{\n    A = 1,\n    B = 2 };\n",
+            "var x = new P\n{\n    A = 1,\n    B = 2\n};\n",
+        )
+        self.keeps("cs", "Send(\n    a,\n    b);\n")
+
+    def test_a_bracket_after_a_cast_opens_a_collection(self):
+        after = "\n[\n    a,\n    b\n];\n"
+        for cast in ("string[]", "int[,]", "List<int>", "int?", "string"):
+            with self.subTest(cast=cast):
+                self.fixes(
+                    "cs",
+                    f"var x = ({cast})[\n    a,\n    b];\n",
+                    f"var x = ({cast}){after}",
+                    "the elements of a collection",
+                )
+        self.fixes("cs", "return (string[])[\n    a,\n    b];\n", f"return (string[]){after}")
+        for value in ("(grid)", "typeof(int[])", "F(a)", "(a[i])"):
+            with self.subTest(value=value):
+                self.fixes("cs", f"x = {value}[a,\n    b];\n", f"x = {value}[a, b];\n", "the subscripts")
+
+    def test_the_closers_after_a_list_count_against_the_width(self):
+        name = "a" * (gate.WIDTH_LIMIT - len("    new P { A = , B = 2 }));"))
+        self.keeps("cs", f"Send(Of(\n    c,\n    new P {{ A = {name}, B = 2 }}));\n")
+        wide = f"Send(Of(\n    c,\n    new P {{ A = {name}a, B = 2 }}));\n"
+        self.assertEqual([3], [found.line for found in gate.judge("cs", wide, {3})])
+        # A file judged whole may hold such a line from before the closers counted.
+        self.assertEqual([], gate.judge("cs", wide))
+        split = f"Send(Of(\n    c,\n    new P\n    {{\n        A = {name}a,\n        B = 2\n    }}));\n"
+        self.assertEqual((split, []), gate.fix("cs", wide))
+
+    def test_a_tuple_that_ends_in_a_lambdas_block_has_its_closer_on_a_line_of_its_own(self):
+        for opens in ("() =>", "delegate", "delegate (int x)"):
+            with self.subTest(opens=opens):
+                self.fixes(
+                    "cs",
+                    f"Run((a, {opens}\n{{\n    X();\n}}));\n",
+                    f"Run((\n    a,\n    {opens}\n    {{\n        X();\n    }}\n));\n",
+                )
+        self.fixes(
+            "cs",
+            f"Run(({LONG}, new P {{ A = {LONG},\n    B = 2 }}));\n",
+            f"Run((\n    {LONG},\n    new P {{ A = {LONG}, B = 2 }}));\n",
+        )
+        self.fixes(
+            "cs",
+            f"Run(({LONG}, new P(1) {{ A = {LONG},\n    B = 2 }}));\n",
+            f"Run((\n    {LONG},\n    new P(1) {{ A = {LONG}, B = 2 }}));\n",
+        )
+
+    def test_a_line_one_step_in_moves_by_whole_steps(self):
+        self.fixes(
+            "cs",
+            f"F(G(x)\n    .H(), {LONG}, {LONG});\n",
+            f"F(\n    G(x)\n        .H(),\n    {LONG},\n    {LONG});\n",
+        )
+
+    def test_a_column_less_than_a_step_in_is_found_and_indented(self):
+        self.fixes("cs", "Send(\na,\nb);\n", "Send(\n    a,\n    b);\n")
+        self.fixes("cs", "    Send(\n      a,\n      b);\n", "    Send(\n        a,\n        b);\n")
+        self.keeps("cs", "Send(\n        a,\n        b);\n")
+        # What a tab is worth is the editor's.
+        self.keeps("cs", "\tSend(\n\t\ta,\n\t\tb);\n")
+
     def test_names_that_do_not_fit_one_line_are_left_to_a_hand(self):
         text = f"int {LONG} = 1,\n    {LONG}2 = 2;\n"
         fixed, left = gate.fix("cs", text)
@@ -265,6 +359,9 @@ class TypeScript(Shapes):
         ):
             with self.subTest(text=text):
                 self.keeps("ts", text)
+
+    def test_a_column_less_than_a_step_in_is_found_and_indented(self):
+        self.fixes("ts", "send(\n a,\n b\n);\n", "send(\n  a,\n  b\n);\n")
 
     def test_an_element_in_the_middle_that_runs_on_is_no_shape_of_prettiers(self):
         self.fixes("ts", "send(a, () => {\n  run();\n}, c);\n", "send(\n  a,\n  () => {\n    run();\n  },\n  c\n);\n")
@@ -345,6 +442,51 @@ class Python(Shapes):
             f"def send(\n    {LONG},\n    {LONG},\n    c\n):\n    pass\n",
         )
 
+    def test_match_and_case_are_headers_only_where_the_statement_ends_in_a_colon(self):
+        listed = f"\n    {LONG},\n    {LONG},\n    c"
+        for name in ("match = re.search", "case.assertEqual", "match.f", "match: T = f"):
+            with self.subTest(name=name):
+                self.fixes("py", f"{name}({LONG}, {LONG},\n    c)\n", f"{name}({listed})\n")
+        self.fixes(
+            "py",
+            f"match f({LONG}, {LONG},\n    c):\n    case _:\n        pass\n",
+            f"match f({listed}\n):\n    case _:\n        pass\n",
+        )
+        deeper = listed.replace("\n", "\n    ")
+        self.fixes(
+            "py",
+            f"match a:\n    case A({LONG}, {LONG},\n        c) if d[1]:  # why\n        pass\n",
+            f"match a:\n    case A({deeper}\n    ) if d[1]:  # why\n        pass\n",
+        )
+        self.fixes(
+            "py",
+            f"match a:\n    case A({LONG}, {LONG},\n        c) if any(  # why\n            d):\n        pass\n",
+            f"match a:\n    case A({deeper}\n    ) if any(  # why\n            d):\n        pass\n",
+        )
+
+    def test_the_entries_of_a_dict_that_opens_mid_line_stand_a_step_past_it(self):
+        for closer in ("]})", "],\n})"):
+            with self.subTest(closer=closer):
+                self.fixes(
+                    "py",
+                    f"x = g([a, b,\n    c], {{\n    1: [d],\n    2: [{LONG}{closer}\n",
+                    f"x = g(\n    [a, b, c],\n    {{\n        1: [d],\n        2: [{LONG}"
+                    f"{closer.replace(chr(10), chr(10) + '    ')}\n",
+                )
+        # One entry alone is no list, so no later pass would mend it.
+        self.fixes(
+            "py",
+            f"x = g([{LONG}, b,\n    c], {{\n    1: [{LONG}]}})\n",
+            f"x = g(\n    [{LONG}, b, c],\n    {{\n        1: [{LONG}]}})\n",
+        )
+
+    def test_a_line_aligned_inside_an_elements_bracket_stays_aligned(self):
+        self.fixes(
+            "py",
+            f"send({LONG}, [a for a in b\n{' ' * (len(LONG) + 8)}if a], {LONG})\n",
+            f"send(\n    {LONG},\n    [a for a in b\n     if a],\n    {LONG})\n",
+        )
+
     def test_a_lambda_and_a_comprehension_hold_commas_that_part_nothing(self):
         self.keeps("py", "x = sorted(\n    a,\n    key=lambda one, two=1: (one, two))\n")
         self.keeps("py", "x = [a for a, b\n     in c]\n")
@@ -386,6 +528,35 @@ class Python(Shapes):
     def test_what_does_not_parse_refuses_the_run(self):
         with self.assertRaises(gate.Unreadable):
             gate.judge("py", "x = (a,\n")
+
+
+class Comments(unittest.TestCase):
+    """A split hands on the comment that ended a line of several elements, which now stands beside one of them."""
+
+    def moves(self, lang, before, after, *lines):
+        fixed, left = gate.fix(lang, before)
+        self.assertEqual(after, fixed)
+        self.assertEqual(list(lines), [found.line for found in left])
+        self.assertTrue(all("this comment" in found.message for found in left), left)
+        self.assertEqual((fixed, []), gate.fix(lang, fixed))
+
+    def test_a_comment_that_ends_a_line_of_several_elements_is_named(self):
+        self.moves("cs", "Send(a, b, // of both\n    c);\n", "Send(\n    a,\n    b, // of both\n    c);\n", 3)
+        self.moves(
+            "py",
+            f"send({LONG}, {LONG})  # of all\n",
+            f"send(\n    {LONG},\n    {LONG})  # of all\n",
+            3)
+        self.moves(
+            "ts",
+            "send(a, b, // of both\n  c, d); // of the call\n",
+            "send(\n  a,\n  b, // of both\n  c,\n  d\n); // of the call\n",
+            3,
+            6)
+
+    def test_a_comment_that_followed_one_element_is_not(self):
+        self.moves("cs", "Send(a, // of a\n    b, c);\n", "Send(\n    a, // of a\n    b,\n    c);\n")
+        self.moves("cs", "Send(a, b,\n    c // of c\n    );\n", "Send(\n    a,\n    b,\n    c // of c\n);\n")
 
 
 class Tables(Shapes):
@@ -588,6 +759,13 @@ class Repository(unittest.TestCase):
         self.assertEqual(0, self.run_gate("--tree", "src", "--fix")[0])
         self.assertEqual(0, self.run_gate("--tree", "src")[0])
         self.assertEqual(RAGGED.encode(), (self.top / "src/Untracked.cs").read_bytes())
+
+    def test_a_comment_the_fixer_moved_is_named_with_its_line_and_fails_the_run(self):
+        self.commit({"src/New.cs": "Call();\nSend(a, b, // of both\n    c);\n"})
+        code, out = self.run_gate("--base", self.base, "--fix")
+        self.assertEqual(1, code, out)
+        self.assertIn("src/New.cs:4: this comment", out)
+        self.assertIn("1 finding(s) left to a hand", out)
 
     def test_a_file_it_refuses_leaves_every_other_unwritten(self):
         self.commit({"src/A.cs": RAGGED, "src/B.ts": "send(a;\n"})

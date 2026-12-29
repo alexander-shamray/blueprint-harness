@@ -574,6 +574,8 @@ class ARefreshIsWaitedForBeforeTheRemoval(AWorktreeToRemove):
         self.hold(native, 1)
         # After the hold, whose holder takes the request away, so the marker is there for the helper to remove.
         self.request(native)
+        ended = lock.with_suffix(".ended")
+        ended.write_text("2026-12-29 01:40:00", encoding="ascii")
         self.assertTrue(lock.exists())
         self.assertTrue(pending.exists())
         result = self.remove(f"{root}/checkout")
@@ -581,6 +583,7 @@ class ARefreshIsWaitedForBeforeTheRemoval(AWorktreeToRemove):
         self.assertFalse(self.present(root))
         self.assertFalse(lock.exists())
         self.assertFalse(pending.exists())
+        self.assertFalse(ended.exists())
 
     def test_a_marker_left_after_the_wait_is_removed_with_the_worktree(self):
         """The wait drops a marker it finds, so the case above's marker

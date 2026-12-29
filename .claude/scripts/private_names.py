@@ -12,6 +12,11 @@ import sys
 from pathlib import Path
 
 WORD = re.compile(r"\w+")
+# As WORD, and through the hyphens that join a repository's name.
+JOINED = re.compile(r"[\w-]+")
+PART = re.compile(r"[^\W\d_]+|\d+")
+# How many parts of a compound identifier one name is looked for in.
+PARTS = 8
 DIGEST = re.compile(r"[0-9a-f]{64}")
 # The private targets, which no file of the public harness names: `[{"repo": ..., "config": {...}}, ...]`, beside the
 # main checkout. harness_sync/private.py owns its shape, and only the harness, which holds TARGETS, must find it.
@@ -54,13 +59,50 @@ def names(raw: dict) -> tuple[str, set[str]]:
     return repo, set(words)
 
 
+def _parts(token: str) -> list[tuple[int, int]]:
+    """Where each part of a compound identifier lies: parted at `_`, `-`, a change of case and one between a letter and
+    a digit."""
+    found = []
+    for run in PART.finditer(token):
+        start = run.start()
+        for at in range(start + 1, run.end()):
+            # `HTTPServer` parts before its last capital.
+            if token[at].isupper() and (not token[at - 1].isupper() or token[at + 1:run.end()][:1].islower()):
+                found.append((start, at))
+                start = at
+        found.append((start, run.end()))
+    return found
+
+
+def _spellings(token: str):
+    """(start, end, forms) of each run of neighbouring parts, `forms` it as written and as one word, each with and
+    without a plural's ending."""
+    parts = _parts(token)
+    for first, (start, _) in enumerate(parts):
+        for _, end in parts[first:first + PARTS]:
+            forms = {token[start:end], "".join(PART.findall(token[start:end]))}
+            yield start, end, forms | {form[:-len(s)] for form in forms for s in ("s", "es", "S", "ES") if form.endswith(s)}
+
+
 def named(text: str, repo: str, words: set[str]) -> str | None:
-    """The first spelling of `repo` or of one of its words in `text`, or None; a hyphen joins a name, as in repos."""
+    """The first spelling of `repo` or of one of its words in `text`, or None; a hyphen joins a name, as in repos. Each is
+    looked for inside a compound identifier too, in any case and in the plural, never inside a longer word."""
     for name in (repo, repo.rsplit("/", 1)[-1]):
         found = re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", text, re.IGNORECASE)
         if found:
             return found.group(0)
-    return next((w for w in WORD.findall(text) if word_hash(w) in words), None)
+    whole = next((w for w in WORD.findall(text) if word_hash(w) in words), None)
+    if whole:
+        return whole
+    name = "".join(PART.findall(repo.rsplit("/", 1)[-1])).casefold()
+    for token in dict.fromkeys(JOINED.findall(text)):
+        for start, end, forms in _spellings(token):
+            joins = token[start - 1:start] == "-" or token[end:end + 1] == "-"
+            if name and not joins and name in {form.casefold() for form in forms}:
+                return token[start:end]
+            if words and any(word_hash(form) in words for form in forms):
+                return token[start:end]
+    return None
 
 
 def main(argv: list[str]) -> int:

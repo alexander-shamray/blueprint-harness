@@ -85,6 +85,9 @@ has moved, so what merges is what was sorted. Merges are serial, with a
 fresh list after each one tried: a merge can move every other pull request
 to stale, and a refused one says the list is already old. A refusal is
 reported with the helper's own line and not retried within the pass.
+A merge, rebase or rerun that failed with no refusal, GitHub down or its
+answer lost, waits for the next pass, and is reported at the third failure
+on one head; GitHub's hourly limit, which is waited out, counts as none.
 Straight after a merge GitHub recomputes every other pull request's
 mergeability and reports it `UNKNOWN` for some seconds, so the fresh list
 would hold nothing green and each green bump would wait a whole pass.
@@ -135,11 +138,12 @@ reading stands where the round would, and the owner lands it by hand
 (*A held dependency is a person's*). Those are the two landings the one
 exception names, and it covers both.
 
-A head GitHub calls `CLEAN` that shows no check at all waits, since its
-runs may not have started. After three passes of that it is reported
-under *Needs a human* and stops counting as waiting: a repository whose
-Dependabot branches start no check would otherwise hold the night, and
-the machine, to the cutoff.
+A head that shows no check at all waits, since its runs may not have
+started; GitHub calls it `CLEAN`, or `BLOCKED` where a check is
+required. After three passes of that it is reported under *Needs a
+human* and stops counting as waiting: a repository whose Dependabot
+branches start no check would otherwise hold the night, and the machine,
+to the cutoff.
 
 ## A bump of managed files is the harness's
 
@@ -151,8 +155,9 @@ makes room for the next version's (blueprint-harness#1354). It is made in the
 payload and reaches this repository with a sync.
 
 The night therefore reads each head's files once, `pr-dependabot-files.sh`,
-and where all of them are in the manifest it hands the bump over, before any
-other rule, the hold included. `gh-issue-harness.sh` files `Dependabot
+and where all of them are in the manifest it hands the bump over once it is
+three days old (*A version waits three days*), before any other rule, the
+hold included. `gh-issue-harness.sh` files `Dependabot
 managed: <cause>` in blueprint-harness, or comments on the open issue of that
 title, so targets that raise one bump share an issue; one whose text names a
 private target is filed again without the name. Then
@@ -261,13 +266,31 @@ holds either to the cutoff, and a limit would have to guess how long a
 target's CI takes. Where no run of the head can be rerun, by
 GitHub's own answer or because its red is another app's check, the head
 counts as rerun, exit 4, and the next pass finds it red and repairs it: a
-report there would stop it for good. A rerun that failed another way, a rate
-limit, a token without the right or a dropped connection, counts as none and is
-reported.
+report there would stop it for good. A rerun that failed another way, a token
+without the right or a dropped connection, counts as none and is tried again
+as any failed write is (*Green is settled green*).
 
 A failed check is read before the merge state, so a head that is both red
 and conflicting is rerun first; a rebase gives a new head and new runs, and
 nothing is learnt by asking for one before the rerun.
+
+## A version waits three days
+
+A release published by someone who took a package over is mostly found and
+pulled within days, so a bump is neither merged, repaired, prepared for the
+owner nor handed to the harness until its pull request is three days old: a
+repair and a preparation run it on this machine. The version it names is at
+least that old: Dependabot opens a new pull request for a newer one. A
+rebase may bring a lock file newer versions of what that package itself
+depends on, and their age is not read, a residual: a clock begun again at
+each head would never let a bump land behind a `main` that moves daily.
+GitHub gives that moment with the list, and no registry has to be asked for
+each ecosystem. The night does not stay awake for a young bump that is
+green, red, held or managed, which stands under *Still waiting* for a later
+one; one whose checks, rebase or rerun are still going holds it as an older
+one does. A security fix is not told from any other bump, so one that cannot
+wait is the owner's to merge, and the report says so. Rebases and reruns are
+not held back: neither lands the version nor runs it here.
 
 ## One cause, one repair
 
@@ -360,8 +383,8 @@ closed as not planned or as a duplicate is the owner's no, with nothing
 landed to rebase onto, and is reported as that. A newer version is a new
 cause.
 Only an issue the repository's owner opened counts as either: a title is
-anyone's to type, so a stranger's issue under it is reported as that and
-neither stands for a repair nor starts one.
+anyone's to type, so a stranger's issue under it stops no repair, stands for
+none and hides none of the owner's, and the night files its own.
 
 At most `--pairs` executors run at once. None starts after the cutoff or
 the stop file, and one already running is left to finish, the report

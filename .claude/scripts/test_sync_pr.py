@@ -1037,6 +1037,25 @@ class RequiredChecksTests(SyncCase):
         self.assertEqual((2, None), (code, report))
         self.assertIn("pending or none has reported yet", err)
 
+    def test_a_failed_check_beside_a_pending_one_leaves_what_is_missing_unsaid(self):
+        # pr-checks.sh exits 1 once one failed, whatever still runs, and a job a pending one starts is not listed yet.
+        oid = self.start()
+        self.gh.rules = self.RULES
+        said = f"the checks of {oid}\n"
+        self.gh.checks = (1, "sync-tool\tfailure\nplan\tpending\n", said)
+        code, report, err = self.read(oid)
+        self.assertEqual((2, None), (code, report))
+        self.assertIn(f"build not reported on {oid} while plan still pending", err)
+        real = sync_pr.run
+        behind = lambda argv, *rest, **more: (
+            (1, "", "") if argv[:2] == ["git", "merge-base"] else real(argv, *rest, **more))
+        with mock.patch.object(sync_pr, "run", behind):
+            code, report, err = self.read(oid)
+        self.assertEqual((1, ["build"], True), (code, report["missing"], report["behind_main"]), err)
+        self.gh.checks = (1, "sync-tool\tfailure\nbuild\tpending\n", said)
+        code, report, err = self.read(oid)
+        self.assertEqual((0, []), (code, report["missing"]), err)
+
     def test_a_checks_read_that_fails_is_refused(self):
         oid = self.start()
         self.gh.rules = self.RULES
@@ -1130,6 +1149,15 @@ class ReviewDiffTests(SyncCase):
         # The one managed file whose content is wanted: the rendered settings.
         self.assertIn('-{"old": true}', text)
         self.assertIn('+  "permissions": {', text)
+
+    def test_review_diff_names_a_file_that_was_the_targets_own(self):
+        self.assertNotIn("until now", self.run_diff())
+        self.write({"docs/b.md": "the target's own\n"})
+        git(self.root, "add", "-A")
+        git(self.root, *SEED, "commit", "-q", "-m", "a file the payload starts to deliver")
+        git(self.root, "push", "-q", "origin", "main")
+        self.main = git(self.root, "rev-parse", "HEAD").strip()
+        self.assertIn("## Replaced (1), the target's own until now\n\n- docs/b.md\n", self.run_diff())
 
     def test_review_diff_survives_an_odd_compare_and_counts_what_it_leaves_out(self):
         self.gh.compare_old = {

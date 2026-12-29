@@ -41,7 +41,8 @@ import suite_side  # noqa: E402
 ROOTS = ((".claude/scripts", "test_*.py"),)
 
 # The module a target keeps beside these suites, listed under `local`, to pin classes only it has: `SERIAL_CLASSES`, a
-# collection of class names, and `TOGETHER_CLASSES`, a dict of class name to group. It is `local_commands`, which the
+# collection of class names, and `TOGETHER_CLASSES`, a dict of class name to group. Its `PROGRAMS` maps a suite's module
+# to the programs it needs beyond those `suite_side.py` sets a distribution up with. It is `local_commands`, which the
 # payload's command suites read for the target's own commands, and a target with none pins nothing of its own.
 LOCAL_PINS = "local_commands"
 
@@ -66,6 +67,23 @@ def local_pins(name=LOCAL_PINS):
             isinstance(n, str) and isinstance(g, str) for n, g in together.items()):
         raise TypeError(f"TOGETHER_CLASSES must map class names to group names, not {together!r}")
     return frozenset(serial), dict(together)
+
+
+def local_programs(name=LOCAL_PINS):
+    """The target's own `{module: the programs its suite needs}`, refused in another shape as `local_pins` refuses."""
+    try:
+        module = importlib.import_module(name)
+    except ModuleNotFoundError as error:
+        if error.name != name:
+            raise
+        return {}
+    programs = getattr(module, "PROGRAMS", {})
+    if not isinstance(programs, dict) or not all(
+            isinstance(suite, str) and isinstance(needed, (list, tuple, set, frozenset))
+            and all(isinstance(each, str) and suite_side.NAME.fullmatch(each) for each in needed)
+            for suite, needed in programs.items()):
+        raise TypeError(f"PROGRAMS must map module names to collections of program names, not {programs!r}")
+    return {suite: frozenset(needed) for suite, needed in programs.items()}
 
 
 def pinned(serial, together, local):
@@ -1004,6 +1022,10 @@ def run_sides(side, found, count, facts):
     sources = {source.stem: source.read_text(encoding="utf-8", errors="replace")
                for source in HERE.parent.glob("test_*.py")}
     here = suite_side.kept_here(found, sources)
+    programs = local_programs()
+    needs = {test_id: programs[module] for test_id in found if (module := test_id.partition(".")[0]) in programs}
+    lacking = side.lacks(frozenset().union(*needs.values()))
+    here |= {test_id for test_id, needed in needs.items() if needed & lacking}
     there = [test_id for test_id in found if test_id not in here]
     code, kept = 0, {}
     if there:
@@ -1016,8 +1038,8 @@ def run_sides(side, found, count, facts):
     seconds = dict(kept.get("classes", {}))
     if again:
         print(
-            f"shard-harness-suite.py: {len(again)} tests run on Windows, {len(here)} for what they name of it and "
-            f"{len(again) - len(here)} that skipped themselves in {side.name}",
+            f"shard-harness-suite.py: {len(again)} tests run on Windows, {len(here)} for what they name of it or need "
+            f"and {len(again) - len(here)} that skipped themselves in {side.name}",
             flush=True)
         units, tail = plan(again)
         ours = {}

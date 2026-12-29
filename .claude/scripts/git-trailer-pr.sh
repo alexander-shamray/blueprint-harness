@@ -15,13 +15,15 @@ own_open_pr "$pr"
 refuse_dirty
 read_published
 # One line per commit of `origin/main..<ref>`: a hash of its tree, author and message with this run's `PR: #<n>` line
-# dropped and the spacing it adds normalised away, so a commit differing only by that trailer hashes alike.
+# and every blank line dropped, since git adds one above a `---` too, so a commit differing only by that trailer hashes
+# alike.
 commits_but_the_trailer() {
   local sha
   for sha in $(git rev-list --reverse "origin/main..$1"); do
     {
       git log -1 --format='%T%n%an <%ae> %ad' "$sha"
-      git log -1 --format=%B "$sha" | { grep -vxE "PR: #$pr"$'\r''?' || :; } | git stripspace
+      git log -1 --format=%B "$sha" | { grep -vxE "PR: #$pr"$'\r''?' || :; } | git stripspace |
+        { grep -v '^$' || :; }
     } | git hash-object --stdin
   done
 }

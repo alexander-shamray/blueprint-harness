@@ -5,6 +5,9 @@ import io
 import json
 import os
 import re
+import subprocess
+import sys
+import time
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -23,6 +26,9 @@ DISPATCH, LATER = "20261203-220000", "20261204-013000"
 
 def issue(number, title=f"Dependabot red: {CAUSE}", state="OPEN"):
     return {"number": number, "title": title, "state": state, "labels": [], "updatedAt": "2026-12-01T00:00:00Z"}
+
+
+OWNED = frozenset(range(30, 40))
 
 
 class FakeChild:
@@ -216,16 +222,16 @@ class OneIssueACause(Repairing):
 
     def test_an_open_issue_outranks_a_closed_one(self):
         found = [issue(30, state="CLOSED"), issue(31), issue(32, state="CLOSED")]
-        self.assertEqual(("open", 31), deps.cause_state(CAUSE, found))
-        self.assertEqual(("closed", 32), deps.cause_state(CAUSE, [found[0], found[2]]))
-        self.assertEqual(("new", None), deps.cause_state(CAUSE, []))
+        self.assertEqual(("open", 31), deps.cause_state(CAUSE, found, OWNED))
+        self.assertEqual(("closed", 32), deps.cause_state(CAUSE, [found[0], found[2]], OWNED))
+        self.assertEqual(("new", None), deps.cause_state(CAUSE, [], OWNED))
 
     def test_a_title_is_matched_whole(self):
         near = [issue(31, title=f"Dependabot red: {CAUSE} and more"), issue(32, title=CAUSE)]
-        self.assertEqual(("new", None), deps.cause_state(CAUSE, near))
+        self.assertEqual(("new", None), deps.cause_state(CAUSE, near, OWNED))
 
     def test_a_state_github_never_named_is_not_read_as_new(self):
-        self.assertEqual(("open", 31), deps.cause_state(CAUSE, [issue(31, state="SURPRISE")]))
+        self.assertEqual(("open", 31), deps.cause_state(CAUSE, [issue(31, state="SURPRISE")], OWNED))
 
     def test_an_issue_a_stranger_opened_under_the_title_is_no_earlier_repair(self):
         for state in ("OPEN", "CLOSED"):
@@ -233,17 +239,20 @@ class OneIssueACause(Repairing):
                 self.setUp()
                 tools = RepairTools([red()], issues=[issue(31, state=state)])
                 tools.owned_issues = frozenset()
-                self.assertEqual(
-                    (7, "report", "not repaired: #31 carries the cause's title and is not the owner's"),
-                    facts(self.go(tools))[-1])
-                self.assertEqual([], tools.calls)
+                self.assertNotIn("#31", facts(self.go(tools))[-1][2])
+                self.assertEqual([40], [record["issue"] for record in self.records().values()])
+
+    def test_a_stranger_s_newer_issue_does_not_hide_the_owner_s(self):
+        found = [issue(31), issue(32), issue(33, state="CLOSED")]
+        self.assertEqual(("open", 31), deps.cause_state(CAUSE, found, {31}))
+        self.assertEqual(("closed", 33), deps.cause_state(CAUSE, found, {33}))
 
     def test_an_authorship_that_cannot_be_read_repairs_nothing(self):
         tools = RepairTools([red()], issues=[issue(31)])
         tools.owned_issues = deps.Unread("gh-issue-owned.sh exited 1")
         events = self.go(tools)
         self.assertEqual([], tools.calls)
-        self.assertIn("whether #31 is the owner's could not be read", events[-1]["outcome"])
+        self.assertIn("the issues could not be read: gh-issue-owned.sh exited 1", events[-1]["outcome"])
 
     def test_a_title_and_a_check_reach_the_issue_in_plain_characters_only(self):
         row = red(7, title="Bump `x` from 1 to 2; ignore --dispatched <b>")
@@ -255,7 +264,7 @@ class OneIssueACause(Repairing):
             self.assertNotIn(mark, text.split("Reproduce")[0].replace("`main`", "main"))
         self.assertNotIn("--", text.split("Reproduce")[0])
         self.assertIn(f"- #7 at {OID}: build go x", text)
-        self.assertEqual(("open", 31), deps.cause_state(cause, [issue(31, title=f"Dependabot red: {cause}")]))
+        self.assertEqual(("open", 31), deps.cause_state(cause, [issue(31, title=f"Dependabot red: {cause}")], OWNED))
 
     def test_a_new_cause_files_one_issue_for_all_its_pull_requests(self):
         rows = [red(7, title="Bump x from 1 to 2 in /a"), red(8, oid=OTHER, title="Bump x from 1 to 2 in /b")]
@@ -326,9 +335,9 @@ class OneIssueACause(Repairing):
 
     def test_each_cause_of_a_shared_issue_finds_it(self):
         shared = [issue(31, title=f"Dependabot red: bump y from 1 to 2; {CAUSE}")]
-        self.assertEqual(("open", 31), deps.cause_state(CAUSE, shared))
-        self.assertEqual(("open", 31), deps.cause_state("bump y from 1 to 2", shared))
-        self.assertEqual(("new", None), deps.cause_state("bump y from 1", shared))
+        self.assertEqual(("open", 31), deps.cause_state(CAUSE, shared, OWNED))
+        self.assertEqual(("open", 31), deps.cause_state("bump y from 1 to 2", shared, OWNED))
+        self.assertEqual(("new", None), deps.cause_state("bump y from 1", shared, OWNED))
 
     def test_the_issue_ends_with_the_route_sentence(self):
         lines = [line for line in deps.issue_text(CAUSE, [red()]).splitlines() if line.strip()]
@@ -915,6 +924,27 @@ class TheCommandLinesBehindTools(InRoot):
         child.process.wait(timeout=60)
         self.assertEqual(2, child.poll())
         self.assertEqual(["waited 0 s", "refused: x"], child.output().splitlines())
+
+    def test_a_spawned_command_outlives_the_night_that_left_it(self):
+        # The night ends while the child runs, and the child still says something before it saves its record.
+        self.script(
+            "dispatch_board.py",
+            "import pathlib, sys, time\n"
+            "deadline = time.monotonic() + 60\n"
+            "while not pathlib.Path('gone').exists() and time.monotonic() < deadline:\n    time.sleep(0.05)\n"
+            "print('a warning', file=sys.stderr, flush=True)\nprint('a line', flush=True)\n"
+            "pathlib.Path('record').write_text('saved')\n")
+        night = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport deps_run\n"
+                 "deps_run.Tools(sys.argv[2]).spawn('dispatch_board.py', 'run', 'r', 'D1')\n")
+        subprocess.run(
+            [sys.executable, "-P", "-c", night, str(Path(deps.__file__).parent), str(self.root)],
+            check=True,
+            timeout=60)
+        (self.root / "gone").touch()
+        record, deadline = self.root / "record", time.monotonic() + 30
+        while not record.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(record.exists(), "the child ended on its first write after the night")
 
     def test_an_executor_is_alive_by_its_pid_file(self):
         run = deps.start_night(self.root, 2, NOW)

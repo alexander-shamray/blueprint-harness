@@ -171,7 +171,9 @@ class ReadyTests(unittest.TestCase):
         return db.ready(group_of(row), set(open_issues), today)
 
     def test_a_group_is_ready_only_when_every_row_is(self):
-        both = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), line(number=2, gid="A1", labels="question"))))[0]
+        both = db.groups(db.parse_tasks(tasks_of(
+            line(number=1, gid="A1"),
+            line(number=2, gid="A1", labels="question"))))[0]
         self.assertEqual((False, "waits on a human"), db.ready(both, set(), TODAY))
         ok = db.groups(db.parse_tasks(tasks_of(line(number=1, gid="A1"), line(number=2, gid="A1"))))[0]
         self.assertEqual((True, ""), db.ready(ok, set(), TODAY))
@@ -634,6 +636,27 @@ class DependsFormTests(unittest.TestCase):
         self.assertEqual(2, len(found), found)
         self.assertIn("#1's Depends on 'one release' is written the old way", found[0])
         self.assertIn("#2's date to look again on, 2026-10-01, has come: one release", found[1])
+
+
+class TouchSetTests(unittest.TestCase):
+    def test_the_row_is_read_in_the_grammar_the_locality_verdict_reads(self):
+        for cell, paths in (
+            ("`src/a.py`, `docs/b.md`", {"src/a.py", "docs/b.md"}),
+            ("src/a.py, docs/b.md", {"src/a.py", "docs/b.md"}),
+            ("`src/{a,b}.py`", {"src/a.py", "src/b.py"}),
+            ("src/{a,b/{c,d}}.py, x.md", {"src/a.py", "src/b/c.py", "src/b/d.py", "x.md"}),
+            ("`{src,tests}/x/*.py`", {"src/x", "tests/x"}),
+            ("tests/Ordering.*", {"tests"}),
+            ("`src/a.py` (needed by docs/b.md, too), c.md", {"src/a.py", "c.md"}),
+            ("`payload`", {"payload"}),
+            ("*.md", {db.EVERYWHERE}),
+            ("none yet", set())
+        ):
+            with self.subTest(cell=cell), tempfile.TemporaryDirectory() as tree:
+                body = Path(tree) / db.PR_BODY
+                body.parent.mkdir(parents=True)
+                body.write_text(f"| Class | D |\n| Touch set | {cell} |\n", encoding="utf-8")
+                self.assertEqual(paths, db.touch_set(tree))
 
 
 class PathTests(unittest.TestCase):
@@ -1166,8 +1189,8 @@ class PathTests(unittest.TestCase):
                 claims["A2"],
                 ["A1"],
                 {
-                   "A3": "overlaps A1",
-                   "A4": "A2 goes next, it is ready to merge"}),
+                    "A3": "overlaps A1",
+                    "A4": "A2 goes next, it is ready to merge"}),
             # One whose paths nobody knows would hold the whole board.
             (self.claim({"b.cs"}, unknown=True), ["A1", "A4"], {"A3": "overlaps A1, A4"})
         ):

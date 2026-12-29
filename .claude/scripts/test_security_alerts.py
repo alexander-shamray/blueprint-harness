@@ -239,13 +239,38 @@ class OneIssueACause(InMemory):
     def test_a_filing_that_failed_is_said_and_the_next_cause_still_filed(self):
         self.alert(61)
         self.package(4)
-        create = mock.Mock(side_effect=[sa.Refusal("no label"), (5, "")])
+        create = mock.Mock(side_effect=[issue_filing.NotFiled("no label"), (5, "")])
         with mock.patch.object(issue_filing, "create", create):
             lines, whole = sa.survey(self.root)
         self.assertEqual(
             [f"not done, filed `{RULE}` high: alert 61: no label", "filed #5 `minimatch` high: alert 4"],
             lines[1:])
         self.assertFalse(whole)
+        self.assertEqual(
+            [f"filed #1 `{RULE}` high: alert 61", "tracked #5 `minimatch` high: filed just now"],
+            self.place())
+
+    def test_a_filing_whose_answer_was_lost_waits_until_github_would_list_it(self):
+        self.alert(61)
+        with mock.patch.object(issue_filing, "create", side_effect=sa.Refusal("whether it was filed is not known")):
+            sa.survey(self.root)
+        waits = f"waits `{RULE}` high: it may have been filed just now, and GitHub lists no issue yet"
+        self.assertEqual([waits], self.place())
+        self.assertEqual([], self.acts)
+        later = datetime.now(timezone.utc) + sa.LISTED + timedelta(minutes=1)
+        with mock.patch.object(sa, "datetime", mock.Mock(wraps=datetime, now=lambda zone: later)):
+            self.assertEqual([f"filed #1 `{RULE}` high: alert 61"], self.place())
+
+    def test_a_filing_whose_answer_was_lost_is_tracked_once_github_lists_it(self):
+        self.alert(61)
+
+        def filed_and_lost(*args):
+            self.create(*args)
+            raise sa.Refusal("whether it was filed is not known")
+        with mock.patch.object(issue_filing, "create", filed_and_lost):
+            sa.survey(self.root)
+        self.assertEqual([f"tracked #1 `{RULE}` high: alert 61"], self.place())
+        self.assertEqual(1, len(self.acts))
 
     def test_read_files_nothing_and_keeps_nothing(self):
         self.alert(61)

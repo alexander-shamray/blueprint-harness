@@ -529,6 +529,20 @@ def links(root: Path) -> dict[str, list[str]]:
     return found
 
 
+def own_private(root: Path, found: dict[str, list[str]], runner) -> set[str]:
+    """Each URL found that is of the manifest's own repository, where that is private: its clone URL or a page, which
+    answers 404 to a probe that carries no token."""
+    repo = load(root)["repo"]
+    address = re.compile(rf"https://github\.com/{re.escape(repo)}(\.git)?([/?#]|$)", re.IGNORECASE)
+    own = {url for url in found if address.match(url)}
+    if not own:
+        return own
+    code, out = runner(["api", f"repos/{repo}", "--jq", ".private"])
+    if code != 0 or out.strip() not in ("true", "false"):
+        raise SetupError(f"cannot read whether {repo} is private: {out.strip()}")
+    return own if out.strip() == "true" else set()
+
+
 def probe(url: str, opener=urllib.request.urlopen, attempts: int = 2, wait=time.sleep) -> str:
     """Empty when the URL answers 2xx after its redirects; otherwise why not, from the last of `attempts` tries,
     30 seconds apart, so one slow answer is not filed as a dead link."""
@@ -680,8 +694,16 @@ def check_link_command(
     if not found:
         print(f"setup_docs: no external URL in {MANIFEST} or {DOCS}/*.md", file=sys.stderr)
         return 2
+    try:
+        private = own_private(root, found, runner)
+    except SetupError as exc:
+        print(f"setup_docs: {exc}", file=sys.stderr)
+        return 2
     dead = {}
     for url, named in found.items():
+        if url in private:
+            print(f"own   {url}  (a private repository, which answers nobody without a token)")
+            continue
         reason = probe(url, opener, wait=wait)
         print(f"{'dead' if reason else 'ok':4}  {url}" + (f"  ({reason})" if reason else ""))
         if reason:

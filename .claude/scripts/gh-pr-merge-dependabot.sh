@@ -33,6 +33,8 @@ if [ "$rc" -ne 0 ] && token_refused "$refusal"; then
 fi
 [ "$rc" -eq 0 ] ||
   { cat "$refusal" >&2; echo "cannot read the checks of pull request #$pr" >&2; exit 3; }
+foreign=$(foreign_runs "$repo" "$oid" "$(printf '%s\n' "$state" | jq '.statusCheckRollup?' 2> /dev/null)") ||
+  { echo "cannot read the checks of pull request #$pr" >&2; exit 3; }
 # A finished job GitHub leaves unfinished is settled from the head's jobs, as the listing that called it green did.
 jobs="{}"
 if [ "$(printf '%s\n' "$state" | jq "$ROLLUP_ENDED"'any(.statusCheckRollup[]?; ended_job != null)' 2> /dev/null |
@@ -40,7 +42,8 @@ if [ "$(printf '%s\n' "$state" | jq "$ROLLUP_ENDED"'any(.statusCheckRollup[]?; e
   jobs=$(settled_jobs "$repo" "$oid") ||
     { echo "cannot read the checks of pull request #$pr" >&2; exit 3; }
 fi
-verdict=$(printf '%s\n' "$state" | jq -r --arg oid "$oid" --argjson jobs "$jobs" "$ROLLUP_NEWEST$ROLLUP_ENDED"'
+verdict=$(printf '%s\n' "$state" | jq -r --arg oid "$oid" --argjson jobs "$jobs" --argjson foreign "$foreign" \
+    "$ROLLUP_NEWEST$ROLLUP_ENDED"'
   def word: tostring | @json | .[1:-1];
   def named: "check \(.name // .context // "?" | word)";
   if type != "object" or (.headRefOid | type) != "string" or (.mergeStateStatus | type) != "string"
@@ -48,8 +51,8 @@ verdict=$(printf '%s\n' "$state" | jq -r --arg oid "$oid" --argjson jobs "$jobs"
   then "its checks did not arrive as the JSON expected"
   elif .headRefOid != $oid then "the head is \(.headRefOid | word), not \($oid)"
   elif .mergeStateStatus != "CLEAN" then "its merge state is \(.mergeStateStatus | word), not CLEAN"
-  elif (.statusCheckRollup | length) == 0 then "no check has run on this head"
-  else .statusCheckRollup |= (map(settle($jobs)) | newest) | first(
+  elif (.statusCheckRollup | own_runs($foreign) | length) == 0 then "no check has run on this head"
+  else .statusCheckRollup |= (own_runs($foreign) | map(settle($jobs)) | newest) | first(
     (.statusCheckRollup[]
      | if type != "object" then "a check did not arrive as the JSON expected"
        elif .__typename == "CheckRun" then

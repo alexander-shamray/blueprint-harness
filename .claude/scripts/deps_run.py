@@ -11,8 +11,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import dispatch_board as board
@@ -32,7 +33,8 @@ ACTIONS = {
     "pending": "wait",
     "held": "prepare",
     "managed": "hand",
-    "untold": "wait"}
+    "untold": "wait",
+    "young": "later"}
 PREFIX = re.compile(r"^\w+(?:\([^)]*\))?!?:\s*")
 DIRECTORY = re.compile(r"\s+in\s+/\S*")
 GROUP_TITLE = re.compile(r"bump the \S+ group\b")
@@ -75,17 +77,18 @@ def classify_pr(
         return "pending"
     if merge in ("DIRTY", "BEHIND") or mergeable == "CONFLICTING":
         return "stale"
-    if merge != "CLEAN":
-        return "blocked"
+    # Before the next rule: GitHub calls a head whose required checks have not started `BLOCKED`.
     if not states:
         return "pending"
+    if merge != "CLEAN":
+        return "blocked"
     # gh-pr-merge-dependabot.sh refuses a rollup in which nothing succeeded, so this must not call one green.
     return "green" if "success" in states else "blocked"
 
 
 def action_for(state: str, pr: dict, asked_heads: set[str]) -> str:
-    """What the night does about a state: `merge`, `rebase`, `rerun`, `repair`, `prepare`, `hand`, `report` or
-    `wait`."""
+    """What the night does about a state: `merge`, `rebase`, `rerun`, `repair`, `prepare`, `hand`, `report`, `wait`,
+    or `later`, which a later night and not this one waits for."""
     if state == "stale":
         return "wait" if pr["headRefOid"] in asked_heads else "rebase"
     return ACTIONS.get(state, "report")
@@ -322,10 +325,15 @@ SETTLED_TIMEOUT = 300
 BARE_PASSES = 3
 # How many passes a head Dependabot was asked to rebase may stay the listed one before it stops counting as waiting.
 ASKED_PASSES = 6
+# How many passes a write to one head may fail, its answer lost or GitHub down, before it stops counting as waiting.
+WRITE_PASSES = 3
+# How long a bump's pull request stands before the night lands, repairs or hands it on: a version is at least as old as
+# the pull request that proposes it, and a release taken over by a stranger is mostly found within days.
+VERSION_AGE = timedelta(days=3)
 # How long past its end a night waits for an executor: one that hangs must not hold the machine awake for good.
 LINGER_SECONDS = 7200
 OID = re.compile(r"[0-9a-f]{40}")
-ROW_TEXTS = ("title", "headRefName", "mergeable", "mergeStateStatus")
+ROW_TEXTS = ("title", "headRefName", "createdAt", "mergeable", "mergeStateStatus")
 NOT_YET = "red: this pass repairs nothing"
 UNANSWERED = f"Dependabot has not rebased this head in {ASKED_PASSES} passes"
 ENDED = "the night ended before this write"
@@ -353,6 +361,14 @@ def _checks_problem(checks):
     return None
 
 
+def _opened(row) -> datetime | None:
+    try:
+        opened = datetime.fromisoformat(row["createdAt"])
+    except ValueError:
+        return None
+    return opened if opened.tzinfo else None
+
+
 def _row_problem(row):
     if not isinstance(row, dict):
         return "a row that is not an object"
@@ -362,6 +378,8 @@ def _row_problem(row):
         return f"#{row['number']} without its text fields"
     if not isinstance(row.get("headRefOid"), str) or not OID.fullmatch(row["headRefOid"]):
         return f"#{row['number']} with no head oid"
+    if _opened(row) is None:
+        return f"#{row['number']} with no moment it was opened"
     if type(row.get("isCrossRepository")) is not bool:
         return f"#{row['number']} without its fork flag"
     problem = _checks_problem(row.get("checks"))
@@ -508,12 +526,17 @@ class Tools:
 
     def spawn(self, *argv):
         """A command line left running, an executor's `run` or a window's `wait`: polled, and read once it ends."""
-        return _Child(subprocess.Popen(
-            self._argv(argv),
-            cwd=self.root,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE))
+        # Files, not pipes: a child `leave` stops waiting for outlives this process, and its next write to a pipe
+        # nobody holds would end it before it saved its record. They go once the last of the two closes them.
+        out, err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+        return _Child(
+            subprocess.Popen(
+                self._argv(argv),
+                cwd=self.root,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=err),
+            (out, err))
 
     def executor_alive(self, run: str, gid: str) -> bool:
         try:
@@ -524,19 +547,23 @@ class Tools:
 
 class _Child:
 
-    def __init__(self, process):
-        self.process = process
+    def __init__(self, process, files):
+        self.process, self.files = process, files
 
     def poll(self):
         return self.process.poll()
 
     def output(self):
-        out, err = self.process.communicate()
-        return (out + err).decode("utf-8", errors="replace")
+        self.process.wait()
+        said = b""
+        for file in self.files:
+            file.seek(0)
+            said += file.read()
+        return said.decode("utf-8", errors="replace")
 
     def kill(self):
         self.process.kill()
-        self.process.communicate()
+        self.process.wait()
 
 
 class NoRepair:
@@ -625,11 +652,12 @@ class _Pass:
         only = self.only_managed(pr)
         if only is None:
             return "untold"
+        young = datetime.now(timezone.utc) - _opened(pr) < VERSION_AGE
         if only:
-            return "managed"
+            return "young" if young else "managed"
         # Before any check is read: a held pull request is a person's whatever its checks say, so nothing is written.
         if held_by(pr["title"], self.hold):
-            return "held"
+            return "young" if young else "held"
         rerun = set(self.deps["rerun"])
         # A rerun still going counts, since it may fail just after a merge, with no reading from before it to go by.
         unsettled = any(check["state"] not in GREEN_STATES for check in pr["checks"])
@@ -637,7 +665,9 @@ class _Pass:
             self.main = self.tools.main_checks()
             # One `main` showed before a merge and not after it is one the new commit's run has not listed yet.
             self.main = {**dict.fromkeys(self.shown, "pending"), **self.main}
-        return classify_pr(pr, self.main or {}, rerun, set(self.deps["asked"]), bool(self.red_lines))
+        state = classify_pr(pr, self.main or {}, rerun, set(self.deps["asked"]), bool(self.red_lines))
+        # Only what lands the version or runs it on this machine waits for its age: a rebase and a rerun do neither.
+        return "young" if young and state in ("green", "red") else state
 
     def only_managed(self, pr):
         """Whether every file a head changes is the harness's, read once a head; None where the read did not say."""
@@ -676,7 +706,8 @@ class _Pass:
                     "managed",
                     "hand",
                     lambda number, oid: self.tools.hand(number, oid, issue),
-                    f"{HANDED}{HARNESS}#{issue}")
+                    f"{HANDED}{HARNESS}#{issue}",
+                    again=False)
 
     def may_write(self, pr, state):
         """Whether a write to this pull request may go ahead, recording why not when it may not."""
@@ -693,8 +724,8 @@ class _Pass:
             return False
         return True
 
-    def write(self, pr, state, action, call, done, heads=None):
-        """One write through its helper; a refusal is reported, never retried within the pass."""
+    def write(self, pr, state, action, call, done, heads=None, again=True):
+        """One write through its helper; a refusal is reported, and a failure waits for a later pass where `again`."""
         code, line = call(pr["number"], pr["headRefOid"])
         if code == 0:
             if heads is not None:
@@ -703,9 +734,17 @@ class _Pass:
             self.record(pr, state, action, done)
         elif code == 3:
             self.record(pr, state, "report", f"{action} refused: {line}")
+        elif again:
+            self.failed(pr, state, action, code, line)
         else:
             self.record(pr, state, "report", f"{action} failed (exit {code}): {line}")
         return code == 0
+
+    def failed(self, pr, state, action, code, line):
+        """A write that failed with no refusal: it waits, up to WRITE_PASSES passes a head, and GitHub's hourly limit,
+        which is waited out, counts as none of them."""
+        waits = code == gh_limit.CODE or self.passes(f"{action} failed", pr) < WRITE_PASSES
+        self.record(pr, state, "wait" if waits else "report", f"{action} failed (exit {code}): {line}")
 
     def rerun(self, pr, state):
         """The one rerun of a red head. A head no rerun can change has had it: the next pass finds it red."""
@@ -713,9 +752,11 @@ class _Pass:
         if code == UNFINISHED:
             self.record(pr, state, "wait", line)
             return
+        if code == 3:
+            self.record(pr, state, "report", f"rerun refused: {line}")
+            return
         if code not in (0, NO_RERUN):
-            why = "refused" if code == 3 else f"failed (exit {code})"
-            self.record(pr, state, "report", f"rerun {why}: {line}")
+            self.failed(pr, state, "rerun", code, line)
             return
         self.deps["rerun"].append(pr["headRefOid"])
         self.changed = True
@@ -803,9 +844,9 @@ class _Pass:
             repair.prepare(self, held)
 
     def bare(self, pr):
-        """Whether a clean head has shown no check for too many passes: one whose branch starts none would
-        otherwise hold the night, and the machine, to the cutoff."""
-        if pr["checks"] or pr["mergeStateStatus"] != "CLEAN":
+        """Whether a head GitHub has judged has shown no check for too many passes: one whose branch starts none
+        would otherwise hold the night, and the machine, to the cutoff."""
+        if pr["checks"] or "UNKNOWN" in (pr["mergeable"], pr["mergeStateStatus"]):
             return False
         return self.passes("bare", pr) > BARE_PASSES
 
@@ -838,6 +879,9 @@ class _Pass:
             return "its checks or its mergeability are not settled"
         if state == "green":
             return "green"
+        if state == "young":
+            return (f"its version may be new: opened {pr['createdAt'][:10]}, taken up once {VERSION_AGE.days} days old; "
+                    "a security fix that cannot wait is the owner's to merge")
         if pr["mergeStateStatus"] == "CLEAN":
             return "blocked: no check succeeded"
         return f"blocked: GitHub's merge state is {pr['mergeStateStatus']}"
@@ -1019,11 +1063,12 @@ def bundles(found: dict[str, list[dict]]) -> list[dict[str, list[dict]]]:
     return out
 
 
-def cause_state(cause: str, issues: list[dict]) -> tuple[str, int | None]:
+def cause_state(cause: str, issues: list[dict], owned) -> tuple[str, int | None]:
     """`new`, or `open`, `closed` or `declined` with the newest issue whose title names the cause whole; open outranks
-    the others, and `declined` is one closed with nothing landed."""
+    the others, and `declined` is one closed with nothing landed. Only the owner's issues, `owned`, count, since a title
+    is anyone's to type."""
     prefix = ISSUE_TITLE.format(cause="")
-    found = [i for i in issues if isinstance(i, dict) and board._number(i.get("number"))
+    found = [i for i in issues if isinstance(i, dict) and board._number(i.get("number")) and i["number"] in owned
              and str(i.get("title")).startswith(prefix) and cause in i["title"][len(prefix):].split(JOIN)]
     # Anything but a closed issue holds the cause: a state nobody named must not read as never tried.
     for word, numbers in (
@@ -1296,7 +1341,7 @@ class Repairs:
         return code
 
     def __call__(self, run_pass, reds):
-        issues, fresh, filed = None, {}, {}
+        issues, owned, fresh, filed = None, frozenset(), {}, {}
         for cause, prs in causes(reds).items():
             record = self._record(cause)
             if record and record.get("state") != "given":
@@ -1304,7 +1349,7 @@ class Repairs:
                 continue
             if issues is None and not self.closed:
                 try:
-                    issues = self.tools.issues()
+                    issues, owned = self.tools.issues(), self.tools.owned()
                 except Unread as error:
                     issues = error
             if record and (self.closed or isinstance(issues, Unread)):
@@ -1314,7 +1359,7 @@ class Repairs:
             elif isinstance(issues, Unread):
                 self._tell(run_pass, prs, "report", f"not repaired: the issues could not be read: {issues}")
             else:
-                word, number = cause_state(cause, issues)
+                word, number = cause_state(cause, issues, owned)
                 # GitHub's list can lag a filing, and a cause this night filed must not be filed again.
                 if number is None and record:
                     word, number = "open", record["issue"]
@@ -1479,20 +1524,6 @@ class Repairs:
             # Every cause the title names, red yet or not: the one repair is for them all, and closes the issue on all.
             name = next(item["title"] for item in issues if item.get("number") == number)
             name = name.removeprefix(ISSUE_TITLE.format(cause=""))
-            # A title is anyone's to type: a stranger's issue under it is reported, and is no earlier repair.
-            try:
-                if number not in self.tools.owned():
-                    return self._tell(
-                        run_pass,
-                        prs,
-                        "report",
-                        f"not repaired: #{number} carries the cause's title and is not the owner's")
-            except Unread as error:
-                return self._tell(
-                    run_pass,
-                    prs,
-                    "report",
-                    f"not repaired: whether #{number} is the owner's could not be read: {error}")
             record = {"issue": number, "run": self.run, "prs": [], "state": "given", "why": "", "notes": []}
         if word == "declined":
             why = f"#{number} was closed with nothing landed"
@@ -2003,7 +2034,7 @@ def section_of(events_for_pr: list[dict]) -> str:
         return "Repaired"
     if last["outcome"].startswith(HANDED):
         return "Handed over"
-    return "Still waiting" if last["action"] in (*WAITING, LEAVE) else "Needs a human"
+    return "Still waiting" if last["action"] in (*WAITING, "later", LEAVE) else "Needs a human"
 
 
 def stood_before(root, run: str) -> list[dict]:

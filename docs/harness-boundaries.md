@@ -295,7 +295,8 @@ session's tree or the one it forked from, so only the file's own path says
 which of them changed. The hook spawns the CLI detached, discards both streams
 and always returns 0: it runs on every call, so it may not make one wait, and
 an index that cannot refresh is not a reason to fail the call that provoked
-it. The exit status is the one thing it does keep, and a request whose update
+it. The exit status is what it does keep, with a record of an update ended at
+its limit, below, and a request whose update
 failed goes back rather than counting as served: contention is what fails
 here, the streams that would have said so are gone, and the loser may be the
 run carrying the newest edit. A marker the worker cannot remove, a directory
@@ -374,6 +375,35 @@ update that has already used it up. The cost is a residual: nothing kills the
 orphan of a killed worker, so once its record is that old a worker may start an
 update beside it.
 
+**The worker makes two SQLite indexes before every update** (#1789), on
+`symbols.parent_id` and `chunks.symbol_id`, under the refresh lock and each
+where it is missing. `codebase-index` 2.0.0 clears both columns when a symbol
+goes and indexes neither, so SQLite read both tables whole for each symbol a
+changed file deleted, 60 of them took 36 s, and an update over many files never
+ended. One made on an index that lacks the column, is busy or is no database is
+left out, and the update runs all the same.
+
+**An update ended at its limit, `REFRESH_TIMEOUT`'s 600 seconds, is told to a
+session, once.** The streams are gone, so the worker leaves an `.ended` record
+beside the lock, and the next tool call or session start in that checkout prints
+it as context: the index is behind its files, and such an update is a defect to
+file. The run that met the limit does not try that update again, which would
+only end there a second time; the next edit does. An update that finishes takes
+the record away, and `git-worktree-remove.sh` deletes it with the lock and the
+marker.
+
+**How many refreshes run at once over the machine is not bounded.** One runs per
+checkout, and the edits made meanwhile share the next. With both indexes an
+update of one changed file took 8.8 s of one thread, and six idle updates at
+once 6.2 s of wall time against 4.3 s for one. Replaying a week, 24,871 calls in
+423 checkouts, on a machine of 24 threads:
+
+| Seconds a refresh | Mean at once while any runs | Three or more, of that time | Most |
+|---|---|---|---|
+| 5 | 1.13 | 1 % | 6 |
+| 9 | 1.20 | 2 % | 7 |
+| 21 | 1.39 | 7 % | 8 |
+
 **The CLI is found on `PATH` alone, and the answer is a full path, so the
 operating system searches nothing.** A `PATH` entry naming a checkout is the
 bare name's hole by another route, so the lookup takes absolute entries only,
@@ -405,7 +435,7 @@ describing the tree it replaced while it reported itself fresh. A shell call
 names no file, so its `cwd` decides, and that field follows the shell into a
 worktree. It is not gated on the command, which would
 miss every helper and script: a call that wrote nothing costs one `update`
-that changes nothing, measured at about a second on this corpus, detached and
+that changes nothing, 4 to 5.5 s of one thread on 4,800 files, detached and
 behind the lock's coalescing. A commit changes no file, and that same `update`
 is what moves the index's recorded HEAD.
 
@@ -711,7 +741,10 @@ root check or refresh from 16 to 10. The file is then cleared by `exec rm`,
 which takes the place of the wrapper's shell where an exit trap forked one
 for it: one process, not two, at the price of leaving with `rm`'s status,
 0 or 1 and never 2, rather than a certain 0, and a 1 then drops the hook's
-output. The trap stays for a wrapper that leaves early. The bound is the
+output. The trap stays for a wrapper that leaves early. One the harness kills
+at the limit runs neither, so under Git Bash the next wrapper of that name
+hands the same `rm` each file whose name holds the pid of a process that has
+ended, up to 50 a run: 163 had gathered in three days. The bound is the
 watchdog of `gh-read-bound.sh`'s `bounded`, on every host, because what runs
 under it is `run_hook`, a shell function: `timeout` would need a second bash
 to run one. It takes the hook's name from
@@ -720,7 +753,9 @@ runs those two names alone, a closed set as `index-hook.sh`'s is: any other,
 a path included, exits 0 with a line on stderr and starts nothing. **It wraps
 the two hints and no other hook**: the guards fail closed on their own and
 carry no timeout, and `index-mcp-root` and `refresh-index` print nothing a
-session reads as advice. Those two run under `.claude/hooks/index-hook.sh`
+session reads as advice, but for the one line in which `refresh-index` tells of
+an update ended at its limit, from the `.ended` record its worker keeps
+(*Index refresh and worktree seeding*). Those two run under `.claude/hooks/index-hook.sh`
 instead, which takes the interpreter as this wrapper does and leaves the same
 way, never with 2 and with a line naming the hook on any non-zero exit, but
 holds no
@@ -1121,6 +1156,7 @@ sed guards, the search hint and the index refresh — load it by path. The
 refresh runs after the call and at session start, not before the prompt,
 but it opens what a checkout's `.git` file points at, and an unpacked
 archive or a command can write that file, though no commit can carry it.
+The rescue hook reaches it through the git argv guard's functions.
 It is the grammar the
 edit-target guard refuses (*Edit guard path resolution*): any spelling
 opening with two
@@ -1148,6 +1184,9 @@ is foreign too.
 - `guard-sed-crlf.py` admits an operand or a `cd` it would have to open to
   place, since a file on another machine is not a checkout's CRLF file, and
   runs no git in a checkout whose `.git` file points at one.
+- `rescue-snapshot.py` admits such a target unsaved, and runs no git from a
+  checkout whose `.git` file, or a `--git-dir` file the line names, points at
+  one: both hooks ask `pointed_elsewhere` in the shared file.
 - `index-search-hint.py` gives no hint for a search of one, and follows no
   `gitdir:` pointer into one.
 - `refresh-index.py` refreshes no checkout an event places on one, and
@@ -1178,7 +1217,9 @@ that makes one (`ln -s`, `mklink`, a checkout carrying one), or the user's.
 What git follows past the first pointer — a `commondir`, a
 config `include`, a link whose target is a share — is git's own reading,
 which no hook sees before it runs; reaching it takes a file the session
-wrote first, in a checkout the sed guard then runs git in. A share the
+wrote first, in a checkout the sed guard or the rescue hook then runs git in,
+and so does a nested repository's `.git` file, which a snapshot of the tree
+around it follows. A share the
 user's `PATH` names is the user's configuration, not a call's, and the sed
 guard still resolves it. A worktree on a local drive whose main checkout is
 on a share points at that share, which none of the session's own places
@@ -1566,7 +1607,12 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `--force-with-lease` or a `+` refspec, or deleting by `-d`, `--delete` or
   a `:branch` refspec. The argv is read by `git_argv_guard.py`'s own
   functions, so `-C`, `--git-dir`, `--work-tree`, `cd` chains, `env -C` and
-  a shell's `-c` script resolve as the guard resolves them. Without `--`, a
+  a shell's `-c` script resolve as the guard resolves them. So are a command
+  in a `$(…)` or backticks, a script a shell is given by a heredoc, a
+  here-string or a pipe, and a command behind an assignment whose value is
+  unread, as in `X=$(date) git reset --hard`; a script whose directory the
+  line does not show is read from each directory the line stands in. Without
+  `--`, a
   checkout's operand counts as a path when it exists where git would look for
   it, when it holds a glob, a leading `:` or braces but a revision's `@{…}`, or
   when the hook cannot read it, as with a variable or what `xargs` supplies; so
@@ -1593,12 +1639,15 @@ config when it chooses, and `test_render.py` holds the list off the base.
   pops saves nothing.
 - **A worktree the line does not spell.** Where the path `git worktree
   remove` is given is unread, as from a loop's variable or `xargs`, or is no
-  linked worktree's, as with a glob or the last components git also takes,
-  every linked worktree that is not at rest is saved, under refs of its own.
+  linked worktree's, as with a glob, every linked worktree that is not at
+  rest is saved, under refs of its own.
   At rest is on a branch and clean, with no ignored file, none marked
   `skip-worktree` or `assume-unchanged` on the disk and no nested
   repository, and such a one costs three git calls. Past the budget below
   the removal is refused, and the reason asks for the worktree by its path.
+  The last components of one worktree's path name it as they do to git, which
+  reads them before a path, so a worktree of either reading is saved; where
+  they end several, git takes them for none and so does the hook.
 - **What it saves.** For a working tree, a commit of everything tracked and
   untracked but not ignored, save as the next entry says, built through a
   temporary index that starts as a copy of the real one (`GIT_INDEX_FILE`,
@@ -1610,7 +1659,8 @@ config when it chooses, and `test_render.py` holds the list off the base.
   `refs/remotes/<remote>/<branch>` a push replaces, which is the tip this
   checkout last fetched rather than the server's. Each is stored as
   `refs/rescue/<UTC stamp>-<class>`, and a clean tree writes no ref but as
-  the next two entries say.
+  the next two entries say. One tree that a line spells two ways, or reaches
+  from two directories, is saved once for each class of command.
 - **The ignored files a command deletes** (#1466). `git clean` with `-x` or
   `-X` and `git worktree remove` delete them, so the commit holds them too:
   for a clean, those `git clean -n` lists under the line's own options and
@@ -1655,7 +1705,13 @@ config when it chooses, and `test_render.py` holds the list off the base.
   another repository is admitted unsaved: running that program would be
   the hook acting before the owner answers. A path on another machine, in
   `-C`, `--git-dir`, `--work-tree` or the worktree removed, is never
-  opened at all, as criterion 4 of *The guards' threat model* requires.
+  opened at all, as criterion 4 of *The guards' threat model* requires, nor
+  is one a `.git` file points at (*Paths on another machine*).
+- **Which git it runs.** The one the sed guard would (*The sed line-ending
+  guard*, *Which git it runs*): Windows looks for a bare `git` in the
+  current directory first, where a checkout can carry a `git.exe`. With none
+  on `PATH` outside the session's own directories nothing can be saved, so
+  the command is refused.
 - **Retention.** The `refs/rescue/*` of the newest 200 runs that wrote one
   in a repository are kept, and older ones are deleted in the same run. A run
   that saves every branch counts as one, so it pushes no earlier work out.
@@ -1730,7 +1786,7 @@ Python recompiles it when the source's recorded size or time differs, and a hand
 that could plant a matching `.pyc` could rewrite the hook. Hash-checked bytecode
 would not narrow that: the hash is of the source, which the planter can read,
 and the loader trusts the flags the `.pyc` itself carries. `path_grammar.py`
-stays compiled in place, since its 36 lines cost nothing to compile.
+stays compiled in place, since a file that short costs little to compile.
 
 The `--upload-pack`, `--receive-pack` and `--exec` denies stay beside it as
 defence in depth; the `--output` deny went on 2026-12-06, when the hook began
@@ -1912,12 +1968,27 @@ its own name.
 A mount the first Git Bash process made under another `TEMP` is not seen, a
 residual. `rescue-snapshot.py` reads its paths through the same function.
 
+**A git a wrapper runs writes as a bare one does.** An `--output` and the
+three writes above are read from each git of a run, so `timeout 60 git …`
+is judged, and `env -C DIR git …` from `DIR`. A run a reader or a printer
+leads, as `grep -rn git docs`, runs none of its words and is not read for
+one.
+
+**Quotes and names are read as bash reads them.** A path quoted whole is the
+one file it spells, so `rm "a*.txt"` is not judged as a glob, but for a git
+pathspec, which git expands itself. The `install` a package manager in
+`PACKAGE_MANAGERS` takes as its own subcommand is no coreutils `install`;
+behind its `run` or `exec` it is. A write to a Windows device name, as `> nul`, is refused with
+`/dev/null` named instead: Git Bash makes a file of that name, which Windows
+then takes for a device. Its removal, the clean-up, is admitted.
+
 **What it cannot read it admits, and that is the narrowing, not a gap.** An
 unknown variable, a computed operand, or a relative target after `cd X &&`
 where nothing can read `X` is admitted: `> "$var…"` was typed 523 times,
 `cd x && … > y` 736 and `cp "$a" "$b"` 107, so refusing them is the false
 refusal *The guards' threat model* files. An expansion's readings, which
-exist to find a hidden program, place no file. The list of verbs trails the
+exist to find a hidden program, place no file, and neither does a script nested
+in one; the verdict cache keeps the two kinds of verdict apart. The list of verbs trails the
 programs that write: `curl -o`,
 `rsync`, `tar -x`, `patch` and an interpreter's own writes are not on it, and
 that is a residual. A write under `.claude/worktrees/<name>/` is judged as that
@@ -2067,6 +2138,22 @@ than refused so that `grep -n $'\t' file` passes, and the list of known escapes
 only sizes the honest traffic admitted, because an unknown one refuses. Neither
 form is a quoting form inside double quotes, and its closer is escape-aware so
 that `$"\"'"` is not read as opening a single quote.
+
+A `$((…))` is arithmetic, so it is not judged as a command, only the
+substitutions it holds; one that holds a quote, a backslash or a newline still
+is, which can only refuse more. A quote that a `"${…}"` holds as text, as in
+`"${a//\"/}"`, ends no word, though `shlex` would pair it with the next.
+
+**A script for `powershell`, `pwsh` or `cmd` is judged for its git alone.**
+Their grammar is not bash's, and a `$_` or a `C:\x` read as bash would refuse
+honest work. So `foreign_git` cuts an inline `-Command` or `/c` script at that
+shell's own separators, quotes and escapes, keeps each run from its git on,
+where no printer or reader leads it, and the directory changes, and hands
+those on as bash. A git named by a
+variable or held in an `-EncodedCommand`, one past a `#` that opens a comment
+in the middle of an expression, and what the rest of the script writes, are
+not seen, a residual; a `-File` is a script on disk, read
+no more than a `.sh` is. The PowerShell tool keeps its own check, above.
 
 **What feeds a shell, and what is data.** A heredoc belongs to the run that
 opens it and its bytes to whatever is downstream of the pipe, and only a `|`
@@ -2248,8 +2335,11 @@ different issues are found before anybody can read them. The target's locality
 gate, where it has one, judges the body next, through `pr_locality_check.py`:
 the gate, the map and the policy come from `origin/main`, a refusal is exit 4,
 and a gate that could not judge is exit 3. Nor does it open one
-whose title or body names a private target, which `private-names.sh` judges as
-it does for the issue helpers below: exit 4, or 3 where nothing could be judged.
+whose title, body or branch names a private target, which `private-names.sh`
+judges as it does for the issue helpers below: exit 4, or 3 where nothing could
+be judged. The first push publishes the branch's name before that, so
+`git-branch-create.sh` and `git-worktree-fork.sh` judge it as the branch is
+made: exit 5, or 6 where it could not be judged.
 
 **The description of an open pull request has a helper of its own, and
 `gh pr edit` stays ungranted** (#949). The raw form reaches any pull request,
@@ -2911,8 +3001,11 @@ a diff with nothing outside its set.
 `.github/locality-gate/policy.yml`**, beside `classes.yml`, the owner's
 decision on blueprint-admin#833 (#852). `admit_ade: false` refuses the class
 `A+D+E`, which blueprint-admin's gate admits nowhere; `owner_only:` lists,
-one a line as `'<path>': '<reason>'`, the paths no class admits, compared
-case-folded as the gate compares them, so `.MCP.json` is `.mcp.json`. A
+one a line as `'<path>': '<reason>'`, the paths no class admits, at the
+root and below any directory, compared case-folded as the gate compares
+them, so `.MCP.json` is `.mcp.json` and
+`src/App/.mcp.json` is refused with it, which Claude Code started in that
+directory reads as the root's. A
 target with no policy keeps `A+D+E` and has no owner's path, as
 blueprint-backend does. A path the diff leaves in the tree that its ignore
 rules match read case-folded is refused by both targets' gates too, and the
@@ -3918,7 +4011,8 @@ confirm it, since MSYS grep strips the CR before matching (#37).
 reads the file a `sed -i` names, because nothing in the command's text says
 what line endings that file holds. It reads the command's lines as bash
 does, continuations joined and comments and heredoc bodies dropped, splits
-them into simple commands with `shlex`, judges the command of a `$(…)`,
+them into simple commands with `shlex`, where an operator or a blank in an
+unquoted `${…}` ends nothing, judges the command of a `$(…)`,
 bare or in double quotes, on its own, from where the command whose word
 holds it stands, and leaves that word whole (the paragraph on
 substitutions below), follows a plain `cd <dir>` within
@@ -3996,7 +4090,8 @@ an operand's braces are expanded to 201 words at most, made one at a time,
 and its globs share one walk of 201 entries, so a `{1..1000000}` costs
 what is read of it.
 
-**Which git it runs.** The first on `PATH` by the hook's own search, the
+**Which git it runs.** The first on `PATH` by the hooks' own search,
+`git_on_path` in `path_grammar.py`, which the rescue hook shares, the
 rule *Index refresh and worktree seeding* gives its console script but for
 the main checkout, which it does not fence, and never
 `shutil.which`: on Windows that looks in the current directory first, where
@@ -4334,7 +4429,8 @@ in the first two that no longer resolves fails a test, so a renamed class loses
 its pinning loudly. A stale name in the third is ignored, and a class it does
 not name costs a second a test and still runs. A target's `local` test module is
 placed on its test count and needs no entry, and a class only it has is pinned
-from its `local_commands.py`, whose `SERIAL_CLASSES` and `TOGETHER_CLASSES`
+from its `local_commands.py`, whose `PROGRAMS` *The suites in a WSL
+distribution* describes and whose `SERIAL_CLASSES` and `TOGETHER_CLASSES`
 the runner adds to these tables: a managed table cannot name it, since a name
 that does not resolve fails in every other target.
 
@@ -4566,7 +4662,14 @@ know costs time and not a test; one that quietly does less in Linux is kept
 only by its mark. A module that cannot be read stays whole.
 `test_suite_side.py` holds the reading to every test the suites themselves mark
 as Windows', found by another pattern, and holds it to leave most tests free.
-CI's Windows slices run every suite as before.
+`blueprint-harness`'s CI runs every suite on Windows slices as before; a
+target's own may run them on Linux alone.
+
+**A target names the programs its own suites need**, in the `PROGRAMS` of its
+`local_commands.py`, a suite's module to their names, since the setup installs
+only what every target's suites need and `PATH` there holds no program a person
+installed for themselves. A module that needs one the distribution lacks stays
+on Windows, with every test it has.
 
 **One bound holds over both sides.** The sides run one after the other under
 the lock and the share the run already has, so a run never has more workers
@@ -4598,7 +4701,8 @@ it names the administrator's command and stops, and off Windows it does nothing.
 
 **What is left open.** A test that reaches a Windows branch only inside the
 code it runs says nothing of Windows itself, so it runs in Linux, and that
-branch is left to CI's Windows slices. Suites outside `.claude/scripts` stay on
+branch is left to CI's Windows slices, `blueprint-harness`'s where the target
+has none. Suites outside `.claude/scripts` stay on
 Windows. A distribution that hangs in the middle of a run is ended by whoever
 bounds the run, not by the runner.
 
@@ -4791,7 +4895,7 @@ a second renderer to judge it.
 inside a managed directory: a sync neither writes nor deletes it.
 
 **The drift gate holds it**, delivered by the first sync with the manifest:
-`.github/harness-drift/`, run on every pull request by
+`.github/harness-drift/`, run on every pull request into `main` by
 `.github/workflows/gates.yml`. Its README owns what the
 gate refuses, how a config change re-renders the settings, and what to do
 when it is red.
@@ -4825,7 +4929,10 @@ job, which holds `contents: read` alone, and the commit gate's suite pins
 that no step of the job holding `statuses: write` runs head code but a
 bootstrap judge, which it admits without proving it runs only for a base
 carrying no copy of its gate; so editing only a gate's test file posts no
-status. A target's own workflow
+status. Nor does one into another branch: the workflow runs for pull requests
+into `main` alone, since the judges are the base's and a status is the head's,
+so a branch nobody reviewed would otherwise judge a head that a pull request
+into `main` shares. A target's own workflow
 that takes a check from the head, as blueprint-frontend's `ci.yml` did with
 its lockfile check, is that target's to move to a base-commit copy.
 

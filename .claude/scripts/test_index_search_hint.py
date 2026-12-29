@@ -378,6 +378,12 @@ class WhatCountsAsASearch(Scratch):
             with self.subTest(name=name, given=given):
                 self.assertEqual(hinted, bool(self.hinted(name, given, cwd=repo)))
 
+    @unittest.skipUnless(os.name == "nt", "`/tmp` is a mount of Git Bash's on Windows alone")
+    def test_git_bashs_tmp_is_the_users_temp_directory(self):
+        hook = module()
+        with mock.patch.object(hook.GRAMMAR, "git_bash_tmp", lambda: str(self.scratch)):
+            self.assertEqual(self.scratch / "other", hook.located("C:/repo", "/tmp/other"))
+
     def test_a_cd_before_the_search_moves_where_its_paths_are_read(self):
         repo = self.scratch / "repo"
         (repo / ".git").mkdir(parents=True)
