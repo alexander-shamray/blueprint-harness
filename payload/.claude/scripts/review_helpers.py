@@ -85,9 +85,11 @@ def assert_starts_no_program_the_shell_replaces(case, wrapper):
             case.assertIn(needed, code)
     helper = code_lines((HOOKS / "held-output.sh").read_text(encoding="utf-8"))
     case.assertEqual(2, sum("$(mktemp)" in line for line in helper), helper)
-    # Git Bash alone: Cygwin's `/tmp` is one directory for every user.
+    # Git Bash alone: Cygwin's `/tmp` is one directory for every user, and only `MSYSTEM` tells it from a Git Bash built
+    # for Cygwin.
     case.assertEqual(1, sum(line.strip() == "msys)" for line in helper))
-    case.assertEqual([], [line for line in helper if "cygwin" in line or "TMPDIR" in line])
+    told = [line for line in helper if "MSYSTEM" not in line]
+    case.assertEqual([], [line for line in told if "cygwin" in line or "TMPDIR" in line])
 
 
 class Declared(NamedTuple):

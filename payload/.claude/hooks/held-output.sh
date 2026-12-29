@@ -6,13 +6,14 @@
 # the file is made under noclobber, which refuses a name that exists, and no `mktemp` starts; never under TMPDIR,
 # which may name a shared one. Noclobber lets a name through that is no regular file, so what was made is used only as
 # this user's own regular file and no link. Every other host, Cygwin among them, shares its temp directory and keeps
-# `mktemp`.
+# `mktemp`. A newer Git for Windows' bash is built for Cygwin and says so, and `MSYSTEM` is what tells it from Cygwin's.
 hold_output() {
-  local held pid
+  local held pid shell="$OSTYPE"
   # A wrapper killed at its hook's limit runs no trap and leaves its file, so under Git Bash this is set to the files of
   # processes that have ended, for the wrapper's closing `rm`: found with the shell's own `kill -0`, at most 50 a run.
   left_over=()
-  case "$OSTYPE" in
+  [ "$shell${MSYSTEM:+ msys}" != "cygwin msys" ] || shell=msys
+  case "$shell" in
     msys)
       for held in "/tmp/$1."*; do
         [ "${#left_over[@]}" -lt 50 ] || break
