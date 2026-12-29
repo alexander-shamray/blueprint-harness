@@ -1909,9 +1909,8 @@ def _record_news(directory, before, read, told):
     """Append to news.json what changed in each repository of `read` since its read in `before`. A change the
     listener found is held for the session, but one in a repository whose night is running, which that night takes,
     and an issue opened and closed already: a new issue there that waits on the owner is not one a night takes, nor
-    is a row the night moved to the owner, but one `owe` told of already; nor is a stranger's that an answer settles;
-    and a red `main`, filed or reopened, holds
-    all that night could launch. One paused until a day to come is told with the next news (`waking`)."""
+    is a row the night moved to the owner, but one `owe` told of already or a stranger's an answer settles; a red
+    `main` holds all that night could launch. One paused until a day to come is told with the next news (`waking`)."""
     records, at = load(directory, "news.json", list), stamp()
     owed = _owed(directory)
     owned = owed["rows"].union(*owed["handed"].values())
