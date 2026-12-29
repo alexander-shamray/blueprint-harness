@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import date, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -884,6 +884,30 @@ class TheSurvey(Workspace):
         with mock.patch.object(cb, "path_which", lambda name: name), \
                 mock.patch.object(cb, "_child", return_value=(1, "", "gone")):
             self.assertFalse(any(" hint: " in said for said in self.survey("--repos", ADMIN)))
+
+    def test_a_strangers_row_waits_on_its_issue_or_its_day_and_is_never_ready(self):
+        self.start()
+        self.issue(BACKEND, 1)
+        rows = {
+            2: ("none", "owner"),
+            3: ("#1", "blocked"),
+            4: ("2099-01-01", "dated"),
+            5: (f"o/{ADMIN}#1", "blocked"),
+            6: ("OWNER; #1", "owner"),
+            7: ("someday", "owner")}
+        self.issue(ADMIN, 1)
+        for number in rows:
+            self.issue(BACKEND, number, owned=False)
+        self.tasks(BACKEND, *(task_row(n, cell) for n, (cell, _) in rows.items()))
+        lines = self.survey("--repos", BACKEND)
+        self.assertEqual(
+            [f"{BACKEND}#{n} {kind} {db.NOT_OWNERS}" for n, (_, kind) in rows.items()],
+            [line for line in lines if line.endswith(db.NOT_OWNERS)])
+        found = {issue["number"]: issue for issue in cb.load(self.run_dir, "survey.json")[BACKEND]["issues"]}
+        self.assertEqual(
+            ("depends on open #1", "waits until 2099-01-01", [f"o/{BACKEND}#1"]),
+            (found[3]["why"], found[4]["why"], found[3]["named"]))
+        self.assertNotIn("stranger", found[1])
 
     def test_a_dry_run_moves_no_lifted_row(self):
         self.issue(BACKEND, 1)
@@ -4636,6 +4660,137 @@ Path(__file__).with_name("edit.py.receipt").write_text("head %s\\n%s\\n", encodi
 
 
 HELPER = "py -3.14 .claude/scripts/conduct_board.py"
+
+
+class TheStrangersIssues(Workspace):
+    """An issue a workflow opened and one another person did, each once the owner has answered about it."""
+    BOT, PERSON = {"is_bot": True, "login": "app/github-actions"}, {"is_bot": False, "login": "somebody"}
+
+    def setUp(self):
+        super().setUp()
+        self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
+        self.start()
+        self.planned(step("s1"))
+        # What GitHub says of each issue, and the reads made; one not here does not read.
+        self.said, self.reads = {}, []
+        self.issue(BACKEND, 9)
+        self.tasks(BACKEND, task_row(7, f"o/{BACKEND}#9"))
+        for patch in (
+            mock.patch.object(cb, "path_which", lambda name: name),
+            mock.patch.object(cb, "_child", self.gh)
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def gh(self, argv, _cwd):
+        number = int(argv[3])
+        self.reads.append(number)
+        return (0, json.dumps(self.said[number]), "") if number in self.said else (1, "", "gone")
+
+    def at(self, minutes):
+        """A time as GitHub writes it, so many minutes from now."""
+        return f"{(datetime.now(timezone.utc) + timedelta(minutes=minutes)):%Y-%m-%dT%H:%M:%SZ}"
+
+    def opened(self, author, *comments, updated="1"):
+        """The stranger's issue as GitHub has it: `comments` are (login, association, minutes from now)."""
+        self.issue(BACKEND, 7, owned=False, updated=updated)
+        said = [{"author": {"login": by}, "authorAssociation": how, "createdAt": self.at(minutes)}
+                for by, how, minutes in comments]
+        self.said[7] = {"author": author, "comments": said}
+
+    def unasked(self):
+        self.assertEqual(0, self.main("survey", "--run", self.run_name, "--repos", BACKEND)[0])
+        found = [line for line in self.wake() if line.startswith("unasked ")]
+        self.assertEqual(
+            found,
+            [line for line in self.main("status", "--run", self.run_name)[1].splitlines() if line.startswith("unasked ")])
+        return found
+
+    def answered(self):
+        self.assertEqual(0, self.ask("Take it?", "--issue", f"{BACKEND}#7")[0])
+        qid = next(reversed(cb.load(self.run_dir, "questions.json")))
+        self.assertEqual(0, self.answer(qid, "Leave it open.")[0])
+
+    ASKED = [f"unasked {BACKEND}#7"]
+
+    def test_an_answer_settles_it_until_something_new_happens_there(self):
+        self.tasks(BACKEND)
+        for name, author, quiet, news in (
+            ("a workflow's", self.BOT, ("github-actions", "NONE", 5), ("somebody", "NONE", 6)),
+            ("a person's", self.PERSON, ("owner", "OWNER", 5), ("somebody", "NONE", 6)),
+            ("a person's, by a workflow", self.PERSON, ("owner", "OWNER", 5), ("github-actions", "NONE", 6))
+        ):
+            with self.subTest(name):
+                cb.save(self.run_dir, "questions.json", {})
+                self.opened(author, updated=f"{name} 1")
+                self.assertEqual(self.ASKED, self.unasked())
+                self.answered()
+                self.assertEqual([], self.unasked())
+                self.opened(author, quiet, updated=f"{name} 2")
+                self.assertEqual([], self.unasked(), "the same red again, or the owner's own word")
+                self.opened(author, quiet, news, updated=f"{name} 3")
+                self.assertEqual(self.ASKED, self.unasked())
+                self.assertEqual(0, self.ask("And now?", "--issue", f"{BACKEND}#7")[0])
+                self.assertEqual([], self.unasked(), "it is asked about again")
+
+    def test_a_new_red_counts_once_what_the_answer_waited_for_is_closed(self):
+        for name, author in (("a workflow's", self.BOT), ("a person's", self.PERSON)):
+            with self.subTest(name):
+                cb.save(self.run_dir, "questions.json", {})
+                cb.save(self.run_dir, "survey.json", {})
+                self.issue(BACKEND, 9)
+                self.said[9] = {"state": "OPEN", "closedAt": None}
+                self.tasks(BACKEND, task_row(7, f"o/{BACKEND}#9"))
+                self.opened(author, updated=f"{name} 1")
+                self.answered()
+                own = "github-actions" if author is self.BOT else "owner", "NONE" if author is self.BOT else "OWNER"
+                self.opened(author, (*own, 5), updated=f"{name} 2")
+                self.assertEqual([], self.unasked())
+                # Closed, it is in the row no more, and the red before that was the old one.
+                self.issue(BACKEND, 9, is_open=False)
+                self.said[9] = {"state": "CLOSED", "closedAt": self.at(10)}
+                self.tasks(BACKEND, task_row(7))
+                self.assertEqual([], self.unasked())
+                self.opened(author, (*own, 5), (*own, 15), updated=f"{name} 3")
+                self.assertEqual(self.ASKED if author is self.BOT else [], self.unasked())
+
+    def test_an_answer_of_an_earlier_run_settles_it_still(self):
+        for name, author in (("a workflow's", self.BOT), ("a person's", self.PERSON)):
+            with self.subTest(name):
+                self.opened(author, updated=name)
+                self.answered()
+                self.assertEqual([], self.unasked())
+                (self.run_dir.parent / "open").unlink()
+                self.run_dir.rename(self.run_dir.with_name(f"20200101-00000{len(name) % 10}"))
+                self.start()
+                self.planned(step("s1"))
+                self.assertEqual([], self.unasked())
+                self.opened(author, ("another", "NONE", 5), updated=f"{name}, later")
+                self.tasks(BACKEND)
+                self.assertEqual(self.ASKED, self.unasked())
+
+    def test_one_open_again_after_the_answer_that_closed_it_is_asked_about(self):
+        self.tasks(BACKEND)
+        self.opened(self.BOT)
+        self.answered()
+        questions = cb.load(self.run_dir, "questions.json")
+        cb.save(self.run_dir, "questions.json", {"Q1": {**questions["Q1"], "closed": True}})
+        self.assertEqual(self.ASKED, self.unasked())
+
+    def test_its_news_is_read_again_only_once_it_changed_and_after_a_read_that_failed(self):
+        self.tasks(BACKEND)
+        self.opened(self.PERSON, ("somebody", "NONE", -60))
+        self.unasked()
+        self.assertEqual([], self.reads, "with no answer there is nothing to settle")
+        self.answered()
+        for reads in ([7], [7]):
+            self.assertEqual([], self.unasked())
+            self.assertEqual(reads, self.reads)
+        self.opened(self.PERSON, ("somebody", "NONE", 5), updated="2")
+        told = self.said.pop(7)
+        self.assertEqual([], self.unasked())
+        self.said[7] = told
+        self.assertEqual(self.ASKED, self.unasked())
 
 
 class TheAnswersFromTheRunViewer(Workspace):

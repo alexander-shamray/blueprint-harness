@@ -320,6 +320,7 @@ class Graph:
 
     def _graph(self):
         survey, questions, turned, repos, read_at = self._survey(), self._asked(), self._turned(), [], {}
+        kept = self._kept()
         linked = {}
         for name, path in self.repos().items():
             config, read = read_json(path / ".harness" / "config.json"), survey.get(name, {})
@@ -365,6 +366,7 @@ class Graph:
                      for bump in pulls.get("bumps", ())]
             asked = {number: self._answers(each, held[f"#{number}"][2] if f"#{number}" in held else {})
                      for (repo, number), each in questions.items() if repo == name}
+            self._strangers(name, read, kept, asked, held)
             self.answered[name] = {f"#{number}": (each.answered or each.refused, each.holds)
                                    for number, each in asked.items() if each.answered or each.refused}
             try:

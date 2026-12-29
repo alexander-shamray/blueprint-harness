@@ -234,6 +234,33 @@ class Answers:
                 found.setdefault((asked.get("repo"), asked["issue"]), []).append((qid, asked))
         return found
 
+    def _kept(self):
+        """{(repository, issue): the newest answer kept to it in any conductor run}, one of a closed run under the day it
+        was given, since a question's id says nothing outside its run."""
+        base = self.root / "artifacts" / "conduct"
+        run = read_text(base / "open").strip()
+        found = conduct_board.kept_answers(
+            {q: {**asked, "run": path.parent.name} for q, asked in read_json(path).items() if isinstance(asked, dict)}
+            for path in sorted(base.glob("*/questions.json")))
+        for each in found.values():
+            at = task_graph._time(each["answered"])
+            if each["run"] != run and at:
+                each["id"] = f"{at.astimezone():%d.%m.%Y}"
+        return found
+
+    def _strangers(self, name, read, kept, asked, held):
+        """Leave each issue of `read` that a stranger opened the answer that settles it still, whichever run kept it, and
+        no other: no night takes such a one, so its answer is spent by what is new there and by no night's end."""
+        for issue in filter(conduct_board.is_stranger, read.get("issues", ())):
+            number, newest = issue["number"], kept.get((name, issue["number"]))
+            if number in asked and asked[number].open:
+                continue
+            if conduct_board.answer_stands(issue, read.get("read"), newest):
+                entry = held[f"#{number}"][2] if f"#{number}" in held else {}
+                asked[number] = self._answers([(newest["id"], newest)], entry)
+            elif number in asked:
+                asked[number].answered = asked[number].holds = ""
+
     @staticmethod
     def _answers(questions, entry):
         """An issue's `_asked` as the graph takes it, by the record `entry` of the newest group that held the issue: an
