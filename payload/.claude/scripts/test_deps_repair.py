@@ -1737,16 +1737,18 @@ class BesideDispatchAndResuming(Repairing):
             ("running", {"opened": DISPATCH}, None, f"not resumed: /dispatch run {DISPATCH} is open"),
             ("account", {}, None, "held on the account the API refused"),
             ("running", {}, gone, f"night {{run}} was not resumed: {gone[2]}"))
-        for held in (None, "x"):
+        # `filed` is the record of a night that died between filing its issue and launching the executor.
+        for held, left in ((None, "running"), ("x", "running"), (None, "filed"), ("x", "filed")):
             for status, more, answer, why in cases:
-                with self.subTest(held=held, status=status, more=more):
+                with self.subTest(held=held, left=left, status=status, more=more):
                     self.setUp()
                     self.unfinished(status, held=held)
+                    state = dr.load_state(self.directory)
+                    repairs = state["deps"]["repairs"]
+                    repairs[CAUSE]["state"] = left
                     if held:
-                        state = dr.load_state(self.directory)
-                        repairs = state["deps"]["repairs"]
                         repairs[f"held {held}"] = repairs.pop(CAUSE)
-                        dr.save_state(self.directory, state)
+                    dr.save_state(self.directory, state)
                     row = pr(7, title="Bump x from 1 to 2") if held else red(7)
                     tools = RepairTools([row], **({"hold": (held,)} if held else {}))
                     if answer:
