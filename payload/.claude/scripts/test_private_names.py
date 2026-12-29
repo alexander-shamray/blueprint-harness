@@ -480,6 +480,50 @@ class EveryWriterRefusesTheName(unittest.TestCase):
                             self.put(f"{run}/{name}.txt", text if name == part else own))]))
 
 
+class ACompoundIdentifier(unittest.TestCase):
+    """A name is found inside an identifier made of several words, and never inside a longer word."""
+    WORDS = frozenset(map(private_names.word_hash, ("Bluefin", "tuna_flow", "acme2")))
+
+    def found(self, text):
+        return private_names.named(text, PRIVATE_REPO, self.WORDS)
+
+    def test_each_compound_and_plural_spelling_is_found(self):
+        for text, hit in (
+            ("the secret-shop_sync job", "secret-shop"),
+            ("class SecretShopTests", "SecretShop"),
+            ("newSecretShop()", "SecretShop"),
+            ("$SECRET_SHOP_URL", "SECRET_SHOP"),
+            ("secret_shop2", "secret_shop"),
+            ("both secret-shops", "secret-shops"),
+            ("bluefin_total", "bluefin"),
+            ("MyBluefinCard", "Bluefin"),
+            ("BLUEFIN_ID", "BLUEFIN"),
+            ("three bluefins", "bluefins"),
+            ("HTTPBluefin", "Bluefin"),
+            ("bluefin7", "bluefin"),
+            ("TunaFlowTests", None),
+            ("my_tuna_flow_x", "tuna_flow"),
+            ("useAcme2Now", "Acme2")
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(hit, self.found(text))
+
+    def test_a_longer_word_or_name_that_only_holds_the_letters_is_not(self):
+        for text in (
+            "shopkeeper, secret and shop alone",
+            "secret-shop-tools",
+            "top-secret-shop",
+            "top-SecretShop",
+            "secretshopping",
+            "bluefinery and abluefin",
+            "a secret, shop",
+            "secret/shop",
+            "Secretshopx"
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(self.found(text))
+
+
 class OwnWordsAreDigests(unittest.TestCase):
     def test_a_word_is_hashed_casefolded_and_one_word_only(self):
         self.assertEqual(private_names.word_hash("bluefin"), private_names.word_hash("BlueFin"))
