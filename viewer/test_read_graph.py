@@ -22,6 +22,10 @@ class GraphTests(Case):
         self.tasks()
         self.tasks(repo="shed")
 
+    def test_the_tasks_of_a_step_come_in_one_order_after_every_restart(self):
+        found = task_graph.levels("shop#1", {"shop#1": [f"shed#{n}" for n in range(30, 10, -1)]})
+        self.assertEqual([f"shed#{n}" for n in range(11, 31)], list(found))
+
     @staticmethod
     def row(number, depends="none", labels="bug, medium", group="A1", title="T"):
         return "Remaining", f"| 1 | {group} | {number} | {title} | {labels} | {depends} | Opus | none |"
