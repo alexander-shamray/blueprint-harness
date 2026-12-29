@@ -421,7 +421,7 @@ $SIGNED" || return 1
     fi
     # A try speaks for the run it reran. The issue's own red, and each `Red again`, is another's unless a green after it
     # answers for it: the run tried, or the newest where a red came after that.
-    others=$(tr ' ' '\n' <<<"$first $again" | sort -nu | grep -vx "$last_run" || :)
+    others=$(tr ' ' '\n' <<<"$first $again" | sort -nu | grep -vxE "|$last_run" || :)
     if [ -n "$others" ]; then
       [ -z "$left" ] || { echo "#$issue: it was left to the owner"; return 0; }
       green=$last_run
