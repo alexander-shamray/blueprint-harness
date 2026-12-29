@@ -123,9 +123,11 @@ repositories again and keeps the rest, so one night's end is not a reading of
 all six. `--dry-run` keeps nothing, and is the one form that needs no run.
 
 **A stranger's issue is settled by an answer until something new happens on
-it.** One a workflow or another person opened is taken by no night, so an answer
-to it lifts no mark and closes nothing, and the issue went on being asked about
-and counted as waiting for the owner (#1800). An answer kept to it by any run
+it.** One a workflow or another person opened is taken by no night, but for a
+workflow's under a title `gh-issue-owned.sh` admits, which counts as the
+owner's. So an answer to it lifts no mark, and closes it only with `--close`,
+and the issue went on being asked about and counted as waiting for the owner
+(#1800). An answer kept to it by any run
 now takes it out of the `unasked` lines and the owner's list. What brings it
 back is a comment made since by anyone but the owner, as whom the sessions write
 too. A workflow's comment on its own issue is the same red once more and brings

@@ -855,8 +855,9 @@ the running night can free loses its `OWNER` at that night's next `wake`. No
 answer frees an issue labelled `question` or `agent-skip`.
 
 An issue the owner did not open, a workflow's or another person's, is taken by
-no night, so an answer to it frees nothing and is never spent by one. Kept by any
-conductor run, not the open one alone, it takes the issue off the owner's list,
+no night, but for a workflow's under a title `gh-issue-owned.sh` admits, which
+reads as the owner's. So an answer to it frees nothing and is never spent by
+one. Kept by any conductor run, not the open one alone, it takes the issue off the owner's list,
 whatever its labels, and the card says `ответ получен` and that no night takes
 it, until something new happens there (`docs/commands/conduct.md`, *The survey*).
 A row of such an issue that waits on an open issue or a day says that instead.
