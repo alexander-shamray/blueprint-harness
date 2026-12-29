@@ -230,6 +230,8 @@ def birth(pid):
             ["ps", "-p", str(pid), "-o", "lstart="],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=60,
             env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
         return " ".join(done.stdout.split()) or None
