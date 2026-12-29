@@ -698,6 +698,17 @@ def answered(root, tasks, bodies, listed):
     return [n for n in answers if n not in kept], [kept[n] for n in answers if n in kept]
 
 
+def owners_rows(tasks, bodies, owned_source):
+    """`tasks` without the Remaining rows whose issue's text holds a decision and the repository owner did not open it:
+    its author can write that section too, so nothing there is read as the owner's word."""
+    decided = {row.number for row in tasks.remaining
+               if row.number in bodies and _asks(row) and _decisions(bodies[row.number])}
+    owned = owned_source() if decided else ()
+    return replace(
+        tasks,
+        remaining=[row for row in tasks.remaining if row.number not in decided or row.number in owned])
+
+
 def still_blocked(tasks, bodies, listed, today, owned_source):
     """A line for each Remaining row no human wait holds and something else does, whose issue records a decision: the
     newest in full, for the rebuild to weigh against the cell, since a decision may settle what the row waits for and
@@ -6029,16 +6040,20 @@ def _awaited(root, state, tasks):
         {n for g in groups(tasks) if _own_issues(g) in returned for n in _own_issues(g)})
 
 
-def _answered_now(root, directory, state, tasks, listed, rows, body_source):
+def _answered_now(root, directory, state, tasks, listed, rows, body_source, owned_source, strange):
     """The issues of `rows` the owner has settled since the last wake, which freed every one it found settled but a row
     another session changed during its reads: a watch ends on that one too, so the next wake judges it. A row's text is
-    read again only once the list says its issue changed."""
-    rows = [row for row in rows if row.number in listed]
+    read again only once the list says its issue changed. An answer frees no issue the owner did not open, and one found
+    so is kept in `strange`, since a list of the owner's takes long to read."""
+    rows = [row for row in rows if row.number in listed and row.number not in strange]
     bodies = _bodies(replace(tasks, remaining=rows, in_progress=[]), directory, body_source, listed.updated)
-    return set(_settled(root, state, tasks, bodies, listed))
+    found = set(_settled(root, state, tasks, bodies, listed))
+    owned = owned_source() if found else ()
+    strange.update(n for n in found if n not in owned)
+    return found - strange
 
 
-def watch(root, run, tasks_path, open_source=None, today=None, body_source=None):
+def watch(root, run, tasks_path, open_source=None, today=None, body_source=None, owned_source=None):
     """Wait for a row a filing helper adds unplaced that was not there when the watch began, an executor's filing with
     no row aside; for `pairs` raised past its lowest since the last wake and what runs; for a row lifted from Paused or
     Tracking; for an executor gone UNSEEN_GRACE with its exit unread and no limit such a one met still ahead; while a
@@ -6064,6 +6079,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
         waiting = None
         # {group whose executor ended unseen: what `waited` was when it was first found so}
         gone = {}
+        # The issues the owner did not open, of those with an answer that would free their row.
+        strange = set()
         while True:
             state = load_state(directory)
             stop = (directory / "STOP").exists()
@@ -6141,8 +6158,17 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None)
                     judged = set(state.get("woke_approved") or [])
                     judged |= set(state.get("woke_unread") or []) if waited < UNREAD_WAIT else set()
                     ready |= set(_labelled(sent, listed)) - judged
-                if asking and body_source is not None:
-                    ready |= _answered_now(root, directory, state, tasks, listed, asking, body_source)
+                if asking and body_source is not None and owned_source is not None:
+                    ready |= _answered_now(
+                        root,
+                        directory,
+                        state,
+                        tasks,
+                        listed,
+                        asking,
+                        body_source,
+                        owned_source,
+                        strange)
             if ready:
                 return "ready: " + " ".join(f"#{n}" for n in sorted(ready))
             if waited >= WATCH_LIMIT:
@@ -6294,10 +6320,12 @@ def _wake(
     open_set = OpenIssues.of(open_source())
     out += _unplaced_line(tasks, open_set)
     bodies = _bodies(tasks, directory, body_source, open_set.updated)
+    # Read once, by whichever step of this wake asks first.
+    owned_source = functools.cache(owned_source)
     if state.get("conducted") is True:
         # Step 0.5's release again, so an answer the conductor records while the night runs frees its row now rather
         # than at the repository's next night, which cannot start while this one runs.
-        tasks, freed = _lift_answered(root, tasks_path, tasks, bodies, open_set, state)
+        tasks, freed = _lift_answered(root, tasks_path, tasks, bodies, open_set, state, owned_source)
         out += freed
     candidates = groups(tasks)
     flag, kept = berserk(state)
@@ -6487,8 +6515,8 @@ def _wake(
     ready = any(ok for ok, _ in ready_map.values())
     if active or until and ready:
         return out + ["launch: none"]
-    # With nothing running every slot is free, so a ready group left unchosen is held by an In progress row, or by a
-    # conductor that gave the night's last seat away.
+    # With nothing running every slot is free, so a ready group left unchosen is held by an In progress row; but a night
+    # whose last executor is lent has no slot, and ends here with no such row, its `pool:` line above saying why.
     return out + ["end: held" if ready else "end: drained"]
 
 
@@ -6535,11 +6563,11 @@ def _note_loops(directory, loops):
         save_state(directory, {**load_state(directory), "loops": {str(n): why for n, why in sorted(loops.items())}})
 
 
-def _lift_answered(root, tasks_path, tasks, bodies, listed, state):
+def _lift_answered(root, tasks_path, tasks, bodies, listed, state, owned_source):
     """(the list, a `freed` or `held` line per row) after `tasks lift`'s release of each Remaining row the issue's
     answers settle, written to `tasks_path` read again at the write, so another write since this wake read it is kept,
     and a row it changed is held. A row the night placed stays held until `_unread` lets it go."""
-    freed = _settled(root, state, tasks, bodies, listed)
+    freed = _settled(root, state, owners_rows(tasks, bodies, owned_source), bodies, listed)
     if not freed:
         return tasks, []
     text = _read_or_refuse(tasks_path)
@@ -7255,7 +7283,7 @@ def command(args: argparse.Namespace, today, bodies_from, open_from, branch_from
     elif args.command == "wait":
         print(wait(root, args.run, args.group))
     elif args.command == "watch":
-        print(watch(root, args.run, args.tasks, open_from, today, bodies_from))
+        print(watch(root, args.run, args.tasks, open_from, today, bodies_from, owned_from))
     elif args.command == "wake":
         print("\n".join(wake(
             root,

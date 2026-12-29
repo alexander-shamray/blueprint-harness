@@ -2819,6 +2819,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         launch_ticks,
         looped,
         note_loop,
+        owners_rows,
         part_lines,
         parts_spent,
         record_handback,
@@ -2862,7 +2863,7 @@ def _tasks_command(args, today, open_from, bodies_from, owned_from, branch_from)
         text = _read_or_refuse(args.tasks)
         tasks, listed = parse_tasks(text), OpenIssues.of(open_from())
         bodies = _bodies(tasks, directory, bodies_from, listed.updated)
-        freed, kept = answered(args.root, tasks, bodies, listed)
+        freed, kept = answered(args.root, owners_rows(tasks, bodies, owned_from), bodies, listed)
         settled = settled_lines(tasks, freed)
         notes = kept + still_blocked(parse_tasks(lift(text, set(freed))), bodies, listed, today, owned_from)
 
