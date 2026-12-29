@@ -33,7 +33,12 @@ def made():
     title = "Повторная отправка письма о возврате, когда почтовый сервер отвечает отказом дольше часа подряд"
     group["tasks"].append({**group["tasks"][0], "id": "#8", "title": title, "severity": "low"})
     group["issues"].append(8)
-    runs["tasks"]["yard#8"] = {"title": title, "severity": "low", "kind": "bug", "url": "https://example.com/8", "why": ""}
+    runs["tasks"]["yard#8"] = {
+        "title": title,
+        "severity": "low",
+        "kind": "bug",
+        "url": "https://example.com/8",
+        "why": ""}
     busy = runs["conducts"][0]["counts"]["busy"]
     runs["conducts"][0]["counts"]["busy"] = [*busy, "yard#8"]
     question = "Какой шлюз берём для оплаты картой? Старый закрывают в мае, новый просит договор и проверку магазина."
