@@ -95,7 +95,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="print the workflow commands that mask each private target's name in a job's log")
     pin = sub.add_parser(
         "action-pins",
-        help="list the action pins behind their newest release, reading each action's tags from GitHub",
+        help="list the action pins behind their newest release, reading each action's tags and releases from GitHub",
         epilog="exit 0: none behind, or the issue was filed; 1: some behind, or a call failed")
     pin.add_argument(
         "--file",

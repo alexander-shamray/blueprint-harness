@@ -4,8 +4,10 @@ import contextlib
 import io
 import json
 import re
+import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -13,6 +15,8 @@ from harness_sync import action_pins
 from harness_sync.tests.test_main_red_job import ROOT
 
 OLD, NEW, TAG_OBJECT = "a" * 40, "b" * 40, "c" * 40
+NOW = datetime(2026, 12, 28, tzinfo=timezone.utc)
+AGED, YOUNG = NOW - action_pins.AGE, NOW - action_pins.AGE + timedelta(minutes=1)
 
 
 def listing(*tags: tuple[str, str]) -> str:
@@ -30,8 +34,12 @@ class Tree(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("".join(f"      - uses: {line}\n" for line in uses), encoding="utf-8", newline="\n")
 
-    def behind(self, tags) -> list[str]:
-        return action_pins.behind(self.root, tags, lambda seconds: None)
+    def behind(self, tags, **dates) -> list[str]:
+        """With every tag of `tags` an aged release, but for those `dates` gives a date, or None for no release."""
+        def published(repo: str) -> dict:
+            every = {f"v{major}.0.{patch}": AGED for major in range(1, 3) for patch in range(3)}
+            return {tag: at for tag, at in {**every, **{k.replace("_", "."): v for k, v in dates.items()}}.items() if at}
+        return action_pins.behind(self.root, tags, published, NOW, lambda seconds: None)
 
 
 class WhatItLooksAt(Tree):
@@ -71,16 +79,53 @@ class WhatItLooksAt(Tree):
 
 class WhatIsBehind(Tree):
     def test_the_newest_release_is_the_highest_version_and_an_annotated_tag_s_commit(self) -> None:
+        tags = ("v9.9.9", "v10.0.0", "v11", "v11.0.0-beta.1", "codeql-bundle-v99.0.0", "v7")
+        dates = dict.fromkeys(tags, AGED)
         self.assertEqual(
-            ("v10.0.0", NEW),
-            action_pins.newest(listing(
-                (OLD, "v9.9.9"),
-                (TAG_OBJECT, "v10.0.0"),
-                (NEW, "v10.0.0^{}"),
-                (OLD, "v11"),
-                (OLD, "v11.0.0-beta.1"),
-                (OLD, "codeql-bundle-v99.0.0"))))
-        self.assertIsNone(action_pins.newest(listing((OLD, "v7"))))
+            ("v10.0.0", NEW, {}),
+            action_pins.newest(
+                listing(
+                    (OLD, "v9.9.9"),
+                    (TAG_OBJECT, "v10.0.0"),
+                    (NEW, "v10.0.0^{}"),
+                    (OLD, "v11"),
+                    (OLD, "v11.0.0-beta.1"),
+                    (OLD, "codeql-bundle-v99.0.0")),
+                dates,
+                NOW))
+        self.assertIsNone(action_pins.newest(listing((OLD, "v7")), dates, NOW))
+
+    def test_a_tag_with_no_release_or_a_young_one_is_held_back(self) -> None:
+        tags = lambda repo: listing((OLD, "v1.0.0"), (NEW, "v1.0.1"), (TAG_OBJECT, "v1.0.2"))
+        for date in (YOUNG, None):
+            for uses, line in (
+                (f"a/b@{OLD} # v1.0.0", f"newest v1.0.1 (`{NEW}`)"),
+                (f"a/b@{NEW} # v1.0.1", None),
+                (f"a/b@{TAG_OBJECT} # v1.0.2", None),
+                (f"a/b@{OLD} # v1.0.2", f"whose tag is now `{TAG_OBJECT}`"),
+                (f"a/b@{TAG_OBJECT} # v9.0.0", f"newest v1.0.1 (`{NEW}`)")
+            ):
+                with self.subTest(date=date, uses=uses):
+                    self.write(".github/workflows/ci.yml", uses)
+                    lines = self.behind(tags, v1_0_2=date)
+                    self.assertEqual(bool(line), bool(lines), lines)
+                    if line:
+                        self.assertIn(line, lines[0])
+        self.assertIn("newest v1.0.2", self.behind(tags)[0])
+
+    def test_an_action_with_no_release_old_enough_is_named(self) -> None:
+        self.write(".github/workflows/ci.yml", f"a/b@{OLD} # v1.0.0")
+        self.assertEqual(
+            ["`a/b`: no release 7 days old or older could be read"],
+            self.behind(lambda repo: listing((NEW, "v1.0.1")), v1_0_1=YOUNG))
+
+    def test_the_releases_are_read_as_dates_by_tag(self) -> None:
+        with mock.patch.object(action_pins, "run_gh", return_value="2026-12-21T00:00:00Z v1.0.1\n") as gh:
+            self.assertEqual({"v1.0.1": AGED}, action_pins.published("a/b"))
+        self.assertIn("repos/a/b/releases?per_page=100", gh.call_args[0][0])
+        with mock.patch.object(action_pins, "run_gh", side_effect=subprocess.TimeoutExpired("gh", 60)):
+            with self.assertRaises(action_pins.PinError):
+                action_pins.published("a/b")
 
     def test_a_pin_is_current_only_with_the_release_s_commit_and_tag(self) -> None:
         cases = {
@@ -96,7 +141,8 @@ class WhatIsBehind(Tree):
                 lines = self.behind(lambda repo: listing((OLD, "v1.0.0"), (NEW, "v1.0.1")))
                 self.assertEqual(stale, bool(lines), lines)
                 if stale:
-                    self.assertIn(f"newest v1.0.1 (`{NEW}`)", lines[0])
+                    moved = uses.endswith("# v1.0.1")
+                    self.assertIn("the tag was moved" if moved else f"newest v1.0.1 (`{NEW}`)", lines[0])
 
     def test_an_action_whose_releases_cannot_be_read_is_named_and_the_rest_compared(self) -> None:
         self.write(".github/workflows/ci.yml", f"a/b@{OLD} # v1.0.0", f"c/d@{OLD} # v1.0.0")
@@ -108,7 +154,7 @@ class WhatIsBehind(Tree):
                 raise action_pins.PinError("no answer")
             return listing((NEW, "v2.0.0"))
         lines = self.behind(tags)
-        self.assertEqual("`a/b`: no release could be read", lines[0])
+        self.assertEqual("`a/b`: no release 7 days old or older could be read", lines[0])
         self.assertIn("newest v2.0.0", lines[1])
         self.assertEqual(action_pins.TRIES, asked.count("a/b"))
 
