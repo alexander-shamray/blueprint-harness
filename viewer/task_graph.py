@@ -979,12 +979,12 @@ def total(summaries):
 
 
 def levels(start, following):
-    """{task: its steps from `start`}, the fewest where several paths lead to it. `start` is in it only on a ring."""
+    """{task: its steps from `start`}, the fewest where several paths lead to it, and by id within a step. `start` is in it only on a ring."""
     found, edge, step = {}, {start}, 0
     while edge:
         step += 1
         edge = {after for each in edge for after in following.get(each, ())} - found.keys()
-        found.update(dict.fromkeys(edge, step))
+        found.update(dict.fromkeys(sorted(edge), step))
     return found
 
 
