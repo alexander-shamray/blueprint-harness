@@ -242,6 +242,19 @@ class TheLeftOverFiles(unittest.TestCase):
             name)
         self.assertEqual(["50"], said)
 
+    def test_a_bash_built_for_cygwin_is_git_bash_where_msystem_is_set(self):
+        helper = (SCRIPTS.parent / "hooks" / "held-output.sh").as_posix()
+        for system, own in (("MINGW64", "own"), ("", "mktemp")):
+            with self.subTest(msystem=system):
+                name = f"held-{os.getpid()}-{os.urandom(4).hex()}"
+                said = self.sh(
+                    'OSTYPE=cygwin MSYSTEM="$3"; . "$1"; hold_output "$2"; '
+                    'case "$out" in "/tmp/$2."*) echo own ;; *) echo mktemp ;; esac; rm -f "$out"',
+                    helper,
+                    name,
+                    system)
+                self.assertEqual([own], said)
+
 
 class TheHeldStatus(unittest.TestCase):
     """held-output.sh's `held_status`: a failed run's status is the held file's last line, and anything else there,
