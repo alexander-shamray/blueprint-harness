@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reruns the failed jobs of the newest run of the event an open `main is red` issue names, a bounded number of times, each
-# written on the issue; of a run no push started, only the runner's red. A green try closes the issue, or a newer green
-# push run after a push's red the runner alone made, and the rest is the owner's (docs/harness/working-rules.md, *CI*).
+# written on the issue; of a run no push started, only the runner's red. A green that answers for every red on the issue
+# closes it, a try's or a newer push run's, and the rest is the owner's (docs/harness/working-rules.md, *CI*).
 # Usage: retry.sh [--wait], with GH_REPO set. `--wait` stays until no issue has a try left; without it, one look.
 set -euo pipefail
 
@@ -229,7 +229,7 @@ cut_off() {
     sort -u) || return 1
   while IFS=$'\t' read -r kind name; do [ "$kind" != gone ] || { cut=$name; return 0; }; done <<<"$doubts"
   [ -n "$doubts" ] || return 0
-  past=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&event=push&status=success&per_page=100" \
+  past=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&event=$own&status=success&per_page=100" \
     --jq ".workflow_runs[] | select(.id != $4) | .id") || return 1
   for id in $past; do
     # Kept in the caller's `ran_before`, since each red run on the issue asks the same runs.
@@ -250,24 +250,24 @@ cut_off() {
   cut=$(awk -F'\t' '$1 == "doubt" { print $2; exit }' <<<"$doubts")
 }
 
-# Closes the issue of a push's red run $3 on the green push run $4 where the runner alone made every red push run since, in
-# each attempt, and that green answers for all of them: a newer commit that contains theirs, each red job green with every
-# step the red left undone in success, since a job passes too with its publish skipped by a filter, and each job a red run
-# cut off in success, as `cut_off` judges. A later step skipped on every run reads as one not reached, so it keeps the
-# issue open.
+# Closes the issue of the red run $3 on the green run $4 of its event, `own`, where the runner alone made every red run since,
+# in each attempt, but $8, which a try made green. That green answers for all: a newer commit that contains theirs, each
+# red job green with every step the red left undone in success, since a job passes too with its publish skipped by a
+# filter, and each job a red run cut off in success, as `cut_off` judges. A later step skipped on every run reads as one
+# not reached, so it keeps the issue open.
 newer_green() {
-  local issue=$1 workflow=$2 first=$3 green=$4 green_sha=$5 green_url=$6 again=$7
+  local issue=$1 workflow=$2 first=$3 green=$4 green_sha=$5 green_url=$6 again=$7 tried=${8:-0} cleared=${9:-}
   local reds id of sha url held ran did undone name red_jobs red_steps red_rows other='' said='' path cut cuts=() ran_before=()
-  reds=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&event=push&per_page=100" --jq "
+  reds=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&event=$own&per_page=100" --jq "
     .workflow_runs | if any(.[]; .id == $first) | not then \"cut\"
       elif any(.[]; .id >= $first and .status != \"completed\") then \"going\"
       else .[] | select(.id == $first or .id > $first
         and (.conclusion // \"\" | IN(\"failure\", \"cancelled\", \"timed_out\", \"startup_failure\"))) | .id end") || return 1
   case $reds in
     cut) echo "#$issue: run $first is past the runs listed, so its cause is a person's to state"; return 0 ;;
-    going) echo "#$issue: a push run since run $first is still going"; waiting=1; return 0 ;;
+    going) echo "#$issue: a $own run since run $first is still going"; waiting=1; return 0 ;;
   esac
-  other_red "$workflow" push "$again" || return 1
+  other_red "$workflow" "$own" "$again" || return 1
   [ -z "$other" ] || { echo "#$issue: a red of a run of another event stands, so the close is the owner's"; return 0; }
   did=$(gh api "repos/$GH_REPO/actions/runs/$green/jobs?per_page=100" --paginate \
     --jq '.jobs[] | "job\t\(.conclusion)\t\(.name)",
@@ -276,6 +276,7 @@ newer_green() {
   # A push may skip a job, and the filing job is skipped on every green run; a red job's own skip is refused below.
   ! grep -qvE $'^(success|skipped)\t' <<<"$ran" || { echo "#$issue: run $green is not green in every job"; return 0; }
   for id in $(tr ' ' '\n' <<<"$reds $again" | sort -nu); do
+    [ "$id" != "$tried" ] || continue
     [ "$id" -lt "$green" ] || { echo "#$issue: run $green was red itself, so its cause is a person's to state"; return 0; }
     IFS=$'\t' read -r of sha url path < <(gh api "repos/$GH_REPO/actions/runs/$id" \
       --jq '[.workflow_id, .head_sha, .html_url, .path] | @tsv') || return 1
@@ -311,17 +312,18 @@ newer_green() {
     [ -z "$cut" ] ||
       { echo "#$issue: run $id cut off \`$cut\`, and run $green did not do it, so its cause is a person's to state"; return 0; }
   done
-  gh issue close "$issue" --comment "Cause: the runner or the network, by the steps GitHub records, and no commit: ${said}each is green in a newer push run, whose commit $green_sha contains the red one's: $green_url
+  gh issue close "$issue" --comment "Cause: the runner or the network, by the steps GitHub records, and no commit: ${said}each is green in a newer $own run, whose commit $green_sha contains the red one's: $green_url$cleared
 
 $SIGNED" || return 1
-  echo "#$issue: closed on the newer green push run $green"
+  echo "#$issue: closed on the newer green $own run $green"
+  answered=1
 }
 
 # Sets `waiting` where a later look may still try or close.
 look() {
   local issue=$1 body first own red_jobs red_steps red_rows elsewhere='' withdrawn='' beside workflow newest run status conclusion attempt sha url ended comments tries last_run last_at
   local jobs_tried due failed try_conclusion='' try_attempt='' try_sha try_url kind at tried number jobs last_attempt
-  local again='' left='' closed='' other='' event
+  local again='' left='' closed='' other='' event others id green answered=''
   local spent='' reason='' total=${#WAITS[@]}
   body=$(gh issue view "$issue" --json body,state --jq 'select(.state == "OPEN") | .body') || return 1
   [[ $body =~ github\.com/"$GH_REPO"/actions/runs/([0-9]+) ]] ||
@@ -415,6 +417,22 @@ $SIGNED" || return 1
 
 $SIGNED" || return 1
       echo "#$issue: a red of a run of another event stands, so the close is the owner's"
+      return 0
+    fi
+    # A try speaks for the run it reran. The issue's own red, and each `Red again`, is another's unless a green after it
+    # answers for it: the run tried, or the newest where a red came after that.
+    others=$(tr ' ' '\n' <<<"$first $again" | sort -nu | grep -vx "$last_run" || :)
+    if [ -n "$others" ]; then
+      [ -z "$left" ] || { echo "#$issue: it was left to the owner"; return 0; }
+      green=$last_run
+      for id in $others; do [ "$id" -lt "$last_run" ] || green=$run; done
+      [ "$green" = "$run" ] || { sha=$try_sha url=$try_url; }
+      newer_green "$issue" "$workflow" "$first" "$green" "$sha" "$url" "$again" "$last_run" "
+
+Of the run tried, $jobs_tried was red at $try_sha until attempt $try_attempt passed on that same commit: $try_url" || return 1
+      [ -n "$answered$waiting" ] || gh issue comment "$issue" --body "Left open: the try at $try_url is green, and by itself it does not answer for every red run of this issue, $(paste -sd , <<<"$others" | sed 's/,/, /g'), so the close is the owner's.
+
+$SIGNED" || return 1
       return 0
     fi
     # The failed job and step are what the workflow knows of the outage; the log's line is on the red main tracker, as
