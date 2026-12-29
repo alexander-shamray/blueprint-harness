@@ -926,14 +926,17 @@ class TheCommandLinesBehindTools(InRoot):
         self.assertEqual(["waited 0 s", "refused: x"], child.output().splitlines())
 
     def test_a_spawned_command_outlives_the_night_that_left_it(self):
-        # The night ends while the child runs, and the child still says something before it saves its record.
+        # The night ends while the child runs, and the child still says something before it saves its record. The child
+        # leaves the root first and the record appears closed, so on Windows nothing holds the root at its removal.
         self.script(
             "dispatch_board.py",
-            "import pathlib, sys, time\n"
+            "import os, pathlib, sys, time\n"
+            "root = pathlib.Path.cwd()\n"
             "deadline = time.monotonic() + 60\n"
             "while not pathlib.Path('gone').exists() and time.monotonic() < deadline:\n    time.sleep(0.05)\n"
             "print('a warning', file=sys.stderr, flush=True)\nprint('a line', flush=True)\n"
-            "pathlib.Path('record').write_text('saved')\n")
+            "(root / 'saving').write_text('saved')\nos.chdir(root.anchor)\n"
+            "(root / 'saving').rename(root / 'record')\n")
         night = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport deps_run\n"
                  "deps_run.Tools(sys.argv[2]).spawn('dispatch_board.py', 'run', 'r', 'D1')\n")
         subprocess.run(
