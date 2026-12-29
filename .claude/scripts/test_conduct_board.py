@@ -3722,6 +3722,30 @@ class TheScope(Workspace):
         self.main("survey", "--run", self.run_name)
         self.assertEqual(f"skip s2 {HARNESS}: nothing its trigger names changed", self.wake()[0])
 
+    def test_a_row_dated_when_the_last_night_ended_and_ready_now_is_a_trigger(self):
+        """A day that comes updates nothing on GitHub, so the night's end is read against the row's date."""
+        self.depends_outside()
+        self.scope("add", HARNESS)
+        self.wake()
+        cb.save(self.run_dir, "s1.result.json", {**NIGHT, "merged": []})
+        self.ended("s1")
+        self.issue(HARNESS, 5, updated="2019-01-01T00:00:00Z")
+        again = step("s2", HARNESS, trigger=f"{HARNESS}#5's day has come")
+        refused, passes = "names nothing that changed", "plan ok 2 steps"
+        for day, ended, said in (
+                ("2020-01-02", "2020-01-03", refused),
+                ("2020-01-02", "2020-01-02", refused),
+                ("2099-01-01", "2020-01-01", refused),
+                ("2020-01-02", "2020-01-01", passes)):
+            self.tasks(HARNESS, task_row(5, day))
+            entries = cb.load(self.run_dir, "children.json")
+            entries["s1"]["ended"] = f"{ended}T12:00:00+00:00"
+            cb.save(self.run_dir, "children.json", entries)
+            self.main("survey", "--run", self.run_name)
+            with self.subTest(day=day, ended=ended):
+                self.assertIn(said, self.plan(self.steps()["s1"], again)[1])
+        self.assertEqual(f"launch s2 {HARNESS} --pairs 1", self.wake()[0])
+
     def test_the_owners_second_word_starts_no_idle_night(self):
         self.depends_outside()
         self.scope("add", HARNESS)
